@@ -15,6 +15,8 @@ import {
  */
 
 export interface ReviewScope {
+  /** Exact human note revisions that produced this proposal. */
+  reviewAnnotations?: { id: string; updatedAt: string }[];
   documentId: string;
   version: number;
   digest: string;

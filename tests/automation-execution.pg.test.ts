@@ -13,7 +13,7 @@ import { createServer, type Server } from 'node:http';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Pool } from 'pg';
-import { Context, type Fiber } from 'cordis';
+import { Context, type Fiber } from '@keeco/cordis';
 import type { ExecutionWorkerOptions } from '@keeco/execution-plane';
 import { configSchema, loadConfig, type AppConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -333,7 +333,9 @@ describePg('published automation through API and independent worker', () => {
       headers,
       payload: { id: task.id }
     });
-    expect(removed.json()).toEqual({ deleted: true, id: task.id });
+    // B08 additive fact on the wire: how many in-flight admitted occurrences
+    // this delete durably stopped (none were live for this task → 0).
+    expect(removed.json()).toEqual({ deleted: true, id: task.id, canceledInFlight: 0 });
     expect(
       (await built!.app.inject({ url: `/api/v1/automation-tasks/detail?id=${task.id}`, headers }))
         .statusCode

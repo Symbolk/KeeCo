@@ -1,6 +1,18 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
-import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
+import {
+  sessionSurfaceSchema,
+  type ExecutionCommand,
+  type ExecutionReceipt
+} from '@keeco/contracts';
+import type { SessionDelegation, SessionResources, SessionSurfaces } from '@keeco/session';
+import { sessionA2uiToolGuidance } from '@keeco/session';
+
+export interface NativeSessionCapabilities {
+  delegations: SessionDelegation;
+  resources: SessionResources;
+  surfaces: SessionSurfaces;
+}
 import type {
   ExecutionInstructionProvider,
   ExecutionRuntimeContext,
@@ -26,7 +38,8 @@ export interface NativeAgentToolOptions {
   web?: () => Pick<WebSearchService, 'search' | 'fetch'> | null;
   instructions?: () => ExecutionInstructionProvider | null;
   skillsAdmin?: () => SkillsAdmin | null;
-  skillCollaboration?: (run: RunRecord) => Promise<string | null>;
+  skillSession?: (run: RunRecord) => Promise<string | null>;
+  session?: () => NativeSessionCapabilities | null;
 }
 
 interface Tool {
@@ -37,7 +50,8 @@ interface Tool {
   run(
     input: Record<string, unknown>,
     run: RunRecord,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    dispatch?: { readonly callId: string }
   ): Promise<Record<string, unknown>>;
 }
 
@@ -48,15 +62,247 @@ const actorOf = (run: RunRecord) => {
   return { tenantId: principal.tenantId, userId: principal.subject.id };
 };
 
+function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
+  const context = (run: RunRecord, dispatch?: { readonly callId: string }) => {
+    const owners = resolve();
+    const principal = actorOf(run);
+    const sessionId = run.input.sessionContext?.sessionId;
+    if (!owners || !sessionId || !dispatch?.callId)
+      throw new Error('session_tool_context_required');
+    return {
+      owners,
+      sessionId,
+      scope: { tenantId: principal.tenantId, workspaceId: run.workspaceId },
+      actor: {
+        type: 'human' as const,
+        id: principal.userId,
+        authorityCeiling: {
+          tenantId: principal.tenantId,
+          workspaceId: run.workspaceId,
+          executionBinding: run.binding,
+          historyFromInputSeq: run.input.sessionContext!.sourceInputSeq
+        }
+      },
+      callId: dispatch.callId,
+      key: `${run.id}:${dispatch.callId}`
+    };
+  };
+  return [
+    {
+      id: 'session.question',
+      sideEffect: 'idempotent',
+      description:
+        'Ask a durable question in this conversation. Execution yields until the human answers; the answer resumes this Session through its existing input ledger. Never assume approval.',
+      schema: z.strictObject({
+        question: z.string().min(1).max(20_000),
+        options: z.array(z.string().min(1).max(500)).max(20).optional()
+      }),
+      async run(input, run, _signal, dispatch) {
+        const ctx = context(run, dispatch);
+        const result = await ctx.owners.delegations.ask(ctx.scope, ctx.actor, ctx.sessionId, {
+          questionId: `question:${ctx.key}`,
+          question: input['question'] as string,
+          askedByRun: run.id,
+          blocking: 'run',
+          ...(input['options'] ? { options: input['options'] as string[] } : {})
+        });
+        return {
+          questionId: result.question.questionId,
+          status: result.question.status,
+          awaitingHuman: result.question.status === 'asked',
+          ...(result.question.status === 'answered' ? { answer: result.question.answer } : {})
+        };
+      }
+    },
+    {
+      id: 'session.delegate',
+      sideEffect: 'idempotent',
+      description:
+        'Delegate a bounded subtask through the same execution ledger. Supply only the required context. The child inherits your sealed capabilities and cannot add permissions.',
+      schema: z.strictObject({
+        task: z.string().min(1).max(20_000),
+        context: z.record(z.string(), z.unknown()).optional(),
+        resourceKeys: z.array(z.string().min(1).max(200)).max(32).optional()
+      }),
+      async run(input, run, _signal, dispatch) {
+        const ctx = context(run, dispatch);
+        const result = await ctx.owners.delegations.delegate(ctx.scope, ctx.actor, ctx.sessionId, {
+          delegationId: `delegation:${ctx.key}`,
+          parentRunId: run.id,
+          taskPrompt: input['task'] as string,
+          resultSchema: { type: 'string' },
+          ...(input['context']
+            ? { contextInputs: input['context'] as Record<string, unknown> }
+            : {}),
+          ...(input['resourceKeys'] ? { resourceKeys: input['resourceKeys'] as string[] } : {})
+        });
+        if (result.outcome === 'refused') throw new Error(result.message);
+        return {
+          delegationId: result.delegation.id,
+          state: result.delegation.state,
+          childRunId: result.delegation.childRunId
+        };
+      }
+    },
+    {
+      id: 'session.delegations',
+      description:
+        'Read your child task states and committed results. Pending or unknown results are never treated as complete.',
+      schema: empty,
+      async run(_input, run, _signal, dispatch) {
+        const ctx = context(run, dispatch);
+        const records = await ctx.owners.delegations.listForActor(
+          ctx.scope,
+          ctx.actor,
+          ctx.sessionId
+        );
+        return {
+          delegations: (records ?? [])
+            .filter((record) => record.parentRunId === run.id)
+            .map((record) => ({
+              id: record.id,
+              state: record.state,
+              result: record.result,
+              resultValid: record.resultValid,
+              failure: record.failure
+            }))
+        };
+      }
+    },
+    {
+      id: 'session.surface.publish',
+      sideEffect: 'idempotent',
+      description:
+        sessionA2uiToolGuidance +
+        'Publish a real structured interface in the conversation. For standard A2UI v0.9 use rendererKey "a2ui.v0.9" and components [{"component":"a2ui","jsonl":"..."}]. jsonl contains the original newline-separated A2UI messages: createSurface with catalogId https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json, then updateComponents with an id:"root" component, and optional updateDataModel. Every message includes version:"v0.9". Use the official basic catalog (Text, Row, Column, Card, Tabs, TextField, Button, etc.), not HTML or invented components. Example messages: {"version":"v0.9","createSurface":{"surfaceId":"summary","catalogId":"https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json"}} then {"version":"v0.9","updateComponents":{"surfaceId":"summary","components":[{"id":"root","component":"Text","text":"Actual content"}]}}. Components are a flat list: Column.children and Row.children are arrays of component ID strings, never nested component objects. TextField requires label and value; initialValue is not supported. Initialize bound values with updateDataModel. Button requires child pointing to a separate Text component, not label. Form example updateComponents.components: [{"id":"root","component":"Column","children":["entry","send"]},{"id":"entry","component":"TextField","label":"Message","value":{"path":"/message"}},{"id":"caption","component":"Text","text":"Send"},{"id":"send","component":"Button","child":"caption","action":{"event":{"name":"session.input","context":{"text":{"path":"/message"}}}}}]. Follow with {"version":"v0.9","updateDataModel":{"surfaceId":"summary","path":"/","value":{"message":"Initial text"}}}. Button action.event.name must match an admitted actions[].actionKey. session.input admits context {text:string} and submits that exact text to this conversation; use actions:[{actionKey:"session.input",label:"Send",ttlMs:900000}] when needed. Data binding uses {path:"/field"}. For charts use the KeeCo extension catalog urn:keeco:a2ui:catalog:session:v1 in createSurface. It includes the same basic components plus Chart; Chart is an application extension using the standard A2UI protocol, not a built-in basic component. Chart properties: type bar/line/pie/doughnut, optional title string, chartData array of {label:string,value:number} (max 1000), or chartData:{path:"/rows"} followed by updateDataModel with the actual rows. Example root: {"id":"root","component":"Chart","type":"bar","title":"Counts","chartData":{"path":"/rows"}}. Initialize /rows with [{"label":"A","value":2},{"label":"B","value":5}] only if those values were supplied. Negative values cannot be plotted as pie/doughnut. Arbitrary chart options and drillDown are unsupported. Legacy chart components support chartKind line/bar/pie with named series of numeric {x,y} points; these are project components, not A2UI basic catalog components. Publish only actual requested data; never invent measurements or claim a surface was saved before this tool succeeds.',
+      schema: z.strictObject({
+        rendererKey: z.string().min(1).max(200),
+        components: sessionSurfaceSchema.shape.components,
+        actions: z
+          .array(
+            z.strictObject({
+              actionKey: z.string().min(1).max(200),
+              label: z.string().min(1).max(100),
+              ttlMs: z.number().int().min(1000).max(900_000)
+            })
+          )
+          .max(16)
+          .optional()
+      }),
+      async run(input, run, _signal, dispatch) {
+        const ctx = context(run, dispatch);
+        const result = await ctx.owners.surfaces.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+          surfaceId: `surface:${ctx.key}`,
+          sourceCallId: ctx.callId,
+          rendererKey: input['rendererKey'] as string,
+          components: input['components'] as Parameters<
+            SessionSurfaces['publish']
+          >[3]['components'],
+          ...(input['actions']
+            ? { actions: input['actions'] as { actionKey: string; label: string; ttlMs: number }[] }
+            : {})
+        });
+        if (result.outcome === 'refused') throw new Error(result.message);
+        return { surfaceId: result.surface.surfaceId, dataRevision: result.surface.dataRevision };
+      }
+    },
+    {
+      id: 'session.resource.read',
+      description:
+        'Read a fixed resource version linked to this conversation. Text is paginated; binary content returns metadata and requires the document tools. Never infer content from a filename.',
+      schema: z.strictObject({
+        resourceId: z.string().min(1).max(200),
+        versionRef: z.string().min(1).max(200),
+        offset: z.number().int().min(0).max(64_000_000).optional()
+      }),
+      async run(input, run, _signal, dispatch) {
+        const ctx = context(run, dispatch);
+        const resourceId = input['resourceId'] as string;
+        const versionRef = input['versionRef'] as string;
+        const value = await ctx.owners.resources.read(
+          ctx.scope,
+          ctx.actor,
+          ctx.sessionId,
+          resourceId,
+          versionRef
+        );
+        if (!value) throw new Error('resource_not_authorized');
+        let text: string;
+        try {
+          text = new TextDecoder('utf-8', { fatal: true }).decode(value.bytes);
+        } catch {
+          return {
+            resourceId,
+            versionRef,
+            digest: value.digest,
+            contentLength: value.bytes.length,
+            format: 'binary',
+            requiresDocumentTool: true
+          };
+        }
+        // eslint-disable-next-line no-control-regex -- binary sniffing is the point
+        if (/[\u0000-\u0008\u000e-\u001f]/u.test(text))
+          return {
+            resourceId,
+            versionRef,
+            digest: value.digest,
+            contentLength: value.bytes.length,
+            format: 'binary',
+            requiresDocumentTool: true
+          };
+        const offset = (input['offset'] as number | undefined) ?? 0;
+        return {
+          resourceId,
+          versionRef,
+          digest: value.digest,
+          format: 'text',
+          offset,
+          text: text.slice(offset, offset + 20_000),
+          totalCharacters: text.length,
+          nextOffset: offset + 20_000 < text.length ? offset + 20_000 : null
+        };
+      }
+    },
+    {
+      id: 'session.resource.link',
+      sideEffect: 'idempotent',
+      description:
+        'Bind an existing readable fixed resource version to this conversation. Bytes and version ids must already exist in the document or artifact owner.',
+      schema: z.strictObject({
+        resourceId: z.string().min(1).max(200),
+        versionRef: z.string().min(1).max(200),
+        relation: z.enum(['working_set', 'artifact_delivery'])
+      }),
+      async run(input, run, _signal, dispatch) {
+        const ctx = context(run, dispatch);
+        const result = await ctx.owners.resources.link(ctx.scope, ctx.actor, ctx.sessionId, {
+          linkId: `resource:${ctx.key}`,
+          resourceId: input['resourceId'] as string,
+          versionRef: input['versionRef'] as string,
+          relation: input['relation'] as 'working_set' | 'artifact_delivery',
+          sourceRef: `call:${ctx.callId}`,
+          audience: 'members',
+          sourceInputSeq: run.input.sessionContext!.sourceInputSeq
+        });
+        if (result.outcome === 'refused') throw new Error(result.message);
+        return { link: result.link };
+      }
+    }
+  ];
+}
+
 async function skillInvocation(
   run: RunRecord,
   options: NativeAgentToolOptions
 ): Promise<SkillsAdminInvocation> {
-  const collaborationId = await options.skillCollaboration?.(run);
-  if (!collaborationId || !run.binding) throw new Error('skill_collaboration_required');
+  const sessionId = await options.skillSession?.(run);
+  if (!sessionId || !run.binding) throw new Error('skill_session_required');
   return {
     actor: actorOf(run),
-    collaborationId,
+    sessionId,
+    ...(run.input.sessionContext
+      ? { sourceInputSeq: run.input.sessionContext.sourceInputSeq }
+      : {}),
     pinnedSkills: run.binding.skills.map(({ skillId, revisionId }) => ({ skillId, revisionId }))
   };
 }
@@ -68,10 +314,12 @@ export class NativeAgentTools implements ExecutionTarget {
   readonly trusted = true;
   private readonly tools: readonly Tool[];
   private closed = false;
+  private sessionOwners: (() => NativeSessionCapabilities | null) | undefined;
   private readonly controllers = new Set<AbortController>();
-  private readonly jobs = new Set<Promise<ExecutionReceipt>>();
+  private readonly jobs = new Set<Promise<unknown>>();
 
   constructor(private readonly options: NativeAgentToolOptions) {
+    this.sessionOwners = options.session;
     const store = options.store;
     this.tools = [
       {
@@ -90,7 +338,7 @@ export class NativeAgentTools implements ExecutionTarget {
       {
         id: 'agent.plan',
         description:
-          'Record the current task plan and progress. Omit steps to read the latest plan. Plans survive process restarts in this run.',
+          'Record the plan for the current request and its live progress. List only steps for this request; never carry over steps from earlier requests. Mark a step in_progress when starting it and completed as soon as it is done, calling this tool again after each step so the user sees progress. Omit steps to read the latest plan. Plans survive process restarts in this run.',
         schema: z.strictObject({
           steps: z
             .array(
@@ -105,11 +353,13 @@ export class NativeAgentTools implements ExecutionTarget {
         }),
         async run(input, run) {
           if (input['steps']) return { steps: input['steps'] };
+          const native = ((await store.listNativeToolResults?.(run.id)) ?? []).find(
+            (call) => call.tool === 'agent.plan' && Array.isArray(call.arguments['steps'])
+          );
+          if (native && native.value && typeof native.value === 'object' && 'steps' in native.value)
+            return { steps: native.value.steps };
           const calls = (await store.listCalls(run.id, ['succeeded'])).filter(
-            (call) =>
-              call.capabilityId === 'agent.plan' &&
-              call.generation === run.leaseGeneration &&
-              call.result?.['steps']
+            (call) => call.capabilityId === 'agent.plan' && call.result?.['steps']
           );
           calls.sort(
             (a, b) =>
@@ -130,21 +380,23 @@ export class NativeAgentTools implements ExecutionTarget {
           maxCharacters: z.number().int().min(1).max(16000).default(8000)
         }),
         async run(input, run) {
-          const call = (await store.listCalls(run.id, ['succeeded'])).find(
-            (row) =>
-              row.id === input['callId'] &&
-              row.kind === 'tool' &&
-              row.generation === run.leaseGeneration
+          const native = ((await store.listNativeToolResults?.(run.id)) ?? []).find(
+            (call) =>
+              call.callId === input['callId'] || call.callId === `tool:${String(input['callId'])}`
           );
-          if (!call) throw new Error('tool_result_not_found');
-          const text =
-            typeof call.result?.['text'] === 'string'
-              ? call.result['text']
-              : JSON.stringify(call.result ?? {});
+          const call = (await store.listCalls(run.id, ['succeeded'])).find(
+            (row) => row.id === input['callId'] && row.kind === 'tool'
+          );
+          if (!call && !native) throw new Error('tool_result_not_found');
+          const text = native
+            ? JSON.stringify(native.value ?? {})
+            : typeof call!.result?.['text'] === 'string'
+              ? (call!.result!['text'] as string)
+              : JSON.stringify(call!.result ?? {});
           const offset = input['offset'] as number;
           const content = text.slice(offset, offset + (input['maxCharacters'] as number));
           return {
-            callId: call.id,
+            callId: native?.callId ?? call!.id,
             content,
             totalCharacters: text.length,
             nextOffset: offset + content.length < text.length ? offset + content.length : null
@@ -257,10 +509,10 @@ export class NativeAgentTools implements ExecutionTarget {
                   throw new Error('skill_not_in_binding');
                 const provider = options.instructions?.();
                 if (!provider) throw new Error('skill_authority_unavailable');
-                const result = await provider.instructionsFor(
-                  run.binding!,
-                  signal ? { signal } : {}
-                );
+                const result = await provider.instructionsFor(run.binding!, {
+                  ...(signal ? { signal } : {}),
+                  runId: run.id
+                });
                 if (!result.ok) throw new Error(result.reason);
                 const instruction = result.instructions.find(
                   (row) => row.revisionId === input['revisionId']
@@ -271,7 +523,7 @@ export class NativeAgentTools implements ExecutionTarget {
             }
           ]
         : []),
-      ...(options.skillsAdmin && options.skillCollaboration
+      ...(options.skillsAdmin && options.skillSession
         ? [
             {
               id: 'skills-admin.list_skills',
@@ -403,7 +655,7 @@ export class NativeAgentTools implements ExecutionTarget {
             {
               id: 'skills-admin.create_evaluation_suite',
               description:
-                'Create a fixed train/holdout evaluation suite for a Skill pinned in this collaboration. Use only when the user supplied assessable examples.',
+                'Create a fixed train/holdout evaluation suite for a Skill pinned in this Session. Use only when the user supplied assessable examples.',
               schema: suiteInputSchema.extend({
                 skillId: z.string().min(1),
                 baseRevisionId: z.string().min(1)
@@ -422,8 +674,7 @@ export class NativeAgentTools implements ExecutionTarget {
             },
             {
               id: 'skills-admin.get_evaluation_suite',
-              description:
-                'Read a fixed evaluation suite associated with a Skill in this collaboration.',
+              description: 'Read a fixed evaluation suite associated with a Skill in this Session.',
               schema: z.strictObject({ suiteId: z.string().min(1) }),
               async run(input: Record<string, unknown>, run: RunRecord) {
                 const admin = options.skillsAdmin?.();
@@ -439,7 +690,7 @@ export class NativeAgentTools implements ExecutionTarget {
             {
               id: 'skills-admin.create_candidate',
               description:
-                'Save a proposed instruction for an exact Skill revision pinned in this collaboration. This does not publish it.',
+                'Save a proposed instruction for an exact Skill revision pinned in this Session. This does not publish it.',
               schema: z.strictObject({
                 skillId: z.string().min(1),
                 baseRevisionId: z.string().min(1),
@@ -461,7 +712,7 @@ export class NativeAgentTools implements ExecutionTarget {
             {
               id: 'skills-admin.evaluate_candidate',
               description:
-                'Compare a saved candidate with its pinned Skill revision on the fixed train and holdout suite, then report the measured result to the collaboration.',
+                'Compare a saved candidate with its pinned Skill revision on the fixed train and holdout suite, then report the measured result to this Session.',
               schema: z.strictObject({
                 suiteId: z.string().min(1),
                 candidateId: z.string().min(1),
@@ -482,7 +733,7 @@ export class NativeAgentTools implements ExecutionTarget {
             {
               id: 'skills-admin.optimize_skill',
               description:
-                'Optimize only a pinned Skill revision against an existing fixed evaluation suite. Results are reported to the collaboration; publication always requires an explicit human reply.',
+                'Optimize only a pinned Skill revision against an existing fixed evaluation suite. Results are reported to this Session; publication always requires an explicit human reply.',
               schema: z.strictObject({
                 suiteId: z.string().min(1),
                 skillId: z.string().min(1),
@@ -520,7 +771,7 @@ export class NativeAgentTools implements ExecutionTarget {
             {
               id: 'skills-admin.get_candidate',
               description:
-                'Read an unpublished Skill instruction candidate pinned in this collaboration.',
+                'Read an unpublished Skill instruction candidate pinned in this Session.',
               schema: z.strictObject({ candidateId: z.string().min(1) }),
               async run(input: Record<string, unknown>, run: RunRecord) {
                 const admin = options.skillsAdmin?.();
@@ -536,7 +787,7 @@ export class NativeAgentTools implements ExecutionTarget {
             {
               id: 'skills-admin.list_evaluation_reports',
               description:
-                'List recorded evaluation reports for a candidate pinned in this collaboration.',
+                'List recorded evaluation reports for a candidate pinned in this Session.',
               schema: z.strictObject({ candidateId: z.string().min(1) }),
               async run(input: Record<string, unknown>, run: RunRecord) {
                 const admin = options.skillsAdmin?.();
@@ -552,7 +803,7 @@ export class NativeAgentTools implements ExecutionTarget {
             {
               id: 'skills-admin.request_skill_upgrade',
               description:
-                'Ask the human collaboration owner to authorize a qualified evaluated Skill upgrade. This tool does not publish it.',
+                'Ask the human session owner to authorize a qualified evaluated Skill upgrade. This tool does not publish it.',
               schema: z.strictObject({ reportId: z.string().min(1) }),
               sideEffect: 'external-unknown' as const,
               async run(input: Record<string, unknown>, run: RunRecord) {
@@ -567,12 +818,18 @@ export class NativeAgentTools implements ExecutionTarget {
               }
             }
           ]
-        : [])
+        : []),
+      ...sessionTools(() => this.sessionOwners?.() ?? null)
     ];
   }
 
   get capabilities(): string[] {
     return this.closed ? [] : this.tools.map((tool) => tool.id);
+  }
+  /** Trusted composition seam; never exposed to model arguments or HTTP. */
+  bindSessionCapabilities(resolve: () => NativeSessionCapabilities | null): void {
+    if (this.closed || this.sessionOwners) throw new Error('session_tool_owner_already_bound');
+    this.sessionOwners = resolve;
   }
   canExecute(id: string): boolean {
     return !this.closed && this.tools.some((tool) => tool.id === id);
@@ -597,6 +854,75 @@ export class NativeAgentTools implements ExecutionTarget {
     for (const controller of this.controllers)
       controller.abort(new Error('Native tool owner closed'));
     await Promise.allSettled([...this.jobs]);
+  }
+
+  /**
+   * B05 native projection surface: the model-facing tool inventory (id,
+   * description, JSON schema, side-effect declaration) without any execution
+   * capability — the native bridge turns each spec into a DSH ToolDefinition
+   * whose execute path goes back through {@link invokeTool} under a lease.
+   */
+  toolSpecs(): readonly {
+    id: string;
+    description: string;
+    schema: Record<string, unknown>;
+    sideEffect: 'none' | 'idempotent' | 'external-unknown';
+  }[] {
+    return this.tools.map((tool) => ({
+      id: tool.id,
+      description: tool.description,
+      schema: z.toJSONSchema(tool.schema, { io: 'input' }) as Record<string, unknown>,
+      sideEffect: tool.sideEffect ?? 'none'
+    }));
+  }
+
+  /**
+   * B05 native bridge entry: run one tool's handler for a resolved RunRecord
+   * under the caller's signal. The closed guard applies; the ledger-owned
+   * identity, permission and receipt semantics stay with the run facts the
+   * caller resolved — this method never fabricates them from arguments.
+   */
+  async invokeTool(
+    id: string,
+    input: Record<string, unknown>,
+    run: RunRecord,
+    signal?: AbortSignal,
+    dispatch?: { readonly callId: string }
+  ): Promise<Record<string, unknown>> {
+    if (this.closed) throw new Error('native_tool_owner_closed');
+    const tool = this.tools.find((candidate) => candidate.id === id);
+    if (!tool) throw new Error(`native_tool_not_found:${id}`);
+    const current = await this.options.store.getRun(run.id);
+    if (
+      !current?.binding ||
+      current.status !== 'running' ||
+      current.tenantId !== run.tenantId ||
+      current.workspaceId !== run.workspaceId ||
+      current.binding.closureDigest !== run.binding?.closureDigest ||
+      !current.binding.tools.some(
+        (entry) => entry.capability === id && entry.capabilityVersion === '1.0.0'
+      )
+    )
+      throw new Error('native_tool_binding_invalid');
+    if (current.input.sessionContext) {
+      const grant = await this.options.store.revalidateSessionRun?.(current.id);
+      if (!grant?.ok) throw new Error('session_authorization_revoked');
+    }
+    const arguments_ = tool.schema.parse(toolUserArguments(input));
+    const controller = new AbortController();
+    this.controllers.add(controller);
+    const effective = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
+    const job = Promise.resolve().then(async () => {
+      effective.throwIfAborted();
+      return tool.run(arguments_, current, effective, dispatch);
+    });
+    this.jobs.add(job);
+    try {
+      return await job;
+    } finally {
+      this.controllers.delete(controller);
+      this.jobs.delete(job);
+    }
   }
 
   execute(command: ExecutionCommand, runtime?: ExecutionRuntimeContext): Promise<ExecutionReceipt> {
@@ -650,6 +976,11 @@ export class NativeAgentTools implements ExecutionTarget {
         )
       )
         throw new Error('native_tool_binding_invalid');
+      if (
+        run.input.sessionContext &&
+        !(await this.options.store.revalidateSessionRun?.(run.id))?.ok
+      )
+        throw new Error('session_authorization_revoked');
       const call = (await this.options.store.listCalls(run.id, ['dispatched'])).find(
         (entry) =>
           entry.id === command.callId &&
@@ -659,7 +990,7 @@ export class NativeAgentTools implements ExecutionTarget {
       if (!call) throw new Error('native_tool_call_invalid');
       // Arguments come from the committed call, not a caller-supplied invocation envelope.
       const input = tool.schema.parse(toolUserArguments(call.input));
-      const output = await tool.run(input, run, runtime?.signal);
+      const output = await tool.run(input, run, runtime?.signal, { callId: command.callId });
       runtime?.signal?.throwIfAborted();
       return {
         ...base,
@@ -681,7 +1012,7 @@ export class NativeAgentTools implements ExecutionTarget {
   }
 }
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     nativeAgentTools: NativeAgentToolHost;
   }

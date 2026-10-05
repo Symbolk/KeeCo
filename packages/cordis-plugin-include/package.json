@@ -1,0 +1,32 @@
+{
+  "name": "@keeco/cordis-plugin-include",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Include files in cordis configurations",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/deepseek-ai/deepseek-harness.git",
+    "directory": "vendor/include"
+  },
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./src/*": "./src/*",
+    "./package.json": "./package.json"
+  },
+  "author": "Shigma <shigma10826@gmail.com>",
+  "dependencies": {
+    "@keeco/cosmokit": "0.1.0",
+    "js-yaml": "4.3.2"
+  },
+  "peerDependencies": {
+    "@keeco/cordis": "0.1.0",
+    "@keeco/cordis-plugin-loader": "0.1.0"
+  }
+}

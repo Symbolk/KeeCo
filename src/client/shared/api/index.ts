@@ -28,3 +28,4 @@ export * from './types';
 
 export * from './automationMcp';
 export * from './collaborationResources';
+export * from './skillHub';

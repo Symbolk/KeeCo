@@ -9,12 +9,17 @@ import {
   type DocumentAttachments,
   type DocumentStore
 } from '@keeco/document';
+import type { Pool } from 'pg';
 import {
   FORMATS,
   OfficeService,
   OPERATIONS,
+  OFFICE_REPLY_GUIDANCE,
+  PPTX_INSERT_SLIDE_GUIDANCE,
+  SOURCE_EDIT_GUIDANCE,
   isMutation,
   type AttachmentsPort,
+  type InstallationAuthorizationRequest,
   type InstallationAuthorizer,
   type OfficeInvocationContext,
   type OfficeServiceOptions,
@@ -35,17 +40,117 @@ import {
 /** Registration key on the plugin execution target (`plugin.<pluginKey>`). */
 export const OFFICE_PLUGIN_KEY = 'keeco-office';
 
+/**
+ * The deployment installation identity of first-party Office — the value the
+ * frontend `invokeOffice` path sends (`src/client/shared/api/office.ts`) and
+ * the one identity a first-party authorizer pins.
+ */
+export const OFFICE_DEPLOYMENT_INSTALLATION = 'deployment:keeco.office.office';
+
 export function isOfficeOperation(value: string): value is Operation {
   return (OPERATIONS as readonly string[]).includes(value);
 }
 
-/** First-party Office: session identity is the HTTP gate; E01 seals agent pins. */
-export function firstPartyOfficeAuthorizer(): InstallationAuthorizer {
+export interface FirstPartyOfficeAuthorizerOptions {
+  /**
+   * Exact deployment installation identities this process serves (the
+   * frontend HTTP path's `deployment:keeco.office.office`). First-party
+   * Office is not a tenant installation — the pinned identity IS the grant,
+   * so anything outside these rules is a refusal, never a length-only shape
+   * check.
+   */
+  readonly installations?: readonly string[];
+  /**
+   * Server-minted identity FAMILIES trusted composition code derives per
+   * call (e.g. `collaboration:` for `collaboration:<runId>`). Each prefix is
+   * added explicitly by the composition that mints that family; model input
+   * can never name one (trusted-context keys refuse `installationId` args).
+   */
+  readonly installationPrefixes?: readonly string[];
+  /**
+   * Durable grant verification for installation ids OUTSIDE the pinned set:
+   * an agent plugin binding seals the tenant's live plugin-platform
+   * installation row (`plugin.<key>` tool facts carry that id), so admission
+   * re-reads the grant on EVERY dispatch — disabled, revoked or withdrawn
+   * rows refuse at the next call (V86), never only at composition start.
+   */
+  readonly liveGrant?: (request: InstallationAuthorizationRequest) => Promise<boolean>;
+  /**
+   * Liveness probe re-evaluated on EVERY dispatch: authorization refuses once
+   * the Office host is closed or unmounted — revocation lands on the next
+   * dispatch, not only at process start (V86).
+   */
+  readonly isLive?: () => boolean;
+  /** Fail-visible diagnostics — every refusal says why. */
+  readonly onRefused?: (reason: string) => void;
+}
+
+/**
+ * The durable half of {@link firstPartyOfficeAuthorizer}: verifies a sealed
+ * plugin-platform installation id is a currently enabled, active, trusted
+ * installation of the first-party Office package in the actor's tenant.
+ * Mirrors the binding authority's own admission rule (enabled + active +
+ * non-revoked row of the package) so the pin the authority seals is exactly
+ * the pin this admits — and no free-form identity ever passes.
+ */
+export function officePluginGrantVerifier(
+  pool: Pool,
+  packageKey: string = OFFICE_PLUGIN_KEY
+): (request: InstallationAuthorizationRequest) => Promise<boolean> {
+  return async (request) => {
+    const granted = await pool.query(
+      `SELECT 1 FROM plugin_installations i
+       JOIN plugin_packages p ON p.id = i.package_id AND p.tenant_id = i.tenant_id
+       WHERE i.tenant_id=$1 AND i.id=$2
+         AND i.revoked_at IS NULL AND i.desired_state='enabled' AND i.observed_state='active'
+         AND p.package_key=$3 AND p.trust='trusted' AND p.status='available'`,
+      [request.actor.tenantId, request.installationId, packageKey]
+    );
+    return granted.rowCount === 1;
+  };
+}
+
+/**
+ * First-party Office authorization (B03/V86): the deployment identities are
+ * pinned at composition (exact ids plus explicitly declared server-minted
+ * families), the operation must be a real Office capability, and a closed
+ * host refuses further dispatches. Session identity gates at the HTTP edge
+ * and per-document access at the Document store; this layer pins the
+ * INSTALLATION, the capability, and liveness — none of it ever comes from
+ * tool input.
+ */
+export function firstPartyOfficeAuthorizer(
+  options: FirstPartyOfficeAuthorizerOptions
+): InstallationAuthorizer {
+  const pinned = new Set(options.installations ?? []);
+  const prefixes = [...(options.installationPrefixes ?? [])];
+  const mintedFamily = (installationId: string): boolean =>
+    prefixes.some((prefix) => installationId.startsWith(prefix));
   return {
-    async authorize(installationId, operation) {
-      return (
-        isOfficeOperation(operation) && installationId.length > 0 && installationId.length <= 256
-      );
+    async authorize(request) {
+      if (!isOfficeOperation(request.operation)) {
+        options.onRefused?.(`operation ${request.operation} is not an Office operation`);
+        return false;
+      }
+      if (
+        request.installationId.length === 0 ||
+        (!pinned.has(request.installationId) && !mintedFamily(request.installationId))
+      ) {
+        // Not a composition identity: the only remaining admission path is a
+        // durable grant row verified against the live database (B03/V86 —
+        // revocation lands on the next dispatch).
+        if (!options.liveGrant || !(await options.liveGrant(request))) {
+          options.onRefused?.(
+            `installation ${request.installationId} is not a pinned first-party Office identity and holds no live grant`
+          );
+          return false;
+        }
+      }
+      if (options.isLive !== undefined && !options.isLive()) {
+        options.onRefused?.('first-party Office host is no longer live; dispatch refused');
+        return false;
+      }
+      return true;
     }
   };
 }
@@ -216,14 +321,59 @@ function officeExecutor(
     pluginKey,
     version,
     description:
-      'KeeCo first-party Office tools over the Document authority. Call capabilities to check which formats and operations are currently available.',
+      'Create, read and edit Office documents. Call capabilities for supported formats and commands. Choose create.arguments.format explicitly: docx for Word, xlsx for spreadsheets, pptx for presentations. Creation makes an initial file; write the requested body with compose or transact, then inspect the saved content before reporting completion. ' +
+      OFFICE_REPLY_GUIDANCE +
+      ' ' +
+      PPTX_INSERT_SLIDE_GUIDANCE +
+      ' ' +
+      SOURCE_EDIT_GUIDANCE,
     inputSchema: {
       type: 'object',
       properties: {
         arguments: {
           type: 'object',
           description:
-            'Office controls for the selected operation. capabilities: {}; create: {title,theme}; inspect: {documentId}; transact: {documentId,baseVersion,baseDigest,commands}; export: {documentId,baseVersion,baseDigest}. Use capabilities and inspect to discover supported commands and current versions. Identity and installation fields are forbidden.'
+            'Use only fields accepted by the selected operation. capabilities: {}; create: {title,format,theme?}; inspect: {documentId}; compose: {documentId,baseVersion,baseDigest,plan}; transact: {documentId,baseVersion,baseDigest,commands}; export: {documentId,baseVersion,baseDigest}. create.title determines the filename; the format extension is added automatically. Set the document heading separately in compose.plan. compose edits an existing file; it does not create one or change its format. Use documentId, version and digest from the latest actual receipt. Never supply principal, tenant or installation fields.',
+          properties: {
+            title: {
+              type: 'string',
+              description: 'For create: filename stem, without the format extension.'
+            },
+            format: {
+              type: 'string',
+              enum: Object.values(FORMATS)
+                .filter((format) => format.available && format.creatable)
+                .map((format) => format.name),
+              description:
+                'For create only. Word requires docx. Omission uses the legacy pptx default.'
+            },
+            theme: { type: 'string', description: 'Optional presentation theme for create.' },
+            documentId: {
+              type: 'string',
+              description: 'Exact documentId returned by create, open or inspect.'
+            },
+            baseVersion: {
+              type: 'integer',
+              minimum: 1,
+              description:
+                'Latest observed version; required with baseDigest for mutations of an existing file.'
+            },
+            baseDigest: {
+              type: 'string',
+              description: 'Latest observed digest, copied unchanged from the actual receipt.'
+            },
+            commands: {
+              type: 'array',
+              items: { type: 'object' },
+              description:
+                'For transact: command batch matching this file format. Discover command schemas through capabilities.'
+            },
+            plan: {
+              type: 'object',
+              description:
+                'For compose. Word plan: {kind:"docx",title:"Document heading",replaceExisting:true,blocks:[{type:"paragraph",text:"Actual body",style:"Normal"}]}. Use type:"table",rows:[["A","B"]] for Word tables. Presentation plans use the PPTX composition contract.'
+            }
+          }
         }
       },
       required: ['arguments']

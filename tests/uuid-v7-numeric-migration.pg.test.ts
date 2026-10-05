@@ -68,7 +68,8 @@ describePg('UUID v7 numeric-ID migration with retained rows', () => {
         'UUID v7 data rewrite requires'
       );
       await migrate(pool, resolve('migrations'), schemaName, {
-        allowUuidV7DataRewrite: true
+        allowUuidV7DataRewrite: true,
+        allowRuntimeIdentityRename: true
       });
     } catch (error) {
       await pool.query(`DROP SCHEMA IF EXISTS "${schemaName}" CASCADE`).catch(() => undefined);

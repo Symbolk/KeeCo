@@ -10,12 +10,19 @@ import type { SkillsHost } from './plugin.js';
 
 export interface SkillsAdminInvocation {
   actor: AkoActor;
-  collaborationId: string;
+  sessionId: string;
   pinnedSkills: readonly { skillId: string; revisionId: string }[];
+  sourceInputSeq?: number;
 }
 
 export interface SkillsAdminFeedback {
-  send(input: { collaborationId: string; content: string }): Promise<void>;
+  send(input: {
+    sessionId: string;
+    content: string;
+    actor: AkoActor;
+    sourceInputSeq?: number;
+    upgrade?: SkillUpgradeRequest;
+  }): Promise<void>;
 }
 
 export function parseSkillUpgradeDecision(
@@ -25,16 +32,13 @@ export function parseSkillUpgradeDecision(
   return match ? { requestId: match[2]!, approved: match[1] === '同意' } : null;
 }
 
-/** Internal skills-admin tool methods used by a sealed collaboration run. */
+/** Internal skills-admin tool methods used by a sealed session run. */
 export class SkillsAdmin {
   constructor(
     private readonly host: SkillsHost,
     private readonly feedback: SkillsAdminFeedback,
     private readonly authorize: (actor: AkoActor, permission: string) => Promise<boolean>,
-    private readonly isCollaborationOwner: (
-      actor: AkoActor,
-      collaborationId: string
-    ) => Promise<boolean>
+    private readonly isSessionOwner: (actor: AkoActor, sessionId: string) => Promise<boolean>
   ) {}
 
   private async permit(actor: AkoActor, permission: string): Promise<void> {
@@ -44,12 +48,12 @@ export class SkillsAdmin {
 
   private pin(invocation: SkillsAdminInvocation, skillId: string, revisionId: string): void {
     if (
-      !invocation.collaborationId ||
+      !invocation.sessionId ||
       !invocation.pinnedSkills.some(
         (skill) => skill.skillId === skillId && skill.revisionId === revisionId
       )
     )
-      throw new AkoError('ako_skill_not_pinned', 'Skill revision is not in this collaboration run');
+      throw new AkoError('ako_skill_not_pinned', 'Skill revision is not in this session run');
   }
 
   async listSkills(invocation: SkillsAdminInvocation, limit = 50) {
@@ -139,7 +143,7 @@ export class SkillsAdmin {
         !suite.skillId ||
         !invocation.pinnedSkills.some((skill) => skill.skillId === suite.skillId)
       )
-        throw new AkoError('ako_skill_not_pinned', 'Suite Skill is not in this collaboration run');
+        throw new AkoError('ako_skill_not_pinned', 'Suite Skill is not in this session run');
       return suite;
     });
   }
@@ -180,7 +184,12 @@ export class SkillsAdmin {
       const result = await service.optimize(invocation.actor, input);
       const last = result.reports.at(-1);
       const upgrade = last?.eligible
-        ? await service.requestUpgrade(invocation.actor, invocation.collaborationId, last.id)
+        ? await service.requestUpgrade(
+            invocation.actor,
+            invocation.sessionId,
+            last.id,
+            invocation.sourceInputSeq
+          )
         : null;
       if (last) await this.present(invocation, last, upgrade);
       return { ...result, upgrade };
@@ -229,8 +238,9 @@ export class SkillsAdmin {
       this.pin(invocation, candidate.skillId, candidate.baseRevisionId);
       const upgrade = await service.requestUpgrade(
         invocation.actor,
-        invocation.collaborationId,
-        reportId
+        invocation.sessionId,
+        reportId,
+        invocation.sourceInputSeq
       );
       await this.present(invocation, report, upgrade);
       return upgrade;
@@ -239,30 +249,28 @@ export class SkillsAdmin {
 
   async decideFromHumanMessage(input: {
     actor: AkoActor;
-    collaborationId: string;
+    sessionId: string;
     content: string;
   }): Promise<SkillUpgradeRequest | null> {
     const decision = parseSkillUpgradeDecision(input.content);
     if (!decision) return null;
     await this.permit(input.actor, 'workspace.content.manage');
-    if (!(await this.isCollaborationOwner(input.actor, input.collaborationId)))
-      throw new AkoError('ako_upgrade_forbidden', 'Collaboration owner is required');
+    if (!(await this.isSessionOwner(input.actor, input.sessionId)))
+      throw new AkoError('ako_upgrade_forbidden', 'Session owner is required');
     const result = await this.host.enter((service) =>
-      service.decideUpgrade(
-        input.actor,
-        input.collaborationId,
-        decision.requestId,
-        decision.approved
-      )
+      service.decideUpgrade(input.actor, input.sessionId, decision.requestId, decision.approved)
     );
     await this.feedback.send({
-      collaborationId: input.collaborationId,
+      sessionId: input.sessionId,
+      actor: input.actor,
+      ...(result.sourceInputSeq ? { sourceInputSeq: result.sourceInputSeq } : {}),
+      upgrade: result,
       content:
         result.status === 'published'
           ? `技能升级已获用户授权并发布，新修订：${result.revisionId}。在途运行仍使用原封存修订。`
           : result.status === 'rejected'
             ? '用户已拒绝本次技能升级；候选和评测报告保留供以后查看。'
-            : '技能升级授权已记录，发布仍在处理中；可稍后在本协作中重试同一决定。'
+            : '技能升级授权已记录，发布仍在处理中；可稍后在本会话中重试同一决定。'
     });
     return result;
   }
@@ -276,7 +284,9 @@ export class SkillsAdmin {
     const percent = (value: number) => `${Math.round(value * 100)}%`;
     const outcome = report.eligible ? '达到评测门槛' : `未通过：${report.reasonCodes.join('、')}`;
     await this.feedback.send({
-      collaborationId: invocation.collaborationId,
+      sessionId: invocation.sessionId,
+      actor: invocation.actor,
+      ...(invocation.sourceInputSeq ? { sourceInputSeq: invocation.sourceInputSeq } : {}),
       content: [
         `技能优化评测 ${outcome}。`,
         `训练集：${percent(report.train.baseline)} → ${percent(report.train.candidate)}；留出集：${percent(report.holdout.baseline)} → ${percent(report.holdout.candidate)}。`,
@@ -288,14 +298,20 @@ export class SkillsAdmin {
     const chunkCount = Math.ceil(candidate.instruction.length / chunkSize);
     for (let index = 0; index < chunkCount; index += 1) {
       await this.feedback.send({
-        collaborationId: invocation.collaborationId,
+        sessionId: invocation.sessionId,
+        actor: invocation.actor,
+        ...(invocation.sourceInputSeq ? { sourceInputSeq: invocation.sourceInputSeq } : {}),
         content: `候选指令 ${candidate.id}（${index + 1}/${chunkCount}，摘要 ${candidate.instructionDigest}）：\n${candidate.instruction.slice(index * chunkSize, (index + 1) * chunkSize)}`
       });
     }
     if (upgrade)
       await this.feedback.send({
-        collaborationId: invocation.collaborationId,
-        content: `候选指令已完整展示。请由本次协作的发起人明确回复「同意技能升级 ${upgrade.id}」或「拒绝技能升级 ${upgrade.id}」。未回复不会发布。`
+        sessionId: invocation.sessionId,
+        actor: invocation.actor,
+        ...(invocation.sourceInputSeq ? { sourceInputSeq: invocation.sourceInputSeq } : {}),
+        upgrade,
+        content:
+          '候选指令已完整展示。请由会话所有者在下方确认或拒绝发布；未确认不会发布，在途运行保留原修订。'
       });
   }
 }

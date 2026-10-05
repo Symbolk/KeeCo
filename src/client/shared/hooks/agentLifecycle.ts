@@ -44,6 +44,7 @@ import {
   type ImportWorkflowResult,
   type TriggerWorkflowDebugRuntimeExecutionRequest,
   type Workflow,
+  type WorkflowApprover,
   type WorkflowAuthoringSnapshot,
   type WorkflowDebugExecutionAdmission,
   type WorkflowDebugRuntimeRevision,
@@ -96,6 +97,18 @@ export function useWorkflows(options?: QueryOptions<Workflow[]>) {
     queryKey: queryKeys.agentLifecycle.workflows,
     queryFn: workflowApi.listWorkflows,
     ...options
+  });
+}
+
+export function useWorkflowApprovers(
+  tenantId: string,
+  options?: QueryOptions<{ members: WorkflowApprover[] }>
+) {
+  return useQuery<{ members: WorkflowApprover[] }, ApiError>({
+    ...options,
+    queryKey: ['workflow-approvers', tenantId],
+    queryFn: workflowApi.listApprovers,
+    enabled: Boolean(tenantId) && (options?.enabled ?? true)
   });
 }
 

@@ -382,6 +382,8 @@ export interface BoundPlugin {
   readonly installationId: string;
   /** P10 installation control_version — the actual installed generation. */
   readonly installationControlVersion: number;
+  /** Exact candidate plugin resolution sealed by the published release. */
+  readonly resolutionDigest?: string;
   readonly packageKey: string;
   /** Exact package revision label (legacy semver or standard content address; never 'latest'). */
   readonly packageVersion: string;
@@ -414,6 +416,16 @@ export interface BoundTool {
   readonly plugin: BoundPlugin | null;
   /** Plugin operations the run may perform; skills never widen this set. */
   readonly operations: readonly string[];
+  /**
+   * B03: the live executor registry's epoch at seal time. Pinned dispatch
+   * resolves the exact instance; absence (historical bindings) dispatches
+   * against the current registration.
+   */
+  readonly executorEpoch?: number;
+  /** B03: digest over the capability's model-facing input schema. */
+  readonly schemaDigest?: string;
+  /** B03: publication identity of the harness generation backing the plugin. */
+  readonly publicationId?: string;
 }
 
 /**
@@ -480,6 +492,10 @@ export type SubmissionRefusal =
   | 'plugin_operation_revoked'
   | 'skill_revoked'
   | 'skill_bytes_missing'
+  /** Session input skill selection cannot apply: the run's skill surface is
+   *  owned elsewhere (installed-agent publication) or the selection itself
+   *  is not sealable. */
+  | 'skill_selection_unauthorized'
   | 'graph_semantics_unsupported'
   | 'binding_digest_drift'
   // E01 H1 — trusted multi-turn history admission (same vocabulary at submit
@@ -674,6 +690,15 @@ export function buildExecutionBinding(
     seen.add(tool.capability);
     // contracts capabilitySchema version: opaque 1..40 ('unresolved' fits).
     assertOpaqueString(tool.capabilityVersion, 'tool.capabilityVersion', 1, 40);
+    // B03 sealed executor facts: epoch is the live registry's snapshot
+    // counter (positive integer); digests/ids follow the shared bounds.
+    if (tool.executorEpoch !== undefined) {
+      if (!Number.isInteger(tool.executorEpoch) || tool.executorEpoch < 1)
+        throw new Error('execution binding: tool.executorEpoch must be a positive integer');
+    }
+    if (tool.schemaDigest !== undefined) assertDigest(tool.schemaDigest, 'tool.schemaDigest');
+    if (tool.publicationId !== undefined)
+      assertOpaqueString(tool.publicationId, 'tool.publicationId', 1, 128);
     if (tool.plugin !== null) {
       assertRowId(tool.plugin.installationId, 'tool.plugin.installationId');
       if (
@@ -690,6 +715,8 @@ export function buildExecutionBinding(
       if (tool.plugin.packageVersion === 'latest')
         throw new Error('execution binding: plugin.packageVersion must be explicit, never latest');
       assertDigest(tool.plugin.packageDigest, 'plugin.packageDigest');
+      if (tool.plugin.resolutionDigest !== undefined)
+        assertDigest(tool.plugin.resolutionDigest, 'plugin.resolutionDigest');
       const provider = tool.plugin.provider;
       if (provider) {
         assertDigest(
@@ -801,7 +828,15 @@ export interface InvocationContext {
   readonly modelSemanticDigest: string | null;
   readonly modelParameterProfileDigest?: string;
   readonly modelParameters?: import('./providers/parameters.js').ModelParameterSelections;
+  /** Only the verified graph node's persisted generation settings. */
+  readonly modelGenerationParameters?: import('@keeco/contracts/graph-definition').ModelParameters;
   readonly agentReleaseId: string | null;
+  /**
+   * B03: the executor registry epoch sealed in the binding for the claimed
+   * capability; PluginExecutionTarget uses it for pinned dispatch. Absent on
+   * historical bindings (current-registration dispatch).
+   */
+  readonly executorEpoch?: number;
   /**
    * The sealed tool fact for the CLAIMED capability (E01 round-6): derived
    * from the persisted binding at dispatch time so a business execution
@@ -821,6 +856,12 @@ export interface InvocationContext {
       readonly provider?: NonNullable<BoundPlugin['provider']>;
     } | null;
     readonly operations: readonly string[];
+    /** B03: executor registry epoch at seal time; pinned dispatch resolves it. */
+    readonly executorEpoch?: number;
+    /** B03: digest over the capability's model-facing input schema. */
+    readonly schemaDigest?: string;
+    /** B03: publication identity of the generation backing the plugin. */
+    readonly publicationId?: string;
   } | null;
 }
 
@@ -860,13 +901,29 @@ export function invocationOf(
       ? { modelParameterProfileDigest: model.parameterProfileDigest }
       : {}),
     ...(model?.parameters ? { modelParameters: model.parameters } : {}),
+    ...(model?.generationParameters
+      ? { modelGenerationParameters: model.generationParameters }
+      : {}),
     agentReleaseId: binding?.agent?.releaseId ?? null,
+    // B03: the sealed epoch rides at invocation top level so the pinned
+    // dispatch in PluginExecutionTarget resolves it without re-reading the
+    // tool fact (and stays null-safe for historical bindings).
+    ...(sealedTool?.executorEpoch !== undefined ? { executorEpoch: sealedTool.executorEpoch } : {}),
     tool: sealedTool
       ? {
           capability: sealedTool.capability,
           capabilityVersion: sealedTool.capabilityVersion,
           plugin: sealedTool.plugin,
-          operations: [...sealedTool.operations]
+          operations: [...sealedTool.operations],
+          ...(sealedTool.executorEpoch !== undefined
+            ? { executorEpoch: sealedTool.executorEpoch }
+            : {}),
+          ...(sealedTool.schemaDigest !== undefined
+            ? { schemaDigest: sealedTool.schemaDigest }
+            : {}),
+          ...(sealedTool.publicationId !== undefined
+            ? { publicationId: sealedTool.publicationId }
+            : {})
         }
       : null
   };

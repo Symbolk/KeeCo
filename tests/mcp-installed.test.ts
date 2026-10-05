@@ -176,7 +176,11 @@ describe('installed MCP owner: standard install → approval → real SDK activa
     await expect(
       approveConnection(h, row, revision, peer.url, { packageDigest: 'sha256:stale' })
     ).rejects.toMatchObject({ code: 'installation_changed' });
-    // A declared stdio server is refused explicitly (no isolated host accepted), never downgraded.
+    // A stdio declaration (B06/V89) approves an operator-vouched executable
+    // identity, never an endpoint: endpoint fields on the approval are
+    // refused outright — and this harness composes no process host, so the
+    // full stdio chain (host, sealed env, revocation) lives in
+    // tests/p13-mcp-stdio-approval.test.ts.
     const stdio = await installPackage(
       h,
       buildSupply(peer.url, { transport: 'stdio', marker: 'stdio' }),
@@ -189,7 +193,7 @@ describe('installed MCP owner: standard install → approval → real SDK activa
       }
     );
     await expect(approveConnection(h, stdio.row, stdio.revision, peer.url)).rejects.toMatchObject({
-      code: 'transport_not_enabled'
+      code: 'endpoint_not_approved'
     });
     // Enabling without any approval fails closed and leaves no executable half-state.
     const enabled = h.service.enable(actor, row.id, row.controlVersion);

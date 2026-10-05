@@ -1,5 +1,5 @@
 import { newEntityId } from '@keeco/ids';
-import type { Plugin } from 'cordis';
+import type { Plugin } from '@keeco/cordis';
 import type { IdentityService } from '@keeco/identity';
 import type { AgentLifecycleService } from '@keeco/agent-platform';
 import type { AgentRunService, RunStore } from '@keeco/agent-runtime';
@@ -23,6 +23,7 @@ import {
   type A2APeerCredentialVault,
   type A2APublishedAgent,
   type A2AProtocolStore,
+  type A2ASessionProjection,
   type A2ASubjectRef,
   type A2ATransportPrincipal
 } from '@keeco/protocol-a2a';
@@ -94,6 +95,18 @@ export interface A2AProductionDeps {
   readonly lifecycle: AgentLifecycleService;
   /** REQUIRED: the real run ledger service (E01-resolved submissions). */
   readonly runService: AgentRunService;
+  /** B08 single-loop routing after a durable A2A accept (I-12 either/or;
+   * 'unrouted' = refused or awaiting a matching execution owner, R09.2). */
+  readonly routeRun?: (run: {
+    readonly id: string;
+    readonly tenantId: string;
+  }) => Promise<'bridge' | 'legacy' | 'unrouted'>;
+  /**
+   * US11 unified-Session projection for accepted peer tasks (migration map
+   * §2: child Run + participant facts). Absent keeps legacy behavior; the
+   * composition root injects the real adapter over the session stores.
+   */
+  readonly sessionProjection?: A2ASessionProjection | null;
   /** REQUIRED: run store for reads/events. */
   readonly runStore: RunStore;
   /** REQUIRED: protocol fact store (InMemory or Pg over the P25b DDL). */
@@ -865,6 +878,8 @@ export function defineA2AProductionPlugin(
       agents,
       authorization,
       runService: deps.runService,
+      ...(deps.routeRun ? { routeRun: deps.routeRun } : {}),
+      ...(deps.sessionProjection ? { sessionProjection: deps.sessionProjection } : {}),
       runStore: deps.runStore,
       protocolStore: deps.protocolStore,
       peers: new LiveApprovedPeerDirectory(deps.peerApprovals),

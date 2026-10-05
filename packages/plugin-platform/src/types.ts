@@ -30,6 +30,13 @@ export interface PluginPackageRecord {
   readonly packageKey: string;
   readonly version: string;
   readonly digest: string;
+  /**
+   * R07: the immutable tree digest of the package's installed bytes in the
+   * harness package store — sealed at content-install time. A different
+   * domain from `digest` (the import manifest identity the dependency lock
+   * pins); content location uses THIS one.
+   */
+  readonly contentDigest?: string;
   readonly kind: string;
   readonly trust: PluginTrust;
   readonly manifest: Record<string, unknown>;

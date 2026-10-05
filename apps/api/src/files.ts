@@ -30,6 +30,7 @@ const placement = z.object({
   parentId: id.nullable(),
   name: name.optional()
 });
+const entry = z.object({ kind: z.enum(['attachment', 'document']), id });
 
 // Only user-owned Document attachments and working documents are discoverable.
 // Internal plugin bundles, trace archives and raw bucket keys are not files.
@@ -137,6 +138,59 @@ export class PgFileCatalog {
     };
   }
 
+  async get(actor: Actor, input: z.infer<typeof entry>) {
+    const readiness = await this.pool.query<{ ready: boolean }>(
+      "SELECT to_regclass('file_placements') IS NOT NULL AS ready"
+    );
+    const result = await this.pool.query<{
+      id: string;
+      name: string;
+      kind: 'attachment' | 'document';
+      media_type: string;
+      size_bytes: string;
+      version: string | null;
+      updated_at: Date;
+      parent_id: string | null;
+    }>(
+      readiness.rows[0]?.ready
+        ? `${sources}
+          SELECT s.id, COALESCE(p.name,s.name) AS name, s.kind, s.media_type,
+            s.size_bytes, s.version, s.updated_at, p.parent_id
+          FROM sources s LEFT JOIN file_placements p ON p.tenant_id=$1 AND p.owner_user_id=$2
+            AND p.source_kind=s.kind AND p.source_id=s.id
+          WHERE s.kind=$3 AND s.id=$4 LIMIT 1`
+        : `${sources}
+          SELECT s.*, NULL::text AS parent_id FROM sources s
+          WHERE s.kind=$3 AND s.id=$4 LIMIT 1`,
+      [actor.tenantId, actor.userId, input.kind, input.id]
+    );
+    const found = result.rows[0];
+    if (!found) throw new FileError(404, '文件不存在或不可访问');
+    let preview: string | undefined;
+    if (found.kind === 'document' && ['text/plain', 'text/markdown'].includes(found.media_type)) {
+      const content = await this.pool.query<{ content: Buffer }>(
+        `SELECT content FROM (
+           SELECT content FROM document_revisions
+           WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=$3
+           ORDER BY version DESC LIMIT 1
+         ) latest WHERE octet_length(content)<=1048576`,
+        [actor.tenantId, actor.userId, found.id]
+      );
+      preview = content.rows[0]?.content.toString('utf8');
+    }
+    return {
+      id: found.id,
+      name: found.name,
+      kind: found.kind,
+      mediaType: found.media_type,
+      sizeBytes: Number(found.size_bytes),
+      version: found.version === null ? null : Number(found.version),
+      updatedAt: found.updated_at.toISOString(),
+      parentId: found.parent_id,
+      preview
+    };
+  }
+
   async createFolder(actor: Actor, input: z.infer<typeof folder>) {
     if ((await this.ancestors(actor, input.parentId)).length >= 32)
       throw new FileError(400, '目录层级不能超过 32 层');
@@ -210,6 +264,9 @@ export function registerFileRoutes(
     });
     routes.get('/api/v1/files', (request) =>
       execute(request, (catalog, actor) => catalog.list(actor, browse.parse(request.query)))
+    );
+    routes.get('/api/v1/files/entry', (request) =>
+      execute(request, (catalog, actor) => catalog.get(actor, entry.parse(request.query)))
     );
     routes.post('/api/v1/files/folders', (request) =>
       execute(request, (catalog, actor) => catalog.createFolder(actor, folder.parse(request.body)))

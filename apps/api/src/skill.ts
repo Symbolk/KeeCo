@@ -33,6 +33,7 @@ export interface SkillRouteOptions {
 const ERROR_STATUS: Record<string, number> = {
   invalid_skill: 400,
   invalid_revision: 400,
+  invalid_manifest: 400,
   invalid_draft: 400,
   invalid_asset: 400,
   skill_not_found: 404,
@@ -40,6 +41,7 @@ const ERROR_STATUS: Record<string, number> = {
   skill_revoked: 409,
   revision_not_found: 404,
   skill_conflict: 409,
+  skill_key_conflict: 409,
   skill_unavailable: 503
 };
 
@@ -362,7 +364,21 @@ export function registerSkillRoutes(app: FastifyInstance, options: SkillRouteOpt
         key?: string;
         name?: string;
         description?: string;
+        instruction?: unknown;
       };
+      if (body.instruction !== undefined) {
+        if (typeof body.instruction !== 'string')
+          throw new SkillError('invalid_skill', 'Skill instruction must be text.');
+        const skill = await requireService().createFromInstruction({
+          tenantId: actor.tenantId,
+          actor: actor.userId,
+          ...(typeof body.key === 'string' ? { key: body.key } : {}),
+          name: typeof body.name === 'string' ? body.name : '',
+          description: typeof body.description === 'string' ? body.description : '',
+          instruction: body.instruction
+        });
+        return reply.code(201).send(skillWire(skill));
+      }
       const skill = await requireService().createSkill({
         tenantId: actor.tenantId,
         key: typeof body.key === 'string' ? body.key : '',

@@ -1,3 +1,5 @@
+import { sha256Hex } from '../crypto/sha256';
+
 export type WorkComponentAction = 'analyze' | 'capture_matter' | 'open_matter';
 export type WorkComponentSource =
   | { kind: 'inline'; label: string }
@@ -157,8 +159,7 @@ export function parseWorkComponent(raw: string): WorkComponent | undefined {
 
 export async function workComponentDigest(component: WorkComponent): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(component));
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return `sha256:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('')}`;
+  return `sha256:${await sha256Hex(bytes)}`;
 }
 
 export function componentSelection(component: WorkComponent, selectedIds: string[]) {

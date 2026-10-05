@@ -47,6 +47,16 @@ export interface McpCall {
   readonly signal?: AbortSignal;
   /** A synchronous notification consumer; throwing or exceeding the cap fails the call closed. */
   readonly onProgress?: (progress: Json) => void;
+  /**
+   * Observed-catalog notification (R08.6): invoked once per call with the
+   * server's freshly listed catalog BEFORE the tool lookup, so the
+   * projection authority (InstalledMcpOwner) reconciles the served tool set
+   * from what the server actually exposes right now. May be async; awaited
+   * before dispatch. An implementation that cannot record its projection
+   * throws — the call fails closed rather than executing against a catalog
+   * it refused to acknowledge.
+   */
+  readonly onCatalog?: (tools: readonly McpTool[]) => void | Promise<void>;
 }
 export interface McpCallOutcome {
   readonly replay: boolean;
@@ -538,6 +548,11 @@ export class McpClientRuntime {
     try {
       session = await this.open(invocation, approved, 'call', signal, input.toolName, record.id);
       const tools = await this.tools(session, approved, invocation, signal);
+      // R08.6: the freshly observed catalog feeds the projection authority
+      // before the tool lookup — a schema change or server-side withdrawal
+      // reconciles the served tool set from THIS observation, never from the
+      // prepare-time snapshot alone.
+      if (input.onCatalog) await input.onCatalog(tools);
       const tool = tools.find((candidate) => candidate.name === input.toolName);
       if (!tool) throw new McpBoundaryError('tool_missing');
       if (!this.validators.getValidator(tool.inputSchema)(args).valid)
@@ -682,4 +697,69 @@ export class McpClientRuntime {
       })()
     ));
   }
+}
+
+// ------------------------------------------------- capability statement
+
+/** Feature families of the MCP wire surface a client may or may not bridge. */
+export type McpFeatureName = 'tools' | 'resources' | 'prompts';
+
+/** One feature's support/refusal as a structured fact. */
+export interface McpFeatureSupport {
+  readonly feature: McpFeatureName;
+  readonly support: 'supported' | 'unsupported';
+  readonly reason: string;
+}
+
+/**
+ * Structured runtime capability statement (R08.6). The authority for what
+ * this process serves is the set of protocol operations McpClientRuntime
+ * actually implements — the statement DERIVES from that surface, so a
+ * feature is declared supported only when its operation family exists in
+ * code, and every unsupported feature carries its refusal reason instead of
+ * appearing as a bare constant.
+ */
+export interface McpRuntimeCapabilityStatement {
+  /** Protocol operations this runtime performs over the wire. */
+  readonly operations: readonly ('tools/list' | 'tools/call')[];
+  readonly features: readonly McpFeatureSupport[];
+}
+
+/**
+ * Derive the capability statement from a runtime's implemented surface.
+ * Defaults to the McpClientRuntime class itself; tests may pass a narrowed
+ * view to assert the derivation stays truthful.
+ */
+export function mcpRuntimeCapabilityStatement(
+  runtime: Pick<Partial<McpClientRuntime>, 'listTools' | 'call'> = McpClientRuntime.prototype
+): McpRuntimeCapabilityStatement {
+  const operations = [
+    ...(typeof runtime.listTools === 'function' ? (['tools/list'] as const) : []),
+    ...(typeof runtime.call === 'function' ? (['tools/call'] as const) : [])
+  ] as ('tools/list' | 'tools/call')[];
+  const toolsSupported = operations.includes('tools/list') && operations.includes('tools/call');
+  return {
+    operations,
+    features: [
+      {
+        feature: 'tools',
+        support: toolsSupported ? 'supported' : 'unsupported',
+        reason: toolsSupported
+          ? 'this runtime implements tools/list and tools/call over the approved transport'
+          : 'the tools operation family is not implemented by this runtime surface'
+      },
+      {
+        feature: 'resources',
+        support: 'unsupported',
+        reason:
+          'the installed MCP runtime serves tools only; resources are not bridged and are not advertised as tools'
+      },
+      {
+        feature: 'prompts',
+        support: 'unsupported',
+        reason:
+          'the installed MCP runtime serves tools only; prompts are not bridged and are not advertised as tools'
+      }
+    ]
+  };
 }

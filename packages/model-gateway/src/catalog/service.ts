@@ -26,6 +26,8 @@ export interface ProviderInput {
   readonly apiKey: string | null;
   readonly rpmLimit?: number | null;
   readonly tpmLimit?: number | null;
+  /** P12/B04: daily spend ceiling in micro-units; null = no cap. */
+  readonly spendLimitMicros?: number | null;
   readonly status?: 'active' | 'disabled';
 }
 
@@ -36,6 +38,7 @@ export interface ProviderUpdateInput {
   readonly apiKey?: string | null;
   readonly rpmLimit?: number | null;
   readonly tpmLimit?: number | null;
+  readonly spendLimitMicros?: number | null;
   readonly status?: 'active' | 'disabled';
 }
 
@@ -100,6 +103,7 @@ export interface ProviderView {
   readonly baseUrl: string;
   readonly rpmLimit: number | null;
   readonly tpmLimit: number | null;
+  readonly spendLimitMicros: number | null;
   readonly status: string;
   readonly ownerUserId: string | null;
   readonly hasCredential: boolean;
@@ -169,7 +173,9 @@ export class ModelCatalogService {
     private readonly store: ModelCatalogStore,
     private readonly credentials: ProviderCredentialResolver,
     private readonly probe: ProviderProbe,
-    private readonly policy: ModelAccessPolicy
+    private readonly policy: ModelAccessPolicy,
+    /** B04: fired after provider rows change so governed LLM routes refresh. */
+    private readonly onProvidersChanged?: () => void
   ) {}
 
   // ---- providers ----
@@ -191,6 +197,7 @@ export class ModelCatalogService {
       credentialRef: input.apiKey ? this.credentials.seal(input.apiKey) : '',
       rpmLimit: input.rpmLimit ?? null,
       tpmLimit: input.tpmLimit ?? null,
+      spendLimitMicros: input.spendLimitMicros ?? null,
       status: input.status ?? 'active',
       ownerUserId
     });
@@ -200,6 +207,7 @@ export class ModelCatalogService {
         409,
         `provider ${input.providerKey} already exists in this scope`
       );
+    this.onProvidersChanged?.();
     return this.providerView(created.provider);
   }
 
@@ -233,6 +241,7 @@ export class ModelCatalogService {
       ...(input.baseUrl !== undefined ? { baseUrl: input.baseUrl } : {}),
       ...(input.rpmLimit !== undefined ? { rpmLimit: input.rpmLimit } : {}),
       ...(input.tpmLimit !== undefined ? { tpmLimit: input.tpmLimit } : {}),
+      ...(input.spendLimitMicros !== undefined ? { spendLimitMicros: input.spendLimitMicros } : {}),
       ...(input.status !== undefined ? { status: input.status } : {}),
       // apiKey is write-only: present → re-seal; absent → leave the stored one.
       ...(input.apiKey !== undefined && input.apiKey !== null
@@ -247,6 +256,7 @@ export class ModelCatalogService {
     );
     if (!updated) throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
     return this.providerView(updated);
+    this.onProvidersChanged?.();
   }
 
   async deleteProvider(actor: CatalogActor, id: string): Promise<void> {
@@ -257,6 +267,7 @@ export class ModelCatalogService {
     );
     if (outcome === 'missing')
       throw new CatalogError('modelhub_not_found', 404, `provider ${id} not found`);
+    this.onProvidersChanged?.();
   }
 
   async discoverModels(actor: CatalogActor, providerId: string): Promise<DiscoveredModel[]> {
@@ -583,6 +594,7 @@ export class ModelCatalogService {
       baseUrl: provider.baseUrl,
       rpmLimit: provider.rpmLimit,
       tpmLimit: provider.tpmLimit,
+      spendLimitMicros: provider.spendLimitMicros,
       status: provider.status,
       ownerUserId: provider.ownerUserId,
       hasCredential: described.hasCredential,

@@ -120,6 +120,20 @@ export class InMemoryPluginPlatformStore implements PluginPlatformStore, Standar
     this.packages.set(record.id, { ...record });
   }
 
+  async sealContentDigest(
+    tenantId: string,
+    packageId: string,
+    contentDigest: string
+  ): Promise<void> {
+    const record = this.packages.get(packageId);
+    if (!record || record.tenantId !== tenantId)
+      throw new PluginPlatformError(
+        'plugin_not_found',
+        `plugin package ${packageId} not found for content sealing`
+      );
+    this.packages.set(packageId, { ...record, contentDigest });
+  }
+
   async findPackage(tenantId: string, id: string): Promise<PluginPackageRecord | undefined> {
     const record = this.packages.get(id);
     return record && record.tenantId === tenantId ? { ...record } : undefined;

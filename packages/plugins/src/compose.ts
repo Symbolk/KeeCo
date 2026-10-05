@@ -4,10 +4,10 @@ export interface CompositionPatch {
   readonly id?: string;
   readonly name?: string;
   readonly insert?: readonly CompositionEntry[];
-  readonly disabled?: boolean | null;
+  readonly disabled?: boolean | null | undefined;
   /** Replace the complete config; never merge permission arrays. */
   readonly config?: unknown;
-  readonly isolate?: Readonly<Record<string, true | string>>;
+  readonly isolate?: Readonly<Record<string, true | string>> | undefined;
 }
 
 const fields = new Set(['id', 'name', 'insert', 'disabled', 'config', 'isolate']);
@@ -71,7 +71,7 @@ export function composeProfile(
       ...old,
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...('config' in patch ? { config: structuredClone(patch.config) } : {}),
-      ...('isolate' in patch ? { isolate: structuredClone(patch.isolate) } : {}),
+      ...(patch.isolate !== undefined ? { isolate: structuredClone(patch.isolate) } : {}),
       ...(patch.disabled !== undefined ? { disabled: patch.disabled ?? false } : {})
     };
     validateEntry(next);

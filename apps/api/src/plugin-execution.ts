@@ -1,12 +1,19 @@
 /**
- * E01 round-6 — API ASSEMBLY adapter for the plugin execution接点. The target
- * itself (trusted-context verification, per-call operation bound, cancellation)
- * lives in @keeco/agent-runtime's execution domain
- * (`execution/plugin-target.ts`) so an independent worker imports the SAME
- * rules; this module only owns what belongs to the composition root: the
- * production registry of first-party executors.
+ * E01 round-6 / B03 — API ASSEMBLY adapter for the plugin execution 接点.
+ * The target itself (trusted-context verification, per-call operation bound,
+ * cancellation, pinned-epoch dispatch) lives in @keeco/agent-runtime's
+ * execution domain (`execution/plugin-target.ts`) so an independent worker
+ * imports the SAME rules; this module only owns what belongs to the
+ * composition root: the LIVE registry of first-party executors.
+ *
+ * B03: the registry replaces the startup-copied executor array. Consumers
+ * resolve at CALL time (`resolve`/`resolvePinned`); nothing snapshots the
+ * list into a target at boot, so a registered executor answers its first
+ * call the moment it registers, and a withdrawn executor stops answering
+ * while calls pinned to its epoch keep the retired instance (I-03, I-07).
  */
 export {
+  LiveExecutorRegistry,
   PluginExecutionTarget,
   createPluginTarget,
   externalEffectUnknown,
@@ -14,68 +21,97 @@ export {
   type PluginExternalUnknownResult,
   type PluginOperation,
   type PluginOperationContext,
-  type PluginOperationExecutor
+  type PluginOperationExecutor,
+  type PluginOperationExecutorResolver
 } from '@keeco/agent-runtime';
 
-import type { PluginOperationExecutor } from '@keeco/agent-runtime';
+import { LiveExecutorRegistry, type PluginOperationExecutor } from '@keeco/agent-runtime';
 
 /**
- * Production registry (E01 round-9 registration interface). First-party
- * plugin executors (Office via packages/office, the MCP adapter) register
- * themselves BEFORE the app assembles `createPluginTarget(trustedPluginExecutors)`
- * — the target snapshots the registry at construction, so registration must
- * happen during plugin/service module init, never after startup. The registry
- * starts EMPTY at process boot. The composition root registers first-party
- * Office (`keeco-office`) when Document+artifacts exist, and MCP executors
- * when `config.mcp.servedPackages` is non-empty. Until those fire, `plugin.*`
- * stays undeclared (unknown_capability) — never a success stand-in.
+ * The process's single first-party executor authority (E01 round-9
+ * interface, made live). The API builds its execution target OVER this
+ * registry — `canExecute`/`describeCapability`/`execute` all resolve through
+ * it, so all three answer the same version of every capability. The registry
+ * starts EMPTY at boot; absent executors leave `plugin.*` undeclared
+ * (unknown_capability), never a success stand-in.
  *
  * Writers' contract (Office/MCP):
  * ```ts
- * registerTrustedPluginExecutor({
+ * const withdraw = registerTrustedPluginExecutor({
  *   pluginKey: 'office',            // → capability 'plugin.office'
  *   version: '<capability version the target will declare>',
  *   operations: [{ name: 'fs.write', sideEffect: 'external-unknown',
  *     handler: async (context) => { … return record | externalEffectUnknown(reason, detail) } }],
  *   inputSchema: { … }              // optional base schema; `operation` enum is merged
  * });
+ * // owner unload: withdraw() — calls pinned to this epoch keep the instance
+ * // until the owner drops it after its bound work settles.
  * ```
- * Duplicate (pluginKey, version) registration throws at startup rather than
- * silently shadowing an earlier executor.
+ * A plugin key has one LIVE executor owner in this registry, regardless of
+ * version.
  */
-const trustedExecutorRegistry: PluginOperationExecutor[] = [];
+const registry = new LiveExecutorRegistry();
 
-export const trustedPluginExecutors: readonly PluginOperationExecutor[] = trustedExecutorRegistry;
+/** The live first-party authority; the composition root's target resolves through it. */
+export const trustedPluginExecutorRegistry: LiveExecutorRegistry = registry;
 
-export function registerTrustedPluginExecutor(executor: PluginOperationExecutor): void {
-  if (
-    trustedExecutorRegistry.some(
-      (existing) =>
-        existing.pluginKey === executor.pluginKey && existing.version === executor.version
-    )
-  )
-    throw new Error(
-      `trusted plugin executor ${executor.pluginKey}@${executor.version} is already registered; refusing to shadow it`
-    );
-  trustedExecutorRegistry.push(executor);
+/** Snapshot of the CURRENT registrations for read-model projections. */
+export function trustedPluginExecutors(): readonly PluginOperationExecutor[] {
+  return registry.list();
 }
 
-/** Composition-root rebuilds (tests calling buildApp again) replace the slot. */
-export function registerOrReplaceTrustedPluginExecutor(executor: PluginOperationExecutor): void {
-  unregisterTrustedPluginExecutor(executor.pluginKey, executor.version);
-  trustedExecutorRegistry.push(executor);
+/** The epoch callers seal into new bindings. */
+export function trustedExecutorEpoch(): number {
+  return registry.snapshotEpoch;
 }
 
-/** Drop a previous composition-root executor. No-op when the slot is empty. */
-export function unregisterTrustedPluginExecutor(pluginKey: string, version: string): void {
-  const index = trustedExecutorRegistry.findIndex(
-    (existing) => existing.pluginKey === pluginKey && existing.version === version
-  );
-  if (index >= 0) trustedExecutorRegistry.splice(index, 1);
+/**
+ * Register the live owner for a plugin key; returns the withdraw handle.
+ * Withdrawal retires the instance: new calls stop seeing it, calls sealed to
+ * its epoch keep it (B03).
+ */
+export function registerTrustedPluginExecutor(executor: PluginOperationExecutor): () => void {
+  const withdraw = registry.register(executor);
+  withdrawHandles.set(executor, withdraw);
+  return () => {
+    withdrawHandles.delete(executor);
+    withdraw();
+  };
 }
 
-/** Close-path: only this instance, so a newer rebuild is not yanked. */
+/** Drop a retired instance once nothing bound to its epoch remains. */
+export function dropRetiredTrustedPluginExecutor(executor: PluginOperationExecutor): void {
+  registry.drop(executor.pluginKey, executor);
+}
+
+/**
+ * Live withdraw handles by executor instance — the registry's register()
+ * returns the handle; this map lets the compat API reach it.
+ */
+const withdrawHandles = new Map<PluginOperationExecutor, () => void>();
+
+/** @internal track the handle alongside registerTrustedPluginExecutor. */
+export function registerTrustedPluginExecutorTracked(
+  executor: PluginOperationExecutor
+): () => void {
+  const withdraw = registry.register(executor);
+  withdrawHandles.set(executor, withdraw);
+  return () => {
+    withdrawHandles.delete(executor);
+    withdraw();
+  };
+}
+
+/**
+ * B03 compatibility: withdraw the exact live instance from the registry
+ * (pinned epochs keep the retired instance until explicitly dropped).
+ */
 export function unregisterTrustedPluginExecutorInstance(executor: PluginOperationExecutor): void {
-  const index = trustedExecutorRegistry.indexOf(executor);
-  if (index >= 0) trustedExecutorRegistry.splice(index, 1);
+  const withdraw = withdrawHandles.get(executor);
+  if (withdraw) {
+    withdrawHandles.delete(executor);
+    withdraw();
+    return;
+  }
+  registry.drop(executor.pluginKey, executor);
 }

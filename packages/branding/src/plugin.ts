@@ -1,8 +1,8 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import { BrandingService, type BrandingServiceDeps } from './service.js';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     branding: BrandingServiceHost;
   }

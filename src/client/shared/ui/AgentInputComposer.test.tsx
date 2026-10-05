@@ -55,6 +55,137 @@ function ComposerHarness({
 describe('AgentInputComposer', () => {
   afterEach(cleanup);
 
+  it.each(['iPhone', 'Android'])('portals mobile menus outside clipping cards on %s', (device) => {
+    const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
+    try {
+      render(<ComposerHarness onFilesSelected={vi.fn()} />);
+      fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+      const palette = screen.getByRole('menu', { name: '添加内容' });
+      expect(palette.parentElement).toBe(document.body);
+      expect(within(palette).getByRole('menuitem', { name: '附件' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: '选择执行权限' }));
+      const permission = screen.getByRole('menu', { name: '执行权限' });
+      expect(permission.closest('.agent-home-composer')).toBeNull();
+      expect(within(permission).getAllByRole('menuitemradio')).toHaveLength(3);
+    } finally {
+      cleanup();
+      userAgent.mockRestore();
+    }
+  });
+
+  it('hides the default mechanism and lets an alternative reset to it', () => {
+    const mode = {
+      id: 'react',
+      revision: '1',
+      name: 'ReAct',
+      summary: '',
+      mechanism: { name: 'ReAct', idea: 'Reason and act' },
+      packageKey: 'react',
+      providerVersion: '1'
+    };
+    const onReset = vi.fn();
+    const props = {
+      value: '',
+      onValueChange: vi.fn(),
+      onSubmit: vi.fn(),
+      runtimeModes: {
+        catalog: { revision: '1', defaultId: 'react', items: [] },
+        selected: mode,
+        onSelect: vi.fn(),
+        onReset,
+        onReload: vi.fn()
+      }
+    };
+    const { rerender } = render(
+      <AntdApp>
+        <AgentInputComposer {...props} />
+      </AntdApp>
+    );
+    expect(screen.queryByLabelText('已选执行机制')).toBeNull();
+    rerender(
+      <AntdApp>
+        <AgentInputComposer
+          {...props}
+          runtimeModes={{
+            ...props.runtimeModes,
+            selected: { ...mode, id: 'code', name: '代码编排' }
+          }}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '移除执行机制 代码编排，使用默认机制' }));
+    expect(onReset).toHaveBeenCalledOnce();
+    rerender(
+      <AntdApp>
+        <AgentInputComposer {...props} />
+      </AntdApp>
+    );
+    expect(screen.queryByLabelText('已选执行机制')).toBeNull();
+  });
+
+  it('searches loaded models across providers even when the selected provider failed to load', async () => {
+    const onModelChange = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="保留草稿"
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          modelId="deepseek"
+          onModelChange={onModelChange}
+          modelProviders={[
+            { id: 'deepseek-provider', name: 'DeepSeek', error: '加载失败' },
+            { id: 'personal', name: '个人服务', personal: true }
+          ]}
+          models={[
+            { modelId: 'deepseek', providerId: 'deepseek-provider', providerName: 'DeepSeek' },
+            {
+              modelId: 'qwen',
+              modelCatalogId: 'qwen-catalog',
+              displayName: 'Qwen Plus',
+              providerId: 'qwen-provider',
+              providerName: 'Qwen'
+            },
+            {
+              modelId: 'qwen-disabled',
+              displayName: 'Qwen Disabled',
+              providerId: 'qwen-provider',
+              providerName: 'Qwen',
+              unavailableReason: '模型已停用'
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*deepseek/ }));
+    expect(screen.getByText('加载失败')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索模型' }), {
+      target: { value: ' QWEN ' }
+    });
+    const results = screen.getByRole('group', { name: '模型搜索结果' });
+    expect(screen.queryByText('加载失败')).toBeNull();
+    const disabled = within(results).getByRole('menuitemradio', {
+      name: 'Qwen Disabled，供应商：Qwen'
+    }) as HTMLButtonElement;
+    expect(disabled.disabled).toBe(true);
+    fireEvent.click(disabled);
+    expect(onModelChange).not.toHaveBeenCalled();
+    expect(screen.getByText('搜索已加载的模型；个人供应商可点击加载更多模型。')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索模型' }), {
+      target: { value: '' }
+    });
+    expect(screen.getByText('加载失败')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索模型' }), {
+      target: { value: 'qwen plus' }
+    });
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Qwen Plus，供应商：Qwen' }));
+    expect(onModelChange).toHaveBeenCalledWith('qwen-catalog');
+    expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
+      '保留草稿'
+    );
+  });
+
   it('selects a personal upstream model immediately without a catalog import', async () => {
     const onModelChange = vi.fn();
     render(

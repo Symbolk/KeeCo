@@ -1,4 +1,4 @@
-import type { Context, Plugin } from 'cordis';
+import type { Context, Plugin } from '@keeco/cordis';
 import type { ExecutionReceipt } from '@keeco/contracts';
 import {
   PLUGIN_CAPABILITY_PREFIX,
@@ -113,3 +113,34 @@ export function createExecutionScopedTarget(
     }
   };
 }
+
+/**
+ * B09/R10.4 retirement record (§19.2 "只剩有删除条件的单向兼容层"):
+ *
+ * This per-call Cordis scope serves the LEGACY ledger dispatch loop. Its
+ * ownership is composition-lifecycle only — durable resources belong to
+ * their owners, and it adds no second authority. After R09 the mapping is
+ * exactly one: the legacy loop (whose `canServeRun` guard admits ONLY runs
+ * with the explicit legacy composition marker, `composition.publicationId
+ * === null`, plus database-less dev runs) → the targets assembled for it.
+ * No bridged run dispatches through this wrapper: bridge-path plugin
+ * execution composes inside the DSH generation (capability modules under
+ * the HarnessHost), and the sealed-unrouted remainder never reaches a
+ * legacy target. There is no second capability-fact source here either —
+ * canExecute/describeCapability/execute resolve through the inner target,
+ * whose plugin capabilities answer from the LiveExecutorRegistry at call
+ * time.
+ *
+ * DELETION CONDITION: when the explicitly-legacy Run population drains to
+ * zero (the marker is sealed only by database-less dev submission and
+ * historical rows already excluded by the R09 guards), the ledger loop —
+ * and with it this scoped wrapper — retires. The bridge path already
+ * tracks admission, in-flight leases, and drain through the HarnessHost;
+ * this file is the compatibility layer that keeps the remaining legacy
+ * runs honest (per-call fiber isolation + owner-confirmed release receipt)
+ * until then.
+ *
+ * Until then, this layer's release receipt remains the F4-visible proof that
+ * the per-execution composition was torn down — never a claim about the
+ * underlying resources.
+ */

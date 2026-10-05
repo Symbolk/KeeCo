@@ -258,6 +258,57 @@ async function seed(store: AgentPlatformStore, spec: AgentSpec = graphSpec()) {
   };
 }
 function contract(make: () => Promise<AgentPlatformStore>) {
+  it('requires live graph-runtime conformance during both validation and admission commit', async () => {
+    const h = await seed(await make());
+    const built = await h.builder.construct(actor, h.input);
+    const target = { agentId: h.agent.id, candidateId: built.run.candidateId! };
+    let checks = 0;
+    const admission = new AgentAdmissionService(
+      h.store,
+      new CandidateConfigurationService(h.store),
+      async () => true,
+      undefined,
+      (plan) => {
+        expect(plan.definition).toEqual(graphSpec());
+        checks++;
+        if (checks > 1)
+          throw Object.assign(new Error('runtime unavailable'), {
+            code: 'native_execution_unsupported'
+          });
+      }
+    );
+    await expect(admission.requestAdmission(actor, target)).rejects.toMatchObject({
+      code: 'native_execution_unsupported'
+    });
+    expect(checks).toBe(2);
+    expect(
+      await h.store.listDecisionsForCandidate(actor.tenantId, target.candidateId)
+    ).toHaveLength(0);
+  });
+
+  it('does not waive authored extra suites when the graph runtime is available', async () => {
+    const spec = graphSpec();
+    spec.evaluationPolicy.requiredSuites = ['safety'];
+    const h = await seed(await make(), spec);
+    const built = await h.builder.construct(actor, h.input);
+    const admission = new AgentAdmissionService(
+      h.store,
+      new CandidateConfigurationService(h.store),
+      async () => true,
+      undefined,
+      () => {}
+    );
+    const result = await admission.requestAdmission(actor, {
+      agentId: h.agent.id,
+      candidateId: built.run.candidateId!
+    });
+    expect(result.decision.outcome).toBe('denied');
+    expect(result.revision).toBeNull();
+    const evidence = await h.store.listEvidence(actor.tenantId, h.agent.id, built.run.candidateId!);
+    expect(evidence.find((row) => row.suite === 'sandbox-conformance')?.result).toBe('passed');
+    expect(evidence.find((row) => row.suite === 'safety')?.result).toBe('inconclusive');
+  });
+
   it('persists one graph construction under retries and reloads the exact plan, with real admission still refusing unsupported runtime semantics', async () => {
     const h = await seed(await make());
     const results = await Promise.all(
@@ -351,7 +402,10 @@ describePg('native graph construction (isolated PostgreSQL)', () => {
     const old = await h.builder.build(actor, h.input);
     const before = (await pool.query('SELECT * FROM agent_artifact_revisions')).rows;
     // This test owns a disposable schema and intentionally rehearses a data-rewriting upgrade.
-    await migrate(pool, resolve('migrations'), config.schema, { allowUuidV7DataRewrite: true });
+    await migrate(pool, resolve('migrations'), config.schema, {
+      allowUuidV7DataRewrite: true,
+      allowRuntimeIdentityRename: true
+    });
     expect((await pool.query('SELECT * FROM agent_artifact_revisions')).rows).toEqual(before);
     const source = graphSpec();
     source.instructions.system = 'x'.repeat(1_100_000);

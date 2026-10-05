@@ -38,8 +38,8 @@ export function capabilitySideEffect(
 export interface ExecutionRuntimeContext {
   readonly signal?: AbortSignal;
   /**
-   * Live model text. Present only for a collaboration run whose transport
-   * publishes `output.delta`. Adapters call it synchronously per chunk.
+   * Live model text for Session previews or the legacy collaboration transport.
+   * Adapters call it synchronously per chunk.
    */
   onModelDelta?: (delta: ModelStreamDelta) => void;
   /** Flush chunks still buffered when the model call settles. */
@@ -144,6 +144,26 @@ function receipt(
  * (including model calls through the injected ModelClient). It is NOT a
  * security boundary: it must only ever hold trusted code. Untrusted plugin
  * execution stays refused until the isolated host exists.
+ *
+ * R10.5 authority record — consolidation is NOT retirement. Construction is
+ * consolidated to `assembleExecutionTargets` (execution-plane bootstrap), but
+ * this target remains a LIVE execution authority with exactly this scope:
+ *
+ * - UNIQUE AUTHORITY: the in-process first-party surface for the LEGACY
+ *   ledger dispatch loop — `model.generate` routing plus the builtin test
+ *   capabilities. The bridge loop's model calls run through the DSH
+ *   generation's own adapters (GovernedLlmAdapter), never through this
+ *   target; a published target can never shadow the governed model path
+ *   (validated at assembly).
+ * - ALLOWED RUN CATEGORIES (post-R09): runs carrying the EXPLICIT legacy
+ *   composition marker (`composition.publicationId === null` — R09.4) and
+ *   database-less dev/--once runs where every run is legacy. The legacy
+ *   loop's `canServeRun` guard excludes bridged runs and sealed-unrouted
+ *   runs, so no run with a sealed publication executes here.
+ * - BOUNDARIES: trusted code only (never a tenant boundary); model
+ *   invocations execute as the run principal from the service-written
+ *   invocation context, never as the worker identity; its retirement
+ *   condition is the legacy loop's own retirement, not the factory merge.
  */
 export class LocalTrustedTarget implements ExecutionTarget {
   readonly id: string;
@@ -181,11 +201,15 @@ export class LocalTrustedTarget implements ExecutionTarget {
       let streamedContent = false;
       let streamedText = false;
       let streamedReasoning = false;
+      const receivedText: string[] = [];
+      const receivedReasoning: string[] = [];
       const onDelta = runtime?.onModelDelta
         ? (delta: ModelStreamDelta) => {
             if (delta.text || delta.reasoning) streamedContent = true;
             if (delta.text) streamedText = true;
             if (delta.reasoning) streamedReasoning = true;
+            if (delta.text) receivedText.push(delta.text);
+            if (delta.reasoning) receivedReasoning.push(delta.reasoning);
             runtime.onModelDelta!(delta);
           }
         : undefined;
@@ -222,7 +246,20 @@ export class LocalTrustedTarget implements ExecutionTarget {
           output: response as unknown as Record<string, unknown>
         });
       } catch (error) {
-        return receipt(command, 'failed', {
+        const canceled = isProviderHttpError(error) && error.code === 'provider_cancelled';
+        return receipt(command, canceled ? 'canceled' : 'failed', {
+          // These are provider deltas already observed by this dispatch,
+          // never a reconstructed answer or an executable partial tool call.
+          ...(receivedText.length || receivedReasoning.length
+            ? {
+                output: {
+                  content: receivedText.join(''),
+                  reasoning: receivedReasoning.join(''),
+                  toolCalls: [],
+                  partial: true
+                }
+              }
+            : {}),
           error: {
             code: isProviderHttpError(error) ? error.code : 'model_error',
             message: error instanceof Error ? error.message : 'model failed'

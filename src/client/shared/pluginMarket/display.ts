@@ -98,6 +98,14 @@ export function installedPackageToDisplay(
   plugin: InstalledPluginPackage,
   contextKind: DisplayContextKind = 'enterprise'
 ): PluginDisplayDocument {
+  if (
+    (plugin.managedBy === 'composition' || plugin.managedBy === 'cordis-native') &&
+    plugin.cordisDocument
+  )
+    return {
+      ...plugin.cordisDocument,
+      context: { ...plugin.cordisDocument.context, kind: contextKind }
+    };
   const digest = plugin.manifestDigest;
   return {
     schemaVersion: 'tlaic.plugin.display/v1',

@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { defineConfig } from 'vitest/config';
+import { brandingAssetDefines } from './brandingAssets';
 
 const sharedRoot = path.resolve(__dirname, 'shared');
 const sharedAliases = [
@@ -33,6 +34,7 @@ const sharedAliases = [
 
 /** Unified client Vitest config for `npm run test -w @keeco/client`. */
 export default defineConfig({
+  define: brandingAssetDefines,
   resolve: {
     alias: [
       {

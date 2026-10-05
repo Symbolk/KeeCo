@@ -1,0 +1,809 @@
+import type { SessionAdmissionStore, SessionService, SessionStore } from '@keeco/session';
+import { SessionRunProjection, type RunSettlementFacts } from '@keeco/session';
+import {
+  projectSessionModelMessage,
+  projectLegacySessionModelMessage
+} from './session-messages.js';
+
+/**
+ * US04 session advance: one convergence pass over one session, integrating
+ * mechanisms that already exist — the ledger (run facts), the admission store
+ * (input evidence), the session service (queue claim / resume) and the bridge
+ * (steer delivery). It owns no state and adds no ledger; every outcome is
+ * honest evidence, never a fabricated completion.
+ */
+
+/** Terminal/execution facts the scheduler needs about a bound run. */
+export interface RunFacts {
+  readonly runId: string;
+  readonly status: string;
+  readonly executionKind: string | null;
+  readonly runRole: string;
+  readonly output: string | null;
+  readonly sourceInputSeq?: number;
+  readonly adoptedSteerInputIds?: readonly string[];
+  readonly calls?: readonly import('@keeco/agent-runtime').CallRecord[];
+  readonly nativeCalls?: readonly import('@keeco/harness').CallCorrelationRecord[];
+  readonly tools?: readonly import('@keeco/agent-runtime').BoundTool[];
+  readonly skills?: readonly {
+    skillId: string;
+    revisionId: string;
+    name?: string;
+    description?: string;
+  }[];
+  readonly failure: { readonly code: string; readonly message: string } | null;
+}
+
+/** Read-only run facts from the single execution authority (the ledger). */
+export interface RunFactsPort {
+  getRun(tenantId: string, runId: string): Promise<RunFacts | null>;
+}
+
+/** Why a steer delivery did not land (each keeps the input's honest state). */
+export type SteerDeliveryOutcome =
+  | 'delivered'
+  | 'run_not_found'
+  | 'run_not_live'
+  | 'not_bridge_run'
+  | 'delivery_refused'
+  | 'steer_not_supported';
+
+/**
+ * Steer delivery seam. Harness runs go over the EXISTING bridged-run input
+ * protocol (agent_run_inputs + session mapping fence); legacy-loop runs go
+ * over AgentRunService.steerInput, which CAS-appends the supplementary text
+ * to the live driver transcript so the run's NEXT model call is built from
+ * state that already carries it (US08). A kind this port cannot serve stays
+ * deferred evidence (the input keeps its accepted state and the scheduler
+ * retries) until the run settles, when the projection rejects it with
+ * `target_settled`.
+ */
+export interface SteerDeliveryPort {
+  deliver(input: {
+    tenantId: string;
+    runId: string;
+    inputId: string;
+    text: string;
+  }): Promise<SteerDeliveryOutcome>;
+}
+
+export interface SessionAdvanceOptions {
+  readonly service: SessionService;
+  readonly admission: SessionAdmissionStore;
+  readonly store: SessionStore;
+  readonly runs: RunFactsPort;
+  /** Absent ⇒ steer inputs keep their deferred evidence (honest no-op). */
+  readonly steer?: SteerDeliveryPort | undefined;
+  readonly delegations?: Pick<import('@keeco/session').SessionDelegationStore, 'listDelegations'>;
+  /**
+   * G1 convergence: fan multi-agent inputs whose inline fan-out was lost
+   * (crash between run submit and delegation create) out to their per-agent
+   * children. Absent ⇒ no convergence in this composition (honest no-op) —
+   * wired to SessionDelegation.fanoutAgentSelections at the composition roots.
+   */
+  readonly fanoutAgents?: (scope: { tenantId: string }, sessionId: string) => Promise<void>;
+  /**
+   * A scheduled input older than this with no run claim is treated as a
+   * crashed delivery (R03/R05) and re-queued for the resume pass. The grace
+   * keeps the scheduler from racing a legitimately in-flight submission
+   * (accept commits before deliver by design).
+   */
+  readonly requeueGraceMs?: number;
+  readonly now?: () => Date;
+}
+
+const TERMINAL = new Set(['succeeded', 'failed', 'canceled']);
+
+/** Capture human-readable skill metadata when adoption is recorded, not on every render. */
+export async function describeSessionSkills(
+  pool: import('pg').Pool,
+  tenantId: string,
+  pins: readonly { skillId: string; revisionId: string }[]
+): Promise<
+  readonly { skillId: string; revisionId: string; name?: string; description?: string }[]
+> {
+  if (!pins.length) return pins;
+  const result = await pool.query<{ id: string; name: string; description: string }>(
+    'SELECT id, name, description FROM skills WHERE tenant_id=$1 AND id=ANY($2::text[])',
+    [tenantId, pins.map((pin) => pin.skillId)]
+  );
+  const metadata = new Map(result.rows.map((row) => [row.id, row]));
+  return pins.map((pin) => ({
+    ...pin,
+    ...(metadata.has(pin.skillId)
+      ? {
+          name: metadata.get(pin.skillId)!.name,
+          description: metadata.get(pin.skillId)!.description
+        }
+      : {})
+  }));
+}
+
+export async function recordSessionSkillAdoption(
+  store: SessionStore,
+  input: {
+    tenantId: string;
+    runId: string;
+    context?: { sessionId: string; sourceInputSeq?: number };
+    occurredAt?: Date;
+    parentItemId?: string;
+    skills: readonly { skillId: string; revisionId: string; name?: string; description?: string }[];
+  }
+): Promise<void> {
+  const context = input.context;
+  if (!context) return;
+  for (const skill of input.skills) {
+    const eventId = `skill:${input.runId}:${skill.revisionId}:context-applied`;
+    await store.appendEvents({ tenantId: input.tenantId }, context.sessionId, [
+      {
+        eventId,
+        type: 'skill.applied',
+        source: { kind: 'run', id: input.runId, eventId },
+        actor: { type: 'service', id: 'native-prompt' },
+        itemId: eventId,
+        payload: {
+          ...(input.parentItemId ? { parentItemId: input.parentItemId } : {}),
+          runId: input.runId,
+          title: skill.name ? `载入技能 ${skill.name}` : '载入技能',
+          status: 'succeeded',
+          ...(input.occurredAt ? { timelineAt: input.occurredAt.toISOString() } : {}),
+          sourceInputSeq: context.sourceInputSeq ?? null,
+          detail: JSON.stringify({
+            skillId: skill.skillId,
+            ...(skill.name ? { name: skill.name } : {}),
+            ...(skill.description ? { description: skill.description } : {}),
+            revisionId: skill.revisionId,
+            adoption: 'prompt_context'
+          })
+        },
+        occurredAt: input.occurredAt ?? new Date()
+      }
+    ]);
+  }
+}
+
+/**
+ * G3 plugin adoption facts: one timeline row per plugin installation the
+ * run's OWN durable binding sealed — the same ledger facts the call
+ * projection annotates, so a plugin selected at admission and actually bound
+ * leaves evidence even before any call dispatches against it. Built-in
+ * capabilities (plugin = null) are not plugin adoptions. Idempotent by event
+ * id; a re-bound control version is a new adoption fact by design.
+ */
+export async function recordSessionPluginAdoption(
+  store: SessionStore,
+  input: {
+    tenantId: string;
+    sessionId: string;
+    runId: string;
+    sourceInputSeq?: number | null;
+    tools: readonly import('@keeco/agent-runtime').BoundTool[];
+  }
+): Promise<void> {
+  const seen = new Set<string>();
+  for (const tool of input.tools) {
+    const plugin = tool.plugin;
+    if (!plugin) continue;
+    const controlVersion = plugin.installationControlVersion;
+    if (seen.has(plugin.installationId)) continue;
+    seen.add(plugin.installationId);
+    const eventId = `plugin:${input.runId}:${plugin.installationId}:${controlVersion}:bound`;
+    await store.appendEvents({ tenantId: input.tenantId }, input.sessionId, [
+      {
+        eventId,
+        type: 'plugin.applied',
+        source: { kind: 'run', id: input.runId, eventId },
+        actor: { type: 'service', id: 'execution-binding' },
+        itemId: eventId,
+        payload: {
+          runId: input.runId,
+          title: `载入插件 ${plugin.packageKey}`,
+          status: 'succeeded',
+          ...(input.sourceInputSeq !== null && input.sourceInputSeq !== undefined
+            ? { sourceInputSeq: input.sourceInputSeq }
+            : {}),
+          detail: JSON.stringify({
+            pluginId: plugin.packageKey,
+            installationId: plugin.installationId,
+            controlVersion,
+            operations: [...tool.operations],
+            packageVersion: plugin.packageVersion,
+            adoption: 'execution_binding'
+          })
+        },
+        occurredAt: new Date()
+      }
+    ]);
+  }
+}
+
+export class SessionAdvance {
+  private readonly service: SessionService;
+  private readonly admission: SessionAdmissionStore;
+  private readonly store: SessionStore;
+  private readonly runs: RunFactsPort;
+  private readonly steer: SteerDeliveryPort | undefined;
+  private readonly delegations: SessionAdvanceOptions['delegations'];
+  private readonly fanoutAgents: SessionAdvanceOptions['fanoutAgents'];
+  private readonly projection: SessionRunProjection;
+  private readonly requeueGraceMs: number;
+  private readonly now: () => Date;
+  /** Call events this process already appended, per session (bounded). */
+  private readonly appendedCalls = new Map<string, Set<string>>();
+  /** One activity refresh per session at a time, shared by every reader. */
+  private readonly refreshes = new Map<string, { at: number; pending?: Promise<void> }>();
+
+  constructor(options: SessionAdvanceOptions) {
+    this.service = options.service;
+    this.admission = options.admission;
+    this.store = options.store;
+    this.runs = options.runs;
+    this.steer = options.steer;
+    this.delegations = options.delegations;
+    this.fanoutAgents = options.fanoutAgents;
+    this.projection = new SessionRunProjection({
+      store: options.store,
+      admission: options.admission
+    });
+    this.requeueGraceMs = options.requeueGraceMs ?? 30_000;
+    this.now = options.now ?? (() => new Date());
+  }
+
+  /**
+   * Advance one session: project the mainline's settlement, deliver pending
+   * steers, then (only with a free mainline slot) claim the next queued
+   * input. Each stage is independently idempotent; a crash between stages
+   * loses nothing (the next pass re-derives everything from durable facts).
+   */
+  async advanceSession(
+    scope: { tenantId: string },
+    sessionId: string
+  ): Promise<{
+    projected: boolean;
+    steersDelivered: number;
+    resumed: boolean;
+  }> {
+    await this.service.reconcileControls(scope, sessionId);
+    await this.service.reconcileAuthorization(scope, sessionId);
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session || session.lifecycle !== 'open') {
+      return { projected: false, steersDelivered: 0, resumed: false };
+    }
+    if (session.dispatchPaused) await this.service.reconcileStopped(scope, sessionId);
+    let projected = false;
+    // 1. Terminal projection for the recorded mainline (idempotent by event id).
+    if (session.mainRunId) {
+      const run = await this.runs.getRun(scope.tenantId, session.mainRunId);
+      if (run && !TERMINAL.has(run.status)) {
+        await this.projection.projectRunStarted(
+          scope,
+          sessionId,
+          { runId: run.runId, runRole: run.runRole },
+          this.now()
+        );
+      }
+      if (run && run.runRole !== 'child') {
+        await this.projectCalls(scope, sessionId, run);
+        // G3: mainline plugin adoption facts from the run's own binding (B09:
+        // delegation children stay trace work — their call rows already
+        // annotate plugin provenance and never write main history).
+        await recordSessionPluginAdoption(this.store, {
+          tenantId: scope.tenantId,
+          sessionId,
+          runId: run.runId,
+          sourceInputSeq: run.sourceInputSeq ?? null,
+          tools: run.tools ?? []
+        });
+      }
+      if (run && TERMINAL.has(run.status)) {
+        const facts: RunSettlementFacts = {
+          runId: run.runId,
+          runRole: run.runRole,
+          status: run.status as 'succeeded' | 'failed' | 'canceled',
+          output: run.output,
+          modelMessageProjection: run.nativeCalls?.some((call) => call.kind === 'model') ?? false,
+          ...(run.adoptedSteerInputIds ? { adoptedSteerInputIds: run.adoptedSteerInputIds } : {}),
+          ...(run.sourceInputSeq !== undefined ? { sourceInputSeq: run.sourceInputSeq } : {}),
+          failure: run.failure
+        };
+        const result = await this.projection.projectRunSettlement(
+          scope,
+          sessionId,
+          facts,
+          this.now()
+        );
+        projected = result.projected;
+      }
+    }
+    // 1.5 Open-evidence runs that are no longer the mainline: under burst
+    // mainline turnover a settled run can be replaced (setMainRun) before any
+    // pass projected its settlement, wedging the input it claimed in
+    // runtime_received forever — only mainRunId was projected. Every run that
+    // still owes evidence convergence gets its settlement here; projection is
+    // idempotent by event id, so a run already settled as mainline replays as
+    // a no-op (US14 X03 wedge).
+    for (const runId of await this.openEvidenceRunIds(scope, sessionId)) {
+      if (runId === session.mainRunId) continue;
+      const run = await this.runs.getRun(scope.tenantId, runId);
+      if (!run || !TERMINAL.has(run.status)) continue;
+      await this.projectCalls(scope, sessionId, run);
+      const facts: RunSettlementFacts = {
+        runId: run.runId,
+        runRole: run.runRole,
+        status: run.status as 'succeeded' | 'failed' | 'canceled',
+        output: run.output,
+        modelMessageProjection: run.nativeCalls?.some((call) => call.kind === 'model') ?? false,
+        ...(run.adoptedSteerInputIds ? { adoptedSteerInputIds: run.adoptedSteerInputIds } : {}),
+        ...(run.sourceInputSeq !== undefined ? { sourceInputSeq: run.sourceInputSeq } : {}),
+        failure: run.failure
+      };
+      const result = await this.projection.projectRunSettlement(
+        scope,
+        sessionId,
+        facts,
+        this.now()
+      );
+      projected = projected || result.projected;
+    }
+    // 1.6 G1 multi-agent convergence: inputs whose inline fan-out was lost
+    //     (a crash between run submit and delegation create) get their
+    //     per-agent children here — deterministic delegation ids replay, so
+    //     this stage only ever converges, never duplicates. Isolated like
+    //     every other stage: a fan-out failure must not block projection.
+    if (this.fanoutAgents) {
+      try {
+        await this.fanoutAgents(scope, sessionId);
+      } catch {
+        // The next pass retries; nothing here is authoritative.
+      }
+    }
+    // Child execution is trace work, never a competing mainline response.
+    const delegationRecords = (await this.delegations?.listDelegations(scope, sessionId)) ?? [];
+    for (const delegation of delegationRecords) {
+      const parent = await this.runs.getRun(scope.tenantId, delegation.parentRunId);
+      const parentDelegation = delegationRecords.find(
+        (d) => d.childRunId === delegation.parentRunId
+      );
+      const child = delegation.childRunId
+        ? await this.runs.getRun(scope.tenantId, delegation.childRunId)
+        : null;
+      const eventId = `delegation:${delegation.id}:trace:${delegation.updatedAt.toISOString()}:${delegation.state}`;
+      const status = delegation.state === 'settled' ? 'succeeded' : delegation.state;
+      await this.store.appendEvents(scope, sessionId, [
+        {
+          eventId,
+          type: 'delegation.updated',
+          source: { kind: 'delegation', id: delegation.id, eventId },
+          actor: { type: 'service', id: 'run-projection' },
+          itemId: `delegation:${delegation.id}`,
+          payload: {
+            delegationId: delegation.id,
+            title: delegation.taskPrompt,
+            status,
+            ...(parentDelegation ? { parentItemId: `delegation:${parentDelegation.id}` } : {}),
+            sourceInputSeq: parent?.sourceInputSeq ?? null,
+            detail: JSON.stringify({
+              kind: delegation.kind,
+              depth: delegation.depth,
+              waitFor: delegation.waitFor,
+              resourceKeys: delegation.resourceKeys,
+              resultValid: delegation.resultValid,
+              failure: delegation.failure,
+              result: JSON.stringify(delegation.result ?? null).slice(0, 16_384),
+              truncated: JSON.stringify(delegation.result ?? null).length > 16_384
+            })
+          },
+          occurredAt: delegation.updatedAt
+        }
+      ]);
+      if (child) await this.projectCalls(scope, sessionId, child, `delegation:${delegation.id}`);
+    }
+    // 2. Steer delivery for accepted, unclaimed steer inputs.
+    const steersDelivered = session.dispatchPaused
+      ? 0
+      : await this.deliverPendingSteers(scope, sessionId);
+    // 2.5 Crashed-delivery recovery: a scheduled input past the grace window
+    //     with no run claim goes back to the queue (R03/R05) — same-token
+    //     idempotency makes a late duplicate delivery harmless anyway.
+    await this.requeueAbandonedScheduled(scope, sessionId);
+    // 3. Queue claim: only when no live mainline holds the slot (F03). The
+    //    service's claim+deliver re-checks atomically, so a raced run binding
+    //    re-queues rather than forcing a second mainline.
+    let resumed = false;
+    if (!session.dispatchPaused && !(await this.admission.liveRootRun(scope, sessionId))) {
+      resumed = await this.service.resumeSession(scope, sessionId);
+    }
+    return { projected, steersDelivered, resumed };
+  }
+
+  /**
+   * Run ids that still owe input evidence convergence: every input in an
+   * open-evidence state names its claiming (or steer-adopting) run in its
+   * claim. Mirrors run-projection's OPEN_EVIDENCE_STATUSES — kept local so
+   * this stays a read over admission facts, not a second authority.
+   */
+  private async openEvidenceRunIds(
+    scope: { tenantId: string },
+    sessionId: string
+  ): Promise<Set<string>> {
+    const runIds = new Set<string>();
+    let afterSeq = 0;
+    for (;;) {
+      const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
+      for (const input of page) {
+        // An adoption may have committed before its Session ACK. Include its
+        // target even after the mainline moved on, so terminal receipts recover.
+        if (input.kind === 'steer' && input.status === 'accepted' && input.targetRunId)
+          runIds.add(input.targetRunId);
+        if (input.status !== 'runtime_received' && input.status !== 'applied') continue;
+        const claim = input.claim as { claimedByRun?: string; adoptedByRun?: string } | null;
+        if (claim?.claimedByRun) runIds.add(claim.claimedByRun);
+        if (claim?.adoptedByRun) runIds.add(claim.adoptedByRun);
+      }
+      if (page.length < 1000) break;
+      afterSeq = page[page.length - 1]!.inputSeq;
+    }
+    return runIds;
+  }
+
+  /** Refresh the read model while dispatch is still awaiting a long model/tool call.
+   * This projects existing facts only; it never advances or submits work. */
+  async refreshActivity(scope: { tenantId: string }, sessionId: string): Promise<void> {
+    // Every open stream and items read asks for this. Readers share one
+    // in-flight refresh, and a refresh finished within the last second
+    // already reflects facts at least that recent.
+    const key = `${scope.tenantId}\u0000${sessionId}`;
+    const state = this.refreshes.get(key);
+    if (state?.pending) return state.pending;
+    if (state && Date.now() - state.at < 1_000) return;
+    const pending = this.refreshActivityNow(scope, sessionId).finally(() => {
+      this.refreshes.set(key, { at: Date.now() });
+      if (this.refreshes.size > 4096) this.refreshes.clear();
+    });
+    this.refreshes.set(key, { at: state?.at ?? 0, pending });
+    return pending;
+  }
+
+  private async refreshActivityNow(scope: { tenantId: string }, sessionId: string): Promise<void> {
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session?.mainRunId || session.lifecycle !== 'open') return;
+    const run = await this.runs.getRun(scope.tenantId, session.mainRunId);
+    if (!run || run.runRole === 'child') return;
+    await this.projectCalls(scope, sessionId, run);
+    await recordSessionPluginAdoption(this.store, {
+      tenantId: scope.tenantId,
+      sessionId,
+      runId: run.runId,
+      sourceInputSeq: run.sourceInputSeq ?? null,
+      tools: run.tools ?? []
+    });
+  }
+
+  private async projectCalls(
+    scope: { tenantId: string },
+    sessionId: string,
+    run: RunFacts,
+    parentItemId?: string
+  ): Promise<void> {
+    for (const call of run.calls ?? []) {
+      // This is evidence from the persisted model input, not the configured
+      // skill list. Old calls without adoption evidence are not backfilled.
+      const context = call.input['context'];
+      const applied =
+        context && typeof context === 'object' && 'appliedSkills' in context
+          ? context.appliedSkills
+          : undefined;
+      if (call.kind === 'model' && Array.isArray(applied)) {
+        const skills = (run.skills ?? []).filter((pin) =>
+          applied.some(
+            (entry: unknown) =>
+              entry &&
+              typeof entry === 'object' &&
+              'skillId' in entry &&
+              'revisionId' in entry &&
+              entry.skillId === pin.skillId &&
+              entry.revisionId === pin.revisionId
+          )
+        );
+        await recordSessionSkillAdoption(this.store, {
+          tenantId: scope.tenantId,
+          runId: run.runId,
+          context: {
+            sessionId,
+            ...(run.sourceInputSeq !== undefined ? { sourceInputSeq: run.sourceInputSeq } : {})
+          },
+          skills,
+          occurredAt: call.createdAt,
+          ...(parentItemId ? { parentItemId } : {})
+        });
+      }
+      await this.appendCallEvent(scope, sessionId, [
+        {
+          eventId: `call:${call.id}:${call.updatedAt.toISOString()}:${call.status}`,
+          type: 'call.updated',
+          source: {
+            kind: 'run',
+            id: run.runId,
+            eventId: `call:${call.id}:${call.updatedAt.toISOString()}:${call.status}`
+          },
+          actor: { type: 'service', id: 'run-projection' },
+          itemId: `call:${call.id}`,
+          payload: {
+            ...(parentItemId ? { parentItemId } : {}),
+            runId: run.runId,
+            callId: call.id,
+            tool: call.capabilityId,
+            status: call.status,
+            attemptCount: call.attemptCount,
+            timelineAt: call.createdAt.toISOString(),
+            sourceInputSeq: run.sourceInputSeq ?? null,
+            // Approval state rides the item payload (not the detail JSON): the
+            // session UI decides pending approvals from the projection alone.
+            // decideApproval bumps updated_at, so the decision re-emits this
+            // event with a fresh eventId and the decided status propagates.
+            ...(call.approval
+              ? {
+                  approval: {
+                    status: call.approval.status,
+                    requestDigest: call.approval.requestDigest,
+                    requestedAt: call.approval.requestedAt,
+                    decidedAt: call.approval.decidedAt,
+                    decidedBy: call.approval.decidedBy ?? null,
+                    ...(call.approval.mode ? { mode: call.approval.mode } : {})
+                  }
+                }
+              : {}),
+            detail: JSON.stringify({
+              capabilityVersion: call.capabilityVersion,
+              plugin:
+                run.tools?.find((tool) => tool.capability === call.capabilityId)?.plugin ?? null,
+              kind: call.kind,
+              attempts: call.attemptCount,
+              effect: call.sideEffect,
+              parameters: JSON.stringify(call.input).slice(0, 16_384),
+              output: JSON.stringify(call.result).slice(0, 16_384),
+              truncated:
+                JSON.stringify(call.input).length > 16_384 ||
+                JSON.stringify(call.result).length > 16_384,
+              error: call.error?.message ?? null
+            })
+          },
+          occurredAt: call.updatedAt
+        }
+      ]);
+      await projectLegacySessionModelMessage(this.store, scope, sessionId, run, call);
+      if (
+        call.capabilityId === 'agent.plan' &&
+        call.status === 'succeeded' &&
+        Array.isArray(call.input['steps'])
+      )
+        await this.projectPlan(scope, sessionId, run, call.id, call.result, call.updatedAt);
+    }
+    for (const call of [...(run.nativeCalls ?? [])].sort(
+      (a, b) =>
+        (a.intentRecordedAt ?? '').localeCompare(b.intentRecordedAt ?? '') ||
+        a.callId.localeCompare(b.callId)
+    )) {
+      const changedAt = call.receiptRecordedAt ?? call.intentRecordedAt;
+      if (!changedAt) continue;
+      const status =
+        call.dispatchState === 'completed'
+          ? (call.receipt?.outcome ?? 'unknown')
+          : call.dispatchState === 'in-flight'
+            ? 'running'
+            : (call.dispatchState ?? 'unknown');
+      const eventId = `native-call:${run.runId}:${call.callId}:${changedAt}:${status}`;
+      const output = JSON.stringify(call.receipt?.result ?? null);
+      const parameters = JSON.stringify(call.intent?.arguments ?? null);
+      await this.appendCallEvent(scope, sessionId, [
+        {
+          eventId,
+          type: 'call.updated',
+          source: { kind: 'run', id: run.runId, eventId },
+          actor: { type: 'service', id: 'run-projection' },
+          itemId: `native-call:${run.runId}:${call.callId}`,
+          payload: {
+            ...(parentItemId ? { parentItemId } : {}),
+            runId: run.runId,
+            callId: call.callId,
+            tool: call.providerOrTool,
+            status,
+            kind: call.kind,
+            attemptCount: 1,
+            sourceInputSeq: run.sourceInputSeq ?? null,
+            timelineAt: call.intentRecordedAt ?? changedAt,
+            detail: JSON.stringify({
+              kind: call.kind,
+              schemaDigest: call.intent?.schemaDigest,
+              effect: call.intent?.sideEffect,
+              parameters: parameters.slice(0, 16_384),
+              capability: call.intent?.executionPin,
+              plugin:
+                run.tools?.find((tool) => tool.capability === call.intent?.executionPin?.capability)
+                  ?.plugin ?? null,
+              output: output.slice(0, 16_384),
+              truncated: output.length > 16_384 || parameters.length > 16_384,
+              reason: call.receipt?.reason,
+              usage: call.receipt?.usage
+            })
+          },
+          occurredAt: new Date(changedAt)
+        }
+      ]);
+      await projectSessionModelMessage(this.store, scope, sessionId, run, call);
+      const value = (call.receipt?.result as { value?: unknown } | undefined)?.value;
+      if (
+        call.providerOrTool === 'agent.plan' &&
+        call.receipt?.outcome === 'succeeded' &&
+        Array.isArray(call.intent?.arguments['steps'])
+      )
+        await this.projectPlan(scope, sessionId, run, call.callId, value, new Date(changedAt));
+    }
+  }
+
+  /** Each call event id names one exact call state; once appended it never changes. */
+  private async appendCallEvent(
+    scope: { tenantId: string },
+    sessionId: string,
+    events: Parameters<SessionStore['appendEvents']>[2]
+  ): Promise<void> {
+    const key = `${scope.tenantId}\u0000${sessionId}`;
+    const eventId = events[0]!.eventId;
+    if (this.appendedCalls.get(key)?.has(eventId)) return;
+    await this.store.appendEvents(scope, sessionId, events);
+    let seen = this.appendedCalls.get(key);
+    if (!seen || seen.size > 8192) {
+      if (this.appendedCalls.size > 1024) this.appendedCalls.clear();
+      seen = new Set();
+      this.appendedCalls.set(key, seen);
+    }
+    seen.add(eventId);
+  }
+
+  private async projectPlan(
+    scope: { tenantId: string },
+    sessionId: string,
+    run: RunFacts,
+    callId: string,
+    value: unknown,
+    at: Date
+  ): Promise<void> {
+    if (
+      run.runRole === 'child' ||
+      !value ||
+      typeof value !== 'object' ||
+      !('steps' in value) ||
+      !Array.isArray(value.steps)
+    )
+      return;
+    const steps = value.steps
+      .filter(
+        (step: unknown): step is { text: string; status: string } =>
+          !!step &&
+          typeof step === 'object' &&
+          'text' in step &&
+          typeof step.text === 'string' &&
+          'status' in step &&
+          ['pending', 'in_progress', 'completed'].includes(String(step.status))
+      )
+      .slice(0, 50);
+    const eventId = `plan:${run.runId}:${callId}`;
+    await this.store.appendEvents(scope, sessionId, [
+      {
+        eventId,
+        type: 'plan.updated',
+        source: { kind: 'run', id: run.runId, eventId },
+        actor: { type: 'service', id: 'run-projection' },
+        itemId: `plan:${run.runId}`,
+        payload: {
+          runId: run.runId,
+          sourceInputSeq: run.sourceInputSeq ?? null,
+          steps,
+          status: steps.every((step) => step.status === 'completed') ? 'completed' : 'active'
+        },
+        occurredAt: at
+      }
+    ]);
+  }
+
+  private async allInputs(scope: { tenantId: string }, sessionId: string) {
+    const inputs: import('@keeco/session').SessionInputRecord[] = [];
+    let afterSeq = 0;
+    for (;;) {
+      const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
+      inputs.push(...page);
+      if (page.length < 1000) return inputs;
+      afterSeq = page[page.length - 1]!.inputSeq;
+    }
+  }
+
+  private async requeueAbandonedScheduled(
+    scope: { tenantId: string },
+    sessionId: string
+  ): Promise<void> {
+    const cutoff = this.now().getTime() - this.requeueGraceMs;
+    const inputs = await this.allInputs(scope, sessionId);
+    for (const input of inputs) {
+      if (
+        !['advance', 'queue'].includes(input.kind) ||
+        !['accepted', 'attached'].includes(input.status)
+      )
+        continue;
+      if (input.updatedAt.getTime() > cutoff) continue;
+      await this.admission.requeueIfUnclaimed(scope, sessionId, input.id, this.now());
+    }
+  }
+
+  private async deliverPendingSteers(
+    scope: { tenantId: string },
+    sessionId: string
+  ): Promise<number> {
+    if (!this.steer) return 0;
+    const inputs = await this.allInputs(scope, sessionId);
+    let delivered = 0;
+    for (const input of inputs) {
+      if (input.kind !== 'steer' || input.status !== 'accepted' || input.claim !== null) continue;
+      if (!input.targetRunId) continue;
+      const content = input.content as { text?: string } | string | null;
+      const text =
+        content && typeof content === 'object' && typeof content.text === 'string'
+          ? content.text
+          : typeof content === 'string'
+            ? content
+            : '';
+      const outcome = await this.steer.deliver({
+        tenantId: scope.tenantId,
+        runId: input.targetRunId,
+        inputId: input.id,
+        text
+      });
+      if (outcome === 'steer_not_supported') {
+        const rejected = await this.admission.markInputEvidence(
+          scope,
+          sessionId,
+          input.id,
+          'rejected',
+          { blockedReason: outcome },
+          this.now()
+        );
+        if (rejected)
+          await this.store.appendEvents(scope, sessionId, [
+            {
+              eventId: `input:${input.id}:rejected`,
+              type: 'input.rejected',
+              source: { kind: 'session', id: sessionId, eventId: `input:${input.id}:rejected` },
+              actor: { type: 'service', id: 'session-advance' },
+              itemId: `input:${input.id}`,
+              payload: { inputId: input.id, reason: outcome },
+              occurredAt: this.now()
+            }
+          ]);
+        continue;
+      }
+      if (outcome !== 'delivered') continue;
+      const accepted = await this.admission.markInputEvidence(
+        scope,
+        sessionId,
+        input.id,
+        'runtime_received',
+        { claim: { adoptedByRun: input.targetRunId, requestRef: `session-input:${input.id}` } },
+        this.now()
+      );
+      if (accepted) {
+        delivered += 1;
+        await this.store.appendEvents(scope, sessionId, [
+          {
+            eventId: `input:${input.id}:delivered`,
+            type: 'input.delivered',
+            source: { kind: 'session', id: sessionId, eventId: `input:${input.id}:delivered` },
+            actor: { type: 'service', id: 'session-advance' },
+            itemId: `input:${input.id}`,
+            payload: { inputId: input.id, runId: input.targetRunId },
+            occurredAt: this.now()
+          }
+        ]);
+      }
+    }
+    return delivered;
+  }
+}

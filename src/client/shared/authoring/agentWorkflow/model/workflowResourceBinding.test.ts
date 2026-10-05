@@ -4,6 +4,7 @@ import {
   bindWorkflowAgentDependency,
   bindWorkflowPluginDependency,
   reconcileWorkflowResourceReferences,
+  setWorkflowExtensionInputSchema,
   bindWorkflowStructuredJoin,
   buildWorkflowPluginResources,
   bindWorkflowModelDependency,
@@ -15,6 +16,70 @@ import {
 
 const firstDigest = `sha256:${'1'.repeat(64)}`;
 const secondDigest = `sha256:${'2'.repeat(64)}`;
+
+describe('extension request contracts', () => {
+  it('saves an explicit nested request schema without changing presets, grants or other nodes', () => {
+    const spec = createInitialWorkflowSpec({
+      key: 'extension-request',
+      name: 'extension',
+      goal: 'test',
+      sandbox: false
+    });
+    const node = createCatalogNode('DocumentOperation', 'office');
+    node.config.enterpriseAction = {
+      setupMode: 'extension',
+      pluginBindingId: 'plugin-unresolved',
+      operation: 'create'
+    };
+    spec.graph.nodes.push(node);
+    const text = { type: 'string' as const, enum: [], properties: [], required: [] };
+    const schema = {
+      type: 'object' as const,
+      enum: [],
+      properties: [
+        {
+          name: 'arguments',
+          schema: {
+            type: 'object' as const,
+            enum: [],
+            properties: [
+              { name: 'title', schema: text },
+              { name: 'format', schema: text }
+            ],
+            required: ['title', 'format']
+          }
+        }
+      ],
+      required: ['arguments']
+    };
+    const before = structuredClone(spec);
+    const next = setWorkflowExtensionInputSchema(spec, node.id, schema);
+    expect(spec).toEqual(before);
+    expect(next.pluginBindings).toEqual(spec.pluginBindings);
+    expect(next.dependencyRequirements).toEqual(spec.dependencyRequirements);
+    expect(next.graph.nodes.find(({ id }) => id === node.id)?.inputs[0]?.schemaRef).toBe(
+      '#/schemas/PluginRequest1'
+    );
+    expect(next.graph.schemas.find(({ name }) => name === 'PluginRequest1')?.schema).toEqual(
+      schema
+    );
+    const edited = setWorkflowExtensionInputSchema(next, node.id, { ...schema, required: [] });
+    expect(edited.graph.schemas.length).toBe(next.graph.schemas.length);
+    // A copied node referencing the same schema must retain its own contract.
+    const copy = structuredClone(edited.graph.nodes.find(({ id }) => id === node.id)!);
+    copy.id = 'office-copy';
+    edited.graph.nodes.push(copy);
+    const isolated = setWorkflowExtensionInputSchema(edited, node.id, schema);
+    expect(isolated.graph.nodes.find(({ id }) => id === 'office-copy')?.inputs[0]?.schemaRef).toBe(
+      '#/schemas/PluginRequest1'
+    );
+    expect(isolated.graph.nodes.find(({ id }) => id === node.id)?.inputs[0]?.schemaRef).toBe(
+      '#/schemas/PluginRequest2'
+    );
+    expect(() => setWorkflowExtensionInputSchema(spec, node.id, text)).toThrow('必须是对象');
+    expect(() => setWorkflowExtensionInputSchema(spec, 'start', schema)).toThrow('扩展节点');
+  });
+});
 
 describe('reconcileWorkflowResourceReferences', () => {
   it('removes orphaned node dependencies and plugin bindings while preserving referenced resources', () => {

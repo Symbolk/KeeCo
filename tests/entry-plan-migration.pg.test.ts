@@ -32,15 +32,18 @@ describePg('entry plan request migration', () => {
       const store = new PgCollaborationStore(pool);
       const scope = { tenantId: 'tenant-a', workspaceId: 'ws-a' };
       const now = new Date('2020-01-01T00:00:00Z');
-      await store.createCollaboration({
-        ...scope,
-        collaborationId: 'col-legacy',
-        kind: 'group',
-        purpose: 'general',
-        title: 'Historical',
-        ownerId: 'owner',
-        now
-      });
+      // Seed the historical schema directly. Today's store also writes
+      // session_id (0166), which must not exist before this migration.
+      await pool.query(
+        `INSERT INTO collaborations (id, tenant_id, workspace_id, kind, purpose, title, created_at, updated_at)
+         VALUES ('col-legacy', 'tenant-a', 'ws-a', 'group', 'general', 'Historical', $1, $1)`,
+        [now]
+      );
+      await pool.query(
+        `INSERT INTO collaboration_participants (id, collaboration_id, principal_type, principal_id, role, participant_scope, status, added_by, created_at, updated_at)
+         VALUES ('prt-legacy-owner', 'col-legacy', 'human', 'owner', 'owner', 'collaboration', 'active', 'owner', $1, $1)`,
+        [now]
+      );
       const content = { goal: 'historical goal', participants: [] };
       const digest = entryPlanDigest('plan-legacy', 1, content);
       // Write the old schema directly; the current store requires migration 0101.
@@ -56,7 +59,11 @@ describePg('entry plan request migration', () => {
       );
       const beforePlan = (await pool.query('SELECT * FROM collaboration_entry_plans')).rows[0];
       const beforeRun = (await pool.query('SELECT * FROM collaboration_runs')).rows[0];
-      await migrate(pool, resolve('migrations'), schema, { allowUuidV7DataRewrite: true });
+      await migrate(pool, resolve('migrations'), schema, {
+        allowUuidV7DataRewrite: true,
+        // The head now also crosses the 0154 identity-rename cutover.
+        allowRuntimeIdentityRename: true
+      });
       expect((await pool.query('SELECT * FROM collaboration_entry_plans')).rows[0]).toEqual({
         ...beforePlan,
         request_digest: null

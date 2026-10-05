@@ -1,7 +1,7 @@
 import { newEntityId } from '@keeco/ids';
 import { isProviderHttpError } from '@keeco/agent-runtime';
 import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
-import type { UsageMeter, UsageStatus } from '@keeco/usage';
+import type { UsageRecorder, UsageStatus } from '@keeco/usage';
 
 /**
  * Metering wrapper (P09): every settled model call — success, provider
@@ -49,7 +49,7 @@ function statusOfError(error: unknown): { status: UsageStatus; errorCode: string
 
 export function createMeteredModelClient(
   inner: ModelClient,
-  meter: UsageMeter,
+  meter: UsageRecorder,
   context: MeteredModelContext,
   options: MeteredModelOptions = {}
 ): ModelClient {

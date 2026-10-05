@@ -117,7 +117,12 @@ export function readModelParameters(spec: AgentSpec): ModelParameters {
 }
 
 export function readModelDependencyId(spec: AgentSpec): string | undefined {
-  return findPrimaryAgentStep(spec)?.config.agentStep.modelDependencyId;
+  if (spec.graph.nodes.length > 0) {
+    return findPrimaryAgentStep(spec)?.config.agentStep.modelDependencyId;
+  }
+  // Legacy conversational agents store the model pin directly in dependencies.
+  const models = spec.dependencyRequirements.filter(({ kind }) => kind === 'model');
+  return models.length === 1 ? models[0]?.id : undefined;
 }
 
 export function applyAgentStepModelConfig(

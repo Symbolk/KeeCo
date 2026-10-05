@@ -31,13 +31,45 @@
   width: 100%;
   height: 100%;
   min-height: 0;
-  padding: 12px 16px 16px;
-  overflow: auto;
-  background: var(--app-surface, #ffffff);
+  padding: 0;
+  overflow: hidden;
+  background: var(--app-surface-soft, #f5f7fb);
+}
+
+html[data-system-style='macos'] .app-settings-page {
+  background: color-mix(in srgb, var(--app-surface-soft, #f5f7fb) 90%, var(--app-surface, #fff));
+}
+
+.app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav {
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 14px;
+  padding-top: 15px;
+}
+
+.app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav-intro {
+  padding-inline: 10px;
+}
+
+.app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav nav {
+  gap: 3px;
+}
+
+.app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav nav > button {
+  min-height: 40px;
+}
+
+.app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav nav > button[aria-current='page'] {
+  color: var(--app-primary, #7c3aed);
+  background: color-mix(in srgb, var(--app-primary, #7c3aed) 11%, transparent);
+}
+
+html[data-system-style='macos'] .app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav {
+  background: color-mix(in srgb, var(--app-surface-soft, #f5f7fb) 70%, transparent);
 }
 
 .app-settings-page-body {
   width: 100%;
+  height: 100%;
   min-width: 0;
   min-height: 0;
 }
@@ -56,21 +88,72 @@
 }
 
 .app-settings-page .tlaic-advanced-settings-panel {
+  box-sizing: border-box;
+  width: min(100%, 1120px);
+  margin-inline: auto;
+  gap: 16px;
+  padding: 34px 34px 48px;
+}
+
+.app-settings-page .tlaic-advanced-settings-panel > header {
+  min-height: 70px;
+  margin-bottom: 4px;
+  padding-bottom: 21px;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.app-settings-page .tlaic-advanced-settings-panel > header h2 {
+  font-size: 27px;
+  letter-spacing: -0.035em;
+}
+
+.app-settings-page .tlaic-advanced-settings-panel-icon {
+  width: 50px;
+  height: 50px;
+  border-radius: 13px;
+}
+
+.app-settings-page .tlaic-appearance {
   gap: 12px;
-  padding: 14px 18px 18px;
+}
+
+.app-settings-page .tlaic-appearance-row-panel {
+  margin: 0;
+  padding: 17px 20px;
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: var(--system-card-radius, 10px);
+  box-shadow: var(--system-card-shadow, none);
+}
+
+html[data-system-style='macos'] .app-settings-page .tlaic-appearance-row-panel {
+  background: color-mix(in srgb, var(--app-surface, #fff) 95%, transparent);
+}
+
+.app-settings-page .tlaic-appearance-row-heading strong {
+  font-size: 14px;
+}
+
+.app-settings-page .tlaic-appearance-choice-grid {
+  gap: 10px;
 }
 
 @media (max-width: 720px) {
   .app-settings-page {
     height: auto;
     min-height: 100%;
-    padding: 10px 12px 16px;
+    padding: 0;
+    overflow: auto;
   }
 
   .app-settings-page .tlaic-advanced-settings-page {
     height: auto;
     min-height: 0;
     overflow: visible;
+  }
+
+  .app-settings-page .tlaic-advanced-settings-panel {
+    padding: 20px 16px 32px;
   }
 }
 
@@ -80,7 +163,194 @@
 }
 
 .app-settings-form.tlaic-appearance {
-  gap: 0;
+  gap: 12px;
+}
+
+.app-settings-overview {
+  display: grid;
+  gap: 20px;
+}
+
+.app-settings-overview-profile {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 112px;
+  padding: 22px 24px;
+  background: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--app-primary, #7c3aed) 10%, var(--app-surface, #fff)),
+    var(--app-surface, #fff) 55%
+  );
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: var(--system-card-radius, 12px);
+  box-shadow: var(--system-card-shadow, none);
+}
+
+.app-settings-overview-avatar {
+  display: grid;
+  flex: none;
+  width: 58px;
+  height: 58px;
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: 18px;
+  place-items: center;
+}
+
+.app-settings-overview-profile > div {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.app-settings-overview-profile > div > span,
+.app-settings-overview-profile small {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+}
+
+.app-settings-overview-profile strong {
+  overflow: hidden;
+  color: var(--app-heading, #0f172a);
+  font-size: 19px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-settings-overview-profile > button,
+.app-settings-overview-about {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+  padding: 9px 12px;
+  color: var(--app-primary, #7c3aed);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: var(--system-control-radius, 8px);
+  cursor: pointer;
+}
+
+.app-settings-overview-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 4px 2px -4px;
+}
+
+.app-settings-overview-heading h3 {
+  margin: 0;
+  color: var(--app-heading, #0f172a);
+  font-size: 16px;
+}
+
+.app-settings-overview-heading span {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+}
+
+.app-settings-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.app-settings-overview-grid > button {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  min-width: 0;
+  min-height: 92px;
+  padding: 18px 20px;
+  color: var(--app-heading, #0f172a);
+  font: inherit;
+  text-align: left;
+  background: var(--app-surface, #fff);
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: var(--system-card-radius, 12px);
+  box-shadow: var(--system-card-shadow, none);
+  cursor: pointer;
+  transition:
+    border-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.app-settings-overview-grid > button:hover {
+  border-color: color-mix(
+    in srgb,
+    var(--app-primary, #7c3aed) 45%,
+    var(--app-border-soft, #e2e8f0)
+  );
+  transform: translateY(-2px);
+}
+
+.app-settings-overview-shortcut-icon {
+  display: grid;
+  flex: none;
+  width: 43px;
+  height: 43px;
+  color: var(--app-primary, #7c3aed);
+  background: color-mix(in srgb, var(--app-primary, #7c3aed) 10%, var(--app-surface, #fff));
+  border-radius: 11px;
+  place-items: center;
+}
+
+.app-settings-overview-shortcut-copy {
+  display: grid;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.app-settings-overview-shortcut-copy strong {
+  font-size: 14px;
+}
+
+.app-settings-overview-shortcut-copy small {
+  overflow: hidden;
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-settings-overview-grid > button > svg {
+  flex: none;
+  color: var(--app-muted, #64748b);
+}
+
+.app-settings-overview-about {
+  justify-self: start;
+  margin-top: 2px;
+}
+
+.app-settings-overview-about svg:last-child {
+  margin-left: 12px;
+}
+
+@media (max-width: 720px) {
+  .app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav {
+    grid-template-rows: auto auto minmax(0, 1fr);
+  }
+
+  .app-settings-overview-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .app-settings-overview-profile {
+    flex-wrap: wrap;
+  }
+
+  .app-settings-overview-profile > button {
+    margin-left: 76px;
+  }
 }
 
 .app-settings-form-lead {

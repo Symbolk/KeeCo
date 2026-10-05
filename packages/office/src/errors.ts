@@ -27,6 +27,15 @@ export class OfficeServiceError extends Error {
   }
 }
 
+/** Locally generated argument guidance, safe to return to tool callers.
+ * Keep infrastructure and compute-worker messages on their existing boundary. */
+export class OfficeArgumentError extends OfficeServiceError {
+  constructor(message: string) {
+    super('invalid_request', message);
+    this.name = 'OfficeArgumentError';
+  }
+}
+
 /** A kernel failure reported by the compute worker with its original code. */
 export class KernelComputeError extends Error {
   constructor(

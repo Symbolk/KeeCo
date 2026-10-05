@@ -3,6 +3,8 @@ import type {
   CollaborationRunInputRequestView,
   CollaborationRunView
 } from '@tlaic/shared/api';
+import type { AgentInputComposerMessageReference } from '@tlaic/shared/ui';
+import { toModelMessageRole } from '@tlaic/shared/agent/messageRole';
 
 export type ComposerParticipantKind = 'agent';
 
@@ -15,7 +17,7 @@ export interface ComposerParticipant {
 
 export interface ComposerMessageReference {
   id: string;
-  role: 'user' | 'assistant';
+  role: 'user' | 'agent';
   author: string;
   content: string;
 }
@@ -25,6 +27,13 @@ export interface ComposerTrigger {
   query: string;
   start: number;
   end: number;
+}
+
+/** Keep the existing input component's wire-shaped prop at its boundary. */
+export function toComposerMessageReference(
+  reference: ComposerMessageReference
+): AgentInputComposerMessageReference {
+  return { ...reference, role: toModelMessageRole(reference.role) };
 }
 
 export interface ApprovalDecisionAction {

@@ -1,0 +1,495 @@
+import { readingPositionOf } from '@keeco/session';
+import { sessionSubmissionRequestSchema } from '@keeco/contracts';
+import { z } from 'zod';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import {
+  SessionService,
+  SessionError,
+  type SessionContextService,
+  canTransitionSessionLifecycle,
+  effectiveRole,
+  roleAllows,
+  type SessionAction,
+  type SessionActorRef,
+  type SessionAdmissionStore,
+  type SessionMemberRole,
+  type SessionStore
+} from '@keeco/session';
+
+/**
+ * 统一 Session HTTP 入口（US03, contract §4 / UX §12）。
+ *
+ * One neutral session surface: draft → submit → control, plus read
+ * projections. The routes stay thin (validate → map errors → call the
+ * service); every execution fact is written by the run ledger through the
+ * injected port, never by this module. Idempotency is server-issued tokens
+ * only — the client never invents business ids.
+ *
+ * These register under /api/v1/* with no self/center prefixes; data scoping
+ * comes from the authenticated principal.
+ */
+
+const sessionControlRequestSchema = z.strictObject({
+  controlToken: z.string().min(8).max(200),
+  action: z.enum(['stop', 'continue', 'cancel_queued']),
+  expectedControlRevision: z.number().int().nonnegative().optional(),
+  inputId: z.string().min(1).max(128).optional(),
+  scope: z.enum(['session', 'run']).optional()
+});
+
+const sessionPatchRequestSchema = z.strictObject({
+  expectedRevision: z.number().int().nonnegative(),
+  title: z.string().trim().min(1).max(200).optional(),
+  archive: z.boolean().optional()
+});
+
+export interface SessionRouteOptions {
+  context?: SessionContextService;
+  service: SessionService;
+  store: SessionStore;
+  admission: SessionAdmissionStore;
+  resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+  workspaceId: string;
+}
+
+/**
+ * Adapt SessionService's execution port onto the existing AgentRunService
+ * ledger — moved to @keeco/execution-plane (US11) so the API and the
+ * execution worker compose the SAME adapter. Re-exported here for the
+ * existing import sites; new code imports it from the package.
+ */
+export { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
+
+interface RouteFailure {
+  status: number;
+  code: string;
+  message: string;
+}
+
+export function registerSessionRoutes(app: FastifyInstance, options: SessionRouteOptions): void {
+  const { service, store, admission, resolveActor, workspaceId } = options;
+
+  const actorOf = (request: FastifyRequest): SessionActorRef | null => {
+    const principal = resolveActor(request);
+    if (!principal) return null;
+    return {
+      type: 'human',
+      id: principal.userId,
+      authorityCeiling: { tenantId: principal.tenantId, workspaceId }
+    };
+  };
+
+  const sendError = (request: FastifyRequest, reply: FastifyReply, failure: RouteFailure) => {
+    reply.code(failure.status).send({
+      error: { code: failure.code, message: failure.message, requestId: request.id }
+    });
+  };
+
+  const requireActor = (
+    request: FastifyRequest,
+    reply: FastifyReply
+  ): SessionActorRef | RouteFailure => {
+    const actor = actorOf(request);
+    if (!actor) {
+      reply.code(401).send({
+        error: {
+          code: 'AUTHENTICATION_REQUIRED',
+          message: '需要登录后使用会话。',
+          requestId: request.id
+        }
+      });
+      return {
+        status: 401,
+        code: 'AUTHENTICATION_REQUIRED',
+        message: 'authentication required'
+      };
+    }
+    return actor;
+  };
+
+  const tenantOf = (actor: SessionActorRef): string =>
+    (actor.authorityCeiling as { tenantId?: string }).tenantId ?? '';
+
+  /** Membership check for read access (contract §6: no membership, no read). */
+  const readRole = async (
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    sessionId: string
+  ): Promise<{ ok: true; role: SessionMemberRole } | RouteFailure> => {
+    const session = await store.getSession(scope, sessionId);
+    if (!session) {
+      return { status: 404, code: 'session_not_found', message: '会话不存在。' };
+    }
+    if (session.lifecycle === 'tombstoned') {
+      return { status: 404, code: 'session_not_found', message: '会话不存在。' };
+    }
+    const role = effectiveRole(await store.listMemberships(scope, sessionId), actor.type, actor.id);
+    if (!role) {
+      return { status: 403, code: 'permission_denied', message: '无权访问该会话。' };
+    }
+    return { ok: true, role };
+  };
+
+  const requireRole = async (
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    sessionId: string,
+    action: SessionAction
+  ): Promise<{ ok: true } | RouteFailure> => {
+    const probed = await readRole(scope, actor, sessionId);
+    if (!('ok' in probed)) return probed;
+    if (!roleAllows(probed.role, action)) {
+      return { status: 403, code: 'permission_denied', message: '当前角色无权执行该操作。' };
+    }
+    return { ok: true };
+  };
+
+  // ---- T1 entry: drafts and submission recovery -----------------------------------
+
+  if (options.context)
+    app.post('/api/v1/sessions/:sessionId/context/compact', async (request, reply) => {
+      const actor = requireActor(request, reply);
+      if ('status' in actor) return;
+      const principal = resolveActor(request)!;
+      const scope = { tenantId: principal.tenantId };
+      const { sessionId } = request.params as { sessionId: string };
+      const role = await requireRole(scope, actor, sessionId, 'member.manage');
+      if (!('ok' in role)) return sendError(request, reply, role);
+      const parsed = z
+        .strictObject({
+          throughSeq: z.number().int().nonnegative(),
+          summaryText: z.string().trim().min(1).max(20_000)
+        })
+        .safeParse(request.body);
+      if (!parsed.success)
+        return sendError(request, reply, {
+          status: 400,
+          code: 'invalid_request',
+          message: '摘要参数无效。'
+        });
+      if (await admission.liveRootRun(scope, sessionId))
+        return sendError(request, reply, {
+          status: 409,
+          code: 'session_busy',
+          message: '请等待当前任务结束后再保存摘要。'
+        });
+      try {
+        return reply.send(
+          await options.context!.compact(scope, sessionId, {
+            ...parsed.data,
+            actor,
+            now: new Date()
+          })
+        );
+      } catch (error) {
+        if (error instanceof SessionError)
+          return sendError(request, reply, {
+            status: error.code === 'permission_denied' ? 403 : 409,
+            code: error.code,
+            message: error.message
+          });
+        if (error instanceof Error && error.message.includes('outside the event log'))
+          return sendError(request, reply, {
+            status: 400,
+            code: 'invalid_request',
+            message: '摘要范围已失效，请刷新。'
+          });
+        throw error;
+      }
+    });
+
+  app.post('/api/v1/session-drafts', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    return reply.code(201).send(await service.createDraft(tenantOf(actor), actor));
+  });
+
+  app.get('/api/v1/session-submissions/:token', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const { token } = request.params as { token: string };
+    const result = await service.submissionStatus(tenantOf(actor), actor.id, token);
+    if (result.status === 'not_found') {
+      return sendError(request, reply, {
+        status: 404,
+        code: 'submission_not_found',
+        message: '该提交凭据不存在。'
+      });
+    }
+    return reply.send(result);
+  });
+
+  // ---- T1 submit: one send, idempotent by token ------------------------------------
+
+  app.post('/api/v1/session-inputs', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const parsed = sessionSubmissionRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '提交内容不合法。'
+      });
+    }
+    const body = parsed.data;
+    const blocks = Array.isArray(body.content) ? body.content : [];
+    // Interactions have their own owner and answer binding. An Input cannot
+    // claim an unanswered response credential merely by carrying the block.
+    if (blocks.some((block) => block.type === 'interaction_response'))
+      return sendError(request, reply, {
+        status: 400,
+        code: 'interaction_response_requires_owner',
+        message: '请在对应问题中提交回答。'
+      });
+    const blockText = blocks
+      .filter((block) => block.type === 'text')
+      .map((block) => block.text)
+      .join('\n');
+    const text = body.text ?? (Array.isArray(body.content) ? blockText : body.content?.text);
+    if (!text?.trim())
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '输入内容不能为空。'
+      });
+    const result = await service.submit({ tenantId: tenantOf(actor), workspaceId }, actor, {
+      ...body,
+      text,
+      content: { text },
+      attachmentVersionIds: [
+        ...new Set([
+          ...body.attachmentVersionIds,
+          ...blocks.filter((block) => block.type === 'attachment').map((block) => block.versionId)
+        ])
+      ]
+    });
+    if (!result.ok) return sendError(request, reply, result);
+    return reply.code(result.disposition === 'scheduled' ? 202 : 200).send({
+      status: 'accepted',
+      commandReceiptId: result.inputId,
+      sessionId: result.sessionId,
+      inputId: result.inputId,
+      inputSeq: result.inputSeq,
+      disposition: result.disposition,
+      eventCursor: result.cursor
+    });
+  });
+
+  // ---- Read projections --------------------------------------------------------------
+
+  // Historical URLs translate identity only. They never create a Session or
+  // widen access, and a caller cannot discover another member's alias.
+  app.get('/api/v1/session-aliases/:sourceKind/:sourceId', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const { sourceKind, sourceId } = request.params as { sourceKind: string; sourceId: string };
+    if (!['collaboration', 'assistant'].includes(sourceKind) || !sourceId || sourceId.length > 128)
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_alias',
+        message: '历史入口不合法。'
+      });
+    const tenantId = tenantOf(actor);
+    const alias = await store.resolveAlias(
+      tenantId,
+      sourceKind as 'collaboration' | 'assistant',
+      sourceId
+    );
+    if (!alias)
+      return sendError(request, reply, {
+        status: 404,
+        code: 'session_not_found',
+        message: '历史会话未迁移。'
+      });
+    const access = await readRole({ tenantId }, actor, alias.sessionId);
+    if (!('ok' in access)) return sendError(request, reply, access);
+    return reply.send({ sessionId: alias.sessionId });
+  });
+
+  app.get('/api/v1/sessions', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const query = request.query as Record<string, string | undefined>;
+    const limit = Number(query['limit']);
+    const page = await store.listSessions({ tenantId: tenantOf(actor), workspaceId }, actor.id, {
+      ...(query['cursor'] ? { cursor: query['cursor'] } : {}),
+      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
+    });
+    return reply.send({
+      sessions: page.sessions.map((session) => ({
+        id: session.id,
+        title: session.title,
+        lifecycle: session.lifecycle,
+        revision: session.revision,
+        mainRunId: session.mainRunId,
+        createdAt: session.createdAt.toISOString(),
+        updatedAt: session.updatedAt.toISOString()
+      })),
+      nextCursor: page.nextCursor
+    });
+  });
+
+  app.get('/api/v1/sessions/:sessionId', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const { sessionId } = request.params as { sessionId: string };
+    const scope = { tenantId: tenantOf(actor) };
+    const probed = await readRole(scope, actor, sessionId);
+    if (!('ok' in probed)) return sendError(request, reply, probed);
+    const session = (await store.getSession(scope, sessionId))!;
+    const query = request.query as Record<string, string | undefined>;
+    const position = readingPositionOf(
+      session,
+      await store.listMemberships(scope, sessionId),
+      actor.type,
+      actor.id
+    );
+    if (!position)
+      return sendError(request, reply, {
+        status: 403,
+        code: 'permission_denied',
+        message: '无权读取会话。'
+      });
+    const afterSeq = Math.max(
+      Number(query['afterInputSeq']) || 0,
+      position.historyFromInputSeq - 1
+    );
+    const limit = Number(query['limit']);
+    const inputs = await admission.listInputs(scope, sessionId, {
+      pendingOnly: query['pendingOnly'] === 'true',
+      ...(Number.isInteger(afterSeq) && afterSeq >= 0 ? { afterSeq } : {}),
+      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
+    });
+    const liveRun = await admission.liveRootRun(scope, sessionId);
+    return reply.send({
+      session: {
+        id: session.id,
+        title: session.title,
+        lifecycle: session.lifecycle,
+        revision: session.revision,
+        controlRevision: session.controlRevision,
+        policyRevision: session.policyRevision,
+        stopEpoch: session.stopEpoch,
+        dispatchPaused: session.dispatchPaused ?? false,
+        mainRunId: session.mainRunId,
+        createdAt: session.createdAt.toISOString(),
+        updatedAt: session.updatedAt.toISOString()
+      },
+      role: probed.role,
+      liveRun,
+      hasMoreInputs:
+        inputs.length === (Number.isInteger(limit) && limit > 0 ? Math.min(limit, 1000) : 100),
+      inputs: inputs.map((input) => ({
+        id: input.id,
+        inputSeq: input.inputSeq,
+        kind: input.kind,
+        status: input.status,
+        targetRunId: input.targetRunId,
+        claim: input.claim,
+        blockedReason: input.blockedReason,
+        createdAt: input.createdAt.toISOString()
+      })),
+      eventHead: await store.eventHead(scope, sessionId)
+    });
+  });
+
+  // The durable event tail route lives in session-events.ts (US06): opaque
+  // audience/policy-bound cursors, JSON pages and the SSE envelope stream on
+  // GET /api/v1/sessions/:sessionId/events — the raw seq dump that used to
+  // sit here could not express resync or ACL-filtered continuation.
+
+  // ---- Product edits: rename / archive ------------------------------------------------
+
+  app.patch('/api/v1/sessions/:sessionId', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const { sessionId } = request.params as { sessionId: string };
+    const scope = { tenantId: tenantOf(actor) };
+    const parsed = sessionPatchRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '请求内容不合法。'
+      });
+    }
+    const session = await store.getSession(scope, sessionId);
+    if (!session) {
+      return sendError(request, reply, {
+        status: 404,
+        code: 'session_not_found',
+        message: '会话不存在。'
+      });
+    }
+    const action: SessionAction =
+      parsed.data.archive === undefined ? 'session.rename' : 'session.archive';
+    const allowed = await requireRole(scope, actor, sessionId, action);
+    if (!('ok' in allowed)) return sendError(request, reply, allowed);
+    if (parsed.data.archive !== undefined) {
+      const target = parsed.data.archive ? 'archived' : 'open';
+      if (!canTransitionSessionLifecycle(session.lifecycle, target)) {
+        return sendError(request, reply, {
+          status: 409,
+          code: 'lifecycle_invalid',
+          message: `会话状态不能从 ${session.lifecycle} 变为 ${target}。`
+        });
+      }
+      const result = await store.setLifecycle(
+        scope,
+        sessionId,
+        target,
+        parsed.data.expectedRevision,
+        new Date()
+      );
+      if (result.outcome === 'revision_conflict') {
+        return sendError(request, reply, {
+          status: 409,
+          code: 'revision_conflict',
+          message: '会话已被其他修改更新，请刷新后重试。'
+        });
+      }
+      return reply.send({ lifecycle: result.session.lifecycle, revision: result.session.revision });
+    }
+    const result = await store.renameSession(
+      scope,
+      sessionId,
+      parsed.data.title!,
+      parsed.data.expectedRevision,
+      new Date()
+    );
+    if (result.outcome === 'revision_conflict') {
+      return sendError(request, reply, {
+        status: 409,
+        code: 'revision_conflict',
+        message: '会话已被其他修改更新，请刷新后重试。'
+      });
+    }
+    return reply.send({ title: result.session.title, revision: result.session.revision });
+  });
+
+  // ---- T3 control: stop / continue / cancel_queued --------------------------------------
+
+  app.post('/api/v1/sessions/:sessionId/controls', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const { sessionId } = request.params as { sessionId: string };
+    const parsed = sessionControlRequestSchema.safeParse(request.body);
+    if (!parsed.success) {
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '控制请求不合法。'
+      });
+    }
+    const result = await service.control({ tenantId: tenantOf(actor) }, actor, sessionId, {
+      controlToken: parsed.data.controlToken,
+      action: parsed.data.action,
+      expectedControlRevision: parsed.data.expectedControlRevision,
+      inputId: parsed.data.inputId,
+      scope: parsed.data.scope
+    });
+    if (!result.ok) return sendError(request, reply, result);
+    return reply.code(202).send(result);
+  });
+}

@@ -262,6 +262,9 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
         : binding.provider;
       const apiKey = deps.credentials.resolve(provider);
       const adapter = createProviderModelClient({
+        ...(request.invocation?.modelGenerationParameters
+          ? { generationParameters: request.invocation.modelGenerationParameters }
+          : {}),
         ...(profile
           ? { parameters: { protocol: binding.route.protocol, profile, selections } }
           : {}),

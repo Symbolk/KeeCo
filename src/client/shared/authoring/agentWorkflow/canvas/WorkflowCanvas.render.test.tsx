@@ -22,6 +22,7 @@ import {
 import { canvasCatalogMaterials, nativeNodeMaterials } from '../components/NodeCatalog';
 import { workflowRuntimeEdgeKey } from '../model/workflowExecutionPresentation';
 import { validateWorkflowSpecDraft } from '../model/workflowValidation';
+import { setWorkflowExtensionInputSchema } from '../model/workflowResourceBinding';
 import {
   applyUCPDAPAuthorizationRecipe,
   createUCPDAPAuthorizationRecipe
@@ -499,7 +500,7 @@ describe('WorkflowCanvas render', () => {
     fireEvent.click(screen.getByRole('button', { name: '悬停第一条原生连线' }));
 
     const add = await screen.findByRole('button', {
-      name: /在 start 到 compose-answer 的连线中添加节点/
+      name: /在 开始 到 .+ 的连线中添加节点/
     });
     fireEvent.click(add);
 
@@ -1028,6 +1029,131 @@ describe('WorkflowCanvas render', () => {
     expect(within(approvalForm as HTMLElement).getByText('至少选择一位审批人。')).toBeTruthy();
   });
 
+  it('persists extension mode before selecting a plugin without accepting an unresolved binding', async () => {
+    const draft = createInitialWorkflowSpec({
+      key: 'document-extension-mode',
+      name: '文档扩展配置',
+      goal: '选择已安装的文档工具',
+      sandbox: false
+    });
+    draft.graph.nodes.push(createCatalogNode('DocumentOperation', 'document-operation'));
+    const initialSpec = ensureWorkflowRuntimeSchemas(draft);
+    const onAlignedDocumentChange = vi.fn();
+    function ControlledCanvas() {
+      const [document, setDocument] = useState({
+        spec: initialSpec,
+        editor: createDefaultEditorDocument(initialSpec.graph)
+      });
+      return (
+        <WorkflowCanvas
+          spec={document.spec}
+          editor={document.editor}
+          issues={validateWorkflowSpecDraft(document.spec).issues}
+          resources={{
+            models: [],
+            plugins: [
+              {
+                bindingId: 'plugin-office',
+                dependencyId: 'office',
+                projectId: 'office',
+                name: 'Office 实际操作',
+                description: '文档工具',
+                kind: 'plugin',
+                operations: ['create', 'inspect'],
+                revisionDigest: `sha256:${'a'.repeat(64)}`
+              }
+            ],
+            schemas: document.spec.graph.schemas,
+            onChangeExtensionInputSchema: (nodeId, schema) => {
+              const next = setWorkflowExtensionInputSchema(document.spec, nodeId, schema);
+              setDocument({ ...document, spec: next });
+              return next.graph.nodes.find(({ id }) => id === nodeId)?.inputs[0]?.schemaRef;
+            }
+          }}
+          onAddNode={() => undefined}
+          onSelect={() => undefined}
+          onDeleteNodes={() => undefined}
+          onDeleteEdges={() => undefined}
+          onViewportChange={() => undefined}
+          onAlignedDocumentChange={(next) => {
+            onAlignedDocumentChange(next);
+            setDocument(next);
+          }}
+        />
+      );
+    }
+    render(
+      <App>
+        <ControlledCanvas />
+      </App>
+    );
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 80));
+    });
+    fireEvent.click(screen.getByRole('button', { name: '展开文档处理节点' }));
+    fireEvent.click(screen.getByRole('radio', { name: '可选扩展' }));
+    await waitFor(() => {
+      const latest = onAlignedDocumentChange.mock.calls.at(-1)?.[0] as
+        { spec: typeof initialSpec } | undefined;
+      const node = latest?.spec.graph.nodes.find(({ id }) => id === 'document-operation');
+      expect(node?.kind === 'DocumentOperation' && node.config.enterpriseAction.setupMode).toBe(
+        'extension'
+      );
+      expect(
+        latest &&
+          validateWorkflowSpecDraft(latest.spec).issues.some(
+            ({ reason }) => reason === 'enterprise_configuration_required'
+          )
+      ).toBe(true);
+    });
+    expect(screen.getByRole('combobox', { name: '扩展插件' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: '企业连接' })).toBeNull();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '扩展插件' }));
+    fireEvent.click(await screen.findByText('Office 实际操作 · 插件'));
+    await waitFor(() => {
+      const latest = onAlignedDocumentChange.mock.calls.at(-1)?.[0] as
+        { spec: typeof initialSpec } | undefined;
+      const node = latest?.spec.graph.nodes.find(({ id }) => id === 'document-operation');
+      expect(node?.kind === 'DocumentOperation' && node.config.enterpriseAction).toEqual({
+        setupMode: 'extension',
+        pluginBindingId: 'plugin-office',
+        operation: 'create'
+      });
+    });
+    fireEvent.click(screen.getByRole('button', { name: '展开更多设置' }));
+    fireEvent.click(screen.getByRole('button', { name: '展开请求数据结构' }));
+    const requestSchema = {
+      type: 'object',
+      enum: [],
+      properties: [
+        {
+          name: 'arguments',
+          schema: { type: 'object', enum: [], properties: [], required: [] }
+        }
+      ],
+      required: ['arguments']
+    };
+    fireEvent.change(screen.getByRole('textbox', { name: '插件请求数据结构' }), {
+      target: { value: JSON.stringify(requestSchema) }
+    });
+    await act(async () => {
+      await new Promise((resolve) => window.setTimeout(resolve, 80));
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: '参数名' }), {
+      target: { value: 'format' }
+    });
+    await waitFor(() => {
+      const latest = onAlignedDocumentChange.mock.calls.at(-1)?.[0] as
+        { spec: typeof initialSpec } | undefined;
+      const node = latest?.spec.graph.nodes.find(({ id }) => id === 'document-operation');
+      expect(node?.inputs[0]?.schemaRef).toBe('#/schemas/PluginRequest1');
+      expect(node?.outputs[0]?.name).toBe('format');
+      expect(
+        latest?.spec.graph.schemas.find(({ name }) => name === 'PluginRequest1')?.schema
+      ).toEqual(requestSchema);
+    });
+  }, 30_000);
+
   it('edits intent recognition business settings and keeps branch routing in sync', async () => {
     const draft = createInitialWorkflowSpec({
       key: 'intent-detector-form',
@@ -1138,6 +1264,9 @@ describe('WorkflowCanvas render', () => {
 
     // 删除意图：分支列表回到两个默认意图，未识别分支不受影响。
     // 列表字段提交后 FlowGram 可能重挂整个节点表单，因此从当前 DOM 重新取按钮。
+    // onSpecChange runs before FlowGram commits the replacement node form.
+    // Wait for the renamed row in the DOM before interacting with that form.
+    await screen.findByText(/意图 #3.*escalation/);
     fireEvent.click(screen.getByRole('button', { name: '删除意图3' }));
     await waitFor(
       () => {
@@ -1218,7 +1347,9 @@ describe('WorkflowCanvas render', () => {
         .getAttribute('title')
     ).toBe('必要设置还没有完成');
     expect(nodeForms[0]?.querySelector('small')?.textContent).toBe('触发入口');
-    expect(nodeForms[0]?.querySelector('small')?.getAttribute('title')).toBe('节点 ID：start');
+    expect(nodeForms[0]?.querySelector('small')?.getAttribute('title')).toBeNull();
+    expect(container.querySelector('[title^="节点 ID："]')).toBeNull();
+    expect(container.querySelector('[aria-label*="compose-answer"]')).toBeNull();
     nodeForms.forEach((form) => {
       const expandButton = within(form).getByRole('button', { name: /展开.+节点/ });
       expect(expandButton.getAttribute('aria-expanded')).toBe('false');
@@ -2143,6 +2274,65 @@ describe('WorkflowCanvas render', () => {
     await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
     expect(onAlignedDocumentChange).toHaveBeenCalledTimes(1);
     expect(transactionOrder).toEqual(['commit', 'save']);
+  });
+
+  it('keeps saved approver IDs out of loading and unavailable directory labels', async () => {
+    const spec = createGuidedWorkflowSpec({
+      key: 'approval-labels',
+      name: 'approval-labels',
+      goal: 'approval-labels',
+      sandbox: false
+    });
+    const approval = createCatalogNode('HumanApproval', 'approval-labels');
+    const approverId = 'usr_private_directory_reference';
+    approval.config.humanApproval!.approverUserIds = [approverId];
+    spec.graph.nodes.push(approval);
+    const editor = createDefaultEditorDocument(spec.graph);
+    function Fixture() {
+      const [state, setState] = useState<'loading' | 'failed' | 'loaded'>('loading');
+      return (
+        <>
+          <button onClick={() => setState('failed')}>目录失败</button>
+          <button onClick={() => setState('loaded')}>目录恢复</button>
+          <WorkflowCanvas
+            spec={spec}
+            editor={editor}
+            issues={[]}
+            resources={{
+              models: [],
+              membersLoading: state === 'loading',
+              members:
+                state === 'loaded'
+                  ? [
+                      {
+                        id: approverId,
+                        displayName: '审批同事',
+                        email: 'review@example.com',
+                        status: 'active'
+                      }
+                    ]
+                  : []
+            }}
+            onAddNode={() => undefined}
+            onSelect={() => undefined}
+            onDeleteNodes={() => undefined}
+            onDeleteEdges={() => undefined}
+            onViewportChange={() => undefined}
+          />
+        </>
+      );
+    }
+    const { container } = render(<Fixture />);
+    fireEvent.click(screen.getByRole('button', { name: '展开人工审批节点' }));
+    expect(screen.getByText('正在读取审批人…')).toBeTruthy();
+    expect(container.textContent).not.toContain(approverId);
+    expect(container.querySelector(`[title="${approverId}"]`)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '目录失败' }));
+    await waitFor(() => expect(screen.getByText('审批人信息不可用')).toBeTruthy());
+    expect(container.textContent).not.toContain(approverId);
+    fireEvent.click(screen.getByRole('button', { name: '目录恢复' }));
+    await waitFor(() => expect(screen.getByText('审批同事 · review@example.com')).toBeTruthy());
+    expect(approval.config.humanApproval!.approverUserIds).toEqual([approverId]);
   });
 
   it('renders materially different forms for representative node families', () => {

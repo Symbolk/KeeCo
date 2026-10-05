@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Context, type Plugin } from 'cordis';
+import { Context, type Plugin } from '@keeco/cordis';
 import { agentContextPlugin, type AgentContextService } from '@keeco/agent-context';
 
 const contextConfig = { maxCharacters: 512, summaryCharacters: 128 };

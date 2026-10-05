@@ -34,11 +34,12 @@ import {
   type OfficeReviewScope,
   type OfficeSelection
 } from '../api/office';
-import { createClientRandomId } from '../api/idempotency';
+import { createClientCorrelationToken } from '../api/idempotency';
 import { OfficePptEditor } from './OfficePptEditor';
 import { createOfficeSlideRenderer, OfficeSlideThumbnails } from './OfficeSlideThumbnails';
 import { useOfficeSession, type OfficeSource } from './useOfficeSession';
 import { OfficeTextEditor, OfficeSheetEditor } from './OfficeStructuredEditors';
+import { wordParagraphLabel } from './OfficeWordText';
 import type { OfficeInlineProposal } from './OfficeInlineProposalReview';
 import { OfficeSourceEditor } from './OfficeSourceEditor';
 import {
@@ -260,6 +261,7 @@ function OfficePptProposalDecisionNotice({
 }
 
 interface Props extends OfficeSource {
+  onDocumentReady?: (documentId: string) => void;
   onClose: () => void;
   docked?: boolean;
   onSelection?: (selection?: OfficeSelection) => void;
@@ -322,6 +324,7 @@ export interface OfficeProposalReviewActions {
 }
 
 export function OfficeDocumentEditor({
+  onDocumentReady,
   onClose,
   docked,
   onSelection,
@@ -355,6 +358,9 @@ export function OfficeDocumentEditor({
     awaitingRefresh,
     sourceRebasePending
   } = session;
+  useEffect(() => {
+    if (document?.documentId) onDocumentReady?.(document.documentId);
+  }, [document?.documentId, onDocumentReady]);
   const [slideCursor, setSlideCursor] = useState({ index: 0, id: '' });
   const [zoom, setZoom] = useState(100);
   const [thumbnailsVisible, setThumbnailsVisible] = useState(true);
@@ -644,7 +650,7 @@ export function OfficeDocumentEditor({
         version: document.version,
         value: {
           blockId: reviewScope.blockId,
-          label: `段落 ${reviewScope.blockId}`
+          label: wordParagraphLabel(reviewScope.blockId, inspect?.blocks ?? [])
         }
       });
       return;
@@ -1446,7 +1452,7 @@ export function OfficeDocumentEditor({
                   commands: [
                     {
                       type: 'duplicateSlide',
-                      clientRef: createClientRandomId(),
+                      clientRef: createClientCorrelationToken(),
                       sourceSlideId: slides[position]?.slideId,
                       afterSlideId: slides[position]?.slideId
                     }

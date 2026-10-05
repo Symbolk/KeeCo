@@ -276,7 +276,8 @@ describePg('native Agent build (PostgreSQL)', () => {
       .rows[0];
     // This test owns a disposable schema and intentionally rehearses a data-rewriting upgrade.
     await migrate(db.pool, resolve('migrations'), db.config.schema, {
-      allowUuidV7DataRewrite: true
+      allowUuidV7DataRewrite: true,
+      allowRuntimeIdentityRename: true
     });
     const after = (await db.pool.query("SELECT * FROM agent_artifact_revisions WHERE id='legacy'"))
       .rows[0];

@@ -707,11 +707,4 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     if (!actor) return reply;
     return reply.send({ currentPeriod: {}, previousPeriod: {}, trend: [] });
   });
-
-  // ==================== runtime misc ====================
-  app.post('/api/runtime/v1/human-tasks/decisions', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return unavailable(reply);
-  });
 }

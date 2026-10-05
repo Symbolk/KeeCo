@@ -1,4 +1,4 @@
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>KeeCo · 完整工作场景</title>
+    <link rel="stylesheet" href="live.css?v=9" />
+    <link rel="stylesheet" href="visual.css?v=9" />
+    <link rel="stylesheet" href="work.css?v=9" />
+    <link rel="icon" href="assets/keeco-ai-avatar.svg" />
+  </head>
+  <body>
+    <div class="replay-bar">
+      <span class="replay-label">工作场景原型</span
+      ><span class="replay-description">模拟运行事件 · 参数与条款可操作 · 未连接后端</span
+      ><span class="spacer"></span
+      ><label class="auto-choice"><input type="checkbox" id="autoplay" checked />自动选择</label
+      ><select id="speed" aria-label="播放速度">
+        <option value="1">1×</option>
+        <option value="2">2×</option>
+        <option value="4">4×</option>
+        <option value="8">8×</option></select
+      ><button id="play">播放完整场景</button
+      ><button id="restart" title="从头重播" aria-label="从头重播">↻</button>
+    </div>
+    <div class="workspace">
+      <header class="topbar">
+        <img class="logo" src="assets/logo.svg" alt="KeeCo" /><span class="spacer"></span
+        ><span class="runtime"
+          ><span id="system-dot"></span><span id="system-status">就绪</span></span
+        ><span class="clock">9月29日 周二　<strong>10:24</strong></span
+        ><img class="avatar" src="assets/alpine-workspace.png" alt="账户头像" />
+      </header>
+      <aside class="dock" aria-label="桌面导航">
+        <span data-icon="search" title="搜索"></span><span data-icon="folder" title="文件"></span
+        ><span data-icon="book" title="知识库"></span
+        ><span data-icon="appstore" title="应用商店"></span
+        ><span data-icon="calendar" title="自动化任务"></span
+        ><span data-icon="setting" title="设置"></span>
+      </aside>
+      <section class="window" aria-label="对话窗口">
+        <header class="window-header">
+          <span data-icon="arrow-left"></span><strong id="title">新会话</strong
+          ><span id="header-status"></span><span class="spacer"></span
+          ><button id="events-toggle" aria-expanded="false">
+            <span data-icon="ellipsis"></span>事件</button
+          ><button id="file-toggle" hidden>产物</button>
+        </header>
+        <nav id="progress-rail" class="progress-rail" aria-label="本次工作进展" hidden></nav>
+        <div id="transport-note" class="transport-note" role="status" hidden></div>
+        <div class="window-body">
+          <main class="conversation">
+            <div id="scroll" class="scroll">
+              <div id="timeline" class="timeline">
+                <div id="empty">
+                  <span class="scenario-eyebrow">青禾零售 / 门店试点</span>
+                  <h1>从客户需求，到一份可交付的评审包</h1>
+                  <p>
+                    预算 12 万。核对资料、比较范围、共同修改方案，<br />让测算、文档与交付始终对应同一个结果。
+                  </p>
+                  <div class="scenario-preview">
+                    <span>资料与报价</span><i>→</i><span>并行分析</span><i>→</i><span>共同修订</span
+                    ><i>→</i><span>核验与交付</span>
+                  </div>
+                  <button id="start-scene" class="primary">开始这次工作 <span>→</span></button
+                  ><small>约 3 分钟 · 5 个可操作环节 · 支持自动观看或手动体验</small>
+                </div>
+              </div>
+            </div>
+            <button id="jump" hidden>↓ 回到最新位置</button>
+            <div class="composer-dock">
+              <div id="queue-dock" class="queue-dock" hidden>
+                <div>
+                  <strong>下一轮 · 1 条</strong>
+                  <p></p>
+                </div>
+                <button id="queue-cancel" aria-label="移除排队请求">移除</button>
+              </div>
+              <div class="pending" id="pending" hidden>
+                <span id="pending-text"></span><button id="locate-question">查看 ↑</button>
+              </div>
+              <div class="activity-bar">
+                <span id="live-indicator" hidden></span
+                ><button id="activity" title="查看正在执行的工具"></button
+                ><span class="spacer"></span
+                ><button id="stop" hidden><span data-icon="stop"></span>停止</button>
+              </div>
+              <form id="composer" class="composer">
+                <div id="attachment-chips" class="attachment-chips" hidden></div>
+                <textarea
+                  id="input"
+                  aria-label="人物输入（演示回放）"
+                  readonly
+                  placeholder="输入消息…"
+                ></textarea>
+                <div class="composer-tools">
+                  <span class="tool-icon" data-icon="plus"></span
+                  ><span class="tool-icon" data-icon="safety"></span><span class="spacer"></span
+                  ><span class="tool-icon" data-icon="appstore"></span
+                  ><span class="tool-icon" data-icon="thunderbolt"></span
+                  ><span class="tool-icon" data-icon="audio"></span
+                  ><button id="send" type="submit" aria-label="演示回放自动发送" disabled>
+                    <span data-icon="arrow-up"></span>
+                  </button>
+                </div>
+              </form>
+              <div class="input-note">
+                <span id="input-hint">可自动观看，也可关闭自动选择，亲自操作关键环节。</span
+                ><span id="elapsed"></span>
+              </div>
+            </div>
+          </main>
+          <aside class="event-panel" id="event-panel" hidden>
+            <header>
+              <strong>本次事件</strong><span id="event-count">0</span><span class="spacer"></span
+              ><button id="export-events" title="导出本次样例事件">导出</button
+              ><button id="events-close" aria-label="关闭事件面板">×</button>
+            </header>
+            <p>每一条是本页实际消费的演示事件。工具与模型回执为模拟，不代表生产后端执行。</p>
+            <div id="event-list"></div>
+          </aside>
+          <aside class="work-panel" id="work-panel" hidden>
+            <header>
+              <strong id="work-title"></strong><span class="spacer"></span
+              ><button id="work-close" aria-label="关闭工作预览">×</button>
+            </header>
+            <select id="work-select" aria-label="查看产物版本" hidden></select>
+            <div id="work-meta"></div>
+            <nav id="work-tabs" aria-label="产物信息" hidden></nav>
+            <div id="work-content"></div>
+            <button id="work-download" hidden>下载当前演示内容</button>
+          </aside>
+        </div>
+      </section>
+    </div>
+    <div id="announce" class="sr-only" role="status" aria-live="polite"></div>
+    <script src="work-model.js?v=9"></script>
+    <script src="work-scene.js?v=9"></script>
+    <script src="work-ui.js?v=9"></script>
+  </body>
+</html>

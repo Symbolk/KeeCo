@@ -1,6 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { collaborationDefaultsSchema } from '@keeco/contracts';
-import { unsetCollaborationDefaults, type CollaborationDefaultsStore } from '@keeco/collaboration';
+import {
+  unsetCollaborationDefaults,
+  type CollaborationDefaultsStore
+} from './collaboration-defaults-store.js';
 
 function unauthorized(reply: FastifyReply, request: FastifyRequest): FastifyReply {
   return reply.code(401).send({

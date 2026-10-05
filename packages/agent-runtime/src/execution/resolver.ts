@@ -117,6 +117,7 @@ export function matchesAgentSelection(
  */
 export interface SubmissionResolver {
   resolveForSubmission(input: {
+    readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
     readonly submission: RunSubmit;
     readonly principal: ExecutionPrincipal | null;
     readonly scope: RunScope;
@@ -164,11 +165,12 @@ export interface ExecutionInstructionProvider {
   /**
    * E01 round-7: dispatch-time advancement passes its cancellation signal —
    * canceling the run ends an in-progress instruction read at the byte-IO
-   * owner instead of leaving the assembly hanging.
+   * owner instead of leaving the assembly hanging. `runId` (when known)
+   * rides along so use-fact evidence can name the run the bytes served.
    */
   instructionsFor(
     binding: ExecutionBinding,
-    context?: { signal?: AbortSignal }
+    context?: { signal?: AbortSignal; runId?: string }
   ): Promise<
     | {
         readonly ok: true;
@@ -183,6 +185,17 @@ export interface ExecutionInstructionProvider {
 
 /** Submission-time context handed to AgentRunService.submit alongside the wire payload. */
 export interface SubmissionContext {
+  readonly sessionAdmission?: import('../store/port.js').SessionRunAdmission;
+  readonly sessionContext?: import('../context.js').RunSessionContext;
+  readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
+  /**
+   * Explicit fixed skill revisions selected by the submitter (Session input
+   * skill selection). Server-owned like the principal: the public RunSubmit
+   * wire accepts no skill ids. Each entry is re-verified against the skills
+   * authority (live, ready, digest-covered) before it is sealed into the
+   * binding — an id alone grants nothing.
+   */
+  readonly skills?: readonly { skillId: string; revisionId: string }[];
   readonly model?: ModelSubmissionReference;
   readonly context?: import('../context.js').RunContextReference;
   /** Server-owned policy (e.g. scheduled execution); overrides optional wire posture. */
@@ -201,4 +214,14 @@ export interface SubmissionContext {
    * idempotency digest.
    */
   readonly history?: { readonly references: readonly unknown[] } | null;
+  /**
+   * P14/F06 — the caller owns the pending → running transition. Used by the
+   * workflow runtime's claim: submit() creates the ledger row only, no inline
+   * initializeRun, because the graph port can only prove its execution row
+   * AFTER the caller's CAS records the run mapping. The run stays pending and
+   * sealed 'legacy', so the normal recover/dispatch path of the SAME service
+   * advances it on the caller's next tick. Unrelated to the 'harness' bridge
+   * seal, which excludes a run from the loop services forever.
+   */
+  readonly deferInitialization?: boolean;
 }

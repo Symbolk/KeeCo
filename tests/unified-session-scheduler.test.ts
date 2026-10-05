@@ -1,0 +1,608 @@
+/**
+ * US04 (runtime/HARNESS-EXECUTION-CONTRACTS.md; R02/R03/R05): the session
+ * convergence lane — SessionRunProjection, SessionAdvance and SessionScheduler
+ * over the in-memory twin. The PG twins (unified-session-scheduler.pg.test.ts
+ * & co.) drive the same script against the 0164 tables and real agent_runs
+ * rows.
+ *
+ * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  SessionScheduler,
+  SessionAdvance,
+  type RunFacts,
+  type SteerDeliveryPort,
+  type SteerDeliveryOutcome
+} from '@keeco/execution-plane';
+import {
+  InMemorySessionAdmission,
+  InMemorySessionStore,
+  SessionService,
+  createMemorySessionCore,
+  type SessionActorRef,
+  type SessionExecutionPort
+} from '@keeco/session';
+
+const TENANT = 'tenant-a';
+const WORKSPACE = 'ws-1';
+const actor: SessionActorRef = {
+  type: 'human',
+  id: 'u1',
+  authorityCeiling: { tenantId: TENANT, workspaceId: WORKSPACE }
+};
+
+/** Same scripted execution port as the admission suite: run-N ids. */
+class ScriptedPort implements SessionExecutionPort {
+  submittedCount = 0;
+  async preflight() {
+    return { ok: true as const };
+  }
+  async submitRun(input: { kind: string }) {
+    if (input.kind === 'steer')
+      return { outcome: 'deferred' as const, reason: 'steer_run_input_adoption_pending' };
+    this.submittedCount += 1;
+    return { outcome: 'created' as const, runId: `run-${this.submittedCount}` };
+  }
+  async cancelRun() {
+    return true;
+  }
+}
+
+interface Harness {
+  service: SessionService;
+  store: InMemorySessionStore;
+  admission: InMemorySessionAdmission;
+  scheduler: SessionScheduler;
+  steerResults: Map<string, SteerDeliveryOutcome>;
+  errors: string[];
+  facts: Map<string, RunFacts>;
+  kicks: { count: number };
+}
+
+function harness(steerEnabled = true): Harness {
+  const core = createMemorySessionCore();
+  const store = new InMemorySessionStore(core);
+  const admission = new InMemorySessionAdmission(core);
+  const port = new ScriptedPort();
+  const kicks = { count: 0 };
+  const service = new SessionService({
+    store,
+    admission,
+    execution: port,
+    kick: () => {
+      kicks.count += 1;
+    }
+  });
+  const steerResults = new Map<string, SteerDeliveryOutcome>();
+  const facts = new Map<string, RunFacts>();
+  const steer: SteerDeliveryPort | undefined = steerEnabled
+    ? {
+        deliver: async (input) => steerResults.get(input.runId) ?? 'delivery_refused'
+      }
+    : undefined;
+  const advance = new SessionAdvance({
+    service,
+    admission,
+    store,
+    steer: steer,
+    runs: { getRun: async (_tenantId, runId) => facts.get(runId) ?? null },
+    requeueGraceMs: 0
+  });
+  const errors: string[] = [];
+  const scheduler = new SessionScheduler({
+    admission,
+    advance,
+    onError: (sessionId) => errors.push(sessionId)
+  });
+  return { service, store, admission, scheduler, steerResults, errors, facts, kicks };
+}
+
+async function startSession(h: Harness): Promise<string> {
+  const credential = await h.service.createDraft(TENANT, actor);
+  const result = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+    submissionToken: credential.submissionToken,
+    text: 'start',
+    kind: 'advance'
+  });
+  if (!result.ok) throw new Error(`submit failed: ${result.code}`);
+  return result.sessionId;
+}
+
+async function queueInput(h: Harness, sessionId: string, text: string): Promise<string> {
+  const credential = await h.service.createDraft(TENANT, actor);
+  const result = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+    submissionToken: credential.submissionToken,
+    text,
+    sessionId,
+    kind: 'advance'
+  });
+  if (!result.ok) throw new Error(`queue failed: ${result.code}`);
+  return result.inputId;
+}
+
+describe('US04 session convergence (projection, advance, scheduler)', () => {
+  it('records unsupported steer delivery as rejected once, without a received or processed claim', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    const credential = await h.service.createDraft(TENANT, actor);
+    const accepted = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+      submissionToken: credential.submissionToken,
+      sessionId,
+      text: 'include sources',
+      kind: 'steer',
+      targetRunId: 'run-1'
+    });
+    if (!accepted.ok) throw new Error(accepted.code);
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'running',
+      executionKind: 'legacy',
+      runRole: 'root',
+      output: null,
+      failure: null
+    });
+    h.steerResults.set('run-1', 'steer_not_supported');
+    await h.scheduler.pump();
+    await h.scheduler.pump();
+    expect(
+      await h.admission.getInput({ tenantId: TENANT }, sessionId, accepted.inputId)
+    ).toMatchObject({ status: 'rejected', blockedReason: 'steer_not_supported', claim: null });
+    const { events } = await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 });
+    expect(events.filter((e) => e.type === 'input.rejected')).toHaveLength(1);
+    expect(
+      events.filter(
+        (e) =>
+          e.type === 'input.delivered' &&
+          (e.payload as { inputId?: string }).inputId === accepted.inputId
+      )
+    ).toHaveLength(0);
+  });
+  it('projects actual native dispatch state and receipt once into the same call item', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    const call = {
+      runId: 'run-1',
+      callId: 'tool:write',
+      attemptId: 'attempt-write',
+      providerOrTool: 'document.write',
+      kind: 'tool' as const,
+      intentRecordedAt: '2026-09-30T01:00:00Z',
+      dispatchState: 'in-flight' as const
+    };
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'running',
+      executionKind: 'harness',
+      runRole: 'root',
+      sourceInputSeq: 1,
+      output: null,
+      failure: null,
+      nativeCalls: [call]
+    });
+    await h.scheduler.pump();
+    await h.scheduler.pump();
+    h.facts.set('run-1', {
+      ...h.facts.get('run-1')!,
+      nativeCalls: [
+        {
+          ...call,
+          receiptRecordedAt: '2026-09-30T01:00:01Z',
+          dispatchState: 'external-unknown',
+          receipt: { outcome: 'external-unknown', reason: 'acknowledgement lost' }
+        }
+      ]
+    });
+    await h.scheduler.pump();
+    const events = (
+      await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: 0 })
+    ).events.filter((event) => event.type === 'call.updated');
+    expect(events).toHaveLength(2);
+    expect(events[0]?.itemId).toBe(events[1]?.itemId);
+    expect(events[1]?.payload).toMatchObject({ status: 'external-unknown', sourceInputSeq: 1 });
+  });
+
+  it('projects call approval state into call.updated so the session UI can decide it', async () => {
+    // D1 drill gap: the durable approvals port existed but no surface carried
+    // the pending state to a human. The projection is the carrier — the
+    // payload (not the detail JSON) holds the digest the decision must echo.
+    const h = harness();
+    const sessionId = await startSession(h);
+    const digest = 'a'.repeat(64);
+    const pendingCall = {
+      id: 'call-approval-1',
+      runId: 'run-1',
+      taskId: 'task-1',
+      kind: 'tool' as const,
+      status: 'intended' as const,
+      capabilityId: 'session.question',
+      capabilityVersion: '1.0.0',
+      input: {},
+      idempotencyKey: 'idem-approval-1',
+      generation: 1,
+      attemptCount: 0,
+      sideEffect: 'idempotent' as const,
+      deadlineAt: null,
+      result: null,
+      error: null,
+      createdAt: new Date('2026-10-01T00:00:00Z'),
+      updatedAt: new Date('2026-10-01T00:00:01Z'),
+      approval: {
+        requestDigest: digest,
+        status: 'pending' as const,
+        requestedAt: '2026-10-01T00:00:01Z',
+        decidedAt: null,
+        decidedBy: null
+      }
+    };
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'running',
+      executionKind: 'legacy',
+      runRole: 'root',
+      sourceInputSeq: 1,
+      output: null,
+      failure: null,
+      calls: [pendingCall]
+    });
+    await h.scheduler.pump();
+    await h.scheduler.pump();
+    const pending = (
+      await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: 0 })
+    ).events.filter((event) => event.type === 'call.updated');
+    expect(pending).toHaveLength(1);
+    expect(pending[0]?.payload).toMatchObject({
+      callId: 'call-approval-1',
+      approval: { status: 'pending', requestDigest: digest }
+    });
+    // decideApproval bumps updated_at, so the same call re-emits with a fresh
+    // eventId carrying the decided approval — the pending affordance clears.
+    h.facts.set('run-1', {
+      ...h.facts.get('run-1')!,
+      calls: [
+        {
+          ...pendingCall,
+          status: 'dispatched' as const,
+          updatedAt: new Date('2026-10-01T00:00:05Z'),
+          approval: {
+            requestDigest: digest,
+            status: 'approved' as const,
+            requestedAt: '2026-10-01T00:00:01Z',
+            decidedAt: '2026-10-01T00:00:05Z',
+            decidedBy: 'u1'
+          }
+        }
+      ]
+    });
+    await h.scheduler.pump();
+    const events = (
+      await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: 0 })
+    ).events.filter((event) => event.type === 'call.updated');
+    expect(events).toHaveLength(2);
+    expect(events[1]?.payload).toMatchObject({
+      approval: { status: 'approved', decidedBy: 'u1' }
+    });
+  });
+
+  it('projects a terminal mainline: run.settled event + full evidence chain, idempotently', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'succeeded',
+      executionKind: 'legacy',
+      runRole: 'root',
+      output: 'done',
+      failure: null
+    });
+    const pass = await h.scheduler.pump();
+    expect(pass.projected).toBe(1);
+    const events = await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 });
+    expect(events.events.map((e) => e.type)).toContain('run.settled');
+    const inputs = await h.admission.listInputs({ tenantId: TENANT }, sessionId);
+    expect(inputs.find((i) => i.inputSeq === 1)?.status).toBe('processed');
+    // Replay: nothing new projects (R02 — late evidence archives, no overwrite).
+    const again = await h.scheduler.pump();
+    expect(again.projected).toBe(0);
+  });
+
+  it('records mainline plugin adoption facts from the run binding, idempotently (G3)', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'running',
+      executionKind: 'harness',
+      runRole: 'root',
+      sourceInputSeq: 1,
+      output: null,
+      failure: null,
+      tools: [
+        // Built-in trusted capability: not a plugin adoption.
+        { capability: 'files.scan', capabilityVersion: '1', plugin: null, operations: [] },
+        {
+          capability: 'text.transform',
+          capabilityVersion: '2',
+          plugin: {
+            installationId: 'inst-1',
+            installationControlVersion: 3,
+            packageKey: 'text-tools',
+            packageVersion: '1.2.0',
+            packageDigest: 'd'.repeat(64)
+          },
+          operations: ['uppercase']
+        }
+      ]
+    });
+    await h.scheduler.pump();
+    await h.scheduler.pump();
+    const events = (
+      await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 })
+    ).events.filter((event) => event.type === 'plugin.applied');
+    // One fact per bound installation; built-ins write nothing; replays dedup.
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      itemId: 'plugin:run-1:inst-1:3:bound',
+      payload: {
+        title: '载入插件 text-tools',
+        status: 'succeeded',
+        sourceInputSeq: 1
+      }
+    });
+    expect(JSON.parse((events[0]!.payload as { detail: string }).detail)).toMatchObject({
+      pluginId: 'text-tools',
+      installationId: 'inst-1',
+      controlVersion: 3,
+      operations: ['uppercase'],
+      adoption: 'execution_binding'
+    });
+  });
+
+  it('rejects steer-pending inputs whose target settled (S06 convergence)', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    const credential = await h.service.createDraft(TENANT, actor);
+    const steer = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+      submissionToken: credential.submissionToken,
+      text: 'go left',
+      sessionId,
+      kind: 'steer',
+      targetRunId: 'run-1'
+    });
+    expect(steer.ok && steer.disposition).toBe('steer_pending');
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'failed',
+      executionKind: 'legacy',
+      runRole: 'root',
+      output: null,
+      failure: { code: 'model_error', message: 'boom' }
+    });
+    await h.scheduler.pump();
+    const inputs = await h.admission.listInputs({ tenantId: TENANT }, sessionId);
+    const steerInput = inputs.find((i) => i.kind === 'steer');
+    expect(steerInput?.status).toBe('rejected');
+    expect(steerInput?.blockedReason).toBe('target_settled');
+    const events = await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 });
+    expect(events.events.map((e) => e.type)).toContain('input.rejected');
+  });
+
+  it.each([false, true])(
+    'recovers a committed legacy steer after a lost ACK (mainline moved: %s)',
+    async (moved) => {
+      const h = harness();
+      const sessionId = await startSession(h);
+      const credential = await h.service.createDraft(TENANT, actor);
+      const steer = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+        submissionToken: credential.submissionToken,
+        text: 'go left',
+        sessionId,
+        kind: 'steer',
+        targetRunId: 'run-1'
+      });
+      if (!steer.ok) throw new Error(steer.code);
+      // Driver adoption committed; the process died before markInputEvidence.
+      h.facts.set('run-1', {
+        runId: 'run-1',
+        status: 'succeeded',
+        executionKind: 'legacy',
+        runRole: 'root',
+        output: 'done',
+        failure: null,
+        adoptedSteerInputIds: [steer.inputId]
+      });
+      if (moved) await h.store.setMainRun({ tenantId: TENANT }, sessionId, 'new-mainline');
+      await h.scheduler.pump();
+      await h.scheduler.pump();
+      const restored = await h.admission.getInput({ tenantId: TENANT }, sessionId, steer.inputId);
+      expect(restored).toMatchObject({ status: 'processed', claim: { adoptedByRun: 'run-1' } });
+      const events = await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 });
+      expect(events.events.some((event) => event.type === 'input.rejected')).toBe(false);
+    }
+  );
+
+  it('delivers steer onto a live bridged run through the port, with evidence', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    h.steerResults.set('run-1', 'delivered');
+    const kicksBeforeSteer = h.kicks.count;
+    const credential = await h.service.createDraft(TENANT, actor);
+    const steer = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+      submissionToken: credential.submissionToken,
+      text: 'go left',
+      sessionId,
+      kind: 'steer',
+      targetRunId: 'run-1'
+    });
+    expect(steer.ok).toBe(true);
+    expect(h.kicks.count).toBe(kicksBeforeSteer + 1);
+    const pass = await h.scheduler.pump();
+    expect(pass.steersDelivered).toBe(1);
+    const inputs = await h.admission.listInputs({ tenantId: TENANT }, sessionId);
+    const steerInput = inputs.find((i) => i.kind === 'steer');
+    expect(steerInput?.status).toBe('runtime_received');
+    expect(steerInput?.claim).toMatchObject({ adoptedByRun: 'run-1' });
+    const events = await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 });
+    expect(events.events.map((e) => e.type)).toContain('input.delivered');
+    // The adopting run settles: the delivered steer completes with it (its
+    // evidence converges instead of dangling at runtime_received forever).
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'succeeded',
+      executionKind: 'legacy',
+      runRole: 'root',
+      output: 'done',
+      failure: null
+    });
+    await h.scheduler.pump();
+    const settledInputs = await h.admission.listInputs({ tenantId: TENANT }, sessionId);
+    expect(settledInputs.find((i) => i.kind === 'steer')?.status).toBe('processed');
+  });
+
+  it.each([false, true])(
+    'settles delivered graph supplements using actual model evidence (consumed: %s)',
+    async (consumed) => {
+      const h = harness();
+      const sessionId = await startSession(h);
+      h.steerResults.set('run-1', 'delivered');
+      const credential = await h.service.createDraft(TENANT, actor);
+      const steer = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+        submissionToken: credential.submissionToken,
+        text: 'supplement',
+        sessionId,
+        kind: 'steer',
+        targetRunId: 'run-1'
+      });
+      if (!steer.ok) throw new Error(steer.code);
+      await h.scheduler.pump();
+      expect(
+        await h.admission.getInput({ tenantId: TENANT }, sessionId, steer.inputId)
+      ).toMatchObject({ status: 'runtime_received' });
+      h.facts.set('run-1', {
+        runId: 'run-1',
+        status: 'canceled',
+        executionKind: 'legacy',
+        runRole: 'root',
+        output: null,
+        failure: null,
+        adoptedSteerInputIds: consumed ? [steer.inputId] : []
+      });
+      await h.scheduler.pump();
+      await h.scheduler.pump();
+      expect(
+        await h.admission.getInput({ tenantId: TENANT }, sessionId, steer.inputId)
+      ).toMatchObject(
+        consumed ? { status: 'processed' } : { status: 'rejected', blockedReason: 'target_settled' }
+      );
+    }
+  );
+
+  it('resumes the queue once the mainline settles (S03 via the pump)', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    const queuedId = await queueInput(h, sessionId, 'follow-up');
+    let queued = await h.admission.getInput({ tenantId: TENANT }, sessionId, queuedId);
+    expect(queued?.status).toBe('queued');
+    // The registry gates the in-memory live-root check; the facts port feeds
+    // projection — both must report run-1 settled (one source in PG).
+    h.store.observeRunStatus('run-1', 'succeeded');
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'succeeded',
+      executionKind: 'legacy',
+      runRole: 'root',
+      output: 'done',
+      failure: null
+    });
+    h.facts.set('run-2', {
+      runId: 'run-2',
+      status: 'running',
+      executionKind: 'legacy',
+      runRole: 'continuation',
+      output: null,
+      failure: null
+    });
+    const pass = await h.scheduler.pump();
+    expect(pass.resumed).toBe(1);
+    queued = await h.admission.getInput({ tenantId: TENANT }, sessionId, queuedId);
+    expect(queued?.status).toBe('runtime_received');
+    const session = await h.store.getSession({ tenantId: TENANT }, sessionId);
+    expect(session?.mainRunId).toBe('run-2');
+  });
+
+  it('re-queues a crashed scheduled delivery past the grace window (R05)', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    // Settle the mainline FIRST so a direct admission accept (simulating the
+    // durable accept that survived a crash before deliver() ran) schedules.
+    h.store.observeRunStatus('run-1', 'succeeded');
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'succeeded',
+      executionKind: 'legacy',
+      runRole: 'root',
+      output: null,
+      failure: null
+    });
+    const credential = await h.service.createDraft(TENANT, actor);
+    const accepted = await h.admission.accept({
+      tenantId: TENANT,
+      workspaceId: WORKSPACE,
+      actor,
+      submissionToken: credential.submissionToken,
+      payloadDigest: 'digest-crash',
+      sessionId,
+      kind: 'advance',
+      content: 'lost delivery',
+      attachmentVersionIds: [],
+      now: new Date(Date.now() - 60_000)
+    });
+    expect(accepted.outcome).toBe('accepted');
+    if (accepted.outcome !== 'accepted') return;
+    // The pump re-queues the abandoned scheduled input, then claims it.
+    const pass = await h.scheduler.pump();
+    expect(pass.resumed).toBe(1);
+    const recovered = await h.admission.getInput({ tenantId: TENANT }, sessionId, accepted.inputId);
+    expect(recovered?.status).toBe('runtime_received');
+  });
+
+  it('isolates per-session failures: one failing session does not block others', async () => {
+    const h = harness();
+    const good = await startSession(h);
+    const broken = await startSession(h);
+    // The second session's mainline is run-2; poison its projection output.
+    const poisoned = new Map(h.facts);
+    poisoned.set('run-2', {
+      runId: 'run-2',
+      status: 'succeeded',
+      executionKind: 'legacy',
+      runRole: 'root',
+      output: Object.create(null, {
+        length: {
+          get() {
+            throw new Error('poisoned projection');
+          }
+        }
+      }) as unknown as string,
+      failure: null
+    });
+    const advance = new SessionAdvance({
+      service: h.service,
+      admission: h.admission,
+      store: h.store,
+      steer: undefined,
+      runs: { getRun: async (_t, runId) => poisoned.get(runId) ?? null },
+      requeueGraceMs: 0
+    });
+    const errors: string[] = [];
+    const scheduler = new SessionScheduler({
+      admission: h.admission,
+      advance,
+      onError: (sessionId) => errors.push(sessionId)
+    });
+    const pass = await scheduler.pump();
+    expect(pass.scanned).toBeGreaterThanOrEqual(1);
+    expect(errors).toEqual([broken]);
+    expect(errors).not.toContain(good);
+  });
+});

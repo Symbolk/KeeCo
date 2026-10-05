@@ -65,14 +65,26 @@ describePg('agent plugin catalog wiring (PostgreSQL)', () => {
     };
   }
 
-  it('mounts the catalog with a bounded unavailable response when no runtime is composed', async () => {
+  it('mounts real Cordis profile browse rows even when no business executor is composed', async () => {
     const { server, cookie } = await appWithIdentity();
     const session = await cookie();
-    for (const url of ['/api/v1/plugins', '/api/self/v1/plugins', '/api/v1/plugins?limit=oops']) {
+    for (const url of ['/api/v1/plugins', '/api/self/v1/plugins']) {
       const response = await server.inject({ url, headers: { cookie: session } });
-      expect(response.statusCode).toBe(503);
-      expect(response.json().error.code).toBe('plugin_catalog_unavailable');
+      expect(response.statusCode, response.body).toBe(200);
+      expect(response.json().data.length).toBeGreaterThan(20);
+      expect(
+        response.json().data.every((item: { cordisIdentity?: string }) => !!item.cordisIdentity)
+      ).toBe(true);
+      expect(
+        response.json().data.filter((item: { selectable: boolean }) => item.selectable)
+      ).toEqual([]);
     }
+    const malformed = await server.inject({
+      url: '/api/v1/plugins?limit=oops',
+      headers: { cookie: session }
+    });
+    expect(malformed.statusCode).toBe(400);
+    expect(malformed.json().error.code).toBe('plugin_catalog_query_invalid');
     expect((await server.inject({ url: '/api/v1/plugins' })).statusCode).toBe(401);
   });
 });

@@ -3,7 +3,8 @@ import type {
   GraphValue,
   GraphDriverState,
   GraphNodeRequest,
-  GraphNodeReceipt
+  GraphNodeReceipt,
+  GraphNodeTransition
 } from '@keeco/agent-runtime/graph';
 import {
   GraphDriver,
@@ -31,6 +32,17 @@ import {
 } from './helpers/graph-driver-fixtures.js';
 
 const json = (text: string) => parseGraphValue(text);
+function drainTrace(driver: GraphDriver, source: GraphDriverState) {
+  let state = source;
+  const transitions: GraphNodeTransition[] = [];
+  for (let i = 0; i < 1000; i++) {
+    const next = driver.advance(JSON.parse(JSON.stringify(state)));
+    state = next.state;
+    transitions.push(...next.nodeTransitions);
+    if (!next.changed || state.status !== 'running') return { state, transitions };
+  }
+  throw new Error('Graph did not yield');
+}
 function begin(driver: GraphDriver, input = '"hello"') {
   return driver.initial({ runId: 'run', generation: 1, value: json(input) });
 }
@@ -60,6 +72,99 @@ function receipt(
 }
 
 describe('durable graph state transitions', () => {
+  it('records only activated branches, including the real Join and End completions', () => {
+    const driver = new GraphDriver(compile(branching()));
+    const { state, transitions } = drainTrace(driver, begin(driver));
+    expect(
+      transitions.filter((row) => row.status === 'succeeded').map((row) => row.nodeId)
+    ).toEqual(['start', 'fork', 'right', 'join', 'end']);
+    expect(transitions.some((row) => row.nodeId === 'left')).toBe(false);
+    expect(
+      transitions.find((row) => row.nodeId === 'fork' && row.status === 'succeeded')
+    ).toMatchObject({ ports: ['no'] });
+    expect(new Set(transitions.map((row) => row.key)).size).toBe(5);
+    expect(driver.advance(state).nodeTransitions).toEqual([]);
+    expect(state).not.toHaveProperty('nodeTransitions');
+  });
+
+  it('does not complete a Join on the first parallel arrival or a Loop before its body finishes', () => {
+    const driver = new GraphDriver(compile(branching(true)));
+    let state = begin(driver);
+    state = driver.advance(state).state; // Start
+    state = driver.advance(state).state; // Parallel
+    const first = driver.advance(state);
+    expect(first.nodeTransitions.filter((row) => row.nodeId === 'join')).toMatchObject([
+      { status: 'running', path: [] }
+    ]);
+    const second = driver.advance(first.state);
+    expect(second.nodeTransitions.filter((row) => row.nodeId === 'join')).toMatchObject([
+      { status: 'succeeded', path: [] }
+    ]);
+
+    const loop = new GraphDriver(compile(looping()));
+    const started = loop.advance(loop.advance(begin(loop, '["same","same"]')).state);
+    expect(started.nodeTransitions).toMatchObject([{ nodeId: 'loop', status: 'running' }]);
+    const finished = drainTrace(loop, started.state);
+    const bodies = finished.transitions.filter(
+      (row) => row.nodeId === 'body' && row.status === 'succeeded'
+    );
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]!.key).not.toBe(bodies[1]!.key);
+    expect(finished.transitions.filter((row) => row.nodeId === 'loop')).toMatchObject([
+      { status: 'succeeded' }
+    ]);
+  });
+
+  it('keeps attempts distinct, emits nothing on duplicate receipts, and does not call fallback a success', () => {
+    const source = definition(
+      [
+        start(),
+        {
+          ...baseNode('model'),
+          kind: 'ModelCall',
+          config: { modelCall: { modelDependencyId: 'model' } },
+          outputs: [{ name: 'value', schemaRef: '#/schemas/text' }],
+          failurePolicy: {
+            maxAttempts: 2,
+            mode: 'defaultValue',
+            defaults: [{ output: 'value', value: { kind: 'string', string: 'fallback' } }]
+          }
+        },
+        end(ref('model.value'))
+      ],
+      [edge('start', 'model'), edge('model', 'end')]
+    );
+    source.dependencyRequirements = [
+      { id: 'model', kind: 'model', revisionDigest: `sha256:${'a'.repeat(64)}` }
+    ];
+    const driver = new GraphDriver(compile(source));
+    const pending = drainTrace(driver, begin(driver));
+    const request = driver.pendingRequests(pending.state)[0]!;
+    const failure: GraphNodeReceipt = {
+      key: request.key,
+      runId: request.runId,
+      generation: request.generation,
+      planDigest: request.planDigest,
+      outcome: 'failed',
+      code: 'fixture_error',
+      message: 'fixture error',
+      retryable: true
+    };
+    const retried = driver.accept(pending.state, failure);
+    expect(retried.nodeTransitions).toMatchObject([
+      { key: request.key, nodeId: 'model', status: 'failed', attempt: 1 },
+      { nodeId: 'model', status: 'running', attempt: 2 }
+    ]);
+    expect(retried.nodeTransitions[0]!.key).not.toBe(retried.nodeTransitions[1]!.key);
+    expect(driver.accept(retried.state, failure).nodeTransitions).toEqual([]);
+    const retry = driver.pendingRequests(retried.state)[0]!;
+    const fallback = driver.accept(retried.state, { ...failure, key: retry.key });
+    expect(fallback.nodeTransitions).toMatchObject([
+      { key: retry.key, status: 'failed', attempt: 2 }
+    ]);
+    expect(drainTrace(driver, fallback.state).state.output).toEqual(json('"fallback"'));
+  });
+
   it('executes pure bindings through a serialized state after every node', () => {
     const plan = compile(
       definition(
@@ -87,6 +192,22 @@ describe('durable graph state transitions', () => {
       expect(state.output).toEqual(json(parallel ? '"left"' : '"right"'));
     }
   );
+
+  it('rebases pending supplements onto the resumed AgentStep attempt', () => {
+    const source = parseAgentSpec(fixtures.runnableAgent);
+    if (!isGraphAgentSpec(source)) throw new Error('Expected graph');
+    const driver = new GraphDriver(compileGraphPlan(source));
+    const state = advance(driver, begin(driver, '{"question":"report"}'));
+    const request = driver.pendingRequests(state)[0]!;
+    state.steers = [{ inputId: 's1', text: 'Include sources.', requestKey: request.key }];
+    const resumed = driver.rebase(JSON.parse(JSON.stringify(state)), 2);
+    const next = driver.pendingRequests(resumed)[0]!;
+    expect(next.key).not.toBe(request.key);
+    expect(resumed.steers).toEqual([
+      { inputId: 's1', text: 'Include sources.', requestKey: next.key }
+    ]);
+    expect(state.steers[0]!.requestKey).toBe(request.key);
+  });
 
   it('retains the original runnable Agent inputs, pauses at AgentStep and validates its output', () => {
     const source = parseAgentSpec(fixtures.runnableAgent);
@@ -210,7 +331,8 @@ describe('durable graph state transitions', () => {
     expect(fresh.path).toEqual(request.path);
     expect(driver.accept(next, receipt(request, json('{"value":"old"}')))).toEqual({
       outcome: 'stale',
-      state: next
+      state: next,
+      nodeTransitions: []
     });
     expect(
       driver.accept(next, { ...receipt(fresh, json('{"value":"foreign"}')), runId: 'elsewhere' })

@@ -32,6 +32,7 @@ import type {
   CreateOuterRunInput,
   CreateOuterRunResult,
   AddParticipantResult,
+  BindSessionResult,
   CollaborationStore,
   CollabScope,
   CreateCollaborationInput,
@@ -215,6 +216,7 @@ export class InMemoryCollaborationStore implements CollaborationStore {
       kind: input.kind,
       purpose: input.purpose,
       title: input.title,
+      sessionId: input.sessionId ?? null,
       version: 1,
       createdAt: input.now,
       updatedAt: input.now
@@ -248,6 +250,34 @@ export class InMemoryCollaborationStore implements CollaborationStore {
       input.now
     );
     return structuredClone(record);
+  }
+
+  async bindSession(input: {
+    collaborationId: string;
+    sessionId: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    now: Date;
+  }): Promise<BindSessionResult> {
+    const existing = this.collaborations.get(input.collaborationId);
+    if (!existing) return { outcome: 'not_found' };
+    if (existing.sessionId === input.sessionId)
+      return { outcome: 'already_bound', record: structuredClone(existing) };
+    if (existing.sessionId !== null)
+      return { outcome: 'bound_elsewhere', record: structuredClone(existing) };
+    const updated: CollaborationRecord = {
+      ...existing,
+      sessionId: input.sessionId,
+      updatedAt: input.now
+    };
+    this.collaborations.set(updated.id, updated);
+    this.emit(
+      updated.id,
+      'collaboration.session_bound',
+      { sessionId: input.sessionId, actorType: input.actorType, actorId: input.actorId },
+      input.now
+    );
+    return { outcome: 'bound', record: structuredClone(updated) };
   }
 
   async claimImplicitCollaboration(

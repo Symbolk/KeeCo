@@ -4,7 +4,7 @@ import {
   createCatalogNode,
   createInitialAgentSpec,
   createInitialWorkflowSpec,
-  createRunnableAssistantSpec,
+  createRunnableAgentSpec,
   ensureWorkflowRuntimeSchemas,
   JOIN_SOURCE_UNRESOLVED_REFERENCE,
   PROMPT_TEMPLATE_PLACEHOLDER
@@ -36,7 +36,7 @@ function agentTestSpec(key: string) {
 }
 
 function runnableAgentTestSpec(key: string) {
-  return createRunnableAssistantSpec({
+  return createRunnableAgentSpec({
     key,
     name: key,
     goal: key,
@@ -958,6 +958,46 @@ describe('validateWorkflowSpecDraft product contracts', () => {
         code: 'unresolved_dependency',
         nodeId: 'event',
         message: '请填写要接收的事件类型。'
+      })
+    );
+  });
+
+  it('validates extension requests against their declared schema, not connection field presets', () => {
+    const spec = testSpec('extension-contract');
+    const node = createCatalogNode('DocumentOperation', 'office');
+    node.config.enterpriseAction = {
+      setupMode: 'extension',
+      pluginBindingId: 'plugin-unresolved',
+      operation: 'create'
+    };
+    node.inputs[0]!.expression = { kind: 'ref', ref: { reference: 'start.request' } };
+    spec.graph.nodes.push(node);
+    expect(
+      validateWorkflowSpecDraft(spec).issues.some(
+        ({ reason }) => reason === 'enterprise_input_required'
+      )
+    ).toBe(false);
+    node.inputs[0]!.schemaRef = '#/schemas/Response';
+    node.inputs[0]!.expression = {
+      kind: 'object',
+      object: {
+        fields: [
+          {
+            name: 'unexpected',
+            value: { kind: 'literal', literal: { value: { kind: 'string', string: 'value' } } }
+          }
+        ]
+      }
+    };
+    expect(validateWorkflowSpecDraft(spec).issues).toContainEqual(
+      expect.objectContaining({ nodeId: node.id, code: 'type_mismatch' })
+    );
+    node.inputs = [];
+    expect(validateWorkflowSpecDraft(spec).issues).toContainEqual(
+      expect.objectContaining({
+        nodeId: node.id,
+        reason: 'enterprise_input_required',
+        message: '请配置插件操作的请求输入。'
       })
     );
   });

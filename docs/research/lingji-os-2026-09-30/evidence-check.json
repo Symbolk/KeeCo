@@ -1,0 +1,24 @@
+{
+  "uniqueRepositories": 53,
+  "sourceDocuments": 59,
+  "localLinkErrors": [],
+  "sourceHashErrors": [],
+  "repositoriesMissingFromReport": [],
+  "files": [
+    {
+      "name": "lingji-os-architecture.png",
+      "bytes": 1571907,
+      "sha256": "199e5f52c874facf359a45f6438fae14af5d3793da74cdcf7ec31866c494f0bf"
+    },
+    {
+      "name": "lingji-os-positioning.png",
+      "bytes": 406471,
+      "sha256": "91c3a924850d6c00242eae94b954640187197f33873a9646b1f34b9a880e8531"
+    },
+    {
+      "name": "original-sketch.jpg",
+      "bytes": 109621,
+      "sha256": "f6ee152287be59d78e6d767372b0268cfe3c509b00f9b2c161921d0b5bc93f35"
+    }
+  ]
+}

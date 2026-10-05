@@ -1,4 +1,4 @@
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { createOfficePlugin } from '@keeco/office';
 import type { ExecutionWorkerOptions } from '@keeco/execution-plane';
 

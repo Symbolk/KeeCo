@@ -5,7 +5,13 @@ import type { AgentPlatformStore } from './store.js';
 import { AgentLifecycleService } from './lifecycle-service.js';
 import { authorityDigest, type AgentCandidateRecord } from './lifecycle.js';
 import { canonicalizeSpec } from './spec.js';
-import { verifyNativeCandidate, NATIVE_VALIDATION_SUITES } from './native-build.js';
+import {
+  verifyNativeCandidate,
+  readNativeGraphPlan,
+  NATIVE_VALIDATION_SUITES
+} from './native-build.js';
+import { isGraphAgentSpec } from './graph-definition/index.js';
+import type { GraphPlan } from '@keeco/agent-runtime/graph-plan';
 import type { CandidateConfigurationService } from './candidate-configuration-service.js';
 import {
   isNormalizedSuiteIdentifier,
@@ -40,7 +46,8 @@ export class AgentAdmissionService {
     private readonly store: AgentPlatformStore,
     private readonly configuration: CandidateConfigurationService,
     private readonly authorize: AgentAuthoringAuthorization,
-    private readonly now: () => Date = () => new Date()
+    private readonly now: () => Date = () => new Date(),
+    private readonly graphConformance?: (plan: GraphPlan) => void | Promise<void>
   ) {}
 
   private async target(actor: Actor, target: Target): Promise<AgentCandidateRecord> {
@@ -69,7 +76,12 @@ export class AgentAdmissionService {
         'agent_validation_unavailable',
         'external artifact validator unavailable'
       );
-    verifyNativeCandidate(candidate, artifact, conformance);
+    if (conformance && isGraphAgentSpec(candidate.canonicalSpec) && this.graphConformance) {
+      const plan = readNativeGraphPlan(candidate, artifact);
+      await this.graphConformance(plan);
+    } else {
+      verifyNativeCandidate(candidate, artifact, conformance);
+    }
     return artifact;
   }
 
@@ -144,7 +156,13 @@ export class AgentAdmissionService {
     });
     await run('sandbox-conformance', async () => {
       const artifact = await this.nativeArtifact(candidate, true);
-      return { runtime: 'platform-agent-loop', conformance: artifact.evidence.conformance };
+      return isGraphAgentSpec(candidate.canonicalSpec)
+        ? {
+            runtime: 'platform-agent-graph',
+            scope: 'verified-plan-and-runtime-capability',
+            revisionDigest: artifact.revisionDigest
+          }
+        : { runtime: 'platform-agent-loop', conformance: artifact.evidence.conformance };
     });
     await run('dependency-resolution', async () => {
       const closure = await this.configuration.resolveCandidateConfiguration(actor, target);

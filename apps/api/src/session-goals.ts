@@ -1,0 +1,141 @@
+import { z } from 'zod';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import {
+  SessionError,
+  type SessionGoalContinuation,
+  type SessionAdmissionStore
+} from '@keeco/session';
+
+export function registerSessionGoalRoutes(
+  app: FastifyInstance,
+  options: {
+    goals: SessionGoalContinuation;
+    admission: SessionAdmissionStore;
+    resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
+    workspaceId: string;
+    kick: () => void;
+  }
+) {
+  const create = z.strictObject({
+    creationToken: z.string().min(16).max(200),
+    objective: z.string().trim().min(1).max(20_000),
+    nextWake: z.iso.datetime().optional(),
+    quota: z.strictObject({ maxWakes: z.number().int().min(1).max(1000) }),
+    continuationPolicy: z
+      .strictObject({
+        intervalMs: z.number().int().min(1000).max(86_400_000),
+        maxWakes: z.number().int().min(1).max(1000).optional()
+      })
+      .optional()
+  });
+  const control = z.strictObject({
+    expectedRevision: z.number().int().nonnegative(),
+    status: z.enum(['active', 'paused', 'complete', 'stopped'])
+  });
+  const actorOf = (request: FastifyRequest) => {
+    const principal = options.resolveActor(request);
+    return principal
+      ? {
+          actor: {
+            type: 'human' as const,
+            id: principal.userId,
+            authorityCeiling: { tenantId: principal.tenantId, workspaceId: options.workspaceId }
+          },
+          scope: { tenantId: principal.tenantId }
+        }
+      : null;
+  };
+  app.get('/api/v1/sessions/:sessionId/goals', async (request, reply) => {
+    const auth = actorOf(request);
+    if (!auth) return reply.code(401).send({ error: { code: 'AUTHENTICATION_REQUIRED' } });
+    const { sessionId } = request.params as { sessionId: string };
+    const goals = await options.goals.listForActor(auth.scope, auth.actor, sessionId);
+    return goals === null
+      ? reply.code(404).send({ error: { code: 'session_not_found' } })
+      : { goals };
+  });
+  app.post('/api/v1/sessions/:sessionId/goals', async (request, reply) => {
+    const auth = actorOf(request);
+    if (!auth) return reply.code(401).send({ error: { code: 'AUTHENTICATION_REQUIRED' } });
+    const { sessionId } = request.params as { sessionId: string };
+    const parsed = create.safeParse(request.body);
+    if (!parsed.success)
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_request', message: '目标配置不合法。' } });
+    const body = parsed.data;
+    // The draft token was issued by this server to this principal. It names
+    // one creation, including retries after a lost acknowledgement.
+    const visible = await options.goals.listForActor(auth.scope, auth.actor, sessionId);
+    const existing = visible?.find((goal) => goal.id === `goal:${body.creationToken}`);
+    // Credential validation and consumption occur inside the goal transaction.
+    // A route-level live check races a concurrent committed retry.
+    try {
+      const goal = await options.goals.createGoal(auth.scope, sessionId, {
+        goalId: `goal:${body.creationToken}`,
+        creationToken: body.creationToken,
+        actor: auth.actor,
+        objective: body.objective,
+        stopEpoch: 0,
+        nextWake: body.nextWake ? new Date(body.nextWake) : null,
+        quota: body.quota,
+        now: new Date(),
+        // exactOptionalPropertyTypes honesty: only DEFINED selections join the
+        // durable record — an absent maxWakes stays absent, never explicit
+        // undefined (same discipline as executionOptions in SessionService).
+        ...(body.continuationPolicy === undefined
+          ? { continuationPolicy: null }
+          : {
+              continuationPolicy: {
+                intervalMs: body.continuationPolicy.intervalMs,
+                ...(body.continuationPolicy.maxWakes === undefined
+                  ? {}
+                  : { maxWakes: body.continuationPolicy.maxWakes })
+              }
+            })
+      });
+      options.kick();
+      return reply.code(existing ? 200 : 201).send({ goal });
+    } catch (error) {
+      if (!(error instanceof SessionError)) throw error;
+      return reply
+        .code(
+          error.code === 'goal_authorization_required'
+            ? 403
+            : error.code === 'draft_expired'
+              ? 410
+              : 409
+        )
+        .send({ error: { code: error.code, message: error.message, requestId: request.id } });
+    }
+  });
+  app.post('/api/v1/sessions/:sessionId/goals/:goalId/control', async (request, reply) => {
+    const auth = actorOf(request);
+    if (!auth) return reply.code(401).send({ error: { code: 'AUTHENTICATION_REQUIRED' } });
+    const parsed = control.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: { code: 'invalid_request' } });
+    const { sessionId, goalId } = request.params as { sessionId: string; goalId: string };
+    try {
+      const goal = await options.goals.controlGoal(
+        auth.scope,
+        auth.actor,
+        sessionId,
+        goalId,
+        parsed.data
+      );
+      options.kick();
+      return { goal };
+    } catch (error) {
+      if (!(error instanceof SessionError)) throw error;
+      return reply
+        .code(
+          error.code === 'goal_not_found'
+            ? 404
+            : error.code === 'goal_authorization_required'
+              ? 403
+              : 409
+        )
+        .send({ error: { code: error.code, message: error.message, requestId: request.id } });
+    }
+  });
+}

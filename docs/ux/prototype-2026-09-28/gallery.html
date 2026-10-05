@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>KeeCo · 逐页设计图册</title
+  ><style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      font:
+        14px -apple-system,
+        BlinkMacSystemFont,
+        'PingFang SC',
+        sans-serif;
+      margin: 0;
+      background: #f3f4f8;
+      color: #253149;
+    }
+    header {
+      padding: 22px 36px;
+      background: #192239;
+      color: white;
+      display: flex;
+      justify-content: space-between;
+    }
+    header a {
+      color: #d4c5f3;
+      text-decoration: none;
+      margin-left: 20px;
+    }
+    main {
+      max-width: 1480px;
+      margin: 40px auto;
+      padding: 0 32px;
+    }
+    h1 {
+      font-size: 29px;
+    }
+    p {
+      color: #7e8ba0;
+      line-height: 1.9;
+      font-size: 13px;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 24px;
+    }
+    article {
+      border: 1px solid #e2e5ec;
+      border-radius: 13px;
+      background: white;
+      overflow: hidden;
+      break-inside: avoid;
+    }
+    img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border-bottom: 1px solid #e7eaf0;
+    }
+    section {
+      padding: 21px 25px;
+    }
+    small {
+      font-size: 10px;
+      letter-spacing: 2px;
+      color: #9b85bd;
+    }
+    h2 {
+      font-size: 17px;
+      display: inline;
+      margin-left: 10px;
+    }
+    section p {
+      font-size: 12px;
+      margin: 12px 0 8px;
+    }
+    .links {
+      display: flex;
+      gap: 16px;
+      font-size: 12px;
+    }
+    a {
+      color: #7450b8;
+      text-decoration: none;
+    }
+    .section {
+      margin-top: 40px;
+    }
+    footer {
+      padding: 35px;
+      text-align: center;
+      color: #9aa5b5;
+      font-size: 12px;
+    }
+    @media (max-width: 1000px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+    }
+    @media print {
+      header,
+      .links {
+        display: none;
+      }
+      main {
+        margin: 0;
+        padding: 0;
+      }
+      .grid {
+        display: block;
+      }
+      article {
+        page-break-after: always;
+        border: 0;
+      }
+      article img {
+        width: 100%;
+      }
+      section {
+        padding: 15px;
+      }
+      footer {
+        display: none;
+      }
+    }
+  </style>
+  <header>
+    <strong>KeeCo / 19 页用户体验设计图</strong>
+    <div><a href="index.html">可点击原型 ↗</a><a href="flows.html">交互流程 ↗</a></div>
+  </header>
+  <main>
+    <h1>从每一个页面，看见完整的工作过程。</h1>
+    <p>
+      点击图片查看 1440 × 900 原图，点击“体验此页”进入交互原型。<br />紫色只强调下一步，状态、过程与交付保持在同一条用户主线上。所有内容均为演示数据。
+    </p>
+    <div class="grid" id="gallery"></div>
+  </main>
+  <footer>KeeCo · 设计提案 · 2026.09.28 · 未替换现有业务页面</footer>
+  <script src="catalog.js"></script>
+  <script>
+    document.getElementById('gallery').innerHTML = Object.entries(PAGES)
+      .map(
+        ([id, p]) =>
+          `<article><a href="screenshots/${p.n}-${id}.jpg" target="_blank"><img src="screenshots/${p.n}-${id}.jpg" alt="${p.n} ${p.title}" loading="lazy"></a><section><small>${p.n}</small><h2>${p.title}</h2><p><b>用户目标：</b>${p.intent}<br><b>页面衔接：</b>${p.transition}<br><b>体验反馈：</b>${p.feedback}</p><div class="links"><a href="index.html#${id}">体验此页 →</a><a href="screenshots/${p.n}-${id}.jpg" download>下载设计图 ↓</a></div></section></article>`
+      )
+      .join('');
+  </script>
+</html>

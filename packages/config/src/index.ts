@@ -6,6 +6,15 @@ import { z } from 'zod';
 const host = z.enum(['127.0.0.1', '::1', '0.0.0.0']);
 const port = z.number().int().min(1).max(65535);
 
+/** Startup-only overlays for trusted Cordis rows. Code replacement and new
+ * rows require a separately verified publication, never a YAML specifier. */
+const compositionPatchSchema = z.strictObject({
+  id: z.string().min(1).max(200),
+  disabled: z.boolean().nullable().optional(),
+  config: z.json().optional(),
+  isolate: z.record(z.string().min(1), z.union([z.literal(true), z.string().min(1)])).optional()
+});
+
 /** Validated infrastructure limits shared by API and worker context plugins. */
 export const agentContextSettingsSchema = z
   .strictObject({
@@ -74,11 +83,22 @@ export const configSchema = z.strictObject({
   monitor: z
     .strictObject({ capacity: z.number().int().min(10).max(10000).default(300) })
     .prefault({}),
+  /** Ordered startup profiles. Changes require restart; live publication has
+   * its own fenced owner lifecycle and artifact verification. */
+  composition: z
+    .strictObject({
+      api: z.array(compositionPatchSchema).max(128).default([]),
+      worker: z.array(compositionPatchSchema).max(128).default([]),
+      office: z.array(compositionPatchSchema).max(128).default([])
+    })
+    .prefault({}),
   runtime: z
     .strictObject({
       context: agentContextSettingsSchema.prefault({}),
       authority: z.string().min(1).max(200).default('keeco-local'),
       workerId: z.string().min(1).max(200).default('gateway-local'),
+      /** Trial runs use one API process for management and execution. */
+      deploymentMode: z.enum(['standard', 'single-process-trial']).default('standard'),
       leaseTtlMs: z.number().int().min(1_000).max(3_600_000).default(120_000),
       /**
        * O05 bounded dispatch concurrency: how many claimed attempts one
@@ -203,7 +223,47 @@ export const configSchema = z.strictObject({
    *  undeclared (the binding authority refuses them, fail-closed). */
   mcp: z
     .strictObject({
-      servedPackages: z.array(z.string().trim().min(1).max(200)).max(64).default([])
+      servedPackages: z.array(z.string().trim().min(1).max(200)).max(64).default([]),
+      /** Operator-approved stdio executables (B06/V89): a stdio MCP
+       *  component's declared executableId must name one of these entries —
+       *  the composition root spawns NOTHING else. Same trust posture as
+       *  sandbox tools: an absolute entry path the operator vouches for,
+       *  loaded from disk, never from the network or the package graph. */
+      executables: z
+        .array(
+          z.strictObject({
+            id: z.string().trim().min(1).max(200),
+            entry: z.string().min(1).max(1024),
+            args: z.array(z.string().min(1).max(1024)).max(64).default([])
+          })
+        )
+        .max(64)
+        .default([])
+    })
+    .nullable()
+    .default(null),
+  /** Skill Hub source adapters (community / linkee.ac.cn): read-side
+   *  origins, timeouts and download caps only. API keys never live in YAML —
+   *  they are sealed in the credential store and resolve through the
+   *  credential port at request time. null or an empty source list = the hub
+   *  routes answer "source not configured" instead of pretending an empty
+   *  catalog is a live one. */
+  skillHub: z
+    .strictObject({
+      sources: z
+        .array(
+          z.strictObject({
+            key: z.string().trim().regex(/^[a-z][a-z0-9-]{0,23}$/),
+            origin: z.string().trim().url().max(2048),
+            timeoutMs: z.number().int().min(1_000).max(120_000).default(15_000),
+            searchRows: z.number().int().min(1).max(1_000).default(24),
+            searchCacheMs: z.number().int().min(0).max(3_600_000).default(300_000),
+            detailCacheMs: z.number().int().min(0).max(3_600_000).default(60_000),
+            maxPackageBytes: z.number().int().min(1_024).max(16_777_216).default(16_777_216)
+          })
+        )
+        .max(16)
+        .default([])
     })
     .nullable()
     .default(null),

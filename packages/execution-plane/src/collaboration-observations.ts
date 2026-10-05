@@ -10,7 +10,7 @@ import {
   type CollaborationActivityItem,
   type CollaborationObservedStep,
   type CollaborationRunObservation
-} from '@keeco/collaboration';
+} from './collaboration-legacy-vocabulary.js';
 
 type Queryable = Pick<PoolClient, 'query'>;
 
@@ -107,12 +107,19 @@ const SAFE_ERROR_CODES = new Set([
   'office_unavailable',
   'office_capability_invalid',
   'office_invocation_unsealed',
+  'office_session_access_denied',
+  // Pre-rename receipts keep the retired vocabulary (historical data only).
   'office_collaboration_access_denied',
   'office_operation_invalid',
   'office_arguments_invalid',
   'office_result_invalid'
 ]);
-const OFFICE_CAPABILITIES = new Set(['plugin.keeco-office', COLLABORATION_OFFICE_CAPABILITY]);
+const OFFICE_CAPABILITIES = new Set([
+  'plugin.keeco-office',
+  COLLABORATION_OFFICE_CAPABILITY,
+  // Pre-rename receipts keep the retired capability id (historical data only).
+  'collaboration.office'
+]);
 const OFFICE_FORMATS = new Set(['docx', 'pptx', 'xlsx', 'pdf', 'markdown', 'text', 'code']);
 const OFFICE_RECEIPT_LIMIT = 128;
 const OFFICE_COMMAND_TYPES = new Set([
@@ -205,7 +212,11 @@ function callDetails(call: CallRow): NonNullable<CollaborationActivity['details'
       ]
     }
   ];
-  if (call.kind === 'tool' && call.capability_id === COLLABORATION_OFFICE_CAPABILITY) {
+  if (
+    call.kind === 'tool' &&
+    (call.capability_id === COLLABORATION_OFFICE_CAPABILITY ||
+      call.capability_id === 'collaboration.office')
+  ) {
     const documentId = /^office-[0-9a-f]{40}$/u.test(call.request_document_id ?? '')
       ? call.request_document_id
       : null;
@@ -232,7 +243,8 @@ function callDetails(call: CallRow): NonNullable<CollaborationActivity['details'
   if (
     call.kind === 'tool' &&
     (call.capability_id === 'plugin.keeco-office' ||
-      call.capability_id === COLLABORATION_OFFICE_CAPABILITY) &&
+      call.capability_id === COLLABORATION_OFFICE_CAPABILITY ||
+      call.capability_id === 'collaboration.office') &&
     call.model_call_id &&
     call.model_call_status &&
     ['intended', 'dispatched', 'succeeded', 'failed', 'canceled', 'unknown'].includes(
@@ -256,7 +268,8 @@ function callDetails(call: CallRow): NonNullable<CollaborationActivity['details'
   if (
     call.kind === 'tool' &&
     (call.capability_id === 'plugin.keeco-office' ||
-      call.capability_id === COLLABORATION_OFFICE_CAPABILITY) &&
+      call.capability_id === COLLABORATION_OFFICE_CAPABILITY ||
+      call.capability_id === 'collaboration.office') &&
     call.status === 'succeeded'
   ) {
     const documentId = safeIdentifier(call.result_document_id);
@@ -277,7 +290,8 @@ function callDetails(call: CallRow): NonNullable<CollaborationActivity['details'
   }
   if (
     call.kind === 'tool' &&
-    call.capability_id === COLLABORATION_OFFICE_CAPABILITY &&
+    (call.capability_id === COLLABORATION_OFFICE_CAPABILITY ||
+      call.capability_id === 'collaboration.office') &&
     call.status === 'succeeded' &&
     call.result_cordis_plugin === 'keeco-office' &&
     call.result_cordis_loaded === 'true' &&
@@ -413,13 +427,13 @@ export class PgCollaborationObservations implements CollaborationObservations {
         model_call.id AS model_call_id,model_call.status AS model_call_status,
         model_call.attempt_count AS model_attempt_count,
         c.input->>'operation' AS operation,
-        CASE WHEN c.capability_id='collaboration.office' THEN c.input->'arguments'->>'documentId' END AS request_document_id,
-        CASE WHEN c.capability_id='collaboration.office' THEN c.input->'arguments'->>'format' END AS request_format,
-        CASE WHEN c.capability_id='collaboration.office' THEN c.input->'arguments'->>'baseVersion' END AS request_base_version,
-        CASE WHEN c.capability_id='collaboration.office' THEN c.input->'arguments'->>'baseDigest' END AS request_base_digest,
-        CASE WHEN c.capability_id='collaboration.office' AND length(c.input->'arguments'->>'commands')<=8192
+        CASE WHEN c.capability_id IN ('session.office','collaboration.office') THEN c.input->'arguments'->>'documentId' END AS request_document_id,
+        CASE WHEN c.capability_id IN ('session.office','collaboration.office') THEN c.input->'arguments'->>'format' END AS request_format,
+        CASE WHEN c.capability_id IN ('session.office','collaboration.office') THEN c.input->'arguments'->>'baseVersion' END AS request_base_version,
+        CASE WHEN c.capability_id IN ('session.office','collaboration.office') THEN c.input->'arguments'->>'baseDigest' END AS request_base_digest,
+        CASE WHEN c.capability_id IN ('session.office','collaboration.office') AND length(c.input->'arguments'->>'commands')<=8192
           THEN c.input->'arguments'->>'commands' END AS request_commands,
-        CASE WHEN c.capability_id='collaboration.office' THEN coalesce(length(c.input->'arguments'->>'commands')>8192,false)
+        CASE WHEN c.capability_id IN ('session.office','collaboration.office') THEN coalesce(length(c.input->'arguments'->>'commands')>8192,false)
           ELSE false END AS request_commands_truncated,
         c.result->>'documentId' AS result_document_id,
         c.result->>'version' AS result_version,c.result->>'digest' AS result_digest,

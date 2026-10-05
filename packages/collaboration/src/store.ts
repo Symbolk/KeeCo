@@ -42,8 +42,19 @@ export type CreateCollaborationInput = CollabScope & {
   purpose: CollaborationPurpose;
   title: string;
   ownerId: string;
+  /** US08: create directly bound to a unified session (re-rooted births). */
+  sessionId?: string | null;
   now: Date;
 };
+
+export type BindSessionResult =
+  | { outcome: 'bound'; record: CollaborationRecord }
+  | { outcome: 'already_bound'; record: CollaborationRecord }
+  /** Root stability: a bound collaboration never moves to another session. */
+  | { outcome: 'bound_elsewhere'; record: CollaborationRecord }
+  | { outcome: 'not_found' }
+  /** Service-level gate: the actor is not an active owner participant. */
+  | { outcome: 'rejected'; reason: string };
 
 export type AddParticipantResult =
   | { outcome: 'added'; participant: ParticipantRecord }
@@ -112,6 +123,19 @@ export type AdmitEntryPlanResult =
 
 export interface CollaborationStore extends CollaborationWorkStore {
   createCollaboration(input: CreateCollaborationInput): Promise<CollaborationRecord>;
+
+  /**
+   * US08 re-root: bind a standalone collaboration to the unified session that
+   * now owns its admission and execution facts. Idempotent for the same
+   * session; a different session is refused (the root never moves).
+   */
+  bindSession(input: {
+    collaborationId: string;
+    sessionId: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    now: Date;
+  }): Promise<BindSessionResult>;
 
   /** Atomically bind a first-turn request digest to a generated collaboration ID. */
   claimImplicitCollaboration(

@@ -2,7 +2,7 @@ import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
 import { describe, expect, it } from 'vitest';
 import {
   createInitialAgentSpec,
-  createRunnableAssistantSpec,
+  createRunnableAgentSpec,
   createRunnableWorkflowSpec
 } from './agentDraftFactory';
 import {
@@ -26,7 +26,7 @@ const runnableInput = {
 };
 
 function legacyModelCallAgentSpec(): AgentSpec {
-  const current = createRunnableAssistantSpec(runnableInput);
+  const current = createRunnableAgentSpec(runnableInput);
   const legacyWorkflow = createRunnableWorkflowSpec({
     ...runnableInput,
     key: 'legacy-workflow',
@@ -40,7 +40,7 @@ function legacyModelCallAgentSpec(): AgentSpec {
 
 describe('isConversationalTemplateGraph', () => {
   it('accepts the current Start → AgentStep → Output → End template', () => {
-    const spec = createRunnableAssistantSpec(runnableInput);
+    const spec = createRunnableAgentSpec(runnableInput);
 
     expect(isConversationalTemplateGraph(spec)).toBe(true);
     expect(matchConversationalTemplateGraph(spec)).toEqual({
@@ -79,7 +79,7 @@ describe('reconcileConversationalModelPin', () => {
   it('repairs the immutable revision pin used by runtime readiness checks', () => {
     const revisionDigest = `sha256:${'d'.repeat(64)}`;
     const stale = {
-      ...createRunnableAssistantSpec(runnableInput),
+      ...createRunnableAgentSpec(runnableInput),
       dependencyRequirements: []
     };
 
@@ -104,9 +104,36 @@ describe('reconcileConversationalModelPin', () => {
 });
 
 describe('conversational runtime bindings', () => {
+  it('reads a unique legacy model pin without guessing from an ambiguous or custom graph', () => {
+    const legacy = createInitialAgentSpec({
+      key: 'legacy',
+      name: '历史智能体',
+      goal: '回答问题',
+      sandbox: false
+    });
+    legacy.graph = { ...legacy.graph, nodes: [], controlEdges: [] };
+    const pinned = applyConversationalModelPin(legacy, {
+      modelCatalogId: 'RealCatalogID',
+      modelId: 'qwen3.7-plus',
+      revisionDigest: `sha256:${'b'.repeat(64)}`
+    });
+    expect(readModelDependencyId(pinned)).toBe('RealCatalogID');
+    expect(readModelDependencyId(legacy)).toBeUndefined();
+    expect(
+      readModelDependencyId({
+        ...pinned,
+        dependencyRequirements: [
+          ...pinned.dependencyRequirements,
+          { id: 'other-model', kind: 'model', revisionDigest: `sha256:${'c'.repeat(64)}` }
+        ]
+      })
+    ).toBeUndefined();
+    expect(readModelDependencyId(legacyModelCallAgentSpec())).toBeUndefined();
+  });
+
   it('pins the selected model on AgentStep with its authorized revision', () => {
     const revisionDigest = `sha256:${'b'.repeat(64)}`;
-    const next = applyConversationalModelPin(createRunnableAssistantSpec(runnableInput), {
+    const next = applyConversationalModelPin(createRunnableAgentSpec(runnableInput), {
       modelCatalogId: 'RealCatalogID',
       modelId: 'volcengine/glm-5-2-260617',
       revisionDigest
@@ -131,7 +158,7 @@ describe('conversational runtime bindings', () => {
   });
 
   it('synchronizes selected plugins into AgentStep tools without changing node kind', () => {
-    const base = createRunnableAssistantSpec(runnableInput);
+    const base = createRunnableAgentSpec(runnableInput);
     const withMemory = {
       ...base,
       pluginBindings: [

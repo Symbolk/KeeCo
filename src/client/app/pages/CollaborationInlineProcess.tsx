@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ChevronRight, Lightbulb, Wrench } from 'lucide-react';
 import { processLineSummary } from './useProcessDisclosure';
 import type { CollaborationRunView } from '@tlaic/shared/api';
-import type { CollaborationAssistantMessage } from './collaborationMessageTimeline';
+import type { CollaborationAgentMessage } from './collaborationMessageTimeline';
 import {
   buildCollaborationProcessStream,
   type CollaborationProcessEntry
@@ -24,7 +24,7 @@ export function CollaborationInlineProcess({
   renderMessage
 }: {
   run: CollaborationRunView;
-  message: CollaborationAssistantMessage;
+  message: CollaborationAgentMessage;
   active: boolean;
   running: boolean;
   renderMessage?: (text: string, streaming: boolean) => ReactNode;

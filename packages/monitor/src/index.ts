@@ -1,11 +1,11 @@
 import { newEntityId } from '@keeco/ids';
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import type { MonitorSnapshot, RuntimeEvent } from '@keeco/contracts';
 
 type Observation = Omit<RuntimeEvent, 'id' | 'sequence' | 'time'>;
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     monitor: MonitorService;
   }

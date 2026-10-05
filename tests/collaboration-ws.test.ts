@@ -1,18 +1,18 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import WebSocket from 'ws';
+import type { Pool } from 'pg';
 import {
-  AgentRunService,
-  EchoModelAdapter,
-  InMemoryRunStore,
-  LocalTrustedTarget,
-  builtinTestCapabilities,
-  type ModelClient
-} from '@keeco/agent-runtime';
-import { CollaborationService, InMemoryCollaborationStore } from '@keeco/collaboration';
-import { newEntityId } from '@keeco/ids';
+  InMemorySessionAdmission,
+  InMemorySessionStore,
+  createMemorySessionCore,
+  SessionService,
+  type SessionActorRef,
+  type SessionExecutionPort
+} from '@keeco/session';
 import { createPlatformRuntime, type PlatformRuntime } from '../apps/api/src/runtime.js';
+import { CollaborationCompat } from '../apps/api/src/collaboration-compat.js';
 import {
   CHANNEL_PROTOCOL,
   RUNTIME_PROTOCOL,
@@ -20,22 +20,134 @@ import {
 } from '../apps/api/src/collaboration-ws.js';
 
 /**
- * Legacy collaboration WebSocket compatibility: the two old-frontend endpoints
- * exercised over real sockets against the collaboration service. The frame
- * assertions mirror the legacy client transports' validation rules (actor
- * presence, version-1 envelopes, correlation ids, sequence cursors) — anything
- * the old client would silently drop is a compatibility bug here.
+ * Legacy collaboration WebSocket compatibility — US11 slice (b): both old
+ * endpoints over real sockets against the SESSION-BACKED TRANSLATOR (compat +
+ * unified SessionService, no CollaborationService, no outer-run ladder).
+ *
+ * Test-stack note: the compat layer is pool-bound in production, but this
+ * suite pins PROTOCOL behavior (frames, cursors, dedup, receipts, refusals),
+ * not data translation — so the pool is a canned double that serves only the
+ * agent_runs reads the translated disposition issues, and every legacy-table
+ * read resolves empty (nothing is readonly here). Disposition fidelity and
+ * the real SQL are pinned by tests/collaboration-compat.pg.test.ts.
+ *
+ * Frame assertions mirror the legacy client transports' validation rules
+ * (actor presence, version-1 envelopes, correlation ids, sequence cursors) —
+ * anything the old client would silently drop is a compatibility bug here.
  */
 
 const SCOPE = { tenantId: 'tenant-a', workspaceId: 'ws-1' };
+const OWNER = 'user-1';
 const CHANNEL_PATH = '/api/self/v1/collaboration-channel';
 const RUNTIME_PATH = '/api/self/v1/collaboration-runtime-channel';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** The agent_runs rows the canned pool serves (snake-free test shape). */
+interface CannedRun {
+  id: string;
+  status: string;
+  input: unknown;
+  output?: string | null;
+  failure?: { code?: string; message?: string } | null;
+  sessionId?: string;
+}
+
+/**
+ * Canned pool double: answers exactly the agent_runs SELECTs the compat
+ * translation issues for translated handles; every legacy-table read (and
+ * anything else) resolves empty. readCounts lets suites pin projection
+ * dedup. If compat's SQL drifts, lookups come back empty and suites fail
+ * loudly — re-anchor here is part of the contract.
+ */
+class CannedPool {
+  readonly runs = new Map<string, CannedRun>();
+  readonly byIdReads = { count: 0 };
+
+  async query(text: string, _values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> {
+    const sql = text.replace(/\s+/g, ' ');
+    if (!sql.includes('FROM agent_runs')) return { rows: [] };
+    const all = [...this.runs.values()];
+    if (sql.includes('SELECT output')) {
+      const id = String(_values?.[0]);
+      const run = this.runs.get(id);
+      return { rows: run ? [{ output: run.output ?? null }] : [] };
+    }
+    if (sql.includes('WHERE id = $1')) {
+      this.byIdReads.count += 1;
+      const id = String(_values?.[0]);
+      const run = this.runs.get(id);
+      if (!run || run.sessionId !== String(_values?.[2])) return { rows: [] };
+      return {
+        rows: [
+          {
+            id: run.id,
+            status: run.status,
+            input: run.input,
+            failure: run.failure ?? null,
+            created_at: new Date(),
+            updated_at: new Date()
+          }
+        ]
+      };
+    }
+    // The by-session list: tenant+session bound rows in created order.
+    const sessionId = String(_values?.[1]);
+    return {
+      rows: all
+        .filter((run) => run.sessionId === sessionId)
+        .map((run) => ({
+          id: run.id,
+          status: run.status,
+          input: run.input,
+          failure: run.failure ?? null,
+          created_at: new Date(),
+          updated_at: new Date()
+        }))
+    };
+  }
+}
+
+/** Scripted execution port: records intents, fakes the ledger run id. */
+class ScriptedPort implements SessionExecutionPort {
+  readonly submitted: {
+    idempotencyKey: string;
+    sessionId: string;
+    inputId: string;
+    prompt: string;
+  }[] = [];
+  readonly cancelled: string[] = [];
+  kicks = 0;
+
+  async preflight() {
+    return { ok: true as const };
+  }
+
+  async submitRun(input: {
+    idempotencyKey: string;
+    sessionId: string;
+    inputId: string;
+    prompt: string;
+    actor: SessionActorRef;
+    kind: 'advance' | 'steer' | 'queue' | 'context';
+  }) {
+    this.submitted.push(input);
+    return { outcome: 'created' as const, runId: `run-${this.submitted.length}` };
+  }
+
+  async cancelRun(_tenantId: string, runId: string) {
+    this.cancelled.push(runId);
+    return true;
+  }
+}
+
 interface Stack {
   app: FastifyInstance;
   url: (path: string) => string;
-  collab: CollaborationService;
+  compat: CollaborationCompat;
+  store: InMemorySessionStore;
+  sessions: SessionService;
+  port: ScriptedPort;
+  pool: CannedPool;
   runtime: PlatformRuntime;
   close: () => Promise<void>;
 }
@@ -45,27 +157,18 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function makeStack(model: ModelClient = new EchoModelAdapter()): Promise<Stack> {
+async function makeStack(): Promise<Stack> {
   const runtime = await createPlatformRuntime(64);
-  const makeId = () => newEntityId();
-  const runStore = new InMemoryRunStore();
-  const runs = new AgentRunService({
-    store: runStore,
-    targets: [new LocalTrustedTarget(model, builtinTestCapabilities())],
-    authority: 'ws-test',
-    scope: SCOPE,
-    workerId: 'w1',
-    leaseTtlMs: 60_000,
-    now: () => new Date(),
-    makeId
-  });
-  const collab = new CollaborationService({
-    store: new InMemoryCollaborationStore(),
-    runs,
-    runLedger: runStore,
-    scope: SCOPE,
-    now: () => new Date(),
-    makeId
+  const core = createMemorySessionCore();
+  const store = new InMemorySessionStore(core);
+  const admission = new InMemorySessionAdmission(core);
+  const port = new ScriptedPort();
+  const sessions = new SessionService({ store, admission, execution: port });
+  const pool = new CannedPool();
+  const compat = new CollaborationCompat({
+    store,
+    pool: pool as unknown as Pool,
+    sessions
   });
   const app = Fastify({ logger: false });
   await app.register(websocket, {
@@ -79,24 +182,27 @@ async function makeStack(model: ModelClient = new EchoModelAdapter()): Promise<S
     }
   });
   registerCollaborationWebSockets(app, {
-    service: collab,
+    compat,
     monitor: runtime.monitor,
-    // Test-stack kick: same fire-and-forget semantics the app's single-flight
-    // pump provides in production assembly.
+    // Test-stack kick: the port is synchronous; the counter proves the
+    // admitted input kicked the pump without holding the ack.
     kickExecution: () => {
-      void (async () => {
-        await runs.dispatchAll();
-        await collab.reconcileAll();
-      })().catch(() => {});
-    }
+      port.kicks += 1;
+    },
+    tenantId: SCOPE.tenantId,
+    workspaceId: SCOPE.workspaceId
   });
   await app.listen({ host: '127.0.0.1', port: 0 });
   const address = app.server.address();
   if (!address || typeof address === 'string') throw new Error('expected tcp address');
   const stack: Stack = {
     app,
-    url: (path: string) => `ws://127.0.0.1:${address.port}${path}`,
-    collab,
+    url: (path) => `ws://127.0.0.1:${address.port}${path}`,
+    compat,
+    store,
+    sessions,
+    port,
+    pool,
     runtime,
     close: async () => {
       await app.close();
@@ -105,6 +211,39 @@ async function makeStack(model: ModelClient = new EchoModelAdapter()): Promise<S
   };
   cleanup.push(stack.close);
   return stack;
+}
+
+/** A translated handle with its session, minted through the compat itself. */
+async function makeCollaboration(
+  stack: Stack,
+  title = 'ws compat suite',
+  ownerId: string = OWNER
+): Promise<{ handle: string; sessionId: string }> {
+  const minted = await stack.compat.mint({
+    tenantId: SCOPE.tenantId,
+    workspaceId: SCOPE.workspaceId,
+    ownerId,
+    title
+  });
+  return { handle: minted.handle, sessionId: minted.sessionId };
+}
+
+/** Appends one session event; payload controls runId embedding downstream. */
+async function appendEvent(
+  stack: Stack,
+  sessionId: string,
+  input: { eventId: string; type: string; payload?: Record<string, unknown> }
+): Promise<void> {
+  await stack.store.appendEvents({ tenantId: SCOPE.tenantId }, sessionId, [
+    {
+      eventId: input.eventId,
+      type: input.type,
+      source: { kind: 'session', id: sessionId, eventId: input.eventId },
+      actor: { type: 'human', id: OWNER },
+      payload: input.payload ?? {},
+      occurredAt: new Date()
+    }
+  ]);
 }
 
 /** WebSocket client with a frame queue: tests pull in arrival order. */
@@ -185,543 +324,410 @@ class TestSocket {
   }
 }
 
-async function makeCollaboration(collab: CollaborationService): Promise<string> {
-  const created = await collab.createCollaboration({
-    kind: 'group',
-    purpose: 'general',
-    title: 'ws compat suite',
-    ownerId: 'user-1'
-  });
-  return created.id;
-}
-
 function command(id: string, type: string, payload: unknown, extra: Record<string, unknown> = {}) {
   return { version: 1, kind: 'command', type, id, scope: 'collaboration', ...extra, payload };
 }
 
-describe('legacy collaboration WebSocket compatibility', () => {
+describe('legacy collaboration WebSocket compatibility (session-backed translator)', () => {
   it('serves the collaboration channel with backlog replay and live tail', async () => {
     const stack = await makeStack();
-    const collaborationId = await makeCollaboration(stack.collab);
-    await stack.collab.postMessage({
-      collaborationId,
-      type: 'text',
-      authorType: 'human',
-      authorId: 'user-1',
-      content: 'backlog message'
+    const { handle, sessionId } = await makeCollaboration(stack);
+    await appendEvent(stack, sessionId, {
+      eventId: 'e1',
+      type: 'input.accepted',
+      payload: { excerpt: 'first' }
     });
-
     const socket = await TestSocket.connect(
-      stack.url(`${CHANNEL_PATH}?collaborationId=${collaborationId}&afterSequence=0`),
+      `${stack.url(CHANNEL_PATH)}?collaborationId=${handle}&afterSequence=0`,
       CHANNEL_PROTOCOL
     );
-    const first = await socket.next();
-    expect(first).toMatchObject({
-      eventId: `${collaborationId}:1`,
-      collaborationId,
+    // The wire numbers from 1 (the frozen legacy line numbering): translated
+    // session events renumber +1 onto it, and a legacy cursor of 0 widens to
+    // "from the beginning" so the FIRST event is included.
+    const backlog = await socket.until((frame) => frame['sequence'] === 1);
+    expect(backlog.at(-1)).toMatchObject({
+      collaborationId: handle,
       sequence: 1,
-      type: 'collaboration.created',
-      occurredAt: expect.any(String)
+      type: 'input.accepted',
+      actor: { type: 'human', id: OWNER }
     });
-    expect(first['actor']).toEqual({ type: 'service', id: 'keeco' });
-    expect(first['payload']).toEqual(expect.any(Object));
-    const second = await socket.next();
-    const third = await socket.next();
-    expect(second['type']).toBe('participant.added');
-    expect(third).toMatchObject({ type: 'message.posted', sequence: 3 });
-
-    // Live tail: appended rows arrive without a reconnect.
-    await stack.collab.postMessage({
-      collaborationId,
-      type: 'text',
-      authorType: 'human',
-      authorId: 'user-1',
-      content: 'live message'
+    await appendEvent(stack, sessionId, {
+      eventId: 'e2',
+      type: 'input.accepted',
+      payload: { excerpt: 'second' }
     });
-    const live = await socket.next();
-    expect(live).toMatchObject({ type: 'message.posted', sequence: 4 });
+    await socket.until((frame) => frame['sequence'] === 2);
     socket.close();
-
-    // Resume from a cursor only replays rows after it.
-    const resumed = await TestSocket.connect(
-      stack.url(`${CHANNEL_PATH}?collaborationId=${collaborationId}&afterSequence=2`),
-      CHANNEL_PROTOCOL
-    );
-    const afterTwo = await resumed.next();
-    expect(afterTwo['sequence']).toBe(3);
-    expect((await resumed.next())['sequence']).toBe(4);
-    resumed.close();
   });
 
   it('refuses upgrades and connections with wrong subprotocols', async () => {
     const stack = await makeStack();
-    const collaborationId = await makeCollaboration(stack.collab);
-    // Unknown protocol: the upgrade itself is refused server-wide.
+    const { handle } = await makeCollaboration(stack);
     await TestSocket.expectRejection(
-      stack.url(`${CHANNEL_PATH}?collaborationId=${collaborationId}`),
-      'tlaic.unknown.v9'
+      `${stack.url(CHANNEL_PATH)}?collaborationId=${handle}`,
+      'some.other.protocol'
     );
-    // The runtime protocol upgrades but the channel route rejects it.
-    const mismatched = new WebSocket(
-      stack.url(`${CHANNEL_PATH}?collaborationId=${collaborationId}`),
-      RUNTIME_PROTOCOL
-    );
-    const closed = new Promise<number>((resolve) =>
-      mismatched.once('close', (code) => resolve(code))
-    );
-    mismatched.once('open', () => undefined);
-    expect(await closed).toBe(1008);
+    await TestSocket.expectRejection(stack.url(RUNTIME_PATH), 'tlaic.not-it.v9');
   });
 
-  it('speaks the runtime channel handshake, subscriptions and run.start', async () => {
+  it('speaks the runtime channel handshake, subscriptions and run.start admission', async () => {
     const stack = await makeStack();
-    const collaborationId = await makeCollaboration(stack.collab);
-
+    const { handle, sessionId } = await makeCollaboration(stack);
+    // The scripted port returns deterministic ledger ids (run-1, run-2, …);
+    // pre-seeding the pool row lets the ack take the legacy run-SNAPSHOT
+    // branch (records.at(-1) over the session's ledger runs).
+    stack.pool.runs.set('run-1', {
+      id: 'run-1',
+      status: 'running',
+      input: { prompt: '整理这份需求' },
+      sessionId
+    });
     const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
     const ready = await socket.next();
-    expect(ready).toMatchObject({
-      version: 1,
-      kind: 'event',
-      type: 'connection.ready',
-      scope: 'connection'
-    });
-    expect(ready['payload']).toEqual({
-      connectionId: expect.stringMatching(/^[0-9a-f]{8}-[0-9a-f]{4}-7/) as unknown,
-      protocol: RUNTIME_PROTOCOL,
-      heartbeatSeconds: 20
-    });
-
+    expect(ready).toMatchObject({ kind: 'event', type: 'connection.ready', scope: 'connection' });
     socket.send(
-      command('cmd-sub-1', 'collaboration.subscribe', { afterSequence: 0 }, { collaborationId })
+      command('sub-1', 'collaboration.subscribe', { afterSequence: 0 }, { collaborationId: handle })
     );
-    const frames = await socket.until((frame) => frame['kind'] === 'ack');
-    // Replay came before the ack and in durable sequence order.
-    const types = frames.map((frame) => frame['type']);
-    expect(types.slice(0, 2)).toEqual(['collaboration.created', 'participant.added']);
-    const ack = frames.at(-1)!;
-    expect(ack).toMatchObject({
+    const acked = await socket.until(
+      (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'sub-1'
+    );
+    expect(acked.at(-1)).toMatchObject({
       kind: 'ack',
-      type: 'command.accepted',
-      correlationId: 'cmd-sub-1',
-      scope: 'collaboration',
-      collaborationId
+      collaborationId: handle,
+      payload: { collaborationId: handle, subscribed: true }
     });
-    expect(ack['payload']).toEqual({ collaborationId, subscribed: true });
-    const replayed = frames[0]!;
-    expect(replayed).toMatchObject({
-      version: 1,
-      kind: 'event',
-      scope: 'collaboration',
-      collaborationId,
-      sequence: 1,
-      id: `${collaborationId}:1`
+    // run.start on the translated handle = unified admission; the ack primes
+    // the client's run snapshot from the ledger row bound to the session.
+    socket.send(
+      command(
+        'run-1',
+        'run.start',
+        { requestKey: 'rk-1', input: { text: '整理这份需求' } },
+        { collaborationId: handle }
+      )
+    );
+    const started = await socket.until(
+      (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'run-1'
+    );
+    expect(started.at(-1)).toMatchObject({
+      kind: 'ack',
+      collaborationId: handle,
+      runId: 'run-1',
+      payload: {
+        collaborationId: handle,
+        runId: 'run-1',
+        run: { runId: 'run-1', status: 'running' }
+      }
     });
-
-    socket.send(
-      command(
-        'cmd-start-1',
-        'run.start',
-        {
-          input: { text: 'ws compat run' },
-          requestKey: 'ws-start-0001'
-        },
-        { collaborationId }
-      )
-    );
-    const runFrames = await socket.until(
-      (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'cmd-start-1'
-    );
-    const startAck = runFrames.at(-1)!;
-    const payload = startAck['payload'] as Record<string, unknown>;
-    expect(payload['collaborationId']).toBe(collaborationId);
-    expect(String(payload['runId'])).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
-    // The ack run snapshot satisfies the legacy client's mandatory fields.
-    const run = payload['run'] as Record<string, unknown>;
-    expect(run['status']).toBe('running');
-    expect(run['collaborationMode']).toBe('adaptive');
-    expect(run['goal']).toEqual(expect.any(Object));
-    expect(Array.isArray(run['steps'])).toBe(true);
-    expect(run['usage']).toEqual(expect.any(Object));
-    expect(run['createdAt']).toEqual(expect.any(String));
-    const presentation = run['presentation'] as Record<string, unknown>;
-    expect(presentation['lifecycle']).toBe('active');
-    expect(presentation['stage']).toEqual(expect.any(Number));
-    expect(presentation['allowedActions']).toEqual(['pause', 'cancel']);
-
-    // The durable lifecycle events stream with embedded run views and
-    // ascending sequences, ending at the settled fact.
-    const lifecycle = await socket.until(
-      (frame) => frame['type'] === 'run.succeeded' && frame['runId'] === payload['runId']
-    );
-    const sequences = lifecycle.map((frame) => frame['sequence'] as number);
-    expect([...sequences].sort((a, b) => a - b)).toEqual(sequences);
-    for (const frame of lifecycle) {
-      if (frame['kind'] !== 'event') continue;
-      expect(frame['version']).toBe(1);
-      expect(frame['collaborationId']).toBe(collaborationId);
-      const embedded = (frame['payload'] as Record<string, unknown>)['run'];
-      if (frame['runId']) expect(embedded).toEqual(expect.any(Object));
-    }
-    // The unchanged client uses requestKey as its transport command ID. An
-    // identical resend on this connection must replay the durable admission.
-    socket.send(
-      command(
-        'cmd-start-1',
-        'run.start',
-        { input: { text: 'ws compat run' }, requestKey: 'ws-start-0001' },
-        { collaborationId }
-      )
-    );
-    const replay = (
-      await socket.until(
-        (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'cmd-start-1'
-      )
-    ).at(-1)!;
-    expect((replay['payload'] as Record<string, unknown>)['runId']).toBe(payload['runId']);
-    socket.send(
-      command(
-        'cmd-start-1',
-        'run.start',
-        { input: { text: 'different request' }, requestKey: 'ws-start-0001' },
-        { collaborationId }
-      )
-    );
-    const changedPayload = (
-      await socket.until(
-        (frame) => frame['kind'] === 'error' && frame['correlationId'] === 'cmd-start-1'
-      )
-    ).at(-1)!;
-    expect(changedPayload['payload']).toMatchObject({ code: 'command_id_conflict' });
+    // Admission kicked the execution pump and reached the unified surface.
+    expect(stack.port.kicks).toBeGreaterThan(0);
+    expect(stack.port.submitted.at(-1)).toMatchObject({
+      prompt: '整理这份需求',
+      sessionId
+    });
     socket.close();
   });
 
   it('maps run control commands with acks and rejection envelopes', async () => {
     const stack = await makeStack();
-    const collaborationId = await makeCollaboration(stack.collab);
-    const submitted = await stack.collab.submitRun({
-      collaborationId,
-      requestKey: 'ws-control-01',
-      prompt: 'controlled run'
+    // Trusted-local connections act as the placeholder author 'legacy-web';
+    // minting the session with that owner keeps SessionService.control's
+    // effectiveRole check honest instead of special-casing the test.
+    const { handle, sessionId } = await makeCollaboration(stack, 'control lane', 'legacy-web');
+    stack.pool.runs.set('run-x', {
+      id: 'run-x',
+      status: 'running',
+      input: { prompt: '在跑的任务' },
+      sessionId
     });
-    if (submitted.outcome !== 'created') throw new Error('expected created');
-
+    // Stop semantics act on the session's LIVE ROOT binding, not the
+    // addressed id — bind the run so the cancel reaches the ledger port.
+    const bound = await stack.store.bindRun(
+      { tenantId: SCOPE.tenantId },
+      { sessionId, runId: 'run-x', runRole: 'root' },
+      new Date()
+    );
+    expect(bound.outcome).toBe('bound');
     const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
     await socket.next(); // connection.ready
-
-    socket.send(
-      command(
-        'cmd-pause-1',
-        'run.pause',
-        {},
-        {
-          collaborationId,
-          runId: submitted.run.id
-        }
-      )
+    socket.send(command('cancel-1', 'run.cancel', {}, { collaborationId: handle, runId: 'run-x' }));
+    const cancelled = await socket.until(
+      (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'cancel-1'
     );
-    const paused = (await socket.until((frame) => frame['correlationId'] === 'cmd-pause-1')).at(
-      -1
-    )!;
-    expect(paused['kind']).toBe('ack');
-    expect(paused['payload']).toMatchObject({
-      collaborationId,
-      runId: submitted.run.id,
-      state: 'paused'
+    expect(cancelled.at(-1)).toMatchObject({
+      kind: 'ack',
+      runId: 'run-x',
+      payload: { collaborationId: handle, runId: 'run-x', state: 'running' }
     });
-    expect((paused['payload'] as Record<string, unknown>)['presentation']).toEqual(
-      expect.any(Object)
-    );
-
-    // Terminal refusal: cancel after the run settled is a 409-class rejection.
-    await stack.collab.command(submitted.run.id, 'continue');
-    await stack.collab.reconcile(submitted.run.id);
+    const view = (cancelled.at(-1)!['payload'] as Record<string, unknown>)['run'] as Record<
+      string,
+      unknown
+    >;
+    expect(view).toMatchObject({ runId: 'run-x', status: 'running' });
+    expect(stack.port.cancelled).toContain('run-x');
+    // Unknown run: the honest rejection envelope, not a fabricated ack.
     socket.send(
-      command(
-        'cmd-cancel-1',
-        'run.cancel',
-        {},
-        {
-          collaborationId,
-          runId: submitted.run.id
-        }
-      )
+      command('cancel-2', 'run.cancel', {}, { collaborationId: handle, runId: 'run-none' })
     );
-    const refused = (await socket.until((frame) => frame['correlationId'] === 'cmd-cancel-1')).at(
-      -1
-    )!;
-    expect(refused['kind']).toBe('error');
-    expect(refused['payload']).toMatchObject({ code: 'run-terminal', retryable: false });
-
-    // Unknown run / unknown command / invalid input.append / id conflicts.
-    socket.send(command('cmd-x-1', 'run.cancel', {}, { collaborationId, runId: 'crun_nope' }));
-    const missing = (await socket.until((frame) => frame['correlationId'] === 'cmd-x-1')).at(-1)!;
-    expect(missing['payload']).toMatchObject({ code: 'run_not_found' });
-
-    socket.send(command('cmd-x-2', 'plan.dream', {}, { collaborationId }));
-    const unknown = (await socket.until((frame) => frame['correlationId'] === 'cmd-x-2')).at(-1)!;
-    expect(unknown['payload']).toMatchObject({ code: 'command_unknown' });
-
-    // P06: input.append is implemented now — a malformed payload is rejected
-    // with the legacy input-validation code instead of command_unsupported.
-    socket.send(command('cmd-x-3', 'input.append', { mode: 'steer' }, { collaborationId }));
-    const invalidInput = (await socket.until((frame) => frame['correlationId'] === 'cmd-x-3')).at(
-      -1
-    )!;
-    expect(invalidInput['payload']).toMatchObject({ code: 'collaboration_input_invalid' });
-
-    // A reused command id is a conflict even when the command would otherwise
-    // be valid — the old server deduped transport ids this way.
-    socket.send(
-      command('cmd-pause-1', 'run.pause', {}, { collaborationId, runId: submitted.run.id })
+    const missing = await socket.until(
+      (frame) => frame['kind'] === 'error' && frame['correlationId'] === 'cancel-2'
     );
-    const conflict = (
-      await socket.until(
-        (frame) => frame['correlationId'] === 'cmd-pause-1' && frame['kind'] === 'error'
-      )
-    ).at(-1)!;
-    expect(conflict['payload']).toMatchObject({ code: 'command_id_conflict' });
+    expect(missing.at(-1)).toMatchObject({
+      kind: 'error',
+      payload: { code: 'run_not_found' }
+    });
+    // Malformed envelope: rejected with NO correlation id (there is no valid
+    // command to correlate); unknown type keeps the correlated envelope.
+    socket.send({ version: 2, kind: 'command', type: 'run.cancel', id: 'bad-1' });
+    const malformed = await socket.until(
+      (frame) =>
+        frame['kind'] === 'error' &&
+        (frame['payload'] as Record<string, unknown> | undefined)?.['code'] === 'command_invalid'
+    );
+    expect(malformed.at(-1)!['correlationId']).toBeUndefined();
+    socket.send(command('what-1', 'collaboration.dance', {}, { collaborationId: handle }));
+    const unknown = await socket.until(
+      (frame) => frame['kind'] === 'error' && frame['correlationId'] === 'what-1'
+    );
+    expect(unknown.at(-1)).toMatchObject({ payload: { code: 'command_unknown' } });
     socket.close();
   });
 
   it('restores subscriptions through connection.resume with replay', async () => {
     const stack = await makeStack();
-    const collaborationId = await makeCollaboration(stack.collab);
-    await stack.collab.postMessage({
-      collaborationId,
-      type: 'text',
-      authorType: 'human',
-      authorId: 'user-1',
-      content: 'before reconnect'
-    });
-
-    const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
-    await socket.next(); // connection.ready
-    socket.send({
-      version: 1,
-      kind: 'command',
-      type: 'connection.resume',
-      id: 'cmd-resume-1',
-      scope: 'connection',
-      payload: { subscriptions: [{ collaborationId, afterSequence: 0 }] }
-    });
-    const frames = await socket.until((frame) => frame['kind'] === 'ack');
-    const types = frames.map((frame) => frame['type']);
-    expect(types[0]).toBe('replay.started');
-    expect(types.at(-2)).toBe('replay.completed');
-    expect(types.at(-1)).toBe('command.accepted');
-    const ack = frames.at(-1)!;
-    expect(ack['payload']).toEqual({
-      accepted: true,
-      results: [{ collaborationId, subscribed: true }]
-    });
-    const completed = frames.at(-2)!;
-    expect(completed['payload']).toEqual({ lastSequence: expect.any(Number) as unknown });
-    // All four durable rows were replayed between the replay markers.
-    const replayed = frames.filter((frame) => frame['kind'] === 'event' && frame['sequence']);
-    expect(replayed.map((frame) => frame['sequence'])).toEqual([1, 2, 3]);
-    socket.close();
+    const { handle, sessionId } = await makeCollaboration(stack);
+    await appendEvent(stack, sessionId, { eventId: 'r1', type: 'input.accepted' });
+    const first = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+    await first.next(); // connection.ready
+    first.send(
+      command('resume-1', 'connection.resume', {
+        subscriptions: [{ collaborationId: handle, afterSequence: 0 }]
+      })
+    );
+    // replay.completed rides the chain AFTER the events it terminates — the
+    // frame collected on the way to it already includes the replayed event.
+    const resumed = await first.until((frame) => frame['type'] === 'replay.completed');
+    expect(resumed.some((frame) => frame['sequence'] === 1)).toBe(true);
+    first.close();
+    await appendEvent(stack, sessionId, { eventId: 'r2', type: 'input.accepted' });
+    const second = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+    await second.next(); // connection.ready
+    // The cursor the client echoes back is wire-space (it saw sequence 1), so
+    // r2 lands as wire sequence 2 with nothing before it replayed.
+    second.send(
+      command('resume-2', 'connection.resume', {
+        subscriptions: [{ collaborationId: handle, afterSequence: 1 }]
+      })
+    );
+    const replayed = await second.until((frame) => frame['sequence'] === 2);
+    expect(replayed.at(-1)).toMatchObject({ collaborationId: handle, sequence: 2 });
+    second.close();
   });
 
   it('projects one durable run once across its historical replay events', async () => {
     const stack = await makeStack();
-    const collaborationId = await makeCollaboration(stack.collab);
-    const submitted = await stack.collab.submitRun({
-      collaborationId,
-      requestKey: 'ws-replay-cache-01',
-      prompt: 'historical run'
+    const { handle, sessionId } = await makeCollaboration(stack);
+    stack.pool.runs.set('run-p', {
+      id: 'run-p',
+      status: 'running',
+      input: { prompt: '投影一次' },
+      sessionId
     });
-    if (submitted.outcome !== 'created') throw new Error('expected created run');
-    await stack.collab.command(submitted.run.id, 'pause');
-    const eventPage = await stack.collab.listEvents(collaborationId, 0, 100);
-    const runEvents = eventPage.events.filter(
-      (event) => (event.payload as { runId?: string }).runId === submitted.run.id
-    );
-    expect(runEvents.length).toBeGreaterThan(1);
-
-    const observations = vi.spyOn(stack.collab, 'runObservations');
+    await appendEvent(stack, sessionId, {
+      eventId: 'p1',
+      type: 'run.started',
+      payload: { runId: 'run-p' }
+    });
+    await appendEvent(stack, sessionId, {
+      eventId: 'p2',
+      type: 'run.settled',
+      payload: { runId: 'run-p' }
+    });
     const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
-    await socket.next();
+    await socket.next(); // connection.ready
     socket.send(
-      command(
-        'cmd-replay-cache',
-        'collaboration.subscribe',
-        { afterSequence: 0 },
-        { collaborationId }
-      )
+      command('sub-p', 'collaboration.subscribe', { afterSequence: 0 }, { collaborationId: handle })
     );
-    const frames = await socket.until((frame) => frame['correlationId'] === 'cmd-replay-cache');
-    expect(frames.filter((frame) => frame['runId'] === submitted.run.id)).toHaveLength(
-      runEvents.length
-    );
-    expect(observations).toHaveBeenCalledTimes(1);
-
-    await stack.collab.command(submitted.run.id, 'continue');
-    const live = await socket.until((frame) => frame['type'] === 'run.continued');
-    expect((live.at(-1)!['payload'] as { run: { status: string } }).run.status).toBe('running');
-    expect(observations).toHaveBeenCalledTimes(2);
+    await socket.until((frame) => frame['sequence'] === 2);
+    // Both replay events carried the run; the projection read the ledger row
+    // ONCE for the batch (replay-time view caching per run).
+    expect(stack.pool.byIdReads.count).toBe(1);
     socket.close();
   });
 
-  it('answers message.send on a waiting_input run with an input receipt', async () => {
+  it('answers message.send with the legacy input receipt, replays idempotently', async () => {
     const stack = await makeStack();
-    const collaborationId = await makeCollaboration(stack.collab);
-    const submitted = await stack.collab.submitRun({
-      collaborationId,
-      requestKey: 'ws-input-001',
-      prompt: 'needs details'
-    });
-    if (submitted.outcome !== 'created') throw new Error('expected created');
-    const asked = await stack.collab.askInput(submitted.run.id, 'which database?');
-    if (asked.outcome !== 'accepted') throw new Error('expected accepted');
-
+    const { handle } = await makeCollaboration(stack);
     const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
     await socket.next(); // connection.ready
     socket.send(
       command(
-        'cmd-msg-1',
+        'msg-1',
         'message.send',
-        {
-          input: { text: 'use postgres' },
-          requestKey: 'ws-input-001-msg'
-        },
-        { collaborationId }
+        { requestKey: 'rk-m1', input: { text: '你好' } },
+        { collaborationId: handle }
       )
     );
-    const receipt = (await socket.until((frame) => frame['correlationId'] === 'cmd-msg-1')).at(-1)!;
-    expect(receipt['kind']).toBe('ack');
-    const payload = receipt['payload'] as Record<string, unknown>;
-    // The legacy client's CollaborationInputReceipt contract, field for field.
-    expect(payload).toMatchObject({
+    const first = await socket.until(
+      (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'msg-1'
+    );
+    const receipt = first.at(-1)!['payload'] as Record<string, unknown>;
+    expect(receipt).toMatchObject({
       accepted: true,
       created: true,
-      collaborationId,
+      collaborationId: handle,
       requestedMode: 'queue',
       delivery: 'next_turn',
-      status: 'applied',
-      sourceRunId: submitted.run.id
+      status: 'applied'
     });
-    expect(String(payload['inputId'])).toBeTruthy();
-    expect(String(payload['messageId'])).toBeTruthy();
+    expect(receipt['messageId']).toBe(receipt['inputId']);
+    expect(receipt['sourceRunId']).toBe(receipt['inputId']);
+    // Same requestKey: the unified admission token replays — created flips
+    // false and the SAME input id comes back (no second submission).
     socket.send(
       command(
-        'cmd-msg-1',
+        'msg-2',
         'message.send',
-        { input: { text: 'use postgres' }, requestKey: 'ws-input-001-msg' },
-        { collaborationId }
+        { requestKey: 'rk-m1', input: { text: '你好' } },
+        { collaborationId: handle }
       )
     );
-    const replay = (await socket.until((frame) => frame['correlationId'] === 'cmd-msg-1')).at(-1)!;
-    expect(replay['kind']).toBe('ack');
-    expect(replay['payload']).toEqual(payload);
+    const replay = await socket.until(
+      (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'msg-2'
+    );
+    expect(replay.at(-1)!['payload']).toMatchObject({
+      created: false,
+      inputId: receipt['inputId']
+    });
+    expect(stack.port.submitted).toHaveLength(1);
     socket.close();
   });
 
   it('keeps per-collaboration cursors unmixed on one shared connection', async () => {
     const stack = await makeStack();
-    const first = await makeCollaboration(stack.collab);
-    const second = await makeCollaboration(stack.collab);
-
+    const a = await makeCollaboration(stack, 'A');
+    const b = await makeCollaboration(stack, 'B');
+    await appendEvent(stack, a.sessionId, { eventId: 'a1', type: 'input.accepted' });
+    await appendEvent(stack, b.sessionId, { eventId: 'b1', type: 'input.accepted' });
     const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
     await socket.next(); // connection.ready
     socket.send(
       command(
-        'cmd-sub-a',
+        'sub-a',
         'collaboration.subscribe',
         { afterSequence: 0 },
-        { collaborationId: first }
+        { collaborationId: a.handle }
       )
-    );
-    await socket.until(
-      (frame) => frame['correlationId'] === 'cmd-sub-a' && frame['kind'] === 'ack'
     );
     socket.send(
       command(
-        'cmd-sub-b',
+        'sub-b',
         'collaboration.subscribe',
         { afterSequence: 0 },
-        { collaborationId: second }
+        { collaborationId: b.handle }
       )
     );
-    await socket.until(
-      (frame) => frame['correlationId'] === 'cmd-sub-b' && frame['kind'] === 'ack'
-    );
-
-    await stack.collab.postMessage({
-      collaborationId: second,
-      type: 'text',
-      authorType: 'human',
-      authorId: 'user-1',
-      content: 'to second'
-    });
-    await stack.collab.postMessage({
-      collaborationId: first,
-      type: 'text',
-      authorType: 'human',
-      authorId: 'user-1',
-      content: 'to first'
-    });
-
-    const live = await socket.until(
-      (frame) => frame['type'] === 'message.posted' && frame['collaborationId'] === first
-    );
-    const byCollab = new Map<string, number[]>();
-    for (const frame of live) {
-      if (frame['kind'] !== 'event' || typeof frame['sequence'] !== 'number') continue;
-      const id = String(frame['collaborationId']);
-      byCollab.set(id, [...(byCollab.get(id) ?? []), frame['sequence'] as number]);
-    }
-    // Each stream keeps its own durable sequence: both collaborations start
-    // their message.posted at seq 3, and neither borrows the other's cursor.
-    expect(byCollab.get(first)?.at(-1)).toBe(3);
-    expect(byCollab.get(second)?.at(-1)).toBe(3);
-    const secondFrames = live.filter((frame) => frame['collaborationId'] === second);
-    expect(secondFrames.some((frame) => frame['type'] === 'message.posted')).toBe(true);
+    await socket.until((frame) => frame['sequence'] === 1 && frame['collaborationId'] === a.handle);
+    await socket.until((frame) => frame['sequence'] === 1 && frame['collaborationId'] === b.handle);
+    await appendEvent(stack, a.sessionId, { eventId: 'a2', type: 'input.accepted' });
+    const next = await socket.until((frame) => frame['sequence'] === 2);
+    expect(next.at(-1)!['collaborationId']).toBe(a.handle);
     socket.close();
   });
 
-  it('dedupes a run.start resent after reconnect by request key', async () => {
+  it('dedupes an unscoped first turn resent after reconnect by request key', async () => {
     const stack = await makeStack();
-    const collaborationId = await makeCollaboration(stack.collab);
-
     const first = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
     await first.next(); // connection.ready
     first.send(
-      command(
-        'cmd-start-1',
-        'run.start',
-        { input: { text: 'resend me' }, requestKey: 'ws-resend-001' },
-        { collaborationId }
-      )
+      command('open-1', 'message.send', { requestKey: 'rk-open', input: { text: '开场' } })
     );
-    const firstAck = (
-      await first.until(
-        (frame) => frame['correlationId'] === 'cmd-start-1' && frame['kind'] === 'ack'
-      )
-    ).at(-1)!;
-    const firstRunId = String((firstAck['payload'] as Record<string, unknown>)['runId']);
+    const opened = await first.until(
+      (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'open-1'
+    );
+    const handle = (opened.at(-1)!['payload'] as Record<string, unknown>)[
+      'collaborationId'
+    ] as string;
+    expect(handle).toMatch(/^colb_[0-9a-f]{24}$/);
     first.close();
-
-    // The legacy client resends unacked commands after a reconnect — same
-    // command id on a fresh connection. The durable request key, not the
-    // per-connection id window, is what stops a second execution.
+    // The reconnect replays the SAME first turn: the deterministic implicit
+    // alias converges on the ONE session — same handle, created=false.
     const second = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
     await second.next(); // connection.ready
     second.send(
+      command('open-2', 'message.send', { requestKey: 'rk-open', input: { text: '开场' } })
+    );
+    const replay = await second.until(
+      (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'open-2'
+    );
+    expect(replay.at(-1)!['payload']).toMatchObject({
+      collaborationId: handle,
+      created: false
+    });
+    second.close();
+  });
+
+  it('refuses retired outer-face negotiation honestly instead of acking a lie', async () => {
+    const stack = await makeStack();
+    const { handle } = await makeCollaboration(stack);
+    const socket = await TestSocket.connect(stack.url(RUNTIME_PATH), RUNTIME_PROTOCOL);
+    await socket.next(); // connection.ready
+    const expectCode = async (
+      id: string,
+      type: string,
+      payload: unknown,
+      code: string,
+      extra: Record<string, unknown> = {}
+    ): Promise<void> => {
+      socket.send(command(id, type, payload, extra));
+      const rejected = await socket.until(
+        (frame) => frame['kind'] === 'error' && frame['correlationId'] === id
+      );
+      expect(rejected.at(-1)!['payload']).toMatchObject({ code });
+    };
+    // Plugin selection and Document grants retire with the aggregate: acking
+    // a submission that silently dropped the client's selection is a lie.
+    await expectCode(
+      'plug-1',
+      'run.start',
+      { plugins: ['keeco-office'], input: { text: 'hi' } },
+      'plugin_selection_retired',
+      { collaborationId: handle }
+    );
+    await expectCode(
+      'grant-1',
+      'run.start',
+      { input: { text: 'hi', grants: [{ documentId: 'doc-1' }] } },
+      'office_grant_retired',
+      { collaborationId: handle }
+    );
+    // Steering needed the retired waiting ladder; queue promotes through
+    // admission instead.
+    await expectCode(
+      'steer-1',
+      'input.append',
+      { mode: 'steer', input: { text: '改一下' } },
+      'steer_retired',
+      { collaborationId: handle }
+    );
+    socket.send(
       command(
-        'cmd-start-1',
-        'run.start',
-        { input: { text: 'resend me' }, requestKey: 'ws-resend-001' },
-        { collaborationId }
+        'queue-1',
+        'input.append',
+        { mode: 'queue', clientMessageId: 'cm-1', input: { text: '排队补一句' } },
+        { collaborationId: handle }
       )
     );
-    const secondAck = (
-      await second.until(
-        (frame) => frame['correlationId'] === 'cmd-start-1' && frame['kind'] === 'ack'
-      )
-    ).at(-1)!;
-    expect((secondAck['payload'] as Record<string, unknown>)['runId']).toBe(firstRunId);
-    const runs = await stack.collab.listOuterRuns(collaborationId, 10);
-    expect(runs.filter((run) => run.requestKey === 'ws-resend-001')).toHaveLength(1);
-    second.close();
+    const queued = await socket.until(
+      (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'queue-1'
+    );
+    expect(queued.at(-1)!['payload']).toMatchObject({
+      accepted: true,
+      collaborationId: handle,
+      requestedMode: 'queue',
+      status: 'applied',
+      clientMessageId: 'cm-1'
+    });
+    socket.close();
   });
 });

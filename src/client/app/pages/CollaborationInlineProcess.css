@@ -55,7 +55,7 @@
   max-height: 480px;
 }
 .collaboration-inline-think .is-streaming::after,
-.agent-home-assistant-reply.is-streaming::after {
+.agent-home-agent-reply.is-streaming::after {
   content: '';
   display: inline-block;
   width: 6px;
@@ -71,7 +71,7 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .collaboration-inline-think .is-streaming::after,
-  .agent-home-assistant-reply.is-streaming::after {
+  .agent-home-agent-reply.is-streaming::after {
     animation: none;
   }
 }

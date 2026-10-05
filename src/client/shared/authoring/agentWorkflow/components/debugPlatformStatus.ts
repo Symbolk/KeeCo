@@ -74,7 +74,7 @@ const HOST_COPY: Readonly<Record<DebugMethod, Readonly<Record<string, string>>>>
   'runtime.executions.get': {
     ...FAILURE_COPY,
     running: '正在生成…',
-    waiting: '授权请求正在等待人工确认。请在审批待办中处理，确认后本轮调试会自动继续。',
+    waiting: '本轮调试正在等待，请查看上方待办。',
     suspended: '本轮调试已暂停，等待外部条件恢复后会自动继续。',
     cancelled: '本轮调试已停止。',
     failed: '本轮执行失败，请在画布查看失败节点。',

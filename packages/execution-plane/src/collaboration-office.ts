@@ -1,9 +1,15 @@
+import { documentReviewScope } from './session-document-context.js';
+import { sessionDocumentReferenceSchema } from '@keeco/contracts';
 import type { Pool } from 'pg';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { documentDigest, type DocumentActor } from '@keeco/document';
 import {
   OfficeServiceError,
+  OfficeArgumentError,
   OPERATIONS,
+  OFFICE_REPLY_GUIDANCE,
+  PPTX_INSERT_SLIDE_GUIDANCE,
+  SOURCE_EDIT_GUIDANCE,
   isMutation,
   reviewScopeValid,
   xlsxCellPosition,
@@ -20,8 +26,28 @@ import type {
 } from '@keeco/agent-runtime';
 import { isOfficeOperation } from './office.js';
 
-/** A Collaboration-native capability, deliberately outside the Agent plugin namespace. */
-export const COLLABORATION_OFFICE_CAPABILITY = 'collaboration.office';
+/** First-party Office capability governed by the Session and document owners. */
+export const SESSION_OFFICE_CAPABILITY = 'session.office';
+/** Historical import compatibility only; new bindings use session.office. */
+export const COLLABORATION_OFFICE_CAPABILITY = SESSION_OFFICE_CAPABILITY;
+
+/**
+ * B05/V87: one per-call Office resource's ACTUAL release outcome, reported by
+ * the resource's owner. Shared services (the root Office mount, the Document
+ * store) are NEVER reported here — only resources this call owns: the
+ * per-call Cordis scope and the call lease.
+ */
+export interface OfficeResourceRelease {
+  /** Which per-call resource this reports ('office-cordis-scope', 'call-lease'). */
+  readonly resource: string;
+  /** True only when the resource's owner acknowledged the release. */
+  readonly released: boolean;
+  /** Failure detail when released is false; recorded, never thrown into the business result. */
+  readonly failure?: string;
+}
+
+/** B05/V87: the invoke owner reports each per-call resource release here. */
+export type OfficeReleaseReporter = (release: OfficeResourceRelease) => void;
 
 export interface CollaborationOfficeTargetOptions {
   pool: Pool;
@@ -29,8 +55,26 @@ export interface CollaborationOfficeTargetOptions {
     context: OfficeInvocationContext,
     operation: string,
     body: string,
-    key: string
+    key: string,
+    report: OfficeReleaseReporter
   ): Promise<unknown>;
+  /**
+   * B05/V87: per-call resource release failures — recorded here (monitor or
+   * log), never rewriting the settled business receipt. The receipt itself
+   * carries the release status separately from the business result.
+   */
+  onResourceFailure?: (message: string) => void;
+  /**
+   * B05 lease fold: when provided, each call acquires a harness lease BEFORE
+   * the per-call Office scope mounts, and the scope's release joins the
+   * LEASE's release — the outer empty-Fiber proof is replaced by a real
+   * admission-tracked boundary (admission closes, in-flight counted, office
+   * scope confirmed by its owner before the lease leaves).
+   */
+  acquireCallLease?: (context: OfficeInvocationContext) => Promise<{
+    release(): Promise<void>;
+    readonly cancellation: { readonly signal: AbortSignal };
+  } | null>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -275,7 +319,7 @@ function scopedResult(
 const SAFE_GATE_ERRORS = new Set([
   'office_capability_invalid',
   'office_invocation_unsealed',
-  'office_collaboration_access_denied',
+  'office_session_access_denied',
   'office_operation_invalid',
   'office_arguments_invalid',
   'office_result_invalid'
@@ -295,56 +339,68 @@ function validInvocation(value: unknown): value is InvocationContext {
     typeof value['runId'] === 'string' &&
     typeof value['callId'] === 'string' &&
     typeof value['attemptId'] === 'string' &&
-    value['agentReleaseId'] === null &&
     principal['subjectKind'] === 'user' &&
     typeof principal['subjectId'] === 'string' &&
     typeof principal['tenantId'] === 'string' &&
     typeof principal['workspaceId'] === 'string' &&
-    tool['capability'] === COLLABORATION_OFFICE_CAPABILITY &&
+    tool['capability'] === SESSION_OFFICE_CAPABILITY &&
     tool['capabilityVersion'] === '1.0.0' &&
     tool['plugin'] === null
   );
 }
 
 /**
- * The sealed inner run must still belong to a durable outer Collaboration run
- * with the same principal. A free Agent run cannot borrow this target merely
- * by naming its capability, and model arguments never choose the actor.
+ * The sealed inner run must still belong to a durable lane with the same
+ * principal. A free Agent run cannot borrow this target merely by naming its
+ * capability, and model arguments never choose the actor.
+ *
+ * Unified Session membership remains the authority. Selected ranges come
+ * from the accepted input's server-verified ceiling, following parent runs
+ * for delegated work; model arguments cannot mint or replace them.
  */
-async function authorizeCollaboration(
+async function authorizeSession(
   pool: Pool,
   invocation: InvocationContext
 ): Promise<ReviewScope[] | null> {
   const principal = invocation.principal;
-  const result = await pool.query(
-    `SELECT r.context_snapshot->'officeReviews' AS office_reviews FROM collaboration_runs r
-     JOIN agent_runs n ON n.id=$1 AND n.tenant_id=r.tenant_id AND n.workspace_id=r.workspace_id
-     JOIN collaboration_participants p ON p.collaboration_id=r.collaboration_id
-       AND p.principal_type='human' AND p.principal_id=$4 AND p.status='active'
-     WHERE r.tenant_id=$2 AND r.workspace_id=$3
-       AND (r.inner_run_id=$1 OR r.continuation_run_id=$1)
-       AND r.principal->>'subjectKind'='user' AND r.principal->>'subjectId'=$4
-       AND n.input->'context'->>'kind'='collaboration'
-       AND n.input->'context'->>'id'=r.id
-       AND n.input->'context'->>'digest'=r.context_snapshot->>'digest'
-     LIMIT 1`,
-    [invocation.runId, principal.tenantId, principal.workspaceId, principal.subjectId]
+  const session = await pool.query(
+    `WITH RECURSIVE lineage AS (
+       SELECT id, parent_run_id, tenant_id, session_id, 0 AS depth FROM agent_runs
+       WHERE id=$1 AND tenant_id=$3
+       UNION ALL SELECT p.id, p.parent_run_id, p.tenant_id, p.session_id, l.depth+1
+       FROM agent_runs p JOIN lineage l ON p.id=l.parent_run_id
+       WHERE p.tenant_id=$3 AND l.depth<32
+     ) SELECT (
+       SELECT i.authority_ceiling->'documentReferences'
+       FROM lineage l JOIN session_inputs i ON i.tenant_id=l.tenant_id
+         AND i.session_id=l.session_id AND i.claim->>'claimedByRun'=l.id
+       WHERE jsonb_array_length(COALESCE(i.authority_ceiling->'documentReferences', '[]'::jsonb))>0
+       ORDER BY l.depth LIMIT 1
+     ) AS document_references FROM agent_runs n
+     JOIN session_memberships m ON m.session_id=n.session_id AND m.tenant_id=n.tenant_id
+       AND m.principal_type='human' AND m.principal_id=$2 AND m.status='active'
+     WHERE n.id=$1 AND n.tenant_id=$3 AND n.workspace_id=$4 AND n.session_id IS NOT NULL
+       AND n.binding->'principal'->'subject'->>'kind'='user'
+       AND n.binding->'principal'->'subject'->>'id'=$2`,
+    [invocation.runId, principal.subjectId, principal.tenantId, principal.workspaceId]
   );
-  if (result.rowCount !== 1 || !result.rows[0]) return null;
-  const reviews: unknown = result.rows[0]['office_reviews'];
-  if (reviews === null) return [];
-  if (
-    !Array.isArray(reviews) ||
-    reviews.length < 1 ||
-    reviews.length > 16 ||
-    !reviews.every(reviewScopeValid)
-  )
-    return null;
-  return reviews as ReviewScope[];
+  if (session.rowCount === 1) {
+    const references: unknown = session.rows[0]?.document_references;
+    if (references === undefined || references === null) return [];
+    if (!Array.isArray(references) || references.length > 16)
+      throw new Error('office_review_scope_invalid');
+    return references.map((reference) => {
+      const parsed = sessionDocumentReferenceSchema.safeParse(reference);
+      if (!parsed.success || !reviewScopeValid(documentReviewScope(parsed.data.selection)))
+        throw new Error('office_review_scope_invalid');
+      return documentReviewScope(parsed.data.selection, parsed.data.annotations);
+    });
+  }
+  return null;
 }
 
 const capability: ToolCapability = {
-  id: COLLABORATION_OFFICE_CAPABILITY,
+  id: SESSION_OFFICE_CAPABILITY,
   version: '1.0.0',
   // Conservative bound: reads share the target with Document mutations.
   sideEffect: 'idempotent',
@@ -358,7 +414,16 @@ const capability: ToolCapability = {
       : 'idempotent';
   },
   description:
-    'Create, inspect, edit and export durable Office documents in this collaboration. Use capabilities first. Create with arguments {"title":"Document title","format":"pptx"} or format "docx" or "xlsx"; the title determines the filename. For a TypeScript source file use {"title":"example.ts","format":"code"}: code titles must be portable filenames with a supported source extension. Do not pass filename, name or slides to create. Inspect with {"documentId":"..."} to obtain version, digest, current text for source files and, for PPTX, slideId. XLSX inspect returns worksheet IDs and a bounded cell window; use target {"sheetId":"s1","cell":"A1"} for one cell. XLSX writes use setTableCell with sheetId, cell and value (string) or number, or setCellFormula with sheetId, cell and formula. XLSX styling and sorting are not available. A selected document reference limits inspect output to the selected content and the exact reviewed revision. After a selected-range transact, confirm the saved version and digest from its receipt; a new selection is needed to inspect the new revision. To write, call transact with documentId, baseVersion, baseDigest and commands (a JSON-encoded string of Office commands). For code, Markdown and text, replaceSourceText accepts only type, find, replacement, expectedMatches, e.g. [{"type":"replaceSourceText","find":"old","replacement":"new","expectedMatches":1}]. To edit an exact inspected source range instead, patchSourceRange accepts only type, startCharacter, endCharacter, expectedText and replacement. A selected source range permits only patchSourceRange within that exact range; replaceSourceText is refused even when its text appears in the selection. Do not mix the two source command shapes; character positions are Unicode scalar indexes, not UTF-16 offsets. For DOCX, insertParagraph accepts type, text, optional style and optional afterBlockId; do not pass clientRef. DOCX insertTable accepts only type, rows (integer 1-20), columns (integer 1-10) and optional afterBlockId, e.g. [{"type":"insertTable","afterBlockId":"p3","rows":3,"columns":2}]. It creates empty cells; never pass cell data, columnCount or array-valued rows. Inspect the saved table to obtain its cell paragraph blockIds, then fill each cell with DOCX setTextBody commands containing type, blockId and text using a new baseVersion and baseDigest. To replace text in one DOCX paragraph, use replaceAllText with find, replacement, expectedMatches and optional blockIds array, e.g. [{"type":"replaceAllText","find":"old","replacement":"new","expectedMatches":1,"blockIds":["p4"]}]. Do not use expectedText or blockId with DOCX replaceAllText. For PPTX, replaceText accepts elementId, expectedText and text (not replacement); replaceAllText accepts find, replacement and expectedMatches. PPTX setTextBody accepts elementId and paragraphs:[{runs:[{text:"new text"}]}], not a top-level text field. PPTX insertTextBox requires slideId, clientRef, text and xEmu/yEmu/cxEmu/cyEmu; omitting slideId never creates a page. To create another PPTX page use insertSlide with clientRef, optional afterSlideId, title, layout and bullets. Inspect unscoped documents again to verify the saved revision. Never report a document as created or edited without succeeded tool calls and a matching saved Document revision.',
+    OFFICE_REPLY_GUIDANCE +
+    ' ' +
+    PPTX_INSERT_SLIDE_GUIDANCE +
+    ' ' +
+    SOURCE_EDIT_GUIDANCE +
+    ' ' +
+    'Call envelope: {"operation":"transact","arguments":{"documentId":"...","baseVersion":1,"baseDigest":"...","commands":"[...]"}}. The operation field belongs only at the top level; never put operation inside arguments. ' +
+    'For XLSX, inspect sheetStructureEditable before renaming with {"type":"renameSheet","sheetId":"s1","name":"Data"}. Rename a new sheet before adding formulas: existing formula dependencies prevent later renames. Numeric arithmetic and bounded same-sheet SUM ranges can be calculated; inspect calculation to distinguish calculated values from deferred formulas. Never claim a deferred formula has a verified result. ' +
+    'For a standalone webpage or HTML Canvas artifact, create format code with an .html filename, then inspect and transact its source text. Keep CSS and JavaScript inline: the saved HTML preview runs in an isolated frame without external resources. A create receipt alone contains only the initial blank source; write the actual page before claiming completion. ' +
+    'Create, inspect, edit and export durable Office documents in this session. Use capabilities first. Create with arguments {"title":"Document title","format":"pptx"} or format "docx" or "xlsx"; the title determines the filename. For a TypeScript source file use {"title":"example.ts","format":"code"}: code titles must be portable filenames with a supported source extension. Do not pass filename, name or slides to create. Inspect with {"documentId":"..."} to obtain version, digest, current text for source files and, for PPTX, slideId. XLSX inspect returns worksheet IDs and a bounded cell window; use target {"sheetId":"s1","cell":"A1"} for one cell. XLSX writes use setTableCell with sheetId, cell and value (string) or number, or setCellFormula with sheetId, cell and formula. XLSX styling and sorting are not available. A selected document reference limits inspect output to the selected content and the exact reviewed revision. A selected-range transact creates a pending proposal and does not save the document. Report it as a suggestion awaiting human review; never call confirm on the human\'s behalf. After human acceptance, a new selection is needed to inspect the new revision. To write, call transact with documentId, baseVersion, baseDigest and commands (a JSON-encoded string of Office commands). For code, Markdown and text, replaceSourceText accepts only type, find, replacement, expectedMatches, e.g. [{"type":"replaceSourceText","find":"old","replacement":"new","expectedMatches":1}]. To edit an exact inspected source range instead, patchSourceRange accepts only type, startCharacter, endCharacter, expectedText and replacement. A selected source range permits only patchSourceRange within that exact range; replaceSourceText is refused even when its text appears in the selection. Do not mix the two source command shapes; character positions are Unicode scalar indexes, not UTF-16 offsets. For DOCX, insertParagraph accepts type, text, optional style and optional afterBlockId; do not pass clientRef. DOCX insertTable accepts only type, rows (integer 1-20), columns (integer 1-10) and optional afterBlockId, e.g. [{"type":"insertTable","afterBlockId":"p3","rows":3,"columns":2}]. It creates empty cells; never pass cell data, columnCount or array-valued rows. Inspect the saved table to obtain its cell paragraph blockIds, then fill each cell with DOCX setTextBody commands containing type, blockId and text using a new baseVersion and baseDigest. To replace text in one DOCX paragraph, use replaceAllText with find, replacement, expectedMatches and optional blockIds array, e.g. [{"type":"replaceAllText","find":"old","replacement":"new","expectedMatches":1,"blockIds":["p4"]}]. Do not use expectedText or blockId with DOCX replaceAllText. For PPTX, replaceText accepts elementId, expectedText and text (not replacement); replaceAllText accepts find, replacement and expectedMatches. PPTX setTextBody accepts elementId and paragraphs:[{runs:[{text:"new text"}]}], not a top-level text field. PPTX insertTextBox requires slideId, clientRef, text and xEmu/yEmu/cxEmu/cyEmu; omitting slideId never creates a page. To create another PPTX page use insertSlide with clientRef, optional afterSlideId, title, layout and bullets. Inspect unscoped documents again to verify the saved revision. Never report a document as created or edited without succeeded tool calls and a matching saved Document revision.',
   inputSchema: {
     type: 'object',
     properties: {
@@ -366,29 +431,30 @@ const capability: ToolCapability = {
       arguments: {
         type: 'object',
         description:
+          'Do not include operation here; it belongs alongside arguments at the top level. ' +
           'Operation-specific controls only. create accepts title, format and optional theme; code requires title to be a source filename such as example.ts. Do not pass filename, name or slides. inspect accepts documentId. transact accepts documentId, baseVersion, baseDigest and a JSON string in commands. Source replaceSourceText uses find, replacement, expectedMatches; source patchSourceRange uses startCharacter, endCharacter, expectedText, replacement. Never put source range fields on replaceSourceText. DOCX insertParagraph accepts text, optional style and optional afterBlockId, but no clientRef. DOCX insertTable accepts integer rows and columns plus optional afterBlockId, no data or columnCount; inspect new cell paragraph blockIds before filling them with DOCX setTextBody {type,blockId,text}. DOCX replaceAllText accepts find, replacement, expectedMatches and optional blockIds array; it does not accept expectedText or blockId. PPTX replaceText uses text, not replacement; setTextBody uses paragraphs, not text. PPTX insertTextBox requires slideId and EMU geometry; insertSlide creates a new page.'
       }
     },
     required: ['operation', 'arguments']
   },
   async run() {
-    throw new Error('Collaboration Office must execute with a sealed invocation');
+    throw new Error('Session Office must execute with a sealed invocation');
   }
 };
 
 /** The application bootstrap supplies the Cordis scope used for each call. */
-export function createCollaborationOfficeTarget(
+export function createSessionOfficeTarget(
   options: CollaborationOfficeTargetOptions
 ): ExecutionTarget {
   return {
-    id: 'collaboration-office',
+    id: 'session-office',
     kind: 'local-trusted',
     trusted: true,
     canExecute(id) {
-      return id === COLLABORATION_OFFICE_CAPABILITY;
+      return id === SESSION_OFFICE_CAPABILITY;
     },
     describeCapability(id) {
-      return id === COLLABORATION_OFFICE_CAPABILITY ? capability : null;
+      return id === SESSION_OFFICE_CAPABILITY ? capability : null;
     },
     async execute(
       command: ExecutionCommand,
@@ -399,7 +465,7 @@ export function createCollaborationOfficeTarget(
         leaseGeneration: command.leaseGeneration
       };
       try {
-        if (command.capabilityId !== COLLABORATION_OFFICE_CAPABILITY)
+        if (command.capabilityId !== SESSION_OFFICE_CAPABILITY)
           throw new Error('office_capability_invalid');
         const invocation = command.input['invocation'];
         if (!validInvocation(invocation)) throw new Error('office_invocation_unsealed');
@@ -410,18 +476,25 @@ export function createCollaborationOfficeTarget(
           invocation.tool?.capabilityVersion !== command.capabilityVersion
         )
           throw new Error('office_invocation_unsealed');
-        const reviews = await authorizeCollaboration(options.pool, invocation);
-        if (reviews === null) throw new Error('office_collaboration_access_denied');
-        const operation = command.input['operation'];
+        const reviews = await authorizeSession(options.pool, invocation);
+        if (reviews === null) throw new Error('office_session_access_denied');
+        const requestedOperation = command.input['operation'];
+        const operation =
+          reviews.length && requestedOperation === 'transact' ? 'propose' : requestedOperation;
         const args = command.input['arguments'];
         if (typeof operation !== 'string' || !isOfficeOperation(operation))
           throw new Error('office_operation_invalid');
         if (!isRecord(args)) throw new Error('office_arguments_invalid');
         const matching = reviews.filter((review) => review.documentId === args['documentId']);
-        if (reviews.length > 0 && operation === 'inspect' && matching.length === 0)
+        if (reviews.length > 0 && operation !== 'capabilities' && matching.length === 0)
           throw new OfficeServiceError(
             'review_scope_denied',
             'document is outside the selected scope'
+          );
+        if (reviews.length && !['capabilities', 'inspect', 'propose'].includes(operation))
+          throw new OfficeServiceError(
+            'review_scope_denied',
+            'selected document edits require a human-reviewed proposal'
           );
         const selected = matching.length > 0 && matching.every(narrowed);
         const hasScopedRead = selected && operation === 'inspect';
@@ -472,23 +545,78 @@ export function createCollaborationOfficeTarget(
         const key = isMutation(operation)
           ? `office-${documentDigest(Buffer.from(`${invocation.runId}\u0000${invocation.callId}`, 'utf8')).slice(0, 40)}`
           : '';
-        const result = await options.invoke(
-          {
-            actor,
-            installationId: `collaboration:${invocation.runId}`,
-            callId: invocation.callId,
-            turnId: invocation.attemptId,
-            source: 'model',
-            ...(reviews.length &&
-            (isMutation(operation) || (operation === 'inspect' && matching[0]?.format === 'pdf'))
-              ? { reviews }
-              : {}),
-            ...(runtime?.signal ? { signal: runtime.signal } : {})
-          },
-          operation,
-          JSON.stringify(invokeArgs),
-          key
-        );
+        const officeContext: OfficeInvocationContext = {
+          actor,
+          installationId: `session:${invocation.runId}`,
+          callId: invocation.callId,
+          turnId: invocation.attemptId,
+          source: 'model',
+          ...(reviews.length &&
+          (isMutation(operation) || (operation === 'inspect' && matching[0]?.format === 'pdf'))
+            ? { reviews }
+            : {}),
+          ...(runtime?.signal ? { signal: runtime.signal } : {})
+        };
+        // B05: acquire the call lease BEFORE the per-call Office scope mounts;
+        // release it after the invocation settles — the office scope's owner
+        // confirms release inside the lease boundary, never after it.
+        const callLease = options.acquireCallLease
+          ? await options.acquireCallLease(officeContext)
+          : null;
+        // B05/V87: per-call releases are REPORTED by their owners, never
+        // thrown into the business result — actual effect and release
+        // failure are recorded separately.
+        const releases: OfficeResourceRelease[] = [];
+        const report: OfficeReleaseReporter = (release) => {
+          releases.push(release);
+        };
+        let result: unknown;
+        let invocationFailure: unknown;
+        try {
+          result = await options.invoke(
+            officeContext,
+            operation,
+            JSON.stringify(invokeArgs),
+            key,
+            report
+          );
+        } catch (cause) {
+          invocationFailure = cause;
+        } finally {
+          if (callLease) {
+            try {
+              await callLease.release();
+              report({ resource: 'call-lease', released: true });
+            } catch (cause) {
+              report({
+                resource: 'call-lease',
+                released: false,
+                // The recorded failure names the cause itself — an
+                // `Error:`-prefixed toString would double-wrap it in the
+                // resource-failure report.
+                failure: cause instanceof Error ? cause.message : String(cause)
+              });
+            }
+          }
+        }
+        // B05/V87: the per-call Cordis scope must be acknowledged by its
+        // owner; a missing report is a contract breach, not a silent pass.
+        const scopeRelease = releases.find((release) => release.resource === 'office-cordis-scope');
+        if (!scopeRelease)
+          report({ resource: 'office-cordis-scope', released: false, failure: 'not reported' });
+        const failedReleases = releases.filter((release) => !release.released);
+        if (failedReleases.length > 0)
+          options.onResourceFailure?.(
+            failedReleases
+              .map(
+                (release) =>
+                  `${release.resource} release failed: ${release.failure ?? 'not acknowledged'}`
+              )
+              .join('; ')
+          );
+        // The business failure (if any) resumes AFTER resource reporting so
+        // the failed receipt and the resource record stay separate facts.
+        if (invocationFailure) throw invocationFailure;
         if (!isRecord(result)) throw new Error('office_result_invalid');
         if (
           hasScopedRead &&
@@ -529,7 +657,22 @@ export function createCollaborationOfficeTarget(
           outcome: 'succeeded',
           output: {
             ...output,
-            cordisScope: { plugin: 'keeco-office', loaded: true, release: 'confirmed' }
+            // B05/V87: the scope status is the OWNER's actual report, never
+            // a hardcoded confirmation — a failed or missing release stays
+            // visible beside the settled business result.
+            cordisScope: {
+              plugin: 'keeco-office',
+              loaded: true,
+              release: failedReleases.length > 0 ? 'failed' : 'confirmed',
+              ...(failedReleases.length > 0
+                ? {
+                    releaseFailures: failedReleases.map((release) => ({
+                      resource: release.resource,
+                      failure: release.failure ?? 'not acknowledged'
+                    }))
+                  }
+                : {})
+            }
           },
           effectReport: {
             sideEffect: capability.sideEffectForInput!(command.input),
@@ -541,7 +684,7 @@ export function createCollaborationOfficeTarget(
         return {
           ...base,
           outcome: 'failed',
-          error: { code, message: code },
+          error: { code, message: cause instanceof OfficeArgumentError ? cause.message : code },
           effectReport: {
             sideEffect: capability.sideEffectForInput!(command.input),
             completed: false
@@ -551,3 +694,6 @@ export function createCollaborationOfficeTarget(
     }
   };
 }
+
+/** Historical adapter import; all new execution facts use Session identity. */
+export const createCollaborationOfficeTarget = createSessionOfficeTarget;

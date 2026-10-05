@@ -1,4 +1,4 @@
-import { Button, Card, Col, Flex, Row, Tabs, Skeleton, Spin } from 'antd';
+import { Button, Card, Col, Flex, Row, ConfigProvider, Skeleton, Spin } from 'antd';
 import {
   BadgeCheck,
   Bot,
@@ -28,7 +28,6 @@ import {
   CatalogViewControls,
   CatalogItem,
   OpenSkillImportDrawer,
-  ProPageContainer,
   QueryState,
   type CreateAction
 } from '@tlaic/shared/ui';
@@ -36,19 +35,16 @@ import { useTranslation } from 'react-i18next';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import { agentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
 import {
-  marketPathForTab,
   marketAgentEditorHref,
   marketPluginHref,
   marketWorkflowCreateHref,
   marketWorkflowEditorHref,
-  marketplaceTabFromKey,
-  marketplaceTabFromPath,
-  marketplaceTabItems
+  marketplaceTabFromPath
 } from './marketRoutes';
 import type { CatalogBrowseOption } from '@tlaic/shared/ui';
 import MaasPage from './MaasPage';
 import SkillsHubPage from './SkillsHubPage';
-import { CollaborationThemeProvider } from './CollaborationThemeProvider';
+import { MarketPanel, marketPanelHref } from '../workspace/WorkspaceAppPanels';
 import './MarketPage.css';
 import './PluginLibraryPage.css';
 
@@ -95,19 +91,23 @@ const agentIconMap: Record<string, LucideIcon> = {
 };
 
 export default function MarketPage() {
-  const location = useLocation();
   return (
-    <CollaborationThemeProvider enabled={marketplaceTabFromPath(location.pathname) === 'plugins'}>
+    <ConfigProvider
+      theme={{ token: { colorPrimary: '#654bfb', colorLink: '#654bfb', borderRadius: 8 } }}
+    >
       <MarketPageContent />
-    </CollaborationThemeProvider>
+    </ConfigProvider>
   );
 }
 
 function MarketPageContent() {
   const location = useLocation();
   const navigate = useNavigate();
-  const activeTab = marketplaceTabFromPath(location.pathname);
   const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab =
+    searchParams.get('view') === 'explore' || location.pathname === '/market'
+      ? 'explore'
+      : marketplaceTabFromPath(location.pathname);
   const [skillImportOpen, setSkillImportOpen] = useState(false);
 
   const createActions: CreateAction[] = [
@@ -156,24 +156,18 @@ function MarketPageContent() {
   ];
 
   return (
-    <ProPageContainer
-      className={`aaas-page${activeTab === 'plugins' ? ' collaboration-theme' : ''}`}
-      scrollable
+    <main
+      className="aaas-page workspace-app-page workspace-market-page workspace-market-shell"
+      aria-label="应用商店"
     >
-      <div className="aaas-market-header">
-        <Tabs
-          className="aaas-market-tabs"
-          activeKey={activeTab}
-          items={marketplaceTabItems}
-          onChange={(key) => {
-            const next = marketplaceTabFromKey(key);
-            if (next === activeTab) return;
-            navigate(marketPathForTab(next));
-          }}
-        />
-        <CreateActionsDropdown actions={createActions} buttonClassName="aaas-create-button" />
-      </div>
-      <div className="market-catalog-content">
+      <MarketPanel
+        expanded
+        section={activeTab}
+        onChange={(section) => navigate(marketPanelHref(section))}
+        actions={
+          <CreateActionsDropdown actions={createActions} buttonClassName="aaas-create-button" />
+        }
+      >
         {activeTab === 'models' ? (
           <MaasPage embedded />
         ) : activeTab === 'plugins' ? (
@@ -185,7 +179,7 @@ function MarketPageContent() {
         ) : (
           <AgentMarketplacePanel />
         )}
-      </div>
+      </MarketPanel>
       <OpenSkillImportDrawer open={skillImportOpen} onClose={() => setSkillImportOpen(false)} />
       <WorkflowCreateModal
         open={activeTab === 'workflows' && searchParams.get('create') === 'workflow'}
@@ -196,7 +190,7 @@ function MarketPageContent() {
         }}
         onCreated={(workflow) => navigate(marketWorkflowEditorHref(workflow.id), { replace: true })}
       />
-    </ProPageContainer>
+    </main>
   );
 }
 
@@ -204,6 +198,8 @@ function PluginLibraryPanel() {
   const navigate = useNavigate();
   const signedIn = useSignedIn();
   const { user } = useAuth();
+  const [params, setParams] = useSearchParams();
+  const sort = params.get('sort');
 
   if (!signedIn || !user?.tenantId) {
     return <GuestAccessEmpty description="登录后查看并组合当前租户开放的插件" />;
@@ -214,6 +210,25 @@ function PluginLibraryPanel() {
       <EnterpriseCatalogSurface
         tenantId={user.tenantId}
         canManage={hasPermission(user.roles ?? [], 'tenant.manage')}
+        browse={{
+          search: params.get('keyword') ?? '',
+          source: params.get('source') ?? 'all',
+          sort: sort === 'name' || sort === 'recent' ? sort : 'default',
+          layout: params.get('layout') === 'grid' ? 'grid' : 'list'
+        }}
+        onBrowseChange={(browse) => {
+          const next = new URLSearchParams(params);
+          for (const [key, value, fallback] of [
+            ['keyword', browse.search, ''],
+            ['source', browse.source, 'all'],
+            ['sort', browse.sort, 'default'],
+            ['layout', browse.layout, 'list']
+          ]) {
+            if (value === fallback) next.delete(key);
+            else next.set(key, value);
+          }
+          setParams(next, { replace: true });
+        }}
         onOpen={(document) =>
           navigate(marketPluginHref(document.product.packageKey, document.product.sourceNamespace))
         }
@@ -258,7 +273,7 @@ function AgentMarketplacePanel() {
       subtitle: agent.subtitle,
       avatarUrl: agent.avatarUrl
     };
-    navigate('/agent', { state: agentMentionNavigationState(summary) });
+    navigate('/session', { state: agentMentionNavigationState(summary) });
   }
 
   function editAgent(agent: AaasAgent) {

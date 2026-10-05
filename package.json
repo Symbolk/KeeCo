@@ -34,12 +34,13 @@
     "setup": "node scripts/setup.mjs",
     "dev": "npm run build:server && tsx scripts/dev.ts",
     "dev:client": "npm run dev -w @keeco/client",
-    "build:server": "tsc -b",
+    "build:server": "tsc -b packages/cordis-plugin-loader && tsc -b packages/cordis-plugin-include && tsc -b",
     "build:client": "npm run build -w @keeco/client",
     "build": "npm run build:server && npm run build:client",
     "start": "node apps/api/dist/index.js",
+    "api:stage-publication": "node apps/api/dist/stage-publication-cli.js",
     "cli": "node apps/cli/dist/index.js",
-    "typecheck": "tsc -b && tsc -p tsconfig.tools.json --noEmit && npm run typecheck -w @keeco/client",
+    "typecheck": "npm run build:server && tsc -p tsconfig.tools.json --noEmit && npm run typecheck -w @keeco/client",
     "test": "npm run build:server && vitest run",
     "test:client": "npm run test -w @keeco/client",
     "lint": "eslint . && node scripts/check-boundaries.mjs && npm run lint -w @keeco/client",
@@ -54,9 +55,10 @@
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
+    "@types/js-yaml": "4.0.9",
     "@types/node": "^24.0.0",
-    "@types/semver": "7.8.0",
     "@types/pg": "8.23.1",
+    "@types/semver": "7.8.0",
     "ajv": "8.20.0",
     "eslint": "10.10.0",
     "prettier": "3.9.7",
@@ -65,5 +67,10 @@
     "typescript-eslint": "8.70.0",
     "vitest": "5.0.1",
     "ws": "8.21.3"
+  },
+  "allowScripts": {
+    "core-js@3.50.0": true,
+    "esbuild@0.28.2": true,
+    "fsevents@2.3.3": true
   }
 }

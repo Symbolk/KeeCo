@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>KeeCo · 用户体验设计提案</title
+  ><link rel="stylesheet" href="review.css" />
+  <body>
+    <header class="review-head">
+      <strong>KeeCo <span>用户体验设计提案</span></strong>
+      <div>2026.09.28 · 可点击原型 · 示例数据</div>
+      <div style="display: flex; gap: 22px">
+        <a href="gallery.html">逐页设计图 ↗</a><a href="flows.html">查看交互全图 ↗</a>
+      </div>
+    </header>
+    <aside id="review-nav"></aside>
+    <main class="review-main">
+      <div class="review-bar">
+        <div>
+          <span id="page-number"></span>
+          <h1 id="page-title"></h1>
+        </div>
+        <div class="review-actions">
+          <select id="mode" aria-label="渲染模式">
+            <option value="web">Web · 默认</option>
+            <option value="mac">macOS</option>
+            <option value="windows">Windows</option></select
+          ><button
+            id="advance"
+            style="
+              border: 1px solid #d1d8e4;
+              background: white;
+              padding: 7px 10px;
+              border-radius: 6px;
+              cursor: pointer;
+            "
+          >
+            演示下一步 →</button
+          ><a id="full-link" target="_blank">单页打开 ↗</a>
+        </div>
+      </div>
+      <div id="stage">
+        <iframe title="KeeCo 页面交互原型" id="prototype" src="screen.html?screen=home"></iframe>
+      </div>
+      <section class="review-notes">
+        <div>
+          <small>用户此刻想做什么</small>
+          <p id="intent"></p>
+        </div>
+        <div>
+          <small>操作与页面变化</small>
+          <p id="transition"></p>
+        </div>
+        <div>
+          <small>系统给出的确定感</small>
+          <p id="feedback"></p>
+        </div>
+      </section>
+    </main>
+    <script src="catalog.js"></script>
+    <script>
+      const nav = document.getElementById('review-nav'),
+        frame = document.getElementById('prototype');
+      let current = 'home';
+      let group = '';
+      nav.innerHTML =
+        Object.entries(PAGES)
+          .map(([id, p]) => {
+            let label = p.group !== group ? `<h2>${p.group}</h2>` : '';
+            group = p.group;
+            return label + `<button data-page="${id}"><span>${p.n}</span>${p.title}</button>`;
+          })
+          .join('') + '<a class="flow-link" href="flows.html">交互流程与体验原则 ↗</a>';
+      function update(id, navigate = true) {
+        const p = PAGES[id] || PAGES.home;
+        current = id;
+        document
+          .querySelectorAll('[data-page]')
+          .forEach((b) => b.classList.toggle('active', b.dataset.page === id));
+        document.getElementById('page-number').textContent = 'SCREEN ' + p.n;
+        document.getElementById('page-title').textContent = p.title;
+        for (const key of ['intent', 'transition', 'feedback'])
+          document.getElementById(key).textContent = p[key];
+        const url = 'screen.html?screen=' + id + '&mode=' + document.getElementById('mode').value;
+        document.getElementById('full-link').href = url;
+        if (navigate) frame.src = url;
+        history.replaceState(null, '', '#' + id);
+      }
+      document.getElementById('advance').onclick = () =>
+        frame.contentWindow.postMessage({ advance: true }, '*');
+      nav.addEventListener('click', (e) => {
+        const b = e.target.closest('[data-page]');
+        if (b) update(b.dataset.page);
+      });
+      document.getElementById('mode').onchange = () => update(current);
+      window.addEventListener('message', (e) => {
+        if (e.source === frame.contentWindow && e.data?.screen && PAGES[e.data.screen])
+          update(e.data.screen, false);
+      });
+      function fit() {
+        const stage = document.getElementById('stage');
+        const scale = Math.min(stage.clientWidth / 1440, Math.max(440, innerHeight - 254) / 900);
+        frame.style.transform = `scale(${scale})`;
+        stage.style.height = 900 * scale + 'px';
+        stage.style.width = 1440 * scale + 'px';
+      }
+      window.onresize = fit;
+      update(location.hash.slice(1) || 'home');
+      fit();
+    </script>
+  </body>
+</html>

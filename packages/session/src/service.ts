@@ -1,0 +1,891 @@
+import type { SessionPluginSelection, RunSubmit, SessionDocumentReference } from '@keeco/contracts';
+import { createHash } from 'node:crypto';
+import type {
+  AcceptSubmissionResult,
+  SessionActorRef,
+  SessionAdmissionStore,
+  SessionInputRecord
+} from './admission.js';
+import { effectiveRole, roleAllows } from './domain.js';
+import type { SessionAction } from './domain.js';
+import type { SessionStore } from './ports.js';
+
+/**
+ * Unified Session service (US03): T1 admission, T2 evidence and T3 control.
+ * It orchestrates the session/admission stores and delegates ALL execution to
+ * the injected port — no model calls, no second engine. The same logic backs
+ * the HTTP routes, the dispatch loop's resume pass and (later) worker/ACP.
+ */
+
+export type SessionExecutionOptions = Pick<
+  RunSubmit,
+  'approvalMode' | 'thinkingEffort' | 'speedPreference' | 'modelParameters'
+>;
+
+export interface SessionExecutionPort {
+  /** Preflight model admission; a refusal must NOT consume the draft (S02). */
+  preflight(input: {
+    kind?: 'advance' | 'steer' | 'queue' | 'context';
+    idempotencyKey: string;
+    prompt: string;
+    actor: SessionActorRef;
+    plugins: readonly SessionPluginSelection[];
+    /** Explicit fixed skill revisions; the execution port re-verifies and seals them. */
+    skills?: readonly { skillId: string; revisionId: string }[];
+    modelId?: string;
+    agentId?: string;
+    /** G1: validate a multi-agent selection up front (each entry resolved for
+     *  real, honest refusal otherwise). Nothing here binds the MAINLINE run —
+     *  each entry becomes a delegation child with its own binding. */
+    agents?: readonly { agentId: string }[];
+    knowledgeBaseIds?: readonly string[];
+    documentReferences?: readonly SessionDocumentReference[];
+    resourceReferences?: readonly { resourceId: string; versionRef: string }[];
+    runtimeMode?: { id: string; revision: string };
+    executionOptions?: SessionExecutionOptions;
+    targetRunId?: string;
+    /** Internal delegation admission: resolve the parent from the real ledger. */
+    parentRunId?: string;
+    /** Internal question continuation; never selected by the public submission body. */
+    continuationRunId?: string;
+    sessionId?: string;
+  }): Promise<
+    | {
+        ok: true;
+        executionBinding?: unknown;
+        historyFromInputSeq?: number;
+        referenceContext?: unknown;
+        runtimeMode?: { id: string; revision: string };
+        documentReferences?: readonly SessionDocumentReference[];
+        resourceReferences?: readonly { resourceId: string; versionRef: string; digest: string }[];
+      }
+    | { ok: false; reason: string }
+  >;
+
+  /** Submit the run intent into the ledger; idempotency lives there. */
+  submitRun(input: {
+    idempotencyKey: string;
+    sessionId: string;
+    inputId: string;
+    prompt: string;
+    actor: SessionActorRef;
+    /** steer: the exact run to direct; continuation context otherwise. */
+    targetRunId?: string;
+    kind: 'advance' | 'steer' | 'queue' | 'context';
+    stopEpoch?: number;
+    parentRunId?: string;
+    runRole?: 'root' | 'continuation' | 'child';
+    /** Explicit child inputs only; a child never receives Session history. */
+    contextInputs?: Record<string, unknown>;
+  }): Promise<
+    | { outcome: 'created' | 'duplicate'; runId: string; sessionBound?: boolean }
+    | { outcome: 'refused'; reason: string }
+    | {
+        /** Accepted for deferred adoption by the fenced SessionScheduler. */
+        outcome: 'deferred';
+        reason: string;
+      }
+  >;
+
+  cancelRun(tenantId: string, runId: string): Promise<boolean>;
+  revalidateRun?(
+    tenantId: string,
+    runId: string
+  ): Promise<{ ok: true } | { ok: false; reason: string }>;
+
+  /** Ledger fact for delegation recovery (US07). Optional so ports without a
+   * run reader still typecheck; absence is reported honestly, never guessed. */
+  runStatus?(
+    tenantId: string,
+    runId: string
+  ): Promise<{
+    status: string;
+    sessionId?: string;
+    sourceInputSeq?: number;
+    principalId?: string;
+    output?: unknown;
+    failure?: { code: string; message: string } | null;
+  } | null>;
+}
+
+export interface SessionServiceOptions {
+  store: SessionStore;
+  admission: SessionAdmissionStore;
+  execution: SessionExecutionPort;
+  draftTtlMs?: number;
+  now?: () => Date;
+  /** Kicked after a run intent lands (the app wires this to the pump). */
+  kick?: () => void;
+  /** G1: fan a multi-agent input's selection out to per-agent delegations
+   *  once its mainline run intent is durable (wired to SessionDelegation's
+   *  fanoutAgentSelections, which derives workspaceId from the session row).
+   *  Best-effort here — the advance pass converges anything a crash between
+   *  run submit and fan-out leaves behind. */
+  fanoutAgents?: (
+    scope: { tenantId: string },
+    sessionId: string,
+    hint: { inputId: string; mainlineRunId: string }
+  ) => Promise<void>;
+}
+
+export type SubmitBody = {
+  submissionToken: string;
+  sessionId?: string | undefined;
+  kind: 'advance' | 'steer' | 'queue' | 'context';
+  targetRunId?: string | undefined;
+  expectedControlRevision?: number | undefined;
+  text?: string | undefined;
+  content?: unknown | undefined;
+  attachmentVersionIds?: string[] | undefined;
+  plugins?: SessionPluginSelection[] | undefined;
+  skills?: { skillId: string; revisionId: string }[] | undefined;
+  modelId?: string | undefined;
+  agentId?: string | undefined;
+  /** G1: multi-agent selection — one delegation child per entry under this
+   *  input's mainline run; per-agent execution options ride the child. */
+  agents?:
+    { agentId: string; executionOptions?: SessionExecutionOptions | undefined }[] | undefined;
+  knowledgeBaseIds?: string[] | undefined;
+  documentReferences?: SessionDocumentReference[] | undefined;
+  resourceReferences?: { resourceId: string; versionRef: string }[] | undefined;
+  runtimeMode?: { id: string; revision: string } | undefined;
+  executionOptions?: SessionExecutionOptions | undefined;
+};
+
+export type ServiceSubmitResult =
+  | {
+      ok: true;
+      sessionId: string;
+      inputId: string;
+      inputSeq: number;
+      disposition: string;
+      cursor: string;
+      /** True when this token was seen before: the stored receipt replayed
+       * (US11 channel entry maps it to created=false, legacy redelivery). */
+      replayed: boolean;
+    }
+  | { ok: false; code: string; status: number; message: string };
+
+export type ControlBody = {
+  controlToken: string;
+  action: 'stop' | 'continue' | 'cancel_queued';
+  expectedControlRevision?: number | undefined;
+  inputId?: string | undefined;
+  scope?: 'session' | 'run' | undefined;
+};
+
+export type ControlResult =
+  | { ok: true; outcome: string; runId: string | null; controlRevision: number; stopEpoch: number }
+  | { ok: false; code: string; status: number; message: string };
+
+const DEFAULT_DRAFT_TTL_MS = 24 * 60 * 60 * 1000;
+
+export class SessionService {
+  private readonly store: SessionStore;
+  private readonly admission: SessionAdmissionStore;
+  private readonly execution: SessionExecutionPort;
+  private readonly draftTtlMs: number;
+  private readonly now: () => Date;
+  private readonly kick: () => void;
+  private readonly fanoutAgents: SessionServiceOptions['fanoutAgents'];
+
+  constructor(options: SessionServiceOptions) {
+    this.store = options.store;
+    this.admission = options.admission;
+    this.execution = options.execution;
+    this.draftTtlMs = options.draftTtlMs ?? DEFAULT_DRAFT_TTL_MS;
+    this.now = options.now ?? (() => new Date());
+    this.kick = options.kick ?? (() => undefined);
+    this.fanoutAgents = options.fanoutAgents;
+  }
+
+  // ---- Drafts and submission status (T1 entry) --------------------------------
+
+  async createDraft(
+    tenantId: string,
+    actor: SessionActorRef
+  ): Promise<{
+    draftId: string;
+    submissionToken: string;
+    expiresAt: string;
+  }> {
+    const draft = await this.admission.createDraft(tenantId, actor.id, this.draftTtlMs, this.now());
+    return {
+      draftId: draft.draftId,
+      submissionToken: draft.submissionToken,
+      expiresAt: draft.expiresAt.toISOString()
+    };
+  }
+
+  async submissionStatus(
+    tenantId: string,
+    actorId: string,
+    token: string
+  ): Promise<
+    | {
+        status: 'accepted' | 'pending' | 'not_accepted';
+        sessionId?: string;
+        inputId?: string;
+        reason?: string;
+      }
+    | { status: 'not_found' }
+  > {
+    const existing = await this.admission.getSubmission(tenantId, actorId, token);
+    if (existing) return existing;
+    // A live draft means "not yet accepted"; an absent token can never land
+    // (F06: never report a maybe-send as accepted).
+    if (await this.admission.draftIsLive(tenantId, actorId, token, this.now())) {
+      return { status: 'pending' };
+    }
+    return { status: 'not_found' };
+  }
+
+  /** Reconcile a persisted stop after process loss; cancellation is idempotent. */
+  async reconcileStopped(scope: { tenantId: string }, sessionId: string): Promise<void> {
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session?.dispatchPaused) return;
+    for (const runId of await this.admission.liveRuns(scope, sessionId, session.stopEpoch)) {
+      await this.execution.cancelRun(scope.tenantId, runId);
+    }
+  }
+
+  /** Covers already-running calls after membership or delegation revocation. */
+  async reconcileAuthorization(scope: { tenantId: string }, sessionId: string): Promise<void> {
+    if (!this.execution.revalidateRun) return;
+    for (const runId of await this.admission.liveRuns(scope, sessionId)) {
+      const authorization = await this.execution.revalidateRun(scope.tenantId, runId);
+      if (authorization.ok) continue;
+      await this.execution.cancelRun(scope.tenantId, runId);
+      await this.store.appendEvents(scope, sessionId, [
+        {
+          eventId: `run:${runId}:authorization-revoked`,
+          type: 'run.authorization_revoked',
+          source: { kind: 'run', id: runId, eventId: `run:${runId}:authorization-revoked` },
+          actor: { type: 'service', id: 'session-authorization' },
+          payload: { runId, reason: authorization.reason },
+          occurredAt: this.now()
+        }
+      ]);
+    }
+  }
+
+  // ---- Submit (T1) ---------------------------------------------------------------
+
+  async submit(
+    scope: { tenantId: string; workspaceId: string },
+    actor: SessionActorRef,
+    body: SubmitBody
+  ): Promise<ServiceSubmitResult> {
+    const represented = (actor.authorityCeiling as { onBehalfOf?: { userId?: string } } | undefined)
+      ?.onBehalfOf?.userId;
+    if (body.sessionId && (actor.type === 'human' || represented)) {
+      const members = await this.store.listMemberships(scope, body.sessionId);
+      const role = effectiveRole(members, 'human', represented ?? actor.id);
+      if (!role || !roleAllows(role, 'input.submit')) {
+        return {
+          ok: false,
+          code: 'permission_denied',
+          status: 403,
+          message: '无权向该会话发送内容。'
+        };
+      }
+    }
+    if (
+      body.kind === 'steer' &&
+      (body.executionOptions ||
+        body.modelId ||
+        body.agentId ||
+        body.agents?.length ||
+        body.plugins?.length ||
+        body.skills?.length ||
+        body.knowledgeBaseIds?.length ||
+        body.resourceReferences?.length ||
+        body.documentReferences?.length ||
+        body.runtimeMode)
+    )
+      return {
+        ok: false,
+        code: 'steer_execution_options_unsupported',
+        status: 422,
+        message: '更改执行选项的内容请作为下一轮发送。'
+      };
+    if (body.kind === 'steer' && body.attachmentVersionIds?.length)
+      return {
+        ok: false,
+        code: 'steer_attachments_unsupported',
+        status: 422,
+        message: '带附件的内容请作为下一轮发送。'
+      };
+    if (body.kind === 'context' && body.documentReferences?.length)
+      return {
+        ok: false,
+        code: 'document_context_unsupported',
+        status: 422,
+        message: '文档修改引用请作为下一轮发送。'
+      };
+    const prompt = promptOf(body);
+    const payloadDigest = digestOf({
+      token: body.submissionToken,
+      sessionId: body.sessionId ?? null,
+      kind: body.kind,
+      targetRunId: body.targetRunId ?? null,
+      expectedControlRevision: body.expectedControlRevision ?? null,
+      content: body.content ?? body.text ?? null,
+      attachmentVersionIds: body.attachmentVersionIds ?? [],
+      plugins: body.plugins ?? [],
+      skills: body.skills ?? [],
+      modelId: body.modelId ?? null,
+      agentId: body.agentId ?? null,
+      agents: body.agents ?? null,
+      knowledgeBaseIds: body.knowledgeBaseIds ?? [],
+      resourceReferences: body.resourceReferences ?? [],
+      ...(body.documentReferences?.length ? { documentReferences: body.documentReferences } : {}),
+      runtimeMode: body.runtimeMode ?? null,
+      executionOptions: body.executionOptions ?? null
+    });
+
+    // Preflight admission BEFORE consuming anything: a refusal leaves the
+    // draft usable and writes no session facts (S02).
+    const prior = await this.admission.getSubmission(
+      scope.tenantId,
+      actor.id,
+      body.submissionToken
+    );
+    let acceptedActor: SessionActorRef = {
+      ...actor,
+      authorityCeiling: {
+        ...(actor.authorityCeiling && typeof actor.authorityCeiling === 'object'
+          ? actor.authorityCeiling
+          : {}),
+        tenantId: scope.tenantId,
+        workspaceId: scope.workspaceId
+      }
+    };
+    if (body.kind !== 'context' && prior?.status !== 'accepted') {
+      const continuationRunId = (acceptedActor.authorityCeiling as { continuationRunId?: string })
+        .continuationRunId;
+      const preflight = await this.execution.preflight({
+        kind: body.kind,
+        idempotencyKey: `session-preflight:${body.submissionToken}`,
+        prompt,
+        actor: acceptedActor,
+        ...(continuationRunId ? { continuationRunId } : {}),
+        plugins: body.plugins ?? [],
+        ...(body.skills?.length ? { skills: body.skills } : {}),
+        ...(body.sessionId ? { sessionId: body.sessionId } : {}),
+        ...(body.executionOptions ? { executionOptions: body.executionOptions } : {}),
+        ...(body.modelId ? { modelId: body.modelId } : {}),
+        ...(body.agentId ? { agentId: body.agentId } : {}),
+        ...(body.agents?.length ? { agents: body.agents.map(({ agentId }) => ({ agentId })) } : {}),
+        ...(body.knowledgeBaseIds?.length ? { knowledgeBaseIds: body.knowledgeBaseIds } : {}),
+        ...(body.documentReferences?.length ? { documentReferences: body.documentReferences } : {}),
+        ...(body.resourceReferences?.length ? { resourceReferences: body.resourceReferences } : {}),
+        ...(body.runtimeMode ? { runtimeMode: body.runtimeMode } : {}),
+        ...(body.targetRunId ? { targetRunId: body.targetRunId } : {})
+      });
+      if (!preflight.ok) {
+        if (body.documentReferences?.length) {
+          const stale = preflight.reason === 'document_selection_stale';
+          const forbidden = preflight.reason === 'document_selection_not_authorized';
+          return {
+            ok: false,
+            code: stale
+              ? 'document_selection_stale'
+              : forbidden
+                ? 'document_selection_not_authorized'
+                : 'document_collaboration_unavailable',
+            status: stale ? 409 : forbidden ? 403 : 422,
+            message: stale
+              ? '文档已更新，请重新选择需要修改的内容。修改要求已保留。'
+              : forbidden
+                ? '这份文档已不可访问，请检查文件权限。'
+                : '无法启动文档协作，请使用默认助手并确认文档工具可用。'
+          };
+        }
+        const continuationRefused = !!continuationRunId && preflight.reason !== 'missing_service';
+        return {
+          ok: false,
+          code: continuationRefused
+            ? 'continuation_authorization_unavailable'
+            : preflight.reason === 'steer_not_supported'
+              ? 'steer_not_supported'
+              : 'model_admission_refused',
+          status: continuationRefused ? 403 : 422,
+          message: preflight.reason
+        };
+      }
+      acceptedActor = {
+        ...acceptedActor,
+        authorityCeiling: {
+          ...(acceptedActor.authorityCeiling as Record<string, unknown>),
+          // Only the options the submitter actually sent join the DURABLE
+          // ceiling (S04/S13 fidelity: the queued input keeps the actor's
+          // original authority shape) — an omitted selection stays omitted,
+          // exactly like executionBinding below.
+          ...(body.executionOptions === undefined
+            ? {}
+            : { executionOptions: body.executionOptions }),
+          ...(body.agents === undefined ? {} : { agentSelection: body.agents }),
+          ...(preflight.executionBinding === undefined
+            ? {}
+            : { executionBinding: preflight.executionBinding }),
+          ...(preflight.referenceContext === undefined
+            ? {}
+            : { referenceContext: preflight.referenceContext }),
+          ...(preflight.documentReferences === undefined
+            ? {}
+            : { documentReferences: preflight.documentReferences }),
+          ...(preflight.resourceReferences === undefined
+            ? {}
+            : { resourceReferences: preflight.resourceReferences }),
+          ...(preflight.runtimeMode ? { runtimeMode: preflight.runtimeMode } : {})
+        }
+      };
+    }
+
+    const accepted = await this.admission.accept({
+      tenantId: scope.tenantId,
+      workspaceId: scope.workspaceId,
+      actor: acceptedActor,
+      submissionToken: body.submissionToken,
+      payloadDigest,
+      ...(body.sessionId === undefined ? {} : { sessionId: body.sessionId }),
+      kind: body.kind,
+      ...(body.targetRunId === undefined ? {} : { targetRunId: body.targetRunId }),
+      ...(body.expectedControlRevision === undefined
+        ? {}
+        : { expectedControlRevision: body.expectedControlRevision }),
+      content: body.content ?? body.text ?? null,
+      ...(body.attachmentVersionIds === undefined
+        ? {}
+        : { attachmentVersionIds: body.attachmentVersionIds }),
+      now: this.now()
+    });
+    const mapped = this.mapAccept(accepted);
+    if (!mapped.ok || accepted.outcome === 'replay') return mapped;
+
+    // Delivery happens AFTER the durable accept: submit the run intent and
+    // bind it as the session's mainline run.
+    if (mapped.disposition === 'scheduled' || mapped.disposition === 'steer_pending') {
+      await this.deliver(scope, acceptedActor, {
+        sessionId: mapped.sessionId,
+        inputId: mapped.inputId,
+        prompt,
+        kind: body.kind,
+        ...(body.targetRunId ? { targetRunId: body.targetRunId } : {})
+      });
+    }
+    return mapped;
+  }
+
+  /**
+   * Submit the run intent for an accepted input and bind it as root /
+   * continuation. A live-root race re-queues the input instead of forcing a
+   * second mainline run (F03/S03); a ledger refusal records honest evidence.
+   */
+  private async deliver(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    input: {
+      sessionId: string;
+      inputId: string;
+      prompt: string;
+      kind: 'advance' | 'steer' | 'queue' | 'context';
+      targetRunId?: string;
+    }
+  ): Promise<void> {
+    const current = await this.store.getSession(scope, input.sessionId);
+    if (!current || current.lifecycle !== 'open' || current.dispatchPaused) {
+      await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now());
+      return;
+    }
+    const submitted = await this.execution.submitRun({
+      idempotencyKey: `session-input:${input.inputId}`,
+      sessionId: input.sessionId,
+      inputId: input.inputId,
+      prompt: input.prompt,
+      actor,
+      ...(input.targetRunId ? { targetRunId: input.targetRunId } : {}),
+      kind: input.kind,
+      stopEpoch: current.stopEpoch,
+      runRole: current.mainRunId ? 'continuation' : 'root'
+    });
+    if (submitted.outcome === 'refused' || submitted.outcome === 'deferred') {
+      if (
+        submitted.outcome === 'deferred' &&
+        (submitted.reason === 'session_busy' || submitted.reason === 'session_stopped')
+      ) {
+        await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now());
+        return;
+      }
+      // A refusal is terminal evidence. A deferral changes NO status: the
+      // input truthfully stays accepted/steer_pending while the delivery seam
+      // that will carry it lands with US04 run-input adoption.
+      if (submitted.outcome === 'refused') {
+        await this.admission.markInputEvidence(
+          scope,
+          input.sessionId,
+          input.inputId,
+          'rejected',
+          { blockedReason: submitted.reason },
+          this.now()
+        );
+      }
+      await this.store.appendEvents(scope, input.sessionId, [
+        {
+          eventId: `input:${input.inputId}:${submitted.outcome === 'refused' ? 'rejected' : 'delivery_deferred'}`,
+          type: submitted.outcome === 'refused' ? 'input.rejected' : 'input.delivery_deferred',
+          source: {
+            kind: 'session',
+            id: input.sessionId,
+            eventId: `input:${input.inputId}:${submitted.outcome === 'refused' ? 'rejected' : 'delivery_deferred'}`
+          },
+          actor: { type: actor.type, id: actor.id },
+          itemId: `input:${input.inputId}`,
+          payload: { inputId: input.inputId, reason: submitted.reason },
+          occurredAt: this.now()
+        }
+      ]);
+      if (submitted.outcome === 'deferred') this.kick();
+      return;
+    }
+    // G1: a multi-agent input fans its selection out to per-agent delegation
+    // children as soon as the mainline run intent is durable — the children
+    // re-derive their own bindings from the RECORDED selection, so this is
+    // best-effort by design: a crash here is converged by the advance pass
+    // (deterministic delegation ids replay), never by failing the input.
+    if (
+      ((actor.authorityCeiling as { agentSelection?: unknown[] } | null)?.agentSelection ?? [])
+        .length > 0 &&
+      this.fanoutAgents
+    ) {
+      try {
+        await this.fanoutAgents(scope, input.sessionId, {
+          inputId: input.inputId,
+          mainlineRunId: submitted.runId
+        });
+      } catch {
+        // The accepted input stays accepted; the advance scan converges.
+      }
+    }
+    if (input.kind === 'steer') {
+      // Steer targets an existing run; record the request ref as evidence.
+      await this.admission.markInputEvidence(
+        scope,
+        input.sessionId,
+        input.inputId,
+        'runtime_received',
+        { claim: { adoptedByRun: input.targetRunId, requestRef: submitted.runId } },
+        this.now()
+      );
+      await this.store.appendEvents(scope, input.sessionId, [
+        {
+          eventId: `input:${input.inputId}:delivered`,
+          type: 'input.delivered',
+          source: {
+            kind: 'session',
+            id: input.sessionId,
+            eventId: `input:${input.inputId}:delivered`
+          },
+          actor: { type: 'service', id: 'session-service' },
+          itemId: `input:${input.inputId}`,
+          payload: { inputId: input.inputId, runId: input.targetRunId },
+          occurredAt: this.now()
+        }
+      ]);
+      return;
+    }
+    if (submitted.sessionBound) {
+      this.kick();
+      return;
+    }
+    const live = await this.admission.liveRootRun(scope, input.sessionId);
+    const isMainline = !live || live.runId === submitted.runId;
+    if (isMainline) {
+      const session = await this.store.getSession(scope, input.sessionId);
+      // Mainline lineage: the first run is the root; every later mainline run
+      // is a continuation. Both compete for the one live-root slot via the
+      // no-parent predicate — parent_run_id stays NULL (lineage is carried by
+      // the session's main-run chain and events, not by run parenting).
+      const binding = await this.store.bindRun(
+        scope,
+        {
+          sessionId: input.sessionId,
+          runId: submitted.runId,
+          runRole: session?.mainRunId ? 'continuation' : 'root',
+          sealedStrategy: 'agent',
+          stopEpoch: session?.stopEpoch ?? null
+        },
+        this.now()
+      );
+      if (binding.outcome === 'bound') {
+        await this.store.setMainRun(scope, input.sessionId, submitted.runId);
+        await this.admission.markInputEvidence(
+          scope,
+          input.sessionId,
+          input.inputId,
+          'runtime_received',
+          {
+            claim: { claimedByRun: submitted.runId, requestRef: `session-input:${input.inputId}` }
+          },
+          this.now()
+        );
+        this.kick();
+        return;
+      }
+      // Lost the mainline race: re-queue honestly.
+    }
+    await this.admission.requeueIfUnclaimed(scope, input.sessionId, input.inputId, this.now());
+  }
+
+  /**
+   * Terminal-hook: claim the next queued input (if any) and deliver it as
+   * the continuation run. Called by the pump after a mainline run settles.
+   */
+  async resumeSession(scope: { tenantId: string }, sessionId: string): Promise<boolean> {
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session || session.lifecycle !== 'open' || session.dispatchPaused) return false;
+    const claimed = await this.admission.claimNextQueued(
+      scope,
+      sessionId,
+      session.mainRunId ?? 'unknown',
+      `resume:${this.now().toISOString()}`,
+      this.now()
+    );
+    if (!claimed) return false;
+    const actor: SessionActorRef = {
+      type: claimed.input.actorType,
+      id: claimed.input.actorId,
+      authorityCeiling: claimed.input.authorityCeiling
+    };
+    await this.deliver(scope, actor, {
+      sessionId,
+      inputId: claimed.input.id,
+      prompt: promptOfRecord(claimed.input),
+      kind: claimed.input.kind
+    });
+    return true;
+  }
+
+  // ---- Control (T3) -----------------------------------------------------------------
+
+  async control(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    sessionId: string,
+    body: ControlBody
+  ): Promise<ControlResult> {
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session) {
+      return { ok: false, code: 'session_not_found', status: 404, message: '会话不存在。' };
+    }
+    if (session.lifecycle !== 'open') {
+      return { ok: false, code: 'session_not_writable', status: 409, message: '会话不可写入。' };
+    }
+    const memberships = await this.store.listMemberships(scope, sessionId);
+    const role = effectiveRole(memberships, actor.type, actor.id);
+    const requiredAction: SessionAction =
+      body.action === 'stop'
+        ? 'control.stop'
+        : body.action === 'continue'
+          ? 'control.continue'
+          : 'input.withdraw';
+    if (!role || !roleAllows(role, requiredAction)) {
+      return { ok: false, code: 'permission_denied', status: 403, message: '无控制权限。' };
+    }
+    if (body.action === 'cancel_queued' && !body.inputId)
+      return { ok: false, code: 'invalid_request', status: 400, message: '缺少 inputId。' };
+    const intent: import('./admission.js').SessionControlIntent = {
+      controlToken: body.controlToken,
+      sessionId,
+      tenantId: scope.tenantId,
+      actorType: actor.type,
+      actorId: actor.id,
+      action: body.action,
+      expectedControlRevision: body.expectedControlRevision ?? session.controlRevision,
+      scope: body.scope ?? 'session',
+      inputId: body.inputId ?? null,
+      now: this.now()
+    };
+    const receipt = await this.admission.applyControl(intent);
+    await this.finishControl(intent, receipt);
+    if (
+      !['stopped', 'stopping', 'target_settled', 'continued', 'withdrawn'].includes(receipt.outcome)
+    ) {
+      return {
+        ok: false,
+        code: receipt.outcome,
+        status:
+          receipt.outcome === 'permission_denied'
+            ? 403
+            : receipt.outcome === 'not_found'
+              ? 404
+              : 409,
+        message:
+          receipt.outcome === 'control_revision_conflict'
+            ? '控制状态已变化，请刷新后重试。'
+            : '该控制请求未生效。'
+      };
+    }
+    this.kick();
+    return {
+      ok: true,
+      outcome: receipt.outcome,
+      runId: receipt.runId,
+      controlRevision: receipt.controlRevision,
+      stopEpoch: receipt.stopEpoch
+    };
+  }
+
+  /** Effects have already committed; recover cancellation and event delivery. */
+  async confirmControl(
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    sessionId: string,
+    token: string
+  ): Promise<boolean> {
+    const stored = await this.admission.getControl(scope, sessionId, token);
+    if (
+      !stored ||
+      stored.intent.actorType !== actor.type ||
+      stored.intent.actorId !== actor.id ||
+      !['stopped', 'stopping', 'target_settled', 'continued', 'withdrawn'].includes(
+        stored.receipt.outcome
+      )
+    )
+      return false;
+    await this.finishControl(stored.intent, stored.receipt);
+    return true;
+  }
+
+  async reconcileControls(scope: { tenantId: string }, sessionId: string): Promise<void> {
+    for (const control of await this.admission.unsettledControls(scope, sessionId))
+      await this.finishControl(control.intent, control.receipt);
+  }
+
+  private async finishControl(
+    intent: import('./admission.js').SessionControlIntent,
+    receipt: import('./admission.js').SessionControlReceipt
+  ): Promise<void> {
+    if (!receipt.committed) return;
+    const scope = { tenantId: intent.tenantId };
+    const accepted = ['stopped', 'stopping', 'target_settled', 'continued', 'withdrawn'].includes(
+      receipt.outcome
+    );
+    if (accepted) {
+      for (const runId of receipt.runIds) await this.execution.cancelRun(intent.tenantId, runId);
+      const eventId = `control:${intent.controlToken}`;
+      await this.store.appendEvents(scope, intent.sessionId, [
+        {
+          eventId,
+          type: 'control.acknowledged',
+          source: { kind: 'session', id: intent.sessionId, eventId },
+          actor: { type: intent.actorType, id: intent.actorId },
+          payload: {
+            action: intent.action,
+            scope: intent.scope,
+            inputId: intent.inputId,
+            ...receipt
+          },
+          occurredAt: intent.now
+        }
+      ]);
+    }
+    await this.admission.settleControl(
+      intent.tenantId,
+      intent.controlToken,
+      accepted
+        ? 'acknowledged'
+        : receipt.outcome === 'control_revision_conflict'
+          ? 'control_revision_conflict'
+          : 'rejected',
+      receipt,
+      this.now()
+    );
+    if (accepted && intent.action === 'continue') await this.resumeSession(scope, intent.sessionId);
+  }
+
+  // ---- Helpers -------------------------------------------------------------------------
+
+  private mapAccept(accepted: AcceptSubmissionResult): ServiceSubmitResult {
+    if (accepted.outcome === 'permission_denied') {
+      return {
+        ok: false,
+        code: 'permission_denied',
+        status: 403,
+        message: '无权向该会话发送内容。'
+      };
+    }
+    if (accepted.outcome === 'submission_conflict') {
+      return {
+        ok: false,
+        code: 'submission_conflict',
+        status: 409,
+        message: '同一提交凭据已受理过不同内容。'
+      };
+    }
+    if (accepted.outcome === 'draft_invalid') {
+      return { ok: false, code: 'draft_expired', status: 410, message: '提交凭据不存在或已过期。' };
+    }
+    if (accepted.outcome === 'session_not_found') {
+      return { ok: false, code: 'session_not_found', status: 404, message: '会话不存在。' };
+    }
+    if (accepted.outcome === 'session_not_writable') {
+      return { ok: false, code: 'session_not_writable', status: 409, message: '会话已归档。' };
+    }
+    if (accepted.outcome === 'target_settled') {
+      return { ok: false, code: 'target_settled', status: 409, message: '目标运行已结束。' };
+    }
+    if (accepted.outcome === 'control_revision_conflict') {
+      return {
+        ok: false,
+        code: 'control_revision_conflict',
+        status: 409,
+        message: '控制版本冲突。'
+      };
+    }
+    if (accepted.outcome === 'replay') {
+      return {
+        ok: true,
+        sessionId: accepted.sessionId,
+        inputId: accepted.inputId,
+        inputSeq: accepted.receipt.inputSeq,
+        disposition: accepted.receipt.disposition,
+        cursor: cursorOf(accepted.receipt.eventSeq),
+        replayed: true
+      };
+    }
+    return {
+      ok: true,
+      sessionId: accepted.sessionId,
+      inputId: accepted.inputId,
+      inputSeq: accepted.inputSeq,
+      disposition: accepted.disposition,
+      cursor: cursorOf(accepted.eventSeq),
+      replayed: false
+    };
+  }
+}
+
+// ---- Pure helpers -------------------------------------------------------------------
+
+function digestOf(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+function cursorOf(eventSeq: number): string {
+  return Buffer.from(`seq:${eventSeq}`, 'utf8').toString('base64url');
+}
+
+function promptOf(body: SubmitBody): string {
+  if (typeof body.text === 'string' && body.text.length > 0) return body.text.slice(0, 20_000);
+  return JSON.stringify(body.content ?? '').slice(0, 20_000);
+}
+
+/** G1: the task prompt a fan-out delegation child receives — the input's own
+ *  recorded content, never derived history (B09: the task, not the log). */
+export function promptOfRecord(record: SessionInputRecord): string {
+  const content = record.content as { text?: string } | string | null;
+  if (typeof content === 'string') return content.slice(0, 20_000);
+  return JSON.stringify(content ?? '').slice(0, 20_000);
+}

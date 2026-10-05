@@ -379,6 +379,42 @@ describe.skipIf(!hasDatabase)(
 );
 
 describe('F4 resource-release accounting (unit)', () => {
+  it('waits for each borrower before releasing the next dependency', async () => {
+    const closed: string[] = [];
+    let entered!: () => void;
+    let release!: () => void;
+    const firstEntered = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const firstReleased = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const closing = reportResourceCleanup(
+      [
+        {
+          name: 'borrower',
+          close: async () => {
+            closed.push('borrower');
+            entered();
+            await firstReleased;
+          }
+        },
+        {
+          name: 'dependency',
+          close: async () => {
+            closed.push('dependency');
+          }
+        }
+      ],
+      () => undefined
+    );
+    await firstEntered;
+    expect(closed).toEqual(['borrower']);
+    release();
+    await closing;
+    expect(closed).toEqual(['borrower', 'dependency']);
+  });
+
   it('reports every failed resource by name and throws an aggregate', async () => {
     const messages: string[] = [];
     const closed: string[] = [];

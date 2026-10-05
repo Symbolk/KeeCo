@@ -1,10 +1,12 @@
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecutionCommand } from '@keeco/contracts';
-import type { OfficeInvocationContext } from '@keeco/office';
+import { parseInvocation, type OfficeInvocationContext } from '@keeco/office';
+import { SLIDE_LAYOUTS } from '@keeco/office-kernel';
 import {
   COLLABORATION_OFFICE_CAPABILITY,
-  createCollaborationOfficeTarget
+  createCollaborationOfficeTarget,
+  type OfficeReleaseReporter
 } from '@keeco/execution-plane';
 
 function command(attemptId = 'attempt-1'): ExecutionCommand {
@@ -54,7 +56,37 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
   };
 }
 
-describe('Collaboration-native Cordis Office dispatch gate', () => {
+describe('Session Cordis Office dispatch gate', () => {
+  it('returns actual argument guidance without echoing unknown field values', async () => {
+    const target = createCollaborationOfficeTarget({
+      pool: { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool,
+      invoke: async (_context, operation, body) => parseInvocation(operation, body)
+    });
+    const invalid = command();
+    invalid.input['operation'] = 'transact';
+    invalid.input['arguments'] = {
+      operation: 'transact',
+      documentId: 'doc',
+      baseVersion: 1,
+      baseDigest: 'a'.repeat(64),
+      commands: '[]'
+    };
+    const receipt = await target.execute(invalid);
+    expect(receipt).toMatchObject({
+      outcome: 'failed',
+      error: {
+        code: 'invalid_request',
+        message: expect.stringContaining('Remove arguments.operation')
+      }
+    });
+    invalid.input['arguments'] = { privateCredential: 'do-not-echo' };
+    const unknown = await target.execute(invalid);
+    expect(unknown).toMatchObject({
+      error: { message: expect.stringContaining('documentId baseVersion baseDigest commands') }
+    });
+    expect(JSON.stringify(unknown)).not.toContain('privateCredential');
+    expect(JSON.stringify(unknown)).not.toContain('do-not-echo');
+  });
   it('describes the exact create and write contract to the collaboration model', () => {
     const target = createCollaborationOfficeTarget({
       pool: {} as Pool,
@@ -87,6 +119,11 @@ describe('Collaboration-native Cordis Office dispatch gate', () => {
     expect(capability?.description).toContain('setTextBody accepts elementId and paragraphs');
     expect(capability?.description).toContain('omitting slideId never creates a page');
     expect(capability?.description).toContain('To create another PPTX page use insertSlide');
+    expect(capability?.description).toContain(JSON.stringify(SLIDE_LAYOUTS));
+    expect(capability?.description).toContain('do not repeat them in prose or report tables');
+    expect(capability?.description).toContain(
+      'unless the user explicitly requests technical diagnostics'
+    );
     expect(capability?.description).toContain(
       'Never report a document as created or edited without succeeded tool calls'
     );
@@ -101,7 +138,7 @@ describe('Collaboration-native Cordis Office dispatch gate', () => {
     );
   });
 
-  it('refuses a free Agent run with no exact Collaboration relation before mounting Office', async () => {
+  it('refuses a free Agent run with no active session membership before mounting Office', async () => {
     const query = vi.fn(async () => ({ rowCount: 0 }));
     const invoke = vi.fn();
     const target = createCollaborationOfficeTarget({
@@ -111,20 +148,31 @@ describe('Collaboration-native Cordis Office dispatch gate', () => {
     const result = await target.execute(command());
     expect(result).toMatchObject({
       outcome: 'failed',
-      error: { code: 'office_collaboration_access_denied' }
+      // Renamed with the unified Session (pre-rename receipts keep the old
+      // office_collaboration_access_denied vocabulary as historical data).
+      error: { code: 'office_session_access_denied' }
     });
     expect(invoke).not.toHaveBeenCalled();
   });
 
   it('uses sealed actor and a stable Document idempotency key across retries', async () => {
-    const query = vi.fn(async () => ({ rowCount: 1, rows: [{ office_reviews: null }] }));
+    // One roster probe (rowCount 1): an active human member is honestly
+    // unscoped — the session surface mints no officeReviews.
+    const query = vi.fn(async (_sql: string) => ({ rowCount: 1, rows: [] }));
+    // B05/V87: each per-call scope release is REPORTED with its actual
+    // outcome — the receipt's cordisScope reflects the report, never a
+    // hardcoded confirmation.
     const invoke = vi.fn(
       async (
         _context: OfficeInvocationContext,
         _operation: string,
         _body: string,
-        _key: string
-      ) => ({ documentId: 'office-document', version: 1 })
+        _key: string,
+        report: OfficeReleaseReporter
+      ) => {
+        report({ resource: 'office-cordis-scope', released: true });
+        return { documentId: 'office-document', version: 1 };
+      }
     );
     const target = createCollaborationOfficeTarget({
       pool: { query } as unknown as Pool,
@@ -133,11 +181,12 @@ describe('Collaboration-native Cordis Office dispatch gate', () => {
     const first = await target.execute(command());
     const retry = await target.execute(command('attempt-2'));
     expect(first.outcome).toBe('succeeded');
+    expect(first.output).toMatchObject({ cordisScope: { release: 'confirmed' } });
     expect(retry.outcome).toBe('succeeded');
     expect(invoke).toHaveBeenCalledTimes(2);
     expect(invoke.mock.calls[0]![0]).toMatchObject({
       actor: { tenantId: 'tenant-1', userId: 'user-1' },
-      installationId: 'collaboration:inner-1',
+      installationId: 'session:inner-1',
       callId: 'call-1',
       turnId: 'attempt-1',
       source: 'model'
@@ -163,20 +212,22 @@ describe('Collaboration-native Cordis Office dispatch gate', () => {
     (invocation['tool'] as Record<string, unknown>)['plugin'] = null;
     invocation['callId'] = 'different-call';
     expect((await target.execute(forged)).outcome).toBe('failed');
-    expect(query).not.toHaveBeenCalled();
+    // agentReleaseId legitimately rides the sealed invocation top level
+    // (binding.ts), so the release-shaped fact passes the shape check and is
+    // judged by the session roster instead — exactly one membership probe.
+    // The plugin-shaped tool fact and the mismatched callId are refused
+    // before any query.
+    expect(query).toHaveBeenCalledTimes(1);
     expect(invoke).not.toHaveBeenCalled();
   });
 
-  it('passes sealed reviews to writes and exposes only the selected source text to the model', async () => {
-    const review = {
-      documentId: 'office-document',
-      version: 1,
-      digest: 'a'.repeat(64),
-      format: 'code',
-      startCharacter: 0,
-      endCharacter: 5
-    };
-    const query = vi.fn(async () => ({ rowCount: 1, rows: [{ office_reviews: [review] }] }));
+  it('gives a session member the full source document and never mints review scopes', async () => {
+    // US11 session-roster gate: admission is one membership probe. The
+    // session surface mints no officeReviews, so the honest scope is
+    // unscoped — the Office context carries no `reviews` and the receipt
+    // reflects the service's real result in full (document ownership and
+    // the Office service's per-operation checks bound the access).
+    const query = vi.fn(async (_sql: string) => ({ rowCount: 1, rows: [] }));
     const invoke = vi.fn(async (_context: OfficeInvocationContext, operation: string) => ({
       documentId: 'office-document',
       version: operation === 'inspect' ? 1 : 2,
@@ -190,28 +241,32 @@ describe('Collaboration-native Cordis Office dispatch gate', () => {
     write.input['arguments'] = { documentId: 'office-document', commands: '[]' };
     const writeResult = await target.execute(write);
     expect(writeResult.outcome).toBe('succeeded');
-    expect(writeResult.output).toMatchObject({ metadata: { text: 'hello', partial: true } });
-    expect(JSON.stringify(writeResult)).not.toContain('PRIVATE');
-    expect(invoke.mock.calls[0]![0]).toMatchObject({ reviews: [review] });
+    expect(writeResult.output).toMatchObject({
+      metadata: { kind: 'code', text: 'hello PRIVATE', characterCount: 13 }
+    });
+    expect(writeResult.output!['metadata']).not.toHaveProperty('partial');
+    expect(invoke.mock.calls[0]![0]).not.toHaveProperty('reviews');
     const read = command();
     read.input['operation'] = 'inspect';
     read.input['arguments'] = { documentId: 'office-document' };
     const readResult = await target.execute(read);
     expect(readResult.outcome).toBe('succeeded');
-    expect(readResult.output).toMatchObject({ metadata: { text: 'hello', partial: true } });
-    expect(JSON.stringify(readResult)).not.toContain('PRIVATE');
+    expect(readResult.output).toMatchObject({
+      metadata: { text: 'hello PRIVATE', startCharacter: 0 }
+    });
+    expect(readResult.output!['metadata']).not.toHaveProperty('partial');
     expect(invoke.mock.calls[1]![0]).not.toHaveProperty('reviews');
+    // The roster probe is the only admission statement the gate issues.
+    expect(query).toHaveBeenCalledTimes(2);
+    for (const call of query.mock.calls) expect(String(call[0])).toContain('session_memberships');
   });
 
-  it('denies a stale selection and keeps unselected Word paragraphs out of read and write receipts', async () => {
-    const review = {
-      documentId: 'office-document',
-      version: 3,
-      digest: 'c'.repeat(64),
-      format: 'docx',
-      blockId: 'p3'
-    };
-    const query = vi.fn(async () => ({ rowCount: 1, rows: [{ office_reviews: [review] }] }));
+  it('returns every Word paragraph to a session member across read and write', async () => {
+    // The retired review-narrowing lane (officeReviews captured on the outer
+    // run's context) no longer feeds this gate. A session member's read and
+    // write receipts carry the service's real result in full — including the
+    // new revision after a write, with no stale-selection denial to replay.
+    const query = vi.fn(async (_sql: string) => ({ rowCount: 1, rows: [] }));
     const invoke = vi.fn(async (_context: OfficeInvocationContext, operation: string) => ({
       documentId: 'office-document',
       version: operation === 'inspect' ? 3 : 4,
@@ -232,15 +287,22 @@ describe('Collaboration-native Cordis Office dispatch gate', () => {
     const before = await target.execute(read);
     expect(before).toMatchObject({
       outcome: 'succeeded',
-      output: { metadata: { blocks: [{ blockId: 'p3', text: 'Selected heading' }] } }
+      output: {
+        metadata: {
+          blocks: [
+            { blockId: 'p3', text: 'Selected heading' },
+            { blockId: 'p2', text: 'Private paragraph' }
+          ]
+        }
+      }
     });
-    expect(JSON.stringify(before)).not.toContain('Private paragraph');
+    expect(before.output!['metadata']).not.toHaveProperty('partial');
     const write = command();
     write.input['operation'] = 'transact';
     write.input['arguments'] = { documentId: 'office-document', commands: '[]' };
     const after = await target.execute(write);
     expect(after).toMatchObject({ outcome: 'succeeded', output: { version: 4 } });
-    expect(JSON.stringify(after)).not.toContain('Private paragraph');
+    expect(after.output!['metadata']).not.toHaveProperty('partial');
     invoke.mockImplementationOnce(async () => ({
       documentId: 'office-document',
       version: 4,
@@ -248,22 +310,23 @@ describe('Collaboration-native Cordis Office dispatch gate', () => {
       format: 'docx',
       metadata: { kind: 'docx', blocks: [{ blockId: 'p3', text: 'Selected heading' }] }
     }));
+    // The post-write inspect returns the saved revision exactly as the
+    // service reports it — no narrowing, no denial.
     expect(await target.execute(read)).toMatchObject({
-      outcome: 'failed',
-      error: { code: 'review_scope_denied' }
+      outcome: 'succeeded',
+      output: { version: 4, metadata: { blocks: [{ blockId: 'p3', text: 'Selected heading' }] } }
     });
+    for (const call of invoke.mock.calls) expect(call[0]).not.toHaveProperty('reviews');
+    expect(query).toHaveBeenCalledTimes(3);
+    for (const call of query.mock.calls) expect(String(call[0])).toContain('session_memberships');
   });
 
-  it('returns only sealed worksheet cells and refuses a target outside the selection', async () => {
-    const review = {
-      documentId: 'office-document',
-      version: 2,
-      digest: 'e'.repeat(64),
-      format: 'xlsx',
-      sheetId: 's1',
-      cell: 'B2'
-    };
-    const query = vi.fn(async () => ({ rowCount: 1, rows: [{ office_reviews: [review] }] }));
+  it('returns every worksheet cell to a session member and passes the read target through', async () => {
+    // No cell-level scoping exists on the session surface: the member sees
+    // the service's real worksheet window, and an explicit read target
+    // reaches the service verbatim instead of being fence-checked against a
+    // selection the surface no longer mints.
+    const query = vi.fn(async (_sql: string) => ({ rowCount: 1, rows: [] }));
     const invoke = vi.fn(
       async (_context: OfficeInvocationContext, _operation: string, _body: string) => ({
         documentId: 'office-document',
@@ -296,24 +359,31 @@ describe('Collaboration-native Cordis Office dispatch gate', () => {
       output: {
         metadata: {
           kind: 'xlsx',
-          partial: true,
-          sheets: [{ sheetId: 's1', cells: [{ cell: 'B2', value: 'selected' }] }]
+          sheets: [
+            {
+              sheetId: 's1',
+              cells: [
+                { cell: 'A1', value: 'PRIVATE' },
+                { cell: 'B2', value: 'selected' }
+              ]
+            },
+            { sheetId: 's2', cells: [{ cell: 'A1', value: 'PRIVATE' }] }
+          ]
         }
       }
     });
-    expect(JSON.stringify(result)).not.toContain('PRIVATE');
-    expect(JSON.parse(invoke.mock.calls[0]![2] as string)).toMatchObject({
-      target: { sheetId: 's1', rowStart: 2, columnStart: 2, rowCount: 1, columnCount: 1 }
-    });
+    expect(result.output!['metadata']).not.toHaveProperty('partial');
     read.input['arguments'] = {
       documentId: 'office-document',
       target: { sheetId: 's1', cell: 'A1' }
     };
-    expect(await target.execute(read)).toMatchObject({
-      outcome: 'failed',
-      error: { code: 'review_scope_denied' }
+    expect((await target.execute(read)).outcome).toBe('succeeded');
+    expect(JSON.parse(invoke.mock.calls[1]![2] as string)).toMatchObject({
+      target: { sheetId: 's1', cell: 'A1' }
     });
-    expect(invoke).toHaveBeenCalledTimes(1);
+    for (const call of invoke.mock.calls) expect(call[0]).not.toHaveProperty('reviews');
+    expect(query).toHaveBeenCalledTimes(2);
+    for (const call of query.mock.calls) expect(String(call[0])).toContain('session_memberships');
   });
 
   it('does not leak infrastructure error messages into Collaboration evidence', async () => {

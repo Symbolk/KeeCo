@@ -17,7 +17,11 @@ import type {
 } from '../domain/state.js';
 import { canTransitionRun } from '../domain/state.js';
 import type { ExecutionBinding, ExecutionPrincipal } from '../execution/binding.js';
-import type { ApprovalDecisionInput, ApprovalDecisionResult } from '../domain/approval.js';
+import type {
+  ApprovalDecisionInput,
+  ApprovalDecisionResult,
+  ApprovalWaiver
+} from '../domain/approval.js';
 import type { AcceptedRunHistory } from '../execution/history.js';
 import type { RunContextReference } from '../context.js';
 
@@ -46,7 +50,26 @@ export function runMatchesComposition(run: RunRecord, localPublicationId: string
   return run.composition != null && run.composition.publicationId === localPublicationId;
 }
 
+/** Server-owned Session dispatch identity, committed with the Run itself. */
+export interface SessionRunAdmission {
+  sessionId: string;
+  inputId: string;
+  stopEpoch: number;
+  policyRevision?: number;
+  role: 'root' | 'continuation' | 'child';
+  parentRunId?: string;
+}
+
+export class SessionRunAdmissionError extends Error {
+  constructor(readonly reason: 'session_stopped' | 'session_busy' | 'session_input_unavailable') {
+    super(reason);
+    this.name = 'SessionRunAdmissionError';
+  }
+}
+
 export interface SubmitRunInput extends RunScope {
+  sessionAdmission?: SessionRunAdmission;
+  sessionContext?: import('../context.js').RunSessionContext;
   context?: RunContextReference;
   approvalMode?: ToolApprovalMode;
   runId: string;
@@ -70,6 +93,15 @@ export interface SubmitRunInput extends RunScope {
    * submission. Persisted in the same row; covered by the idempotency digest.
    */
   history: AcceptedRunHistory | null;
+  /**
+   * F02.1: seal which loop may advance this run at submission time. 'harness'
+   * leaves the row pending for the bridge's atomic claim (initializeRun is
+   * skipped); 'legacy' (the default) keeps the legacy loop's immediate
+   * pending → running transition. Sealed once — a duplicate submission
+   * returns the original row's kind. Writers may only seal a known member;
+   * the loose unknown tail on the record type is read-side isolation.
+   */
+  executionKind?: 'harness' | 'legacy';
   now: Date;
 }
 
@@ -88,6 +120,8 @@ export interface CreateCallInput {
   idempotencyKey: string;
   sideEffect: SideEffect;
   deadlineAt: Date | null;
+  /** Records an approvable call as approved by policy instead of pending. */
+  approvalWaiver?: ApprovalWaiver | null;
   now: Date;
 }
 
@@ -204,6 +238,10 @@ export interface RunStore {
   submitRun(input: SubmitRunInput): Promise<SubmitOutcome>;
 
   getRun(runId: string): Promise<RunRecord | null>;
+  /** Current Session membership/stop/delegation authority, checked before dispatch. */
+  revalidateSessionRun?(
+    runId: string
+  ): Promise<{ ok: true } | { ok: false; reason: string; message: string }>;
 
   /**
    * E01 H1 — exact (scope, idempotencyKey) lookup. The crash-window recovery
@@ -248,6 +286,16 @@ export interface RunStore {
   createCall(input: CreateCallInput): Promise<CreateCallResult>;
 
   listCalls(runId: string, statuses?: CallRecord['status'][]): Promise<CallRecord[]>;
+  /** Read-only successful native dispatch receipts from the same Run ledger. */
+  listNativeToolResults?(runId: string): Promise<
+    Array<{
+      callId: string;
+      tool: string;
+      arguments: Record<string, unknown>;
+      value: unknown;
+      recordedAt: Date;
+    }>
+  >;
 
   /**
    * Atomically claims the next dispatchable outbox entry and opens an attempt.
@@ -298,6 +346,20 @@ export interface RunStore {
   }): Promise<ApplyReceiptResult>;
 
   cancelRun(runId: string, now: Date, expectedVersion?: number): Promise<CancelResult>;
+
+  /**
+   * R09.2: explicit terminal refusal for a run an entry cannot legitimately
+   * route (a new-architecture run whose sealed model binding resolves to
+   * nothing). Only a still-pending run refuses — anything else already has an
+   * owner or a terminal state, and the caller learns it was late instead of
+   * stamping over live work. The refusal is an event-sourced terminal fact,
+   * never a silent legacy handoff.
+   */
+  refuseQueuedRun(
+    runId: string,
+    now: Date,
+    failure: { code: RunFailureCode; message: string }
+  ): Promise<{ refused: boolean }>;
 
   /**
    * F3 rule: run-level rewind barrier. Bumps the lease generation, voids

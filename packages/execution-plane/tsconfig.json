@@ -7,8 +7,12 @@
   },
   "include": ["src/**/*.ts"],
   "references": [
-    { "path": "../memory" },
-    { "path": "../websearch" },
+    {
+      "path": "../memory"
+    },
+    {
+      "path": "../websearch"
+    },
     {
       "path": "../agent-platform"
     },
@@ -38,6 +42,9 @@
     },
     {
       "path": "../skills"
+    },
+    {
+      "path": "../session"
     },
     {
       "path": "../storage"
@@ -71,6 +78,15 @@
     },
     {
       "path": "../collaboration"
+    },
+    {
+      "path": "../harness"
+    },
+    {
+      "path": "../cordis"
+    },
+    {
+      "path": "../cordis-plugin-loader"
     }
   ]
 }

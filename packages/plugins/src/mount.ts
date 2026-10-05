@@ -1,5 +1,5 @@
-import { Loader, type EntryOptions } from '@cordisjs/plugin-loader';
-import { type Context, type Fiber, type Plugin } from 'cordis';
+import { Loader, type EntryOptions } from '@keeco/cordis-plugin-loader';
+import { type Context, type Fiber, type Plugin } from '@keeco/cordis';
 import { composeProfile } from './compose.js';
 import type { CompositionEntry } from './profile.js';
 

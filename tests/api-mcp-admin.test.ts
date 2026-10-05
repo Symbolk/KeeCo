@@ -1,19 +1,28 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { configSchema, loadConfig, type DatabaseConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
 import { ArtifactService, FsBlobStore, PgArtifactMetaStore } from '@keeco/artifacts';
-import { PgPluginPlatformStore, StandardPluginService } from '@keeco/plugin-platform';
+import {
+  PgPluginPlatformStore,
+  PluginPlatformService,
+  StandardPluginService
+} from '@keeco/plugin-platform';
 import { generateMasterKey } from '@keeco/secrets';
 import type { InvocationContext } from '@keeco/protocol-mcp';
 import { mirrorDirectorySubjects } from './helpers/directory-subjects.js';
 import { buildSupply } from './fixtures/mcp-installed/helpers.js';
 import { buildApp } from '../apps/api/src/app.js';
+import {
+  registerTrustedPluginExecutor,
+  trustedPluginExecutors,
+  unregisterTrustedPluginExecutorInstance
+} from '../apps/api/src/plugin-execution.js';
 
 /**
  * P25d round-25 HTTP management surface: approval/revocation of installed MCP
@@ -65,12 +74,12 @@ async function pgDatabaseOnce(): Promise<DatabaseConfig> {
 
 type Built = Awaited<ReturnType<typeof buildApp>>;
 
-async function appWithPgIdentity(roles: string[] = ['tenant_admin']) {
+async function appWithPgIdentity(roles: string[] = ['tenant_admin'], tenantId = 'local') {
   const database = await pgDatabaseOnce();
   const identityStore = new InMemoryIdentityStore();
   const identity = new IdentityService({
     store: identityStore,
-    tenantId: 'local',
+    tenantId,
     sessionTtlMs: 8 * 3_600_000,
     rememberMeTtlMs: 30 * 86_400_000,
     throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 900_000 })
@@ -82,7 +91,7 @@ async function appWithPgIdentity(roles: string[] = ['tenant_admin']) {
     password: 'operator-password-1',
     roles
   });
-  await mirrorDirectorySubjects(database, identityStore, 'local');
+  await mirrorDirectorySubjects(database, identityStore, tenantId);
   const blobDir = mkdtempSync(join(tmpdir(), 'keeco-mcp-admin-'));
   const built = await buildApp(
     configSchema.parse({
@@ -120,7 +129,8 @@ async function seedInstalledMcpPackage(
   database: DatabaseConfig,
   blobDir: string,
   subjectId: string,
-  url: string
+  url: string,
+  tenantId = 'local'
 ) {
   const pool = createPool({ ...database, maxConnections: 2 }, () => {});
   cleanup.push(() => pool.end());
@@ -129,7 +139,7 @@ async function seedInstalledMcpPackage(
     artifacts,
     authority: { authorize: () => Promise.resolve(true) }
   });
-  const actor = { tenantId: 'local', subjectId, subjectKind: 'user' as const };
+  const actor = { tenantId, subjectId, subjectKind: 'user' as const };
   // A unique package key per run: the content-addressed artifact is then
   // genuinely new, so its bytes are uploaded into THIS run's blob directory —
   // a reused key/digest would dedupe against shared PG metadata whose bytes
@@ -162,6 +172,74 @@ const post = (server: FastifyInstance, url: string, cookie: string, payload: unk
   server.inject({ method: 'POST', url, headers: { cookie }, payload: payload as never });
 
 describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
+  it('rejects a duplicate executor key across extension and local composition', async () => {
+    const blobDir = mkdtempSync(join(tmpdir(), 'keeco-mcp-duplicate-'));
+    const extension = { pluginKey: 'overlap-probe', version: '1.0.0', operations: [] };
+    registerTrustedPluginExecutor(extension);
+    try {
+      // B03 registry semantics: the second owner registers in the LIVE
+      // registry; the refusal is the target-level ambiguity (one key, two
+      // owners) — the capability reads undeclared rather than executing
+      // either. buildApp itself succeeds; the shadow contract is asserted
+      // through the registry: a second DIFFERENT executor at the same key
+      // throws.
+      expect(() => registerTrustedPluginExecutor({ ...extension, version: '2.0.0' })).toThrow(
+        /already registered/
+      );
+      expect(trustedPluginExecutors()).toContain(extension);
+    } finally {
+      unregisterTrustedPluginExecutorInstance(extension);
+      rmSync(blobDir, { recursive: true, force: true });
+    }
+  });
+
+  it('closes a prepared plugin owner when API assembly fails before close hooks', async () => {
+    const database = await pgDatabaseOnce();
+    const closeOwner = vi.spyOn(PluginPlatformService.prototype, 'close');
+    try {
+      await expect(
+        buildApp(
+          configSchema.parse({
+            logging: { level: 'silent' },
+            database,
+            composition: { api: [{ id: 'keeco-budget', disabled: true }] }
+          })
+        )
+      ).rejects.toThrow(/disabled/);
+      expect(closeOwner).toHaveBeenCalledTimes(1);
+    } finally {
+      closeOwner.mockRestore();
+    }
+  });
+
+  it('keeps built-in MCP executors inside each overlapping API composition', async () => {
+    const database = await pgDatabaseOnce();
+    const blobDir = mkdtempSync(join(tmpdir(), 'keeco-mcp-compositions-'));
+    const config = configSchema.parse({
+      logging: { level: 'silent' },
+      database,
+      artifacts: { directory: blobDir },
+      secrets: { masterKey: generateMasterKey() },
+      mcp: { servedPackages: ['overlap-probe'] }
+    });
+    const initialExecutors = [...trustedPluginExecutors()];
+    let first: Awaited<ReturnType<typeof buildApp>> | null = null;
+    let second: Awaited<ReturnType<typeof buildApp>> | null = null;
+    try {
+      first = await buildApp(config);
+      second = await buildApp(config);
+      expect(trustedPluginExecutors()).toEqual(initialExecutors);
+      await first.app.close();
+      first = null;
+      expect((await second.app.inject('/api/v1/system')).statusCode).toBe(200);
+      expect(trustedPluginExecutors()).toEqual(initialExecutors);
+    } finally {
+      await second?.app.close();
+      await first?.app.close();
+      rmSync(blobDir, { recursive: true, force: true });
+    }
+  });
+
   it('requires a session and the mcp.approve grant on every route', async () => {
     const admin = await appWithPgIdentity(['tenant_admin']);
     const member = await appWithPgIdentity(['member']);
@@ -279,6 +357,58 @@ describePg('installed MCP admin HTTP surface (P25d round 25)', () => {
     expect(revoked.json().data).toMatchObject({ status: 'revoked', revision: 3 });
     // Revocation dropped the sealed credential.
     expect(JSON.stringify(revoked.json())).not.toContain('operator-secret');
+  });
+
+  it("V85: a principal never sees another tenant's plugins, credentials or diagnostics", async () => {
+    const database = await pgDatabaseOnce();
+    // Two full apps over one schema — one per tenant — so every assertion
+    // rides the REAL routes and stores, no test-side handles.
+    const localApp = await appWithPgIdentity(['tenant_admin'], 'local');
+    const foreignApp = await appWithPgIdentity(['tenant_admin'], 'other');
+    const foreignUrl = 'https://foreign.example.com/server';
+    const { revision, installation } = await seedInstalledMcpPackage(
+      database,
+      foreignApp.blobDir,
+      foreignApp.userId,
+      foreignUrl,
+      'other'
+    );
+    const approved = await post(foreignApp.server, '/api/v1/mcp/approvals', foreignApp.cookie, {
+      ...APPROVE_BODY,
+      url: foreignUrl,
+      addresses: ['93.184.216.34'],
+      installationId: installation.id,
+      packageDigest: revision.digest,
+      expectedRevision: null
+    });
+    expect(approved.statusCode).toBe(201);
+    expect(approved.json().data).toMatchObject({ tenantId: 'other', status: 'approved' });
+
+    // The foreign tenant sees its own approval — the row demonstrably exists,
+    // so the local emptiness below is SCOPING, not absence.
+    const foreignList = await foreignApp.server.inject({
+      url: `/api/v1/mcp/approvals?installationId=${installation.id}`,
+      headers: { cookie: foreignApp.cookie }
+    });
+    expect(foreignList.json().data).toHaveLength(1);
+
+    // The local principal's admin plane returns nothing of the foreign
+    // tenant: not in the list, not through a direct filter, and no endpoint
+    // or credential material anywhere in the payload.
+    const localList = await localApp.server.inject({
+      url: '/api/v1/mcp/approvals',
+      headers: { cookie: localApp.cookie }
+    });
+    expect(localList.statusCode).toBe(200);
+    const localJson = JSON.stringify(localList.json());
+    expect(localJson).not.toContain(installation.id);
+    expect(localJson).not.toContain(foreignUrl);
+    expect(localJson).not.toContain('sealedHeaders');
+    const localFiltered = await localApp.server.inject({
+      url: `/api/v1/mcp/approvals?installationId=${installation.id}`,
+      headers: { cookie: localApp.cookie }
+    });
+    expect(localFiltered.json().data).toHaveLength(0);
   });
 
   it('maps validation and service refusals to bounded error shapes', async () => {

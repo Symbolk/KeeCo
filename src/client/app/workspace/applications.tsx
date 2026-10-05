@@ -1,126 +1,112 @@
-import {
-  Bell,
-  BookOpen,
-  Bot,
-  Brain,
-  CalendarClock,
-  Folder,
-  ListTodo,
-  Settings2,
-  Sparkles,
-  Store,
-  Workflow,
-  type LucideIcon
-} from 'lucide-react';
+import { applicationCatalog } from '../../shared/applications/catalog';
+import { ApplicationGlyph as SharedApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
+import type { LucideIcon } from 'lucide-react';
 import type { Location } from 'react-router-dom';
+import { resolveManagementRoute } from '../../shared/menu/resolve';
+import { menuApplications } from '../../shared/menu/registry';
+import type { ApplicationScope, MenuIconDescriptor } from '../../shared/menu/types';
+import './ApplicationIcon.css';
 
 export interface DesktopApplication {
   id: string;
   name: string;
   description: string;
   href: string;
-  icon: LucideIcon;
-  artwork: number;
+  icon?: LucideIcon;
+  /** 现有工作应用的九宫格符号下标；管理端大菜单改用 glyph。 */
+  artwork?: number;
+  /** 统一权限菜单注册表图标（管理端大菜单）。 */
+  glyph?: MenuIconDescriptor;
+  scope?: ApplicationScope;
+  /** 全部小菜单都是“待接通”入口时标记。 */
+  pending?: boolean;
 }
-export const desktopApplications: DesktopApplication[] = [
-  {
-    id: 'files',
-    name: '文件与资料',
-    description: '存储 · 管理 · 协作',
-    href: '/knowledge?scope=self',
-    icon: Folder,
-    artwork: 0
-  },
-  {
-    id: 'knowledge',
-    name: '知识库',
-    description: '沉淀 · 检索 · 应用',
-    href: '/knowledge',
-    icon: BookOpen,
-    artwork: 1
-  },
-  {
-    id: 'memory',
-    name: '记忆',
-    description: '让 AI 记住你',
-    href: '/memory/personal',
-    icon: Brain,
-    artwork: 2
-  },
-  {
-    id: 'agents',
-    name: '智能体中心',
-    description: '发现 · 创建 · 使用',
-    href: '/market/agents',
-    icon: Bot,
-    artwork: 3
-  },
-  {
-    id: 'matters',
-    name: '任务',
-    description: '计划 · 执行 · 跟进',
-    href: '/matters',
-    icon: ListTodo,
-    artwork: 4
-  },
-  {
-    id: 'market',
-    name: '应用商店',
-    description: '扩展 · 插件 · 生产力',
-    href: '/market/plugins',
-    icon: Store,
-    artwork: 5
-  },
-  {
-    id: 'collaboration',
-    name: 'KeeCo 协作',
-    description: '让想法变成成果',
-    href: '/agent',
-    icon: Sparkles,
-    artwork: 7
-  },
-  {
-    id: 'automation',
-    name: '自动任务',
-    description: '按计划持续执行',
-    href: '/automations',
-    icon: CalendarClock,
-    artwork: 4
-  },
-  {
-    id: 'conversion',
-    name: '能力转化',
-    description: '把经验转化为能力',
-    href: '/?purpose=conversion',
-    icon: Workflow,
-    artwork: 8
-  },
-  {
-    id: 'notifications',
-    name: '通知中心',
-    description: '消息与提醒',
-    href: '/notifications',
-    icon: Bell,
-    artwork: 8
-  },
-  {
-    id: 'settings',
-    name: '系统设置',
-    description: '外观 · 协作 · 账号',
-    href: '/settings?section=appearance',
-    icon: Settings2,
-    artwork: 6
+export const desktopApplications: DesktopApplication[] = (
+  [
+    'files',
+    'knowledge',
+    'memory',
+    'agents',
+    'matters',
+    'market',
+    'session',
+    'automation',
+    'conversion',
+    'notifications',
+    'settings',
+    'applications'
+  ] as const
+).map((id) => ({ id, ...applicationCatalog[id] }));
+
+/**
+ * 统一权限菜单注册表（2026-09-30 设计方案 §8.1）投影成桌面应用：
+ * 平台管理 / 控制台 / 个人中心的大菜单与工作应用并列出现在“更多”面板、
+ * 搜索和窗口归属里；href 是大菜单入口（不含租户 tid，由打开方补全）。
+ */
+export const managementDesktopApplications: DesktopApplication[] = menuApplications.map(
+  (application) => {
+    const firstPage = application.pages[0];
+    const href =
+      application.scope === 'tenant'
+        ? '/tenant'
+        : application.scope === 'platform'
+          ? firstPage?.path
+            ? `/center/${firstPage.path}`
+            : '/center'
+          : (firstPage?.path ?? '/profile');
+    return {
+      id: application.id,
+      name: application.name,
+      description: application.description,
+      href,
+      glyph: application.icon,
+      scope: application.scope,
+      pending: application.pages.every((page) => page.pending === true)
+    };
   }
-];
+);
+
+export function isManagementApplication(application: DesktopApplication | undefined): boolean {
+  return (
+    application?.scope === 'tenant' ||
+    application?.scope === 'platform' ||
+    application?.scope === 'personal'
+  );
+}
+
 export function applicationForLocation(
   location: Pick<Location, 'pathname' | 'search'>
 ): DesktopApplication {
   const { pathname, search } = location;
   const params = new URLSearchParams(search);
-  let id = 'collaboration';
-  if (pathname === '/settings') id = 'settings';
+  const managed = resolveManagementRoute(pathname);
+  if (managed) {
+    const application = managementDesktopApplications.find(
+      (item) => item.id === managed.applicationId
+    );
+    if (application) return application;
+  }
+  // 详情路由之外的管理端路径（如 /profile/security 重定向目标）按范围归属。
+  const fallbackScopeId =
+    pathname === '/tenant' || pathname.startsWith('/tenant/')
+      ? 'tenant.overview'
+      : pathname === '/center' ||
+          pathname.startsWith('/center/') ||
+          pathname.startsWith('/platform')
+        ? 'platform.overview'
+        : pathname === '/profile' || pathname.startsWith('/profile/')
+          ? 'personal.center'
+          : null;
+  if (fallbackScopeId) {
+    const application = managementDesktopApplications.find((item) => item.id === fallbackScopeId);
+    if (application) return application;
+  }
+  let id = 'session';
+  if (pathname === '/applications') id = 'applications';
+  else if (pathname === '/settings') id = 'settings';
   else if (pathname === '/notifications') id = 'notifications';
-  else if (pathname.startsWith('/knowledge')) id = params.has('scope') ? 'files' : 'knowledge';
+  else if (pathname.startsWith('/files')) id = 'files';
+  else if (pathname.startsWith('/knowledge')) id = 'knowledge';
   else if (pathname.startsWith('/memory')) id = 'memory';
   else if (pathname.startsWith('/matter')) id = 'matters';
   else if (pathname.startsWith('/automations') || params.get('purpose') === 'automation')
@@ -137,12 +123,55 @@ export function applicationForLocation(
     id = 'market';
   return desktopApplications.find((item) => item.id === id)!;
 }
-export function ApplicationIcon({ index, className = '' }: { index: number; className?: string }) {
+// Numeric identifiers remain only for legacy widget callers; all symbols come from the catalog.
+const applicationSymbols = [
+  'files',
+  'knowledge',
+  'memory',
+  'agents',
+  'automation',
+  'market',
+  'settings',
+  'session',
+  'conversion'
+] as const;
+
+export function ApplicationIcon({
+  index,
+  className = '',
+  icon
+}: {
+  index: number;
+  className?: string;
+  icon?: LucideIcon;
+  /** @deprecated Application icons use the current surface color. */
+  tone?: string;
+}) {
+  const Icon = icon ?? applicationCatalog[applicationSymbols[index] ?? 'applications'].icon;
   return (
     <span
       aria-hidden="true"
-      className={`desktop-application-artwork ${className}`}
-      style={{ backgroundPosition: `${(index % 3) * 50}% ${Math.floor(index / 3) * 50}%` }}
-    />
+      className={`desktop-application-artwork desktop-application-symbol ${className}`}
+    >
+      <SharedApplicationGlyph icon={Icon} />
+    </span>
+  );
+}
+
+export function ApplicationGlyph({
+  application,
+  className = ''
+}: {
+  application: DesktopApplication;
+  className?: string;
+}) {
+  const Icon = application.glyph?.glyph ?? application.icon ?? applicationCatalog.applications.icon;
+  return (
+    <span
+      aria-hidden="true"
+      className={`desktop-application-artwork desktop-application-symbol ${className}`}
+    >
+      <SharedApplicationGlyph icon={Icon} />
+    </span>
   );
 }

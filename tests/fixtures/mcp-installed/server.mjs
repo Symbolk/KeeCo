@@ -13,6 +13,9 @@ export function installedFixtureServer(peer) {
   server.setRequestHandler('tools/list', async () => {
     peer.lists += 1;
     if (peer.listGate) await peer.listGate;
+    // R08.6: a catalog override lets a test simulate a server-side schema
+    // change or withdrawal between calls.
+    if (peer.catalog) return { tools: peer.catalog };
     return {
       tools: [
         {

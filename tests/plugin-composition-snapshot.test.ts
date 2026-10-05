@@ -1,4 +1,4 @@
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { expect, it } from 'vitest';
 import { openComposition } from '../packages/plugins/src/mount.js';
 

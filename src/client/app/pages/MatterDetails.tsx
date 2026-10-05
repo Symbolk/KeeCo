@@ -481,7 +481,7 @@ export function MatterDetails({
           {entryError && <Alert type="error" title="协作暂时无法打开" description={entryError} />}
         </div>
       )}
-      <nav className="matter-details-tabs tm-option-switch" aria-label="事项详情导航">
+      <nav className="matter-details-tabs" aria-label="事项详情导航">
         {sections.map(({ key, label, shortLabel }) => {
           const count = sectionCounts[key];
           return (

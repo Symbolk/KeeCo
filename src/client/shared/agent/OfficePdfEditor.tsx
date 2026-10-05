@@ -11,7 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
 import { invokeOffice, type OfficeSelection, type PdfRegion } from '../api/office';
-import { createClientRandomId } from '../api/idempotency';
+import { createClientCorrelationToken } from '../api/idempotency';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
 import type { OfficeSession } from './useOfficeSession';
 
@@ -59,7 +59,9 @@ export default function OfficePdfEditor({
   const document = session.document;
   const inspect = document?.result?.inspect;
   const readOnlyReason =
-    inspect?.readOnlyReason ||
+    (inspect?.readOnlyCode === 'unsupported'
+      ? '当前 PDF 支持阅读和预览，暂不支持修改页面或文件内批注。'
+      : inspect?.readOnlyReason) ||
     (inspect?.readOnlyCode === 'encrypted'
       ? '加密 PDF 仅预览，编辑前请提供有权修改的未加密副本。'
       : inspect?.readOnlyCode === 'signed'
@@ -259,7 +261,10 @@ export default function OfficePdfEditor({
   };
   return (
     <div className="office-pdf-editor">
-      <div className="office-edit-toolbar" aria-label="PDF 编辑工具">
+      <div
+        className="office-edit-toolbar"
+        aria-label={inspect?.editable === false ? 'PDF 阅读工具' : 'PDF 编辑工具'}
+      >
         <button
           type="button"
           aria-label="PDF 上一页"
@@ -406,7 +411,13 @@ export default function OfficePdfEditor({
               event.clientX - rect.left,
               event.clientY - rect.top
             );
-            setNote({ xPt, yPt, text: '', clientRef: createClientRandomId(), page: currentPage });
+            setNote({
+              xPt,
+              yPt,
+              text: '',
+              clientRef: createClientCorrelationToken(),
+              page: currentPage
+            });
             setPlacing(false);
           }}
           onPointerDown={(event) => {

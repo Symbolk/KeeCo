@@ -60,7 +60,7 @@ describe('system appearance preferences', () => {
   });
   it('defaults safely with corrupt or cross-device settings', () => {
     for (const value of [null, 'broken', 'null', '{"desktop":"ios","mobile":"windows"}']) {
-      expect(parseDesktopPreferences(value)).toEqual({ desktop: 'system', mobile: 'system' });
+      expect(parseDesktopPreferences(value)).toEqual({ desktop: 'web', mobile: 'system' });
     }
   });
   it('keeps mobile and desktop choices independent and treats tablets as mobile', () => {
@@ -68,6 +68,26 @@ describe('system appearance preferences', () => {
     expect(resolveDesktopStyle(prefs, 'macos')).toBe('windows');
     expect(resolveDesktopStyle(prefs, 'ios')).toBe('android');
     expect(resolveDesktopStyle({ desktop: 'system', mobile: 'system' }, 'macos')).toBe('macos');
+  });
+  it('uses the mobile preference in compact viewports without overwriting the desktop choice', () => {
+    const prefs = { desktop: 'windows', mobile: 'ios' } as const;
+    expect(resolveDesktopStyle(prefs, 'windows', true)).toBe('ios');
+    expect(resolveDesktopStyle(prefs, 'windows', false)).toBe('windows');
+    expect(resolveDesktopStyle({ desktop: 'web', mobile: 'system' }, 'macos', true)).toBe('ios');
+    expect(resolveDesktopStyle({ desktop: 'web', mobile: 'system' }, 'windows', true)).toBe(
+      'android'
+    );
+    expect(resolveDesktopStyle(prefs, 'android', false)).toBe('ios');
+  });
+  it('defaults computers to Web while retaining explicit platform choices and mobile detection', () => {
+    const defaults = parseDesktopPreferences(null);
+    expect(resolveDesktopStyle(defaults, 'macos')).toBe('web');
+    expect(resolveDesktopStyle(defaults, 'windows')).toBe('web');
+    expect(resolveDesktopStyle(defaults, 'ios')).toBe('ios');
+    for (const desktop of ['web', 'macos', 'windows', 'system'] as const) {
+      expect(parseDesktopPreferences(JSON.stringify({ desktop })).desktop).toBe(desktop);
+    }
+    expect(createSystemAppearanceTheme('web').token?.borderRadius).toBe(8);
   });
   it('updates document, mounted consumers and persisted settings, and cleans up', () => {
     const view = render(<Probe />);
@@ -80,6 +100,12 @@ describe('system appearance preferences', () => {
     });
     act(() => {
       compact = true;
+      viewportListener?.();
+    });
+    expect(screen.getByText('android')).toBeTruthy();
+    expect(document.documentElement.dataset.systemStyle).toBe('android');
+    act(() => {
+      compact = false;
       viewportListener?.();
     });
     expect(screen.getByText('windows')).toBeTruthy();
@@ -119,6 +145,16 @@ describe('system appearance preferences', () => {
       isDesktopHome({ pathname: '/', search: '', state: { mentionAgent: { id: 'a1' } } })
     ).toBe(false);
     expect(isDesktopHome({ pathname: '/agent', search: '' })).toBe(false);
+  });
+  it('recognizes the relocated desktop home at /desktop only in its bare form', () => {
+    expect(isDesktopHome({ pathname: '/desktop', search: '', state: null })).toBe(true);
+    expect(isDesktopHome({ pathname: '/desktop', search: '?section=files' })).toBe(false);
+    expect(isDesktopHome({ pathname: '/desktop', search: '', state: { restore: true } })).toBe(
+      false
+    );
+    // Bare / is the only legacy path still treated as the desktop home; the
+    // router redirects it to the assistant before the workspace renders.
+    expect(isDesktopHome({ pathname: '/files', search: '' })).toBe(false);
   });
   it('shares geometry across controls while preserving semantic colors', () => {
     const result = mergeSystemComponents(

@@ -1,5 +1,9 @@
 import { Field, type FieldRenderProps } from '@flowgram.ai/free-layout-editor';
-import type { WorkflowNativeNodeKind, WorkflowNodeSpec } from '@tlaic/shared/agent-lifecycle';
+import type {
+  EnterpriseActionConfig,
+  WorkflowNativeNodeKind,
+  WorkflowNodeSpec
+} from '@tlaic/shared/agent-lifecycle';
 import { Button, Input, Popconfirm, Popover, Tooltip } from 'antd';
 import { AlertCircle, ChevronDown, ChevronRight, Copy, ShieldCheck, Trash2 } from 'lucide-react';
 import {
@@ -24,6 +28,7 @@ import {
   FailurePolicyControl,
   FixedOutputPortField,
   EnterpriseRequestInputField,
+  ExtensionRequestInputField,
   InputBindingsField,
   KnowledgeRetrieveQueryField,
   MemoryReadInputField,
@@ -234,12 +239,7 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
           {isAuthorizationGroup ? (
             <small>UCP/DAP 安全授权 · 最小 Grant 记忆访问</small>
           ) : profile.summary !== nodeTitle ? (
-            <Field<string>
-              name="id"
-              render={({ field }: FieldRenderProps<string>) => (
-                <small title={`节点 ID：${field.value}`}>{profile.summary}</small>
-              )}
-            />
+            <small>{profile.summary}</small>
           ) : null}
         </div>
         <div className="agent-flow-node-heading-trailing">
@@ -365,11 +365,11 @@ export function FlowgramNodeForm({ kind, title, icon: Icon }: FlowgramNodeFormPr
                 kind={kind}
                 nodeId={id}
                 validationReasons={validationReasons}
-                advanced={<NodeDataSettings kind={kind} profile={profile} compact />}
+                advanced={<NodeDataSettings kind={kind} nodeId={id} profile={profile} compact />}
               />
             </NodeFormSection>
           ) : (
-            <NodeDataSettings kind={kind} profile={profile} />
+            <NodeDataSettings kind={kind} nodeId={id} profile={profile} />
           )}
         </div>
       ) : null}
@@ -762,14 +762,36 @@ function nodeIssuePriority(code: WorkflowValidationIssue['code']) {
   return 3;
 }
 
-function NodeDataSettings({
-  kind,
-  profile,
-  compact = false
-}: {
+function NodeDataSettings(props: {
   kind: WorkflowNativeNodeKind;
+  nodeId: string;
   profile: NodeFormProfile;
   compact?: boolean;
+}) {
+  return ENTERPRISE_ACTION_NODE_KINDS.has(props.kind) ? (
+    <Field<EnterpriseActionConfig>
+      name="config.enterpriseAction"
+      render={({ field }: FieldRenderProps<EnterpriseActionConfig>) => (
+        <NodeDataSettingsBody {...props} extension={field.value?.setupMode === 'extension'} />
+      )}
+    />
+  ) : (
+    <NodeDataSettingsBody {...props} />
+  );
+}
+
+function NodeDataSettingsBody({
+  kind,
+  nodeId,
+  profile,
+  compact = false,
+  extension = false
+}: {
+  kind: WorkflowNativeNodeKind;
+  nodeId: string;
+  profile: NodeFormProfile;
+  compact?: boolean;
+  extension?: boolean;
 }) {
   const Section = compact ? NodeSettingsGroup : NodeFormSection;
   const enterpriseAction = ENTERPRISE_ACTION_NODE_KINDS.has(kind);
@@ -778,7 +800,7 @@ function NodeDataSettings({
     kind === 'Output' ||
     kind === 'ModelCall' ||
     kind === 'End' ||
-    enterpriseAction;
+    (enterpriseAction && !extension);
   const fixedOutput =
     kind === 'Start' ||
     kind === 'Input' ||
@@ -789,7 +811,7 @@ function NodeDataSettings({
     kind === 'MemoryRead' ||
     kind === 'MessageReply' ||
     kind === 'AuthorizationProbe' ||
-    enterpriseAction;
+    (enterpriseAction && !extension);
   return (
     <>
       {profile.inputTitle ? (
@@ -812,6 +834,8 @@ function NodeDataSettings({
             <MessageReplyContentField />
           ) : kind === 'KnowledgeRetrieve' ? (
             <KnowledgeRetrieveQueryField />
+          ) : extension ? (
+            <ExtensionRequestInputField nodeId={nodeId} />
           ) : enterpriseAction ? (
             <EnterpriseRequestInputField
               kind={

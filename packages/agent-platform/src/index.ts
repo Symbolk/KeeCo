@@ -134,7 +134,8 @@ export type {
   PluginProviderSelectionInput,
   PluginProviderSourceValidator,
   PluginResolutionActor,
-  ResolveCandidatePluginsCommand
+  ResolveCandidatePluginsCommand,
+  ResolveWorkflowCandidatePluginsCommand
 } from './candidate-plugin-resolution-service.js';
 export * from './candidate-configuration.js';
 export * from './validation-evidence.js';

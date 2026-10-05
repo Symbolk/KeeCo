@@ -9,6 +9,8 @@ export interface CallApproval {
   requestedAt: string;
   decidedAt: string | null;
   decidedBy: string | null;
+  /** The run's mode that asked; absent on approvals recorded before it was kept. */
+  mode?: ToolApprovalMode;
 }
 
 export interface ApprovalDecisionInput {
@@ -68,14 +70,54 @@ export function approvalDigest(run: RunRecord, call: CallRecord): string {
     .digest('hex');
 }
 
-export function createCallApproval(run: RunRecord, call: CallRecord): CallApproval | null {
-  if (!requiresToolApproval(run.input.approvalMode, call)) return null;
+/**
+ * Why an otherwise approvable call needs no human decision. `session-owned`:
+ * the call only changes state the session itself produced (a document the
+ * agent created here, its plan, a question or surface for the user).
+ */
+export type ApprovalWaiver = 'session-owned';
+
+export const APPROVAL_POLICY_PREFIX = 'policy:';
+
+/** Decides a waiver before the call is recorded; failures must resolve to null. */
+export interface ToolApprovalPolicy {
+  waiver(input: {
+    runId: string;
+    tenantId: string;
+    mode: ToolApprovalMode;
+    capabilityId: string;
+    arguments: Record<string, unknown>;
+  }): Promise<ApprovalWaiver | null>;
+}
+
+/**
+ * A waived call is recorded as approved by policy rather than skipped, so the
+ * dispatch-time digest check and the timeline keep one shape.
+ */
+export function createCallApproval(
+  run: RunRecord,
+  call: CallRecord,
+  waiver?: ApprovalWaiver | null
+): CallApproval | null {
+  const mode = run.input.approvalMode;
+  if (!mode || !requiresToolApproval(mode, call)) return null;
+  const requestedAt = call.createdAt.toISOString();
+  if (waiver)
+    return {
+      requestDigest: approvalDigest(run, call),
+      status: 'approved',
+      requestedAt,
+      decidedAt: requestedAt,
+      decidedBy: `${APPROVAL_POLICY_PREFIX}${waiver}`,
+      mode
+    };
   return {
     requestDigest: approvalDigest(run, call),
     status: 'pending',
-    requestedAt: call.createdAt.toISOString(),
+    requestedAt,
     decidedAt: null,
-    decidedBy: null
+    decidedBy: null,
+    mode
   };
 }
 

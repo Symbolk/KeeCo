@@ -1,3 +1,12 @@
+/**
+ * Package-level output publisher behavior. US11 slice (b) note: the WS
+ * projection consumer (`projectedLegacyRunOutputDeltas`) retired with the
+ * service-backed translator — the legacy WS now projects run views through
+ * the compat layer. The publisher itself keeps feeding the historical
+ * collaboration_events lane until the slice-(c)/(d) dependency sweep retires
+ * that production wiring (app.ts onModelDelta); these pins cover the
+ * publisher's own contract until then.
+ */
 import { describe, expect, it } from 'vitest';
 import {
   AgentRunService,
@@ -12,7 +21,6 @@ import {
   InMemoryCollaborationStore,
   createCollaborationOutputPublisher
 } from '@keeco/collaboration';
-import { projectedLegacyRunOutputDeltas } from '../apps/api/src/collaboration-ws.js';
 
 const scope = { tenantId: 'tenant-stream', workspaceId: 'ws-stream' };
 
@@ -85,13 +93,8 @@ describe('collaboration model output stream', () => {
       turn: 1
     });
     expect(typeof deltas[0]?.payload['stepId']).toBe('string');
-    const recovered = await projectedLegacyRunOutputDeltas(collab, collaboration.id, [
-      submitted.run.id
-    ]);
-    expect(recovered.get(submitted.run.id)?.get(String(deltas[0]?.payload['stepId']))).toEqual([
-      expect.objectContaining({ kind: 'reasoning', text: '先核对' }),
-      expect.objectContaining({ kind: 'answer', text: '你好，世界' })
-    ]);
+    // The legacy run-view projection of these deltas moved into the compat
+    // translation (slice (b)); this suite pins the publisher lane itself.
 
     const settled = await collab.reconcile(submitted.run.id);
     expect(settled?.status).toBe('succeeded');

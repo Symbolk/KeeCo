@@ -1,0 +1,3170 @@
+{
+  "title": "KeeCo · 用户任务的完整执行轨迹",
+  "asOf": "2026-10-01T15:15:46.032Z",
+  "scope": "当前工作区源码与既有验收材料；不是实时运行监控。蓝色仅表示源码接线存在，不等于全部业务验收通过。橙色表示目标尚未完成，细分明确缺口与待完整验收。",
+  "rootPath": "/Users/zhpeng/workspace/projects/code/company/KeeCo/",
+  "modules": {
+    "composer": "src/client/app/session/SessionComposerAdapter.tsx",
+    "submit": "src/client/app/session/submission.ts",
+    "view": "src/client/app/session/useSessionView.ts",
+    "api": "apps/api/src/sessions.ts",
+    "session": "packages/session/src/service.ts",
+    "admission": "packages/session/src/admission-pg.ts",
+    "runport": "packages/execution-plane/src/session-run-port.ts",
+    "authority": "packages/agent-runtime/src/execution/authority.ts",
+    "ledger": "packages/agent-runtime/src/service.ts",
+    "scheduler": "packages/execution-plane/src/session-scheduler.ts",
+    "advance": "packages/execution-plane/src/session-advance.ts",
+    "app": "apps/api/src/app.ts",
+    "worker": "packages/execution-plane/src/worker.ts",
+    "bootstrap": "packages/execution-plane/src/harness/bootstrap.ts",
+    "orchestrator": "packages/execution-plane/src/harness/run-orchestrator.ts",
+    "bridge": "packages/execution-plane/src/harness/runs.ts",
+    "loop": "packages/harness/src/runtime/agent-loop.ts",
+    "runtimeSession": "packages/harness/src/runtime/session.ts",
+    "context": "packages/session/src/context.ts",
+    "contributions": "packages/execution-plane/src/harness/context.ts",
+    "memory": "packages/execution-plane/src/agent-memory-context.ts",
+    "model": "packages/execution-plane/src/harness/models.ts",
+    "tools": "packages/harness/src/runtime/tools.ts",
+    "target": "packages/agent-runtime/src/execution/target.ts",
+    "nativeBridge": "packages/execution-plane/src/harness/native-tool-bridge.ts",
+    "native": "packages/execution-plane/src/native-agent-tools.ts",
+    "plugin": "packages/agent-runtime/src/execution/plugin-target.ts",
+    "cordisBinding": "apps/api/src/cordis-session-binding.ts",
+    "office": "packages/execution-plane/src/office.ts",
+    "mcp": "packages/execution-plane/src/harness/mcp-sync.ts",
+    "graph": "packages/agent-runtime/src/graph/driver.ts",
+    "compile": "packages/agent-runtime/src/graph/compile.ts",
+    "isolated": "packages/agent-runtime/src/execution/isolated-host.ts",
+    "workflow": "packages/execution-plane/src/harness/workflow-runtime.ts",
+    "delegation": "packages/session/src/delegation.ts",
+    "delegPump": "packages/session/src/delegation-pump.ts",
+    "fork": "packages/session/src/fork.ts",
+    "goal": "packages/session/src/goal-continuation.ts",
+    "resources": "packages/session/src/resources.ts",
+    "resourceAuth": "packages/execution-plane/src/session-resource-authority.ts",
+    "surfaces": "packages/session/src/surfaces.ts",
+    "handlers": "packages/session/src/surface-handlers.ts",
+    "delivery": "packages/session/src/delivery.ts",
+    "attachment": "packages/execution-plane/src/document-attachments.ts",
+    "hub": "packages/skills/src/hub-acquisition.ts",
+    "hubClient": "packages/skills/src/hub-client.ts",
+    "hubApi": "apps/api/src/skill-hub.ts",
+    "skills": "packages/skills/src/service.ts",
+    "skillTypes": "packages/skills/src/types.ts",
+    "instruction": "packages/skills/src/instruction.ts",
+    "hubUI": "src/client/app/pages/SkillsHubPage.tsx",
+    "skillAdmin": "apps/api/src/session-skills.ts",
+    "optimization": "packages/skills/src/optimization/service.ts",
+    "eventApi": "apps/api/src/session-events.ts",
+    "events": "packages/session/src/events.ts",
+    "projection": "packages/session/src/projection.ts",
+    "reducer": "src/client/app/session/sessionReducer.ts",
+    "reveal": "src/client/app/session/useStreamReveal.ts",
+    "timeline": "src/client/app/session/SessionTimeline.tsx",
+    "runTree": "src/client/app/session/RunTree.tsx",
+    "dock": "src/client/app/session/InteractionDock.tsx",
+    "renderer": "src/client/app/session/SurfaceRenderer.tsx",
+    "artifactPane": "src/client/app/session/ArtifactPane.tsx",
+    "recovery": "packages/execution-plane/src/harness/recovery-scan.ts",
+    "audit": "docs/reviews/2026-10-01-session-harness-completion-audit.md",
+    "verification": "runtime/UNIFIED-SESSION-VERIFICATION.md",
+    "plan": "docs/plans/2026-10-01-session-harness-skill-hub-execution-handoff.md"
+  },
+  "groups": [
+    {
+      "id": "A",
+      "title": "用户输入与一次发送",
+      "subtitle": "人 → 前端 → HTTP",
+      "col": 0,
+      "row": 0
+    },
+    {
+      "id": "B",
+      "title": "Session 准入与持久接纳",
+      "subtitle": "授权 / 身份 / 幂等 / 队列",
+      "col": 1,
+      "row": 0
+    },
+    {
+      "id": "C",
+      "title": "本轮能力与上下文绑定",
+      "subtitle": "固定版本，声明不等于授权",
+      "col": 2,
+      "row": 0
+    },
+    {
+      "id": "D",
+      "title": "账本调度与 Harness 装配",
+      "subtitle": "同一账本，按执行形态分派",
+      "col": 3,
+      "row": 0
+    },
+    {
+      "id": "I",
+      "title": "技能数据与使用生命周期",
+      "subtitle": "来源 → 数据 → 版本 → 本轮采用",
+      "col": 0,
+      "row": 1
+    },
+    {
+      "id": "E",
+      "title": "请求组装与模型循环",
+      "subtitle": "读取上下文 → 模型 → 继续 / 等待 / 结束",
+      "col": 1,
+      "row": 1
+    },
+    {
+      "id": "F",
+      "title": "工具调用与真实回执",
+      "subtitle": "模型意图 → 策略 → 派发 → 回执",
+      "col": 2,
+      "row": 1
+    },
+    {
+      "id": "G",
+      "title": "Cordis 插件与能力执行",
+      "subtitle": "插件提供工具，工具调用具体 operation",
+      "col": 3,
+      "row": 1
+    },
+    {
+      "id": "J",
+      "title": "人类介入与多人能力",
+      "subtitle": "审批 / 问题 / 转向 / 停止 / 分支",
+      "col": 0,
+      "row": 2
+    },
+    {
+      "id": "H",
+      "title": "复杂任务与长程推进",
+      "subtitle": "Graph / 代码 / 子任务 / 目标",
+      "col": 1,
+      "row": 2
+    },
+    {
+      "id": "K",
+      "title": "资源、GenUI 与交付",
+      "subtitle": "版本化内容与可恢复操作",
+      "col": 2,
+      "row": 2
+    },
+    {
+      "id": "L",
+      "title": "事件渲染、结算与恢复",
+      "subtitle": "真实事实 → 页面；恢复 → 原执行链",
+      "col": 3,
+      "row": 2
+    }
+  ],
+  "nodes": [
+    {
+      "id": "A01",
+      "group": "A",
+      "title": "输入任务",
+      "owner": "AgentInputComposer → SessionComposerAdapter",
+      "source": "src/client/app/session/SessionComposerAdapter.tsx",
+      "line": 485,
+      "trigger": "点击发送 / Enter；IME 输入完成后",
+      "action": "读取文本、附件、知识库、模型、运行机制、技能及工具选择；不改动 AgentInputComposer 本体。",
+      "output": "冻结本次提交载荷；新输入仍留在草稿",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "A02",
+      "group": "A",
+      "title": "附件上传与引用",
+      "owner": "附件 owner / DocumentAttachments",
+      "source": "packages/execution-plane/src/document-attachments.ts",
+      "line": 1,
+      "trigger": "用户添加文件；提交前附件必须 ready",
+      "action": "上传与解析由内容 owner 负责；输入引用服务端文件 / 版本，正文不是直接可信的指令。",
+      "output": "attachmentVersionIds；解析状态与引用范围",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "A03",
+      "group": "A",
+      "title": "选择本轮能力",
+      "owner": "SessionComposerAdapter",
+      "source": "src/client/app/session/SessionComposerAdapter.tsx",
+      "line": 344,
+      "trigger": "打开知识库 / 技能 / 工具扩展菜单",
+      "action": "技能选 skillId + revisionId；插件选 installation + controlVersion + operations；发布智能体自带技能，不接受临时追加。",
+      "output": "显式能力选择；仍需服务端验证",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "A04",
+      "group": "A",
+      "title": "取得服务端提交凭据",
+      "owner": "sendSessionInput / session-drafts",
+      "source": "src/client/app/session/submission.ts",
+      "line": 128,
+      "trigger": "第一次发送或上一次明确未受理",
+      "action": "POST /api/v1/session-drafts；服务器分配 submissionToken；前端不生成业务 UUID。",
+      "output": "token + payload 快照；存入待确认发送记录",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "A05",
+      "group": "A",
+      "title": "发送唯一输入",
+      "owner": "useSessionView.submit",
+      "source": "src/client/app/session/useSessionView.ts",
+      "line": 285,
+      "trigger": "凭据已取得，且没有同入口 in-flight 发送",
+      "action": "POST /api/v1/session-inputs；普通发送 kind=advance；转向需 targetRunId + expectedControlRevision。",
+      "output": "本次 HTTP 请求；不在前端自行造 Session",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "A06",
+      "group": "A",
+      "title": "受理未知时恢复",
+      "owner": "submission.ts / SubmissionRecovery",
+      "source": "src/client/app/session/submission.ts",
+      "line": 85,
+      "trigger": "断网、超时、刷新；无法判断服务器是否受理",
+      "action": "GET /api/v1/session-submissions/:token；沿用原 token 与原载荷；先核对再决定是否重发。",
+      "output": "恢复 sessionId / inputId 或明确拒绝",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "A07",
+      "group": "A",
+      "title": "受理后进入会话",
+      "owner": "useSessionView / SessionPage",
+      "source": "src/client/app/session/useSessionView.ts",
+      "line": 315,
+      "trigger": "服务端返回 accepted 与 sessionId",
+      "action": "首条消息导航到 /session/:id；只清除已受理的那份草稿；新内容不被旧 ACK 覆盖。",
+      "output": "同一个 Session；详情与事件流开始读取",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "A08",
+      "group": "A",
+      "title": "忙时下一轮排队",
+      "owner": "InputQueue / submit kind=advance",
+      "source": "src/client/app/session/useSessionView.ts",
+      "line": 293,
+      "trigger": "主线正在执行，用户再次普通发送",
+      "action": "仍走同一输入准入；服务端决定排队，前端显示 queued；不并发创建第二条主线。",
+      "output": "等待上一轮结算后再推进",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "A09",
+      "group": "A",
+      "title": "其他入口汇入主线",
+      "owner": "应用 / 渠道 / 自动化 / 工作流",
+      "source": "docs/plans/2026-10-01-session-harness-skill-hub-execution-handoff.md",
+      "line": 105,
+      "trigger": "从已发布智能体、工作流或外部入口启动",
+      "action": "alias 与各入口授权映射到中性 Session；发布与工作流保留各自固定版本，仍落同一运行账本。",
+      "output": "统一身份与执行投影",
+      "status": "partial",
+      "gap": "默认入口已有演练；已发布智能体、Workflow 等全部真实入口链尚未完成统一验收。"
+    },
+    {
+      "id": "A10",
+      "group": "A",
+      "title": "入口完整体验验收",
+      "owner": "US14 浏览器与真实模型",
+      "source": "docs/reviews/2026-10-01-session-harness-completion-audit.md",
+      "line": 75,
+      "trigger": "交付前从用户真实入口完整走一轮",
+      "action": "检查一次发送、窗口切换、恢复、IME、附件、产物与移动端；接口耗时不能替代首屏与交互耗时。",
+      "output": "可交付体验证据",
+      "status": "partial",
+      "gap": "已有局部演练；复杂真实业务、浏览器性能与所有入口覆盖仍未闭环。"
+    },
+    {
+      "id": "B01",
+      "group": "B",
+      "title": "HTTP 鉴权与契约",
+      "owner": "registerSessionRoutes",
+      "source": "apps/api/src/sessions.ts",
+      "line": 169,
+      "trigger": "收到 POST /api/v1/session-inputs",
+      "action": "验证登录主体、租户、输入 schema 与 body；调用 SessionService.submit，路由不执行模型。",
+      "output": "Session actor + validated input",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "B02",
+      "group": "B",
+      "title": "检查会话权限",
+      "owner": "SessionService.submit / roleAllows",
+      "source": "packages/session/src/service.ts",
+      "line": 267,
+      "trigger": "已有 Session 或带人类授权的机器输入",
+      "action": "校验 input.submit、会话生命周期与权限版本；归档、撤权或错误作用域明确拒绝。",
+      "output": "可继续准入；失败就地返回且不消耗发送",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "B03",
+      "group": "B",
+      "title": "执行预检",
+      "owner": "SessionExecutionPort.preflight",
+      "source": "packages/execution-plane/src/session-run-port.ts",
+      "line": 169,
+      "trigger": "尚未持久接纳的新输入",
+      "action": "验证模型、资源、插件、技能及预算；新旧身份与 executionBinding 在这一层封存，不信任客户端选择。",
+      "output": "executionBinding / referenceContext / runtimeMode",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "B04",
+      "group": "B",
+      "title": "幂等与载荷冲突",
+      "owner": "SessionAdmissionStore",
+      "source": "packages/session/src/service.ts",
+      "line": 313,
+      "trigger": "同一个 submissionToken 到达或重试",
+      "action": "计算完整 payloadDigest；相同 token + 相同载荷重放原结果；不同载荷拒绝 submission_conflict。",
+      "output": "唯一接纳结果；不能双创建任务",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "B05",
+      "group": "B",
+      "title": "事务创建会话与输入",
+      "owner": "PgSessionAdmissionStore",
+      "source": "packages/session/src/admission-pg.ts",
+      "line": 1,
+      "trigger": "预检通过，token 尚未使用",
+      "action": "按事务创建 / 关联 Session，写输入顺序、提交回执与事件；服务端分配业务 ID。",
+      "output": "sessionId / inputId / input.accepted",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "B06",
+      "group": "B",
+      "title": "决定输入去向",
+      "owner": "Session admission",
+      "source": "packages/session/src/service.ts",
+      "line": 403,
+      "trigger": "持久接纳时检查主线、stopEpoch 与输入 kind",
+      "action": "advance：空闲推进、忙时 queued；steer 指向现有 Run；context 只增加上下文，不应隐式启动任务。",
+      "output": "accepted / queued / steer_pending / context",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "B07",
+      "group": "B",
+      "title": "ACK 与执行解耦",
+      "owner": "SessionService.deliver",
+      "source": "packages/session/src/service.ts",
+      "line": 439,
+      "trigger": "事务接纳后尝试投递，或由 pump 恢复",
+      "action": "执行不可阻塞 HTTP 等待模型结果；投递失败保留接纳事实，交给同一恢复链继续。",
+      "output": "受理不是已执行；可追踪 pending evidence",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "B08",
+      "group": "B",
+      "title": "创建或复用 Run",
+      "owner": "SessionExecutionPort.submitRun",
+      "source": "packages/execution-plane/src/session-run-port.ts",
+      "line": 376,
+      "trigger": "可推进的 input 被投递",
+      "action": "用 session-input:inputId 幂等键提交 AgentRunService；绑定 root / continuation 与 stopEpoch。",
+      "output": "durable Run + Session 绑定",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "B09",
+      "group": "B",
+      "title": "投递与处理证据",
+      "owner": "SessionAdvance / runtime adoption",
+      "source": "packages/execution-plane/src/session-advance.ts",
+      "line": 1,
+      "trigger": "运行接收输入、在边界采用或结算",
+      "action": "区分 accepted、runtime_received、processed、rejected；不能用 HTTP 200 代替实际采用。",
+      "output": "输入状态变化；UI 队列收敛",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "B10",
+      "group": "B",
+      "title": "队列与迟到投递收敛",
+      "owner": "SessionScheduler.pump",
+      "source": "packages/execution-plane/src/session-scheduler.ts",
+      "line": 48,
+      "trigger": "API / worker 有界扫描，或执行完成后唤醒",
+      "action": "重投递未认领输入；投影所有有未闭合证据的 Run；单 Session 出错不拖垮其他 Session。",
+      "output": "按顺序启动下一轮，或保留可解释阻塞",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "C01",
+      "group": "C",
+      "title": "主体与授权上限",
+      "owner": "ExecutionBindingService",
+      "source": "packages/agent-runtime/src/execution/authority.ts",
+      "line": 1,
+      "trigger": "preflight 或新 Run submit",
+      "action": "封存 tenant / workspace / principal / delegatedBy；机器或子任务不得扩大原主体的权限与预算。",
+      "output": "可复查的 ExecutionPrincipal",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "C02",
+      "group": "C",
+      "title": "模型与路由钉定",
+      "owner": "modelFact / 模型治理",
+      "source": "packages/agent-runtime/src/execution/authority.ts",
+      "line": 656,
+      "trigger": "用户选模型或发布版本指定模型",
+      "action": "校验模型目录、可用授权、凭据引用、参数版本、provider 路由与语义摘要；不能静默换模型。",
+      "output": "sealed model fact",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "C03",
+      "group": "C",
+      "title": "智能体发布版本",
+      "owner": "Agent release authority",
+      "source": "packages/agent-runtime/src/execution/authority.ts",
+      "line": 690,
+      "trigger": "请求指定已发布智能体",
+      "action": "解析不可变发布版本的 instructions、模型、工具、技能；发布约束优先，不能额外拼入未经发布的技能。",
+      "output": "publication pin + releaseSkills / releaseTools",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "C04",
+      "group": "C",
+      "title": "插件操作精确绑定",
+      "owner": "resolveSessionPlugins / plugin facts",
+      "source": "apps/api/src/cordis-session-binding.ts",
+      "line": 11,
+      "trigger": "提交选中的插件与 operation",
+      "action": "检查 installation、controlVersion、真实 live executor、operation 权限与 schema；发现插件不代表有执行权。",
+      "output": "sealed operation / installation / executor epoch",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "C05",
+      "group": "C",
+      "title": "技能版本验证",
+      "owner": "selectedSkills / getInstruction",
+      "source": "packages/agent-runtime/src/execution/authority.ts",
+      "line": 1262,
+      "trigger": "普通 Session 显式选技能",
+      "action": "校验技能归属、active / ready、revision 与摘要；读取正文验证真实字节后固定版本。",
+      "output": "skillId + revisionId + manifest / entry digest",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "C06",
+      "group": "C",
+      "title": "历史与当前事实",
+      "owner": "SessionContextService",
+      "source": "packages/session/src/context.ts",
+      "line": 142,
+      "trigger": "准备本轮授权上下文快照",
+      "action": "按可见范围组装历史、目标、决定、未决问题、计划、资源关系；投影只能读当前权限允许的事实。",
+      "output": "bounded reference context / throughSeq",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "C07",
+      "group": "C",
+      "title": "附件与资源授权",
+      "owner": "ResourceAuthority / DocumentAttachments",
+      "source": "packages/execution-plane/src/session-resource-authority.ts",
+      "line": 24,
+      "trigger": "输入引用文件、文档或产物版本",
+      "action": "验证资源 owner、租户权限、不可变版本及字节；页码、范围、解析状态不等于实际模型已处理。",
+      "output": "授权资源引用与正文读取入口",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "C08",
+      "group": "C",
+      "title": "知识与记忆贡献",
+      "owner": "AgentContextContributor",
+      "source": "packages/execution-plane/src/agent-memory-context.ts",
+      "line": 1,
+      "trigger": "用户选择知识库或当前运行启用记忆贡献",
+      "action": "检索和记忆经各自 owner 授权；作为有来源的参考材料进入上下文，不冒充平台指令。",
+      "output": "来源、引用、贡献与检索事实",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "C09",
+      "group": "C",
+      "title": "预算与执行机制",
+      "owner": "buildExecutionBinding",
+      "source": "packages/agent-runtime/src/execution/authority.ts",
+      "line": 708,
+      "trigger": "所有依赖验证通过",
+      "action": "固定调用 / token / 时间预算、执行机制与 targetRequirements；计算 bindingDigest；后续派发复核。",
+      "output": "本轮能力上限；不是可随意扩展的目录",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "C10",
+      "group": "C",
+      "title": "撤权、漂移与缺失拒绝",
+      "owner": "revalidateForDispatch",
+      "source": "packages/agent-runtime/src/execution/authority.ts",
+      "line": 742,
+      "trigger": "调用派发前、恢复时或能力发生变化",
+      "action": "校验当前权限与封存版本；缺正文、缺执行 owner、路由漂移明确拒绝；旧版本内容读取遵循已封存规则。",
+      "output": "refusal / drift；不以最新版本偷偷替换",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "D01",
+      "group": "D",
+      "title": "本地 Cordis 装配",
+      "owner": "HarnessBootstrap / profiles",
+      "source": "packages/execution-plane/src/harness/bootstrap.ts",
+      "line": 171,
+      "trigger": "API 或 worker 进程启动、合法发布加载",
+      "action": "本地 Cordis 挂载可信模块、服务、工具贡献与 generation；API / worker 使用同一能力契约。",
+      "output": "live services / ToolRuntime / model adapter",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "D02",
+      "group": "D",
+      "title": "运行账本接纳",
+      "owner": "AgentRunService.submit",
+      "source": "packages/agent-runtime/src/service.ts",
+      "line": 540,
+      "trigger": "B08 提交经过验证的运行意图",
+      "action": "PG 保存 Run、输入、绑定与事件；模型、工具执行不可由 UI 状态驱动。",
+      "output": "pending Run；账本是唯一执行权威",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "D03",
+      "group": "D",
+      "title": "API / worker 派发泵",
+      "owner": "single-flight pump / composeExecutionWorker",
+      "source": "packages/execution-plane/src/worker.ts",
+      "line": 1,
+      "trigger": "提交唤醒、周期 tick 或重启恢复",
+      "action": "扫描可推进 Run 和 Session；租约与 CAS 防止同一任务被重复认领；进程内缓存不是持久权威。",
+      "output": "可认领 Run / call / continuation",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "D04",
+      "group": "D",
+      "title": "选择实际执行形态",
+      "owner": "routeRun / executionKind",
+      "source": "apps/api/src/app.ts",
+      "line": 1370,
+      "trigger": "Run 被执行入口读取",
+      "action": "已封存 Harness Run 进入 bridge；原账本 loop 仍存在；Graph 由 graph driver 处理，共享同一账本。",
+      "output": "按类型单一 owner 推进；不双派发",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "D05",
+      "group": "D",
+      "title": "原子认领与围栏",
+      "owner": "AgentRunBridge.start",
+      "source": "packages/execution-plane/src/harness/runs.ts",
+      "line": 299,
+      "trigger": "Harness Run 进入 selectOrCreate",
+      "action": "事务认领 queued Run 与 runtime Session writer；固定 claim-time fence，续租失败即失去写入与派发权。",
+      "output": "live hold + immutable writerFence",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "D06",
+      "group": "D",
+      "title": "创建 / 恢复 agent scope",
+      "owner": "AgentRunOrchestrator",
+      "source": "packages/execution-plane/src/harness/run-orchestrator.ts",
+      "line": 1,
+      "trigger": "已获得合法执行持有权",
+      "action": "解析封存 publication 与 generation，建立 AgentRegistry scope；加载持久事件日志与未投递输入。",
+      "output": "loop agent；不是另一个产品 Session",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "D07",
+      "group": "D",
+      "title": "旧 loop 与 Graph 推进",
+      "owner": "AgentRunService.step",
+      "source": "packages/agent-runtime/src/service.ts",
+      "line": 815,
+      "trigger": "该 Run 不走 Harness bridge",
+      "action": "原驱动按账本 checkpoint 推进；Graph 通过 driver port 形成同一套 call 意图与回执。",
+      "output": "共享预算、派发、回执与终态",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "D08",
+      "group": "D",
+      "title": "崩溃恢复与接管",
+      "owner": "scanBridgeRecoverableRuns",
+      "source": "packages/execution-plane/src/harness/recovery-scan.ts",
+      "line": 46,
+      "trigger": "进程重启、租约过期或 stranded Run 扫描",
+      "action": "活租约不抢占；死 holder 的未决副作用标 unknown；恢复日志与输入采用证据，不能盲目重放副作用。",
+      "output": "新 fence 下继续 / 待对账 / 明确失败",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "D09",
+      "group": "D",
+      "title": "默认入口统一运行形态",
+      "owner": "default Session routing",
+      "source": "apps/api/src/app.ts",
+      "line": 4890,
+      "trigger": "默认 Session 需要真正中途 steer",
+      "action": "现有 steer 投递只接受 executionKind=harness；默认演练仍有原 loop 路径，输入接纳后未被采用。",
+      "output": "目标：默认入口也有可证明的运行中转向",
+      "status": "gap",
+      "gap": "实测 UNSTEERED → target_settled；接纳成功不能关闭“当前任务采用补充要求”目标。"
+    },
+    {
+      "id": "D10",
+      "group": "D",
+      "title": "多主机 / 数据库 HA",
+      "owner": "US14 X05 / X06",
+      "source": "runtime/UNIFIED-SESSION-VERIFICATION.md",
+      "line": 226,
+      "trigger": "生产多主机部署与数据库故障",
+      "action": "需要验证共享存储、双主机竞争、数据库 HA、灾备与发布版本一致性；进程恢复不等于主机级 HA。",
+      "output": "部署级稳定性证明",
+      "status": "partial",
+      "gap": "单机进程恢复有证据；双主机和数据库 HA 未验收。"
+    },
+    {
+      "id": "I01",
+      "group": "I",
+      "title": "发现外部技能来源",
+      "owner": "SkillsHubPage → hub routes",
+      "source": "src/client/app/pages/SkillsHubPage.tsx",
+      "line": 579,
+      "trigger": "用户在技能页发现 / 搜索",
+      "action": "KeeCo 后端代理配置的 community 来源；来源凭据按租户保存，浏览器不直拿下载密钥。",
+      "output": "远端资产 ID、版本列表与详情",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "I02",
+      "group": "I",
+      "title": "下载预检与格式适配",
+      "owner": "SkillHubClient / AcquisitionService",
+      "source": "packages/skills/src/hub-acquisition.ts",
+      "line": 165,
+      "trigger": "选具体版本并点击获取",
+      "action": "下载精确版本、验证摘要和包路径，再把外部交换格式转换成本地技能数据；保留原始来源证据。",
+      "output": "可安装预检回执",
+      "status": "gap",
+      "gap": "当前 entryPath 把目录当文件，且 slug 与 frontmatter.name 约束不一致；真实 community 包不保证可导入。"
+    },
+    {
+      "id": "I03",
+      "group": "I",
+      "title": "确认导入技能数据",
+      "owner": "SkillHubAcquisitionService.confirm",
+      "source": "packages/skills/src/hub-acquisition.ts",
+      "line": 274,
+      "trigger": "预检通过后用户确认安装",
+      "action": "同源资产复用本地 Skill；写不可变 revision 与 publication；资源字节由 artifacts owner 持有。",
+      "output": "本地 Skill / revision / 资源摘要 / 安装回执",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "I04",
+      "group": "I",
+      "title": "本地技能与版本目录",
+      "owner": "SkillService / SkillRecord",
+      "source": "packages/skills/src/types.ts",
+      "line": 57,
+      "trigger": "导入完成、用户编写或管理员发布",
+      "action": "身份、状态、版本、正文及资源引用是数据；SKILL.md / ZIP 仅为兼容与交换格式。",
+      "output": "租户可用技能数据，不依赖用户操作文件目录",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "I05",
+      "group": "I",
+      "title": "本轮明确采用版本",
+      "owner": "SkillsHub 使用 / composer 技能",
+      "source": "src/client/app/pages/SkillsHubPage.tsx",
+      "line": 570,
+      "trigger": "Hub 点击使用，或 Session 选择技能",
+      "action": "把本地 skillId + revisionId 带入 Session，再由 C05 授权与固定；最多 8 项手动选择。",
+      "output": "本轮 sealed skill pins",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "I06",
+      "group": "I",
+      "title": "读取校验后的正文",
+      "owner": "instructionsFor / skill.read",
+      "source": "packages/agent-runtime/src/execution/authority.ts",
+      "line": 1967,
+      "trigger": "请求装配，或模型调用 skill.read",
+      "action": "根据封存摘要读取正文；skill.read 只列出 / 读取本轮已绑定版本，不能越界读取任意技能。",
+      "output": "verified instruction text",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "I07",
+      "group": "I",
+      "title": "正文进入模型上下文",
+      "owner": "prompt registry / onApplied",
+      "source": "apps/api/src/app.ts",
+      "line": 1409,
+      "trigger": "版本正文成功加载",
+      "action": "注册到本次 agent 请求上下文；技能指令并不自动带来插件、脚本或网络权限。",
+      "output": "模型获得技能内容；工具仍按 F/G 授权",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "I08",
+      "group": "I",
+      "title": "技能使用追踪",
+      "owner": "recordSessionSkillAdoption",
+      "source": "packages/execution-plane/src/session-advance.ts",
+      "line": 82,
+      "trigger": "正文确实进入上下文",
+      "action": "产生 skill.applied 与具体 skill / revision；Hub 单独记录 discovered / read / applied。",
+      "output": "时间线采用事实；不代表技能效果已验证",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "I09",
+      "group": "I",
+      "title": "自动发现与动态采用",
+      "owner": "目标：按任务检索与增绑",
+      "source": "docs/plans/2026-10-01-session-harness-skill-hub-execution-handoff.md",
+      "line": 299,
+      "trigger": "模型发现需要未绑定技能",
+      "action": "已有目录与管理工具不等于完整自动采用；目标需建议、授权、固定版本、下一边界采用与追踪。",
+      "output": "自然选择技能的完整闭环",
+      "status": "gap",
+      "gap": "当前 skill.read 限于封存 pins；自动发现到授权采用没有完整接通。"
+    },
+    {
+      "id": "I10",
+      "group": "I",
+      "title": "版本更新与卸载",
+      "owner": "Hub / SkillService 生命周期",
+      "source": "packages/skills/src/hub-acquisition.ts",
+      "line": 508,
+      "trigger": "来源发布新版本或用户移除技能",
+      "action": "当前更新复用重新获取；通用删除是归档。目标需当前可用版本、切换、卸载引用与保留历史。",
+      "output": "清晰的租户技能生命周期",
+      "status": "gap",
+      "gap": "Hub 无专门更新 / 卸载操作；版本选择、回退和卸载影响处理未闭环。"
+    },
+    {
+      "id": "I11",
+      "group": "I",
+      "title": "技能改进与人工发布",
+      "owner": "skills-admin / SessionSkillRoutes",
+      "source": "apps/api/src/session-skills.ts",
+      "line": 6,
+      "trigger": "用户要求改进技能，且有可评估样例",
+      "action": "创建候选与固定 train / holdout suite，评估 / 优化后提出升级；发布需明确人类决定。",
+      "output": "候选 → 评估报告 → 升级决定",
+      "status": "partial",
+      "gap": "管理工具、服务与确认 UI 有实现；真实 Hub→使用→产物→改进全链验收未完成。"
+    },
+    {
+      "id": "I12",
+      "group": "I",
+      "title": "改进的新 revision",
+      "owner": "OptimizationService",
+      "source": "packages/skills/src/optimization/service.ts",
+      "line": 1,
+      "trigger": "合法批准升级且基础版本未漂移",
+      "action": "候选发布新不可变 revision；当前 Run 保留原 pin；后续执行再明确采用新版本。",
+      "output": "版本演进与 provenance",
+      "status": "partial",
+      "gap": "不能把候选生成或确认按钮存在等同改进质量与实际发布链已验收。"
+    },
+    {
+      "id": "E01",
+      "group": "E",
+      "title": "消费输入到边界",
+      "owner": "AgentLoopMachine inbox",
+      "source": "packages/harness/src/runtime/agent-loop.ts",
+      "line": 937,
+      "trigger": "新 turn / next-step 被调度",
+      "action": "在轮或步边界消费持久输入；采用证据与实际请求组装对应；不是收到 HTTP 后即视为模型已看见。",
+      "output": "turn / step / 采用位置",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "E02",
+      "group": "E",
+      "title": "装配提示与工具 schema",
+      "owner": "SystemPrompt / context contributors",
+      "source": "packages/execution-plane/src/harness/context.ts",
+      "line": 1,
+      "trigger": "每次模型请求之前",
+      "action": "组合平台指令、已验证技能、授权参考内容与可用工具 schema；来源、可信级别与 owner 保留。",
+      "output": "本轮模型可见请求",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "E03",
+      "group": "E",
+      "title": "历史重建与上下文压缩",
+      "owner": "runtime Session / ContextService",
+      "source": "packages/session/src/context.ts",
+      "line": 227,
+      "trigger": "历史增长或达到上下文预算",
+      "action": "从追加事实派生模型历史；压缩保存范围与摘要，不修改原事件；新成员按可见范围读取。",
+      "output": "受控上下文窗口与 compaction 事件",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "E04",
+      "group": "E",
+      "title": "治理后的模型调用",
+      "owner": "GovernedLlmAdapter",
+      "source": "packages/execution-plane/src/harness/models.ts",
+      "line": 154,
+      "trigger": "请求已准备，存在绑定模型与授权主体",
+      "action": "校验 provider / model 与 sealed binding 一致；经模型网关处理凭据、配额、用量与取消。",
+      "output": "模型流 / tool calls / usage / 错误",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "E05",
+      "group": "E",
+      "title": "真实流式输出",
+      "owner": "Agent loop stream assembler",
+      "source": "packages/harness/src/runtime/agent-loop.ts",
+      "line": 503,
+      "trigger": "模型返回 text delta / 公开摘要 / 工具参数",
+      "action": "传递真实增量，保留 call / attempt 身份与失败局部输出；界面不伪造推理日志。",
+      "output": "实时 preview；终态再提交稳定消息",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "E06",
+      "group": "E",
+      "title": "模型请求工具",
+      "owner": "AgentLoop → ToolRuntime",
+      "source": "packages/harness/src/runtime/agent-loop.ts",
+      "line": 634,
+      "trigger": "响应包含 tool_call",
+      "action": "解析名称与原始参数；按工具并发策略分组；每个逻辑调用有稳定身份。",
+      "output": "交给 F01，不直接执行任意函数",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "E07",
+      "group": "E",
+      "title": "工具结果进入下一步",
+      "owner": "tool/result + next-step context",
+      "source": "packages/harness/src/runtime/session.ts",
+      "line": 434,
+      "trigger": "F11 回执归并完成",
+      "action": "把明确成功、业务失败、拒绝、取消或未知结果写入历史；根据真实结果继续生成。",
+      "output": "下一次模型请求；可多轮循环",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "E08",
+      "group": "E",
+      "title": "预算、错误与继续决策",
+      "owner": "AgentRunService / loop policy",
+      "source": "packages/agent-runtime/src/service.ts",
+      "line": 815,
+      "trigger": "模型或工具步骤结束",
+      "action": "判断继续、等待输入、结束、取消、预算耗尽；失败 attempts 与最终结论分别保留。",
+      "output": "继续 E01 / 等待 J/H / 结算 L10",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "E09",
+      "group": "E",
+      "title": "多模态真实采用",
+      "owner": "附件解析 → model adapters",
+      "source": "packages/execution-plane/src/document-attachments.ts",
+      "line": 1,
+      "trigger": "任务包含图片、音频、视频或文档",
+      "action": "传输支持的模态与范围，明确哪些部分未解析或未使用；不可静默丢弃模型不支持的内容。",
+      "output": "真实处理范围及证据",
+      "status": "partial",
+      "gap": "版本与解析支持已有；多模态全入口及实际模型消费验收未全量关闭。"
+    },
+    {
+      "id": "E10",
+      "group": "E",
+      "title": "结果声明与产物引用",
+      "owner": "agent.result / final response",
+      "source": "packages/execution-plane/src/native-agent-tools.ts",
+      "line": 372,
+      "trigger": "模型准备结束本轮",
+      "action": "输出结果与 resource refs；最终文字不能覆盖失败回执、未知外部效果或未完成交付。",
+      "output": "结论 + 产物 + 限制，交给账本结算",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "F01",
+      "group": "F",
+      "title": "解析调用与定位工具",
+      "owner": "ToolRuntime / native target",
+      "source": "packages/harness/src/runtime/tools.ts",
+      "line": 2272,
+      "trigger": "模型发出工具调用或 Graph 生成意图",
+      "action": "工具名必须已注册且在本轮绑定内；动态参数只作为参数，不能携带可信身份覆盖字段。",
+      "output": "候选 ToolExecutionInput",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "F02",
+      "group": "F",
+      "title": "参数与授权预执行",
+      "owner": "ToolRuntime.prepareExecution",
+      "source": "packages/harness/src/runtime/tools.ts",
+      "line": 2409,
+      "trigger": "找到工具定义",
+      "action": "schema 校验、运行 scope 限制、guard 与 policy waterfall；拒绝不能被后续监听器改回允许。",
+      "output": "prepared / denied / ask",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "F03",
+      "group": "F",
+      "title": "副作用分类与审批门",
+      "owner": "sideEffect / durable approvals",
+      "source": "packages/agent-runtime/src/service.ts",
+      "line": 1826,
+      "trigger": "变更工具命中 on_demand 策略",
+      "action": "区分 none、idempotent、external-unknown；需批准则持久化请求与 requestDigest，暂停该调用。",
+      "output": "待批准调用 → J01；只读可继续",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "F04",
+      "group": "F",
+      "title": "创建持久派发意图",
+      "owner": "AgentRunBridge / run ledger",
+      "source": "packages/execution-plane/src/harness/runs.ts",
+      "line": 248,
+      "trigger": "工具获得执行资格",
+      "action": "派发前写稳定 call / attempt / capability / input digest；claim-time fence 防止旧进程继续产生效果。",
+      "output": "可审计调用意图",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "F05",
+      "group": "F",
+      "title": "认领并复核本轮绑定",
+      "owner": "claimDispatch / revalidateForDispatch",
+      "source": "packages/agent-runtime/src/service.ts",
+      "line": 1348,
+      "trigger": "派发泵领取可执行调用",
+      "action": "检查租约、取消、预算、授权、插件版本与目标；受控重试不能扩展能力或更换执行版本。",
+      "output": "ExecutionCommand + trusted invocation",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "F06",
+      "group": "F",
+      "title": "选择真实执行目标",
+      "owner": "ExecutionTarget / NativeToolBridge",
+      "source": "packages/execution-plane/src/harness/native-tool-bridge.ts",
+      "line": 113,
+      "trigger": "派发校验通过",
+      "action": "普通 loop 走 ExecutionTarget；Harness 工具经 native bridge 适配同一能力，可信身份由 Run 派生。",
+      "output": "native / plugin / office / MCP / isolated",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "F07",
+      "group": "F",
+      "title": "内置能力工具",
+      "owner": "NativeAgentToolsTarget",
+      "source": "packages/execution-plane/src/native-agent-tools.ts",
+      "line": 91,
+      "trigger": "session.* / memory.read / web.* / agent.*",
+      "action": "问题、委托、资源读取、计划、检索与结果等走各自服务；每个能力仍遵守当前主体授权。",
+      "output": "业务服务结果，或持久等待",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "F08",
+      "group": "F",
+      "title": "插件 operation 调用",
+      "owner": "PluginExecutionTarget",
+      "source": "packages/agent-runtime/src/execution/plugin-target.ts",
+      "line": 415,
+      "trigger": "capability 映射到 plugin operation",
+      "action": "使用固定 installation / executor epoch 与 operation 上限；进入 G06，不把商店条目当执行器。",
+      "output": "插件调用结果 / effect report",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "F09",
+      "group": "F",
+      "title": "隔离代码 / 不可信执行",
+      "owner": "IsolatedExecutionHost",
+      "source": "packages/agent-runtime/src/execution/isolated-host.ts",
+      "line": 1,
+      "trigger": "需要代码辅助或隔离能力",
+      "action": "独立进程、清理环境、fd-3 协议、超时与 OS 隔离约束；不支持的运行环境明确拒绝。",
+      "output": "隔离输出 / 失败 / 资源清理",
+      "status": "partial",
+      "gap": "隔离实现存在；真实长任务中的代码 cell、yield 和工具子调用验收仍缺，不能用串行两次工具代替。"
+    },
+    {
+      "id": "F10",
+      "group": "F",
+      "title": "取消、超时与重试判断",
+      "owner": "AbortSignal / lease / side-effect policy",
+      "source": "packages/agent-runtime/src/service.ts",
+      "line": 1348,
+      "trigger": "调用阻塞、失败、超时或用户停止",
+      "action": "传播取消到实际 owner；只对可证明安全的效果重试；无法确认外部效果则保持 unknown。",
+      "output": "attempt 终态；不伪装成功",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "F11",
+      "group": "F",
+      "title": "落真实执行回执",
+      "owner": "AgentRunService.submitReceipt",
+      "source": "packages/agent-runtime/src/service.ts",
+      "line": 1931,
+      "trigger": "ExecutionTarget 返回或恢复对账",
+      "action": "核验 attempt / fence / 幂等身份，保存 outcome、output、error 与 effectReport；拒绝迟到旧 owner 写入。",
+      "output": "稳定 call 状态；工具结果进入 E07",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "F12",
+      "group": "F",
+      "title": "副作用未知对账",
+      "owner": "effect state / receipts",
+      "source": "packages/execution-plane/src/harness/runs.ts",
+      "line": 287,
+      "trigger": "派发后崩溃、外部未确认或回执丢失",
+      "action": "保留已发生可能性；对账或补偿单独形成动作，不能简单重试后宣称 exactly-once 外部效果。",
+      "output": "unknown → 已确认 / 人工处理",
+      "status": "partial",
+      "gap": "账本未知态已有；所有真实外部系统的对账与补偿闭环需逐能力验收。"
+    },
+    {
+      "id": "G01",
+      "group": "G",
+      "title": "插件可用目录",
+      "owner": "Cordis Profile / Loader / Fiber",
+      "source": "packages/execution-plane/src/harness/bootstrap.ts",
+      "line": 171,
+      "trigger": "启动挂载或用户查看插件目录",
+      "action": "目录来自真实声明、封存 native entries 与当前进程 Fiber；MCP 连接、市场包不是同一层身份。",
+      "output": "可发现插件与 live owner",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "G02",
+      "group": "G",
+      "title": "租户安装与配置",
+      "owner": "PluginPlatform / source admission",
+      "source": "apps/api/src/cordis-session-binding.ts",
+      "line": 11,
+      "trigger": "租户安装、启用、配置插件",
+      "action": "安装版本、授权、配置与当前进程 live executor 共同决定可执行性；安装不等于每轮自动授权。",
+      "output": "installation + controlVersion",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "G03",
+      "group": "G",
+      "title": "服务与工具贡献注册",
+      "owner": "Cordis owner / ToolRuntime.register",
+      "source": "packages/harness/src/runtime/tools.ts",
+      "line": 2017,
+      "trigger": "插件 Fiber mount 或 generation 激活",
+      "action": "注册工具定义、服务和上下文贡献，保留 disposer；卸载与 scope 结束按 owner 释放。",
+      "output": "live capability / schema / handler",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "G04",
+      "group": "G",
+      "title": "发布、热更新与 epoch",
+      "owner": "LiveExecutorRegistry",
+      "source": "packages/agent-runtime/src/execution/plugin-target.ts",
+      "line": 155,
+      "trigger": "新执行器注册或旧版本退休",
+      "action": "新的绑定选择当前 epoch；已有运行解析自己固定的执行器实例；不能悄悄跳到新版实现。",
+      "output": "current / retired executor slots",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "G05",
+      "group": "G",
+      "title": "当前调用授权上下文",
+      "owner": "native target context resolver",
+      "source": "packages/execution-plane/src/harness/native-tool-bridge.ts",
+      "line": 44,
+      "trigger": "F06 将工具调用送到插件桥",
+      "action": "由 ledger mapping 读取 Run，派生 tenant、principal、run/call/attempt、bindingDigest 与取消信号。",
+      "output": "可信 PluginOperationContext",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "G06",
+      "group": "G",
+      "title": "插件目标执行检查",
+      "owner": "PluginExecutionTarget.execute",
+      "source": "packages/agent-runtime/src/execution/plugin-target.ts",
+      "line": 415,
+      "trigger": "插件 operation 开始执行",
+      "action": "检查 operation 声明、安装授权、固定 epoch、输入 schema 与可信上下文完整性。",
+      "output": "通过后调用具体 executor handler",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "G07",
+      "group": "G",
+      "title": "Office 文档能力",
+      "owner": "createOfficePluginExecutorForHost",
+      "source": "packages/execution-plane/src/office.ts",
+      "line": 289,
+      "trigger": "读写文档、表格、演示文稿等 operation",
+      "action": "OfficeHost / Document owner 处理真正内容，调用身份与幂等键来自服务端；版本化结果回资源链。",
+      "output": "文档版本 / 附件 / 产物引用",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "G08",
+      "group": "G",
+      "title": "MCP 能力适配",
+      "owner": "startMcpDshToolSync",
+      "source": "packages/execution-plane/src/harness/mcp-sync.ts",
+      "line": 201,
+      "trigger": "配置的 MCP peer 提供工具目录",
+      "action": "同步协议工具到本地工具运行面，保留真实 peer 与 owner；调用受传输、授权与当前绑定约束。",
+      "output": "协议结果，不另立产品运行账本",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "G09",
+      "group": "G",
+      "title": "联网、检索、记忆等",
+      "owner": "业务 owner → trusted target",
+      "source": "packages/execution-plane/src/native-agent-tools.ts",
+      "line": 407,
+      "trigger": "web.search / web.fetch / memory.read 等工具调用",
+      "action": "各业务服务执行网络策略、配额、资源访问控制，返回带来源的结果，不绕开本轮权限。",
+      "output": "证据 / 检索结果 / 内容",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "G10",
+      "group": "G",
+      "title": "插件返回与副作用报告",
+      "owner": "executor handler → receipt mapper",
+      "source": "packages/agent-runtime/src/execution/plugin-target.ts",
+      "line": 616,
+      "trigger": "真实 operation handler 完成",
+      "action": "映射成功、业务失败、取消、unknown；插件名字或调用成功不代表业务产物已验证。",
+      "output": "F11 回执与后续模型输入",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "G11",
+      "group": "G",
+      "title": "释放与回收 owner",
+      "owner": "Cordis scope / lifecycle",
+      "source": "packages/execution-plane/src/harness/bootstrap.ts",
+      "line": 171,
+      "trigger": "Run 结束、插件停用或 generation 退休",
+      "action": "撤回注册、关闭传输与进程；旧 pins 所需 owner 按存活引用管理，不能因 UI 关闭就取消工作。",
+      "output": "释放事实与清理失败可观测",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "G12",
+      "group": "G",
+      "title": "复杂插件组合验收",
+      "owner": "US14 业务能力联合场景",
+      "source": "docs/reviews/2026-10-01-session-harness-completion-audit.md",
+      "line": 75,
+      "trigger": "真实任务跨多插件、资源和重启边界",
+      "action": "验证多插件权限、取消、并发、热更新、产物回读与故障恢复；mock 工具成功不能代替真实集成。",
+      "output": "完整任务交付证据",
+      "status": "partial",
+      "gap": "已有单项和局部演练；复杂业务组合及全入口验收未齐。"
+    },
+    {
+      "id": "J01",
+      "group": "J",
+      "title": "工具审批出现在时间线",
+      "owner": "RunTree / run approvals",
+      "source": "src/client/app/session/RunTree.tsx",
+      "line": 1,
+      "trigger": "F03 产生 pending approval",
+      "action": "投影同一 call 的 approval.status 与 requestDigest；显示批准 / 拒绝，不依赖聊天文字代替决定。",
+      "output": "用户决定入口",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "J02",
+      "group": "J",
+      "title": "审批决定唤醒调用",
+      "owner": "run approvals API / ledger",
+      "source": "packages/agent-runtime/src/service.ts",
+      "line": 1826,
+      "trigger": "用户批准或拒绝具体操作",
+      "action": "服务端核对请求摘要、当前权限与有效期；批准唤醒原调用，拒绝产生明确失败，不重建整个会话。",
+      "output": "原 call 继续 F05 或拒绝回执",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "J03",
+      "group": "J",
+      "title": "提出问题并持久等待",
+      "owner": "session.question / SessionDelegation",
+      "source": "packages/execution-plane/src/native-agent-tools.ts",
+      "line": 91,
+      "trigger": "智能体缺少必要信息或需要用户选择",
+      "action": "问题拥有 ID、阻塞范围、可见性与等待对象；独立计算不必都暂停。",
+      "output": "question.asked + waiting state",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "J04",
+      "group": "J",
+      "title": "用户回应问题",
+      "owner": "InteractionDock / answer route",
+      "source": "src/client/app/session/InteractionDock.tsx",
+      "line": 1,
+      "trigger": "用户在问题坞选择选项或输入答案",
+      "action": "回答落为事实；保留回答人 provenance；按问题关系唤醒等待者并创建需要的续行。",
+      "output": "question.answered / followUpInputId",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "J05",
+      "group": "J",
+      "title": "审阅者回答续行",
+      "owner": "Delegation.answer effects",
+      "source": "packages/session/src/delegation.ts",
+      "line": 1110,
+      "trigger": "reviewer 有 respond 权限但无 input.submit",
+      "action": "当前 follow-up 仍以回答人权限 submit，可能 403；目标应保留回答人并复核原任务授权后续行。",
+      "output": "正确续行原任务",
+      "status": "gap",
+      "gap": "普通 owner 回答通过不能覆盖 reviewer；不能给 reviewer 扩大发起权限来掩盖缺口。"
+    },
+    {
+      "id": "J06",
+      "group": "J",
+      "title": "中途补充要求",
+      "owner": "steer → pending → adoption",
+      "source": "apps/api/src/app.ts",
+      "line": 4890,
+      "trigger": "用户明确选择“补充当前任务”",
+      "action": "目标 Run 和控制版本固定；Harness inbox 可在下一步采用，原 loop 当前无法证明成功采用。",
+      "output": "当前任务在确定边界改变方向",
+      "status": "gap",
+      "gap": "默认演练接纳后 deferred，最后 target_settled；目标尚未完成。"
+    },
+    {
+      "id": "J07",
+      "group": "J",
+      "title": "停止当前任务",
+      "owner": "Session controls / cancel propagation",
+      "source": "packages/session/src/service.ts",
+      "line": 1,
+      "trigger": "用户点停止",
+      "action": "服务端推进 stopEpoch / controlRevision，冻结队列与自动续行，取消在飞工作并等待真实回执收敛。",
+      "output": "正在停止 → canceled / 外部未知",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "J08",
+      "group": "J",
+      "title": "添加参与者与授权",
+      "owner": "Session participants / policy",
+      "source": "docs/plans/2026-10-01-session-harness-skill-hub-execution-handoff.md",
+      "line": 135,
+      "trigger": "任务需要另一位人或智能体参与",
+      "action": "成员仅按需出现；read / respond / submit / delivery.approve 分开；上下文按可见区间与权限提供。",
+      "output": "同一 Session 内多主体能力",
+      "status": "partial",
+      "gap": "权限与参与者实现已有；多角色复杂实际体验与续行边界未全部验收。"
+    },
+    {
+      "id": "J09",
+      "group": "J",
+      "title": "分支探索",
+      "owner": "SessionFork",
+      "source": "packages/session/src/fork.ts",
+      "line": 1,
+      "trigger": "用户从稳定历史边界创建分支",
+      "action": "fork 固定上下文与资源引用；不复制活运行、队列或批准状态；分支有独立执行与权限。",
+      "output": "新分支身份与 provenance",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "J10",
+      "group": "J",
+      "title": "采纳分支结果",
+      "owner": "branch.adopt / surface handler",
+      "source": "packages/session/src/surface-handlers.ts",
+      "line": 176,
+      "trigger": "用户选择分支结论或产物回主线",
+      "action": "检查分支与主线版本、授权和资源关系；采纳是可追踪内容决定，不重放分支的外部副作用。",
+      "output": "branch.adopted → 主线上下文",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "J11",
+      "group": "J",
+      "title": "多问题与并行等待体验",
+      "owner": "InteractionDock / timeline",
+      "source": "runtime/UNIFIED-SESSION-VERIFICATION.md",
+      "line": 88,
+      "trigger": "审批、多个问题和并行工具同时存在",
+      "action": "每项等待单独 ID / 状态，明确谁被阻塞；恢复不能重复提问或丢掉未回应项。",
+      "output": "可理解的并行等待",
+      "status": "partial",
+      "gap": "基础组件与部分测试存在；多问题、权限变化、并行等待完整 UI 验收未闭环。"
+    },
+    {
+      "id": "J12",
+      "group": "J",
+      "title": "原主体撤权后的续行",
+      "owner": "原授权上限复核",
+      "source": "docs/plans/2026-10-01-session-harness-skill-hub-execution-handoff.md",
+      "line": 135,
+      "trigger": "等待期间发起人或资源授权被撤回",
+      "action": "续行必须重新验证原授权；不足时明确停止 / 请求授权，不借回答人、worker 或模型身份越权。",
+      "output": "有限续行或明确阻塞",
+      "status": "partial",
+      "gap": "授权围栏已有；跨角色问答 / 委托的全链验证仍需补齐。"
+    },
+    {
+      "id": "H01",
+      "group": "H",
+      "title": "按需产生计划",
+      "owner": "agent.plan",
+      "source": "packages/execution-plane/src/native-agent-tools.ts",
+      "line": 337,
+      "trigger": "任务复杂，模型明确更新计划",
+      "action": "计划和工作项是可变化内容；简单问答不强制 Goal / Graph；完成状态需要执行事实支撑。",
+      "output": "plan.updated / 依赖与进展",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "H02",
+      "group": "H",
+      "title": "DSL 编译与静态校验",
+      "owner": "graph/compile",
+      "source": "packages/agent-runtime/src/graph/compile.ts",
+      "line": 1,
+      "trigger": "明确选择工作流或提交结构化执行图",
+      "action": "校验节点、边、表达式、依赖、端口与能力；计划版本固定，禁止用 UI 计划文字直接执行。",
+      "output": "sealed plan / 可解释编译错误",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "H03",
+      "group": "H",
+      "title": "Graph 按依赖调度",
+      "owner": "GraphDriver",
+      "source": "packages/agent-runtime/src/graph/driver.ts",
+      "line": 112,
+      "trigger": "已编译执行图进入推进",
+      "action": "处理 Parallel、Join、Loop、Batch、ToolLoop、Checkpoint；按预算和就绪依赖产生节点意图。",
+      "output": "模型 / 工具意图回到共享派发链",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "H04",
+      "group": "H",
+      "title": "已发布 Workflow 入口",
+      "owner": "PgWorkflowRuntime",
+      "source": "packages/execution-plane/src/harness/workflow-runtime.ts",
+      "line": 1,
+      "trigger": "工作流触发或 debug 运行",
+      "action": "固定 production / debug revision，CAS 认领与幂等提交；Graph 与普通 Run 共用 ledger。",
+      "output": "工作流节点和真实结果投影",
+      "status": "partial",
+      "gap": "工作流运行实现存在；当前全部真实入口实操与人类在环链未验收完成。"
+    },
+    {
+      "id": "H05",
+      "group": "H",
+      "title": "代码辅助长任务",
+      "owner": "隔离代码 / 编排入口",
+      "source": "packages/agent-runtime/src/execution/isolated-host.ts",
+      "line": 1,
+      "trigger": "任务需解析、批量计算或程序化工具编排",
+      "action": "代码是任务工具，不是强制编程模式；在受控环境调用授权工具、产出数据并验证。",
+      "output": "可暂停的代码执行与工具子调用",
+      "status": "partial",
+      "gap": "独立隔离宿主已有；长程 code cell、yield、恢复和子调用完整产品闭环仍需验证。"
+    },
+    {
+      "id": "H06",
+      "group": "H",
+      "title": "创建子任务委托",
+      "owner": "session.delegate",
+      "source": "packages/execution-plane/src/native-agent-tools.ts",
+      "line": 117,
+      "trigger": "主智能体需要专门角色或并行处理",
+      "action": "派生 child Run，保留父子关系、最小上下文、目标、权限上限与预算，不创建另一套执行器。",
+      "output": "delegation.created / dispatched",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "H07",
+      "group": "H",
+      "title": "子任务独立推进",
+      "owner": "DelegationPump",
+      "source": "packages/session/src/delegation-pump.ts",
+      "line": 1,
+      "trigger": "pending delegation 被 pump 认领",
+      "action": "子任务走同一准入、模型、工具与回执链；主任务可等待或并行做独立工作。",
+      "output": "child Run / result / failure",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "H08",
+      "group": "H",
+      "title": "等待、汇合与采用",
+      "owner": "session.delegations / join",
+      "source": "packages/session/src/delegation.ts",
+      "line": 1,
+      "trigger": "子任务返回或父查询委托状态",
+      "action": "pending 不当完成；校验结果有效性、父 stopEpoch 与权限；只采纳有效结果。",
+      "output": "主任务继续；child 细节按需展开",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "H09",
+      "group": "H",
+      "title": "持久目标与预算",
+      "owner": "SessionGoalContinuation",
+      "source": "packages/session/src/goal-continuation.ts",
+      "line": 128,
+      "trigger": "用户明确设定长程目标",
+      "action": "保存 objective、预算、状态与 next_wake；目标可暂停、完成、停止、预算耗尽。",
+      "output": "持久目标，不自动套给所有对话",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "H10",
+      "group": "H",
+      "title": "后台唤醒与下一轮",
+      "owner": "goal continuation / scheduler",
+      "source": "packages/session/src/goal-continuation.ts",
+      "line": 118,
+      "trigger": "到达 next_wake 或合法外部事件",
+      "action": "goal:goalId:wake:n 幂等 token 进入 SessionService.submit；校验 revision、stopEpoch 与权限。",
+      "output": "下一轮回到 B01 / B03",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "H11",
+      "group": "H",
+      "title": "检查点与恢复环境",
+      "owner": "Graph snapshot / runtime persistence",
+      "source": "packages/harness/src/runtime/session.ts",
+      "line": 1,
+      "trigger": "到检查点、等待或进程中断",
+      "action": "持久事件和图状态可恢复；进程内环境丢失不能标成仍然可用；外部效果按回执对账。",
+      "output": "恢复上下文与可执行边界",
+      "status": "partial",
+      "gap": "账本 / Graph 恢复机制已有；真实长程隔离环境的重建与资源存活验收仍未闭环。"
+    },
+    {
+      "id": "H12",
+      "group": "H",
+      "title": "复杂场景最终验收",
+      "owner": "真实模型 / 多能力 / 故障注入",
+      "source": "docs/reviews/2026-10-01-session-harness-completion-audit.md",
+      "line": 75,
+      "trigger": "完整研发收口",
+      "action": "同一任务跨技能、插件、代码、子任务、审批、文档、交付，并经历断线 / 重启 / 撤权。",
+      "output": "端到端任务可交付证明",
+      "status": "partial",
+      "gap": "当前不能用 fixture 两个工具串行或测试总通过数替代这一闭环。"
+    },
+    {
+      "id": "K01",
+      "group": "K",
+      "title": "读取 / 关联资源",
+      "owner": "session.resource.read / link",
+      "source": "packages/execution-plane/src/native-agent-tools.ts",
+      "line": 208,
+      "trigger": "工具需要资料，或把产物加入会话",
+      "action": "区分消息引用、当前关联、实际读取、交付版本；内容仍由文档 / artifacts owner 持有。",
+      "output": "resource.linked / 带版本读取证据",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "K02",
+      "group": "K",
+      "title": "修改文档与冲突检测",
+      "owner": "Office / session.document.change",
+      "source": "packages/session/src/surface-handlers.ts",
+      "line": 316,
+      "trigger": "工具或 GenUI 发起文档变更",
+      "action": "要求 baseVersionRef 与 patch；校验当前版本；并发冲突明确返回，不静默覆盖他人修改。",
+      "output": "新文档版本或冲突事实",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "K03",
+      "group": "K",
+      "title": "产物字节持久化",
+      "owner": "Artifact / Document owner",
+      "source": "packages/execution-plane/src/session-resource-authority.ts",
+      "line": 24,
+      "trigger": "生成文档、图表、代码或其他文件",
+      "action": "真实字节、版本、digest 与可读权限必须存在；单独的链接或模型宣称不构成可交付产物。",
+      "output": "artifact.available / resource version",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "K04",
+      "group": "K",
+      "title": "验证指定产物版本",
+      "owner": "session.artifact.validate",
+      "source": "packages/session/src/surface-handlers.ts",
+      "line": 373,
+      "trigger": "需要证明产物满足要求",
+      "action": "验证对象绑定 resourceId + versionRef；保留结果和证据，后续修改使旧验证不再覆盖新版。",
+      "output": "validatedAgainst / validation event",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "K05",
+      "group": "K",
+      "title": "发布结构化 GenUI",
+      "owner": "session.surface.publish",
+      "source": "packages/execution-plane/src/native-agent-tools.ts",
+      "line": 172,
+      "trigger": "任务需要表单、图表或可操作界面",
+      "action": "持久 renderer / data / action 版本与 audience；页面不承载独立业务权威。",
+      "output": "surface.published",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "K06",
+      "group": "K",
+      "title": "渲染并点击 GenUI",
+      "owner": "SurfaceRenderer → SessionSurfaces.act",
+      "source": "src/client/app/session/SurfaceRenderer.tsx",
+      "line": 1,
+      "trigger": "事件流收到界面，用户触发 action",
+      "action": "动作携带具体 surface 版本与输入；服务端按当前权限验证；旧界面可看但过期操作不得执行。",
+      "output": "持久 action intent",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "K07",
+      "group": "K",
+      "title": "操作路由与崩溃恢复",
+      "owner": "surface-handlers / recoverPending",
+      "source": "packages/session/src/surfaces.ts",
+      "line": 333,
+      "trigger": "合法 action 被准入",
+      "action": "handler 路由到输入、控制、回答、分支采纳、资源重绑、文档修改、验证与交付；恢复重查 intent。",
+      "output": "surface.action / 原业务 owner 回执",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "K08",
+      "group": "K",
+      "title": "生成交付清单",
+      "owner": "SessionDelivery.draft",
+      "source": "packages/session/src/delivery.ts",
+      "line": 116,
+      "trigger": "用户 / 任务需要下载或外部交付",
+      "action": "清单固定资源版本、目标与证据；交付批准和执行分开，目标权限重新检查。",
+      "output": "delivery.drafted",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "K09",
+      "group": "K",
+      "title": "批准并执行目标交付",
+      "owner": "SessionDelivery.approve / execute",
+      "source": "packages/session/src/delivery.ts",
+      "line": 203,
+      "trigger": "有权限的人批准具体交付",
+      "action": "每个目标独立幂等键；claimTarget 后调用 channel / download owner；成功目标不重复发送。",
+      "output": "delivery.approved → target receipt",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "K10",
+      "group": "K",
+      "title": "部分失败与未知交付",
+      "owner": "SessionDelivery receipts",
+      "source": "packages/session/src/delivery.ts",
+      "line": 355,
+      "trigger": "任一目标失败、超时或未知",
+      "action": "分别保留各目标成功、失败、unknown；总结果如实 partial；补偿另记动作。",
+      "output": "delivery.receipt 与可恢复状态",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "K11",
+      "group": "K",
+      "title": "用户打开与继续修改",
+      "owner": "ArtifactPane / resources",
+      "source": "src/client/app/session/ArtifactPane.tsx",
+      "line": 1,
+      "trigger": "点击产物、下载或提出修改",
+      "action": "按实际版本打开；新要求回 Session 输入；后续修改创建新版本并重新验证。",
+      "output": "内容 → 修改 → 验证 → 再交付闭环",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "K12",
+      "group": "K",
+      "title": "多人产物协同验收",
+      "owner": "版本关系与复杂 UI 流程",
+      "source": "docs/reviews/2026-10-01-session-harness-completion-audit.md",
+      "line": 75,
+      "trigger": "多人同时修改、审阅与跨渠道交付",
+      "action": "验证 baseVersion 冲突、撤权、来源纠正、旧验证失效、GenUI 过期动作和真实文件回读。",
+      "output": "完整产物协同证明",
+      "status": "partial",
+      "gap": "handler 与 owner 基础链存在；复杂多人业务与全部渠道验收未齐。"
+    },
+    {
+      "id": "L01",
+      "group": "L",
+      "title": "模型 / 工具事实落账",
+      "owner": "Run ledger / durable receipts",
+      "source": "packages/agent-runtime/src/service.ts",
+      "line": 1931,
+      "trigger": "调用产生结果或 Run 状态变化",
+      "action": "记录 Run / Call / Attempt、事件、checkpoint、outbox 与终态；监控日志不替代持久账本。",
+      "output": "真实执行事实",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "L02",
+      "group": "L",
+      "title": "投影为 Session 事件",
+      "owner": "SessionAdvance / session-messages",
+      "source": "packages/execution-plane/src/session-advance.ts",
+      "line": 1,
+      "trigger": "pump 扫描或读取前对账",
+      "action": "把 call.updated、消息提交、skill.applied、plugin.applied、delegation、资源、问题等投影到 Session。",
+      "output": "稳定 itemId + 单调 seq",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "L03",
+      "group": "L",
+      "title": "权限过滤与可重建 Item",
+      "owner": "SessionEventReader / projection",
+      "source": "packages/session/src/events.ts",
+      "line": 1,
+      "trigger": "客户端请求详情、历史或尾流",
+      "action": "读取者当前权限、可见范围与策略决定返回；Item 是事实的可重建视图，不是第二账本。",
+      "output": "授权快照、items、opaque cursor",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "L04",
+      "group": "L",
+      "title": "SSE 耐久事件与 preview",
+      "owner": "GET sessions/:id/events?stream=1",
+      "source": "apps/api/src/session-events.ts",
+      "line": 101,
+      "trigger": "Session 页面订阅或断线重连",
+      "action": "durable events 带可恢复 cursor；preview 无 SSE id，可丢弃；心跳与权限失效单独处理。",
+      "output": "事实页 + 增量尾流 + heartbeat",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "L05",
+      "group": "L",
+      "title": "前端去重与版本归并",
+      "owner": "useSessionView / sessionReducer",
+      "source": "src/client/app/session/sessionReducer.ts",
+      "line": 1,
+      "trigger": "收到快照、事件页或 preview",
+      "action": "按 session 身份、seq、item revision、attempt epoch 归并；防重复、跨会话串流与旧增量污染。",
+      "output": "同一逻辑条目原位更新",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "L06",
+      "group": "L",
+      "title": "真实字流与阅读锚点",
+      "owner": "useStreamReveal / Timeline",
+      "source": "src/client/app/session/useStreamReveal.ts",
+      "line": 8,
+      "trigger": "尚未提交的 preview 有新文本",
+      "action": "只动画真实新增文本；历史直接显示；积压过大直接追赶，尊重减少动态效果，不重复播放历史。",
+      "output": "自然输出；用户离底部时保持阅读位置",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "L07",
+      "group": "L",
+      "title": "调用 / 等待 / 产物呈现",
+      "owner": "RunTree / InteractionDock / ArtifactPane",
+      "source": "src/client/app/session/SessionTimeline.tsx",
+      "line": 1,
+      "trigger": "投影 Item 类型变化",
+      "action": "工具以稳定行显示状态与 attempts；审批和问题就地可操作；产物可打开；成员和目标按需展开。",
+      "output": "任务进展、过程证据与操作入口",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "L08",
+      "group": "L",
+      "title": "完整追踪与公开摘要",
+      "owner": "event / call details / evidence",
+      "source": "docs/plans/2026-10-01-session-harness-skill-hub-execution-handoff.md",
+      "line": 200,
+      "trigger": "用户查看过程与来源",
+      "action": "应展示已公开摘要、工具参数结果、技能版本、插件 operation 和资源证据；不伪造不可见的内部思考。",
+      "output": "可审查的执行轨迹",
+      "status": "partial",
+      "gap": "基础事件已接通；跨入口完整覆盖、并行复杂状态和追踪可读性仍需验收。"
+    },
+    {
+      "id": "L09",
+      "group": "L",
+      "title": "断线与刷新恢复",
+      "owner": "useSessionView / cursor replay",
+      "source": "src/client/app/session/useSessionView.ts",
+      "line": 132,
+      "trigger": "SSE EOF、离线、刷新或权限变化",
+      "action": "先读权威快照，再接 cursor 尾流；恢复原输入，不创建重复任务；撤权停止继续读取。",
+      "output": "恢复同一 Session 与当前工作状态",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "L10",
+      "group": "L",
+      "title": "Run 结算与当前状态",
+      "owner": "receipts → SessionAdvance",
+      "source": "packages/execution-plane/src/session-advance.ts",
+      "line": 1,
+      "trigger": "真实执行收敛到终态",
+      "action": "由回执判定 succeeded / failed / canceled；待交付、部分失败与外部 unknown 分别展示。",
+      "output": "结果 + 产物 + 未完成项；不能只信模型 final",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "L11",
+      "group": "L",
+      "title": "下一轮 / 唤醒 / 回收",
+      "owner": "SessionScheduler / goal / scope",
+      "source": "packages/execution-plane/src/session-scheduler.ts",
+      "line": 48,
+      "trigger": "当前 Run 结算或等待条件满足",
+      "action": "投影已处理输入，推进队列或合法目标唤醒；释放 scope；后续请求继续使用同一 Session 身份。",
+      "output": "回到 B10 / H10 / A01，形成闭环",
+      "status": "wired",
+      "gap": ""
+    },
+    {
+      "id": "L12",
+      "group": "L",
+      "title": "当前版本完整签收",
+      "owner": "US14 / 迁移 / 部署",
+      "source": "docs/reviews/2026-10-01-session-harness-completion-audit.md",
+      "line": 90,
+      "trigger": "代码稳定且准备交付",
+      "action": "对当前所有改动统一验收；迁移到当前前缀、前后端同版发布；将 skip、环境缺项和缺陷单独保留。",
+      "output": "可声明的交付等级",
+      "status": "partial",
+      "gap": "旧全量绿基线不能覆盖后续修改；迁移、111 项矩阵、真实模型与 HA 证据尚未全部闭合。"
+    }
+  ],
+  "edges": [
+    {
+      "from": "A01",
+      "to": "A04",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "A04",
+      "to": "A05",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "A05",
+      "to": "B01",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "B01",
+      "to": "B02",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "B02",
+      "to": "B04",
+      "label": "核对原 token",
+      "kind": "flow"
+    },
+    {
+      "from": "B03",
+      "to": "C01",
+      "label": "新输入预检",
+      "kind": "flow"
+    },
+    {
+      "from": "A02",
+      "to": "A05",
+      "label": "ready 后附版本",
+      "kind": "flow"
+    },
+    {
+      "from": "A03",
+      "to": "A05",
+      "label": "能力选择",
+      "kind": "flow"
+    },
+    {
+      "from": "A05",
+      "to": "A06",
+      "label": "结果未知",
+      "kind": "flow"
+    },
+    {
+      "from": "A06",
+      "to": "A05",
+      "label": "原 token 重试",
+      "kind": "flow"
+    },
+    {
+      "from": "B07",
+      "to": "A07",
+      "label": "受理 ACK",
+      "kind": "flow"
+    },
+    {
+      "from": "A07",
+      "to": "L03",
+      "label": "读取会话",
+      "kind": "flow"
+    },
+    {
+      "from": "A08",
+      "to": "B06",
+      "label": "普通发送",
+      "kind": "flow"
+    },
+    {
+      "from": "A09",
+      "to": "B01",
+      "label": "入口映射",
+      "kind": "flow"
+    },
+    {
+      "from": "A10",
+      "to": "L12",
+      "label": "验收门槛",
+      "kind": "flow"
+    },
+    {
+      "from": "B04",
+      "to": "B03",
+      "label": "未接纳 → 预检",
+      "kind": "flow"
+    },
+    {
+      "from": "B04",
+      "to": "A07",
+      "label": "已接纳 → 原结果",
+      "kind": "flow"
+    },
+    {
+      "from": "B05",
+      "to": "B06",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "B06",
+      "to": "B07",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "B07",
+      "to": "B08",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "B08",
+      "to": "D02",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "B06",
+      "to": "B10",
+      "label": "主线忙 → queued",
+      "kind": "flow"
+    },
+    {
+      "from": "B10",
+      "to": "B08",
+      "label": "空闲后投递",
+      "kind": "flow"
+    },
+    {
+      "from": "B08",
+      "to": "B09",
+      "label": "投递证据",
+      "kind": "flow"
+    },
+    {
+      "from": "B09",
+      "to": "L02",
+      "label": "状态投影",
+      "kind": "flow"
+    },
+    {
+      "from": "B06",
+      "to": "J06",
+      "label": "显式 steer",
+      "kind": "flow"
+    },
+    {
+      "from": "C01",
+      "to": "C03",
+      "label": "如指定发布智能体",
+      "kind": "flow"
+    },
+    {
+      "from": "C01",
+      "to": "C02",
+      "label": "解析本轮模型",
+      "kind": "flow"
+    },
+    {
+      "from": "C03",
+      "to": "C02",
+      "label": "发布固定模型",
+      "kind": "flow"
+    },
+    {
+      "from": "C03",
+      "to": "C04",
+      "label": "发布或显式选择",
+      "kind": "flow"
+    },
+    {
+      "from": "C03",
+      "to": "C05",
+      "label": "技能 pins",
+      "kind": "flow"
+    },
+    {
+      "from": "C01",
+      "to": "C06",
+      "label": "授权历史范围",
+      "kind": "flow"
+    },
+    {
+      "from": "C06",
+      "to": "C07",
+      "label": "有资源引用时",
+      "kind": "flow"
+    },
+    {
+      "from": "C06",
+      "to": "C08",
+      "label": "启用知识 / 记忆时",
+      "kind": "flow"
+    },
+    {
+      "from": "C02",
+      "to": "C09",
+      "label": "模型事实",
+      "kind": "flow"
+    },
+    {
+      "from": "C04",
+      "to": "C09",
+      "label": "工具事实",
+      "kind": "flow"
+    },
+    {
+      "from": "C05",
+      "to": "C09",
+      "label": "技能事实",
+      "kind": "flow"
+    },
+    {
+      "from": "C07",
+      "to": "C09",
+      "label": "资源事实",
+      "kind": "flow"
+    },
+    {
+      "from": "C08",
+      "to": "C09",
+      "label": "上下文事实",
+      "kind": "flow"
+    },
+    {
+      "from": "C09",
+      "to": "C10",
+      "label": "固定事实供复核",
+      "kind": "flow"
+    },
+    {
+      "from": "C09",
+      "to": "B05",
+      "label": "预检通过后接纳",
+      "kind": "flow"
+    },
+    {
+      "from": "C07",
+      "to": "K01",
+      "label": "资源 owner",
+      "kind": "flow"
+    },
+    {
+      "from": "C08",
+      "to": "E02",
+      "label": "授权参考",
+      "kind": "flow"
+    },
+    {
+      "from": "C06",
+      "to": "E03",
+      "label": "历史",
+      "kind": "flow"
+    },
+    {
+      "from": "C10",
+      "to": "F05",
+      "label": "派发时复核",
+      "kind": "flow"
+    },
+    {
+      "from": "D02",
+      "to": "D03",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "D03",
+      "to": "D04",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "D01",
+      "to": "D06",
+      "label": "提供 generation",
+      "kind": "flow"
+    },
+    {
+      "from": "D04",
+      "to": "D05",
+      "label": "harness",
+      "kind": "flow"
+    },
+    {
+      "from": "D05",
+      "to": "D06",
+      "label": "writer fence",
+      "kind": "flow"
+    },
+    {
+      "from": "D06",
+      "to": "E01",
+      "label": "开始 / 恢复",
+      "kind": "flow"
+    },
+    {
+      "from": "D04",
+      "to": "D07",
+      "label": "ledger loop / graph",
+      "kind": "flow"
+    },
+    {
+      "from": "D07",
+      "to": "E04",
+      "label": "模型请求",
+      "kind": "flow"
+    },
+    {
+      "from": "D07",
+      "to": "F04",
+      "label": "调用意图",
+      "kind": "flow"
+    },
+    {
+      "from": "D03",
+      "to": "D08",
+      "label": "恢复扫描",
+      "kind": "flow"
+    },
+    {
+      "from": "D08",
+      "to": "D05",
+      "label": "合法接管",
+      "kind": "flow"
+    },
+    {
+      "from": "D09",
+      "to": "D04",
+      "label": "待统一入口",
+      "kind": "flow"
+    },
+    {
+      "from": "D10",
+      "to": "D08",
+      "label": "部署级验证",
+      "kind": "flow"
+    },
+    {
+      "from": "I01",
+      "to": "I02",
+      "label": "指定版本",
+      "kind": "flow"
+    },
+    {
+      "from": "I02",
+      "to": "I03",
+      "label": "预检通过",
+      "kind": "flow"
+    },
+    {
+      "from": "I03",
+      "to": "I04",
+      "label": "持久化",
+      "kind": "flow"
+    },
+    {
+      "from": "I04",
+      "to": "I05",
+      "label": "用户选择",
+      "kind": "flow"
+    },
+    {
+      "from": "I05",
+      "to": "C05",
+      "label": "再验证",
+      "kind": "flow"
+    },
+    {
+      "from": "C05",
+      "to": "I06",
+      "label": "固定 pins",
+      "kind": "flow"
+    },
+    {
+      "from": "I06",
+      "to": "I07",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "I07",
+      "to": "I08",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "I07",
+      "to": "E02",
+      "label": "技能指令",
+      "kind": "flow"
+    },
+    {
+      "from": "I08",
+      "to": "L02",
+      "label": "采用事件",
+      "kind": "flow"
+    },
+    {
+      "from": "F07",
+      "to": "I06",
+      "label": "skill.read",
+      "kind": "flow"
+    },
+    {
+      "from": "I04",
+      "to": "I09",
+      "label": "目录发现",
+      "kind": "flow"
+    },
+    {
+      "from": "I09",
+      "to": "C05",
+      "label": "授权后采用",
+      "kind": "target"
+    },
+    {
+      "from": "I04",
+      "to": "I10",
+      "label": "生命周期操作",
+      "kind": "target"
+    },
+    {
+      "from": "K04",
+      "to": "I11",
+      "label": "已验证工作来源",
+      "kind": "flow"
+    },
+    {
+      "from": "I11",
+      "to": "I12",
+      "label": "人类批准",
+      "kind": "flow"
+    },
+    {
+      "from": "I12",
+      "to": "I04",
+      "label": "新不可变版本",
+      "kind": "flow"
+    },
+    {
+      "from": "E01",
+      "to": "E03",
+      "label": "派生历史 / 按需压缩",
+      "kind": "flow"
+    },
+    {
+      "from": "E03",
+      "to": "E02",
+      "label": "组装授权内容",
+      "kind": "flow"
+    },
+    {
+      "from": "E02",
+      "to": "E04",
+      "label": "请求准备完成",
+      "kind": "flow"
+    },
+    {
+      "from": "E04",
+      "to": "E05",
+      "label": "真实模型输出",
+      "kind": "flow"
+    },
+    {
+      "from": "E05",
+      "to": "E06",
+      "label": "tool_call",
+      "kind": "flow"
+    },
+    {
+      "from": "E05",
+      "to": "E10",
+      "label": "最终输出",
+      "kind": "flow"
+    },
+    {
+      "from": "E06",
+      "to": "F01",
+      "label": "工具意图",
+      "kind": "flow"
+    },
+    {
+      "from": "F11",
+      "to": "E07",
+      "label": "工具回执",
+      "kind": "flow"
+    },
+    {
+      "from": "E07",
+      "to": "E08",
+      "label": "判断下一步",
+      "kind": "flow"
+    },
+    {
+      "from": "E08",
+      "to": "E01",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "E08",
+      "to": "L10",
+      "label": "完成 / 失败 / 预算",
+      "kind": "flow"
+    },
+    {
+      "from": "E09",
+      "to": "E02",
+      "label": "模态引用",
+      "kind": "flow"
+    },
+    {
+      "from": "E10",
+      "to": "L10",
+      "label": "最终消息待结算",
+      "kind": "flow"
+    },
+    {
+      "from": "E05",
+      "to": "L04",
+      "label": "实时 preview",
+      "kind": "event"
+    },
+    {
+      "from": "F01",
+      "to": "F02",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "F02",
+      "to": "F03",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "F03",
+      "to": "F04",
+      "label": "无需审批 / 已批准",
+      "kind": "flow"
+    },
+    {
+      "from": "F03",
+      "to": "J01",
+      "label": "需要批准",
+      "kind": "flow"
+    },
+    {
+      "from": "F04",
+      "to": "F05",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "F05",
+      "to": "F06",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "F06",
+      "to": "F07",
+      "label": "native",
+      "kind": "flow"
+    },
+    {
+      "from": "F06",
+      "to": "F08",
+      "label": "plugin",
+      "kind": "flow"
+    },
+    {
+      "from": "F06",
+      "to": "F09",
+      "label": "isolated",
+      "kind": "flow"
+    },
+    {
+      "from": "F07",
+      "to": "F11",
+      "label": "结果",
+      "kind": "flow"
+    },
+    {
+      "from": "F08",
+      "to": "G05",
+      "label": "可信调用",
+      "kind": "flow"
+    },
+    {
+      "from": "F09",
+      "to": "F11",
+      "label": "隔离结果",
+      "kind": "flow"
+    },
+    {
+      "from": "F10",
+      "to": "F11",
+      "label": "失败 / 取消",
+      "kind": "flow"
+    },
+    {
+      "from": "F11",
+      "to": "L01",
+      "label": "落账",
+      "kind": "flow"
+    },
+    {
+      "from": "F11",
+      "to": "F12",
+      "label": "效果未知",
+      "kind": "flow"
+    },
+    {
+      "from": "F12",
+      "to": "J01",
+      "label": "需人工处理",
+      "kind": "flow"
+    },
+    {
+      "from": "F12",
+      "to": "L10",
+      "label": "保留未知",
+      "kind": "flow"
+    },
+    {
+      "from": "F05",
+      "to": "F10",
+      "label": "超时 / 拒绝",
+      "kind": "flow"
+    },
+    {
+      "from": "G01",
+      "to": "G02",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "G02",
+      "to": "G03",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "G03",
+      "to": "G04",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "G03",
+      "to": "C04",
+      "label": "可用能力",
+      "kind": "flow"
+    },
+    {
+      "from": "G04",
+      "to": "G06",
+      "label": "封存 epoch",
+      "kind": "flow"
+    },
+    {
+      "from": "G05",
+      "to": "G06",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "G06",
+      "to": "G07",
+      "label": "Office operation",
+      "kind": "flow"
+    },
+    {
+      "from": "G06",
+      "to": "G08",
+      "label": "MCP operation",
+      "kind": "flow"
+    },
+    {
+      "from": "G06",
+      "to": "G09",
+      "label": "业务 operation",
+      "kind": "flow"
+    },
+    {
+      "from": "G07",
+      "to": "G10",
+      "label": "内容结果",
+      "kind": "flow"
+    },
+    {
+      "from": "G08",
+      "to": "G10",
+      "label": "协议结果",
+      "kind": "flow"
+    },
+    {
+      "from": "G09",
+      "to": "G10",
+      "label": "业务结果",
+      "kind": "flow"
+    },
+    {
+      "from": "G10",
+      "to": "F11",
+      "label": "映射回执",
+      "kind": "flow"
+    },
+    {
+      "from": "G07",
+      "to": "K02",
+      "label": "读写文档",
+      "kind": "flow"
+    },
+    {
+      "from": "G11",
+      "to": "G03",
+      "label": "撤回注册",
+      "kind": "flow"
+    },
+    {
+      "from": "G12",
+      "to": "L12",
+      "label": "组合验收",
+      "kind": "flow"
+    },
+    {
+      "from": "J01",
+      "to": "J02",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "J02",
+      "to": "F05",
+      "label": "批准后原 call",
+      "kind": "flow"
+    },
+    {
+      "from": "F07",
+      "to": "J03",
+      "label": "session.question",
+      "kind": "flow"
+    },
+    {
+      "from": "J03",
+      "to": "J04",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "J04",
+      "to": "B01",
+      "label": "合法续行",
+      "kind": "flow"
+    },
+    {
+      "from": "J04",
+      "to": "J05",
+      "label": "reviewer 回答",
+      "kind": "flow"
+    },
+    {
+      "from": "J05",
+      "to": "B03",
+      "label": "原授权续行",
+      "kind": "target"
+    },
+    {
+      "from": "J06",
+      "to": "E01",
+      "label": "next-step 采用",
+      "kind": "target"
+    },
+    {
+      "from": "A01",
+      "to": "J07",
+      "label": "用户停止",
+      "kind": "flow"
+    },
+    {
+      "from": "J07",
+      "to": "F10",
+      "label": "取消在飞调用",
+      "kind": "flow"
+    },
+    {
+      "from": "J07",
+      "to": "H10",
+      "label": "阻止旧 epoch 唤醒",
+      "kind": "flow"
+    },
+    {
+      "from": "J08",
+      "to": "C01",
+      "label": "参与者权限",
+      "kind": "flow"
+    },
+    {
+      "from": "J09",
+      "to": "J10",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "J10",
+      "to": "C06",
+      "label": "主线采用事实",
+      "kind": "flow"
+    },
+    {
+      "from": "J11",
+      "to": "J04",
+      "label": "并行回应",
+      "kind": "flow"
+    },
+    {
+      "from": "J12",
+      "to": "B03",
+      "label": "续行重新授权",
+      "kind": "flow"
+    },
+    {
+      "from": "E06",
+      "to": "H01",
+      "label": "更新计划",
+      "kind": "flow"
+    },
+    {
+      "from": "H02",
+      "to": "H03",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "H01",
+      "to": "H02",
+      "label": "需要结构化执行时",
+      "kind": "flow"
+    },
+    {
+      "from": "H03",
+      "to": "F04",
+      "label": "节点调用意图",
+      "kind": "flow"
+    },
+    {
+      "from": "H04",
+      "to": "H02",
+      "label": "固定 workflow plan",
+      "kind": "flow"
+    },
+    {
+      "from": "H05",
+      "to": "F09",
+      "label": "代码辅助执行",
+      "kind": "flow"
+    },
+    {
+      "from": "F07",
+      "to": "H06",
+      "label": "session.delegate",
+      "kind": "flow"
+    },
+    {
+      "from": "H06",
+      "to": "H07",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "H07",
+      "to": "H08",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "H07",
+      "to": "B03",
+      "label": "子任务同链准入",
+      "kind": "flow"
+    },
+    {
+      "from": "H08",
+      "to": "E07",
+      "label": "有效结果汇合",
+      "kind": "flow"
+    },
+    {
+      "from": "H09",
+      "to": "H10",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "H10",
+      "to": "B01",
+      "label": "幂等唤醒",
+      "kind": "flow"
+    },
+    {
+      "from": "H03",
+      "to": "H11",
+      "label": "checkpoint",
+      "kind": "flow"
+    },
+    {
+      "from": "H11",
+      "to": "D08",
+      "label": "重启恢复",
+      "kind": "flow"
+    },
+    {
+      "from": "H12",
+      "to": "L12",
+      "label": "复杂闭环验收",
+      "kind": "flow"
+    },
+    {
+      "from": "F07",
+      "to": "K01",
+      "label": "resource read/link",
+      "kind": "flow"
+    },
+    {
+      "from": "K01",
+      "to": "K02",
+      "label": "需要修改时",
+      "kind": "flow"
+    },
+    {
+      "from": "K02",
+      "to": "K03",
+      "label": "写入新版本",
+      "kind": "flow"
+    },
+    {
+      "from": "K03",
+      "to": "K04",
+      "label": "需要验证时",
+      "kind": "flow"
+    },
+    {
+      "from": "K03",
+      "to": "L02",
+      "label": "artifact.available",
+      "kind": "event"
+    },
+    {
+      "from": "F07",
+      "to": "K05",
+      "label": "surface.publish",
+      "kind": "flow"
+    },
+    {
+      "from": "K05",
+      "to": "K06",
+      "label": "渲染结构化界面",
+      "kind": "flow"
+    },
+    {
+      "from": "K06",
+      "to": "K07",
+      "label": "用户点击 action",
+      "kind": "flow"
+    },
+    {
+      "from": "K07",
+      "to": "K02",
+      "label": "document.change",
+      "kind": "flow"
+    },
+    {
+      "from": "K07",
+      "to": "K04",
+      "label": "artifact.validate",
+      "kind": "flow"
+    },
+    {
+      "from": "K07",
+      "to": "J04",
+      "label": "question.answer",
+      "kind": "flow"
+    },
+    {
+      "from": "K07",
+      "to": "J10",
+      "label": "branch.adopt",
+      "kind": "flow"
+    },
+    {
+      "from": "K07",
+      "to": "B01",
+      "label": "session input",
+      "kind": "flow"
+    },
+    {
+      "from": "K04",
+      "to": "K08",
+      "label": "需要交付时",
+      "kind": "flow"
+    },
+    {
+      "from": "K08",
+      "to": "K09",
+      "label": "交付决定",
+      "kind": "flow"
+    },
+    {
+      "from": "K09",
+      "to": "K10",
+      "label": "逐目标回执",
+      "kind": "flow"
+    },
+    {
+      "from": "K10",
+      "to": "K11",
+      "label": "用户查看结果",
+      "kind": "flow"
+    },
+    {
+      "from": "K05",
+      "to": "L02",
+      "label": "surface.published",
+      "kind": "event"
+    },
+    {
+      "from": "K10",
+      "to": "L02",
+      "label": "delivery.receipt",
+      "kind": "event"
+    },
+    {
+      "from": "K11",
+      "to": "A01",
+      "label": "继续修改",
+      "kind": "flow"
+    },
+    {
+      "from": "K12",
+      "to": "L12",
+      "label": "交付验收",
+      "kind": "flow"
+    },
+    {
+      "from": "L01",
+      "to": "L02",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "L02",
+      "to": "L03",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "L03",
+      "to": "L04",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "L04",
+      "to": "L05",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "L05",
+      "to": "L06",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "L06",
+      "to": "L07",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "L07",
+      "to": "L08",
+      "label": "展开证据",
+      "kind": "flow"
+    },
+    {
+      "from": "L07",
+      "to": "J01",
+      "label": "审批操作",
+      "kind": "flow"
+    },
+    {
+      "from": "L07",
+      "to": "J04",
+      "label": "回答问题",
+      "kind": "flow"
+    },
+    {
+      "from": "L07",
+      "to": "K11",
+      "label": "打开产物",
+      "kind": "flow"
+    },
+    {
+      "from": "L09",
+      "to": "L03",
+      "label": "重读快照",
+      "kind": "flow"
+    },
+    {
+      "from": "L04",
+      "to": "L09",
+      "label": "断线 / 刷新",
+      "kind": "flow"
+    },
+    {
+      "from": "L10",
+      "to": "L02",
+      "label": "run.settled",
+      "kind": "event"
+    },
+    {
+      "from": "L10",
+      "to": "L11",
+      "label": "继续",
+      "kind": "flow"
+    },
+    {
+      "from": "L11",
+      "to": "B10",
+      "label": "推进排队输入",
+      "kind": "flow"
+    },
+    {
+      "from": "L11",
+      "to": "G11",
+      "label": "释放 scope",
+      "kind": "flow"
+    },
+    {
+      "from": "L12",
+      "to": "D01",
+      "label": "同版部署门槛",
+      "kind": "target"
+    },
+    {
+      "from": "C01",
+      "to": "C04",
+      "label": "普通会话工具选择",
+      "kind": "flow"
+    },
+    {
+      "from": "C01",
+      "to": "C05",
+      "label": "普通会话技能选择",
+      "kind": "flow"
+    },
+    {
+      "from": "D03",
+      "to": "B10",
+      "label": "Session 有界扫描",
+      "kind": "flow"
+    }
+  ],
+  "overviewEdges": [
+    [
+      "A",
+      "B",
+      "一次发送 / 凭据恢复"
+    ],
+    [
+      "B",
+      "C",
+      "准入与绑定"
+    ],
+    [
+      "C",
+      "D",
+      "固定能力 → Run"
+    ],
+    [
+      "D",
+      "E",
+      "装配并推进"
+    ],
+    [
+      "I",
+      "C",
+      "技能版本"
+    ],
+    [
+      "E",
+      "F",
+      "工具调用"
+    ],
+    [
+      "F",
+      "G",
+      "具体 operation"
+    ],
+    [
+      "G",
+      "E",
+      "回执进入下一步"
+    ],
+    [
+      "F",
+      "J",
+      "审批 / 问题"
+    ],
+    [
+      "F",
+      "H",
+      "子任务 / 代码"
+    ],
+    [
+      "G",
+      "K",
+      "文档 / 产物"
+    ],
+    [
+      "K",
+      "L",
+      "资源与交付事件"
+    ],
+    [
+      "E",
+      "L",
+      "实时流 / 最终消息"
+    ],
+    [
+      "J",
+      "B",
+      "回应 / 控制"
+    ],
+    [
+      "H",
+      "B",
+      "唤醒 / 续行"
+    ],
+    [
+      "L",
+      "A",
+      "用户看到结果 / 继续任务"
+    ]
+  ],
+  "legend": {
+    "wired": "源码已接通",
+    "partial": "橙色 · 已实现 / 待完整验收",
+    "gap": "橙色 · 明确缺口"
+  }
+}

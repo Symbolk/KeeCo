@@ -23,6 +23,8 @@ import {
   type WorkflowReleaseChannel
 } from '@tlaic/shared/api';
 import { formatFullDateTime } from '@tlaic/shared/domain';
+import { ApiError, apiProblemCode } from '@tlaic/shared/api/errors';
+import { WorkflowReleaseRun } from './WorkflowReleaseRun';
 
 const { Text } = Typography;
 const { TextArea } = Input;
@@ -40,13 +42,30 @@ const CHANNEL_LABELS: Record<WorkflowReleaseChannel, string> = {
   canary: '灰度发布'
 };
 
+function publishErrorMessage(error: unknown): string {
+  const detail = error instanceof Error ? error.message : '';
+  const code = error instanceof ApiError ? apiProblemCode(error) : detail;
+  if (code?.startsWith('evidence_missing.'))
+    return code === 'evidence_missing.safety'
+      ? '这份工作流要求安全校验，但尚未提供对应的校验记录。完成校验后才能正式发布。'
+      : '这份工作流要求的校验尚未全部完成，请补齐对应校验记录后再发布。';
+  if (code === 'plugin_definition_mismatch')
+    return '节点引用的插件版本已变化，请在对应节点重新选择插件并保存后发布。';
+  if (/^workflow_plugin_(resolution|provider)_/.test(code ?? ''))
+    return '工作流引用的插件尚未准备完成，请检查插件是否已安装、可用，再重新发布。';
+  if (/^[a-z][a-z0-9_]+$/.test(detail)) return '工作流暂时无法发布，请检查工作流配置后重试。';
+  return /[\u3400-\u9fff]/u.test(detail) ? detail : '工作流发布失败，请检查模型和插件配置后重试。';
+}
+
 export function WorkflowReleaseDrawer({
   open,
   workflowId,
+  prepareCandidate,
   onClose
 }: {
   open: boolean;
   workflowId: string;
+  prepareCandidate: () => ReturnType<typeof workflowApi.createProductionCandidate>;
   onClose: () => void;
 }) {
   const screens = Grid.useBreakpoint();
@@ -59,6 +78,7 @@ export function WorkflowReleaseDrawer({
   const [revokingId, setRevokingId] = useState<string>();
   const [progress, setProgress] = useState<string>();
   const [runtime, setRuntime] = useState<WorkflowProductionRuntimeRevision>();
+  const [runReleaseId, setRunReleaseId] = useState<string>();
   useEffect(() => {
     if (!open) return;
     form.setFieldsValue({
@@ -86,7 +106,7 @@ export function WorkflowReleaseDrawer({
       setPublishing(true);
       setRuntime(undefined);
       setProgress('正在保存当前工作流');
-      const candidate = await workflowApi.createProductionCandidate(workflowId);
+      const candidate = await prepareCandidate();
       setProgress('正在检查工作流');
       const evidence = await workflowApi.validateProductionCandidate(
         workflowId,
@@ -127,7 +147,7 @@ export function WorkflowReleaseDrawer({
     } catch (error) {
       if (isFormValidationError(error)) return;
       setProgress(undefined);
-      setPublishError((error as Error).message || '工作流发布失败');
+      setPublishError(publishErrorMessage(error));
     } finally {
       setPublishing(false);
     }
@@ -235,7 +255,10 @@ export function WorkflowReleaseDrawer({
         ) : (
           <div className="agent-workbench-release-items">
             {releases.map((release) => (
-              <div key={release.id} className="agent-workbench-release-item">
+              <div
+                key={release.id}
+                className="agent-workbench-release-item agent-workbench-workflow-release-item"
+              >
                 <div>
                   <Space>
                     <Tag color={release.channel === 'stable' ? 'green' : 'blue'}>
@@ -256,18 +279,30 @@ export function WorkflowReleaseDrawer({
                   </Text>
                 </div>
                 {release.revoked ? null : (
-                  <Popconfirm
-                    title="撤销这个发布？"
-                    description="新执行将不再使用该发布，历史记录仍会保留。"
-                    okText="确认撤销"
-                    cancelText="取消"
-                    onConfirm={() => revoke(release)}
-                  >
-                    <Button danger type="link" loading={revokingId === release.id}>
-                      撤销
-                    </Button>
-                  </Popconfirm>
+                  <Space>
+                    {release.runtimeRevisionId ? (
+                      <Button onClick={() => setRunReleaseId(release.id)}>运行此版本</Button>
+                    ) : null}
+                    <Popconfirm
+                      title="撤销这个发布？"
+                      description="新执行将不再使用该发布，历史记录仍会保留。"
+                      okText="确认撤销"
+                      cancelText="取消"
+                      onConfirm={() => revoke(release)}
+                    >
+                      <Button danger type="link" loading={revokingId === release.id}>
+                        撤销
+                      </Button>
+                    </Popconfirm>
+                  </Space>
                 )}
+                {open && !release.revoked && runReleaseId === release.id ? (
+                  <WorkflowReleaseRun
+                    key={release.id}
+                    release={release}
+                    onSessionOpened={onClose}
+                  />
+                ) : null}
               </div>
             ))}
           </div>

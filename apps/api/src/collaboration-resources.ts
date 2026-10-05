@@ -4,7 +4,7 @@ import {
   CollaborationResourceError,
   type CollaborationResourceProjection,
   type CollaborationResourceService
-} from '@keeco/collaboration';
+} from '@keeco/execution-plane';
 
 const id = z.string().min(1).max(128);
 const count = (max: number) =>

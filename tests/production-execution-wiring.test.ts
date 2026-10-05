@@ -1,4 +1,4 @@
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -22,13 +22,7 @@ import {
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import { PgRunStore, referenceOfRun } from '@keeco/agent-runtime';
-import {
-  CollaborationContextService,
-  CollaborationService,
-  PgCollaborationStore
-} from '@keeco/collaboration';
 import { buildApp } from '../apps/api/src/app.js';
-import { publishedAgentResolverOf } from '../apps/api/src/collaboration-agents.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const digest = `sha256:${'a'.repeat(64)}`;
@@ -288,33 +282,51 @@ describePg('production API and worker execution composition', () => {
         });
         agents.push({ agentId: agent.id, installationId: installation.id });
       }
+      // US11 slice (a): the v1 collaboration face is now the session-backed
+      // translation. The retired outer mechanics (agents multi-branch submit,
+      // context-policy lanes, the outer run row, the store-level message
+      // history) left this face — their owners keep the pins (multi-agent
+      // delivery and the publication admission race: execution-binding-
+      // authority suite and the WS face until slice (b); session history
+      // composition: the unified-session suites). What this assembly still
+      // proves end-to-end: mint → session input → ONE ledger run through the
+      // REAL app pump, with the schema gate intact.
       const collaboration = await built.app.inject({
         method: 'POST',
         url: '/api/v1/collaborations',
         headers,
         payload: { kind: 'group', purpose: 'general', title: 'Skill wiring', ownerId: actor }
       });
-      expect(collaboration.statusCode).toBe(201);
+      expect(collaboration.statusCode, collaboration.body).toBe(201);
       const collaborationId = collaboration.json().collaboration.collaborationId as string;
-      const sharedHistory = `SHARED_HISTORY_OPEN ${'public context '.repeat(180)} SHARED_HISTORY_END`;
       const message = await built.app.inject({
         method: 'POST',
         url: `/api/v1/collaborations/${collaborationId}/messages`,
         headers,
-        payload: { type: 'text', authorType: 'human', authorId: actor, content: sharedHistory }
-      });
-      expect(message.statusCode, message.body).toBe(201);
-      const accepted = await built.app.inject({
-        method: 'POST',
-        url: `/api/v1/collaborations/${collaboration.json().collaboration.collaborationId}/runs`,
-        headers,
         payload: {
-          requestKey: 'skill-api',
-          prompt: 'Use the skill',
-          agents: agents.map((agent) => agent.agentId)
+          type: 'text',
+          authorType: 'human',
+          authorId: actor,
+          content: 'SHARED_HISTORY_OPEN public context SHARED_HISTORY_END'
         }
       });
+      expect(message.statusCode, message.body).toBe(201);
+      expect(message.json()).toMatchObject({ outcome: 'posted' });
+      expect(typeof message.json().inputId).toBe('string');
+      const accepted = await built.app.inject({
+        method: 'POST',
+        url: `/api/v1/collaborations/${collaborationId}/runs`,
+        headers,
+        payload: { requestKey: 'skill-api', prompt: 'Use the skill' }
+      });
       expect(accepted.statusCode, accepted.body).toBe(202);
+      expect(accepted.json()).toMatchObject({ outcome: 'submitted' });
+      expect(typeof accepted.json().inputId).toBe('string');
+      // The face's every durable fact is a session input: the message post AND
+      // the run submit each mint a mainline run, and the second parks in the
+      // session queue until the first settles (the scheduler then claims it and
+      // the pump re-kicks) — so the converged end state is three succeeded
+      // runs, the native launch plus the two translated ones.
       await until(
         async () =>
           (
@@ -323,10 +335,12 @@ describePg('production API and worker execution composition', () => {
             ])
           ).rowCount === 3
       );
+      // The translated run is a free run bound to the session — no agent
+      // selection rides this face anymore, so no skill canary in it.
+      expect(requests.some((body) => body.includes('Use the skill'))).toBe(true);
       expect(requests.filter((body) => body.includes('PINNED_SKILL_WIRING_CANARY'))).toHaveLength(
-        2
+        0
       );
-      expect(requests.filter((body) => body.includes(sharedHistory))).toHaveLength(2);
       const invalidPolicy = await built.app.inject({
         method: 'POST',
         url: `/api/v1/collaborations/${collaborationId}/runs`,
@@ -334,46 +348,9 @@ describePg('production API and worker execution composition', () => {
         payload: { requestKey: 'invalid-policy', prompt: 'Do not run', contextPolicy: 'invented' }
       });
       expect(invalidPolicy.statusCode).toBe(400);
-      const isolated = await built.app.inject({
-        method: 'POST',
-        url: `/api/v1/collaborations/${collaborationId}/runs`,
-        headers,
-        payload: {
-          requestKey: 'isolated-policy',
-          prompt: 'ISOLATED_QUESTION',
-          contextPolicy: 'isolated',
-          agents: [agents[0]!.agentId]
-        }
-      });
-      expect(isolated.statusCode, isolated.body).toBe(202);
-      await until(
-        async () =>
-          (
-            await pool.query("SELECT 1 FROM agent_runs WHERE tenant_id=$1 AND status='succeeded'", [
-              tenantId
-            ])
-          ).rowCount === 4
-      );
-      expect(requests.at(-1)).toContain('ISOLATED_QUESTION');
-      expect(requests.at(-1)).toContain('PINNED_SKILL_WIRING_CANARY');
-      const selectedOuter = await new PgCollaborationStore(pool).getOuterRun(
-        isolated.json().run.runId
-      );
-      expect(selectedOuter?.branches).toHaveLength(1);
-      expect(
-        (await new PgRunStore(pool).getRun(selectedOuter!.innerRunId!))?.binding?.agent?.agentId
-      ).toBe(agents[0]!.agentId);
-      expect(requests.at(-1)).not.toContain('SHARED_HISTORY');
+      expect(invalidPolicy.json().error.code).toBe('INVALID_SUBMISSION');
       await built.app.close();
       built = undefined;
-      const collaborationStore = new PgCollaborationStore(pool);
-      const outer = await collaborationStore.getOuterRun(accepted.json().run.runId);
-      if (!outer?.context) throw new Error('Production collaboration context was not captured');
-      const compacted = await new CollaborationContextService(collaborationStore).compact(
-        collaborationId,
-        new Date()
-      );
-      expect(compacted?.created).toBe(true);
       worker = await composeExecutionWorker({ context: new Context(), config });
       const previous = await new PgRunStore(pool).getRun(native.json().run.runId);
       const reference = previous && referenceOfRun(previous);
@@ -382,7 +359,6 @@ describePg('production API and worker execution composition', () => {
         { idempotencyKey: 'skill-worker', prompt: 'Use worker history' },
         {
           history: { references: [reference] },
-          context: outer.context,
           principal: {
             tenantId,
             workspaceId: config.runtime.workspaceId,
@@ -396,54 +372,17 @@ describePg('production API and worker execution composition', () => {
       expect(submitted.outcome, JSON.stringify(submitted)).toBe('created');
       await worker.runOnce();
       expect(requests.at(-1)).toContain('PINNED_SKILL_WIRING_CANARY');
+      expect(requests.at(-1)).toContain('Use worker history');
+      // E01 history: the server-pinned native transcript joins the request.
       expect(requests.at(-1)).toContain('personal native execution');
-      expect(requests.at(-1)).toContain('Excerpt');
-      expect(requests.at(-1)).toContain('SHARED_HISTORY_OPEN');
-      expect(requests.at(-1)).toContain('SHARED_HISTORY_END');
-      expect(requests.at(-1)).not.toContain(sharedHistory);
-      expect(
-        (await collaborationStore.listMessages(collaborationId, { limit: 10 }))[0]?.content
-      ).toBe(sharedHistory);
+      // One usage event + trace per model call: native, the two translated
+      // mainline runs (message post + run submit), and this worker run.
       expect(
         (await pool.query('SELECT 1 FROM usage_events WHERE tenant_id=$1', [tenantId])).rowCount
-      ).toBe(5);
+      ).toBe(4);
       expect(
         (await pool.query('SELECT 1 FROM request_traces WHERE tenant_id=$1', [tenantId])).rowCount
-      ).toBe(5);
-      const beforeRuns = (await pool.query('SELECT id FROM agent_runs')).rowCount;
-      const beforeRequests = requests.length;
-      const publishedResolver = publishedAgentResolverOf(lifecycle);
-      const racing = new CollaborationService({
-        store: collaborationStore,
-        runs: worker.service,
-        runLedger: new PgRunStore(pool),
-        scope: { tenantId, workspaceId: config.runtime.workspaceId },
-        context: new CollaborationContextService(collaborationStore),
-        publishedAgents: {
-          async resolve(input) {
-            const selected = await publishedResolver.resolve(input);
-            if (!selected?.pin) throw new Error('Published selection missing');
-            await pool.query('UPDATE agent_installations SET version=version+1 WHERE id=$1', [
-              selected.pin.installationId
-            ]);
-            return selected;
-          }
-        }
-      });
-      const drifted = await racing.submitRun({
-        collaborationId,
-        requestKey: 'publication-admission-race',
-        prompt: 'Must not mix old prompt with a new installation generation',
-        agents: [agents[0]!.agentId],
-        principal: { subjectKind: 'user', subjectId: actor, source: 'ws-session' }
-      });
-      expect(drifted).toMatchObject({
-        outcome: 'created',
-        run: { status: 'failed', failure: { message: 'Inner submission refused: agent_pin_drift' } }
-      });
-      await worker.runOnce();
-      expect((await pool.query('SELECT id FROM agent_runs')).rowCount).toBe(beforeRuns);
-      expect(requests).toHaveLength(beforeRequests);
+      ).toBe(4);
     } finally {
       await worker?.close();
       await built?.app.close();

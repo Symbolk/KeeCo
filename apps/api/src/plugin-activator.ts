@@ -1,4 +1,4 @@
-import type { Context, Fiber, Plugin } from 'cordis';
+import type { Context, Fiber, Plugin } from '@keeco/cordis';
 import { PluginActivationCleanupError } from '@keeco/plugin-platform';
 import type {
   PluginActivationHandle,

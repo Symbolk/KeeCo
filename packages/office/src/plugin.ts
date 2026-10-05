@@ -1,5 +1,6 @@
-import { Service, type Context, type Plugin } from 'cordis';
-import type { DocumentActor } from '@keeco/document';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
+import { DocumentError, type DocumentActor } from '@keeco/document';
+import { createHash } from 'node:crypto';
 import '@keeco/document';
 import {
   OfficeService,
@@ -7,12 +8,14 @@ import {
   type OfficeServiceOptions
 } from './service.js';
 import { ComputeHost, type ComputeHostOptions } from './worker-host.js';
+import { FORMATS, type OfficeFormat } from './formats.js';
+import { attachmentTextFromInspection, type AttachmentTextExtraction } from './attachment-text.js';
 
 export interface OfficePluginOptions extends Omit<OfficeServiceOptions, 'compute'> {
   computeOptions?: ComputeHostOptions;
 }
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     office: OfficeHost;
   }
@@ -31,7 +34,10 @@ export class OfficeHost extends Service {
   private closePromise: Promise<void> | null = null;
   released = false;
 
-  constructor(ctx: Context, options: OfficePluginOptions) {
+  constructor(
+    ctx: Context,
+    private readonly options: OfficePluginOptions
+  ) {
     super(ctx, 'office');
     if (!options.store || !options.attachments || !options.installationAuthorizer)
       throw new Error('Office Cordis plugin requires Document, attachments and authorization');
@@ -40,6 +46,9 @@ export class OfficeHost extends Service {
       store: options.store,
       attachments: options.attachments,
       installationAuthorizer: options.installationAuthorizer,
+      ...(options.onHumanVersionCommitted
+        ? { onHumanVersionCommitted: options.onHumanVersionCommitted }
+        : {}),
       ...(options.now ? { now: options.now } : {}),
       compute: (job, signal) =>
         this.compute.run<{ document: Uint8Array; metadata: unknown }>(job, signal)
@@ -65,6 +74,74 @@ export class OfficeHost extends Service {
 
   invoke(actor: DocumentActor, operation: string, body: string, key: string) {
     return this.enter(() => this.service.invoke(actor, operation, body, key));
+  }
+
+  /** Trusted read-only parser entry, with owner-scoped bytes and the same bounded compute host. */
+  extractAttachmentText(
+    actor: DocumentActor,
+    attachmentId: string
+  ): Promise<AttachmentTextExtraction> {
+    return this.enter(async () => {
+      const attachment = await this.options.attachments.read(actor, attachmentId);
+      const contentDigest = `sha256:${createHash('sha256').update(attachment.content).digest('hex')}`;
+      const cacheId = `parsed_${createHash('sha256')
+        .update(
+          JSON.stringify([
+            actor.tenantId,
+            actor.userId,
+            attachmentId,
+            contentDigest,
+            'office-inspect-v1'
+          ])
+        )
+        .digest('hex')}`;
+      try {
+        const cached = await this.options.attachments.read(actor, cacheId);
+        const parsed: unknown = JSON.parse(new TextDecoder().decode(cached.content));
+        if (
+          parsed &&
+          typeof parsed === 'object' &&
+          'text' in parsed &&
+          typeof parsed.text === 'string' &&
+          'truncated' in parsed &&
+          typeof parsed.truncated === 'boolean' &&
+          'parserVersion' in parsed &&
+          parsed.parserVersion === 'office-inspect-v1' &&
+          'contentDigest' in parsed &&
+          parsed.contentDigest === contentDigest &&
+          'parseDigest' in parsed &&
+          parsed.parseDigest === `sha256:${createHash('sha256').update(parsed.text).digest('hex')}`
+        )
+          return parsed as AttachmentTextExtraction;
+        throw new Error('附件解析缓存与来源不一致。');
+      } catch (error) {
+        if (!(error instanceof DocumentError) || error.code !== 'document_not_found') throw error;
+      }
+      const extension = attachment.name.split('.').at(-1)?.toLowerCase();
+      const format =
+        extension && Object.hasOwn(FORMATS, extension) ? (extension as OfficeFormat) : null;
+      if (!format || !['pdf', 'docx', 'xlsx', 'pptx'].includes(format))
+        throw new Error('该附件格式暂不支持文本提取。');
+      const result = await this.compute.run<{ metadata: unknown }>({
+        operation: 'inspect',
+        format,
+        content: attachment.content
+      });
+      const parsed = attachmentTextFromInspection(format, result.metadata);
+      const extracted: AttachmentTextExtraction = {
+        ...parsed,
+        parserVersion: 'office-inspect-v1',
+        contentDigest,
+        parseDigest: `sha256:${createHash('sha256').update(parsed.text).digest('hex')}`
+      };
+      await this.options.attachments.publish(
+        actor,
+        cacheId,
+        `${attachment.name}.parsed.json`,
+        new TextEncoder().encode(JSON.stringify(extracted))
+      );
+      return extracted;
+    });
   }
 
   close(): Promise<void> {

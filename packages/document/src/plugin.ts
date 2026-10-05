@@ -1,4 +1,4 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { DocumentStore } from './store.js';
 
 export interface DocumentService {
@@ -7,7 +7,7 @@ export interface DocumentService {
   close(): Promise<void>;
 }
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     document: DocumentService;
   }

@@ -3,8 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CollaborationRunView } from '@tlaic/shared/api';
 import {
   CollaborationRunMessages,
-  collaborationAssistantReferences,
-  collaborationAssistantSearchItems,
+  collaborationAgentReferences,
+  collaborationAgentSearchItems,
   collaborationHostAnchor,
   collaborationInteractionAnchor,
   collaborationRunUserInputSearchItems,
@@ -178,7 +178,7 @@ describe('chronological collaboration messages', () => {
   });
   const messageText = (container: HTMLElement) =>
     [...container.querySelectorAll('[data-surface="message"]')].map(
-      (message) => message.querySelector('.agent-home-assistant-reply')?.textContent
+      (message) => message.querySelector('.agent-home-agent-reply')?.textContent
     );
 
   it.each(['host', 'agent'] as const)(
@@ -390,7 +390,7 @@ describe('chronological collaboration messages', () => {
         node.getAttribute('data-message-author')
       )
     ).toEqual(['KeeCo', '检索助手', '核验助手', '检索助手']);
-    const anchors = [...container.querySelectorAll('[data-assistant-message-id]')].map(
+    const anchors = [...container.querySelectorAll('[data-agent-message-id]')].map(
       (node) => node.id
     );
     expect(new Set(anchors).size).toBe(anchors.length);
@@ -932,10 +932,8 @@ describe('CollaborationRunMessages', () => {
     expect(screen.queryByLabelText('执行结果')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '复制回复' }));
     expect(onCopy).toHaveBeenCalledWith('**检索结果**');
-    expect(collaborationAssistantReferences(value)[0]?.author).toBe('检索助手');
-    expect(collaborationAssistantSearchItems(value)[0]?.id).toBe(
-      collaborationHostAnchor(value.runId)
-    );
+    expect(collaborationAgentReferences(value)[0]?.author).toBe('检索助手');
+    expect(collaborationAgentSearchItems(value)[0]?.id).toBe(collaborationHostAnchor(value.runId));
     expect(value.status).toBe('partial');
   });
 
@@ -974,7 +972,7 @@ describe('CollaborationRunMessages', () => {
     ];
     render(<CollaborationRunMessages run={value} />);
     expect(screen.queryByLabelText('任务结果')).toBeNull();
-    expect(collaborationAssistantReferences(value)).toEqual([]);
+    expect(collaborationAgentReferences(value)).toEqual([]);
   });
   it('shows one agent progress indicator without repeating runtime and startup progress', () => {
     const value = run();
@@ -1054,7 +1052,7 @@ describe('CollaborationRunMessages', () => {
       document.querySelector('.collaboration-message-avatar.is-host')?.getAttribute('src')
     ).toBe('/collaboration/keeco-ai-avatar.svg');
     expect(
-      screen.getByLabelText('任务结果').querySelector('.agent-home-assistant-reply')?.textContent
+      screen.getByLabelText('任务结果').querySelector('.agent-home-agent-reply')?.textContent
     ).toBe('简洁的回复');
   });
 
@@ -1086,7 +1084,7 @@ describe('CollaborationRunMessages', () => {
     expect(screen.queryByRole('group', { name: /^调用 / })).toBeNull();
     expect(screen.queryByRole('button', { name: '整理为事项' })).toBeNull();
     expect(
-      screen.getByLabelText('任务结果').querySelector('.agent-home-assistant-reply')?.textContent
+      screen.getByLabelText('任务结果').querySelector('.agent-home-agent-reply')?.textContent
     ).toBe('核验结论');
   });
 
@@ -1167,18 +1165,18 @@ describe('CollaborationRunMessages', () => {
     expect(result.closest('.collaboration-agent-span')).toBeNull();
     expect(within(result).getByText('核验结论')).toBeTruthy();
     expect(screen.getAllByText('核验结论')).toHaveLength(1);
-    expect(task.querySelectorAll('[data-assistant-message-id]')).toHaveLength(0);
+    expect(task.querySelectorAll('[data-agent-message-id]')).toHaveLength(0);
     expect(within(task).getAllByLabelText('回复操作')).toHaveLength(1);
     fireEvent.click(within(task).getByRole('button', { name: '复制回复' }));
     fireEvent.click(within(task).getByRole('button', { name: '引用消息' }));
     expect(onCopy).toHaveBeenCalledWith('核验结论');
     expect(onToggleReference).toHaveBeenCalledWith({
-      id: 'run-1:assistant',
-      role: 'assistant',
+      id: 'run-1:agent',
+      role: 'agent',
       author: 'KeeCo',
       content: '核验结论'
     });
-    expect(collaborationAssistantReferences(value)).toHaveLength(1);
+    expect(collaborationAgentReferences(value)).toHaveLength(1);
     expect(within(task).queryByRole('button', { name: '整理为事项' })).toBeNull();
   });
 
@@ -1201,7 +1199,7 @@ describe('CollaborationRunMessages', () => {
     rerender(<CollaborationRunMessages run={settled} onCopy={vi.fn()} />);
     expect(screen.queryByRole('progressbar', { name: '核验助手执行进度' })).toBeNull();
     expect(
-      screen.getByLabelText('任务结果').querySelector('.agent-home-assistant-reply')?.textContent
+      screen.getByLabelText('任务结果').querySelector('.agent-home-agent-reply')?.textContent
     ).toBe('核验结论');
     expect(screen.getAllByLabelText('回复操作')).toHaveLength(1);
   });
@@ -1819,7 +1817,7 @@ describe('CollaborationRunMessages', () => {
     expect(onCopy).toHaveBeenCalledWith('核验结论');
     expect(onToggleReference).toHaveBeenCalledWith(
       expect.objectContaining({
-        id: 'run-1:assistant',
+        id: 'run-1:agent',
         author: 'KeeCo',
         content: '核验结论'
       })
@@ -1862,13 +1860,13 @@ describe('CollaborationRunMessages', () => {
   it('keeps an unmatched final result with the host and preserves reference identities on replay', () => {
     const value = run();
     value.result = { answer: '主持人最终汇总' };
-    const before = collaborationAssistantReferences(value);
+    const before = collaborationAgentReferences(value);
     render(<CollaborationRunMessages run={value} history />);
     const result = screen.getByText('主持人最终汇总').closest('section')!;
     expect(result.textContent).toContain('主持人最终汇总');
     expect(result.id.startsWith(collaborationHostAnchor(value.runId))).toBe(true);
-    expect(collaborationAssistantReferences({ ...value })).toEqual(before);
-    expect(collaborationAssistantSearchItems(value)).toEqual([
+    expect(collaborationAgentReferences({ ...value })).toEqual(before);
+    expect(collaborationAgentSearchItems(value)).toEqual([
       {
         id: collaborationHostAnchor(value.runId),
         author: 'KeeCo',
@@ -1912,13 +1910,11 @@ describe('CollaborationRunMessages', () => {
       expect(screen.queryByText('主持人 · 规划')).toBeNull();
       const reply = document.getElementById(collaborationStepAnchor(value.runId, 'search'));
       if (output) expect(reply?.textContent).toContain(output);
-      else expect(reply?.querySelector('.agent-home-assistant-reply') ?? null).toBeNull();
+      else expect(reply?.querySelector('.agent-home-agent-reply') ?? null).toBeNull();
       expect(screen.queryByRole('region', { name: '主持人总结' })).toBeNull();
       expect(screen.getByLabelText('执行遇到问题').textContent).toContain(value.failure.message);
       expect(screen.queryByRole('alert')).toBeNull();
-      expect(collaborationAssistantReferences(value).some((ref) => ref.author === 'KeeCo')).toBe(
-        false
-      );
+      expect(collaborationAgentReferences(value).some((ref) => ref.author === 'KeeCo')).toBe(false);
       expect(screen.queryByText(/此步骤执行失败|请查看调用记录/u)).toBeNull();
     }
   );
@@ -1966,7 +1962,7 @@ describe('CollaborationRunMessages', () => {
       const reply = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
       expect(within(reply).getByText('已接收任务，但未执行工作流。')).toBeTruthy();
       expect(screen.getByLabelText('执行遇到问题').textContent).toContain('智能体运行环境准备失败');
-      expect(reply.querySelector('.agent-home-assistant-reply')?.textContent).not.toContain(
+      expect(reply.querySelector('.agent-home-agent-reply')?.textContent).not.toContain(
         '智能体运行环境准备失败'
       );
       expect(within(reply).queryByRole('button', { name: '查看轨迹' })).toBeNull();
@@ -2124,14 +2120,14 @@ describe('CollaborationRunMessages', () => {
     ).toBeTruthy();
     expect(within(message).queryByText('office_open')).toBeNull();
     expect(within(message).getByText('KeeCo Office')).toBeTruthy();
-    expect(message.querySelector('.agent-home-assistant-reply')?.textContent ?? '').not.toContain(
+    expect(message.querySelector('.agent-home-agent-reply')?.textContent ?? '').not.toContain(
       'KeeCo Office'
     );
     expect(message.textContent).not.toContain('任务尚未完成');
     expect(message.textContent).not.toMatch(/documentId|digest|private-digest|version/u);
     expect(message.textContent).not.toMatch(/调用中|调用失败|内部步骤|实时更新/u);
-    expect(collaborationAssistantSearchItems(value)).toEqual([]);
-    expect(collaborationAssistantReferences(value)).toEqual([]);
+    expect(collaborationAgentSearchItems(value)).toEqual([]);
+    expect(collaborationAgentReferences(value)).toEqual([]);
   });
 
   it('keeps planner envelopes and lifecycle-only plugin bindings out of the transcript', () => {
@@ -2368,8 +2364,8 @@ describe('CollaborationRunMessages', () => {
     expect(onSelect).toHaveBeenCalledWith('整理成一页 PPT');
     fireEvent.click(screen.getByRole('button', { name: '复制回复' }));
     expect(onCopy).toHaveBeenCalledWith('结论已给出。');
-    expect(collaborationAssistantSearchItems(value)[0]?.content).toBe('结论已给出。');
-    expect(collaborationAssistantReferences(value)[0]?.content).toBe('结论已给出。');
+    expect(collaborationAgentSearchItems(value)[0]?.content).toBe('结论已给出。');
+    expect(collaborationAgentReferences(value)[0]?.content).toBe('结论已给出。');
     unmount();
 
     render(<CollaborationRunMessages run={value} history onSuggestionSelect={onSelect} />);
@@ -2488,8 +2484,8 @@ describe('body and trace boundary across snapshot formats', () => {
     expect(screen.getByText('文档已保存。')).toBeTruthy();
     expect(container.querySelector(`#${collaborationHostAnchor(value.runId)}`)).toBeTruthy();
     expect(value.planningOutputDeltas[0]?.text).toContain('先检查表格结构');
-    expect(collaborationAssistantReferences(value)[0]?.content).toBe('文档已保存。');
-    expect(collaborationAssistantSearchItems(value)[0]?.content).toBe('文档已保存。');
+    expect(collaborationAgentReferences(value)[0]?.content).toBe('文档已保存。');
+    expect(collaborationAgentSearchItems(value)[0]?.content).toBe('文档已保存。');
   });
   it.each(['capabilities', 'runtime', 'context', 'model', 'waiting_model'] as const)(
     'absorbs %s into the author execution status before output',

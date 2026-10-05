@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createInitialAgentSpec, createRunnableAssistantSpec } from './agentDraftFactory';
+import { createInitialAgentSpec, createRunnableAgentSpec } from './agentDraftFactory';
 import { collectPublishBlockers } from './publishReadiness';
 import { STUDIO_PENDING_MODEL_CATALOG_ID, STUDIO_PENDING_MODEL_ID } from './conversationalTemplate';
 
@@ -25,7 +25,7 @@ describe('collectPublishBlockers', () => {
   });
 
   it('blocks publish when model is still pending', () => {
-    const spec = createRunnableAssistantSpec({
+    const spec = createRunnableAgentSpec({
       key: 'agent-draft',
       name: '流程测试',
       goal: '目标',
@@ -44,7 +44,7 @@ describe('collectPublishBlockers', () => {
   it('allows publish when model and revision are ready', () => {
     const catalogId = 'catalog-glm';
     const digest = `sha256:${'b'.repeat(64)}`;
-    const spec = createRunnableAssistantSpec({
+    const spec = createRunnableAgentSpec({
       key: 'agent-ready',
       name: '可发布',
       goal: '目标说明',
@@ -67,7 +67,7 @@ describe('collectPublishBlockers', () => {
   });
 
   it('rejects a model without a matching captured publication digest', () => {
-    const spec = createRunnableAssistantSpec({
+    const spec = createRunnableAgentSpec({
       key: 'agent-stale',
       name: '待更新',
       goal: '目标说明',
@@ -104,7 +104,7 @@ describe('collectPublishBlockers', () => {
     ['debug', '试运行前请选择模型'],
     ['version', '生成版本前请选择模型']
   ] as const)('uses action-specific guidance for %s readiness', (purpose, expectedMessage) => {
-    const spec = createRunnableAssistantSpec({
+    const spec = createRunnableAgentSpec({
       key: `agent-${purpose}`,
       name: '流程测试',
       goal: '目标',

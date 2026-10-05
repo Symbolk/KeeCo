@@ -1,0 +1,216 @@
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, useLocation } from 'react-router-dom';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import FilesPage from './FilesPage';
+
+vi.mock('../../shared/agent/OfficePreview', () => ({
+  OfficePreviewSurface: ({
+    documentId,
+    attachmentId,
+    name,
+    onClose
+  }: {
+    documentId?: string;
+    attachmentId?: string;
+    name: string;
+    onClose: () => void;
+  }) => (
+    <div aria-label="文档渲染器" data-document-id={documentId} data-attachment-id={attachmentId}>
+      {name}
+      <button onClick={onClose}>关闭文档</button>
+    </div>
+  )
+}));
+
+const request = vi.hoisted(() => vi.fn());
+vi.mock('@tlaic/shared/api', () => ({ apiQuery: request }));
+vi.mock('../guestAccess', () => ({ useSignedIn: () => true, GuestAccessEmpty: () => null }));
+vi.mock('@tlaic/shared/auth', () => ({
+  useAuth: () => ({ status: 'authenticated' }),
+  useAuthChallenge: () => ({ requestLogin: vi.fn() })
+}));
+vi.mock('@tlaic/shared/hooks', () => ({
+  useKnowledgeBases: () => ({
+    data: [{ id: 'team-base', name: '团队资料库', itemCount: 2 }],
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
+  useMatters: () => ({
+    data: { data: [{ matterId: 'result', title: '协作成果' }] },
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  })
+}));
+
+const entry = (id: string, kind: string, name: string) => ({
+  id,
+  kind,
+  name,
+  mediaType: 'text/plain',
+  sizeBytes: 10,
+  version: 1,
+  updatedAt: '2026-09-27T00:00:00Z'
+});
+function BrowserHarness() {
+  const location = useLocation();
+  return (
+    <>
+      <FilesPage />
+      <output aria-label="页面地址">{location.pathname + location.search}</output>
+    </>
+  );
+}
+
+beforeEach(() => {
+  request.mockImplementation(async (path, options) =>
+    path.endsWith('/entry')
+      ? { ...entry('doc', 'document', '调研报告'), preview: '报告正文' }
+      : {
+          ancestors: options.query.parentId ? [{ id: 'folder', name: '项目资料' }] : [],
+          hasMore: false,
+          directoriesReady: true,
+          data: options.query.parentId
+            ? [entry('doc', 'document', '调研报告')]
+            : [entry('folder', 'folder', '项目资料')]
+        }
+  );
+});
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+describe('desktop-style file browser', () => {
+  it('keeps the same sidebar mounted across personal, team and results views', async () => {
+    render(
+      <MemoryRouter initialEntries={['/files']}>
+        <BrowserHarness />
+      </MemoryRouter>
+    );
+    await screen.findByRole('link', { name: /项目资料/ });
+    const sidebar = screen.getByRole('complementary', { name: '工作空间位置' });
+    const navigation = within(sidebar);
+    fireEvent.click(navigation.getByRole('button', { name: '团队空间' }));
+    expect(screen.getByRole('complementary', { name: '工作空间位置' })).toBe(sidebar);
+    expect(navigation.getByRole('button', { name: '团队空间' }).getAttribute('aria-current')).toBe(
+      'page'
+    );
+    expect(screen.getByRole('link', { name: /团队资料库/ }).getAttribute('href')).toContain(
+      'scope=tenant'
+    );
+    fireEvent.click(navigation.getByRole('button', { name: '工作成果' }));
+    expect(screen.getByRole('complementary', { name: '工作空间位置' })).toBe(sidebar);
+    expect(navigation.getByRole('button', { name: '工作成果' }).getAttribute('aria-current')).toBe(
+      'page'
+    );
+    expect(screen.getByRole('link', { name: /协作成果/ })).toBeTruthy();
+    let finishLoading!: (value: unknown) => void;
+    request.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishLoading = resolve;
+      })
+    );
+    fireEvent.click(navigation.getByRole('button', { name: '个人空间' }));
+    expect(screen.getByText('正在加载文件…')).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: '工作空间位置' })).toBe(sidebar);
+    finishLoading({
+      data: [entry('folder', 'folder', '项目资料')],
+      ancestors: [],
+      hasMore: false,
+      directoriesReady: true
+    });
+    await screen.findByRole('link', { name: /项目资料/ });
+    expect(screen.getByRole('complementary', { name: '工作空间位置' })).toBe(sidebar);
+    expect(navigation.getByRole('button', { name: '个人空间' }).getAttribute('aria-current')).toBe(
+      'page'
+    );
+  });
+  it('defaults to folder tiles and preserves list mode while navigating', async () => {
+    const { container } = render(
+      <MemoryRouter initialEntries={['/files']}>
+        <BrowserHarness />
+      </MemoryRouter>
+    );
+    await screen.findByRole('link', { name: /项目资料/ });
+    expect(container.querySelector('.files-list-grid')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '列表视图' }));
+    expect(container.querySelector('.files-list-list')).toBeTruthy();
+    fireEvent.click(screen.getByRole('link', { name: /项目资料/ }));
+    await screen.findByRole('link', { name: /调研报告/ });
+    expect(screen.getByRole('button', { name: '列表视图' }).getAttribute('aria-pressed')).toBe(
+      'true'
+    );
+    fireEvent.click(screen.getByRole('link', { name: /调研报告/ }));
+    await screen.findByLabelText('文档渲染器');
+    expect(screen.getByRole('button', { name: '列表视图' }).getAttribute('aria-pressed')).toBe(
+      'true'
+    );
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
+        name: '我的文件'
+      })
+    );
+    await screen.findByRole('link', { name: /项目资料/ });
+    expect(screen.getByLabelText('页面地址').textContent).toBe('/files?layout=list');
+  });
+  it('opens file content and shows details only on request', async () => {
+    render(
+      <MemoryRouter initialEntries={['/files']}>
+        <BrowserHarness />
+      </MemoryRouter>
+    );
+    fireEvent.click(await screen.findByRole('link', { name: /项目资料/ }));
+    fireEvent.click(await screen.findByRole('link', { name: /调研报告/ }));
+    expect((await screen.findByLabelText('文档渲染器')).getAttribute('data-document-id')).toBe(
+      'doc'
+    );
+    expect(screen.queryByRole('complementary', { name: '文件详情' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '详情' }));
+    expect(screen.getByRole('complementary', { name: '文件详情' })).toBeTruthy();
+    const destination = '/files?folderId=folder&fileKind=document&fileId=doc';
+    expect(screen.getByLabelText('页面地址').textContent).toBe(destination);
+    expect(request.mock.calls.some(([, options]) => options.query?.parentId === 'folder')).toBe(
+      true
+    );
+  });
+  it('opens attachments with their attachment identity and returns to the same folder', async () => {
+    request.mockImplementation(async (path) =>
+      path.endsWith('/entry')
+        ? entry('attachment', 'attachment', '资料.pdf')
+        : { data: [], ancestors: [], hasMore: false, directoriesReady: true }
+    );
+    render(
+      <MemoryRouter
+        initialEntries={[
+          '/files?folderId=folder&fileKind=attachment&fileId=attachment&layout=list'
+        ]}
+      >
+        <BrowserHarness />
+      </MemoryRouter>
+    );
+    expect((await screen.findByLabelText('文档渲染器')).getAttribute('data-attachment-id')).toBe(
+      'attachment'
+    );
+    fireEvent.click(screen.getByRole('button', { name: '关闭文档' }));
+    expect(screen.getByLabelText('页面地址').textContent).toBe(
+      '/files?folderId=folder&layout=list'
+    );
+    expect(screen.queryByLabelText('文档渲染器')).toBeNull();
+  });
+  it('returns to the root from breadcrumbs without duplicate navigation controls', async () => {
+    render(
+      <MemoryRouter initialEntries={['/files']}>
+        <BrowserHarness />
+      </MemoryRouter>
+    );
+    fireEvent.click(await screen.findByRole('link', { name: /项目资料/ }));
+    await screen.findByRole('link', { name: /调研报告/ });
+    expect(screen.queryByRole('button', { name: '上一级文件夹' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '我的文件' }));
+    await screen.findByRole('link', { name: /项目资料/ });
+    await waitFor(() => expect(screen.queryByRole('link', { name: /调研报告/ })).toBeNull());
+    expect(screen.getByLabelText('页面地址').textContent).toBe('/files');
+  });
+});

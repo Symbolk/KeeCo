@@ -86,6 +86,9 @@
       "path": "packages/redis"
     },
     {
+      "path": "packages/session"
+    },
+    {
       "path": "packages/secrets"
     },
     {
@@ -123,6 +126,24 @@
     },
     {
       "path": "packages/automation"
+    },
+    {
+      "path": "packages/harness"
+    },
+    {
+      "path": "packages/cosmokit"
+    },
+    {
+      "path": "packages/schemastery"
+    },
+    {
+      "path": "packages/cordis"
+    },
+    {
+      "path": "packages/cordis-plugin-loader"
+    },
+    {
+      "path": "packages/cordis-plugin-include"
     }
   ]
 }

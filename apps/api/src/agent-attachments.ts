@@ -19,6 +19,10 @@ import {
 
 export interface AgentAttachmentRouteOptions {
   attachments: DocumentAttachments | null;
+  extractAttachmentText?: (
+    actor: DocumentActor,
+    id: string
+  ) => Promise<import('@keeco/office').AttachmentTextExtraction>;
 }
 
 const ERROR_STATUS: Record<string, number> = {
@@ -54,13 +58,17 @@ function isTextual(mediaType: string): boolean {
   return TEXT_MEDIA_PREFIXES.some((p) => base.startsWith(p)) || TEXT_MEDIA_TYPES.has(base);
 }
 
-function attachmentView(attachment: DocumentAttachment): Record<string, unknown> {
+function attachmentView(
+  attachment: DocumentAttachment,
+  extracted?: import('@keeco/office').AttachmentTextExtraction | { error: string }
+): Record<string, unknown> {
   const content = attachment.content;
   const contentDigest = `sha256:${createHash('sha256').update(content).digest('hex')}`;
   const textual = isTextual(attachment.mediaType);
-  const text = textual ? content.toString('utf8') : '';
-  const extractedCharacters = textual ? text.length : 0;
-  const parseDigest = textual ? `sha256:${createHash('sha256').update(text).digest('hex')}` : '';
+  const parsed = extracted && !('error' in extracted) ? extracted : null;
+  const text = textual ? content.toString('utf8') : (parsed?.text ?? '');
+  const ready = textual || parsed !== null;
+  const parseDigest = ready ? `sha256:${createHash('sha256').update(text).digest('hex')}` : '';
   return {
     id: attachment.id,
     name: attachment.name,
@@ -68,11 +76,13 @@ function attachmentView(attachment: DocumentAttachment): Record<string, unknown>
     sizeBytes: content.length,
     contentDigest,
     ...(parseDigest !== '' ? { parseDigest } : {}),
-    storedCharacters: textual ? text.length : 0,
-    extractedCharacters,
-    truncated: false,
-    status: textual ? 'ready' : 'pending',
-    ...(textual ? { preview: text.length > 200 ? `${text.slice(0, 200)}…` : text } : {}),
+    storedCharacters: text.length,
+    extractedCharacters: text.length,
+    truncated: parsed?.truncated ?? false,
+    status: ready ? 'ready' : extracted ? 'failed' : 'pending',
+    ...(extracted && 'error' in extracted ? { error: extracted.error } : {}),
+    ...(parsed ? { parserVersion: parsed.parserVersion } : {}),
+    ...(ready ? { preview: text.length > 200 ? `${text.slice(0, 200)}…` : text } : {}),
     createdAt: new Date().toISOString()
   };
 }
@@ -80,9 +90,12 @@ function attachmentView(attachment: DocumentAttachment): Record<string, unknown>
 function textWindow(
   attachment: DocumentAttachment,
   offset: number,
-  limit: number
+  limit: number,
+  parsed?: import('@keeco/office').AttachmentTextExtraction
 ): Record<string, unknown> {
-  const text = isTextual(attachment.mediaType) ? attachment.content.toString('utf8') : '';
+  const text = isTextual(attachment.mediaType)
+    ? attachment.content.toString('utf8')
+    : (parsed?.text ?? '');
   const contentDigest = `sha256:${createHash('sha256').update(attachment.content).digest('hex')}`;
   const parseDigest = `sha256:${createHash('sha256').update(text).digest('hex')}`;
   const slice = text.slice(offset, offset + limit);
@@ -91,10 +104,10 @@ function textWindow(
     id: attachment.id,
     contentDigest,
     parseDigest,
-    parseStatus: isTextual(attachment.mediaType) ? 'ready' : 'pending',
+    parseStatus: isTextual(attachment.mediaType) || parsed ? 'ready' : 'pending',
     extractedCharacters: text.length,
     storedCharacters: text.length,
-    sourceTruncated: false,
+    sourceTruncated: parsed?.truncated ?? false,
     offset,
     nextOffset: nextOffset < text.length ? nextOffset : 0,
     content: slice
@@ -106,6 +119,15 @@ export function registerAgentAttachmentRoutes(
   options: AgentAttachmentRouteOptions
 ): void {
   const { attachments } = options;
+  const viewOf = async (actor: DocumentActor, attachment: DocumentAttachment) => {
+    if (isTextual(attachment.mediaType) || !options.extractAttachmentText)
+      return attachmentView(attachment);
+    try {
+      return attachmentView(attachment, await options.extractAttachmentText(actor, attachment.id));
+    } catch {
+      return attachmentView(attachment, { error: '附件解析失败或格式不受支持。' });
+    }
+  };
 
   // The multipart/form-data parser is registered once in the knowledge
   // module (document uploads share the same 30 MiB body limit); registering
@@ -183,7 +205,7 @@ export function registerAgentAttachmentRoutes(
     // publish() persists the bytes and returns the record WITHOUT the content
     // (like the Document port's other writers) — the response view digests
     // the uploaded buffer, not the empty echo.
-    return reply.code(201).send(attachmentView({ ...published, content }));
+    return reply.code(201).send(await viewOf(actor, { ...published, content }));
   };
 
   const detail: RouteHandlerMethod = async (request, reply) => {
@@ -206,7 +228,7 @@ export function registerAgentAttachmentRoutes(
       }
       return fail(reply, request, 404, 'document_not_found', 'Attachment not found.');
     }
-    return reply.header('cache-control', 'no-store').send(attachmentView(attachment));
+    return reply.header('cache-control', 'no-store').send(await viewOf(actor, attachment));
   };
 
   const textContent: RouteHandlerMethod = async (request, reply) => {
@@ -221,7 +243,21 @@ export function registerAgentAttachmentRoutes(
     if (attachment === null) {
       return fail(reply, request, 404, 'document_not_found', 'Attachment not found.');
     }
-    if (!isTextual(attachment.mediaType)) {
+    let parsed: import('@keeco/office').AttachmentTextExtraction | undefined;
+    if (!isTextual(attachment.mediaType) && options.extractAttachmentText) {
+      try {
+        parsed = await options.extractAttachmentText(actor, attachment.id);
+      } catch {
+        return fail(
+          reply,
+          request,
+          422,
+          'agent_attachment_parse_failed',
+          '附件解析失败或格式不受支持。'
+        );
+      }
+    }
+    if (!isTextual(attachment.mediaType) && !parsed) {
       return fail(
         reply,
         request,
@@ -235,7 +271,32 @@ export function registerAgentAttachmentRoutes(
       50_000,
       Math.max(1, Number.parseInt(query['limit'] ?? '20000', 10) || 20_000)
     );
-    return reply.header('cache-control', 'no-store').send(textWindow(attachment, offset, limit));
+    const window = textWindow(attachment, offset, limit, parsed);
+    // G5 parse recovery: a caller that pinned the content/parse digests (the
+    // values an earlier window returned) must never receive a DIFFERENT
+    // version spliced into the same paged read — a refresh resumes the same
+    // digest pair or fails honestly. Unpinned first reads stay open.
+    const pinnedContent = query['contentDigest']?.trim() || undefined;
+    const pinnedParse = query['parseDigest']?.trim() || undefined;
+    if (pinnedContent && pinnedContent !== window.contentDigest) {
+      return fail(
+        reply,
+        request,
+        409,
+        'attachment_content_changed',
+        '附件内容已更新，请重新读取。'
+      );
+    }
+    if (pinnedParse && pinnedParse !== window.parseDigest) {
+      return fail(
+        reply,
+        request,
+        409,
+        'attachment_parse_changed',
+        '附件解析版本已更新，请重新读取。'
+      );
+    }
+    return reply.header('cache-control', 'no-store').send(window);
   };
 
   const retryParse: RouteHandlerMethod = async (request, reply) => {
@@ -251,7 +312,7 @@ export function registerAgentAttachmentRoutes(
     }
     // Retry is idempotent for text types (extraction is deterministic);
     // binary formats honestly stay pending until P14 adapters land.
-    return reply.send(attachmentView(attachment));
+    return reply.send(await viewOf(actor, attachment));
   };
 
   const download: RouteHandlerMethod = async (request, reply) => {

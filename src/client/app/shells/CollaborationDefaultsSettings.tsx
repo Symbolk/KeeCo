@@ -4,6 +4,7 @@ import {
   Check,
   ChevronRight,
   ExternalLink,
+  House,
   Info,
   Link2,
   LogOut,
@@ -18,6 +19,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@tlaic/shared/auth';
+import { AccountWorkContexts } from '../../shared/auth/AccountWorkContexts';
 import { languageOptions, type LanguageCode } from '@tlaic/shared/domain/i18n';
 import {
   useCollaborationDefaultsQuery,
@@ -36,7 +38,8 @@ import {
   type AsrProviderKey
 } from '@tlaic/shared/api';
 import { AdvancedSettings, AppearanceSettings, NameAvatar } from '@tlaic/shared/ui';
-import DesktopStyleSettings from '../desktop/DesktopStyleSettings';
+import DesktopStyleSettings, { styleNames } from '../desktop/DesktopStyleSettings';
+import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import {
   useCollaborationDefaults,
   collaborationDefaultsFromWire,
@@ -85,11 +88,18 @@ const settingsSelectPopup = {
   styles: { popup: { root: { zIndex: 1800 } } }
 };
 
-const settingsSectionIds = new Set(['appearance', 'collaboration', 'channels', 'account', 'about']);
+const settingsSectionIds = new Set([
+  'overview',
+  'appearance',
+  'collaboration',
+  'channels',
+  'account',
+  'about'
+]);
 
 function sectionFromSearch(search: string): string {
   const requested = new URLSearchParams(search).get('section') ?? '';
-  return settingsSectionIds.has(requested) ? requested : 'appearance';
+  return settingsSectionIds.has(requested) ? requested : 'overview';
 }
 
 const appVersion = (import.meta.env.VITE_APP_VERSION ?? '').trim();
@@ -125,8 +135,9 @@ export function CollaborationDefaultsSettingsPage() {
   const location = useLocation();
   const navigate = useNavigate();
   const settingsNavHost = useAppFrame()?.settingsNavHost;
-  const { status, logout } = useAuth();
+  const { status, logout, user } = useAuth();
   const signedIn = status === 'authenticated';
+  const { style: desktopStyle } = useDesktopStyle();
   const {
     themeMode,
     resolvedThemeMode,
@@ -281,8 +292,10 @@ export function CollaborationDefaultsSettingsPage() {
       <div className="app-settings-page-body">
         <AdvancedSettings
           variant="page"
-          showSectionTitle={false}
+          showSectionTitle
           title={t('settings.common.root')}
+          navTitle={t('settings.common.root')}
+          navDescription="按你的习惯配置 KeeCo"
           activeSection={section}
           onSectionChange={handleSectionChange}
           searchPlaceholder={t('settings.common.searchPlaceholder')}
@@ -290,8 +303,31 @@ export function CollaborationDefaultsSettingsPage() {
           navHost={settingsNavHost}
           sections={[
             {
+              id: 'overview',
+              label: '主页',
+              description: '查看当前配置，快速进入常用设置。',
+              icon: <House size={16} />,
+              keywords: ['主页', '概览', '设置'],
+              content: (
+                <SettingsOverview
+                  userName={user?.name}
+                  userDetail={signedIn ? user?.email : undefined}
+                  styleLabel={styleNames[desktopStyle]}
+                  languageLabel={
+                    languageOptions.find((option) => option.value === currentLanguage)?.label ??
+                    currentLanguage
+                  }
+                  modelLabel={
+                    modelOptions.find((option) => option.value === modelValue)?.label ?? modelValue
+                  }
+                  onSectionChange={handleSectionChange}
+                />
+              )
+            },
+            {
               id: 'appearance',
               label: t('settings.tabs.appearance'),
+              description: '调整桌面风格、语言、主题和文字显示。',
               icon: <Palette size={16} />,
               keywords: [
                 '主题',
@@ -331,6 +367,7 @@ export function CollaborationDefaultsSettingsPage() {
             {
               id: 'collaboration',
               label: '协作',
+              description: '为新协作设定模型、执行权限和语音输入。',
               icon: <Bot size={16} />,
               keywords: ['模型', '权限', '推理', '速度', '协作'],
               content: (
@@ -589,6 +626,7 @@ export function CollaborationDefaultsSettingsPage() {
             {
               id: 'channels',
               label: '渠道绑定',
+              description: '管理接收与发送消息的外部渠道。',
               icon: <Link2 size={16} />,
               keywords: ['渠道', '绑定', '微信', 'Telegram', '机器人'],
               content: signedIn ? (
@@ -600,6 +638,7 @@ export function CollaborationDefaultsSettingsPage() {
             {
               id: 'account',
               label: t('settings.tabs.account'),
+              description: '查看身份信息并管理登录安全。',
               icon: <UserRound size={16} />,
               keywords: ['账号', '安全', '个人资料', '角色', '退出'],
               content: signedIn ? (
@@ -611,6 +650,7 @@ export function CollaborationDefaultsSettingsPage() {
             {
               id: 'about',
               label: '关于',
+              description: '查看 KeeCo 版本、产品文档和更新记录。',
               icon: <Info size={16} />,
               keywords: ['关于', '版本', '文档', 'KeeCo'],
               content: <AboutSettingsPanel />
@@ -619,6 +659,76 @@ export function CollaborationDefaultsSettingsPage() {
         />
       </div>
     </main>
+  );
+}
+
+function SettingsOverview({
+  userName,
+  userDetail,
+  styleLabel,
+  languageLabel,
+  modelLabel,
+  onSectionChange
+}: {
+  userName?: string;
+  userDetail?: string;
+  styleLabel: string;
+  languageLabel: string;
+  modelLabel: string;
+  onSectionChange: (section: string) => void;
+}) {
+  const shortcuts = [
+    { id: 'appearance', label: '外观', detail: `${styleLabel} · ${languageLabel}`, icon: Palette },
+    { id: 'collaboration', label: '协作', detail: `默认模型：${modelLabel}`, icon: Bot },
+    { id: 'channels', label: '渠道绑定', detail: '连接消息与工作空间', icon: Link2 },
+    { id: 'account', label: '账号与安全', detail: '身份、密码与登录', icon: Shield }
+  ];
+
+  return (
+    <div className="app-settings-overview">
+      <section className="app-settings-overview-profile" aria-label="当前账号">
+        <span className="app-settings-overview-avatar" aria-hidden="true">
+          {userName ? <NameAvatar fullText={userName} size={54} /> : <UserRound size={27} />}
+        </span>
+        <div>
+          <span>当前账号</span>
+          <strong>{userName || '尚未登录'}</strong>
+          <small>{userDetail || '登录后可同步账号与协作设置'}</small>
+        </div>
+        <button type="button" onClick={() => onSectionChange('account')}>
+          账号与安全 <ChevronRight size={16} aria-hidden />
+        </button>
+      </section>
+      <div className="app-settings-overview-heading">
+        <h3>常用设置</h3>
+        <span>选择一个类别继续</span>
+      </div>
+      <div className="app-settings-overview-grid">
+        {shortcuts.map((shortcut) => {
+          const Icon = shortcut.icon;
+          return (
+            <button key={shortcut.id} type="button" onClick={() => onSectionChange(shortcut.id)}>
+              <span className="app-settings-overview-shortcut-icon">
+                <Icon size={20} aria-hidden />
+              </span>
+              <span className="app-settings-overview-shortcut-copy">
+                <strong>{shortcut.label}</strong>
+                <small>{shortcut.detail}</small>
+              </span>
+              <ChevronRight size={17} aria-hidden />
+            </button>
+          );
+        })}
+      </div>
+      <button
+        className="app-settings-overview-about"
+        type="button"
+        onClick={() => onSectionChange('about')}
+      >
+        <Info size={17} aria-hidden />
+        关于 KeeCo <ChevronRight size={16} aria-hidden />
+      </button>
+    </div>
   );
 }
 
@@ -677,6 +787,7 @@ function AccountSettingsPanel({ onLogout }: { onLogout: () => void }) {
           </Popconfirm>
         </div>
       </section>
+      <AccountWorkContexts />
       <section className="tlaic-appearance-row-panel">
         <div className="app-settings-row">
           <div className="app-settings-row-title">

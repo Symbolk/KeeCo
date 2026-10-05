@@ -1,6 +1,7 @@
 import { Alert, Button, Modal } from 'antd';
 import { Ban, Plug } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import type { ReactNode } from 'react';
 import type {
   CollaborationPluginCatalogView,
   CollaborationPluginGroupView,
@@ -12,12 +13,21 @@ import {
   useCollaborationPlugins,
   useReviseCollaborationPlugins
 } from '@tlaic/shared/hooks';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
-import { CommunityProductCard, executionItemToDisplay } from '@tlaic/shared/pluginMarket';
+import {
+  CatalogBrowseControls,
+  CatalogItem,
+  CatalogViewControls,
+  type CatalogLayout,
+  useResponsiveModalWidth
+} from '@tlaic/shared/ui';
 import { PluginDetailPanel } from './PluginDetailDrawer';
-import { ExecutionPluginFacts } from './pluginPresentation';
+import { executionPluginCatalogItemData } from './pluginPresentation';
 import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';
 import './CollaborationPluginModal.css';
+import './collaborationCatalogList.css';
+
+type RuntimePluginFilter = 'all' | 'mounted' | 'available';
+type RuntimePluginSort = 'default' | 'name';
 
 interface CollaborationPluginPanelProps {
   enabled: boolean;
@@ -94,8 +104,13 @@ export function CollaborationPluginPanel({
     detachPluginIds: string[];
   } | null>(null);
   const [inspecting, setInspecting] = useState<ExecutionPluginCatalogItemView | null>(null);
+  const [catalogSearch, setCatalogSearch] = useState('');
+  const [catalogFilter, setCatalogFilter] = useState<RuntimePluginFilter>('all');
+  const [catalogSort, setCatalogSort] = useState<RuntimePluginSort>('default');
+  const [catalogLayout, setCatalogLayout] = useState<CatalogLayout>('list');
   const inspectPlugin = onInspectPlugin ?? setInspecting;
   const readOnly = run?.presentation?.lifecycle === 'terminal';
+  const activeCatalogFilter = readOnly && catalogFilter === 'available' ? 'all' : catalogFilter;
   const catalog = useCollaborationPluginCatalog({ enabled });
   const plugins = useCollaborationPlugins(run?.collaborationId, run?.runId, {
     enabled: enabled && Boolean(run),
@@ -110,6 +125,14 @@ export function CollaborationPluginPanel({
   });
   const revise = useReviseCollaborationPlugins();
   const groups = plugins.data?.groups ?? [];
+  const currentCordisPlugins = visiblePlugins(
+    plugins.data?.currentPlugins ??
+      (catalog.data?.items ?? []).filter(
+        (plugin) => plugin.cordisIdentity || plugin.contract === 'cordis.service'
+      ),
+    catalogSearch,
+    catalogSort
+  );
   const selectedRunPluginIds = useMemo(
     () => plugins.data?.selectedPluginIds ?? runPluginIds(run),
     [plugins.data?.selectedPluginIds, run]
@@ -124,6 +147,14 @@ export function CollaborationPluginPanel({
       selectedRunPluginIds.includes(plugin.id) &&
       plugin.contract !== 'harness.orchestrator.v1'
   );
+  const visiblePinnedOrchestrators =
+    activeCatalogFilter === 'available'
+      ? []
+      : visiblePlugins(pinnedOrchestrators, catalogSearch, catalogSort);
+  const visibleSelectedTools =
+    activeCatalogFilter === 'available'
+      ? []
+      : visiblePlugins(selectedTools, catalogSearch, catalogSort);
   const loadingSelectedPlugins =
     !pinnedOrchestrators.length &&
     (plugins.isLoading || (selectedRunPluginIds.length > 0 && catalog.isLoading));
@@ -143,6 +174,10 @@ export function CollaborationPluginPanel({
     setSuccessMessage('');
     setUndoRevision(null);
     setInspecting(null);
+    setCatalogSearch('');
+    setCatalogFilter('all');
+    setCatalogSort('default');
+    setCatalogLayout('list');
   }, [run?.runId]);
 
   useEffect(() => {
@@ -272,22 +307,57 @@ export function CollaborationPluginPanel({
           <Alert type="warning" showIcon title="编排插件加载失败" />
         ) : null}
 
-        {pinnedOrchestrators.length ? (
-          <PinnedOrchestrators plugins={pinnedOrchestrators} onInspect={inspectPlugin} />
+        {plugins.data && (selectedGroup || pinnedOrchestrators.length || selectedTools.length) ? (
+          <CatalogBrowseControls
+            searchLabel="搜索本轮插件"
+            searchPlaceholder="搜索插件名称、说明或提供方"
+            searchValue={catalogSearch}
+            onSearchChange={setCatalogSearch}
+            filterLabel="本轮插件范围"
+            options={[
+              { value: 'all', label: '全部插件' },
+              { value: 'mounted', label: '已装载' },
+              ...(!readOnly ? [{ value: 'available' as const, label: '可添加' }] : [])
+            ]}
+            value={activeCatalogFilter}
+            onFilterChange={setCatalogFilter}
+            searchActions={
+              <CatalogViewControls
+                label="本轮插件"
+                sort={catalogSort}
+                sortOptions={[
+                  { value: 'default', label: '默认排序' },
+                  { value: 'name', label: '名称排序' }
+                ]}
+                onSortChange={setCatalogSort}
+                layout={catalogLayout}
+                onLayoutChange={setCatalogLayout}
+              />
+            }
+          />
         ) : null}
 
-        {selectedTools.length ? (
+        {visiblePinnedOrchestrators.length ? (
+          <PinnedOrchestrators
+            plugins={visiblePinnedOrchestrators}
+            layout={catalogLayout}
+            onInspect={inspectPlugin}
+          />
+        ) : null}
+
+        {visibleSelectedTools.length ? (
           <section className="collaboration-plugin-group" aria-label="本轮选择的插件">
             <div className="collaboration-plugin-group__section-title">
               <strong>本轮选择的插件</strong>
-              <span>{selectedTools.length} 项</span>
+              <span>{visibleSelectedTools.length} 项</span>
             </div>
             <p className="plugin-quiet-label">随本轮任务提交，实际使用情况见调用记录。</p>
-            <div className="collaboration-plugin-group__items">
-              {selectedTools.map((plugin) => (
-                <article key={plugin.id} className="collaboration-plugin-item">
-                  <PluginInspectButton plugin={plugin} onInspect={inspectPlugin} />
-                </article>
+            <div
+              className="collaboration-plugin-group__items collaboration-catalog-list"
+              data-layout={catalogLayout}
+            >
+              {visibleSelectedTools.map((plugin) => (
+                <PluginCatalogRow key={plugin.id} plugin={plugin} onInspect={inspectPlugin} />
               ))}
             </div>
           </section>
@@ -307,10 +377,43 @@ export function CollaborationPluginPanel({
               group={selectedGroup}
               readOnly={readOnly}
               pending={revise.isPending}
+              search={catalogSearch}
+              filter={activeCatalogFilter}
+              sort={catalogSort}
+              layout={catalogLayout}
               onRevise={reviseGroup}
               onInspect={inspectPlugin}
             />
           </>
+        ) : null}
+
+        {!readOnly && activeCatalogFilter !== 'available' && currentCordisPlugins.length ? (
+          <section className="collaboration-plugin-group" aria-label="当前 Cordis 插件">
+            <div className="collaboration-plugin-group__section-title">
+              <strong>当前 Cordis 插件</strong>
+              <span>{currentCordisPlugins.length} 项</span>
+            </div>
+            <p className="plugin-quiet-label">
+              当前服务装配；本轮实际使用的插件见执行记录。变更插件组合用于新一轮执行。
+            </p>
+            <div
+              className="collaboration-plugin-group__items collaboration-catalog-list"
+              data-layout={catalogLayout}
+            >
+              {currentCordisPlugins.map((plugin) => (
+                <PluginCatalogRow key={plugin.id} plugin={plugin} onInspect={inspectPlugin} />
+              ))}
+            </div>
+          </section>
+        ) : null}
+
+        {plugins.data &&
+        !loadingSelectedPlugins &&
+        !selectedGroup &&
+        (pinnedOrchestrators.length || selectedTools.length) &&
+        !visiblePinnedOrchestrators.length &&
+        !visibleSelectedTools.length ? (
+          <p className="collaboration-plugin-group__empty">暂无匹配插件</p>
         ) : null}
 
         {plugins.data &&
@@ -318,7 +421,8 @@ export function CollaborationPluginPanel({
         !loadingSelectedPlugins &&
         !groups.length &&
         !selectedTools.length &&
-        !pinnedOrchestrators.length ? (
+        !pinnedOrchestrators.length &&
+        !currentCordisPlugins.length ? (
           <div className="collaboration-plugin-drawer__empty">
             <span>{readOnly ? '本轮没有记录到执行插件' : '暂无可调整的插件'}</span>
           </div>
@@ -337,9 +441,11 @@ export function CollaborationPluginPanel({
 
 function PinnedOrchestrators({
   plugins,
+  layout,
   onInspect
 }: {
   plugins: ExecutionPluginCatalogItemView[];
+  layout: CatalogLayout;
   onInspect?: (plugin: ExecutionPluginCatalogItemView) => void;
 }) {
   return (
@@ -348,11 +454,12 @@ function PinnedOrchestrators({
         <strong>编排插件</strong>
         <span>本轮固定 · {plugins.length} 项</span>
       </div>
-      <div className="collaboration-plugin-group__items">
+      <div
+        className="collaboration-plugin-group__items collaboration-catalog-list"
+        data-layout={layout}
+      >
         {plugins.map((plugin) => (
-          <article key={plugin.id} className="collaboration-plugin-item">
-            <PluginInspectButton plugin={plugin} onInspect={onInspect} />
-          </article>
+          <PluginCatalogRow key={plugin.id} plugin={plugin} onInspect={onInspect} />
         ))}
       </div>
     </section>
@@ -413,12 +520,20 @@ function PluginGroup({
   group,
   readOnly,
   pending,
+  search,
+  filter,
+  sort,
+  layout,
   onRevise,
   onInspect
 }: {
   group: CollaborationPluginGroupView;
   readOnly: boolean;
   pending: boolean;
+  search: string;
+  filter: RuntimePluginFilter;
+  sort: RuntimePluginSort;
+  layout: CatalogLayout;
   onRevise: (
     group: CollaborationPluginGroupView,
     attachPluginIds: string[],
@@ -427,41 +542,61 @@ function PluginGroup({
   ) => Promise<void>;
   onInspect?: (plugin: ExecutionPluginCatalogItemView) => void;
 }) {
+  const attached = visiblePlugins(group.catalog.items, search, sort);
+  const available = visiblePlugins(group.catalog.availableItems, search, sort);
   return (
     <section className="collaboration-plugin-group">
-      <div className="collaboration-plugin-group__section-title">
-        <strong>{readOnly ? '本轮装载的插件' : '已装载插件'}</strong>
-        <span>
-          {readOnly ? '执行记录' : group.catalog.canRevise ? '可调整' : '等待安全节点'} ·{' '}
-          {group.catalog.items.length} 项
-        </span>
-      </div>
-      <div className="collaboration-plugin-group__items">
-        {group.catalog.items.length ? (
-          group.catalog.items.map((plugin) => (
-            <AttachedPlugin
-              key={plugin.id}
-              plugin={readOnly ? { ...plugin, removable: false } : plugin}
-              group={group}
-              pending={pending}
-              onRevise={onRevise}
-              onInspect={onInspect}
-            />
-          ))
-        ) : (
-          <p className="collaboration-plugin-group__empty">暂无</p>
-        )}
-      </div>
+      {filter !== 'available' ? (
+        <>
+          <div className="collaboration-plugin-group__section-title">
+            <strong>{readOnly ? '本轮装载的插件' : '已装载插件'}</strong>
+            <span>
+              {readOnly
+                ? '执行记录'
+                : group.catalog.canRevise
+                  ? '可调整'
+                  : group.catalog.revisionPolicy === 'sealed'
+                    ? '本轮已密封'
+                    : '等待安全节点'}{' '}
+              · {attached.length} 项
+            </span>
+          </div>
+          <div
+            className="collaboration-plugin-group__items collaboration-catalog-list"
+            data-layout={layout}
+          >
+            {attached.length ? (
+              attached.map((plugin) => (
+                <AttachedPlugin
+                  key={plugin.id}
+                  plugin={readOnly ? { ...plugin, removable: false } : plugin}
+                  group={group}
+                  pending={pending}
+                  onRevise={onRevise}
+                  onInspect={onInspect}
+                />
+              ))
+            ) : (
+              <p className="collaboration-plugin-group__empty">
+                {search ? '暂无匹配插件' : '暂无'}
+              </p>
+            )}
+          </div>
+        </>
+      ) : null}
 
-      {!readOnly ? (
+      {!readOnly && filter !== 'mounted' ? (
         <>
           <div className="collaboration-plugin-group__section-title is-available">
-            <strong>可添加插件</strong>
-            <span>{group.catalog.availableItems.length} 项</span>
+            <strong>{group.catalog.canRevise ? '可添加插件' : '当前 Cordis 插件目录'}</strong>
+            <span>{available.length} 项</span>
           </div>
-          <div className="collaboration-plugin-group__items">
-            {group.catalog.availableItems.length ? (
-              group.catalog.availableItems.map((plugin) => (
+          <div
+            className="collaboration-plugin-group__items collaboration-catalog-list"
+            data-layout={layout}
+          >
+            {available.length ? (
+              available.map((plugin) => (
                 <AvailablePlugin
                   key={plugin.id}
                   plugin={plugin}
@@ -472,13 +607,34 @@ function PluginGroup({
                 />
               ))
             ) : (
-              <p className="collaboration-plugin-group__empty">暂无</p>
+              <p className="collaboration-plugin-group__empty">
+                {search ? '暂无匹配插件' : '暂无'}
+              </p>
             )}
           </div>
         </>
       ) : null}
     </section>
   );
+}
+
+function visiblePlugins(
+  plugins: ExecutionPluginCatalogItemView[],
+  search: string,
+  sort: RuntimePluginSort
+) {
+  const query = search.trim().toLocaleLowerCase();
+  const visible = query
+    ? plugins.filter((plugin) =>
+        [plugin.name, plugin.summary, plugin.providerName, plugin.contract]
+          .join(' ')
+          .toLocaleLowerCase()
+          .includes(query)
+      )
+    : plugins;
+  return sort === 'name'
+    ? [...visible].sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'))
+    : visible;
 }
 
 function AttachedPlugin({
@@ -501,53 +657,57 @@ function AttachedPlugin({
 }) {
   const replacements = replacementCandidates(plugin, group.catalog.availableItems);
   return (
-    <article className={`collaboration-plugin-item${plugin.removable ? ' is-runtime' : ''}`}>
-      <PluginInspectButton plugin={plugin} onInspect={onInspect} />
-      {plugin.removable ? (
-        <div className="collaboration-plugin-item__actions">
-          <select
-            aria-label={`替换${plugin.name}`}
-            value=""
-            disabled={!group.catalog.canRevise || pending || replacements.length === 0}
-            onChange={(event) => {
-              const next = replacements.find((candidate) => candidate.id === event.target.value);
-              if (next) {
+    <PluginCatalogRow
+      plugin={plugin}
+      onInspect={onInspect}
+      className={plugin.removable ? 'is-runtime' : ''}
+      actions={
+        plugin.removable ? (
+          <div className="collaboration-plugin-item__actions">
+            <select
+              aria-label={`替换${plugin.name}`}
+              value=""
+              disabled={!group.catalog.canRevise || pending || replacements.length === 0}
+              onChange={(event) => {
+                const next = replacements.find((candidate) => candidate.id === event.target.value);
+                if (next) {
+                  void onRevise(
+                    group,
+                    [next.id],
+                    [plugin.id],
+                    `已将“${plugin.name}”替换为“${next.name}”`
+                  );
+                }
+              }}
+            >
+              <option value="" disabled>
+                {replacements.length ? '替换为…' : '暂无可替换插件'}
+              </option>
+              {replacements.map((candidate) => (
+                <option key={candidate.id} value={candidate.id}>
+                  {candidate.name}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="plugin-quiet-action"
+              disabled={!group.catalog.canRevise || pending}
+              onClick={() =>
                 void onRevise(
                   group,
-                  [next.id],
+                  [],
                   [plugin.id],
-                  `已将“${plugin.name}”替换为“${next.name}”`
-                );
+                  `“${plugin.name}”的变更已提交，生效与清理状态见执行记录`
+                )
               }
-            }}
-          >
-            <option value="" disabled>
-              {replacements.length ? '替换为…' : '暂无可替换插件'}
-            </option>
-            {replacements.map((candidate) => (
-              <option key={candidate.id} value={candidate.id}>
-                {candidate.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className="plugin-quiet-action"
-            disabled={!group.catalog.canRevise || pending}
-            onClick={() =>
-              void onRevise(
-                group,
-                [],
-                [plugin.id],
-                `“${plugin.name}”的变更已提交，生效与清理状态见执行记录`
-              )
-            }
-          >
-            移除
-          </button>
-        </div>
-      ) : null}
-    </article>
+            >
+              移除
+            </button>
+          </div>
+        ) : undefined
+      }
+    />
   );
 }
 
@@ -571,61 +731,70 @@ function AvailablePlugin({
 }) {
   const canConfigure = Boolean(onInspect && pluginSupportsConfiguration(plugin));
   return (
-    <article className="collaboration-plugin-item is-available">
-      <PluginInspectButton plugin={plugin} onInspect={onInspect} />
-      <div className="plugin-combination-choice-actions">
-        {canConfigure ? (
-          <button
-            type="button"
-            className="plugin-quiet-action"
-            aria-label={`配置插件 ${plugin.name}`}
-            onClick={() => onInspect?.(plugin)}
-          >
-            配置
-          </button>
-        ) : null}
-        {plugin.selectable ? (
-          <button
-            type="button"
-            className="plugin-quiet-action"
-            disabled={!group.catalog.canRevise || pending}
-            onClick={() =>
-              void onRevise(
-                group,
-                [plugin.id],
-                [],
-                `“${plugin.name}”的变更已提交，生效状态见执行记录`
-              )
-            }
-          >
-            添加
-          </button>
-        ) : !canConfigure ? (
-          <span className="plugin-combination-unavailable" aria-label="不可用" title="不可用">
-            <Ban size={16} aria-hidden />
-          </span>
-        ) : null}
-      </div>
-    </article>
+    <PluginCatalogRow
+      plugin={plugin}
+      onInspect={onInspect}
+      className="is-available"
+      actions={
+        <div className="plugin-combination-choice-actions">
+          {canConfigure ? (
+            <button
+              type="button"
+              className="plugin-quiet-action"
+              aria-label={`配置插件 ${plugin.name}`}
+              onClick={() => onInspect?.(plugin)}
+            >
+              配置
+            </button>
+          ) : null}
+          {plugin.selectable ? (
+            <button
+              type="button"
+              className="plugin-quiet-action"
+              disabled={!group.catalog.canRevise || pending}
+              onClick={() =>
+                void onRevise(
+                  group,
+                  [plugin.id],
+                  [],
+                  `“${plugin.name}”的变更已提交，生效状态见执行记录`
+                )
+              }
+            >
+              添加
+            </button>
+          ) : !canConfigure ? (
+            <span className="plugin-combination-unavailable" aria-label="不可用" title="不可用">
+              <Ban size={16} aria-hidden />
+            </span>
+          ) : null}
+        </div>
+      }
+    />
   );
 }
 
-function PluginInspectButton({
+function PluginCatalogRow({
   plugin,
-  onInspect
+  onInspect,
+  className = '',
+  actions
 }: {
   plugin: ExecutionPluginCatalogItemView;
   onInspect?: (plugin: ExecutionPluginCatalogItemView) => void;
+  className?: string;
+  actions?: ReactNode;
 }) {
   return (
-    <div className="collaboration-plugin-item-inspect lk-plugin">
-      <CommunityProductCard
-        document={executionItemToDisplay(plugin)}
+    <article className={`collaboration-plugin-item ${className}`.trim()}>
+      <CatalogItem
+        item={executionPluginCatalogItemData(plugin)}
+        interactionRole="button"
         ariaLabel={`查看插件 ${plugin.name}`}
         onOpen={onInspect ? () => onInspect(plugin) : undefined}
+        actions={actions}
       />
-      <ExecutionPluginFacts plugin={plugin} />
-    </div>
+    </article>
   );
 }
 

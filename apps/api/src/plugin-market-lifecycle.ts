@@ -1,8 +1,16 @@
+import type { CordisNativeManagement } from './cordis-native-management.js';
+import { HarnessOperationError } from '@keeco/harness';
+import {
+  cordisInstalledPackage,
+  cordisIdentity,
+  type CordisCatalogReader
+} from './cordis-plugin-views.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import { isEntityId } from '@keeco/ids';
 import {
   StandardPluginError,
+  PluginPlatformError,
   type StandardActor,
   type StandardPluginService
 } from '@keeco/plugin-platform';
@@ -40,6 +48,9 @@ import {
  */
 
 export interface MarketLifecycleOptions {
+  cordis?: CordisCatalogReader;
+  nativeManagement?: CordisNativeManagement | null;
+  authorizeNative?: (request: FastifyRequest) => Promise<boolean>;
   pool: Pool;
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
@@ -164,6 +175,26 @@ export function registerPluginMarketLifecycle(
       (_request, body, done) => done(null, body)
     );
     scope.setErrorHandler((error, request, reply) => {
+      if (error instanceof HarnessOperationError)
+        return marketProblem(
+          reply,
+          request,
+          new MarketError(
+            error.fact.code === 'control-version-conflict' ? 409 : 422,
+            'plugin_market_conflict',
+            `${error.fact.code} (${error.fact.phase})`
+          )
+        );
+      if (error instanceof PluginPlatformError)
+        return marketProblem(
+          reply,
+          request,
+          new MarketError(
+            error.code === 'plugin_not_found' ? 404 : 409,
+            'plugin_market_conflict',
+            error.message
+          )
+        );
       if (error instanceof MarketError) return marketProblem(reply, request, error);
       if (error instanceof StandardPluginError)
         return marketProblem(reply, request, standardError(error));
@@ -188,12 +219,24 @@ export function registerPluginMarketLifecycle(
       return actor;
     };
 
+    const requireNative = async (request: FastifyRequest) => {
+      const actor = await requirePermission(request, 'agent.manage');
+      if (!options.nativeManagement) throw marketFail.notConfigured();
+      if (!(await options.authorizeNative?.(request))) throw marketFail.denied();
+      return { actor, native: options.nativeManagement };
+    };
     const notConfigured = (code: MarketErrorCode, message: string): MarketError =>
       new MarketError(503, code, message);
 
     // ------------------------------------------------------------- installable
     scope.get('/api/v1/plugin-market/installable', async (request, reply) => {
       const actor = await requirePermission(request, 'agent.manage');
+      if (options.cordis) {
+        const rows = options.nativeManagement
+          ? await options.nativeManagement.installable(actor)
+          : [];
+        return reply.send({ data: rows });
+      }
       if (!options.standard) return reply.send({ data: [] });
       const rows = await options.standard.listRevisions(standardActor(actor));
       return reply.send({
@@ -221,7 +264,7 @@ export function registerPluginMarketLifecycle(
     // ---------------------------------------------------------------- packages
     scope.get('/api/v1/plugin-market/packages', async (request, reply) => {
       const actor = await requirePermission(request, 'agent.manage');
-      if (!options.standard)
+      if (!options.standard && !options.cordis)
         throw notConfigured(
           'plugin_runtime_not_configured',
           'Plugin runtime management is not configured.'
@@ -230,7 +273,23 @@ export function registerPluginMarketLifecycle(
       const limit = query['limit'] === undefined ? 50 : Number(query['limit']);
       if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
         throw marketFail.invalid('Package list limit is invalid.');
-      const rows = await options.standard.listInstallations(standardActor(actor));
+      if (options.cordis) {
+        const documents = await options.cordis(actor);
+        return reply.send({
+          data: documents
+            .filter(
+              (document, index, all) =>
+                document.context.installation === 'installed' &&
+                (!document.native ||
+                  all.findIndex(
+                    (row) => row.native?.installationId === document.native?.installationId
+                  ) === index)
+            )
+            .slice(0, limit)
+            .map((document) => cordisInstalledPackage(document, actor.tenantId))
+        });
+      }
+      const rows = await options.standard!.listInstallations(standardActor(actor));
       return reply.send({
         data: rows
           .filter((row) => row.installation.observedState !== 'tombstoned')
@@ -241,14 +300,23 @@ export function registerPluginMarketLifecycle(
 
     scope.get('/api/v1/plugin-market/packages/detail', async (request, reply) => {
       const actor = await requirePermission(request, 'agent.manage');
-      if (!options.standard)
+      if (!options.standard && !options.cordis)
         throw notConfigured(
           'plugin_runtime_not_configured',
           'Plugin runtime management is not configured.'
         );
       const query = allowedQuery(request, ['installationHandle']);
       const id = requireString(query['installationHandle'], 'Installation handle is required.');
-      const row = await options.standard.inspect(standardActor(actor), id);
+      if (options.cordis) {
+        const document = (await options.cordis(actor)).find(
+          (document) =>
+            (cordisIdentity(document) === id || document.native?.installationId === id) &&
+            document.context.installation === 'installed'
+        );
+        if (!document) throw marketFail.notFound();
+        return reply.send(cordisInstalledPackage(document, actor.tenantId));
+      }
+      const row = await options.standard!.inspect(standardActor(actor), id);
       if (row.installation.observedState === 'tombstoned') throw marketFail.notFound();
       return reply.send(standardMarketPackage(row, isOwnedReady));
     });
@@ -257,6 +325,16 @@ export function registerPluginMarketLifecycle(
     scope.post('/api/v1/plugin-market/installations', async (request, _reply) => {
       const actor = await requirePermission(request, 'agent.manage');
       const body = readJsonObjectBody(request);
+      if (
+        typeof body['releaseHandle'] === 'string' &&
+        body['releaseHandle'].startsWith('native:')
+      ) {
+        const { native } = await requireNative(request);
+        const scope = body['scope'] as { kind?: unknown } | undefined;
+        if (scope?.kind !== 'tenant')
+          throw marketFail.invalid('Cordis installs require tenant scope.');
+        return native.install(actor, body['releaseHandle'], idempotencyKey(request));
+      }
       if (typeof body['planRef'] === 'string' && body['planRef'] !== '') {
         const key = idempotencyKey(request);
         const planDigest = requireString(body['planDigest'], 'Install request is invalid.');
@@ -552,44 +630,81 @@ export function registerPluginMarketLifecycle(
       });
     });
 
-    // ----------------------------------------------------------- configurations
-    const configurationUnavailable = (): MarketError =>
-      notConfigured('plugin_configuration_unavailable', 'Plugin configuration is not configured.');
-    // Literal paths for the coverage ledger's static discovery.
-    scope.get('/api/v1/plugin-market/configurations', async () => {
-      throw configurationUnavailable();
+    // Both URLs share the same tenant-owned configuration adapter.
+    const configurationGet = async (request: FastifyRequest) => {
+      const { actor, native } = await requireNative(request);
+      const query = allowedQuery(request, ['installationHandle', 'pluginKey', 'packageKey']);
+      return native.configuration(
+        actor,
+        requireString(query['installationHandle'], 'Installation handle is required.')
+      );
+    };
+    const configurationWrite =
+      (action: 'save' | 'validate' | 'disable' | 'delete') => async (request: FastifyRequest) => {
+        const { actor, native } = await requireNative(request);
+        const query = allowedQuery(request, ['installationHandle', 'pluginKey', 'packageKey']);
+        const id = requireString(query['installationHandle'], 'Installation handle is required.');
+        const body = readJsonObjectBody(request);
+        const key = idempotencyKey(request);
+        return action === 'validate'
+          ? native.validate(actor, id, body['values'])
+          : native.change(
+              actor,
+              id,
+              action === 'save' ? 'configure' : action === 'delete' ? 'reset' : 'disable',
+              body['expectedControlVersion'],
+              key,
+              body['values']
+            );
+      };
+    scope.get('/api/v1/plugin-market/configurations', configurationGet);
+    scope.post('/api/v1/plugin-market/configurations', configurationWrite('save'));
+    scope.post('/api/v1/plugin-market/configurations/validate', configurationWrite('validate'));
+    scope.post('/api/v1/plugin-market/configurations/disable', configurationWrite('disable'));
+    scope.post('/api/v1/plugin-market/configurations/delete', configurationWrite('delete'));
+    scope.get('/api/self/v1/plugin/configurations', configurationGet);
+    scope.post('/api/self/v1/plugin/configurations', configurationWrite('save'));
+    scope.post('/api/self/v1/plugin/configurations/validate', configurationWrite('validate'));
+    scope.post('/api/self/v1/plugin/configurations/disable', configurationWrite('disable'));
+    scope.post('/api/self/v1/plugin/configurations/delete', configurationWrite('delete'));
+    scope.get('/api/v1/plugin-market/native/versions', async (request) => {
+      const { actor, native } = await requireNative(request);
+      const query = allowedQuery(request, ['installationHandle']);
+      return native.versions(
+        actor,
+        requireString(query['installationHandle'], 'Installation required.')
+      );
     });
-    scope.post('/api/v1/plugin-market/configurations', async () => {
-      throw configurationUnavailable();
+    scope.post('/api/v1/plugin-market/native/version', async (request) => {
+      const { actor, native } = await requireNative(request);
+      const body = readJsonObjectBody(request);
+      return native.changeVersion(
+        actor,
+        requireString(body['installationHandle'], 'Installation required.'),
+        body,
+        idempotencyKey(request)
+      );
     });
-    scope.post('/api/v1/plugin-market/configurations/validate', async () => {
-      throw configurationUnavailable();
-    });
-    scope.post('/api/v1/plugin-market/configurations/disable', async () => {
-      throw configurationUnavailable();
-    });
-    scope.post('/api/v1/plugin-market/configurations/delete', async () => {
-      throw configurationUnavailable();
-    });
-    scope.get('/api/self/v1/plugin/configurations', async () => {
-      throw configurationUnavailable();
-    });
-    scope.post('/api/self/v1/plugin/configurations', async () => {
-      throw configurationUnavailable();
-    });
-    scope.post('/api/self/v1/plugin/configurations/validate', async () => {
-      throw configurationUnavailable();
-    });
-    scope.post('/api/self/v1/plugin/configurations/disable', async () => {
-      throw configurationUnavailable();
-    });
-    scope.post('/api/self/v1/plugin/configurations/delete', async () => {
-      throw configurationUnavailable();
+
+    scope.post('/api/v1/plugin-market/native/uninstall', async (request) => {
+      const { actor, native } = await requireNative(request);
+      idempotencyKey(request);
+      const body = readJsonObjectBody(request);
+      return {
+        data: await native.uninstall(
+          actor,
+          requireString(body['installationHandle'], 'Installation handle is required.'),
+          body['expectedControlVersion']
+        )
+      };
     });
 
     // ------------------------------------------------------------------- remote
     scope.get('/api/v1/plugin-market/remote-deployments', async (request, reply) => {
       const actor = await requirePermission(request, 'workspace.access');
+      // Protocol connection records are not Cordis installations. A real
+      // Cordis adapter appears through the installation catalog instead.
+      if (options.cordis) return reply.send({ items: [] });
       const rows = (
         await pool.query<QueryResultRow>(
           `SELECT operation_handle, binding_handle, release_digest, previous_release_digest,

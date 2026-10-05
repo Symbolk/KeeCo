@@ -1,4 +1,4 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import { createHash } from 'node:crypto';
 import { agentContextSettingsSchema } from '@keeco/config';
@@ -9,7 +9,7 @@ import type {
   DriverTranscriptEntry
 } from '@keeco/agent-runtime';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     agentContext: AgentContextService;
   }

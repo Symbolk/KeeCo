@@ -168,6 +168,7 @@ function providerInput(body: {
   apiKey?: string | null | undefined;
   rpmLimit?: number | null | undefined;
   tpmLimit?: number | null | undefined;
+  spendLimitMicros?: number | null | undefined;
   status?: 'active' | 'disabled' | undefined;
 }) {
   return {
@@ -177,6 +178,7 @@ function providerInput(body: {
     apiKey: body.apiKey ?? null,
     rpmLimit: body.rpmLimit ?? null,
     tpmLimit: body.tpmLimit ?? null,
+    spendLimitMicros: body.spendLimitMicros ?? null,
     ...(body.status !== undefined ? { status: body.status } : {})
   };
 }
@@ -187,6 +189,7 @@ function providerPatch(body: {
   apiKey?: string | null | undefined;
   rpmLimit?: number | null | undefined;
   tpmLimit?: number | null | undefined;
+  spendLimitMicros?: number | null | undefined;
   status?: 'active' | 'disabled' | undefined;
 }) {
   // JSON null and absent both mean "unchanged" (legacy Go pointer semantics).
@@ -196,6 +199,7 @@ function providerPatch(body: {
     ...(body.apiKey != null ? { apiKey: body.apiKey } : {}),
     ...(body.rpmLimit != null ? { rpmLimit: body.rpmLimit } : {}),
     ...(body.tpmLimit != null ? { tpmLimit: body.tpmLimit } : {}),
+    ...(body.spendLimitMicros != null ? { spendLimitMicros: body.spendLimitMicros } : {}),
     ...(body.status !== undefined ? { status: body.status } : {})
   };
 }

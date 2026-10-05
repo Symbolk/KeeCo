@@ -1,3 +1,4 @@
+import { ApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
 import { App, Button, Menu } from 'antd';
 import { ArrowLeft, PanelLeft, Plus } from 'lucide-react';
 import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -42,15 +43,6 @@ export function AppSidebar({
   const isSettings = isAppSettingsPath(location.pathname);
 
   function activateItem(item: AppRootNavItem) {
-    if (item.action === 'new-collaboration') {
-      if (frame?.startNewCollaboration()) {
-        onNavigate?.();
-        return;
-      }
-      navigate(item.to ?? '/agent');
-      onNavigate?.();
-      return;
-    }
     if (item.to) {
       navigate(item.to);
       onNavigate?.();
@@ -67,15 +59,7 @@ export function AppSidebar({
       appNavItems.map((item) => {
         const Icon = item.icon;
         const label = item.to ? (
-          <Link
-            to={item.to}
-            aria-label={item.label}
-            onClick={(event) => {
-              if (item.action === 'new-collaboration') {
-                event.preventDefault();
-              }
-            }}
-          >
+          <Link to={item.to} aria-label={item.label}>
             {item.label}
           </Link>
         ) : (
@@ -84,7 +68,7 @@ export function AppSidebar({
         return {
           key: item.key,
           icon: (
-            <Icon className="app-app-sidebar-item-icon" size={18} strokeWidth={1.75} aria-hidden />
+            <ApplicationGlyph icon={Icon} className="app-app-sidebar-item-icon" size={18} />
           ),
           label
         };
@@ -230,16 +214,16 @@ export function AppSidebar({
       {frame?.collaborationRail && !collapsed ? (
         <div className="app-app-sidebar-collaborations">
           <div className="app-app-sidebar-collaborations-heading">
-            <h2 id="agent-home-recents">最近协作</h2>
+            <h2 id="agent-home-recents">最近会话</h2>
             <div className="app-app-sidebar-collaborations-heading-actions">
               {frame.collaborationRailHeadingActions}
               <Button
                 className="app-app-sidebar-collaborations-icon"
                 type="text"
-                aria-label="发起协作"
+                aria-label="新会话"
                 icon={<Plus size={16} strokeWidth={1.75} aria-hidden />}
                 onClick={() => {
-                  const item = appNavItems.find((entry) => entry.action === 'new-collaboration');
+                  const item = appNavItems.find((entry) => entry.key === 'session');
                   if (item) activateItem(item);
                 }}
               />

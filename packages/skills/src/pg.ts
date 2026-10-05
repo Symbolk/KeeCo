@@ -261,7 +261,7 @@ export class PgSkillStore implements SkillStore {
       revisionNumber: number
     ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
     skipIfLatestDigest?: string;
-    expectedLatestRevisionId?: string;
+    expectedLatestRevisionId?: string | null;
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     const client = await this.pool.connect();
     try {

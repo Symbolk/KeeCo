@@ -1,5 +1,5 @@
 import Fastify from 'fastify';
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { afterEach, expect, it } from 'vitest';
 import {
   channelRegistryPlugin,

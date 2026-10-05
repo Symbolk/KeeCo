@@ -260,6 +260,8 @@ export interface DocumentRevisionMetadata {
 /** Legacy domain.Attachment: bytes on the attachment data plane. */
 export interface DocumentAttachment {
   readonly id: string;
+  /** Canonical immutable byte-store id; the public attachment id may be an alias. */
+  readonly artifactId?: string;
   readonly name: string;
   readonly mediaType: string;
   readonly content: Buffer;

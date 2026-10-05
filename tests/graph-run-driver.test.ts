@@ -12,6 +12,8 @@ import {
   EchoModelAdapter,
   type RunStore,
   type ExecutionPrincipal,
+  type ToolCapability,
+  prepareToolInput,
   type ModelClient
 } from '@keeco/agent-runtime';
 import {
@@ -20,6 +22,9 @@ import {
   graphObject,
   parseGraphValue,
   encodeGraphValue,
+  nextAgentStepDecision,
+  adoptedGraphSteerInputIds,
+  type GraphDriverState,
   type GraphExecutionPort,
   type GraphPlan
 } from '@keeco/agent-runtime/graph';
@@ -148,7 +153,8 @@ for (const backend of ['memory', 'pg'] as const) {
     function service(
       port: GraphExecutionPort,
       targetStore = store,
-      model: ModelClient = new EchoModelAdapter()
+      model: ModelClient = new EchoModelAdapter(),
+      tools: ToolCapability[] = []
     ) {
       return new AgentRunService({
         store: targetStore,
@@ -157,20 +163,352 @@ for (const backend of ['memory', 'pg'] as const) {
         workerId: randomBytes(5).toString('hex'),
         now: () => currentTime,
         graph: port,
-        targets: [new LocalTrustedTarget(model, [])],
+        targets: [new LocalTrustedTarget(model, tools)],
         maxConcurrentAttempts: 2
       });
     }
+
+    function multiCallFixture() {
+      const parsed = parseAgentSpec(fixtures.runnableAgent);
+      if (!isGraphAgentSpec(parsed)) throw new Error('Graph required');
+      const plan = compileGraphPlan(parsed);
+      let effects = 0;
+      const tool: ToolCapability = {
+        id: 'fixture.lookup',
+        version: '1.0.0',
+        sideEffect: 'external-unknown',
+        async run(input) {
+          effects++;
+          return { value: input.value };
+        }
+      };
+      const model: ModelClient = {
+        id: 'fixture-agent-step',
+        async generate(request) {
+          const receipt = request.transcript.find((entry) => entry.role === 'tool');
+          return receipt
+            ? { content: `fixture final: ${receipt.content}`, toolCalls: [] }
+            : {
+                content: 'fixture preparation',
+                toolCalls: [
+                  { id: 'actual-model-tool-id', name: tool.id, arguments: '{"value":42}' }
+                ]
+              };
+        }
+      };
+      const base = adapter(plan);
+      const port: GraphExecutionPort = {
+        ...base,
+        async advance(request, run, calls) {
+          const next = nextAgentStepDecision(
+            [{ role: 'user', content: 'fixture request' }],
+            calls,
+            ((run.driverState as GraphDriverState).steers ?? []).filter(
+              (entry) => entry.requestKey === request.key
+            )
+          );
+          if (next.kind === 'complete')
+            return {
+              kind: 'ready',
+              outcome: 'succeeded',
+              port: 'success',
+              outputs: graphObject([
+                [
+                  request.node.outputs[0]!.name,
+                  parseGraphValue(JSON.stringify({ text: next.output, tool_calls: [] }))
+                ]
+              ])
+            };
+          if (next.kind === 'failed' || next.kind === 'unknown')
+            return { kind: 'ready', outcome: next.kind, code: next.code, message: next.message };
+          if (next.kind === 'waiting') return next;
+          if (next.kind === 'model')
+            return {
+              kind: 'call',
+              sequence: next.sequence,
+              call: {
+                ...(await base.prepare(request, run)),
+                input: {
+                  transcript: next.transcript,
+                  tools: [{ id: tool.id }],
+                  round: next.round,
+                  ...(next.steerInputs?.length ? { steerInputs: next.steerInputs } : {})
+                }
+              }
+            };
+          return {
+            kind: 'call',
+            sequence: next.sequence,
+            call: {
+              kind: 'tool',
+              capabilityId: next.tool.name,
+              capabilityVersion: tool.version,
+              sideEffect: tool.sideEffect,
+              deadlineAt: null,
+              input: prepareToolInput(next.tool, next.round).input
+            }
+          };
+        }
+      };
+      return { port, model, tools: [tool], effects: () => effects };
+    }
+
+    it('resumes a multi-call node across workers without repeating its completed tool', async () => {
+      const f = multiCallFixture();
+      const api = service(f.port, store, f.model, f.tools);
+      const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup']);
+      expect(await api.dispatchAll(1)).toBe(1);
+      expect((await fresh.getRun(run.id))?.status).toBe('running');
+      const restarted = service(f.port, fresh, f.model, f.tools);
+      await Promise.all([restarted.recover(), api.recover()]);
+      expect(await restarted.dispatchAll(1)).toBe(1);
+      expect(f.effects()).toBe(1);
+      expect((await fresh.getRun(run.id))?.status).toBe('running');
+      await Promise.all([restarted.recover(), api.recover()]);
+      expect(await restarted.dispatchAll()).toBe(1);
+      expect((await fresh.getRun(run.id))?.output).toContain('fixture final:');
+      const calls = await fresh.listCalls(run.id);
+      expect(calls.map((call) => call.kind)).toEqual(['model', 'tool', 'model']);
+      expect(
+        calls.map((call) => (call.input.graphRequest as { sequence: number }).sequence)
+      ).toEqual([0, 1, 2]);
+      expect(calls.every((call) => call.attemptCount === 1)).toBe(true);
+      expect(calls[2]?.input.transcript).toEqual([
+        { role: 'user', content: 'fixture request' },
+        {
+          role: 'assistant',
+          content: 'fixture preparation',
+          toolName: 'fixture.lookup',
+          toolCalls: [
+            { id: 'actual-model-tool-id', name: 'fixture.lookup', arguments: '{"value":42}' }
+          ]
+        },
+        {
+          role: 'tool',
+          content: '{"value":42}',
+          toolCallId: 'actual-model-tool-id',
+          toolName: 'fixture.lookup'
+        }
+      ]);
+      const mismatched = structuredClone(calls);
+      mismatched[1]!.input.toolCallId = 'another-call';
+      expect(
+        nextAgentStepDecision([{ role: 'user', content: 'fixture request' }], mismatched)
+      ).toMatchObject({ kind: 'failed', code: 'graph_receipt_invalid' });
+      expect(f.effects()).toBe(1);
+      const transitions = (await fresh.listEvents(run.id, 0, 100)).events.flatMap((event) =>
+        Array.isArray(event.payload.nodeTransitions) ? event.payload.nodeTransitions : []
+      );
+      expect(
+        transitions.filter((item) => item.nodeId === 'agent-step').map((item) => item.status)
+      ).toEqual(['running', 'succeeded']);
+    });
+
+    it('adopts an in-flight supplement once after recovery without repeating completed tools', async () => {
+      const f = multiCallFixture();
+      const entered = deferred<void>();
+      const release = deferred<void>();
+      const original = f.model.generate.bind(f.model);
+      const supplement = { inputId: 'steer-one', text: 'Include the verified filename.' };
+      const model: ModelClient = {
+        id: 'steer-fixture',
+        async generate(request) {
+          if (
+            request.transcript.some(
+              (entry) => entry.role === 'user' && entry.content === supplement.text
+            )
+          )
+            return { content: 'Fixture final with verified filename.', toolCalls: [] };
+          if (request.transcript.some((entry) => entry.role === 'tool')) {
+            entered.resolve();
+            await release.promise;
+          }
+          return original(request);
+        }
+      };
+      const api = service(f.port, store, model, f.tools);
+      const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup']);
+      expect(await api.supportsGraphSteerInput(run.id)).toBe(true);
+      await api.dispatchAll(1);
+      await api.dispatchAll(1);
+      const sampling = api.dispatchAll(1);
+      await entered.promise;
+      const restarted = service(f.port, fresh, model, f.tools);
+      try {
+        const receipts = await Promise.all([
+          api.steerInput(run.id, supplement),
+          restarted.steerInput(run.id, supplement)
+        ]);
+        expect(receipts.every((receipt) => receipt.outcome === 'appended')).toBe(true);
+        const current = (await fresh.getRun(run.id))!;
+        expect((current.driverState as GraphDriverState).steers).toHaveLength(1);
+        const calls = await fresh.listCalls(run.id);
+        expect(calls).toHaveLength(3);
+        expect(calls[2]!.input.transcript).not.toContainEqual({
+          role: 'user',
+          content: supplement.text
+        });
+        expect(adoptedGraphSteerInputIds(current, calls)).toEqual([]);
+      } finally {
+        release.resolve();
+      }
+      await sampling;
+      expect((await fresh.getRun(run.id))!.status).toBe('running');
+      await Promise.all([api.recover(), restarted.recover()]);
+      expect(await restarted.dispatchAll()).toBe(1);
+      const completed = (await fresh.getRun(run.id))!;
+      const calls = await fresh.listCalls(run.id);
+      expect(completed.status).toBe('succeeded');
+      expect(completed.output).toContain('Fixture final with verified filename.');
+      expect(calls.map((call) => call.kind)).toEqual(['model', 'tool', 'model', 'model']);
+      expect(calls[3]!.input.steerInputs).toEqual([supplement]);
+      expect((calls[3]!.input.transcript as unknown[]).slice(-2)).toEqual([
+        { role: 'assistant', content: 'fixture final: {"value":42}' },
+        { role: 'user', content: supplement.text }
+      ]);
+      expect(adoptedGraphSteerInputIds(completed, calls)).toEqual([supplement.inputId]);
+      const failedCalls = structuredClone(calls);
+      failedCalls[3]!.status = 'failed';
+      expect(adoptedGraphSteerInputIds(completed, failedCalls)).toEqual([]);
+      const wrongGeneration = structuredClone(calls);
+      wrongGeneration[3]!.generation++;
+      expect(adoptedGraphSteerInputIds(completed, wrongGeneration)).toEqual([]);
+      const wrongRequest = structuredClone(calls);
+      (wrongRequest[3]!.input.graphRequest as { key: string }).key = 'other-agent';
+      expect(adoptedGraphSteerInputIds(completed, wrongRequest)).toEqual([]);
+      expect(await restarted.steerInput(run.id, supplement)).toMatchObject({ outcome: 'appended' });
+      expect(await restarted.steerInput(run.id, { ...supplement, text: '' })).toMatchObject({
+        outcome: 'steer_conflict'
+      });
+      expect(
+        await restarted.steerInput(run.id, { ...supplement, text: 'different' })
+      ).toMatchObject({ outcome: 'steer_conflict' });
+      expect(await restarted.dispatchAll()).toBe(0);
+      expect(f.effects()).toBe(1);
+      expect(
+        (await fresh.listEvents(run.id, 0, 100)).events.filter(
+          (event) => event.type === 'input.steered'
+        )
+      ).toHaveLength(1);
+    });
+
+    it.each([false, true])(
+      'refuses supplements to a fixed workflow, including after recovery (parallel: %s)',
+      async (parallel) => {
+        const source = branching(true);
+        source.dependencyRequirements = [
+          { id: 'model', kind: 'model', revisionDigest: `sha256:${'a'.repeat(64)}` }
+        ];
+        source.graph.nodes = source.graph.nodes.map((node) =>
+          node.id === 'left' || node.id === 'right'
+            ? {
+                ...baseNode(node.id),
+                kind: 'ModelCall' as const,
+                config: { modelCall: { modelDependencyId: 'model' } },
+                inputs: [
+                  { name: 'input', schemaRef: '#/schemas/text', expression: literal(node.id) }
+                ],
+                outputs: [{ name: 'value', schemaRef: '#/schemas/text' }]
+              }
+            : node
+        );
+        const plan = parallel ? compile(source) : modelPlan();
+        const api = service(adapter(plan));
+        const run = await submit(api);
+        const supplement = { inputId: 'fixed-workflow-supplement', text: 'include sources' };
+        expect(await api.supportsGraphSteerInput(run.id)).toBe(false);
+        expect(await api.steerInput(run.id, supplement)).toEqual({
+          outcome: 'steer_not_supported'
+        });
+        await api.dispatchAll(1);
+        const restarted = service(adapter(plan), fresh);
+        await restarted.recover();
+        expect(await restarted.steerInput(run.id, supplement)).toEqual({
+          outcome: 'steer_not_supported'
+        });
+        await restarted.dispatchAll();
+        expect((await fresh.getRun(run.id))!.status).toBe('succeeded');
+        expect((await fresh.getRun(run.id))!.driverState).not.toHaveProperty('steers');
+        const calls = await fresh.listCalls(run.id);
+        expect(calls).toHaveLength(parallel ? 2 : 1);
+        expect(
+          calls.every(
+            (call) =>
+              !(call.input.transcript as { content: string }[]).some(
+                (message) => message.content === supplement.text
+              )
+          )
+        ).toBe(true);
+        expect(adoptedGraphSteerInputIds((await fresh.getRun(run.id))!, calls)).toEqual([]);
+      }
+    );
+
+    it('applies the existing call budget to every call inside a multi-call node', async () => {
+      const f = multiCallFixture();
+      const api = service(f.port, store, f.model, f.tools);
+      const run = await submit(api, '{"question":"fixture"}', 2, 1, ['fixture.lookup']);
+      await api.dispatchAll();
+      expect((await fresh.getRun(run.id))?.failure?.code).toBe('budget_exhausted');
+      expect(await fresh.listCalls(run.id)).toHaveLength(2);
+      expect(f.effects()).toBe(1);
+      await service(f.port, fresh, f.model, f.tools).recover();
+      expect(await api.dispatchAll()).toBe(0);
+    });
+
+    it('does not continue the model or repeat an unknown multi-call tool effect', async () => {
+      const f = multiCallFixture();
+      const api = service(f.port, store, f.model, f.tools);
+      const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup']);
+      await api.dispatchAll(1);
+      const claim = await fresh.claimDispatch({ workerId: 'lost-tool', leaseTtlMs: 1000, now });
+      if (!claim) throw new Error('Expected pending tool');
+      await fresh.applyReceipt({
+        attemptId: claim.attempt.id,
+        now,
+        receipt: {
+          attemptId: claim.attempt.id,
+          leaseGeneration: claim.attempt.generation,
+          outcome: 'external-unknown',
+          error: { code: 'fixture_lost_receipt', message: 'Fixture completion unknown' }
+        }
+      });
+      await service(f.port, fresh, f.model, f.tools).recover();
+      expect((await fresh.getRun(run.id))?.failure?.code).toBe('unknown_side_effect');
+      expect((await fresh.getRun(run.id))?.output).toBeNull();
+      expect(await api.dispatchAll()).toBe(0);
+      expect(await fresh.listCalls(run.id)).toHaveLength(2);
+    });
+
+    it('feeds an actual failed tool receipt back to the model without claiming tool success', async () => {
+      const f = multiCallFixture();
+      const tools = [
+        {
+          ...f.tools[0]!,
+          async run(): Promise<Record<string, unknown>> {
+            throw new Error('fixture tool refused');
+          }
+        }
+      ];
+      const api = service(f.port, store, f.model, tools);
+      const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup']);
+      await api.dispatchAll();
+      const calls = await fresh.listCalls(run.id);
+      expect(calls.map((call) => call.status)).toEqual(['succeeded', 'failed', 'succeeded']);
+      expect((await fresh.getRun(run.id))?.output).toContain('fixture tool refused');
+      expect((await fresh.getRun(run.id))?.status).toBe('succeeded');
+    });
     async function submit(
       api: AgentRunService,
       prompt = '"hello"',
       maxCalls = 10,
-      maxAttempts = 1
+      maxAttempts = 1,
+      tools: string[] = []
     ) {
       const result = await api.submit(
         {
           idempotencyKey: randomBytes(8).toString('hex'),
           prompt,
+          tools,
           budget: { maxCalls, maxAttemptsPerCall: maxAttempts, runDeadlineMs: 60_000 }
         },
         { principal }
@@ -213,10 +551,36 @@ for (const backend of ['memory', 'pg'] as const) {
         now
       });
       const restarted = service(adapter(plan), fresh);
-      await restarted.recover();
+      expect(await restarted.supportsGraphSteerInput(run.id)).toBe(false);
+      await Promise.all([restarted.recover(), service(adapter(plan), store).recover()]);
       expect((await fresh.getRun(run.id))?.output).toBe('"persisted answer"');
       expect(await restarted.dispatchAll()).toBe(0);
       expect((await fresh.listCalls(run.id))[0]?.attemptCount).toBe(1);
+      const events = (await fresh.listEvents(run.id, 0, 100)).events;
+      const transitions = events.flatMap((event) =>
+        Array.isArray(event.payload.nodeTransitions) ? event.payload.nodeTransitions : []
+      );
+      expect(transitions.map((row) => [row.nodeId, row.status])).toEqual([
+        ['start', 'running'],
+        ['start', 'succeeded'],
+        ['model', 'running'],
+        ['model', 'succeeded'],
+        ['end', 'running'],
+        ['end', 'succeeded']
+      ]);
+      expect(events.at(-1)).toMatchObject({
+        type: 'run.succeeded',
+        payload: {
+          planDigest: plan.digest,
+          generation: 1,
+          nodeTransitions: [
+            { nodeId: 'end', status: 'running' },
+            { nodeId: 'end', status: 'succeeded' }
+          ]
+        }
+      });
+      await restarted.recover();
+      expect((await fresh.listEvents(run.id, 0, 100)).events).toEqual(events);
     });
 
     it('commits a Checkpoint node with its next position and resumes at it after rewind', async () => {

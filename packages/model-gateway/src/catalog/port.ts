@@ -13,6 +13,7 @@ export interface ProviderPatch {
   credentialRef?: string;
   rpmLimit?: number | null;
   tpmLimit?: number | null;
+  spendLimitMicros?: number | null;
   status?: ProviderRecord['status'];
 }
 

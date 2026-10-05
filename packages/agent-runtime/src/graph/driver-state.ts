@@ -76,6 +76,8 @@ export interface GraphDriverState {
   settled: { key: string; digest: string }[];
   failures: GraphNodeFailure[];
   output: GraphValue | null;
+  /** Session supplements accepted for one exact live AgentStep attempt. */
+  steers?: { inputId: string; text: string; requestKey: string }[] | undefined;
 }
 
 const nonempty = z.string().min(1).max(512);
@@ -145,7 +147,17 @@ const stateSchema = z.strictObject({
   failures: z.array(
     z.strictObject({ nodeId: nonempty, path, code: nonempty, message: z.string().max(4096) })
   ),
-  output: value.nullable()
+  output: value.nullable(),
+  steers: z
+    .array(
+      z.strictObject({
+        inputId: nonempty,
+        text: z.string().min(1).max(100_000),
+        requestKey: nonempty
+      })
+    )
+    .max(1000)
+    .optional()
 });
 
 const receiptIdentity = {
@@ -223,7 +235,8 @@ export function readGraphDriverState(plan: GraphPlan, source: unknown): GraphDri
   if (
     !unique(state.frames.map((row) => row.id)) ||
     !unique(state.pending.map((row) => row.key)) ||
-    !unique(state.settled.map((row) => row.key))
+    !unique(state.settled.map((row) => row.key)) ||
+    !unique((state.steers ?? []).map((row) => row.inputId))
   )
     invalid();
   const checkToken = (row: GraphToken) => {

@@ -1,0 +1,72 @@
+import { lazy } from 'react';
+import type { RouteObject } from 'react-router-dom';
+import { RequireAnyPermission, RequirePermission } from '@tlaic/shared/auth/core';
+import { BrandingProvider } from '@tlaic/shared/branding/provider';
+import { centerPageRoutes, tenantPageRoutes } from '../../admin/routes';
+import ManagementAppShell from './ManagementAppShell';
+import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import type { ManagementScope } from '../../shared/menu/types';
+
+function ManagementWindowGate({ scope }: { scope: ManagementScope }) {
+  const preview = useDesktopWindow()?.catalogPreview === true;
+  // In UX only the menu shell is public. The shell checks the real page permission
+  // before mounting Outlet, so unauthorized business components never run.
+  if (preview) return <ManagementAppShell scope={scope} catalogPreview />;
+  if (scope === 'platform')
+    return (
+      <RequireAnyPermission
+        perms={['tenant.manage', 'platform.catalog.manage', 'platform.audit.view']}
+      >
+        <ManagementAppShell scope={scope} />
+      </RequireAnyPermission>
+    );
+  if (scope === 'tenant')
+    return (
+      <RequirePermission perm="workspace.access">
+        <ManagementAppShell scope={scope} />
+      </RequirePermission>
+    );
+  return <ManagementAppShell scope={scope} />;
+}
+
+const ForbiddenPage = lazy(() => import('../../admin/pages/forbidden/ForbiddenPage'));
+const ProfilePage = lazy(() => import('../pages/ProfilePage'));
+
+/**
+ * 桌面宿主窗口内的管理端路由（2026-09-30 设计方案 §8.3）：平台管理 /center、
+ * 控制台 /tenant 与个人中心 /profile 作为桌面窗口打开，页面表与旧管理站
+ * （admin/routes.tsx）完全共用，只有外壳换成 ManagementAppShell、守卫保持
+ * 一致；/forbidden 兜底在窗口内渲染。
+ */
+export const managementWindowRoutes: RouteObject[] = [
+  { path: '/forbidden', element: <ForbiddenPage /> },
+  {
+    path: '/center',
+    element: (
+      <BrandingProvider app="admin">
+        <ManagementWindowGate scope="platform" />
+      </BrandingProvider>
+    ),
+    children: centerPageRoutes
+  },
+  {
+    path: '/tenant',
+    element: (
+      <BrandingProvider app="admin">
+        <ManagementWindowGate scope="tenant" />
+      </BrandingProvider>
+    ),
+    children: tenantPageRoutes
+  },
+  {
+    path: '/profile',
+    element: <ManagementWindowGate scope="personal" />,
+    children: [
+      { index: true, element: <ProfilePage /> },
+      { path: 'token', element: <ProfilePage /> },
+      { path: 'billing', element: <ProfilePage /> },
+      { path: 'model-access', element: <ProfilePage /> },
+      { path: 'api-keys', element: <ProfilePage /> }
+    ]
+  }
+];

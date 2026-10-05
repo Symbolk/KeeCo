@@ -3,7 +3,7 @@
 import {
   createInitialAgentSpec,
   createInitialWorkflowSpec,
-  createRunnableAssistantSpec,
+  createRunnableAgentSpec,
   createRunnableWorkflowSpec
 } from '../../../src/client/shared/authoring/agentWorkflow/model/agentDraftFactory.ts';
 
@@ -23,7 +23,7 @@ process.stdout.write(
   JSON.stringify({
     agent: createInitialAgentSpec(input),
     sandboxAgent: createInitialAgentSpec({ ...input, sandbox: true }),
-    runnableAgent: createRunnableAssistantSpec(runnable),
+    runnableAgent: createRunnableAgentSpec(runnable),
     workflow: createInitialWorkflowSpec(input),
     sandboxWorkflow: createInitialWorkflowSpec({ ...input, sandbox: true }),
     runnableWorkflow: createRunnableWorkflowSpec(runnable)

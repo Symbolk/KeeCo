@@ -1,35 +1,59 @@
 import {
   Activity,
-  AlertTriangle,
   AudioLines,
-  Bell,
   Bot,
   Brush,
   Boxes,
   Building2,
-  DatabaseZap,
-  FileSearch,
   Gauge,
+  FileSearch,
+  KeyRound,
+  RefreshCcw,
   GitBranch,
   Globe2,
-  KeyRound,
   LogIn,
   Network,
   PlugZap,
   Puzzle,
-  RefreshCcw,
   Route,
-  ServerCog,
   ShieldCheck,
   Sparkles,
   Tags,
   UserRoundCog,
-  WalletCards,
-  Workflow
+  WalletCards
 } from 'lucide-react';
 import type { ComponentType } from 'react';
 import type { Permission } from '@tlaic/shared/auth';
 import { tenantRoute } from './routing';
+import { restoredManagementCapabilities } from '../shared/menu/restoredCapabilities';
+
+function restoredNavigation(
+  view: AdminNavigationView,
+  tenantId = ''
+): AdminNavigationItemDefinition[] {
+  return restoredManagementCapabilities
+    .filter((item) => item.scope === (view === 'center' ? 'platform' : 'tenant'))
+    .map((item) => ({
+      key: item.key,
+      view,
+      group: item.group,
+      icon:
+        item.group === 'operations'
+          ? Activity
+          : item.group === 'cost-governance'
+            ? WalletCards
+            : Gauge,
+      i18nKey: `nav.${view}.${item.key}`,
+      fallbackLabel: item.name,
+      to:
+        view === 'center'
+          ? item.path
+            ? `/center/${item.path}`
+            : '/center'
+          : tenantRoute(tenantId, item.path),
+      requiredAnyPermissions: item.permissions
+    }));
+}
 
 export type AdminNavigationView = 'center' | 'tenant';
 
@@ -79,26 +103,7 @@ export const adminNavigationGroups: AdminNavigationGroup[] = [
 
 export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
   return [
-    {
-      key: 'overview',
-      view: 'center',
-      group: 'workbench',
-      icon: Gauge,
-      i18nKey: 'nav.center.overview',
-      fallbackLabel: '总览驾驶舱',
-      to: '/center',
-      requiredAnyPermissions: ['tenant.manage']
-    },
-    {
-      key: 'risks',
-      view: 'center',
-      group: 'workbench',
-      icon: AlertTriangle,
-      i18nKey: 'nav.center.risks',
-      fallbackLabel: '风险与待办',
-      to: '/center/risks',
-      requiredAnyPermissions: ['tenant.manage', 'platform.audit.view']
-    },
+    ...restoredNavigation('center'),
     {
       key: 'tenants',
       view: 'center',
@@ -118,66 +123,6 @@ export function buildCenterNavigation(): AdminNavigationItemDefinition[] {
       fallbackLabel: '标准模型资产',
       to: '/center/model-specs',
       requiredAnyPermissions: ['platform.catalog.manage']
-    },
-    {
-      key: 'instances',
-      view: 'center',
-      group: 'operations',
-      icon: ServerCog,
-      i18nKey: 'nav.center.instances',
-      fallbackLabel: '实例与运行时',
-      to: '/center/instances',
-      requiredAnyPermissions: ['tenant.manage']
-    },
-    {
-      key: 'sandboxes',
-      view: 'center',
-      group: 'operations',
-      icon: Boxes,
-      i18nKey: 'nav.center.sandboxes',
-      fallbackLabel: 'Sandbox 治理',
-      to: '/center/sandboxes',
-      requiredAnyPermissions: ['sandbox.read']
-    },
-    {
-      key: 'capacity',
-      view: 'center',
-      group: 'operations',
-      icon: Gauge,
-      i18nKey: 'nav.center.capacity',
-      fallbackLabel: '容量与调度',
-      to: '/center/capacity',
-      requiredAnyPermissions: ['tenant.manage']
-    },
-    {
-      key: 'observability',
-      view: 'center',
-      group: 'operations',
-      icon: Bell,
-      i18nKey: 'nav.center.observability',
-      fallbackLabel: '可观测与告警',
-      to: '/center/observability',
-      requiredAnyPermissions: ['tenant.manage']
-    },
-    {
-      key: 'runtime-events',
-      view: 'center',
-      group: 'operations',
-      icon: Workflow,
-      i18nKey: 'nav.center.runtimeEvents',
-      fallbackLabel: '运行事件追踪',
-      to: '/center/runtime-events',
-      requiredAnyPermissions: ['tenant.manage']
-    },
-    {
-      key: 'usage',
-      view: 'center',
-      group: 'cost-governance',
-      icon: WalletCards,
-      i18nKey: 'nav.center.usage',
-      fallbackLabel: '平台用量分析',
-      to: '/center/usage',
-      requiredAnyPermissions: ['tenant.manage']
     },
     {
       key: 'audit',
@@ -217,6 +162,7 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
     tenantRoute(tenantId, suffix, values);
 
   return [
+    ...restoredNavigation('tenant', tenantId),
     {
       key: 'overview',
       view: 'tenant',
@@ -225,15 +171,6 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       i18nKey: 'nav.tenant.overview',
       fallbackLabel: '总览驾驶舱',
       to: path()
-    },
-    {
-      key: 'risks',
-      view: 'tenant',
-      group: 'workbench',
-      icon: AlertTriangle,
-      i18nKey: 'nav.tenant.risks',
-      fallbackLabel: '风险与待办',
-      to: path('risks')
     },
     {
       key: 'endpoints',
@@ -337,6 +274,16 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       requiredAnyPermissions: ['user.create', 'audit.view']
     },
     {
+      key: 'default-password',
+      view: 'tenant',
+      group: 'organization',
+      icon: KeyRound,
+      i18nKey: 'nav.tenant.defaultPassword',
+      fallbackLabel: '默认初始密码',
+      to: path('default-password'),
+      requiredAnyPermissions: ['user.create']
+    },
+    {
       key: 'teams',
       view: 'tenant',
       group: 'organization',
@@ -355,61 +302,6 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       // Channel binding + org directory sync + login email domains.
       // Real SSO/OAuth login config is platform-side (login hosts).
       to: path('enterprise-integration')
-    },
-    {
-      key: 'default-password',
-      view: 'tenant',
-      group: 'organization',
-      icon: KeyRound,
-      i18nKey: 'nav.tenant.defaultPassword',
-      fallbackLabel: '默认初始密码',
-      to: path('default-password')
-    },
-    {
-      key: 'instances',
-      view: 'tenant',
-      group: 'operations',
-      icon: ServerCog,
-      i18nKey: 'nav.tenant.instances',
-      fallbackLabel: '实例与运行时',
-      to: path('instances')
-    },
-    {
-      key: 'sandboxes',
-      view: 'tenant',
-      group: 'operations',
-      icon: Boxes,
-      i18nKey: 'nav.tenant.sandboxes',
-      fallbackLabel: 'Sandbox 治理',
-      to: path('sandboxes'),
-      requiredAnyPermissions: ['sandbox.read']
-    },
-    {
-      key: 'capacity',
-      view: 'tenant',
-      group: 'operations',
-      icon: Gauge,
-      i18nKey: 'nav.tenant.capacity',
-      fallbackLabel: '容量与调度',
-      to: path('capacity')
-    },
-    {
-      key: 'observability',
-      view: 'tenant',
-      group: 'operations',
-      icon: Bell,
-      i18nKey: 'nav.tenant.observability',
-      fallbackLabel: '可观测与告警',
-      to: path('observability')
-    },
-    {
-      key: 'runtime-events',
-      view: 'tenant',
-      group: 'operations',
-      icon: Activity,
-      i18nKey: 'nav.tenant.runtimeEvents',
-      fallbackLabel: '运行事件追踪',
-      to: path('runtime-events')
     },
     {
       key: 'gateway-security',
@@ -457,22 +349,14 @@ export function buildTenantNavigation(tenantId: string): AdminNavigationItemDefi
       to: path('exchange-rates')
     },
     {
-      key: 'quotas',
-      view: 'tenant',
-      group: 'cost-governance',
-      icon: DatabaseZap,
-      i18nKey: 'nav.tenant.quotas',
-      fallbackLabel: '预算与配额',
-      to: path('quotas')
-    },
-    {
       key: 'audit',
       view: 'tenant',
       group: 'security-audit',
       icon: FileSearch,
       i18nKey: 'nav.tenant.audit',
       fallbackLabel: '操作审计',
-      to: path('audit')
+      to: path('audit'),
+      requiredAnyPermissions: ['audit.view']
     }
   ];
 }

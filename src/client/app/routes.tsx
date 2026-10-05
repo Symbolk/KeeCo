@@ -12,6 +12,7 @@ import { BrandingProvider } from '@tlaic/shared/branding/provider';
 import { RouteErrorBoundary } from '@tlaic/shared/ui/errors';
 import { adminRouteChildren } from '../admin/routes';
 import { useAaasAgents } from '@tlaic/shared/hooks';
+import { readManagementSurfaceMode } from '../shared/menu/preferences';
 import App from './App';
 import { legacyManagementSurfaceHref } from './adminConsoleRedirect';
 import { agentMentionNavigationState } from './agentLaunchNavigation';
@@ -31,14 +32,19 @@ import {
   marketWorkflowsPath,
   marketWorkflowEditorPath
 } from './pages/marketRoutes';
+import { managementWindowRoutes } from './workspace/managementWindowRoutes';
+import { uxReviewBasename } from './ux/reviewRouting';
 
 const AppLayout = lazy(() => import('./shells/AppLayout'));
+const SessionLayout = lazy(() => import('./session/SessionLayout'));
+const SessionPage = lazy(() => import('./session/SessionPage'));
 const ProfileLayout = lazy(() => import('./shells/ProfileLayout'));
 const LoginPage = lazy(() => import('./pages/login/LoginPage'));
 const LoginTransitionPage = lazy(() => import('./pages/login/LoginTransitionPage'));
-const CollaborationAgentPage = lazy(() => import('./pages/CollaborationAgentPage'));
+const LegacySessionRedirect = lazy(() => import('./session/LegacySessionRedirect'));
 const DesktopWorkspace = lazy(() => import('./workspace/DesktopWorkspace'));
 const DesktopHomePage = lazy(() => import('./desktop/DesktopHomePage'));
+const ApplicationsWindow = lazy(() => import('./desktop/ApplicationsWindow'));
 const AutomationPage = lazy(() => import('./pages/AutomationPage'));
 const MarketPage = lazy(() => import('./pages/MarketPage'));
 const MarketSkillDetailPage = lazy(() => import('./pages/MarketSkillDetailPage'));
@@ -48,6 +54,7 @@ const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'));
 const AssetConversionPage = lazy(() => import('./pages/AssetConversionPage'));
 const MemoryWorkbenchPage = lazy(() => import('./pages/memory/MemoryWorkbenchPage'));
 const KnowledgeHubPage = lazy(() => import('./pages/knowledge/KnowledgeHubPage'));
+const FilesPage = lazy(() => import('./pages/FilesPage'));
 const CodingAgentPage = lazy(() => import('./pages/CodingAgentPage'));
 const ProfilePage = lazy(() => import('./pages/ProfilePage'));
 const SettingsPage = lazy(() => import('./pages/SettingsPage'));
@@ -57,15 +64,25 @@ const MatterPage = lazy(() => import('./pages/MatterPage'));
 const AdminApp = lazy(() => import('../admin/App'));
 
 export const applicationRoutes: RouteObject[] = [
+  // The small-window desktop is the home surface; /desktop remains an alias.
   { path: '/', element: <DesktopHomePage /> },
-  { path: '/agent', element: <CollaborationAgentPage /> },
+  { path: '/desktop', element: <DesktopHomePage /> },
+  { path: '/agent', element: <LegacySessionRedirect /> },
+  {
+    path: '/session',
+    element: <SessionLayout />,
+    children: [
+      { index: true, element: <SessionPage /> },
+      { path: ':sessionId', element: <SessionPage /> }
+    ]
+  },
   { path: '/matters', element: <MattersPage /> },
   { path: '/matter', element: <MatterPage /> },
   { path: '/automations', element: <AutomationPage /> },
   { path: '/automations/new', element: <AutomationPage /> },
   { path: '/automations/edit', element: <AutomationPage /> },
   { path: '/automations/create/*', element: <LegacyAutomationConversationRedirect /> },
-  { path: '/market', element: <Navigate to={marketAgentsPath} replace /> },
+  { path: '/market', element: <MarketPage /> },
   { path: '/market/agents', element: <MarketPage /> },
   { path: marketModelsPath, element: <MarketPage /> },
   { path: '/market/skills', element: <MarketPage /> },
@@ -99,6 +116,7 @@ export const applicationRoutes: RouteObject[] = [
   { path: '/plugins', element: <Navigate to={marketPluginsPath} replace /> },
   { path: '/skills', element: <Navigate to={marketSkillsPath} replace /> },
   { path: '/knowledge', element: <KnowledgeHubPage /> },
+  { path: '/files', element: <FilesPage /> },
   { path: '/memory', element: <Navigate to="/memory/personal" replace /> },
   {
     path: '/memory/personal',
@@ -118,64 +136,108 @@ export const applicationRoutes: RouteObject[] = [
   { path: '/settings', element: <SettingsPage /> }
 ];
 
-const windowRoutes: RouteObject[] = [{ element: <AppLayout />, children: applicationRoutes }];
-
-export const router = createBrowserRouter([
+// Historical /?cid and /agent translate to the same neutral Session entry.
+// The desktop itself is mounted by DesktopWorkspace, outside these routes.
+// “更多”（全部应用与资源）是一个普通桌面应用窗口（2026-09-30 设计方案 §2）。
+const applicationsWindowRoute: RouteObject = {
+  path: '/applications',
+  element: <ApplicationsWindow />
+};
+const windowRoutes: RouteObject[] = [
+  applicationsWindowRoute,
   {
-    element: <App />,
-    errorElement: <RouteErrorBoundary />,
-    children: [
-      { path: '/login', element: <LoginPage /> },
-      { path: '/login/continue', element: <LoginTransitionPage /> },
-      { path: '/auth/processing', element: <AuthProcessingPage /> },
-      { path: '/auth/callback', element: <AuthProcessingPage /> },
-      { path: '/auth/callback/:provider', element: <AuthProcessingPage /> },
-      { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
-      { path: '/platform/*', element: <LegacyManagementSurfaceRedirect /> },
-      {
-        handle: { surface: 'management' },
-        element: (
-          <BrandingProvider app="admin">
-            <AdminApp />
-          </BrandingProvider>
-        ),
-        children: adminRouteChildren
-      },
-      {
-        handle: { surface: 'profile' },
-        element: <ProfileLayout />,
-        children: [
-          { path: '/profile', element: <ProfilePage /> },
-          { path: '/profile/token', element: <ProfilePage /> },
-          { path: '/profile/billing', element: <ProfilePage /> },
-          { path: '/profile/model-access', element: <ProfilePage /> },
-          { path: '/profile/api-keys', element: <ProfilePage /> }
-        ]
-      },
-      {
-        path: '/profile/models',
-        element: <Navigate to="/profile" replace />
-      },
-      {
-        path: '/profile/channels',
-        element: <Navigate to="/settings?section=channels" replace />
-      },
-      {
-        path: '/profile/security',
-        element: <Navigate to="/settings?section=account" replace />
-      },
-      {
-        path: '/profile/notifications',
-        element: <Navigate to="/notifications" replace />
-      },
-      {
-        handle: { surface: 'app' },
-        element: <DesktopWorkspace routes={windowRoutes} />,
-        children: applicationRoutes
-      }
-    ]
+    element: <AppLayout />,
+    children: applicationRoutes.map((route) =>
+      route.path === '/' ? { ...route, element: <LegacySessionRedirect /> } : route
+    )
   }
-]);
+];
+
+/**
+ * 迁移期展示模式（设计方案 §8.3）：桌面宿主模式下，平台管理 / 控制台 /
+ * 个人中心作为桌面窗口由 DesktopWorkspace 挂载（managementWindowRoutes）；
+ * classic 模式保留旧管理站与个人中心整页外壳。切换偏好后由设置入口整页
+ * 刷新，路由表在模块初始化时读取一次。
+ */
+export function buildRouterRoutes(managementHost: boolean, uxReview = false): RouteObject[] {
+  managementHost = managementHost || uxReview;
+  return [
+    {
+      element: <App />,
+      errorElement: <RouteErrorBoundary />,
+      children: [
+        { path: '/login', element: <LoginPage /> },
+        { path: '/login/continue', element: <LoginTransitionPage /> },
+        { path: '/auth/processing', element: <AuthProcessingPage /> },
+        { path: '/auth/callback', element: <AuthProcessingPage /> },
+        { path: '/auth/callback/:provider', element: <AuthProcessingPage /> },
+        { path: '/admin/*', element: <LegacyManagementSurfaceRedirect /> },
+        { path: '/platform/*', element: <LegacyManagementSurfaceRedirect /> },
+        ...(managementHost
+          ? []
+          : [
+              {
+                handle: { surface: 'management' },
+                element: (
+                  <BrandingProvider app="admin">
+                    <AdminApp />
+                  </BrandingProvider>
+                ),
+                children: adminRouteChildren
+              },
+              {
+                handle: { surface: 'profile' },
+                element: <ProfileLayout />,
+                children: [
+                  { path: '/profile', element: <ProfilePage /> },
+                  { path: '/profile/token', element: <ProfilePage /> },
+                  { path: '/profile/billing', element: <ProfilePage /> },
+                  { path: '/profile/model-access', element: <ProfilePage /> },
+                  { path: '/profile/api-keys', element: <ProfilePage /> }
+                ]
+              }
+            ]),
+        {
+          path: '/profile/models',
+          element: <Navigate to="/profile" replace />
+        },
+        {
+          path: '/profile/channels',
+          element: <Navigate to="/settings?section=channels" replace />
+        },
+        {
+          path: '/profile/security',
+          element: <Navigate to="/settings?section=account" replace />
+        },
+        {
+          path: '/profile/notifications',
+          element: <Navigate to="/notifications" replace />
+        },
+        {
+          handle: { surface: 'app' },
+          element: (
+            <DesktopWorkspace
+              uxReview={uxReview}
+              routes={managementHost ? [...windowRoutes, ...managementWindowRoutes] : windowRoutes}
+            />
+          ),
+          // 桌面宿主模式下管理端路径也归 DesktopWorkspace 匹配：子路由仅参与
+          // URL 匹配（DesktopWorkspace 不渲染 Outlet），窗口内容一律由窗口内
+          // useRoutes 按 routes prop 渲染，守卫与页面在窗口内生效。
+          children: managementHost
+            ? [...applicationRoutes, applicationsWindowRoute, ...managementWindowRoutes]
+            : [...applicationRoutes, applicationsWindowRoute]
+        }
+      ]
+    }
+  ];
+}
+
+const reviewBasename = uxReviewBasename(window.location.pathname, import.meta.env.DEV);
+export const router = createBrowserRouter(
+  buildRouterRoutes(readManagementSurfaceMode() === 'desktop', Boolean(reviewBasename)),
+  { basename: reviewBasename }
+);
 
 function LegacyAutomationConversationRedirect() {
   const { '*': routeSuffix } = useParams<'*'>();
@@ -222,7 +284,7 @@ function LegacyAgentLaunchRedirect() {
   if (!agent) return <Navigate to={marketAgentsPath} replace />;
   return (
     <Navigate
-      to="/agent"
+      to="/session"
       replace
       state={agentMentionNavigationState({
         id: agent.id,

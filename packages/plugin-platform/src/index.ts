@@ -44,3 +44,29 @@ export type { InstallInput, InstallResult, RegisterPackageInput } from './servic
 export * from './standard-types.js';
 export { StandardPluginService } from './standard-service.js';
 export type { StandardPluginServiceOptions } from './standard-service.js';
+
+// B02: durable harness control gate + installation→host lifecycle service.
+export { PgControlGate, type PgControlGateOptions } from './harness-gate.js';
+export {
+  HarnessInstallationService,
+  type HarnessInstallationPortOptions,
+  type InstallationLifecycleRequest,
+  type HarnessBootstrapPort,
+  type HarnessEntrySnapshot
+} from './harness-port.js';
+export { archiveFromEntries } from './harness-port.js';
+export {
+  PgRunLedgerPort,
+  type BridgeRunSettlement,
+  type PgRunLedgerOptions
+} from './run-ledger.js';
+
+// P11 (V94 审批继续): durable bridged tool approvals — agent_run_tool_approvals.
+export { PgRunToolApprovalPort } from './run-tool-approvals.js';
+
+// F01: the production DSH session-persistence backend (§28.2).
+export {
+  PgSessionPersistence,
+  createPgSessionPersistencePlugin,
+  type PgSessionPersistenceOptions
+} from './session-persistence.js';

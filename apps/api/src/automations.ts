@@ -118,8 +118,10 @@ export function registerAutomationRoutes(
     '/api/v1/automation-tasks/delete',
     route(async (request, actor, service) => {
       const body = taskQuery.parse(request.body);
-      await service.delete(actor, body.id);
-      return { deleted: true, id: body.id };
+      const canceledInFlight = await service.delete(actor, body.id);
+      // B08 additive fact: in-flight admitted occurrences whose native Runs
+      // received a durable stop by this delete (best effort; never blocks it).
+      return { deleted: true, id: body.id, canceledInFlight };
     })
   );
 }

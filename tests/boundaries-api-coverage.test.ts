@@ -1250,10 +1250,15 @@ describe('api coverage ledger', () => {
     expect(await run(upgrade('WS', 'WS /api/public/v1/phantom'))).toEqual([]);
   });
 
-  it('the committed real-repo ledger validates against fresh discovery', async () => {
-    const ledger = JSON.parse(
-      await readFile(join(repoRoot, 'docs/migration/api-coverage.json'), 'utf8')
-    ) as Ledger;
+  // §20.4 (R11): the committed ledger (docs/migration/api-coverage.json) was
+  // restored from git history and resynced with --write after the R-series
+  // edits moved route locators. There is no pending branch anymore: a missing
+  // or drifting ledger fails this test outright — coverage evidence must be
+  // real or absent-and-loud, never "PENDING but green".
+  it('the real-repo ledger validates against live discovery', async () => {
+    const ledgerPath = join(repoRoot, 'docs/migration/api-coverage.json');
+    const ledgerText = await readFile(ledgerPath, 'utf8');
+    const ledger = JSON.parse(ledgerText) as Ledger;
     const frontend = await discoverFrontend(repoRoot);
     const node = await discoverNodeRoutes(repoRoot);
     const evidenceIndex = await discoverTestEvidence(repoRoot);
@@ -1265,6 +1270,13 @@ describe('api coverage ledger', () => {
       root: repoRoot
     });
     expect(errors).toEqual([]);
+    // a degenerate ledger (empty or fabricated-closed) must not be green:
+    // the restored ledger carries the real discovery surface and no entry
+    // may claim accepted without structured evidence.
+    expect(ledger.entries.length).toBeGreaterThan(400);
+    expect(ledger.entries.some((entry) => entry.status === 'accepted')).toBe(false);
+    const summary = summarizeLedger(ledger);
+    expect(summary.total).toBe(ledger.entries.length);
   });
 });
 

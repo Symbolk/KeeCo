@@ -1,10 +1,24 @@
+import type { PluginCatalog } from '@keeco/agent-platform';
+import {
+  cordisSessionItems,
+  cordisSealedItems,
+  type CordisCatalogReader
+} from './cordis-plugin-views.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { RunRecord, RunStore } from '@keeco/agent-runtime';
-import type { CollaborationService, OuterRunRecord } from '@keeco/collaboration';
+import type { CollaborationCompat } from './collaboration-compat.js';
 import { z } from 'zod';
 
 export interface CollaborationRunPluginRouteOptions {
-  service: Pick<CollaborationService, 'getCollaboration' | 'getOuterRun' | 'membership'>;
+  cordis?: CordisCatalogReader;
+  catalog?: PluginCatalog | null;
+  /**
+   * US11 slice (b): the session-backed translation layer (lazy ref — the
+   * mount precedes the session block that composes the compat, the same
+   * channel-bridge idiom as the collaboration REST faces; honest 503 if a
+   * request ever beats composition, never on the no-database profile).
+   */
+  compat: () => CollaborationCompat | null;
   ledger: Pick<RunStore, 'getRun'>;
   workspaceId: string;
   resolveActor: (
@@ -93,9 +107,16 @@ function pluginItems(run: RunRecord) {
   return [...byPluginKey.values()].sort((left, right) => left.id.localeCompare(right.id));
 }
 
-function selectedPluginIds(run: OuterRunRecord, innerRuns: readonly RunRecord[]) {
+/** The legacy outer branch shape, read structurally (no @keeco/collaboration). */
+interface LegacyBranch {
+  agentId?: string;
+  innerRunId?: string | null;
+  tools?: string[];
+}
+
+function selectedPluginIds(branches: readonly LegacyBranch[], innerRuns: readonly RunRecord[]) {
   const ids = new Set<string>();
-  for (const branch of run.branches ?? []) {
+  for (const branch of branches) {
     for (const capability of branch.tools ?? []) {
       if (capability.startsWith('plugin.') && capability.length > 'plugin.'.length) {
         ids.add(capability.slice('plugin.'.length));
@@ -112,8 +133,12 @@ function selectedPluginIds(run: OuterRunRecord, innerRuns: readonly RunRecord[])
 
 /**
  * Read-only projection of the exact Plugin closure sealed with one public
- * Collaboration Run. The current execution binding is immutable, so the
- * revision command is an explicit conflict rather than a pretend mutation.
+ * Collaboration Run. US11 slice (b): the run record comes from the compat
+ * translation (the legacy outer row verbatim for historical handles, the
+ * ledger row bound to the session for translated ones — one group, no branch
+ * structure, exactly the single-run lineage the unified surface keeps). The
+ * current execution binding is immutable, so the revision command is an
+ * explicit conflict rather than a pretend mutation.
  */
 export function registerCollaborationRunPluginRoutes(
   app: FastifyInstance,
@@ -129,48 +154,83 @@ export function registerCollaborationRunPluginRoutes(
       fail(reply, 401, 'authentication_required', 'Authentication is required.');
       return null;
     }
-    const collaboration = await options.service.getCollaboration(input.collaborationId);
-    const member = collaboration
-      ? await options.service.membership(input.collaborationId, 'human', actor.userId)
-      : null;
+    const compat = options.compat();
+    if (!compat) {
+      fail(
+        reply,
+        503,
+        'collaboration_compat_unavailable',
+        'The collaboration translation layer is unavailable on this profile.'
+      );
+      return null;
+    }
+    const resolved = await compat.resolve(actor.tenantId, input.collaborationId);
+    const member = resolved ? await compat.membershipOf(resolved, 'human', actor.userId) : null;
+    const envelope = resolved ? compat.envelope(resolved) : null;
     if (
-      !collaboration ||
-      collaboration.tenantId !== actor.tenantId ||
-      collaboration.workspaceId !== options.workspaceId ||
+      !resolved ||
+      !envelope ||
+      envelope.tenantId !== actor.tenantId ||
+      envelope.workspaceId !== options.workspaceId ||
       !member
     ) {
       fail(reply, 404, 'collaboration_run_not_found', 'Collaboration run not found.');
       return null;
     }
-    const run = await options.service.getOuterRun(input.runId);
-    if (
-      !run ||
-      run.collaborationId !== collaboration.id ||
-      run.tenantId !== actor.tenantId ||
-      run.workspaceId !== options.workspaceId
-    ) {
+    const record = await compat.runRecord(resolved, input.runId);
+    // The record's collaborationId echoes the addressed handle under both
+    // dispositions (readonly rows carry the historical id, translated records
+    // the handle), so this is the one cross-run containment gate.
+    if (!record || record.collaborationId !== input.collaborationId) {
       fail(reply, 404, 'collaboration_run_not_found', 'Collaboration run not found.');
       return null;
     }
-    return run;
+    return { compat, envelope, record };
   };
 
   const read = async (request: FastifyRequest, reply: FastifyReply) => {
     const parsed = querySchema.safeParse(request.query);
     if (!parsed.success)
       return fail(reply, 400, 'invalid_query', 'collaborationId and runId are required.');
-    const run = await load(request, reply, parsed.data);
-    if (!run) return reply;
+    const loaded = await load(request, reply, parsed.data);
+    if (!loaded) return reply;
+    const { envelope, record } = loaded;
+    const actor = (await options.resolveActor(request))!;
+    const current = options.cordis
+      ? cordisSessionItems(
+          await options.cordis(actor),
+          options.catalog
+            ? await options.catalog.listPlugins(
+                { ...actor, workspaceIds: [options.workspaceId], includeAllScopes: false },
+                0
+              )
+            : []
+        )
+      : null;
+    // Historical handles carry their branch structure verbatim; translated
+    // handles keep no outer branches — the session's one ledger run IS the
+    // sealed closure, projected as a single group.
+    const stored = Array.isArray(record.branches) ? (record.branches as LegacyBranch[]) : [];
+    const branches: LegacyBranch[] =
+      stored.length > 0
+        ? stored
+        : record.innerRunId
+          ? [{ agentId: record.innerRunId, innerRunId: record.innerRunId, tools: [] }]
+          : [];
     const innerRuns: RunRecord[] = [];
     const groups = [];
     let preparing = false;
-    for (const branch of run.branches ?? []) {
+    for (const branch of branches) {
       if (!branch.innerRunId) {
         preparing = true;
         continue;
       }
       const inner = await options.ledger.getRun(branch.innerRunId);
-      if (!inner || inner.tenantId !== run.tenantId || inner.workspaceId !== run.workspaceId) {
+      if (
+        !inner ||
+        inner.tenantId !== envelope.tenantId ||
+        inner.workspaceId !== envelope.workspaceId
+      ) {
         return fail(
           reply,
           503,
@@ -185,17 +245,34 @@ export function registerCollaborationRunPluginRoutes(
         catalog: {
           revision: inner.leaseGeneration + 1,
           revisionToken: inner.binding?.closureDigest ?? '',
-          items: pluginItems(inner),
-          availableItems: [],
+          items: current ? cordisSealedItems(pluginItems(inner), current) : pluginItems(inner),
+          availableItems: current
+            ? current.map((item) => ({
+                ...item,
+                selectable: false,
+                removable: false,
+                statusDetail: `${item.statusDetail} 本轮已密封，变更用于新一轮执行。`
+              }))
+            : [],
+          ...(current ? { revisionPolicy: 'sealed' } : {}),
           canRevise: false
         }
       });
     }
     return reply.send({
-      collaborationId: run.collaborationId,
-      runId: run.id,
+      collaborationId: record.collaborationId,
+      runId: record.id,
       preparing,
-      selectedPluginIds: selectedPluginIds(run, innerRuns),
+      ...(current
+        ? {
+            currentPlugins: current.map((item) => ({
+              ...item,
+              selectable: false,
+              removable: false
+            }))
+          }
+        : {}),
+      selectedPluginIds: selectedPluginIds(branches, innerRuns),
       groups
     });
   };
@@ -204,8 +281,8 @@ export function registerCollaborationRunPluginRoutes(
     const parsed = revisionSchema.safeParse(request.body);
     if (!parsed.success)
       return fail(reply, 400, 'invalid_request', 'A complete plugin revision request is required.');
-    const run = await load(request, reply, parsed.data);
-    if (!run) return reply;
+    const loaded = await load(request, reply, parsed.data);
+    if (!loaded) return reply;
     return fail(
       reply,
       409,

@@ -82,7 +82,7 @@ export class DocumentHostAttachments implements DocumentAttachments {
       }
       throw error;
     }
-    return { id, name: record.name, mediaType: record.mediaType, content };
+    return { id, artifactId: record.id, name: record.name, mediaType: record.mediaType, content };
   }
 
   async publish(actor: DocumentActor, attachment: DocumentAttachment): Promise<DocumentAttachment> {

@@ -15,6 +15,17 @@ export interface SystemAppearanceTokens {
 
 /** Geometry/material is independent of the user's color, font and light/dark preferences. */
 export const systemAppearanceTokens: Record<OsStyle, SystemAppearanceTokens> = {
+  web: {
+    cardRadius: 12,
+    controlRadius: 8,
+    popupRadius: 12,
+    itemRadius: 6,
+    controlHeight: 36,
+    cardPadding: 20,
+    shadow: '0 2px 12px rgb(24 40 70 / 5%)',
+    blur: 0,
+    surfaceOpacity: 100
+  },
   windows: {
     cardRadius: 8,
     controlRadius: 4,

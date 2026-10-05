@@ -98,6 +98,9 @@ export interface MemoryPluginDescriptor {
 }
 
 export interface MemoryPluginHealth {
+  /** Actual Cordis memory Fibers, separate from external service connections. */
+  cordisPlugins?: import('./types').ExecutionPluginCatalogItemView[];
+  connections?: MemoryPluginHealth['plugins'];
   status?: 'none' | 'online' | 'offline' | 'mixed';
   connected: boolean;
   plugins?: MemoryPluginDescriptor[];

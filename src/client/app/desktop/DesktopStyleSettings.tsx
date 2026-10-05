@@ -13,9 +13,7 @@ export default function DesktopStyleSettings() {
       <div className="desktop-style-settings-heading">
         <div>
           <h3>应用风格</h3>
-          <p>
-            统一桌面与业务页面的卡片、表单、列表和弹窗。默认跟随设备系统，选择保存在当前浏览器。
-          </p>
+          <p>桌面与业务页面共用这一风格，切换后立即生效。</p>
         </div>
         <span>当前：{styleNames[style]}</span>
       </div>
@@ -27,7 +25,7 @@ export default function DesktopStyleSettings() {
           </legend>
           <div className="desktop-style-options">
             {(device === 'desktop'
-              ? (['system', 'windows', 'macos'] as const)
+              ? (['web', 'system', 'windows', 'macos'] as const)
               : (['system', 'android', 'ios'] as const)
             ).map((value) => (
               <button
@@ -51,12 +49,16 @@ export default function DesktopStyleSettings() {
           </div>
         </fieldset>
       ))}
-      <SystemAppearancePreview />
+      <details className="desktop-style-preview-details">
+        <summary>查看组件预览</summary>
+        <SystemAppearancePreview />
+      </details>
     </section>
   );
 }
 
 export const styleNames = {
+  web: 'Web',
   system: '跟随系统',
   windows: 'Windows',
   macos: 'macOS',
@@ -64,6 +66,7 @@ export const styleNames = {
   ios: 'iOS'
 };
 const styleDescriptions = {
+  web: '默认模式 · 简洁无壁纸',
   system: '自动匹配设备风格',
   windows: 'Fluent 卡片 · 清晰层次',
   macos: '通透材质 · 柔和层次',

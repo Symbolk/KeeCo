@@ -1,11 +1,9 @@
-import { Alert, Button, Checkbox, Empty, Input, Modal, type InputRef } from 'antd';
+import { Alert, Button, Checkbox, Empty, Modal } from 'antd';
 import {
   Ban,
   Check,
-  FileText,
   Plug,
   Plus,
-  Search,
   SlidersHorizontal,
   TriangleAlert,
   UsersRound,
@@ -17,17 +15,20 @@ import type {
   PluginCombinationView,
   ExecutionPluginCatalogItemView
 } from '@tlaic/shared/api';
-import { useCollaborationPluginCatalog } from '@tlaic/shared/hooks';
+import { useSessionPluginCatalog } from '@tlaic/shared/hooks';
+import { PluginContractFilter, pluginContractSearchText } from '@tlaic/shared/pluginMarket';
 import {
-  CommunityProductCard,
-  executionItemToDisplay,
-  PluginContractFilter,
-  pluginContractSearchText
-} from '@tlaic/shared/pluginMarket';
+  CatalogBrowseControls,
+  CatalogItem,
+  CatalogViewControls,
+  type CatalogLayout,
+  useResponsiveModalWidth
+} from '@tlaic/shared/ui';
 import { PluginDetailPanel } from './PluginDetailDrawer';
-import { ExecutionPluginFacts } from './pluginPresentation';
+import { executionPluginCatalogItemData } from './pluginPresentation';
 import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';
 import './CollaborationPluginModal.css';
+import './collaborationCatalogList.css';
 
 const pluginMarketPageSize = 10;
 
@@ -41,7 +42,7 @@ interface PluginCombinationPanelProps {
   combination: PluginCombinationView;
   agents?: PluginCombinationAgent[];
   defaultMode?: boolean;
-  searchInputRef?: Ref<InputRef>;
+  searchInputRef?: Ref<HTMLInputElement>;
   onChange: (combination: PluginCombinationView) => void;
   onInspectPlugin?: (plugin: ExecutionPluginCatalogItemView) => void;
 }
@@ -72,7 +73,8 @@ export function PluginCombinationModal({
   onClose,
   onInspectPlugin
 }: PluginCombinationModalProps) {
-  const searchInputRef = useRef<InputRef>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const modalWidth = useResponsiveModalWidth('min(1100px, 88vw)');
   const [directoryTab, setDirectoryTab] = useState<'installed' | 'recommended' | 'community'>(
     'installed'
   );
@@ -97,7 +99,7 @@ export function PluginCombinationModal({
         </div>
       }
       open={open}
-      width="clamp(900px, 60vw, 1100px)"
+      width={modalWidth}
       centered
       footer={null}
       onCancel={onClose}
@@ -132,7 +134,7 @@ export function PluginCombinationModal({
               aria-selected={directoryTab === 'installed'}
               onClick={() => setDirectoryTab('installed')}
             >
-              {directCollaboration ? '官方内置' : '已安装'}
+              已安装
             </button>
             <button
               type="button"
@@ -211,30 +213,57 @@ function DirectCollaborationPluginDirectory({
   searchInputRef
 }: {
   enabled: boolean;
-  searchInputRef?: Ref<InputRef>;
+  searchInputRef?: Ref<HTMLInputElement>;
 }) {
-  const catalog = useCollaborationPluginCatalog({ enabled });
+  const catalog = useSessionPluginCatalog({ enabled });
   const [search, setSearch] = useState('');
-  const officePlugins = (catalog.data?.items ?? []).filter(
-    (plugin) => plugin.pluginKey === 'keeco-office' && plugin.availability === 'ready'
+  const [filter, setFilter] = useState<'all' | 'configurable'>('all');
+  const [sort, setSort] = useState<'default' | 'name'>('default');
+  const [layout, setLayout] = useState<CatalogLayout>('list');
+  const availablePlugins = (catalog.data?.items ?? []).filter(
+    (plugin) => plugin.availability === 'ready'
   );
-  const matchingPlugins = officePlugins.filter((plugin) =>
-    `${plugin.name} ${plugin.summary} ${plugin.providerName}`
-      .toLocaleLowerCase()
-      .includes(search.trim().toLocaleLowerCase())
-  );
+  const matchingPlugins = availablePlugins
+    .filter(
+      (plugin) =>
+        (filter === 'all' || pluginSupportsConfiguration(plugin)) &&
+        `${plugin.name} ${plugin.summary} ${plugin.providerName}`
+          .toLocaleLowerCase()
+          .includes(search.trim().toLocaleLowerCase())
+    )
+    .sort((left, right) => (sort === 'name' ? left.name.localeCompare(right.name, 'zh-CN') : 0));
 
   return (
     <div className="plugin-combination-native">
-      <Input
-        ref={searchInputRef}
-        className="plugin-combination-native__search"
-        allowClear
-        aria-label="搜索已安装协作插件"
-        prefix={<Search size={18} strokeWidth={1.75} aria-hidden />}
-        placeholder="搜索插件名称或用途…"
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
+      <CatalogBrowseControls
+        searchInputRef={searchInputRef}
+        searchLabel="搜索已安装协作插件"
+        searchPlaceholder="搜索插件名称或用途…"
+        searchValue={search}
+        onSearchChange={setSearch}
+        filterLabel="已安装协作插件筛选"
+        options={[
+          { value: 'all', label: `全部插件 ${availablePlugins.length}` },
+          {
+            value: 'configurable',
+            label: `可配置 ${availablePlugins.filter(pluginSupportsConfiguration).length}`
+          }
+        ]}
+        value={filter}
+        onFilterChange={setFilter}
+        searchActions={
+          <CatalogViewControls
+            label="已安装协作插件"
+            sort={sort}
+            sortOptions={[
+              { value: 'default', label: '默认排序' },
+              { value: 'name', label: '名称排序' }
+            ]}
+            onSortChange={setSort}
+            layout={layout}
+            onLayoutChange={setLayout}
+          />
+        }
       />
       <div className="plugin-combination-native__results" aria-live="polite">
         {catalog.error ? (
@@ -247,26 +276,25 @@ function DirectCollaborationPluginDirectory({
         ) : catalog.isLoading ? (
           <div className="plugin-combination-native__status">正在读取已安装插件…</div>
         ) : matchingPlugins.length ? (
-          <ul className="plugin-combination-native__list">
+          <div
+            className="plugin-combination-native__list collaboration-catalog-list"
+            data-layout={layout}
+          >
             {matchingPlugins.map((plugin) => (
-              <li key={plugin.id} className="plugin-combination-native__item">
-                <span className="plugin-combination-native__icon">
-                  <FileText size={23} strokeWidth={1.7} aria-hidden />
-                </span>
-                <div className="plugin-combination-native__copy">
-                  <strong>{plugin.name}</strong>
-                  <p>{plugin.summary}</p>
-                  <span className="plugin-combination-native__tag">Cordis · 原生能力</span>
-                </div>
-                <span className="plugin-combination-native__meta">KeeCo · 按需调用</span>
-              </li>
+              <CatalogItem
+                key={plugin.id}
+                item={executionPluginCatalogItemData(
+                  plugin,
+                  plugin.selectable ? '工具已就绪' : 'Cordis 已装载'
+                )}
+              />
             ))}
-          </ul>
+          </div>
         ) : (
           <div className="plugin-combination-native__status">
-            {search.trim()
+            {search.trim() || filter !== 'all'
               ? '没有找到匹配的已安装插件'
-              : '当前没有可用于直接协作的插件；安装并启用 KeeCo Office 后会显示在这里。'}
+              : '当前没有可用于直接协作的插件；安装并启用插件后会显示在这里。'}
           </div>
         )}
       </div>
@@ -283,7 +311,7 @@ export function PluginCombinationPanel({
   onChange,
   onInspectPlugin
 }: PluginCombinationPanelProps) {
-  const catalog = useCollaborationPluginCatalog({ enabled });
+  const catalog = useSessionPluginCatalog({ enabled });
   const [scope, setScope] = useState('collaboration');
   const [inspecting, setInspecting] = useState<ExecutionPluginCatalogItemView | null>(null);
   const inspectPlugin = onInspectPlugin ?? setInspecting;
@@ -294,6 +322,8 @@ export function PluginCombinationPanel({
   const [marketSearch, setMarketSearch] = useState('');
   const [contractFilter, setContractFilter] = useState('');
   const [selectedOnly, setSelectedOnly] = useState(false);
+  const [catalogSort, setCatalogSort] = useState<'default' | 'name'>('default');
+  const [catalogLayout, setCatalogLayout] = useState<CatalogLayout>('list');
   const [visibleMarketCount, setVisibleMarketCount] = useState(pluginMarketPageSize);
   const deferredMarketSearch = useDeferredValue(marketSearch.trim().toLocaleLowerCase());
   const filteredMarketCountRef = useRef(0);
@@ -305,7 +335,7 @@ export function PluginCombinationPanel({
 
   useEffect(() => {
     setVisibleMarketCount(pluginMarketPageSize);
-  }, [deferredMarketSearch, contractFilter, selectedOnly, scope]);
+  }, [deferredMarketSearch, contractFilter, selectedOnly, catalogSort, scope]);
 
   useEffect(() => {
     if (enabled) return;
@@ -313,6 +343,8 @@ export function PluginCombinationPanel({
     setMarketSearch('');
     setContractFilter('');
     setSelectedOnly(false);
+    setCatalogSort('default');
+    setCatalogLayout('list');
     setVisibleMarketCount(pluginMarketPageSize);
   }, [enabled]);
 
@@ -416,7 +448,13 @@ export function PluginCombinationPanel({
       .toLocaleLowerCase()
       .includes(deferredMarketSearch);
   });
-  const visibleMarketChoices = filteredMarketChoices.slice(0, visibleMarketCount);
+  const sortedMarketChoices =
+    catalogSort === 'name'
+      ? [...filteredMarketChoices].sort((left, right) =>
+          left.plugin.name.localeCompare(right.plugin.name, 'zh-CN')
+        )
+      : filteredMarketChoices;
+  const visibleMarketChoices = sortedMarketChoices.slice(0, visibleMarketCount);
   const hasMoreMarket = visibleMarketCount < filteredMarketChoices.length;
   filteredMarketCountRef.current = filteredMarketChoices.length;
 
@@ -496,38 +534,33 @@ export function PluginCombinationPanel({
       {scopeNavigation}
       <main hidden={Boolean(detailPlugin)} className="plugin-combination-main is-catalog">
         <div className="plugin-picker-toolbar">
-          <div className="plugin-picker-search-row">
-            <Input
-              className="plugin-picker-search"
-              ref={searchInputRef}
-              allowClear
-              aria-label="搜索插件市场"
-              prefix={<Search size={18} strokeWidth={1.75} aria-hidden />}
-              value={marketSearch}
-              placeholder="搜索插件名称、用途或合同…"
-              onChange={(event) => setMarketSearch(event.target.value)}
-            />
-            <div
-              className="plugin-picker-views tm-option-switch"
-              role="group"
-              aria-label="插件显示范围"
-            >
-              <button
-                type="button"
-                aria-pressed={!selectedOnly}
-                onClick={() => setSelectedOnly(false)}
-              >
-                全部插件 <span className="tm-option-count">{choices.length}</span>
-              </button>
-              <button
-                type="button"
-                aria-pressed={selectedOnly}
-                onClick={() => setSelectedOnly(true)}
-              >
-                已选 <span className="tm-option-count">{selectedChoices.length}</span>
-              </button>
-            </div>
-          </div>
+          <CatalogBrowseControls
+            searchInputRef={searchInputRef}
+            searchLabel="搜索插件市场"
+            searchPlaceholder="搜索插件名称、用途或合同…"
+            searchValue={marketSearch}
+            onSearchChange={setMarketSearch}
+            filterLabel="插件显示范围"
+            options={[
+              { value: 'all', label: `全部插件 ${choices.length}` },
+              { value: 'selected', label: `已选 ${selectedChoices.length}` }
+            ]}
+            value={selectedOnly ? 'selected' : 'all'}
+            onFilterChange={(value) => setSelectedOnly(value === 'selected')}
+            searchActions={
+              <CatalogViewControls
+                label="协作插件目录"
+                sort={catalogSort}
+                sortOptions={[
+                  { value: 'default', label: '默认排序' },
+                  { value: 'name', label: '名称排序' }
+                ]}
+                onSortChange={setCatalogSort}
+                layout={catalogLayout}
+                onLayoutChange={setCatalogLayout}
+              />
+            }
+          />
           <div className="plugin-picker-list-toolbar">
             <PluginContractFilter
               contracts={catalogItems.map((plugin) => plugin.contract)}
@@ -579,7 +612,10 @@ export function PluginCombinationPanel({
           ) : null}
           {!catalog.isLoading && !catalog.error && visibleMarketChoices.length ? (
             <>
-              <div className="plugin-combination-list is-market">
+              <div
+                className="plugin-combination-list is-market collaboration-catalog-list"
+                data-layout={catalogLayout}
+              >
                 {visibleMarketChoices.map((choice) => (
                   <PluginChoice key={choice.plugin.id} {...choice} onInspect={inspectPlugin} />
                 ))}
@@ -634,71 +670,63 @@ function PluginChoice({
   const platformManaged =
     plugin.availability === 'ready' &&
     !plugin.selectable &&
-    plugin.statusDetail === 'plugin_managed_by_platform';
+    (plugin.contract === 'cordis.service' || plugin.statusDetail === 'plugin_managed_by_platform');
   return (
-    <article
-      className={`plugin-combination-choice${active ? ' is-active' : ''}${
-        plugin.selectable ? '' : ' is-unavailable'
-      }${onInspect ? ' is-inspectable' : ''}`}
-    >
-      <div className="plugin-combination-choice-inspect lk-plugin">
-        <CommunityProductCard
-          document={(() => {
-            const document = executionItemToDisplay(plugin);
-            document.context.selected = active;
-            return document;
-          })()}
-          ariaLabel={`查看插件 ${plugin.name}`}
-          onOpen={onInspect ? () => onInspect(plugin) : undefined}
-        />
-        {state ? <p className="plugin-combination-choice-state">{state}</p> : null}
-        <ExecutionPluginFacts plugin={plugin} state={state} />
-      </div>
-      <div className="plugin-combination-choice-actions">
-        {canConfigure ? (
-          <button
-            type="button"
-            className="plugin-quiet-action plugin-choice-configure"
-            aria-label={`配置插件 ${plugin.name}`}
-            title={`配置 ${plugin.name}`}
-            onClick={() => onInspect?.(plugin)}
-          >
-            <SlidersHorizontal size={15} aria-hidden />
-          </button>
-        ) : null}
-        {canToggle ? (
-          <button
-            type="button"
-            className={`plugin-quiet-action plugin-choice-toggle${active ? ' is-selected' : ' is-add'}`}
-            aria-label={action}
-            aria-pressed={active}
-            title={`${action} ${plugin.name}`}
-            onClick={onToggle}
-          >
-            {active ? (
-              <>
-                <span className="plugin-choice-selected" aria-hidden>
-                  <Check size={14} />
-                  已选
-                </span>
-                <span className="plugin-choice-remove" aria-hidden>
-                  <X size={14} />
-                  {action}
-                </span>
-              </>
-            ) : (
-              <>
-                <Plus size={14} aria-hidden />
-                {action}
-              </>
-            )}
-          </button>
-        ) : !canConfigure && !platformManaged ? (
-          <span className="plugin-combination-unavailable" aria-label="不可用" title="不可用">
-            <Ban size={16} aria-hidden />
-          </span>
-        ) : null}
-      </div>
+    <article className="plugin-combination-catalog-row">
+      <CatalogItem
+        className={active ? 'is-selected' : ''}
+        interactionRole="button"
+        ariaLabel={`查看插件 ${plugin.name}`}
+        item={executionPluginCatalogItemData(plugin, state)}
+        onOpen={onInspect ? () => onInspect(plugin) : undefined}
+        actions={
+          <div className="plugin-combination-choice-actions">
+            {canConfigure ? (
+              <button
+                type="button"
+                className="plugin-quiet-action plugin-choice-configure"
+                aria-label={`配置插件 ${plugin.name}`}
+                title={`配置 ${plugin.name}`}
+                onClick={() => onInspect?.(plugin)}
+              >
+                <SlidersHorizontal size={15} aria-hidden />
+              </button>
+            ) : null}
+            {canToggle ? (
+              <button
+                type="button"
+                className={`plugin-quiet-action plugin-choice-toggle${active ? ' is-selected' : ' is-add'}`}
+                aria-label={action}
+                aria-pressed={active}
+                title={`${action} ${plugin.name}`}
+                onClick={onToggle}
+              >
+                {active ? (
+                  <>
+                    <span className="plugin-choice-selected" aria-hidden>
+                      <Check size={14} />
+                      已选
+                    </span>
+                    <span className="plugin-choice-remove" aria-hidden>
+                      <X size={14} />
+                      {action}
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <Plus size={14} aria-hidden />
+                    {action}
+                  </>
+                )}
+              </button>
+            ) : !canConfigure && !platformManaged ? (
+              <span className="plugin-combination-unavailable" aria-label="不可用" title="不可用">
+                <Ban size={16} aria-hidden />
+              </span>
+            ) : null}
+          </div>
+        }
+      />
     </article>
   );
 }

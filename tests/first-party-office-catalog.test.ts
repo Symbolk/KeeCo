@@ -8,6 +8,8 @@ import {
 import { OPERATIONS } from '@keeco/office';
 import { InMemoryPluginPlatformStore, PluginPlatformService } from '@keeco/plugin-platform';
 import { FirstPartyOfficeCatalog } from '../apps/api/src/first-party-office-catalog.js';
+import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
+import { cordisAgentItems } from '../apps/api/src/cordis-plugin-views.js';
 import {
   OFFICE_PACKAGE_DIGEST,
   OFFICE_PACKAGE_KEY,
@@ -63,6 +65,15 @@ describe('first-party Office catalog', () => {
       protocol: 'builtin',
       operations: [...OPERATIONS].sort()
     });
+    const documents = bundledPluginCatalog([
+      { id: 'keeco-office', name: '@keeco/office', active: true }
+    ]);
+    expect(cordisAgentItems(documents, [view!])).toEqual([
+      { ...view, cordisIdentity: 'cordis:bundled:office', selectable: true }
+    ]);
+    expect(cordisAgentItems(documents, [])).toEqual([
+      expect.objectContaining({ selectable: false, operations: [], installationHandle: '' })
+    ]);
     const source = await catalog.resolvePackageProviderSource(audience, {
       installationHandle: view!.installationHandle,
       componentKey: view!.componentKey,

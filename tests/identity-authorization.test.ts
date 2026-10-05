@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { Context, type Fiber } from 'cordis';
+import { Context, type Fiber } from '@keeco/cordis';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
   AuthorizationUnavailableError,

@@ -2,6 +2,11 @@ import type { UserRecord } from '@keeco/identity';
 import type { AgentLifecycleService, CandidateConfigurationService } from '@keeco/agent-platform';
 import { AgentPlatformError, isGraphAgentSpec } from '@keeco/agent-platform';
 import {
+  assertExecutableGraphPlan,
+  compileSealedPlan,
+  graphRuntimeRequirements
+} from './harness/workflow-runtime.js';
+import {
   instructionEntryDigest,
   skillPublicationDigest,
   type SkillArtifactAccess,
@@ -137,12 +142,22 @@ export function agentPinAuthorityOf(
 ): AgentPinAuthority {
   return {
     async resolveInstalledRelease({ tenantId, agentId }) {
-      const resolved = await lifecycle.resolveInstalledConfig({ tenantId, agentId });
-      if (isGraphAgentSpec(resolved.canonicalSpec))
+      const resolved = await lifecycle.resolveInstalledConfig({
+        tenantId,
+        agentId,
+        allowGraph: true
+      });
+      // Graph facts are explicit in the binding. AgentRunService refuses
+      // submission without its graph port, so the normal loop cannot silently
+      // interpret this publication as a plain prompt.
+      const graphSpec = isGraphAgentSpec(resolved.canonicalSpec) ? resolved.canonicalSpec : null;
+      if (!graphSpec && resolved.canonicalSpec.graph.nodes.length)
         throw new AgentPlatformError(
           'agent_graph_unsupported',
-          'graph execution is not implemented'
+          'Legacy graph definition is not executable'
         );
+      const plan = graphSpec ? compileSealedPlan(graphSpec) : null;
+      if (plan) assertExecutableGraphPlan(plan);
       let configuration: ReleaseConfigurationView | null = null;
       if (configurations && resolved.revision.candidateId !== null) {
         try {
@@ -173,6 +188,7 @@ export function agentPinAuthorityOf(
             plugins: row.plugins.map((pin) => ({
               dependencyId: pin.dependencyId,
               pluginKey: pin.pluginKey,
+              resolutionDigest: pin.resolutionDigest,
               definitionRevisionDigest: pin.definitionRevisionDigest,
               allowedOperations: [...pin.allowedOperations],
               provider: {
@@ -203,7 +219,16 @@ export function agentPinAuthorityOf(
         candidate: resolved.candidate,
         decision: resolved.decision,
         spec: resolved.canonicalSpec,
-        configuration
+        configuration,
+        ...(plan && graphSpec
+          ? {
+              graph: {
+                plan,
+                artifactRevisionDigest: resolved.revision.revisionDigest,
+                runtimeRequirements: graphRuntimeRequirements(graphSpec.executionRequirements)
+              }
+            }
+          : {})
       };
     }
   };
@@ -339,10 +364,14 @@ export function skillAuthorityOf(service: SkillService): SkillAuthority {
     async getRevision(tenantId, revisionId) {
       const revision = await service.getRevision(tenantId, revisionId);
       const entryContentDigest = instructionEntryDigest(revision.manifest);
+      // B07/V92: the owning skill's lifecycle status reaches the authority —
+      // archive withdraws the skill from NEW seals (existing pins freeze).
+      const skill = await service.getSkill(tenantId, { id: revision.skillId });
       return {
         skillId: revision.skillId,
         status: revision.status,
         revoked: revision.revoked,
+        skillStatus: skill.status,
         sourceDigest: revision.sourceDigest,
         manifestDigest: revision.manifestDigest,
         entryContentDigest,
@@ -363,9 +392,14 @@ export function skillAuthorityOf(service: SkillService): SkillAuthority {
       // E01 round-7: the dispatch-time cancellation signal rides the adapter
       // into the domain read — run advancement that is canceled mid-assembly
       // ends the byte read at its owner instead of losing the cancel here.
+      // B07/V92: a sealed pin's digests ride along the same way — the domain
+      // serves the frozen bytes of a since-revoked revision when (and only
+      // when) they still match the pin exactly.
       const signal = context?.signal;
+      const pinned = context?.pinned;
       const document = await service.readInstruction(tenantId, revisionId, {
-        ...(signal ? { signal } : {})
+        ...(signal ? { signal } : {}),
+        ...(pinned ? { pinned } : {})
       });
       return {
         manifestDigest: document.manifestDigest,

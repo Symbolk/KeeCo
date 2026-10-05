@@ -86,6 +86,7 @@ import { buildAgentTraceMetadata } from './agentTrace';
 import { initialStreamingMode } from './modelStreaming';
 import { invokeNativeInference } from './nativeInference';
 import { requestHistoryTurns } from './requestHistory';
+import { fromModelMessageRole, toModelMessageRole } from './messageRole';
 import {
   AgentInputComposer,
   ATTACHMENT_ONLY_MESSAGE,
@@ -312,7 +313,7 @@ export interface AgentStudioPreviewExecutionInput {
   turnInstructions?: string[];
   /** Recent completed turns are passed explicitly; long-term memory remains a separate plugin. */
   history?: Array<{
-    role: 'user' | 'assistant';
+    role: 'user' | 'agent';
     content: string;
   }>;
   signal: AbortSignal;
@@ -523,7 +524,7 @@ function buildRequest(
   thinkingMode: ThinkingMode
 ): ChatCompletionRequest {
   const history: ChatCompletionMessage[] = requestHistoryTurns(turns).map((turn) => ({
-    role: turn.role,
+    role: toModelMessageRole(turn.role),
     content: turn.content
   }));
 
@@ -969,7 +970,7 @@ function messageToTurn(message: AgentMessage): ChatTurn | null {
       : processStepsFromValue(message.meta);
   return {
     id: message.id,
-    role: message.role,
+    role: fromModelMessageRole(message.role),
     content,
     failed: message.status === 'failed',
     requestId: requestIdFromValue(message.meta),
@@ -2229,7 +2230,7 @@ export default function AgentPage({
     body.stream = initialStreamingMode(selectedModel);
     const startedAt = performance.now();
     const userTurnId = turnId();
-    const assistantTurnId = turnId();
+    const agentTurnId = turnId();
     let streamedContent = '';
     let streamedReasoning = '';
     let gatewayRequestId: string | undefined;
@@ -2241,14 +2242,14 @@ export default function AgentPage({
     updateTurnsForCollaboration(workspaceKey, streamCollaborationKey, (current) => [
       ...current,
       { id: userTurnId, role: 'user', content: prompt, attachments: submittedFiles },
-      { id: assistantTurnId, role: 'assistant', content: '', streaming: true }
+      { id: agentTurnId, role: 'agent', content: '', streaming: true }
     ]);
     if (
       pageMountedRef.current &&
       agentIdentityRef.current === workspaceKey &&
       activeCollaborationKeyRef.current === streamCollaborationKey
     ) {
-      startTypewriter(assistantTurnId);
+      startTypewriter(agentTurnId);
     }
 
     const appendContent = (delta: string) => {
@@ -2260,17 +2261,17 @@ export default function AgentPage({
         agentIdentityRef.current === workspaceKey &&
         activeCollaborationKeyRef.current === streamCollaborationKey
       ) {
-        appendTypewriterDelta(assistantTurnId, visibleDelta);
+        appendTypewriterDelta(agentTurnId, visibleDelta);
       } else {
         updateTurnsForCollaboration(workspaceKey, streamCollaborationKey, (items) =>
           items.map((turn) =>
-            turn.id === assistantTurnId ? { ...turn, content: streamedContent } : turn
+            turn.id === agentTurnId ? { ...turn, content: streamedContent } : turn
           )
         );
       }
       updateTurnsForCollaboration(workspaceKey, streamCollaborationKey, (items) =>
         items.map((turn) =>
-          turn.id === assistantTurnId && turn.activity ? { ...turn, activity: undefined } : turn
+          turn.id === agentTurnId && turn.activity ? { ...turn, activity: undefined } : turn
         )
       );
     };
@@ -2278,7 +2279,7 @@ export default function AgentPage({
     const setActivity = (activity: string) => {
       updateTurnsForCollaboration(workspaceKey, streamCollaborationKey, (items) =>
         items.map((turn) =>
-          turn.id === assistantTurnId && !streamedContent ? { ...turn, activity } : turn
+          turn.id === agentTurnId && !streamedContent ? { ...turn, activity } : turn
         )
       );
     };
@@ -2287,7 +2288,7 @@ export default function AgentPage({
       const snapshot = processSteps.map((step) => ({ ...step }));
       updateTurnsForCollaboration(workspaceKey, streamCollaborationKey, (items) =>
         items.map((turn) =>
-          turn.id === assistantTurnId
+          turn.id === agentTurnId
             ? {
                 ...turn,
                 process: snapshot.length > 0 ? snapshot : undefined,
@@ -2453,7 +2454,7 @@ export default function AgentPage({
       completeTurnForCollaboration(
         workspaceKey,
         streamCollaborationKey,
-        assistantTurnId,
+        agentTurnId,
         visibleContent,
         {
           streaming: false,
@@ -2506,7 +2507,7 @@ export default function AgentPage({
           completeTurnForCollaboration(
             workspaceKey,
             streamCollaborationKey,
-            assistantTurnId,
+            agentTurnId,
             stoppedContent,
             {
               failed: true,
@@ -2548,7 +2549,7 @@ export default function AgentPage({
       completeTurnForCollaboration(
         workspaceKey,
         streamCollaborationKey,
-        assistantTurnId,
+        agentTurnId,
         failedContent,
         {
           failed: true,

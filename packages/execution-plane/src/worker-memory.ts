@@ -1,39 +1,27 @@
 import type { Pool } from 'pg';
-import { PgCollaborationStore } from '@keeco/collaboration';
 import {
   CoreMemoryService,
-  MemoryError,
   PgCoreMemoryAgentStore,
   PgCoreMemoryCollaborationStore,
   PgCoreMemoryIdentityStore,
   loadBundledCoreMemoryGuide
 } from '@keeco/memory';
+import { PgCollaborationLegacyReader } from './collaboration-legacy-reader.js';
 
-/** Same stores and membership rules as the API memory plugin; borrows the worker pool. */
+/**
+ * Same stores and membership rules as the API memory plugin; borrows the
+ * worker pool. US11 slice (c): collaboration access goes through the local
+ * read-only legacy reader — historical workspaces keep their membership
+ * checks; unified Sessions never create collaborations rows (retired
+ * aggregate), so new handles fail closed instead of resurrecting one.
+ */
 export function createWorkerMemory(pool: Pool): CoreMemoryService {
-  const collaborations = new PgCollaborationStore(pool);
+  const collaborations = new PgCollaborationLegacyReader(pool);
   return new CoreMemoryService({
     memory: new PgCoreMemoryCollaborationStore(pool),
     identities: new PgCoreMemoryIdentityStore(pool),
     agents: new PgCoreMemoryAgentStore(pool),
     guide: loadBundledCoreMemoryGuide(),
-    collaborations: {
-      async requireMembership(actor, id) {
-        const record = await collaborations.getCollaboration(id);
-        if (!record || record.tenantId !== actor.tenantId)
-          throw new MemoryError('collaboration_not_found', 'No such collaboration.');
-        const members = await collaborations.listParticipants(id);
-        if (
-          !members.some(
-            (member) =>
-              member.principalType === 'human' &&
-              member.principalId === actor.userId &&
-              member.status === 'active'
-          )
-        )
-          throw new MemoryError('collaboration_membership_required', 'Active membership required.');
-      },
-      listCollaborators: (_actor, id) => collaborations.listParticipants(id)
-    }
+    collaborations: collaborations.memoryAccess
   });
 }

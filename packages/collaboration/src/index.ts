@@ -4,6 +4,7 @@ export * from './defaults.js';
 export * from './observations.js';
 export * from './store.js';
 export * from './context.js';
+export type { SessionJoinMirror } from './session-root.js';
 export { InMemoryCollaborationStore } from './memory.js';
 export { PgCollaborationStore } from './pg.js';
 export { createCollaborationOutputPublisher } from './output-stream.js';

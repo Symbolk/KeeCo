@@ -3,7 +3,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AGENT_API_VERSION,
   AGENT_GRAPH_SCHEMA_VERSION,
@@ -40,6 +41,7 @@ import {
 } from './types';
 import {
   fingerprintAgentSpecDraft,
+  fingerprintWorkflowSpecDraft,
   parseAgentSpec,
   parseValueSchema,
   parseWorkflowSpec,
@@ -155,6 +157,29 @@ describe('canonical AgentSpec contract', () => {
     expect(canonical.schemaVersion).toBe(canonicalGolden.schemaVersion);
     expect(canonical.json).toBe(stableCanonicalJSON(canonicalGolden.canonical));
     expect(canonical.digest).toBe(canonicalGolden.digest);
+  });
+
+  it('preserves the backend golden fingerprint without Web Crypto', async () => {
+    vi.stubGlobal('crypto', {});
+    try {
+      const canonical = await fingerprintAgentSpecDraft(canonicalGolden.canonical);
+      expect(canonical.digest).toBe(canonicalGolden.digest);
+      expect(canonical.json).toBe(stableCanonicalJSON(canonicalGolden.canonical));
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('fingerprints a workflow with the canonical protocol bytes without Web Crypto', async () => {
+    vi.stubGlobal('crypto', {});
+    try {
+      const spec = messageReplyWorkflow();
+      const result = await fingerprintWorkflowSpecDraft(spec);
+      const preimage = `${result.compilerVersion}\n${spec.apiVersion}\n${stableCanonicalWorkflowJSON(spec)}`;
+      expect(result.digest).toBe(`sha256:${createHash('sha256').update(preimage).digest('hex')}`);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('normalizes bounded user-facing node names without changing unnamed nodes', () => {

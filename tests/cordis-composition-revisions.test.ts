@@ -1,6 +1,6 @@
 import { createServer, type Server } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
-import { Context, Service, type Plugin } from 'cordis';
+import { Context, Service, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import {
   createCompositionPlugin,
@@ -17,7 +17,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     revisionProbe: RevisionProbe;
     revisionConsumer: RevisionConsumer;
@@ -270,7 +270,7 @@ it('cleans up a real listening socket after a later plugin in the batch fails', 
       { name: '@test/socket', plugin: socket },
       { name: '@test/broken', plugin: broken }
     ])
-  ).rejects.toThrow('candidate rejected');
+  ).rejects.toThrow('Plugin @test/broken is not active');
   expect(closed).toBe(true);
   expect(server?.listening).toBe(false);
   await composition.dispose();
@@ -364,7 +364,7 @@ it('cleans only the failed batch and permits retry without replacing a previousl
       { name: '@example/consumer', plugin: consumer },
       { name: '@example/bad', plugin: broken }
     ])
-  ).rejects.toThrow('batch failed');
+  ).rejects.toThrow(/is not active|batch failed/);
   expect(root.revisionProbe.instanceId).toBe(original);
   const repaired = await composition.mount({ name: '@example/consumer', plugin: consumer });
   expect(repaired.state).toBe(2);

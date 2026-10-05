@@ -28,6 +28,7 @@ interface PublishAgentModalProps {
   memoryEnabled: boolean;
   sandboxEnabled: boolean;
   onClose: () => void;
+  onUsePublished?: (releaseId: string) => Promise<void>;
   onPublish: (input: {
     releaseNotes: string;
     onProgress: (progress: AgentPublishProgress) => void;
@@ -40,13 +41,16 @@ export function PublishAgentModal({
   memoryEnabled,
   sandboxEnabled,
   onClose,
-  onPublish
+  onPublish,
+  onUsePublished
 }: PublishAgentModalProps) {
   const screens = Grid.useBreakpoint();
   const [form] = Form.useForm<PublishAgentFormValues>();
   const [progress, setProgress] = useState<AgentPublishProgress>();
   const [error, setError] = useState<string>();
   const [published, setPublished] = useState(false);
+  const [releaseId, setReleaseId] = useState<string>();
+  const [opening, setOpening] = useState(false);
   const publishing = Boolean(progress) && !published;
 
   useEffect(() => {
@@ -55,6 +59,7 @@ export function PublishAgentModal({
     setProgress(undefined);
     setError(undefined);
     setPublished(false);
+    setReleaseId(undefined);
   }, [form, open]);
 
   async function publish() {
@@ -62,10 +67,17 @@ export function PublishAgentModal({
     setError(undefined);
     setProgress({ stage: 'saving', title: '正在保存当前配置' });
     try {
-      await onPublish({
+      const release = await onPublish({
         releaseNotes: values.releaseNotes?.trim() ?? '',
         onProgress: setProgress
       });
+      if (
+        release &&
+        typeof release === 'object' &&
+        'id' in release &&
+        typeof release.id === 'string'
+      )
+        setReleaseId(release.id);
       setPublished(true);
       setProgress(undefined);
     } catch (publishError) {
@@ -110,9 +122,31 @@ export function PublishAgentModal({
           title="发布完成"
           subTitle="已创建经过验证的正式版本。成员可见范围仍保持原设置。"
           extra={
-            <Button type="primary" onClick={onClose}>
-              完成
-            </Button>
+            <>
+              {onUsePublished && releaseId ? (
+                <Button
+                  type="primary"
+                  loading={opening}
+                  aria-label="用于会话"
+                  disabled={opening}
+                  onClick={async () => {
+                    setOpening(true);
+                    setError(undefined);
+                    try {
+                      await onUsePublished(releaseId);
+                    } catch {
+                      setError('版本已发布，但暂时无法用于会话，请重试。');
+                    } finally {
+                      setOpening(false);
+                    }
+                  }}
+                >
+                  用于会话
+                </Button>
+              ) : null}
+              <Button onClick={onClose}>完成</Button>
+              {error ? <Alert type="error" showIcon title={error} /> : null}
+            </>
           }
         />
       ) : (

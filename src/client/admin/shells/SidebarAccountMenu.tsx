@@ -1,3 +1,5 @@
+import { applicationCatalog } from '../../shared/applications/catalog';
+import { ApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
 import { App, Dropdown, Modal, type MenuProps } from 'antd';
 import { BookOpen, Building2, LogOut, PanelsTopLeft, UserRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -77,7 +79,13 @@ export function SidebarAccountMenu({ user, onLogout, surfaceNavigation }: Sideba
       key: ProductSurfaceNavigationKey;
       href: string;
       icon: React.ReactNode;
-    }> = [{ key: 'app', href: '/', icon: <UserRound size={16} /> }];
+    }> = [
+      {
+        key: 'app',
+        href: '/',
+        icon: <ApplicationGlyph icon={applicationCatalog.desktop.icon} size={16} />
+      }
+    ];
     if (surfaceNavigation.showAdmin && surfaceNavigation.current !== 'admin') {
       surfaces.push({ key: 'admin', href: '/tenant', icon: <Building2 size={16} /> });
     }

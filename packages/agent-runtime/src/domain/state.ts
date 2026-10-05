@@ -18,6 +18,16 @@ export type RunFailureCode =
   /** E01 H1: the run's accepted history could not be loaded/revalidated — never degraded to empty history. */
   | 'history_unavailable';
 
+/**
+ * P09 execution-authority vocabulary: 'harness' (bridge-only; the value
+ * 'dsh' was migrated in place by 0154) and 'legacy'. The loose string tail
+ * keeps unknown persisted values readable and isolated instead of crashing
+ * list queries — writers are restricted to the two known members (see the
+ * store port), so an unknown value can only come from a foreign or future
+ * writer and is never claimable by either loop.
+ */
+export type ExecutionKind = 'harness' | 'legacy' | (string & {});
+
 export interface RunRecord {
   id: string;
   tenantId: string;
@@ -34,10 +44,25 @@ export interface RunRecord {
   binding: ExecutionBinding | null;
   /** Null on historical rows; new PostgreSQL submissions seal the admission head. */
   composition?: { publicationId: string | null; generation: number } | null;
+  /**
+   * F02.1 execution authority sealed at submission: 'harness' runs are
+   * claimable only through the bridge's atomic claim (pending → running +
+   * session writer fence) and are excluded from the legacy dispatch loop,
+   * recovery, and active-run scans at the query level; 'legacy' (and
+   * absent — pre-migration rows) runs belong to the legacy loop exactly as
+   * before. P09/0154 migrated the persisted value 'dsh' → 'harness' in
+   * place; values are never re-derived after submission — the kind is part
+   * of the run's durable identity. Any OTHER non-null value is unknown:
+   * isolated (neither loop may claim it — the exclusions match 'legacy'
+   * exactly, not "not 'harness'") and surfaced verbatim, never silently
+   * reinterpreted as legacy.
+   */
+  executionKind?: ExecutionKind | null;
   authority: string;
   status: RunStatus;
   input: {
     context?: RunContextReference;
+    sessionContext?: import('../context.js').RunSessionContext;
     approvalMode?: ToolApprovalMode;
     prompt: string;
     tools: string[];
@@ -137,7 +162,9 @@ export interface CheckpointRecord {
 }
 
 const RUN_TRANSITIONS: Record<RunStatus, RunStatus[]> = {
-  pending: ['running', 'canceling', 'canceled'],
+  // pending → failed is the routing refusal (R09.2): a run an entry cannot
+  // legitimately route fails before any dispatch, with an explicit code.
+  pending: ['running', 'canceling', 'canceled', 'failed'],
   running: ['canceling', 'succeeded', 'failed'],
   canceling: ['canceled', 'failed'],
   succeeded: [],

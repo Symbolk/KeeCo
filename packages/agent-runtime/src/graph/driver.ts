@@ -58,6 +58,33 @@ const pureKinds = new Set<NodeSpec['kind']>([
   'Router'
 ]);
 
+/** Kinds this driver settles internally (branch/loop/collection control). */
+const driverInternalKinds = new Set<NodeSpec['kind']>([
+  'Parallel',
+  'Join',
+  'Loop',
+  'Batch',
+  'ToolLoop',
+  'Break',
+  'Continue',
+  'Checkpoint',
+  'VariableAggregator'
+]);
+
+/**
+ * Who executes a node kind: the deterministic data reducer, this driver's
+ * own control machinery, or the trusted application port (a pending request
+ * the execution owner must admit, dispatch and settle). Exported so
+ * admission layers (e.g. the workflow runtime claim) can fail closed on
+ * kinds their port does not serve BEFORE a run starts — one classification
+ * source, never a drifting copy.
+ */
+export function graphNodeExecutionOwner(kind: NodeSpec['kind']): 'data' | 'driver' | 'port' {
+  if (pureKinds.has(kind)) return 'data';
+  if (driverInternalKinds.has(kind)) return 'driver';
+  return 'port';
+}
+
 /** A request is a description only. The existing ledger/authority must admit,
  * dispatch and settle its exact node/path before passing a receipt back. */
 export interface GraphNodeRequest {
@@ -73,19 +100,35 @@ export interface GraphNodeRequest {
   locals: GraphNamedValue[];
 }
 export type GraphNodeReceipt = ReturnType<typeof readGraphNodeReceipt>;
+/** Facts produced by one reducer operation, committed with its state by the
+ * run ledger. No inputs, outputs or inferred visits from the static plan. */
+export interface GraphNodeTransition {
+  key: string;
+  nodeId: string;
+  path: GraphPathSegment[];
+  attempt: number;
+  status: 'running' | 'succeeded' | 'failed' | 'unknown';
+  ports?: string[];
+  failureCode?: string;
+}
 export interface GraphAdvance {
   changed: boolean;
   state: GraphDriverState;
   requests: GraphNodeRequest[];
   checkpointName: string | null;
+  nodeTransitions: GraphNodeTransition[];
 }
 
-/** Pure deterministic reducer. It caches only a verified immutable plan;
- * every execution fact enters and leaves as a serializable driver state. */
+/** Deterministic reducer over a verified immutable plan and serialized state.
+ * Operation-local transitions are output facts, never execution inputs. */
 export class GraphDriver {
   readonly plan: GraphPlan;
   private readonly nodes: Map<string, GraphPlanNode>;
   private readonly schemas: ReturnType<typeof graphSchemaRegistry>;
+  // Synchronous, operation-local output; reset for every advance/accept.
+  // Never persisted inside checkpoints or used to decide execution.
+  private nodeTransitions: GraphNodeTransition[] = [];
+  private receiptAttempt: { nodeId: string; path: string; attempt: number } | null = null;
   constructor(plan: GraphPlan) {
     this.plan = verifyGraphPlan(plan);
     this.nodes = new Map(this.plan.nodes.map((node) => [node.node.id, node]));
@@ -132,8 +175,12 @@ export class GraphDriver {
       return invalid('Only an active graph checkpoint can be resumed');
     state.generation = generation;
     state.settled = [];
-    for (const pending of state.pending)
+    for (const pending of state.pending) {
+      const previousKey = pending.key;
       pending.key = this.requestKey(state, pending.token, pending.attempt);
+      for (const steer of state.steers ?? [])
+        if (steer.requestKey === previousKey) steer.requestKey = pending.key;
+    }
     return readGraphDriverState(this.plan, state);
   }
 
@@ -143,9 +190,11 @@ export class GraphDriver {
   }
 
   advance(source: unknown): GraphAdvance {
+    this.nodeTransitions = [];
+    this.receiptAttempt = null;
     const state = readGraphDriverState(this.plan, source);
     if (state.status !== 'running' || !state.ready.length)
-      return { changed: false, state, requests: [], checkpointName: null };
+      return { changed: false, state, requests: [], checkpointName: null, nodeTransitions: [] };
     const token = state.ready.shift()!;
     let checkpointName: string | null = null;
     const before = new Set(state.pending.map((row) => row.key));
@@ -153,6 +202,7 @@ export class GraphDriver {
       this.fail(state, token, 'graph_state_budget', 'Graph transition budget exceeded', true);
     } else {
       state.transitions++;
+      this.record(state, token, 'running');
       try {
         checkpointName = this.execute(state, token);
       } catch (error) {
@@ -171,6 +221,7 @@ export class GraphDriver {
       changed: true,
       state: verified,
       checkpointName,
+      nodeTransitions: this.nodeTransitions,
       requests:
         verified.status === 'running'
           ? verified.pending
@@ -183,7 +234,13 @@ export class GraphDriver {
   accept(
     source: unknown,
     receipt: GraphNodeReceipt
-  ): { outcome: 'applied' | 'duplicate' | 'stale'; state: GraphDriverState } {
+  ): {
+    outcome: 'applied' | 'duplicate' | 'stale';
+    state: GraphDriverState;
+    nodeTransitions: GraphNodeTransition[];
+  } {
+    this.nodeTransitions = [];
+    this.receiptAttempt = null;
     receipt = readGraphNodeReceipt(receipt);
     const state = readGraphDriverState(this.plan, source);
     if (
@@ -191,7 +248,7 @@ export class GraphDriver {
       receipt.generation !== state.generation ||
       receipt.planDigest !== state.planDigest
     )
-      return { outcome: 'stale', state };
+      return { outcome: 'stale', state, nodeTransitions: [] };
     if (receipt.outcome === 'succeeded')
       chargeGraphValue(receipt.outputs, new GraphEvaluationBudget());
     const digest = hash(receipt);
@@ -202,10 +259,11 @@ export class GraphDriver {
           'graph_receipt_conflict',
           'Graph request already settled with different data'
         );
-      return { outcome: 'duplicate', state };
+      return { outcome: 'duplicate', state, nodeTransitions: [] };
     }
     const pending = state.pending.find((row) => row.key === receipt.key);
-    if (state.status !== 'running' || !pending) return { outcome: 'stale', state };
+    if (state.status !== 'running' || !pending)
+      return { outcome: 'stale', state, nodeTransitions: [] };
     if (receipt.key !== this.requestKey(state, pending.token, pending.attempt))
       return invalid('Pending graph request identity is corrupt');
     if (
@@ -216,6 +274,11 @@ export class GraphDriver {
       return invalid('Executor returned an undeclared success/timeout/branch port');
     state.pending = state.pending.filter((row) => row.key !== receipt.key);
     state.settled.push({ key: receipt.key, digest });
+    this.receiptAttempt = {
+      nodeId: pending.token.nodeId,
+      path: stableJSON(pending.token.path),
+      attempt: pending.attempt
+    };
     if (receipt.outcome === 'succeeded') {
       try {
         this.finish(state, pending.token, receipt.outputs, [receipt.port]);
@@ -235,6 +298,7 @@ export class GraphDriver {
         Math.max(1, this.node(pending.token).node.failurePolicy.maxAttempts ?? 1)
     ) {
       const attempt = pending.attempt + (receipt.attempts ?? 1);
+      this.record(state, pending.token, 'failed', { failureCode: receipt.code });
       state.failures.push({
         nodeId: pending.token.nodeId,
         path: pending.token.path,
@@ -246,6 +310,7 @@ export class GraphDriver {
         attempt,
         key: this.requestKey(state, pending.token, attempt)
       });
+      this.record(state, pending.token, 'running', {}, attempt);
     } else
       this.fail(
         state,
@@ -255,7 +320,31 @@ export class GraphDriver {
         receipt.outcome === 'unknown'
       );
     this.checkProgress(state, pending.token);
-    return { outcome: 'applied', state: readGraphDriverState(this.plan, state) };
+    return {
+      outcome: 'applied',
+      state: readGraphDriverState(this.plan, state),
+      nodeTransitions: this.nodeTransitions
+    };
+  }
+
+  private record(
+    state: GraphDriverState,
+    token: GraphToken,
+    status: GraphNodeTransition['status'],
+    detail: Pick<GraphNodeTransition, 'ports' | 'failureCode'> = {},
+    attempt = this.receiptAttempt?.nodeId === token.nodeId &&
+    this.receiptAttempt.path === stableJSON(token.path)
+      ? this.receiptAttempt.attempt
+      : 1
+  ): void {
+    this.nodeTransitions.push({
+      key: this.requestKey(state, token, attempt),
+      nodeId: token.nodeId,
+      path: structuredClone(token.path),
+      attempt,
+      status,
+      ...detail
+    });
   }
 
   private node(token: GraphToken): GraphPlanNode {
@@ -321,6 +410,7 @@ export class GraphDriver {
         );
         state.status = 'succeeded';
         state.output = result.outputs;
+        this.record(state, token, 'succeeded');
       } else this.finish(state, token, result.outputs, result.controlPorts);
       return null;
     }
@@ -396,7 +486,8 @@ export class GraphDriver {
     state: GraphDriverState,
     token: GraphToken,
     output: GraphValue,
-    ports: readonly string[]
+    ports: readonly string[],
+    recordCompletion = true
   ): void {
     const { node } = this.node(token);
     chargeGraphValue(output, new GraphEvaluationBudget());
@@ -405,6 +496,7 @@ export class GraphDriver {
       put(token.outputs, node.id, output);
     }
     token.input = output;
+    if (recordCompletion) this.record(state, token, 'succeeded', { ports: [...ports] });
     this.route(state, token, ports);
   }
 
@@ -461,10 +553,11 @@ export class GraphDriver {
       frame.arrivals.some((row) => row.branch === branch)
     )
       return invalid('Join arrival does not match its branch activation');
-    frame.arrivals.push({ branch, token });
-    if (frame.arrivals.length !== frame.branches.length) return;
     const joined = structuredClone(frame.parent);
     joined.nodeId = nodeId;
+    if (!frame.arrivals.length) this.record(state, joined, 'running');
+    frame.arrivals.push({ branch, token });
+    if (frame.arrivals.length !== frame.branches.length) return;
     // All activated branches must finish even for select/any. Selection uses
     // declaration order, never whichever executor happened to return first.
     const node = this.node(joined).node;
@@ -663,6 +756,9 @@ export class GraphDriver {
     message: string,
     fatal = false
   ): void {
+    this.record(state, token, code === 'unknown_side_effect' ? 'unknown' : 'failed', {
+      failureCode: code.slice(0, 512) || 'graph_node_failed'
+    });
     state.failures.push({
       nodeId: token.nodeId,
       path: token.path,
@@ -683,7 +779,8 @@ export class GraphDriver {
             node.kind === 'Loop' || node.kind === 'Batch' || node.kind === 'ToolLoop'
               ? 'done'
               : 'success'
-          ]
+          ],
+          false
         );
         return;
       } catch (error) {

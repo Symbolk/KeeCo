@@ -132,8 +132,11 @@
   color: var(--coll-muted);
   font-size: 12px;
 }
-.collaboration-trajectory__calls .agent-invocation-trace {
-  margin-top: 8px;
+.collaboration-trajectory__call-count {
+  display: inline-block;
+  margin-left: 8px;
+  color: var(--coll-muted);
+  font-size: 11px;
 }
 .collaboration-trajectory__empty {
   padding: 28px;

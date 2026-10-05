@@ -1,4 +1,4 @@
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -8,6 +8,7 @@ import { resolve } from 'node:path';
 import {
   AgentLifecycleService,
   CandidateConfigurationService,
+  CandidatePluginResolutionService,
   PgAgentPlatformStore
 } from '@keeco/agent-platform';
 import { PgRunStore } from '@keeco/agent-runtime';
@@ -18,10 +19,13 @@ import {
 } from '@keeco/collaboration';
 import { configSchema, loadConfig } from '@keeco/config';
 import { composeExecutionWorker } from '@keeco/execution-plane';
+import { PgPluginPlatformStore } from '@keeco/plugin-platform';
+import { PgInstalledMcpStore } from '@keeco/protocol-mcp';
+import { StandardMcpPluginCatalog } from '../apps/api/src/standard-mcp-catalog.js';
 import { createPool, migrate } from '@keeco/storage';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../apps/api/src/app.js';
-import { publishedAgentResolverOf } from '../apps/api/src/collaboration-agents.js';
+import { publishedAgentResolverOf } from './helpers/collaboration-agents.js';
 import { loopbackPeer } from './fixtures/mcp-installed/helpers.js';
 import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 
@@ -178,7 +182,37 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
           expectedControlVersion: installation.controlVersion
         }
       );
-      const [plugin] = (await call('GET', '/api/self/v1/plugins', cookie)).data;
+      // Ordinary MCP integrations must stay out of the Cordis catalog. This
+      // fixture seals a historical MCP pin through the protocol adapter so
+      // worker recovery of existing published Agents remains covered.
+      const visiblePlugins = (await call('GET', '/api/self/v1/plugins', cookie)).data;
+      expect(
+        visiblePlugins.some(
+          (p: { installationHandle: string }) => p.installationHandle === installation.id
+        )
+      ).toBe(false);
+      const installedStore = new PgInstalledMcpStore(pool);
+      // enable above awaited activation by this API instance; capture only
+      // those ready bindings, never infer ownership for arbitrary DB rows.
+      const activated = await installedStore.transact(me.tenantId, (state) =>
+        state.bindings
+          .filter(
+            (binding) =>
+              binding.context.installationId === installation.id && binding.state === 'ready'
+          )
+          .map((binding) => binding.id)
+      );
+      expect(activated).toHaveLength(1);
+      const legacyCatalog = new StandardMcpPluginCatalog({
+        standard: new PgPluginPlatformStore(pool),
+        installed: installedStore,
+        isOwnedReady: (id) => activated.includes(id)
+      });
+      const [plugin] = await legacyCatalog.listPlugins(
+        { tenantId: me.tenantId, userId: me.id, workspaceIds: [], includeAllScopes: false },
+        0
+      );
+      if (!plugin) throw new Error('Activated legacy MCP pin was not available');
       expect(plugin.operations).toContain('echo');
 
       const provider = (
@@ -245,11 +279,14 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
         }
       );
       const candidateId = construction.candidateId as string;
-      await call(
-        'POST',
-        `/api/v1/agents/candidates/plugin-resolutions?agentId=${agent.id}&candidateId=${candidateId}`,
-        cookie,
+      await new CandidatePluginResolutionService(new PgAgentPlatformStore(pool), {
+        packageSources: legacyCatalog,
+        binder: legacyCatalog
+      }).resolveCandidatePlugins(
+        { tenantId: me.tenantId, userId: me.id },
         {
+          agentId: agent.id,
+          candidateId,
           selections: [
             {
               bindingId: 'binding-echo',
@@ -389,6 +426,9 @@ describePg('published Agent + installed MCP + independent worker (PostgreSQL)', 
       expect(innerRun?.binding?.tools.map((tool) => tool.capability)).toEqual([
         `plugin.${plugin.pluginKey}`
       ]);
+      expect(innerRun?.binding?.tools[0]?.plugin?.resolutionDigest).toBe(
+        configuration.plugins[0].resolutionDigest
+      );
       const innerCalls = settled?.innerRunId ? await runs.listCalls(settled.innerRunId) : [];
       expect(innerCalls.find((call) => call.kind === 'tool')?.status).toBe('succeeded');
       expect(peer.calls).toContainEqual({ name: 'echo', arguments: { value: 'from-model' } });

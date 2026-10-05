@@ -1,0 +1,55 @@
+{
+  "name": "@keeco/harness",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./runtime/agent": {
+      "types": "./dist/runtime/agent.d.ts",
+      "import": "./dist/runtime/agent.js"
+    },
+    "./runtime/agent-loop": {
+      "types": "./dist/runtime/agent-loop.d.ts",
+      "import": "./dist/runtime/agent-loop.js"
+    },
+    "./runtime/context": {
+      "types": "./dist/runtime/context.d.ts",
+      "import": "./dist/runtime/context.js"
+    },
+    "./runtime/models": {
+      "types": "./dist/runtime/models.d.ts",
+      "import": "./dist/runtime/models.js"
+    },
+    "./runtime/scope": {
+      "types": "./dist/runtime/scope.d.ts",
+      "import": "./dist/runtime/scope.js"
+    },
+    "./runtime/session": {
+      "types": "./dist/runtime/session.d.ts",
+      "import": "./dist/runtime/session.js"
+    },
+    "./runtime/tools": {
+      "types": "./dist/runtime/tools.d.ts",
+      "import": "./dist/runtime/tools.js"
+    },
+    "./runtime/types": {
+      "types": "./dist/runtime/types.d.ts",
+      "import": "./dist/runtime/types.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@keeco/cordis": "0.1.0",
+    "@keeco/cordis-plugin-include": "0.1.0",
+    "@keeco/cordis-plugin-loader": "0.1.0",
+    "@keeco/cosmokit": "0.1.0",
+    "@keeco/schemastery": "0.1.0",
+    "js-yaml": "4.3.2"
+  }
+}

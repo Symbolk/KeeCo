@@ -58,7 +58,25 @@ describe('MemoryPluginPanel', () => {
     const health: MemoryPluginHealth = {
       status: 'online',
       connected: true,
-      plugins: [
+      plugins: [],
+      cordisPlugins: [
+        {
+          id: 'cordis:bundled:memory-workbench',
+          contract: 'cordis.service',
+          category: 'runtime',
+          name: '记忆工作台',
+          summary: '',
+          providerName: 'KeeCo',
+          availability: 'ready',
+          configurationRequired: false,
+          configurationStatus: 'not_required',
+          selectable: false,
+          removable: false,
+          abilities: [],
+          surfaces: []
+        }
+      ],
+      connections: [
         {
           id: 'memory-plugin-internal-id',
           name: '记忆服务',
@@ -78,7 +96,9 @@ describe('MemoryPluginPanel', () => {
       </AntdApp>
     );
 
-    expect(screen.getByText('1 个记忆插件在线')).toBeTruthy();
+    expect(screen.getByText('Cordis 记忆插件')).toBeTruthy();
+    expect(screen.getByText('记忆工作台')).toBeTruthy();
+    expect(screen.getByText('1 个记忆连接在线')).toBeTruthy();
     expect(container.textContent).toContain('记忆服务 · 在线');
     expect(container.textContent).not.toContain('http://memory-internal:1933');
   });

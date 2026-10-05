@@ -2,7 +2,7 @@ import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { Context, type Fiber } from 'cordis';
+import { Context, type Fiber } from '@keeco/cordis';
 import { AgentCard, Role, TaskState } from '@a2a-js/sdk';
 import type { Task } from '@a2a-js/sdk';
 import {

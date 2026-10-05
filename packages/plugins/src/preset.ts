@@ -1,4 +1,4 @@
-import type { Plugin } from 'cordis';
+import type { Plugin } from '@keeco/cordis';
 import { composeProfile, type CompositionPatch } from './compose.js';
 import { openComposition, type PluginRegistration } from './mount.js';
 import type { CompositionEntry } from './profile.js';

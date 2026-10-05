@@ -47,15 +47,40 @@ interface LiveBinding {
   runtime: McpClientRuntime | null;
   ready: boolean;
   packageKey: string | null;
+  /** The approval this binding serves (set once prepare binds it); drives revocation teardown. */
+  approvalId: string | null;
   tools: McpTool[];
   leaseUntilMs: number | null;
   leaseTimer: ReturnType<typeof setTimeout> | null;
 }
-interface DerivedConfiguration {
-  url: string;
-  digest: string;
-  asset: StandardResourceContext['assets'][number];
-}
+type DerivedConfiguration =
+  | {
+      kind: 'http';
+      url: string;
+      digest: string;
+      asset: StandardResourceContext['assets'][number];
+    }
+  | {
+      kind: 'stdio';
+      executableId: string;
+      isolationProfile: string;
+      digest: string;
+      asset: StandardResourceContext['assets'][number];
+    };
+/** The approval row must still name exactly the transport the verified artifact bytes declare. */
+const sameApprovalTransport = (
+  row: InstalledMcpApproval,
+  config: DerivedConfiguration
+): boolean => {
+  if (config.kind === 'stdio')
+    return (
+      row.url === '' &&
+      row.transport?.kind === 'stdio' &&
+      row.transport.executableId === config.executableId &&
+      row.transport.isolationProfile === config.isolationProfile
+    );
+  return row.transport === undefined && row.url === config.url;
+};
 
 const denied = (code: string): never => {
   throw new McpBoundaryError(code);
@@ -137,6 +162,8 @@ async function raceAbort<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
 export class InstalledMcpOwner implements StandardResourceOwner {
   readonly ownerId = newEntityId();
   private readonly live = new Map<string, LiveBinding>();
+  /** Accepted tools/call promises per live connection id (B06 drain facts). */
+  private readonly inFlightByConnection = new Map<string, Set<Promise<unknown>>>();
   private closed = false;
   private readonly closeTimeoutMs: number;
   private readonly activationTimeoutMs: number;
@@ -378,23 +405,47 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       assets: snapshot.revision.assets.filter((asset) => component.assetPaths.includes(asset.path))
     };
     const config = await this.configuration(context, signal);
-    let endpoint: URL;
-    try {
-      endpoint = new URL(copy.url);
-    } catch {
-      return denied('endpoint_not_approved');
+    if (config.kind === 'stdio') {
+      // stdio: there is no endpoint to pin — the approved identity IS the
+      // executable declared by the verified bytes; the environment map is
+      // the sealed credential surface (the child inherits NOTHING else).
+      if (copy.url !== '' || copy.addresses.length !== 0 || copy.allowPrivateNetwork)
+        denied('endpoint_not_approved');
+      const envNames = Object.keys(copy.environment ?? {});
+      if (
+        Object.keys(copy.headers).length !== 0 ||
+        envNames.length > 64 ||
+        new Set(envNames).size !== envNames.length
+      )
+        denied('credential_header_forbidden');
+      for (const [name, value] of Object.entries(copy.environment ?? {}))
+        if (
+          !/^[A-Za-z_][A-Za-z0-9_]{0,255}$/.test(name) ||
+          typeof value !== 'string' ||
+          value.length === 0 ||
+          value.length > 8192 ||
+          /[\r\n\0]/.test(value)
+        )
+          denied('credential_header_forbidden');
+    } else {
+      let endpoint: URL;
+      try {
+        endpoint = new URL(copy.url);
+      } catch {
+        return denied('endpoint_not_approved');
+      }
+      if (
+        copy.url !== config.url ||
+        endpoint.username ||
+        endpoint.password ||
+        endpoint.hash ||
+        !['https:', 'http:'].includes(endpoint.protocol) ||
+        copy.addresses.length === 0 ||
+        copy.addresses.length > 16 ||
+        copy.addresses.some((address) => !isIP(address))
+      )
+        denied('endpoint_not_approved');
     }
-    if (
-      copy.url !== config.url ||
-      endpoint.username ||
-      endpoint.password ||
-      endpoint.hash ||
-      !['https:', 'http:'].includes(endpoint.protocol) ||
-      copy.addresses.length === 0 ||
-      copy.addresses.length > 16 ||
-      copy.addresses.some((address) => !isIP(address))
-    )
-      denied('endpoint_not_approved');
     if (
       copy.tools.length === 0 ||
       copy.tools.length > 256 ||
@@ -437,9 +488,18 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         artifactId: config.asset.artifactId,
         artifactDigest: config.asset.digest,
         artifactBytes: config.asset.sizeBytes,
-        url: copy.url,
-        addresses: copy.addresses,
-        allowPrivateNetwork: copy.allowPrivateNetwork,
+        url: config.kind === 'stdio' ? '' : copy.url,
+        addresses: config.kind === 'stdio' ? [] : copy.addresses,
+        allowPrivateNetwork: config.kind === 'stdio' ? false : copy.allowPrivateNetwork,
+        ...(config.kind === 'stdio'
+          ? {
+              transport: {
+                kind: 'stdio' as const,
+                executableId: config.executableId,
+                isolationProfile: config.isolationProfile
+              }
+            }
+          : {}),
         profile: copy.profile ?? '2026-07-28',
         tools: copy.tools,
         status: 'approved',
@@ -448,14 +508,25 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       };
       const row: InstalledMcpApproval = {
         ...view,
-        sealedHeaders: this.options.secrets.encrypt(JSON.stringify(copy.headers), approvalAad(view))
+        sealedHeaders: this.options.secrets.encrypt(
+          JSON.stringify(config.kind === 'stdio' ? (copy.environment ?? {}) : copy.headers),
+          approvalAad(view)
+        )
       };
       if (old) state.approvals[state.approvals.indexOf(old)] = row;
       else state.approvals.push(row);
       return publicView(row);
     });
   }
-  /** Revocation drops the sealed secret and bumps the revision so every bound session is fenced. */
+  /**
+   * Revocation drops the sealed secret and bumps the revision so every bound session is
+   * fenced — and (B06/V88) it withdraws the SERVED component, not only future calls:
+   * the durable release protocol runs for every binding this approval feeds. A
+   * binding this process owns closes its transport now (revoked tools leave the
+   * advertised set on the next catalog-change notification, not the next poll);
+   * a foreign-held binding is fenced `releasing` durably first, so adoption and
+   * every new call refuse immediately even before its owner confirms the IO.
+   */
   async revokeApproval(input: RevokeInstalledMcpApproval): Promise<InstalledMcpApprovalView> {
     const copy = structuredClone(input);
     const signal = AbortSignal.timeout(this.activationTimeoutMs);
@@ -466,7 +537,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       copy.componentId,
       copy.packageDigest
     );
-    return this.options.store.transact(copy.principal.tenantId, (state) => {
+    const view = await this.options.store.transact(copy.principal.tenantId, (state) => {
       const row = state.approvals.find((value) => value.id === id) ?? denied('approval_missing');
       if (row.revision !== copy.expectedRevision) denied('approval_conflict');
       row.revision += 1;
@@ -475,6 +546,31 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       row.updatedAt = now();
       return publicView(row);
     });
+    const bound = await this.options.store.transact(copy.principal.tenantId, (state) =>
+      structuredClone(
+        state.bindings.filter(
+          (row) => row.approvalId === id && (row.state === 'ready' || row.state === 'preparing')
+        )
+      )
+    );
+    for (const binding of bound) {
+      try {
+        await this.release(structuredClone(binding.context));
+      } catch (error) {
+        // The durable `releasing` fence has already landed for this binding;
+        // the platform's release reconciliation retries the IO confirmation.
+        this.options.onOwnerDiagnostic?.({
+          name: 'lease_cleanup_failed',
+          tenantId: binding.tenantId,
+          bindingId: binding.id,
+          message: `revocation release did not confirm: ${
+            error instanceof Error ? error.message : String(error)
+          }`
+        });
+      }
+    }
+    this.options.onCatalogChange?.();
+    return view;
   }
   private approvalId(
     principal: InstalledMcpPrincipal,
@@ -563,10 +659,33 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       )
         denied('component_config_changed');
       const descriptor = config as Record<string, unknown>;
+      // B06/V89: a stdio declaration names an operator-approved executable
+      // identity from the verified bytes; the composition root's host is the
+      // only thing that may ever map that id to a real spawn.
+      if (descriptor['type'] === 'stdio') {
+        const executableId = descriptor['executableId'];
+        const isolationProfile = descriptor['isolationProfile'];
+        if (
+          typeof executableId !== 'string' ||
+          !executableId ||
+          executableId.length > 200 ||
+          typeof isolationProfile !== 'string' ||
+          !isolationProfile ||
+          isolationProfile.length > 200
+        )
+          denied('invalid_mcp_artifact');
+        return {
+          kind: 'stdio',
+          executableId: executableId as string,
+          isolationProfile: isolationProfile as string,
+          digest: digest(config),
+          asset
+        };
+      }
       const url = descriptor['url'];
       if (descriptor['type'] !== 'streamable-http' || typeof url !== 'string')
         return denied('transport_not_enabled');
-      return { url, digest: digest(config), asset };
+      return { kind: 'http', url, digest: digest(config), asset };
     } finally {
       // A hanging or failing byte-reader close makes the surrounding operation fail; it is not ignored.
       await opened.reader.close();
@@ -649,6 +768,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       runtime: null,
       ready: false,
       packageKey: null,
+      approvalId: null,
       tools: [],
       leaseUntilMs: null,
       leaseTimer: null,
@@ -735,6 +855,10 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         signal
       );
       const config = await this.configuration(context, signal);
+      // B06/V89: a stdio activation without a composed process host is a
+      // hard refusal — never a silent downgrade to another transport and
+      // never a spawn outside the approved executable set.
+      if (config.kind === 'stdio' && !this.options.host) denied('stdio_host_missing');
       const approval = await this.options.store.transact(tenantId, (state) => {
         const binding = this.owned(state, id, 'preparing');
         const row =
@@ -751,7 +875,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
           row.artifactId !== config.asset.artifactId ||
           row.artifactDigest !== config.asset.digest ||
           row.artifactBytes !== config.asset.sizeBytes ||
-          row.url !== config.url
+          !sameApprovalTransport(row, config)
         )
           denied('approval_binding_changed');
         binding.approvalId = row.id;
@@ -763,6 +887,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       if (signal.aborted) denied('canceled');
       await this.recheck(live);
       live.packageKey = packageKey;
+      live.approvalId = approval.id;
       live.runtime = new McpClientRuntime({
         store: this.options.intents,
         authority: {
@@ -776,6 +901,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
             )
         },
         credentials: { resolve: (input) => this.credentials(id, input.invocation, input.signal) },
+        ...(this.options.host ? { host: this.options.host } : {}),
         ...(this.options.decisions ? { decisions: this.options.decisions } : {}),
         ...(this.options.limits ? { limits: this.options.limits } : {})
       });
@@ -959,24 +1085,56 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       installationId: context.installationId,
       profile: approval.profile,
       credentialRef: approval.id,
-      transport: {
-        kind: 'http',
-        url: approval.url,
-        addresses: approval.addresses,
-        allowPrivateNetwork: approval.allowPrivateNetwork
-      }
+      transport: approval.transport
+        ? {
+            kind: 'stdio',
+            executableId: approval.transport.executableId,
+            isolationProfile: approval.transport.isolationProfile
+          }
+        : {
+            kind: 'http',
+            url: approval.url,
+            addresses: approval.addresses,
+            allowPrivateNetwork: approval.allowPrivateNetwork
+          }
     };
   }
-  /** Sealed headers are opened per request under the approval's AAD; a tampered row cannot yield a secret. */
+  /**
+   * Sealed material is opened per request under the approval's AAD; a tampered row
+   * cannot yield a secret. For an http approval it is the wire header map; for a
+   * stdio approval (B06/V89) it is the child's ENTIRE environment — the lease
+   * carries it as `environment` and the process host passes exactly that to the
+   * spawn, so the host environment is never inherited.
+   */
   private async credentials(
     id: string,
     invocation: InvocationContext,
     signal: AbortSignal
-  ): Promise<{ headers: Record<string, string>; sensitiveValues: string[] }> {
+  ): Promise<{
+    headers: Record<string, string>;
+    sensitiveValues: string[];
+    environment?: Record<string, string>;
+  }> {
     await this.authorizeBinding(id, invocation, 'connect', signal);
     const { approval } = await this.current(id, invocation.principal.tenantId);
     const plaintext = this.options.secrets.decrypt(approval.sealedHeaders, approvalAad(approval));
-    const headers = JSON.parse(plaintext) as Record<string, string>;
+    const sealed = JSON.parse(plaintext) as Record<string, string>;
+    if (approval.transport) {
+      for (const [name, value] of Object.entries(sealed))
+        if (
+          !/^[A-Za-z_][A-Za-z0-9_]{0,255}$/.test(name) ||
+          typeof value !== 'string' ||
+          value.length > 8192 ||
+          /[\r\n\0]/.test(value)
+        )
+          denied('credential_header_forbidden');
+      return {
+        headers: {},
+        environment: { ...sealed },
+        sensitiveValues: Object.values(sealed)
+      };
+    }
+    const headers = sealed;
     for (const [name, value] of Object.entries(headers))
       if (!CREDENTIAL_HEADERS.includes(name.toLowerCase()) || typeof value !== 'string')
         denied('credential_header_forbidden');
@@ -1013,6 +1171,17 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         !((stored.state === 'preparing' || stored.state === 'ready') && this.leaseExpired(stored))
       ) {
         if (stored.state === 'preparing' || stored.state === 'ready') denied('owner_unconfirmed');
+        // A binding fenced by approval revocation keeps naming the APPROVAL
+        // as the refusal cause — that is the operator-visible fact; the
+        // release mechanics behind it stay secondary.
+        if (stored.approvalId) {
+          const approval = await this.options.store.transact(
+            invocation.principal.tenantId,
+            (state) =>
+              structuredClone(state.approvals.find((row) => row.id === stored.approvalId) ?? null)
+          );
+          if (approval?.status === 'revoked') denied('connection_not_approved');
+        }
         denied('binding_revoked');
       }
       live = this.publish(id, stored.context, 'resume');
@@ -1030,11 +1199,49 @@ export class InstalledMcpOwner implements StandardResourceOwner {
   ): Promise<McpTool[]> {
     const { live } = await this.forInvocation(invocation, componentId);
     const tools = await live.runtime!.listTools(invocation, live.id, signal);
+    // R08.6: a real per-call list reconciles the projection — the freshly
+    // observed catalog is the authority, not the prepare-time snapshot.
+    await this.observeCatalog(live, tools);
     const { approval } = await this.current(live.id, invocation.principal.tenantId);
     return tools.filter(
       (tool) =>
         approval.tools.includes(tool.name) && invocation.tool?.operations.includes(tool.name)
     );
+  }
+  /**
+   * R08.6: reconcile the served tool set from a freshly observed server
+   * catalog (schema updates, additions and server-side withdrawals act on
+   * the actual registered handles — the projection never outlives what the
+   * server exposes). Durable first, then live, under the same fences as
+   * every owner write; a refused fence throws so the surrounding call
+   * fails closed instead of executing against an unacknowledged catalog.
+   */
+  private async observeCatalog(live: LiveBinding, observed: readonly McpTool[]): Promise<void> {
+    if (this.live.get(live.id) !== live || !live.ready || live.stop.signal.aborted) return;
+    const tenantId = live.context.actor.tenantId;
+    const { approval } = await this.current(live.id, tenantId);
+    const next = observed.filter((tool) => approval.tools.includes(tool.name));
+    if (digest(next) === digest(live.tools)) return;
+    await this.options.store.transact(tenantId, (state) => {
+      const binding = state.bindings.find((row) => row.id === live.id) ?? denied('binding_revoked');
+      if (
+        binding.ownerId !== this.ownerId ||
+        binding.state !== 'ready' ||
+        !this.leaseAdmits(binding)
+      )
+        denied('binding_revoked');
+      const bound = state.approvals.find(
+        (row) =>
+          row.id === approval.id && row.revision === approval.revision && row.status === 'approved'
+      );
+      if (!bound) denied('approval_changed');
+      binding.tools = structuredClone(next);
+      binding.updatedAt = now();
+    });
+    live.tools = structuredClone(next);
+    // B06: the served catalog just changed observably — a projection hooked
+    // here re-syncs now instead of waiting out its poll interval.
+    this.options.onCatalogChange?.();
   }
   async call(
     invocation: InvocationContext,
@@ -1044,13 +1251,29 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     signal?: AbortSignal
   ): Promise<McpCallOutcome> {
     const { live } = await this.forInvocation(invocation, componentId);
-    return live.runtime!.call({
+    const tracked = live.runtime!.call({
       invocation,
       connectionId: live.id,
       toolName,
       arguments: args,
-      ...(signal ? { signal } : {})
+      ...(signal ? { signal } : {}),
+      onCatalog: (tools) => this.observeCatalog(live, tools)
     });
+    // B06: accepted calls are in-flight facts — the connection's quiesce
+    // drains them (bounded by the close timeout) BEFORE the transport and
+    // its stdio subprocess exit; a call never races its own process death.
+    let flights = this.inFlightByConnection.get(live.id);
+    if (!flights) {
+      flights = new Set<Promise<unknown>>();
+      this.inFlightByConnection.set(live.id, flights);
+    }
+    flights.add(tracked as Promise<unknown>);
+    try {
+      return await tracked;
+    } finally {
+      flights.delete(tracked as Promise<unknown>);
+      if (flights.size === 0) this.inFlightByConnection.delete(live.id);
+    }
   }
   /**
    * Startup recovery: re-verify and resume every binding a previous process suspended
@@ -1186,6 +1409,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
         row.tools = [];
         row.updatedAt = now();
       });
+      this.options.onCatalogChange?.();
     } catch (error) {
       // The fence stays in place; the platform records release_failed and recover retries.
       const unconfirmed = new McpBoundaryError('owner_cleanup_unconfirmed');
@@ -1245,6 +1469,17 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     live.ready = false;
     live.stop.abort();
     await live.preparing.catch(() => undefined);
+    // B06: drain accepted calls (bounded) BEFORE the transport and its stdio
+    // subprocess exit — an unconfirmed call settles by its own outcome
+    // (unknown where unobservable), never by process death racing it (I-08).
+    const flights = this.inFlightByConnection.get(live.id);
+    if (flights && flights.size > 0) {
+      await raceAbort(
+        Promise.allSettled([...flights]),
+        AbortSignal.timeout(this.closeTimeoutMs)
+      ).catch(() => undefined);
+      this.inFlightByConnection.delete(live.id);
+    }
     if (live.runtime) {
       await live.runtime.close();
       live.runtime = null;
@@ -1268,6 +1503,7 @@ export class InstalledMcpOwner implements StandardResourceOwner {
     if (results.some((result) => result.status === 'rejected')) denied('owner_cleanup_unconfirmed');
   }
   private async suspend(live: LiveBinding): Promise<void> {
+    const wasReady = live.ready;
     await raceAbort(this.quiesce(live), AbortSignal.timeout(this.closeTimeoutMs));
     await this.options.store.transact(live.context.actor.tenantId, (state) => {
       const row = state.bindings.find((value) => value.id === live.id);
@@ -1283,5 +1519,6 @@ export class InstalledMcpOwner implements StandardResourceOwner {
       row.updatedAt = now();
     });
     this.live.delete(live.id);
+    if (wasReady) this.options.onCatalogChange?.();
   }
 }

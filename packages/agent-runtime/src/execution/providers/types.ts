@@ -54,6 +54,7 @@ export interface ProviderTurn extends ModelResponse {
 }
 
 export interface ProviderModelOptions {
+  generationParameters?: import('@keeco/contracts/graph-definition').ModelParameters;
   parameters?: ProviderParameterOptions;
   baseUrl: string;
   model: string;
@@ -78,6 +79,7 @@ export interface ResolvedModelBinding extends ProviderModelOptions {
 }
 
 export interface ResolvedProviderOptions {
+  generationParameters?: import('@keeco/contracts/graph-definition').ModelParameters;
   parameters?: ProviderParameterOptions;
   baseUrl: string;
   model: string;
@@ -93,6 +95,7 @@ export const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
 export function resolveProviderOptions(options: ProviderModelOptions): ResolvedProviderOptions {
   return {
+    ...(options.generationParameters ? { generationParameters: options.generationParameters } : {}),
     ...(options.parameters ? { parameters: options.parameters } : {}),
     baseUrl: options.baseUrl,
     model: options.model,

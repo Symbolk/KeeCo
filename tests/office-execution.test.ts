@@ -15,7 +15,9 @@ function world() {
   const runtime = createOfficePluginExecutor({
     store,
     compute: (job, signal) => compute.run(job, signal),
-    installationAuthorizer: firstPartyOfficeAuthorizer(),
+    installationAuthorizer: firstPartyOfficeAuthorizer({
+      installations: ['installed-office']
+    }),
     attachments: {
       read: async () => {
         throw new Error('No fixture attachments');
@@ -84,6 +86,99 @@ function world() {
 }
 
 describe('Office through the sealed plugin execution target', () => {
+  it('executes the documented bullets slide command and retains exact saved text', async () => {
+    const { target, command } = world();
+    const description = target.describeCapability('plugin.keeco-office')!.description;
+    expect(description).toContain('do not repeat them in prose or report tables');
+    expect(description).toContain('Use layout "bullets"');
+    const created = await target.execute(command('create', { title: '真实文字', format: 'pptx' }));
+    expect(created.outcome).toBe('succeeded');
+    const file = created.output!;
+    const written = await target.execute(
+      command(
+        'transact',
+        {
+          documentId: file.documentId,
+          baseVersion: file.version,
+          baseDigest: file.digest,
+          commands: [
+            {
+              type: 'insertSlide',
+              clientRef: 'actual-second',
+              layout: 'bullets',
+              title: '核对范围',
+              bullets: ['实际创建与保存', '两页内容核对', '固定版本下载']
+            }
+          ]
+        },
+        'write-bullets'
+      )
+    );
+    expect(written.outcome).toBe('succeeded');
+    const inspected = await target.execute(
+      command('inspect', { documentId: file.documentId }, 'inspect-bullets')
+    );
+    expect(inspected.outcome).toBe('succeeded');
+    const slides = (inspected.output!.metadata as { slides: unknown[] }).slides;
+    expect(slides).toHaveLength(2);
+    expect(JSON.stringify(slides[1])).toContain('核对范围');
+    for (const text of ['实际创建与保存', '两页内容核对', '固定版本下载'])
+      expect(JSON.stringify(slides[1])).toContain(text);
+  });
+  it('exposes Word creation controls and round-trips the documented compose body', async () => {
+    const { target, command, store } = world();
+    const schema = target.describeCapability('plugin.keeco-office')!.inputSchema!;
+    const argumentsSchema = (schema.properties as Record<string, unknown>).arguments as {
+      properties: Record<string, { enum?: string[]; description?: string }>;
+    };
+    expect(argumentsSchema.properties.format!.enum).toContain('docx');
+    expect(argumentsSchema.properties.format!.enum).not.toContain('pdf');
+    expect(argumentsSchema.properties.plan!.description).toContain('replaceExisting');
+    const created = await target.execute(
+      command('create', { title: 'Session 已发布助手验收', format: 'docx' })
+    );
+    expect(created.outcome).toBe('succeeded');
+    expect(created.output).toMatchObject({
+      format: 'docx',
+      sourceName: 'Session 已发布助手验收.docx'
+    });
+    const documentId = created.output!.documentId as string;
+    const written = await target.execute(
+      command(
+        'compose',
+        {
+          documentId,
+          baseVersion: created.output!.version,
+          baseDigest: created.output!.digest,
+          plan: {
+            kind: 'docx',
+            title: '真实执行验收',
+            replaceExisting: true,
+            blocks: [
+              { type: 'paragraph', text: '第一项：37 × 41 = 1517。', style: 'Normal' },
+              { type: 'paragraph', text: '第二项：文件内容已实际保存。', style: 'Normal' }
+            ]
+          }
+        },
+        'call_word_compose'
+      )
+    );
+    expect(written.outcome, JSON.stringify(written)).toBe('succeeded');
+    const read = await target.execute(command('inspect', { documentId }, 'call_word_read'));
+    expect(read.outcome).toBe('succeeded');
+    const metadata = read.output!.metadata as { blocks: { text?: string }[] };
+    expect(metadata.blocks.map((block) => block.text)).toEqual([
+      '真实执行验收',
+      '第一项：37 × 41 = 1517。',
+      '第二项：文件内容已实际保存。'
+    ]);
+    expect(
+      (await store.readDocument({ tenantId: 'personal', userId: 'alice' }, documentId, 2)).content
+        .subarray(0, 2)
+        .toString()
+    ).toBe('PK');
+  });
+
   it('declares operation arguments and creates real Document bytes without passing transport fields to Office', async () => {
     const { target, command, store } = world();
     const capability = target.describeCapability('plugin.keeco-office')!;

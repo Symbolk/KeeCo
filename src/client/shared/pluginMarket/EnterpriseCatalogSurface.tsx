@@ -14,19 +14,46 @@ type CatalogProps = {
   tenantId: string;
   canManage?: boolean;
   onOpen?: (document: PluginDisplayDocument) => void;
+  browse?: {
+    search: string;
+    source: string;
+    sort: 'default' | 'recent' | 'name';
+    layout: 'list' | 'grid';
+  };
+  onBrowseChange?: (browse: NonNullable<CatalogProps['browse']>) => void;
 };
 
 export function EnterpriseCatalogSurface(props: CatalogProps) {
   return <EnterpriseCatalog key={props.tenantId} {...props} />;
 }
 
-function EnterpriseCatalog({ tenantId, canManage = false, onOpen }: CatalogProps) {
+function EnterpriseCatalog({
+  tenantId,
+  canManage = false,
+  onOpen,
+  browse,
+  onBrowseChange
+}: CatalogProps) {
   const queryClient = useQueryClient();
   const [searchInput, setSearchInput] = useState('');
-  const [catalogSearch, setCatalogSearch] = useState('');
-  const [catalogSource, setCatalogSource] = useState('all');
-  const [catalogSort, setCatalogSort] = useState<'default' | 'recent' | 'name'>('default');
-  const [catalogLayout, setCatalogLayout] = useState<'list' | 'grid'>('list');
+  const [localBrowse, setLocalBrowse] = useState<NonNullable<CatalogProps['browse']>>({
+    search: '',
+    source: 'all',
+    sort: 'default',
+    layout: 'list'
+  });
+  const activeBrowse = browse ?? localBrowse;
+  const {
+    search: catalogSearch,
+    source: catalogSource,
+    sort: catalogSort,
+    layout: catalogLayout
+  } = activeBrowse;
+  const updateBrowse = (patch: Partial<typeof activeBrowse>) => {
+    const next = { ...activeBrowse, ...patch };
+    if (onBrowseChange) onBrowseChange(next);
+    else setLocalBrowse(next);
+  };
   const [communityQuery, setCommunityQuery] = useState('');
   const [sourceId, setSourceId] = useState('all');
   const [selected, setSelected] = useState<PluginDisplayDocument | null>(null);
@@ -214,7 +241,7 @@ function EnterpriseCatalog({ tenantId, canManage = false, onOpen }: CatalogProps
         searchLabel="搜索企业插件"
         searchPlaceholder="搜索插件名称、用途或来源"
         searchValue={catalogSearch}
-        onSearchChange={setCatalogSearch}
+        onSearchChange={(search) => updateBrowse({ search })}
         filterLabel="插件来源"
         options={[
           { value: 'all', label: '全部' },
@@ -223,7 +250,7 @@ function EnterpriseCatalog({ tenantId, canManage = false, onOpen }: CatalogProps
           { value: 'community', label: '社区' }
         ]}
         value={catalogSource}
-        onFilterChange={setCatalogSource}
+        onFilterChange={(source) => updateBrowse({ source })}
         searchActions={
           <CatalogViewControls
             label="插件目录"
@@ -233,9 +260,9 @@ function EnterpriseCatalog({ tenantId, canManage = false, onOpen }: CatalogProps
               { value: 'recent', label: '最近更新' },
               { value: 'name', label: '名称排序' }
             ]}
-            onSortChange={setCatalogSort}
+            onSortChange={(sort) => updateBrowse({ sort })}
             layout={catalogLayout}
-            onLayoutChange={setCatalogLayout}
+            onLayoutChange={(layout) => updateBrowse({ layout })}
           />
         }
       />

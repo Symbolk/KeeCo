@@ -42,7 +42,7 @@ function run(): CollaborationRunView {
 }
 const text = (value: CollaborationRunView) =>
   collaborationMessageTimeline(value).map((item) =>
-    item.kind === 'assistant'
+    item.kind === 'agent'
       ? item.deltas.map((delta) => delta.text).join('')
       : item.kind === 'user'
         ? item.input.content
@@ -135,8 +135,8 @@ describe('parallel inline message timeline', () => {
     const messages = collaborationMessageTimeline(value);
     expect(messages).toHaveLength(1);
     const message = messages[0];
-    expect(message).toMatchObject({ kind: 'assistant', stepId: 'a' });
-    if (message?.kind !== 'assistant') throw new Error('Expected assistant message');
+    expect(message).toMatchObject({ kind: 'agent', stepId: 'a' });
+    if (message?.kind !== 'agent') throw new Error('Expected agent message');
     expect(buildCollaborationProcessStream(message.deltas, message.invocations)).toMatchObject([
       { kind: 'reasoning', text: '先检查文档' },
       { kind: 'call', item: { id: 'office-call' } },
@@ -150,9 +150,7 @@ describe('parallel inline message timeline', () => {
     value.steps = [{ ...value.steps[0]!, status: 'succeeded' }];
     value.steps[0]!.outputDeltas = [{ ...delta('已经整理好', 1), kind: 'answer' }];
     value.result = { answer: '已经整理好' };
-    const messages = collaborationMessageTimeline(value).filter(
-      (item) => item.kind === 'assistant'
-    );
+    const messages = collaborationMessageTimeline(value).filter((item) => item.kind === 'agent');
     expect(messages).toHaveLength(1);
     expect(messages[0]).toMatchObject({ stepId: 'a' });
     expect(text(value)).toEqual(['已经整理好']);
@@ -184,9 +182,7 @@ describe('parallel inline message timeline', () => {
       ]
     };
     value.result = { answer: 'DOCX 可用。' };
-    const messages = collaborationMessageTimeline(value).filter(
-      (item) => item.kind === 'assistant'
-    );
+    const messages = collaborationMessageTimeline(value).filter((item) => item.kind === 'agent');
     expect(messages).toHaveLength(2);
     expect(messages.every((item) => item.stepId === 'a')).toBe(true);
     expect(messages.filter((item) => item.result)).toHaveLength(1);

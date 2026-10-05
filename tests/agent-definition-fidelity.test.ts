@@ -227,7 +227,11 @@ function contract(make: () => Promise<AgentPlatformStore>) {
     const next = await workflowLifecycle.createCandidate({ ...input, workflowId: workflow.id });
     expect(next.candidate.compilerVersion).toBe(GRAPH_WORKFLOW_COMPILER_VERSION);
     expect(next.snapshot.canonicalSpec).toEqual(original.runnableWorkflow);
-    // Even a complete set of passed operator reports cannot claim graph execution support.
+    // Graph candidates follow the same admission contract as every other
+    // spec (P14/F06): complete passing evidence approves and mints a
+    // revision — executability itself is enforced per node by the workflow
+    // port's fail-closed guards (workflow_node_kind_unsupported), never by
+    // attestations. Incomplete evidence still denies below.
     for (const suite of next.candidate.requiredSuites)
       await workflowLifecycle.recordValidation({
         ...input,
@@ -241,11 +245,28 @@ function contract(make: () => Promise<AgentPlatformStore>) {
       workflowId: workflow.id,
       candidateId: next.candidate.id
     });
-    expect(admission.decision).toMatchObject({
-      outcome: 'denied',
-      reasonCodes: ['workflow_graph_unsupported']
+    expect(admission.decision.outcome).toBe('approved');
+    expect(admission.revision?.canonicalSpec).toEqual(original.runnableWorkflow);
+    // The attestation discipline survives for graphs: a fresh workflow's
+    // candidate whose required suites are NOT all passed is still denied —
+    // reports cannot manufacture conformance, they can only witness it.
+    // (createCandidate is idempotent by digest, so the denial needs a new
+    // workflow, not another candidate of this one.)
+    const bareWorkflow = await workflows.createWorkflow({
+      ...input,
+      spec: original.runnableWorkflow
     });
-    expect(admission.revision).toBeNull();
+    const bare = await workflowLifecycle.createCandidate({
+      ...input,
+      workflowId: bareWorkflow.workflow.id
+    });
+    const bareAdmission = await workflowLifecycle.admitCandidate({
+      ...input,
+      workflowId: bareWorkflow.workflow.id,
+      candidateId: bare.candidate.id
+    });
+    expect(bareAdmission.decision.outcome).toBe('denied');
+    expect(bareAdmission.revision).toBeNull();
     expect(
       (await workflows.pinRevision({ ...input, workflowId: workflow.id })).canonicalSpec
     ).toEqual(original.runnableWorkflow);

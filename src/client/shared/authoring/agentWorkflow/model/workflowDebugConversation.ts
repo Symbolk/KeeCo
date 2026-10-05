@@ -1,3 +1,4 @@
+import { toModelMessageRole } from '@tlaic/shared/agent/messageRole';
 import type { ValueSchema } from '@tlaic/shared/agent-lifecycle';
 import type { PlatformJsonValue, WorkflowExecutionResultOutputView } from '@tlaic/shared/api';
 
@@ -29,7 +30,7 @@ export interface WorkflowDebugConversationContract {
 }
 
 export interface WorkflowDebugConversationHistoryItem {
-  role: 'user' | 'assistant';
+  role: 'user' | 'agent';
   content: string;
 }
 
@@ -68,7 +69,7 @@ export function buildWorkflowDebugConversationPayload(
   if (contract.promptField) payload[contract.promptField] = question;
   if (contract.historyField && history.length > 0) {
     payload[contract.historyField] = history
-      .map(({ role, content }) => ({ role, content: content.trim() }))
+      .map(({ role, content }) => ({ role: toModelMessageRole(role), content: content.trim() }))
       .filter(({ content }) => content);
   }
   return payload;

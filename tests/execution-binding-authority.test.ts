@@ -47,6 +47,7 @@ import {
   type SkillAuthority,
   type SkillInstructionView,
   type SkillRevisionView,
+  type SkillUseRecorder,
   type SubmissionResolution,
   type SubmissionRefusal,
   type ToolCapability
@@ -156,6 +157,9 @@ const PLATFORM_REQUIREMENTS = {
 } as const;
 
 const EMPTY_SPEC: ReleaseSpecView = {
+  // Published releases carry their (possibly empty) system prompt; the
+  // instruction assembler skips a blank system and serves skill pins only.
+  instructions: { system: '' },
   executionRequirements: PLATFORM_REQUIREMENTS,
   pluginBindings: [],
   dependencyRequirements: []
@@ -199,6 +203,7 @@ function skillView(
   options: {
     status?: string;
     revoked?: boolean;
+    skillStatus?: string;
     sourceDigest?: string;
     publicationDigest?: string | null;
     manifestDigest?: string | null;
@@ -211,6 +216,7 @@ function skillView(
       options.publicationDigest === undefined ? digest(41) : options.publicationDigest,
     status: options.status ?? 'ready',
     revoked: options.revoked ?? false,
+    ...(options.skillStatus !== undefined ? { skillStatus: options.skillStatus } : {}),
     sourceDigest: options.sourceDigest ?? digest(11),
     // Nullable digests: an explicit null must survive (?? would swallow it).
     manifestDigest: options.manifestDigest === undefined ? digest(12) : options.manifestDigest,
@@ -675,6 +681,8 @@ interface SubmitOptions {
   scope?: RunScope;
   agent?: AgentSubmissionReference | null;
   existing?: ExecutionBinding | null;
+  /** Server-owned session input skill selections (SubmissionContext.skills). */
+  skills?: readonly { skillId: string; revisionId: string }[];
 }
 
 async function submit(
@@ -686,7 +694,8 @@ async function submit(
     principal: options.principal === undefined ? PRINCIPAL : options.principal,
     scope: options.scope === undefined ? SCOPE : options.scope,
     agent: options.agent === undefined ? null : options.agent,
-    existing: options.existing === undefined ? null : options.existing
+    existing: options.existing === undefined ? null : options.existing,
+    ...(options.skills?.length ? { skills: options.skills } : {})
   });
 }
 
@@ -784,7 +793,11 @@ interface PluginFixture extends AuthorityFixture {
   readonly pluginRuns: { operation: string; input: Record<string, unknown> }[];
   readonly spec: ReleaseSpecView;
   /** Replace the CURRENT grant (post-acceptance narrowing/revocation). */
-  reGrant(allowedOperations: string[], provider?: NonNullable<BoundPlugin['provider']>): void;
+  reGrant(
+    allowedOperations: string[],
+    provider?: NonNullable<BoundPlugin['provider']>,
+    resolutionDigest?: string
+  ): void;
 }
 
 /** Agent release with one plugin binding; the executor is FIRST-PARTY real. */
@@ -797,6 +810,7 @@ function pluginAuthorityFixture(options: {
   executor?: PluginOperationExecutor;
   pluginKey?: string;
   provider?: NonNullable<BoundPlugin['provider']>;
+  resolutionDigest?: string;
   now?: (() => Date) | undefined;
 }): PluginFixture {
   const pluginRuns: { operation: string; input: Record<string, unknown> }[] = [];
@@ -804,6 +818,7 @@ function pluginAuthorityFixture(options: {
     options.executor ?? harnessPluginExecutor(pluginRuns, options.executorVersion)
   ]);
   const spec: ReleaseSpecView = {
+    instructions: { system: '' },
     executionRequirements: PLATFORM_REQUIREMENTS,
     pluginBindings: [
       {
@@ -818,7 +833,8 @@ function pluginAuthorityFixture(options: {
   };
   const configurationOf = (
     allowedOperations: string[],
-    provider = options.provider
+    provider = options.provider,
+    resolutionDigest = options.resolutionDigest
   ): ReleaseConfigurationView => ({
     models: [],
     skills: [],
@@ -828,6 +844,7 @@ function pluginAuthorityFixture(options: {
         pluginKey: options.pluginKey ?? PLUGIN.packageKey,
         definitionRevisionDigest: PLUGIN.definitionDigest,
         allowedOperations,
+        ...(resolutionDigest !== undefined ? { resolutionDigest } : {}),
         ...(provider ? { provider } : {})
       }
     ]
@@ -844,10 +861,14 @@ function pluginAuthorityFixture(options: {
     ...fixture,
     pluginRuns,
     spec,
-    reGrant(allowedOperations: string[], provider = options.provider) {
+    reGrant(
+      allowedOperations: string[],
+      provider = options.provider,
+      resolutionDigest = options.resolutionDigest
+    ) {
       fixture.state.release = releaseView({
         spec,
-        configuration: configurationOf(allowedOperations, provider)
+        configuration: configurationOf(allowedOperations, provider, resolutionDigest)
       });
     }
   };
@@ -860,6 +881,7 @@ function skillAuthorityFixture(options: {
   now?: (() => Date) | undefined;
 }): AuthorityFixture {
   const spec: ReleaseSpecView = {
+    instructions: { system: '' },
     executionRequirements: PLATFORM_REQUIREMENTS,
     pluginBindings: [],
     dependencyRequirements: [
@@ -1363,6 +1385,7 @@ describe('execution-binding authority: release configuration is honored (round-4
 
   it('seals skill pins with all three verified digests', async () => {
     const spec: ReleaseSpecView = {
+      instructions: { system: '' },
       executionRequirements: PLATFORM_REQUIREMENTS,
       pluginBindings: [],
       dependencyRequirements: [
@@ -1404,6 +1427,7 @@ describe('execution-binding authority: release configuration is honored (round-4
 
   it('refuses revoked, unresolved and unverifiable skill revisions', async () => {
     const spec: ReleaseSpecView = {
+      instructions: { system: '' },
       executionRequirements: PLATFORM_REQUIREMENTS,
       pluginBindings: [],
       dependencyRequirements: [
@@ -1461,6 +1485,7 @@ describe('execution-binding authority: release configuration is honored (round-4
 
   it('refuses a skill config pin whose digest does not match the spec dependency', async () => {
     const spec: ReleaseSpecView = {
+      instructions: { system: '' },
       executionRequirements: PLATFORM_REQUIREMENTS,
       pluginBindings: [],
       dependencyRequirements: [
@@ -1493,8 +1518,9 @@ describe('execution-binding authority: release configuration is honored (round-4
     ).toBe('missing_service');
   });
 
-  it('revalidation re-verifies pinned skills: revocation and digest drift both refuse', async () => {
+  it('revalidation FREEZES sealed skill pins (B07/V92): later revocation or archive does not unpin; drift still refuses', async () => {
     const spec: ReleaseSpecView = {
+      instructions: { system: '' },
       executionRequirements: PLATFORM_REQUIREMENTS,
       pluginBindings: [],
       dependencyRequirements: [
@@ -1522,16 +1548,63 @@ describe('execution-binding authority: release configuration is honored (round-4
       key: 'skill-claim-0001',
       agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId }
     });
+    // The pin sealed fixed bytes and source: a LATER revocation (or archive
+    // of the owning skill) does not unpin it — the frozen bytes still serve.
     fixture.state.skills.set(SKILL_IDS.revisionId, skillView({ revoked: true }));
-    expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
-      ok: false,
-      reason: 'skill_revoked'
-    });
+    expect(await fixture.authority.revalidateForDispatch(claim)).toEqual({ ok: true });
+    fixture.state.skills.set(SKILL_IDS.revisionId, skillView({ skillStatus: 'archived' }));
+    expect(await fixture.authority.revalidateForDispatch(claim)).toEqual({ ok: true });
+    // Drift from the sealed digests refuses — that is the freeze proof.
     fixture.state.skills.set(SKILL_IDS.revisionId, skillView({ sourceDigest: digest(77) }));
     expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
       ok: false,
       reason: 'skill_revoked'
     });
+    // A revision that can no longer be produced at all is missing bytes.
+    fixture.state.skills.delete(SKILL_IDS.revisionId);
+    expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
+      ok: false,
+      reason: 'skill_bytes_missing'
+    });
+  });
+
+  it('seals refuse archived skills and revoked revisions (B07/V92: withdrawal binds NEW contributions)', async () => {
+    const spec: ReleaseSpecView = {
+      instructions: { system: '' },
+      executionRequirements: PLATFORM_REQUIREMENTS,
+      pluginBindings: [],
+      dependencyRequirements: [
+        { id: SKILL_IDS.dependencyId, kind: 'skill', revisionDigest: digest(41) }
+      ]
+    };
+    const agent = { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId };
+    const withSkill = (view: SkillRevisionView) => {
+      const fixture = makeAuthority({
+        release: releaseView({
+          spec,
+          configuration: {
+            models: [],
+            skills: [
+              {
+                dependencyId: SKILL_IDS.dependencyId,
+                revisionId: SKILL_IDS.revisionId,
+                revisionDigest: digest(41)
+              }
+            ],
+            plugins: []
+          }
+        })
+      });
+      fixture.state.skills.set(SKILL_IDS.revisionId, view);
+      return fixture;
+    };
+    expect(await submit(withSkill(skillView()), { agent })).toMatchObject({ ok: true });
+    expect(
+      refusalOf(await submit(withSkill(skillView({ skillStatus: 'archived' })), { agent })).reason
+    ).toBe('skill_revoked');
+    expect(refusalOf(await submit(withSkill(skillView({ revoked: true })), { agent })).reason).toBe(
+      'skill_revoked'
+    );
   });
 
   it('seals plugin tool facts under plugin.<key> with exactly the spec operations', async () => {
@@ -1587,7 +1660,10 @@ describe('execution-binding authority: release configuration is honored (round-4
           packageVersion: PLUGIN.version,
           packageDigest: PLUGIN.packageDigest
         },
-        operations: ['search.query']
+        operations: ['search.query'],
+        // B03: the sealed schema digest (input schema pin) rides with the
+        // tool fact — deterministic per the declared schema.
+        schemaDigest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/)
       }
     ]);
   });
@@ -2125,6 +2201,34 @@ describe('execution-binding authority: sealed tool surface reaches the model (ro
 // ---------------------------------------------------------------------------
 
 describe('execution-binding authority: current operation grants at dispatch (round-5 item 2)', () => {
+  it('refuses an empty candidate resolution digest instead of omitting the pin', async () => {
+    const fixture = pluginAuthorityFixture({
+      specOperations: ['search.query'],
+      grantOperations: ['search.query'],
+      resolutionDigest: ''
+    });
+    expect(refusalOf(await submit(fixture, { agent: AGENT })).reason).toBe('missing_service');
+  });
+
+  it('seals the candidate resolution digest into the Run and refuses a different current resolution', async () => {
+    const selected = digest(41);
+    const fixture = pluginAuthorityFixture({
+      specOperations: ['search.query'],
+      grantOperations: ['search.query'],
+      resolutionDigest: selected
+    });
+    const accepted = await submit(fixture, { agent: AGENT });
+    const binding = bindingOf(accepted);
+    expect(binding.tools[0]?.plugin?.resolutionDigest).toBe(selected);
+    const claim = await claimRun(fixture, { key: 'r5-resolution-drift-0001', agent: AGENT });
+    expect(claim.run.binding?.tools[0]?.plugin?.resolutionDigest).toBe(selected);
+    fixture.reGrant(['search.query'], undefined, digest(42));
+    expect(await fixture.authority.revalidateForDispatch(claim)).toMatchObject({
+      ok: false,
+      reason: 'plugin_operation_revoked'
+    });
+  });
+
   it('seals an exact package-provider source and refuses provider revision drift', async () => {
     const pluginKey = 'plugin-standard-mcp-component-001';
     const provider: NonNullable<BoundPlugin['provider']> = {
@@ -2452,6 +2556,243 @@ describe('execution-binding authority: skill instructions reach the model (round
 });
 
 // ---------------------------------------------------------------------------
+// US11: session input skill selection (free-run context skills) + hub use facts
+// ---------------------------------------------------------------------------
+
+describe('execution-binding authority: session input skill selection (US11)', () => {
+  /** A revision keyed under an arbitrary id, owning skill id included. */
+  function selectionView(
+    skillId: string,
+    options: Parameters<typeof skillView>[0] = {}
+  ): SkillRevisionView {
+    return { ...skillView(options), skillId };
+  }
+
+  it('seals server-owned selections with every verified digest', async () => {
+    const fixture = makeAuthority();
+    fixture.state.skills.set('srev_selected01', selectionView('skl_selected01'));
+    const binding = bindingOf(
+      await submit(fixture, {
+        skills: [{ skillId: 'skl_selected01', revisionId: 'srev_selected01' }]
+      })
+    );
+    expect(binding.skills).toEqual([
+      {
+        skillId: 'skl_selected01',
+        revisionId: 'srev_selected01',
+        revisionSourceDigest: digest(11),
+        manifestDigest: digest(12),
+        entryContentDigest: sha(DEFAULT_SKILL_TEXT)
+      }
+    ]);
+  });
+
+  it('seals multiple selections in the submitted order', async () => {
+    const fixture = makeAuthority();
+    fixture.state.skills.set('srev_sel_a', selectionView('skl_sel_a'));
+    fixture.state.skills.set('srev_sel_b', selectionView('skl_sel_b'));
+    const binding = bindingOf(
+      await submit(fixture, {
+        skills: [
+          { skillId: 'skl_sel_b', revisionId: 'srev_sel_b' },
+          { skillId: 'skl_sel_a', revisionId: 'srev_sel_a' }
+        ]
+      })
+    );
+    expect(binding.skills.map((skill) => skill.skillId)).toEqual(['skl_sel_b', 'skl_sel_a']);
+  });
+
+  it('refuses a selection whose revision belongs to another skill', async () => {
+    const fixture = makeAuthority();
+    fixture.state.skills.set('srev_other_owner', selectionView('skl_somebody_else'));
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          skills: [{ skillId: 'skl_selected01', revisionId: 'srev_other_owner' }]
+        })
+      ).reason
+    ).toBe('skill_selection_unauthorized');
+  });
+
+  it('refuses missing, revoked, unresolved, archived and unverifiable selections', async () => {
+    const missing = makeAuthority();
+    expect(
+      refusalOf(
+        await submit(missing, {
+          skills: [{ skillId: 'skl_ghost', revisionId: 'srev_ghost' }]
+        })
+      ).reason
+    ).toBe('skill_revoked');
+
+    const withView = (view: SkillRevisionView, revisionId = 'srev_under_test') => {
+      const fixture = makeAuthority();
+      fixture.state.skills.set(revisionId, view);
+      return fixture;
+    };
+    const skillId = 'skl_under_test';
+    expect(
+      refusalOf(
+        await submit(withView(selectionView(skillId, { revoked: true })), {
+          skills: [{ skillId, revisionId: 'srev_under_test' }]
+        })
+      ).reason
+    ).toBe('skill_revoked');
+    expect(
+      refusalOf(
+        await submit(withView(selectionView(skillId, { status: 'needs_resolution' })), {
+          skills: [{ skillId, revisionId: 'srev_under_test' }]
+        })
+      ).reason
+    ).toBe('skill_bytes_missing');
+    // B07/V92: an archived owning skill contributes nothing to NEW seals.
+    expect(
+      refusalOf(
+        await submit(withView(selectionView(skillId, { skillStatus: 'archived' })), {
+          skills: [{ skillId, revisionId: 'srev_under_test' }]
+        })
+      ).reason
+    ).toBe('skill_revoked');
+    expect(
+      refusalOf(
+        await submit(withView(selectionView(skillId, { entryContentDigest: null })), {
+          skills: [{ skillId, revisionId: 'srev_under_test' }]
+        })
+      ).reason
+    ).toBe('skill_bytes_missing');
+    expect(
+      refusalOf(
+        await submit(withView(selectionView(skillId, { manifestDigest: null })), {
+          skills: [{ skillId, revisionId: 'srev_under_test' }]
+        })
+      ).reason
+    ).toBe('skill_bytes_missing');
+  });
+
+  it('refuses selections whose bytes fail the digest cross-check', async () => {
+    const fixture = makeAuthority();
+    fixture.state.skills.set('srev_tampered', selectionView('skl_tampered'));
+    fixture.state.skillTexts.set('srev_tampered', 'bytes that do not match the pinned digest');
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          skills: [{ skillId: 'skl_tampered', revisionId: 'srev_tampered' }]
+        })
+      ).reason
+    ).toBe('skill_bytes_missing');
+  });
+
+  it('fails closed when the skills authority is unavailable', async () => {
+    const fixture = makeAuthority({ deps: () => ({ skills: null }) });
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          skills: [{ skillId: 'skl_noauth', revisionId: 'srev_noauth' }]
+        })
+      ).reason
+    ).toBe('missing_service');
+  });
+
+  it('an installed-agent publication owns its skills; a request may not add pins', async () => {
+    const fixture = makeAuthority({ release: releaseView() });
+    fixture.state.skills.set('srev_agent_side', selectionView('skl_agent_side'));
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          agent: { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId },
+          skills: [{ skillId: 'skl_agent_side', revisionId: 'srev_agent_side' }]
+        })
+      ).reason
+    ).toBe('skill_selection_unauthorized');
+  });
+
+  it('a continuation may subset its sealed skills but never expand or change them', async () => {
+    const fixture = makeAuthority();
+    fixture.state.skills.set('srev_cont_a', selectionView('skl_cont_a'));
+    fixture.state.skills.set('srev_cont_b', selectionView('skl_cont_b'));
+    const sealed = bindingOf(
+      await submit(fixture, {
+        skills: [{ skillId: 'skl_cont_a', revisionId: 'srev_cont_a' }]
+      })
+    );
+    // Same selection replays.
+    expect(
+      bindingOf(
+        await submit(fixture, {
+          existing: sealed,
+          skills: [{ skillId: 'skl_cont_a', revisionId: 'srev_cont_a' }]
+        })
+      ).skills
+    ).toEqual(sealed.skills);
+    // Expanding the sealed set refuses.
+    expect(
+      refusalOf(
+        await submit(fixture, {
+          existing: sealed,
+          skills: [
+            { skillId: 'skl_cont_a', revisionId: 'srev_cont_a' },
+            { skillId: 'skl_cont_b', revisionId: 'srev_cont_b' }
+          ]
+        })
+      ).reason
+    ).toBe('skill_selection_unauthorized');
+    // Subsetting (none carried) is allowed — only expansion is refused.
+    expect(bindingOf(await submit(fixture, { existing: sealed })).skills).toEqual(sealed.skills);
+  });
+
+  it('records read/applied use facts from real dispatch evidence and swallows recorder errors', async () => {
+    const facts: Parameters<SkillUseRecorder['record']>[0][] = [];
+    let failNext = false;
+    const recorder: SkillUseRecorder = {
+      async record(fact) {
+        if (failNext) throw new Error('recorder store down');
+        facts.push(fact);
+      }
+    };
+    const fixture = makeAuthority({ deps: () => ({ skillUses: recorder }) });
+    fixture.state.skills.set('srev_facts', selectionView('skl_facts'));
+    const binding = bindingOf(
+      await submit(fixture, {
+        skills: [{ skillId: 'skl_facts', revisionId: 'srev_facts' }]
+      })
+    );
+    const assembled = await fixture.authority.instructionsFor(binding, { runId: 'run_facts01' });
+    if (!assembled.ok) throw new Error(`instructionsFor refused: ${assembled.reason}`);
+    expect(assembled.instructions).toEqual([
+      { revisionId: 'srev_facts', text: DEFAULT_SKILL_TEXT }
+    ]);
+    // Fire-and-forget: let the microtasks settle before asserting.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(facts).toEqual([
+      {
+        useKind: 'read',
+        tenantId: binding.principal.tenantId,
+        principal: { kind: binding.principal.subject.kind, id: binding.principal.subject.id },
+        runId: 'run_facts01',
+        skillId: 'skl_facts',
+        revisionId: 'srev_facts',
+        manifestDigest: digest(12),
+        entryContentDigest: sha(DEFAULT_SKILL_TEXT)
+      },
+      {
+        useKind: 'applied',
+        tenantId: binding.principal.tenantId,
+        principal: { kind: binding.principal.subject.kind, id: binding.principal.subject.id },
+        runId: 'run_facts01',
+        skillId: 'skl_facts',
+        revisionId: 'srev_facts',
+        manifestDigest: digest(12),
+        entryContentDigest: sha(DEFAULT_SKILL_TEXT)
+      }
+    ]);
+    // A failing recorder never fails the assembly.
+    failNext = true;
+    const again = await fixture.authority.instructionsFor(binding, { runId: 'run_facts02' });
+    expect(again.ok).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Round-7: cancellation travels the whole instruction chain
 // ---------------------------------------------------------------------------
 
@@ -2614,10 +2955,13 @@ describe('plugin execution target: trusted first-party executor接点 (round-5 i
     expect(runs).toEqual([]);
   });
 
-  it('refuses a second registration of the same plugin key at a different version', () => {
+  it('refuses a second registration of the same plugin key at either version', () => {
     const runs: { operation: string; input: Record<string, unknown> }[] = [];
     const target = createPluginTarget([harnessPluginExecutor(runs, '1.0.0')]);
     expect(() => target.register(harnessPluginExecutor(runs, '2.0.0'))).toThrow(
+      /already registered/
+    );
+    expect(() => target.register(harnessPluginExecutor(runs, '1.0.0'))).toThrow(
       /already registered/
     );
   });
@@ -2955,8 +3299,8 @@ describe('plugin execution target: trusted invocation context (round-6 item 2)',
   });
 
   it('production registry stays honestly empty — no plugin capability executable or declared', () => {
-    expect(trustedPluginExecutors).toEqual([]);
-    const production = createPluginTarget(trustedPluginExecutors);
+    expect(trustedPluginExecutors()).toEqual([]);
+    const production = createPluginTarget(trustedPluginExecutors());
     expect(production.canExecute(`plugin.${PLUGIN.packageKey}`)).toBe(false);
     expect(production.describeCapability(`plugin.${PLUGIN.packageKey}`)).toBeNull();
   });

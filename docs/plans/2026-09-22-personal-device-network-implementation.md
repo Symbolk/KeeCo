@@ -1,6 +1,13 @@
 # 个人设备网络增量实施计划
 
 > **统一入口：** 产品流程、自动配置补齐、持续同步、共享及协作、工程交付与验收以[多端统一产品及实施规格](2026-09-22-multi-device-product-spec.md)为准。本篇保留为专题依据；此前分轮追加的优先级或阶段描述与统一规格冲突时不再生效。
+>
+> **2026-10-01 已被取代的条目（正文保留为历史依据，实施时不得照做）：**
+> - “官方 Cordis”“官方 Cordis 插件”：改为仓库本地内核 `@keeco/cordis` 与 `packages/plugins` 预注册装配，见 [Cordis 设备互联方案 4.2](2026-09-23-cordis-device-network-design.md#42-使用仓库本地-cordis-内核)。
+> - 文件表中 `packages/collaboration`（N3 远端子任务）与任务 3.3、`tests/peer-collaboration.pg.test.ts`：改为 `packages/session` 的 delegation 适配。
+> - 文件表中 `src/client` “只读、不修改”：统一 Session 范围内允许按 `CLAUDE.md` 调整数据流；设备入口仍在独立宿主中实现。
+> - 任务 0.3“PG journal”及“首次安装封装本地 PG”：轻量节点用 SQLite 实现同一 journal 端口，见[本地存储分层](2026-10-01-local-storage-tiers-design.md)；`packages/peer-network` 当前尚不存在，需新建。
+> - N0—N5 编号：按[产品规格第 10 节对照表](2026-09-22-multi-device-product-spec.md#10-可执行交付清单)归入 D0—D5，不再单独排期。
 
 状态：**待实施**。设计及产品承诺见[系统设计](2026-09-22-personal-device-network-design.md)。本计划不授权提交、发布、修改原前端或自动启用系统 SSH 服务；实施各阶段时遵循当前任务授权及仓库规则。
 

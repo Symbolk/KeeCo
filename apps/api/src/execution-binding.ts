@@ -1,4 +1,4 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { UserRecord } from '@keeco/identity';
 import {
   ExecutionBindingAuthority,
@@ -9,7 +9,6 @@ import {
   type SubmissionResolver,
   type DispatchRevalidator
 } from '@keeco/agent-runtime';
-import type { OuterRunPrincipal } from '@keeco/collaboration';
 
 /**
  * E01 execution-binding ASSEMBLY (the domain compiler lives in
@@ -50,7 +49,7 @@ export {
 // Cordis plugin (official mounting; the authority is the domain object)
 // ---------------------------------------------------------------------------
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     executionBinding: ExecutionBindingService;
   }
@@ -122,17 +121,5 @@ export function wsExecutionPrincipal(
     subject: { kind: 'user', id: session.user.id },
     source: 'ws-session',
     delegatedBy: null
-  };
-}
-
-/** ExecutionPrincipal → the lean persisted shape on collaboration outer runs. */
-export function outerRunPrincipalOf(
-  principal: ExecutionPrincipal | null
-): OuterRunPrincipal | null {
-  if (!principal) return null;
-  return {
-    subjectKind: principal.subject.kind,
-    subjectId: principal.subject.id,
-    source: principal.source
   };
 }

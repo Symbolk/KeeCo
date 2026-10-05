@@ -1,0 +1,196 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, it } from 'vitest';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import {
+  PgSessionStore,
+  SessionItemProjection,
+  SessionContextService,
+  PgSessionAdmission
+} from '@keeco/session';
+import { PgSessionModelMessages } from '@keeco/execution-plane';
+
+const configPath = resolve('.local/test-database.yaml');
+
+it.skipIf(!existsSync(configPath))(
+  'recovers unprojected legacy reasoning and text without crossing session, tenant or child-run boundaries',
+  async () => {
+    const config = await loadConfig(configPath);
+    if (!config.database) throw new Error('Missing test database');
+    const schema = `session_messages_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...config.database, schema }, () => {});
+    try {
+      await migrate(pool, resolve('migrations'), schema);
+      const store = new PgSessionStore(pool);
+      const scope = { tenantId: 'tenant' };
+      await store.createSession({
+        ...scope,
+        sessionId: 'session',
+        workspaceId: 'ws',
+        ownerType: 'human',
+        ownerId: 'owner',
+        title: '',
+        now: new Date()
+      });
+      for (const [sessionId, tenantId] of [
+        ['other-session', 'tenant'],
+        ['foreign-session', 'other']
+      ] as const) {
+        await store.createSession({
+          tenantId,
+          sessionId,
+          workspaceId: 'ws',
+          ownerType: 'human',
+          ownerId: 'owner',
+          title: '',
+          now: new Date()
+        });
+      }
+      for (const [id, tenant, session, role, content] of [
+        ['reply', 'tenant', 'session', 'root', '实际正文'],
+        ['reasoning', 'tenant', 'session', 'continuation', ''],
+        ['child', 'tenant', 'session', 'child', '子任务正文'],
+        ['foreign', 'other', 'foreign-session', 'root', '其他租户'],
+        ['unrelated', 'tenant', 'other-session', 'root', '其他会话']
+      ]) {
+        await pool.query(
+          `INSERT INTO agent_runs (id, tenant_id, workspace_id, authority, idempotency_key,
+        idempotency_digest, status, input, budget, usage, lease_generation, barrier, driver_state,
+        created_at, updated_at, session_id, run_role)
+        VALUES ($1,$2,'ws','test',$1,$1,'succeeded',$3,'{}','{}',1,'null','null',now(),now(),$4,$5)`,
+          [id, tenant, { sessionContext: { sourceInputSeq: 1 } }, session, role]
+        );
+        await pool.query(
+          `INSERT INTO agent_calls (id,run_id,task_id,kind,status,capability_id,capability_version,
+        input,idempotency_key,generation,side_effect,result,created_at,updated_at)
+        VALUES ($1,$1,'task','model','succeeded','model.generate','1','{}',$1,1,'none',$2,now(),now())`,
+          [id, { content, reasoning: `已保存的思考:${id}` }]
+        );
+      }
+      const messages = new PgSessionModelMessages(
+        pool,
+        { loadCorrelations: async () => [] },
+        store
+      );
+      await messages.reconcile(scope, 'session');
+      await messages.reconcile(scope, 'session');
+      await new SessionItemProjection({ store }).advance(scope, 'session');
+      const items = await store.listItems(scope, 'session');
+      expect(items.map((item) => item.itemId).sort()).toEqual([
+        'message:reasoning:reasoning',
+        'message:reply:reply'
+      ]);
+      const events = await store.listEvents(scope, 'session', { afterSeq: -1 });
+      expect(
+        events.events.filter((event) => event.type === 'agent.message.committed')
+      ).toHaveLength(2);
+      expect(JSON.stringify(events)).not.toContain('已保存的思考');
+      expect(await messages.getMessage('tenant', 'session', 'reply', 'reply')).toBe('实际正文');
+      expect(await messages.getMessage('tenant', 'session', 'child', 'child')).toBeNull();
+      expect(await messages.getMessage('tenant', 'session', 'foreign', 'foreign')).toBeNull();
+      const savedDocument = {
+        documentId: 'office-actual-document',
+        sourceName: '实际保存.pptx',
+        version: 4,
+        format: 'pptx',
+        digest: 'a'.repeat(64),
+        metadata: { text: '实际文档正文'.repeat(1000) }
+      };
+      for (const status of ['succeeded', 'failed', 'canceled', 'dispatched', 'unknown']) {
+        await pool.query(
+          `INSERT INTO agent_calls (id,run_id,task_id,kind,status,capability_id,capability_version,
+          input,idempotency_key,generation,side_effect,result,created_at,updated_at)
+          VALUES ($1,'reply','task','tool',$2,'session.office','1','{}',$1,1,'none',$3,now(),now())`,
+          [`office-${status}`, status, savedDocument]
+        );
+      }
+      const successful = await messages.getCall('tenant', 'session', 'reply', 'office-succeeded');
+      expect(successful).toMatchObject({
+        tool: 'session.office',
+        outcome: 'succeeded',
+        result: savedDocument
+      });
+      expect(await messages.getCall('tenant', 'session', 'reply', 'office-canceled')).toMatchObject(
+        { outcome: 'cancelled' }
+      );
+      expect(await messages.getCall('tenant', 'session', 'reply', 'office-failed')).toMatchObject({
+        outcome: 'failed'
+      });
+      for (const callId of ['reply', 'office-dispatched', 'office-unknown'])
+        expect(await messages.getCall('tenant', 'session', 'reply', callId)).toBeNull();
+      expect(
+        await messages.getCall('tenant', 'other-session', 'reply', 'office-succeeded')
+      ).toBeNull();
+      expect(await messages.getCall('other', 'session', 'reply', 'office-succeeded')).toBeNull();
+      expect(await messages.getCall('tenant', 'session', 'child', 'child')).toBeNull();
+      const fenced = new PgSessionModelMessages(
+        pool,
+        {
+          loadCorrelations: async () => [
+            {
+              runId: 'reply',
+              callId: 'office-succeeded',
+              attemptId: 'current-attempt',
+              kind: 'tool',
+              providerOrTool: 'session.office',
+              dispatchState: 'in-flight'
+            }
+          ]
+        },
+        store
+      );
+      expect(await fenced.getCall('tenant', 'session', 'reply', 'office-succeeded')).toBeNull();
+      await store.appendEvents(scope, 'session', [
+        {
+          eventId: 'office-receipt',
+          type: 'call.updated',
+          source: { kind: 'run', id: 'reply', eventId: 'office-receipt' },
+          actor: { type: 'service', id: 'projection' },
+          itemId: 'call:office-succeeded',
+          payload: {
+            runId: 'reply',
+            callId: 'office-succeeded',
+            kind: 'tool',
+            status: 'succeeded',
+            sourceInputSeq: 1
+          },
+          occurredAt: new Date()
+        }
+      ]);
+      await new SessionItemProjection({ store }).advance(scope, 'session');
+      const context = new SessionContextService({
+        store,
+        admission: new PgSessionAdmission(pool),
+        runs: {
+          getRun: async () => null,
+          getMessage: (...args) => messages.getMessage(...args),
+          getCall: (...args) => messages.getCall(...args)
+        }
+      });
+      const snapshot = await context.buildSnapshot(scope, 'session');
+      const trace = snapshot.sections.find(
+        (section) => section.sourceItemId === 'call:office-succeeded'
+      );
+      expect(JSON.parse(trace!.text)).toMatchObject({
+        truncated: true,
+        documentReference: {
+          documentId: savedDocument.documentId,
+          sourceName: savedDocument.sourceName,
+          version: savedDocument.version,
+          digest: savedDocument.digest
+        }
+      });
+      expect(trace!.text.length).toBeLessThan(2200);
+      const restricted = await context.buildSnapshot(scope, 'session', { historyFromInputSeq: 2 });
+      expect(
+        restricted.sections.some((section) => section.sourceItemId === 'call:office-succeeded')
+      ).toBe(false);
+    } finally {
+      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await pool.end();
+    }
+  },
+  60_000
+);

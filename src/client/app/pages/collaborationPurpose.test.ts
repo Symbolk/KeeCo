@@ -31,7 +31,7 @@ describe('collaboration purpose routing', () => {
   it('labels only specialized collaboration purposes', () => {
     expect(collaborationPurposeLabel('general')).toBeUndefined();
     expect(collaborationPurposeLabel('conversion')).toBe('能力转化');
-    expect(collaborationPurposeLabel('automation')).toBe('自动任务');
+    expect(collaborationPurposeLabel('automation')).toBe('自动化任务');
   });
 
   it('keeps suggestion prompts in navigation state instead of the URL', () => {

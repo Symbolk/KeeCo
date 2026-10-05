@@ -1,0 +1,26 @@
+import { z } from 'zod';
+
+export const toolApprovalModeSchema = z.enum(['always_ask', 'on_demand', 'full_access']);
+export type ToolApprovalMode = z.infer<typeof toolApprovalModeSchema>;
+
+export const modelParameterSelectionsSchema = z
+  .record(
+    z
+      .string()
+      .max(96)
+      .regex(/^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/),
+    z.union([z.string().max(1024), z.number().finite(), z.boolean()])
+  )
+  .refine((value) => Object.keys(value).length <= 32);
+
+export const thinkingEffortSchema = z.enum(['low', 'standard', 'high']);
+export const speedPreferenceSchema = z.enum(['fast', 'balanced', 'stable']);
+
+/** Shared by Session admission and the existing Run execution path. */
+export const sessionExecutionOptionsSchema = z.strictObject({
+  approvalMode: toolApprovalModeSchema.optional(),
+  thinkingEffort: thinkingEffortSchema.optional(),
+  speedPreference: speedPreferenceSchema.optional(),
+  modelParameters: modelParameterSelectionsSchema.optional()
+});
+export type SessionExecutionOptions = z.infer<typeof sessionExecutionOptionsSchema>;

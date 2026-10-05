@@ -55,6 +55,50 @@ type Response = {
 };
 
 describe('source documents through the Office and Document authority', () => {
+  test('saves standalone HTML with Canvas as exact versioned source and exports the same bytes', async () => {
+    const { service, store, files } = setup();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ title: 'canvas.html', format: 'code' }),
+      'create-html'
+    )) as Response;
+    const source =
+      '<!doctype html><h1>真实网页</h1><canvas id="plot"></canvas><script>document.querySelector("canvas").getContext("2d").fillRect(0,0,20,20)</script>';
+    const edited = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: 1,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'patchSourceRange',
+            startCharacter: 0,
+            endCharacter: 1,
+            expectedText: '\n',
+            replacement: source
+          }
+        ]
+      }),
+      'write-html'
+    )) as Response;
+    expect(edited).toMatchObject({ version: 2, format: 'code', sourceName: 'canvas.html' });
+    expect(
+      Buffer.from((await store.readDocument(actor, created.documentId, 1)).content).toString()
+    ).toBe('\n');
+    expect(
+      Buffer.from((await store.readDocument(actor, created.documentId, 2)).content).toString()
+    ).toBe(source);
+    const exported = (await service.invoke(
+      actor,
+      'export',
+      JSON.stringify({ documentId: created.documentId }),
+      'export-html'
+    )) as Response;
+    expect(Buffer.from(files.get(exported.attachmentId!)!).toString()).toBe(source);
+  });
   test('sealed code selection denies out-of-range and global replacement writes', async () => {
     const { service, files } = setup();
     files.set('selected.ts', Buffer.from('alpha beta alpha'));

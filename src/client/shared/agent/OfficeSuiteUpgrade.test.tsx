@@ -154,6 +154,7 @@ it('renders rich Word runs safely and emits plain text edits', () => {
   const change = vi.fn();
   render(
     <OfficeWordText
+      label="第 1 段"
       block={{
         blockId: 'p1',
         type: 'paragraph',
@@ -172,7 +173,7 @@ it('renders rich Word runs safely and emits plain text edits', () => {
       onChange={change}
     />
   );
-  const textbox = screen.getByRole('textbox', { name: '编辑段落 p1' });
+  const textbox = screen.getByRole('textbox', { name: '编辑第 1 段' });
   expect(textbox.querySelectorAll('span')).toHaveLength(2);
   expect(textbox.querySelector('span')?.style.fontWeight).toBe('700');
   textbox.textContent = '<script>普通文字</script>';

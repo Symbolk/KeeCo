@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import {
   InMemoryMemoryStoreRepository,
   KEECO_MEM_PLUGIN_NAME,

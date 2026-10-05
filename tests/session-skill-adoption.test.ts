@@ -1,0 +1,138 @@
+import { describe, expect, it } from 'vitest';
+import type { CallRecord } from '@keeco/agent-runtime';
+import { SessionAdvance, type RunFacts } from '@keeco/execution-plane';
+import {
+  createMemorySessionCore,
+  InMemorySessionStore,
+  InMemorySessionAdmission,
+  SessionService,
+  SessionItemProjection
+} from '@keeco/session';
+
+async function fixture(
+  input: Record<string, unknown>,
+  kind: CallRecord['kind'] = 'model',
+  named = true
+) {
+  const core = createMemorySessionCore();
+  const store = new InMemorySessionStore(core);
+  const admission = new InMemorySessionAdmission(core);
+  const scope = { tenantId: 'tenant' };
+  const at = new Date('2026-10-03T08:00:00Z');
+  await store.createSession({
+    ...scope,
+    sessionId: 'session',
+    workspaceId: 'workspace',
+    ownerType: 'human',
+    ownerId: 'owner',
+    title: '',
+    now: at
+  });
+  await store.setMainRun(scope, 'session', 'run');
+  const call: CallRecord = {
+    id: 'call',
+    runId: 'run',
+    taskId: 'task',
+    idempotencyKey: 'call',
+    generation: 0,
+    deadlineAt: null,
+    kind,
+    status: 'succeeded',
+    capabilityId: kind === 'model' ? 'model.generate' : 'tool',
+    capabilityVersion: '1',
+    input,
+    result: { content: '', toolCalls: [] },
+    error: null,
+    createdAt: at,
+    updatedAt: at,
+    attemptCount: 1,
+    sideEffect: 'none'
+  };
+  const calls = [call];
+  const run: RunFacts = {
+    runId: 'run',
+    status: 'running',
+    executionKind: 'legacy',
+    runRole: 'root',
+    output: null,
+    failure: null,
+    sourceInputSeq: 3,
+    calls,
+    skills: [
+      {
+        skillId: 'internal-skill-id',
+        revisionId: 'revision',
+        ...(named ? { name: '材料摘要', description: '根据材料总结' } : {})
+      }
+    ]
+  };
+  const service = new SessionService({
+    store,
+    admission,
+    execution: {
+      preflight: async () => ({ ok: true }),
+      submitRun: async () => ({ outcome: 'refused', reason: 'not used' }),
+      cancelRun: async () => true
+    }
+  });
+  const advance = new SessionAdvance({
+    store,
+    admission,
+    service,
+    runs: { getRun: async () => run }
+  });
+  const project = async () => {
+    await advance.refreshActivity(scope, 'session');
+    await new SessionItemProjection({ store }).advance(scope, 'session');
+    return (await store.listItems(scope, 'session'))
+      .map((item) => ({ ...item, payload: item.payload as Record<string, unknown> }))
+      .filter((item) => item.payload['lastEventType'] === 'skill.applied');
+  };
+  return { project, calls };
+}
+const applied = {
+  context: { appliedSkills: [{ skillId: 'internal-skill-id', revisionId: 'revision' }] }
+};
+
+describe('skill adoption from durable model inputs', () => {
+  it('projects the actual loaded skill once across calls and repeated recovery passes', async () => {
+    const f = await fixture(applied);
+    const first = await f.project();
+    expect(first).toHaveLength(1);
+    expect(first[0]?.payload).toMatchObject({
+      title: '载入技能 材料摘要',
+      status: 'succeeded',
+      sourceInputSeq: 3,
+      timelineAt: '2026-10-03T08:00:00.000Z'
+    });
+    expect(JSON.parse(String(first[0]?.payload['detail']))).toMatchObject({
+      name: '材料摘要',
+      adoption: 'prompt_context'
+    });
+    f.calls.push({
+      ...f.calls[0]!,
+      id: 'second-call',
+      createdAt: new Date('2026-10-03T08:01:00Z')
+    });
+    expect(await f.project()).toEqual(first);
+    expect(await f.project()).toEqual(first);
+  });
+  it.each([
+    { instructions: ['historical skill text'] },
+    { context: { appliedSkills: [{ skillId: 'other', revisionId: 'revision' }] } },
+    { context: { appliedSkills: [{ skillId: 'internal-skill-id', revisionId: 'other' }] } },
+    { context: { appliedSkills: [null, 'revision', {}] } }
+  ])(
+    'does not infer adoption from configuration, old text or mismatched pins: %j',
+    async (input) => {
+      expect(await (await fixture(input)).project()).toEqual([]);
+    }
+  );
+  it('does not accept a tool argument as skill-adoption evidence', async () => {
+    expect(await (await fixture(applied, 'tool')).project()).toEqual([]);
+  });
+  it('does not put internal identifiers into the title when the display name is unavailable', async () => {
+    const items = await (await fixture(applied, 'model', false)).project();
+    expect(items[0]?.payload['title']).toBe('载入技能');
+  });
+});

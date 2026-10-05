@@ -751,6 +751,7 @@
 .maas-page .maas-model-grid.ant-row[data-layout='list'] {
   display: flex;
   flex-direction: column;
+  row-gap: 0 !important;
   margin-inline: 0 !important;
 }
 .maas-page .maas-model-grid.ant-row[data-layout='list'] > .ant-col {
@@ -758,6 +759,7 @@
   width: 100%;
   max-width: 100%;
   padding-inline: 0 !important;
+  margin-bottom: 0 !important;
 }
 .maas-page .catalog-item.maas-model-card {
   display: grid;
@@ -766,6 +768,7 @@
   min-height: 94px;
   padding: 18px 20px;
   border-radius: 0;
+  box-shadow: none;
 }
 .maas-page .catalog-item.maas-model-card .maas-model-cover {
   display: none;

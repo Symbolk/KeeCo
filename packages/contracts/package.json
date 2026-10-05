@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./session-a2ui": {
+      "types": "./dist/session-a2ui.d.ts",
+      "import": "./dist/session-a2ui.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
@@ -11,12 +15,29 @@
     "./graph-definition": {
       "types": "./dist/graph-definition.d.ts",
       "import": "./dist/graph-definition.js"
+    },
+    "./session": {
+      "types": "./dist/session.d.ts",
+      "import": "./dist/session.js"
+    },
+    "./session-inputs": {
+      "types": "./dist/session-inputs.d.ts",
+      "import": "./dist/session-inputs.js"
+    },
+    "./session-events": {
+      "types": "./dist/session-events.d.ts",
+      "import": "./dist/session-events.js"
+    },
+    "./session-resources": {
+      "types": "./dist/session-resources.d.ts",
+      "import": "./dist/session-resources.js"
     }
   },
   "files": [
     "dist"
   ],
   "dependencies": {
-    "zod": "4.6.5"
+    "zod": "4.6.5",
+    "zod-a2ui": "npm:zod@3.25.76"
   }
 }

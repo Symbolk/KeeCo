@@ -23,9 +23,11 @@ const { Text } = Typography;
 export function runtimeActionErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
     if (error.status === 401) return '登录状态已失效，请重新登录后再试';
-    if (error.status === 403) return '你没有智能体管理权限，无法处理这项任务';
+    if (error.status === 403) return '你没有权限处理这项任务';
     if (error.status === 404) return '这项待办已不存在，请刷新执行详情';
     if (error.status === 409) return '这项待办的状态已经变化，请刷新后查看最新结果';
+    if (error.status === 400 || error.status === 422) return '提交内容未通过校验，请刷新待办后重试';
+    if (error.status >= 500) return '服务暂时无法处理这项任务，请稍后重试';
   }
   if (error instanceof Error && error.message.trim()) return error.message;
   return '操作未完成，请稍后重试';
@@ -61,6 +63,7 @@ interface WorkflowPendingActionsProps {
   nodeRuns: readonly WorkflowNodeRunView[];
   waits: readonly WorkflowWaitSubscriptionView[];
   humanTasks: readonly WorkflowHumanTaskView[];
+  readOnly?: boolean;
   onActionSettled?: () => void | Promise<unknown>;
 }
 
@@ -74,6 +77,7 @@ export function WorkflowPendingActions({
   nodeRuns,
   waits,
   humanTasks,
+  readOnly = false,
   onActionSettled
 }: WorkflowPendingActionsProps) {
   const { message } = App.useApp();
@@ -81,6 +85,7 @@ export function WorkflowPendingActions({
   const decisionMutation = useDecideRuntimeHumanTask();
   const answerMutation = useAnswerRuntimeWorkflowQuestion();
   const [answerDrafts, setAnswerDrafts] = useState<Record<string, string>>({});
+  const [actionError, setActionError] = useState('');
   const pendingWaits = waits.filter((item) => item.status === 'pending');
   const pendingHumanTasks = humanTasks.filter((item) => item.status === 'pending');
   const nodeLabels = useMemo(() => buildWorkflowNodeRunDisplayLabels(nodeRuns), [nodeRuns]);
@@ -88,6 +93,8 @@ export function WorkflowPendingActions({
   if (pendingWaits.length === 0 && pendingHumanTasks.length === 0) return null;
 
   const signalEvent = async (wait: WorkflowWaitSubscriptionView) => {
+    if (readOnly) return;
+    setActionError('');
     if (!wait.subscriptionKey) {
       message.warning('事件等待信息不完整，请刷新执行详情后重试');
       return;
@@ -109,11 +116,13 @@ export function WorkflowPendingActions({
       await onActionSettled?.();
       message.success('事件已发送，工作流将继续运行');
     } catch (error) {
-      message.error(runtimeActionErrorMessage(error));
+      setActionError(runtimeActionErrorMessage(error));
     }
   };
 
   const decideHumanTask = async (task: WorkflowHumanTaskView, approved: boolean) => {
+    if (readOnly) return;
+    setActionError('');
     try {
       const evidence = await createHumanTaskDecisionEvidence(task, approved);
       await decisionMutation.mutateAsync({
@@ -128,11 +137,13 @@ export function WorkflowPendingActions({
       await onActionSettled?.();
       message.success(approved ? '已通过，工作流将继续运行' : '已提交拒绝决定，执行状态即将更新');
     } catch (error) {
-      message.error(runtimeActionErrorMessage(error));
+      setActionError(runtimeActionErrorMessage(error));
     }
   };
 
   const answerQuestion = async (wait: WorkflowWaitSubscriptionView) => {
+    if (readOnly) return;
+    setActionError('');
     const answer = (answerDrafts[wait.id] ?? '').trim();
     if (!answer) {
       message.warning('请先填写回答内容');
@@ -150,7 +161,7 @@ export function WorkflowPendingActions({
       await onActionSettled?.();
       message.success('回答已提交，工作流将继续运行');
     } catch (error) {
-      message.error(runtimeActionErrorMessage(error));
+      setActionError(runtimeActionErrorMessage(error));
     }
   };
 
@@ -168,9 +179,18 @@ export function WorkflowPendingActions({
         type="warning"
         showIcon
         title="工作流正在等待外部事件或人工决定"
-        description="处理完成后，执行会自动从对应节点继续。仅有智能体管理权限的成员可以提交操作。"
+        description="处理完成后，执行会从对应节点继续。审批须由这一步指定的审批人决定。"
         style={{ marginBottom: 12 }}
       />
+      {actionError ? (
+        <Alert
+          type="error"
+          role="alert"
+          showIcon
+          title={actionError}
+          style={{ marginBottom: 12 }}
+        />
+      ) : null}
       <Space orientation="vertical" size={10} style={{ width: '100%' }}>
         {pendingWaits.map((wait) => {
           const isTimer = wait.kind === 'timer';
@@ -183,7 +203,8 @@ export function WorkflowPendingActions({
           const answering =
             answerMutation.isPending &&
             answerMutation.variables?.body.waitSubscriptionId === wait.id;
-          const nodeName = nodeLabels.byRunId.get(wait.nodeRunId) ?? '事件等待';
+          const nodeName =
+            nodeLabels.byRunId.get(wait.nodeRunId) ?? (isQuestion ? '人机问答' : '事件等待');
           return (
             <div
               key={wait.id}
@@ -204,17 +225,25 @@ export function WorkflowPendingActions({
                     {isTimer ? '定时等待' : isQuestion ? '人机问答' : '事件等待'}
                   </Tag>
                   <Text strong>{nodeName}</Text>
-                  {wait.subscriptionKey ? (
+                  {wait.subscriptionKey && !isQuestion ? (
                     <Text type="secondary">{wait.subscriptionKey}</Text>
                   ) : null}
                 </Space>
+                {isQuestion && wait.question ? (
+                  <p style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{wait.question}</p>
+                ) : null}
+                {isQuestion && wait.options?.length ? (
+                  <Text type="secondary">可选回答：{wait.options.join('、')}</Text>
+                ) : null}
                 <Text type="secondary">
                   {isTimer
                     ? `预计于 ${formatFullDateTime(wait.notBefore)} 自动继续`
                     : `截止时间 ${formatFullDateTime(wait.deadline)}`}
                 </Text>
               </Space>
-              {isTimer ? (
+              {readOnly ? (
+                <Text type="secondary">当前会话只读</Text>
+              ) : isTimer ? (
                 <Tag color={expired ? 'default' : 'processing'}>
                   {expired ? '等待状态即将刷新' : '到时自动继续'}
                 </Tag>
@@ -273,7 +302,7 @@ export function WorkflowPendingActions({
           const expired = hasPassed(task.deadline);
           const deciding =
             decisionMutation.isPending && decisionMutation.variables?.humanTaskId === task.id;
-          const nodeName = nodeLabels.byRunId.get(task.nodeRunId) ?? '人工审批';
+          const nodeName = task.displayName || nodeLabels.byRunId.get(task.nodeRunId) || '人工审批';
           return (
             <div
               key={task.id}
@@ -292,11 +321,15 @@ export function WorkflowPendingActions({
                 <Space size={[6, 6]} wrap>
                   <Tag color="purple">人工审批</Tag>
                   <Text strong>{nodeName}</Text>
-                  <Text type="secondary">{task.policyRef || '默认审批策略'}</Text>
+                  <Text type="secondary">
+                    {task.approvalMode === 'all' ? '全部审批人同意后继续' : '任一审批人决定'}
+                  </Text>
                 </Space>
                 <Text type="secondary">请于 {formatFullDateTime(task.deadline)} 前完成决定</Text>
               </Space>
-              {expired ? (
+              {readOnly ? (
+                <Text type="secondary">当前会话只读</Text>
+              ) : expired ? (
                 <Button disabled>审批已过期</Button>
               ) : (
                 <Space wrap>

@@ -40,6 +40,11 @@ const catalogItems: ExecutionPluginCatalogItemView[] = [
 ];
 
 vi.mock('@tlaic/shared/hooks', () => ({
+  useSessionPluginCatalog: () => ({
+    data: { items: catalogItems },
+    isLoading: false,
+    error: null
+  }),
   useCollaborationPluginCatalog: () => ({
     data: { items: catalogItems },
     isLoading: false,
@@ -111,9 +116,9 @@ describe('CollaborationPluginWorkspace', () => {
     expect(screen.getByRole('tab', { name: '本轮执行' }).getAttribute('aria-selected')).toBe(
       'true'
     );
-    expect(screen.queryByRole('textbox', { name: '搜索插件市场' })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: '搜索插件市场' })).toBeNull();
     fireEvent.click(screen.getByRole('tab', { name: '下一轮搭配' }));
-    expect(screen.getByRole('textbox', { name: '搜索插件市场' })).toBeTruthy();
+    expect(screen.getByRole('searchbox', { name: '搜索插件市场' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '添加' }));
     expect(onChange).toHaveBeenCalledWith({
       collaborationPluginIds: ['plugin-memory', 'plugin-search'],
@@ -168,8 +173,8 @@ describe('CollaborationPluginWorkspace', () => {
 
     expect(screen.queryByRole('dialog', { name: /本次协作的插件/ })).toBeNull();
     expect(screen.getByRole('region', { name: '协作插件' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '已选 1' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: '全部插件 2' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: '已选 1' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: '全部插件 2' })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: '查看插件 联网检索' }));
     const detail = screen.getByRole('region', { name: '联网检索 · 插件详情' });

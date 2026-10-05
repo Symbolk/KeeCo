@@ -12,7 +12,7 @@ export { InMemoryUsageStore, summarize } from './memory.js';
 export { PgUsageStore } from './pg.js';
 export { computeCostMicros, formatMicros, parsePriceToNanos } from './pricing.js';
 export { UsageMeter } from './service.js';
-export type { UsagePricingResolver } from './service.js';
+export type { UsagePricingResolver, UsageRecordOutcome, UsageRecorder } from './service.js';
 export type { UsageOutboxEntry, UsageOutboxStore } from './outbox.js';
 export {
   ResilientUsageStore,

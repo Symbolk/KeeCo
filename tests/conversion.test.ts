@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import {
   CONSTRUCTION_CANCELLED,
   CONSTRUCTION_WAITING_APPROVAL,

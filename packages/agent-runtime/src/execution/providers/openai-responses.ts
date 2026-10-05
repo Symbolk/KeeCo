@@ -153,6 +153,7 @@ export class OpenAIResponsesModelAdapter implements ModelClient {
     };
     if (request.tools.length) body['tools'] = openAiResponseTools(request.tools);
     return completeProviderTurn({
+      protocol: 'openai.responses',
       url: `${versionedBase(this.options.baseUrl)}/responses`,
       headers: { authorization: `Bearer ${this.options.apiKey}` },
       body,

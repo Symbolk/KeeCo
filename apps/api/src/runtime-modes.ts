@@ -1,11 +1,5 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { buildRuntimeModeCatalog, type RuntimeModeReadiness } from '@keeco/agent-platform';
-import type { OuterRuntimeModeBinding } from '@keeco/collaboration';
-
-export interface RuntimeModeWireSelection {
-  id: string;
-  revision?: string;
-}
 
 /** The native driver is a real ReAct loop: model → admitted tools → model. */
 export function nativeRuntimeModeReadiness(modelAvailable: boolean): RuntimeModeReadiness {
@@ -13,22 +7,6 @@ export function nativeRuntimeModeReadiness(modelAvailable: boolean): RuntimeMode
     satisfiedContracts: new Set(modelAvailable ? ['harness.model.v1', 'harness.planner.v1'] : []),
     executableModes: new Set(modelAvailable ? ['adaptive'] : [])
   };
-}
-
-export function resolveNativeRuntimeMode(
-  tenantId: string,
-  userId: string,
-  selection: RuntimeModeWireSelection,
-  readiness: RuntimeModeReadiness
-): OuterRuntimeModeBinding | null {
-  const item = buildRuntimeModeCatalog(tenantId, userId, readiness).items.find(
-    (candidate) =>
-      candidate.available &&
-      candidate.id === selection.id &&
-      (selection.revision === undefined || candidate.revision === selection.revision)
-  );
-  if (!item?.legacyKey) return null;
-  return { key: item.legacyKey, packageKey: item.packageKey, revision: item.revision };
 }
 
 export interface RuntimeModeRouteOptions {

@@ -27,13 +27,14 @@ import {
 import {
   canonicalizeWorkflowSpec,
   fingerprintWorkflowSpec,
+  parseWorkflowSpec,
   validateWorkflowSpec
 } from './workflow-spec.js';
 import { editorViewDigest, newRevisionId } from './authoring.js';
 import type { ReleaseChannel } from './lifecycle.js';
 import type { AgentPlatformStore } from './store.js';
 import { AgentPlatformError, type WorkflowRevisionRecord } from './types.js';
-import { isGraphWorkflowSpec } from './graph-definition/index.js';
+import { assertProviderGate } from './plugin-resolution.js';
 
 /**
  * Workflow production chain service (P12c batch 4). Chain: draft (P12c batch
@@ -276,10 +277,14 @@ export class WorkflowLifecycleService {
         'candidate already approved; revoke the decision before re-admitting'
       );
     const evidence = await this.store.listWorkflowEvidence(input.tenantId, candidate.id);
-    // Definition compatibility is not runtime conformance. Operator attestations
-    // cannot approve a graph for which this backend has no execution engine.
-    const { outcome, reasonCodes } = isGraphWorkflowSpec(candidate.canonicalSpec)
-      ? { outcome: 'denied' as const, reasonCodes: ['workflow_graph_unsupported'] }
+    // Definition compatibility is not runtime conformance: every spec shape —
+    // including graph specs, which the workflow lane executes (P14/F06) — is
+    // judged by attestations and the plugin closure. The fail-closed point for
+    // a graph this backend cannot execute is the port's per-node
+    // workflow_node_kind_unsupported guard before a run starts, not admission.
+    const pluginClosure = await workflowPluginClosure(this.store, candidate);
+    const { outcome, reasonCodes } = pluginClosure.reasonCode
+      ? { outcome: 'denied' as const, reasonCodes: [pluginClosure.reasonCode] }
       : admissionOutcomeFromEvidence(candidate.requiredSuites, evidence);
     const base = {
       tenantId: input.tenantId,
@@ -448,6 +453,13 @@ export class WorkflowLifecycleService {
       throw new AgentPlatformError('agent_approval_revoked', 'the approving decision was revoked');
     if (status !== 'approved')
       throw new AgentPlatformError('agent_approval_required', 'candidate is not approved');
+    const candidate = await this.getCandidate(input.tenantId, revision.candidateId);
+    const pluginClosure = await workflowPluginClosure(this.store, candidate);
+    if (pluginClosure.reasonCode)
+      throw new AgentPlatformError(
+        'plugin_resolution_binding_conflict',
+        'Workflow plugin provider closure is no longer available.'
+      );
 
     const base = {
       id: newWorkflowReleaseId(),
@@ -469,34 +481,17 @@ export class WorkflowLifecycleService {
       ...base,
       releaseDigest: workflowReleaseDigest(base)
     };
-    const inserted = await this.store.insertWorkflowRelease(release);
-    if (!inserted) {
-      const existing = (
-        await this.store.listWorkflowReleases(input.tenantId, input.workflowId)
-      ).find((row) => row.revisionId === revision.id && row.channel === input.channel);
-      if (!existing) throw new AgentPlatformError('agent_invalid', 'release replay lookup failed');
-      const runtimeRevision = await this.store.getWorkflowRuntimeRevisionForRelease(
-        input.tenantId,
-        existing.id
-      );
-      if (!runtimeRevision)
-        throw new AgentPlatformError(
-          'workflow_runtime_revision_not_found',
-          'runtime revision missing for replayed release'
-        );
-      return { release: existing, runtimeRevision, replayed: true };
-    }
     const planDigest = fingerprintWorkflowSpec(
       revision.canonicalSpec as Parameters<typeof fingerprintWorkflowSpec>[0]
     ).digest;
     const runtimeRevision = mintRuntimeRevision({
       tenantId: input.tenantId,
-      release: inserted,
+      release,
       planDigest,
+      pluginResolutionDigests: pluginClosure.digests,
       now: this.now()
     });
-    await this.store.insertWorkflowRuntimeRevision(runtimeRevision);
-    return { release: inserted, runtimeRevision, replayed: false };
+    return this.store.commitWorkflowPublication(release, runtimeRevision);
   }
 
   /** Revoke a release; revoking twice returns the original revocation. */
@@ -543,6 +538,10 @@ export class WorkflowLifecycleService {
     return this.store.getWorkflowReleaseRevocationForRelease(tenantId, releaseId);
   }
 
+  getRuntimeRevisionForRelease(tenantId: string, releaseId: string) {
+    return this.store.getWorkflowRuntimeRevisionForRelease(tenantId, releaseId);
+  }
+
   async getRuntimeRevision(tenantId: string, id: string): Promise<WorkflowRuntimeRevisionRecord> {
     const revision = await this.store.getWorkflowRuntimeRevision(tenantId, id);
     if (!revision)
@@ -552,4 +551,52 @@ export class WorkflowLifecycleService {
       );
     return revision;
   }
+}
+
+export async function workflowPluginClosure(
+  store: AgentPlatformStore,
+  candidate: WorkflowCandidateRecord
+): Promise<{
+  digests: string[];
+  reasonCode: string | null;
+}> {
+  const spec = parseWorkflowSpec(candidate.canonicalSpec);
+  const resolutions = await store.listWorkflowPluginResolutions(candidate.tenantId, candidate.id);
+  if (resolutions.length !== spec.pluginBindings.length)
+    return { digests: [], reasonCode: 'workflow_plugin_resolution_incomplete' };
+  const byBinding = new Map(resolutions.map((resolution) => [resolution.bindingId, resolution]));
+  const requirements = new Map(
+    spec.dependencyRequirements.map((requirement) => [requirement.id, requirement])
+  );
+  if (byBinding.size !== resolutions.length)
+    return { digests: [], reasonCode: 'workflow_plugin_resolution_invalid' };
+  const digests: string[] = [];
+  for (const binding of spec.pluginBindings) {
+    const resolution = byBinding.get(binding.id);
+    const requirement = requirements.get(binding.pluginDependencyId);
+    if (
+      !resolution ||
+      !requirement ||
+      requirement.kind !== 'plugin' ||
+      resolution.tenantId !== candidate.tenantId ||
+      resolution.workflowId !== candidate.workflowId ||
+      resolution.candidateId !== candidate.id ||
+      resolution.candidateDigest !== candidate.candidateDigest ||
+      resolution.dependencyId !== requirement.id ||
+      resolution.definitionRevisionDigest !== requirement.revisionDigest
+    )
+      return { digests: [], reasonCode: 'workflow_plugin_resolution_invalid' };
+    const provider = await store.getPluginProviderRevision(
+      candidate.tenantId,
+      resolution.providerRevisionId
+    );
+    if (!provider) return { digests: [], reasonCode: 'workflow_plugin_provider_unavailable' };
+    try {
+      assertProviderGate(resolution, provider);
+    } catch {
+      return { digests: [], reasonCode: 'workflow_plugin_provider_unavailable' };
+    }
+    digests.push(resolution.resolutionDigest);
+  }
+  return { digests: digests.sort(), reasonCode: null };
 }

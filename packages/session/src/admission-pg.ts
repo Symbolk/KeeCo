@@ -1,0 +1,970 @@
+import type { Pool, QueryResultRow } from 'pg';
+import { newEntityId } from '@keeco/ids';
+import type {
+  AcceptSubmissionInput,
+  AcceptSubmissionResult,
+  ClaimQueuedInput,
+  DraftCredential,
+  InputEvidenceStep,
+  SessionAdmissionStore,
+  SessionInputRecord,
+  SubmissionReceipt,
+  SubmissionStatusView,
+  SessionControlIntent,
+  SessionControlReceipt
+} from './admission.js';
+import { answerContinuationOf, inputExcerptOf, sameControlIntent } from './admission.js';
+import { roleAllows } from './domain.js';
+import type { PrincipalType, SessionInputKind, SessionInputStatus } from './domain.js';
+
+/**
+ * PG implementation of the T1/T2 admission store (migration 0164 tables).
+ * `accept` is the single token-locked, session-locked transaction: it
+ * serializes same-token submits through the (tenant, actor, token) unique
+ * key, decides queue-vs-schedule against the LIVE run ledger (agent_runs
+ * partial index predicate), allocates input and event seqs under the session
+ * row lock, and stores the exact receipt for token-based recovery.
+ */
+
+const LIVE_ROOT_SQL = `run_role IN ('root', 'continuation') AND parent_run_id IS NULL
+     AND status IN ('pending', 'running', 'canceling')`;
+
+const ANSWER_INPUT_SQL = `i.actor_type='service' AND i.actor_id='delegation' AND EXISTS (
+  SELECT 1 FROM session_questions q WHERE q.session_id=i.session_id AND q.tenant_id=i.tenant_id
+    AND q.question_id=i.content->>'questionId' AND q.status='answered' AND q.follow_up_requested
+    AND i.authority_ceiling->>'continuationRunId' IS NOT NULL
+    AND (q.asked_by_run IS NULL OR q.asked_by_run=i.authority_ceiling->>'continuationRunId'))`;
+
+interface InputRow extends QueryResultRow {
+  id: string;
+  session_id: string;
+  tenant_id: string;
+  input_seq: string | number;
+  actor_type: string;
+  actor_id: string;
+  authority_ceiling: unknown;
+  kind: string;
+  target_run_id: string | null;
+  expected_control_revision: string | number | null;
+  content: unknown;
+  attachment_version_ids: unknown;
+  status: string;
+  claim: unknown;
+  blocked_reason: string | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
+function mapInput(row: InputRow): SessionInputRecord {
+  return {
+    id: row.id,
+    sessionId: row.session_id,
+    tenantId: row.tenant_id,
+    inputSeq: Number(row.input_seq),
+    actorType: row.actor_type as PrincipalType,
+    actorId: row.actor_id,
+    authorityCeiling: row.authority_ceiling,
+    kind: row.kind as SessionInputKind,
+    targetRunId: row.target_run_id,
+    expectedControlRevision:
+      row.expected_control_revision === null ? null : Number(row.expected_control_revision),
+    content: row.content,
+    attachmentVersionIds: Array.isArray(row.attachment_version_ids)
+      ? (row.attachment_version_ids as string[])
+      : [],
+    status: row.status as SessionInputStatus,
+    claim: row.claim,
+    blockedReason: row.blocked_reason,
+    createdAt: new Date(row.created_at),
+    updatedAt: new Date(row.updated_at)
+  };
+}
+
+export class PgSessionAdmission implements SessionAdmissionStore {
+  async applyControl(input: SessionControlIntent): Promise<SessionControlReceipt> {
+    const client = await this.pool.connect();
+    const rejected: SessionControlReceipt = {
+      outcome: 'rejected',
+      runId: null,
+      runIds: [],
+      controlRevision: 0,
+      stopEpoch: 0,
+      dispatchPaused: false
+    };
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `INSERT INTO session_controls
+        (control_token, session_id, tenant_id, actor_type, actor_id, action, expected_control_revision, intent)
+        SELECT $1,$2,$3,$4,$5,$6,$7,$8::jsonb FROM sessions WHERE id=$2 AND tenant_id=$3
+        ON CONFLICT (control_token) DO NOTHING`,
+        [
+          input.controlToken,
+          input.sessionId,
+          input.tenantId,
+          input.actorType,
+          input.actorId,
+          input.action,
+          input.expectedControlRevision,
+          JSON.stringify(input)
+        ]
+      );
+      const locked = await client.query<{
+        intent: SessionControlIntent | null;
+        result: SessionControlReceipt | null;
+      }>('SELECT intent, result FROM session_controls WHERE control_token=$1 FOR UPDATE', [
+        input.controlToken
+      ]);
+      const control = locked.rows[0];
+      if (!control?.intent || !sameControlIntent(control.intent, input)) {
+        await client.query('ROLLBACK');
+        return rejected;
+      }
+      if (control.result) {
+        await client.query('COMMIT');
+        return control.result;
+      }
+      const current = await client.query<{
+        control_revision: string;
+        stop_epoch: string;
+        dispatch_paused: boolean;
+        lifecycle: string;
+      }>(
+        'SELECT control_revision,stop_epoch,dispatch_paused,lifecycle FROM sessions WHERE id=$1 AND tenant_id=$2 FOR UPDATE',
+        [input.sessionId, input.tenantId]
+      );
+      const session = current.rows[0];
+      if (!session) {
+        await client.query('ROLLBACK');
+        return rejected;
+      }
+      const receipt: SessionControlReceipt = {
+        ...rejected,
+        committed: true,
+        controlRevision: Number(session.control_revision),
+        stopEpoch: Number(session.stop_epoch),
+        dispatchPaused: session.dispatch_paused
+      };
+      const member = await client.query<{
+        role: import('./domain.js').SessionMemberRole;
+        history_grant: boolean;
+        history_from_input_seq: string | null;
+      }>(
+        `SELECT role,history_grant,history_from_input_seq FROM session_memberships WHERE session_id=$1 AND tenant_id=$2
+          AND principal_type=$3 AND principal_id=$4 AND status='active'`,
+        [input.sessionId, input.tenantId, input.actorType, input.actorId]
+      );
+      const permission =
+        input.action === 'stop'
+          ? 'control.stop'
+          : input.action === 'continue'
+            ? 'control.continue'
+            : 'input.withdraw';
+      if (
+        session.lifecycle !== 'open' ||
+        !member.rows[0] ||
+        !roleAllows(member.rows[0].role, permission)
+      ) {
+        receipt.outcome = 'permission_denied';
+      } else if (receipt.controlRevision !== input.expectedControlRevision) {
+        receipt.outcome = 'control_revision_conflict';
+      } else if (input.action === 'cancel_queued') {
+        const queued = await client.query<{ status: string; input_seq: string }>(
+          'SELECT status,input_seq FROM session_inputs WHERE id=$1 AND session_id=$2 AND tenant_id=$3 FOR UPDATE',
+          [input.inputId, input.sessionId, input.tenantId]
+        );
+        const row = queued.rows[0];
+        const grant = member.rows[0];
+        const readable =
+          grant.history_grant ||
+          Number(row?.input_seq ?? 0) >=
+            Number(grant.history_from_input_seq ?? Number.MAX_SAFE_INTEGER);
+        receipt.outcome =
+          !row || !readable ? 'not_found' : row.status !== 'queued' ? 'not_queued' : 'withdrawn';
+        if (receipt.outcome === 'withdrawn')
+          await client.query(
+            `UPDATE session_inputs SET status='withdrawn',updated_at=$4 WHERE id=$1 AND session_id=$2 AND tenant_id=$3`,
+            [input.inputId, input.sessionId, input.tenantId, input.now]
+          );
+      } else {
+        if (input.action === 'continue' || input.scope === 'session') {
+          receipt.stopEpoch += 1;
+          receipt.dispatchPaused = input.action === 'stop';
+        }
+        if (input.action === 'stop') {
+          const runs = await client.query<{
+            id: string;
+            run_role: string;
+            parent_run_id: string | null;
+          }>(
+            `SELECT id,run_role,parent_run_id FROM agent_runs WHERE session_id=$1 AND tenant_id=$2
+              AND status IN ('pending','running','canceling')
+              AND ($3='session' OR (run_role IN ('root','continuation') AND parent_run_id IS NULL)) ORDER BY id`,
+            [input.sessionId, input.tenantId, input.scope]
+          );
+          receipt.runIds = runs.rows.map((run) => run.id);
+          receipt.runId =
+            runs.rows.find(
+              (run) => run.parent_run_id === null && ['root', 'continuation'].includes(run.run_role)
+            )?.id ?? null;
+          const mainline =
+            receipt.runIds.length === 0
+              ? await client.query<{ status: string }>(
+                  `SELECT status FROM agent_runs WHERE session_id=$1 AND tenant_id=$2 AND run_role IN ('root','continuation')
+              AND parent_run_id IS NULL ORDER BY created_at DESC LIMIT 1`,
+                  [input.sessionId, input.tenantId]
+                )
+              : null;
+          receipt.outcome = receipt.runIds.length
+            ? 'stopping'
+            : mainline?.rows[0]
+              ? 'target_settled'
+              : 'stopped';
+        } else receipt.outcome = 'continued';
+      }
+      if (
+        ['withdrawn', 'stopped', 'stopping', 'target_settled', 'continued'].includes(
+          receipt.outcome
+        )
+      ) {
+        receipt.controlRevision += 1;
+        await client.query(
+          `UPDATE sessions SET control_revision=$3,stop_epoch=$4,dispatch_paused=$5,updated_at=$6
+          WHERE id=$1 AND tenant_id=$2`,
+          [
+            input.sessionId,
+            input.tenantId,
+            receipt.controlRevision,
+            receipt.stopEpoch,
+            receipt.dispatchPaused,
+            input.now
+          ]
+        );
+      }
+      await client.query('UPDATE session_controls SET result=$2::jsonb WHERE control_token=$1', [
+        input.controlToken,
+        JSON.stringify(receipt)
+      ]);
+      await client.query('COMMIT');
+      return receipt;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async getControl(scope: { tenantId: string }, sessionId: string, controlToken: string) {
+    const result = await this.pool.query<{
+      intent: SessionControlIntent | null;
+      result: SessionControlReceipt | null;
+    }>(
+      'SELECT intent,result FROM session_controls WHERE tenant_id=$1 AND session_id=$2 AND control_token=$3',
+      [scope.tenantId, sessionId, controlToken]
+    );
+    const row = result.rows[0];
+    return row?.intent && row.result
+      ? { intent: { ...row.intent, now: new Date(row.intent.now) }, receipt: row.result }
+      : null;
+  }
+  async unsettledControls(scope: { tenantId: string }, sessionId: string) {
+    const rows = await this.pool.query<{
+      intent: SessionControlIntent;
+      result: SessionControlReceipt;
+    }>(
+      `SELECT intent,result FROM session_controls WHERE tenant_id=$1 AND session_id=$2
+        AND intent IS NOT NULL AND result IS NOT NULL AND settled_at IS NULL ORDER BY created_at LIMIT 100`,
+      [scope.tenantId, sessionId]
+    );
+    return rows.rows.map((row) => ({
+      intent: { ...row.intent, now: new Date(row.intent.now) },
+      receipt: row.result
+    }));
+  }
+  private readonly pool: Pool;
+
+  constructor(pool: Pool) {
+    this.pool = pool;
+  }
+
+  async createDraft(
+    tenantId: string,
+    actorId: string,
+    ttlMs: number,
+    now: Date
+  ): Promise<DraftCredential> {
+    const draftId = newEntityId();
+    const submissionToken = newEntityId();
+    const expiresAt = new Date(now.getTime() + ttlMs);
+    await this.pool.query(
+      `INSERT INTO session_drafts (id, tenant_id, actor_id, submission_token, expires_at)
+       VALUES ($1, $2, $3, $4, $5)`,
+      [draftId, tenantId, actorId, submissionToken, expiresAt]
+    );
+    return { draftId, submissionToken, expiresAt };
+  }
+
+  async draftIsLive(tenantId: string, actorId: string, token: string, now: Date): Promise<boolean> {
+    const result = await this.pool.query(
+      `SELECT 1 FROM session_drafts
+       WHERE tenant_id = $1 AND actor_id = $2 AND submission_token = $3
+         AND consumed_at IS NULL AND expires_at > $4`,
+      [tenantId, actorId, token, now]
+    );
+    return (result.rowCount ?? 0) === 1;
+  }
+
+  async getSubmission(
+    tenantId: string,
+    actorId: string,
+    token: string
+  ): Promise<SubmissionStatusView | null> {
+    const result = await this.pool.query<QueryResultRow>(
+      `SELECT status, receipt, reason, session_id, input_id
+       FROM session_submissions
+       WHERE tenant_id = $1 AND actor_id = $2 AND submission_token = $3`,
+      [tenantId, actorId, token]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      status: String(row['status']) === 'accepted' ? 'accepted' : 'not_accepted',
+      ...(row['session_id'] ? { sessionId: String(row['session_id']) } : {}),
+      ...(row['input_id'] ? { inputId: String(row['input_id']) } : {}),
+      ...(row['reason'] ? { reason: String(row['reason']) } : {})
+    };
+  }
+
+  async accept(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // 1. Insert-then-lock serializes concurrent same-token submits.
+      await client.query(
+        `INSERT INTO session_submissions (tenant_id, actor_id, submission_token,
+                                          payload_digest, status)
+         VALUES ($1, $2, $3, $4, 'accepted')
+         ON CONFLICT (tenant_id, actor_id, submission_token) DO NOTHING`,
+        [input.tenantId, input.actor.id, input.submissionToken, input.payloadDigest]
+      );
+      const raced = (
+        await client.query<QueryResultRow>(
+          `SELECT payload_digest, receipt FROM session_submissions
+           WHERE tenant_id = $1 AND actor_id = $2 AND submission_token = $3
+           FOR UPDATE`,
+          [input.tenantId, input.actor.id, input.submissionToken]
+        )
+      ).rows[0]!;
+      if (String(raced['payload_digest']) !== input.payloadDigest) {
+        await client.query('ROLLBACK');
+        return { outcome: 'submission_conflict' };
+      }
+      if (raced['receipt']) {
+        const receipt = raced['receipt'] as SubmissionReceipt;
+        await client.query('COMMIT');
+        return {
+          outcome: 'replay',
+          sessionId: receipt.sessionId,
+          inputId: receipt.inputId,
+          receipt
+        };
+      }
+
+      // 2. Consume the draft credential inside the same transaction. Service
+      // actors are exempt: they present DETERMINISTIC tokens (goal wakes —
+      // `goal:{goalId}:wake:{n}`), whose idempotency is the submission-row
+      // token dedup above. Requiring a draft credential would force a fresh
+      // random token per attempt and break crash recovery (a retry after a
+      // crash between submit and wake-fact would insert a duplicate input).
+      if (input.actor.type !== 'service') {
+        const consumed = await client.query(
+          `UPDATE session_drafts SET consumed_at = $4
+           WHERE tenant_id = $1 AND actor_id = $2 AND submission_token = $3
+             AND consumed_at IS NULL AND expires_at > $4`,
+          [input.tenantId, input.actor.id, input.submissionToken, input.now]
+        );
+        if ((consumed.rowCount ?? 0) !== 1) {
+          await client.query('ROLLBACK');
+          return { outcome: 'draft_invalid' };
+        }
+      }
+
+      // 3. Resolve the session under its row lock (lock order: submission →
+      //    session → run → interaction). Counter convention: next_input_seq is
+      //    the next 1-based seq to allocate; next_event_seq the next 0-based
+      //    event seq (both post-increment after allocation).
+      let sessionId: string;
+      let controlRevision = 0;
+      let nextInputSeq = 1;
+      let nextEventSeq = 0;
+      let dispatchPaused = false;
+      if (input.sessionId) {
+        const locked = (
+          await client.query<QueryResultRow>(
+            `SELECT id, lifecycle, control_revision, next_input_seq, next_event_seq, dispatch_paused
+             FROM sessions WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+            [input.sessionId, input.tenantId]
+          )
+        ).rows[0];
+        if (!locked) {
+          await client.query('ROLLBACK');
+          return { outcome: 'session_not_found' };
+        }
+        if (String(locked['lifecycle']) !== 'open') {
+          await client.query('ROLLBACK');
+          return { outcome: 'session_not_writable' };
+        }
+        sessionId = String(locked['id']);
+        dispatchPaused = locked['dispatch_paused'] === true;
+        if (input.actor.type === 'human') {
+          const member = await client.query(
+            `SELECT id FROM session_memberships WHERE session_id=$1 AND tenant_id=$2
+             AND principal_type='human' AND principal_id=$3 AND status='active'
+             AND role IN ('owner','editor')`,
+            [sessionId, input.tenantId, input.actor.id]
+          );
+          if (!member.rowCount) {
+            await client.query('ROLLBACK');
+            return { outcome: 'permission_denied' };
+          }
+        }
+        controlRevision = Number(locked['control_revision']);
+        nextInputSeq = Number(locked['next_input_seq']);
+        nextEventSeq = Number(locked['next_event_seq']);
+      } else {
+        sessionId = newEntityId();
+        await client.query(
+          `INSERT INTO sessions (id, tenant_id, workspace_id, owner_type, owner_id,
+                                 lifecycle, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, 'open', $6, $6)`,
+          [
+            sessionId,
+            input.tenantId,
+            input.workspaceId,
+            input.actor.type,
+            input.actor.id,
+            input.now
+          ]
+        );
+        await client.query(
+          `INSERT INTO session_memberships (id, session_id, tenant_id, principal_type,
+                                            principal_id, role, history_grant, status,
+                                            created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, 'owner', true, 'active', $6, $6)
+           ON CONFLICT (session_id, principal_type, principal_id) DO NOTHING`,
+          [newEntityId(), sessionId, input.tenantId, input.actor.type, input.actor.id, input.now]
+        );
+      }
+
+      // 4. Steer validation against the exact target run.
+      if (input.kind === 'steer' && dispatchPaused) {
+        await client.query('ROLLBACK');
+        return { outcome: 'target_settled' };
+      }
+      if (input.kind === 'steer') {
+        if (!input.targetRunId) {
+          await client.query('ROLLBACK');
+          return { outcome: 'target_settled' };
+        }
+        const target = (
+          await client.query<QueryResultRow>(
+            `SELECT status, session_id FROM agent_runs
+             WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+            [input.targetRunId, input.tenantId]
+          )
+        ).rows[0];
+        if (
+          !target ||
+          target['session_id'] !== sessionId ||
+          isTerminalRunStatus(String(target['status']))
+        ) {
+          await client.query('ROLLBACK');
+          return { outcome: 'target_settled' };
+        }
+        if (
+          input.expectedControlRevision !== undefined &&
+          input.expectedControlRevision !== controlRevision
+        ) {
+          await client.query('ROLLBACK');
+          return { outcome: 'control_revision_conflict' };
+        }
+      }
+
+      // 5. Disposition: a live mainline run queues the input (F03); steer
+      //    binds pending; context attaches directly.
+      let disposition: 'scheduled' | 'queued' | 'steer_pending' | 'attached';
+      const source = answerContinuationOf(input.actor, input.content);
+      const answer =
+        source &&
+        (
+          await client.query(
+            `SELECT 1 FROM session_questions WHERE session_id=$1 AND tenant_id=$2 AND question_id=$3
+         AND status='answered' AND follow_up_requested AND (asked_by_run IS NULL OR asked_by_run=$4)`,
+            [sessionId, input.tenantId, source.questionId, source.runId]
+          )
+        ).rowCount;
+      let status: SessionInputStatus;
+      if (input.kind === 'steer') {
+        disposition = 'steer_pending';
+        status = 'accepted';
+      } else if (input.kind === 'context') {
+        disposition = 'attached';
+        status = 'attached';
+      } else if (
+        input.kind === 'queue' ||
+        dispatchPaused ||
+        (
+          await client.query<{ blocked: boolean }>(
+            'SELECT session_has_blocking_question($1,$2) AS blocked',
+            [sessionId, input.tenantId]
+          )
+        ).rows[0]?.blocked
+      ) {
+        // Explicit queue semantics: the caller asked for the queue, not a run
+        // intent — only the scheduler's claim delivers it (contract §4.3).
+        // Twin parity with the memory store's identical branch.
+        disposition = 'queued';
+        status = 'queued';
+      } else {
+        const liveRoot = (
+          await client.query(
+            `SELECT 1 FROM agent_runs
+             WHERE session_id = $1 AND ${LIVE_ROOT_SQL} LIMIT 1`,
+            [sessionId]
+          )
+        ).rows[0];
+        const outstanding = await client.query(
+          `SELECT 1 FROM session_inputs WHERE session_id=$1 AND tenant_id=$2
+           AND kind IN ('advance','queue') AND (status IN ('accepted','attached') OR (status='queued' AND NOT $3::boolean)) LIMIT 1`,
+          [sessionId, input.tenantId, Boolean(answer)]
+        );
+        const pendingAnswer =
+          !answer &&
+          (
+            await client.query(
+              `SELECT 1 FROM session_questions WHERE session_id=$1 AND tenant_id=$2 AND status='answered'
+           AND follow_up_requested AND answer_effects_pending AND follow_up_input_id IS NULL LIMIT 1`,
+              [sessionId, input.tenantId]
+            )
+          ).rowCount;
+        if (liveRoot || outstanding.rowCount || pendingAnswer) {
+          disposition = 'queued';
+          status = 'queued';
+        } else {
+          disposition = 'scheduled';
+          status = 'accepted';
+        }
+      }
+
+      // 6. Allocate seqs and write the input + durable event together.
+      const inputId = newEntityId();
+      const inputSeq = nextInputSeq;
+      const eventSeq = nextEventSeq;
+      await client.query(
+        `INSERT INTO session_inputs (id, session_id, tenant_id, input_seq, actor_type,
+                                     actor_id, authority_ceiling, kind, target_run_id,
+                                     expected_control_revision, content,
+                                     attachment_version_ids, status, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9, $10, $11::jsonb,
+                 $12::jsonb, $13, $14, $14)`,
+        [
+          inputId,
+          sessionId,
+          input.tenantId,
+          inputSeq,
+          input.actor.type,
+          input.actor.id,
+          JSON.stringify(input.actor.authorityCeiling ?? null),
+          input.kind,
+          input.targetRunId ?? null,
+          input.expectedControlRevision ?? null,
+          JSON.stringify(input.content ?? null),
+          JSON.stringify(input.attachmentVersionIds ?? []),
+          status,
+          input.now
+        ]
+      );
+      await client.query(
+        `INSERT INTO session_events (session_id, seq, event_id, source_kind, source_id,
+                                     source_event_id, actor_type, actor_id, type,
+                                     item_id, payload, occurred_at)
+         VALUES ($1, $2, $3, 'session', $1, $3, $4, $5, 'input.accepted', $6, $7::jsonb, $8)`,
+        [
+          sessionId,
+          eventSeq,
+          `input:${inputId}:accepted`,
+          input.actor.type,
+          input.actor.id,
+          `input:${inputId}`,
+          JSON.stringify({
+            inputId,
+            inputSeq,
+            kind: input.kind,
+            disposition,
+            targetRunId: input.targetRunId ?? null,
+            // US10: bounded display excerpt so the semantic timeline (and any
+            // ACL-filtered tail consumer) can render the human's own words
+            // without re-reading session_inputs.content. The row stays the
+            // authority; the excerpt is never used for execution.
+            ...inputExcerptOf(input.content)
+          }),
+          input.now
+        ]
+      );
+      await client.query(
+        `UPDATE sessions SET next_input_seq = $3, next_event_seq = $4, updated_at = $5
+         WHERE id = $1 AND tenant_id = $2`,
+        [sessionId, input.tenantId, inputSeq + 1, eventSeq + 1, input.now]
+      );
+      const receipt = {
+        sessionId,
+        inputId,
+        inputSeq,
+        disposition,
+        eventSeq,
+        controlRevision
+      };
+      await client.query(
+        `UPDATE session_submissions SET session_id = $4, input_id = $5, receipt = $6::jsonb
+         WHERE tenant_id = $1 AND actor_id = $2 AND submission_token = $3`,
+        [
+          input.tenantId,
+          input.actor.id,
+          input.submissionToken,
+          sessionId,
+          inputId,
+          JSON.stringify(receipt)
+        ]
+      );
+      await client.query('COMMIT');
+      return { outcome: 'accepted', ...receipt, createdAt: input.now };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async getInput(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string
+  ): Promise<SessionInputRecord | null> {
+    const result = await this.pool.query<InputRow>(
+      `SELECT * FROM session_inputs
+       WHERE id = $1 AND session_id = $2 AND tenant_id = $3`,
+      [inputId, sessionId, scope.tenantId]
+    );
+    return result.rows[0] ? mapInput(result.rows[0]) : null;
+  }
+
+  async listInputs(
+    scope: { tenantId: string },
+    sessionId: string,
+    options?: { afterSeq?: number; limit?: number; pendingOnly?: boolean }
+  ): Promise<SessionInputRecord[]> {
+    const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
+    const result = await this.pool.query<InputRow>(
+      `SELECT * FROM session_inputs
+       WHERE session_id = $1 AND tenant_id = $2 AND input_seq > $3
+       AND (NOT $5::boolean OR status IN ('queued','accepted','attached','runtime_received','applied'))
+       ORDER BY input_seq ASC LIMIT $4`,
+      [sessionId, scope.tenantId, options?.afterSeq ?? 0, limit, options?.pendingOnly ?? false]
+    );
+    return result.rows.map(mapInput);
+  }
+
+  async withdrawQueuedInput(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string,
+    now: Date
+  ): Promise<'withdrawn' | 'not_queued' | 'not_found'> {
+    const result = await this.pool.query<QueryResultRow>(
+      `UPDATE session_inputs SET status = 'withdrawn', updated_at = $4
+       WHERE id = $1 AND session_id = $2 AND tenant_id = $3 AND status = 'queued'
+       RETURNING id`,
+      [inputId, sessionId, scope.tenantId, now]
+    );
+    if ((result.rowCount ?? 0) === 1) return 'withdrawn';
+    const exists = await this.pool.query(
+      `SELECT 1 FROM session_inputs WHERE id = $1 AND session_id = $2 AND tenant_id = $3`,
+      [inputId, sessionId, scope.tenantId]
+    );
+    return (exists.rowCount ?? 0) === 1 ? 'not_queued' : 'not_found';
+  }
+
+  async markInputEvidence(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string,
+    step: InputEvidenceStep,
+    detail: { claim?: unknown; blockedReason?: string },
+    now: Date
+  ): Promise<boolean> {
+    const allowed: Record<InputEvidenceStep, readonly SessionInputStatus[]> = {
+      runtime_received: ['attached', 'accepted'],
+      applied: ['runtime_received'],
+      processed: ['applied'],
+      rejected: ['accepted', 'queued', 'attached', 'runtime_received'],
+      blocked: ['attached', 'runtime_received', 'applied']
+    };
+    const result = await this.pool.query<QueryResultRow>(
+      `UPDATE session_inputs
+       SET status = $4, claim = COALESCE($5::jsonb, claim),
+           blocked_reason = COALESCE($6, blocked_reason), updated_at = $7
+       WHERE id = $1 AND session_id = $2 AND tenant_id = $3 AND status = ANY($8)
+       RETURNING id`,
+      [
+        inputId,
+        sessionId,
+        scope.tenantId,
+        step,
+        detail.claim === undefined ? null : JSON.stringify(detail.claim),
+        detail.blockedReason ?? null,
+        now,
+        allowed[step]
+      ]
+    );
+    return (result.rowCount ?? 0) === 1;
+  }
+
+  async claimNextQueued(
+    scope: { tenantId: string },
+    sessionId: string,
+    claimedByRun: string,
+    requestRef: string,
+    now: Date
+  ): Promise<ClaimQueuedInput | null> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      // Lock the session row first, then claim the head of the queue.
+      const session = await client.query(
+        `SELECT id, lifecycle, dispatch_paused FROM sessions WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+        [sessionId, scope.tenantId]
+      );
+      if (
+        !session.rows[0] ||
+        session.rows[0]['lifecycle'] !== 'open' ||
+        session.rows[0]['dispatch_paused']
+      ) {
+        await client.query('COMMIT');
+        return null;
+      }
+      if (
+        (
+          await client.query<{ blocked: boolean }>(
+            'SELECT session_has_blocking_question($1,$2) AS blocked',
+            [sessionId, scope.tenantId]
+          )
+        ).rows[0]?.blocked
+      ) {
+        await client.query('COMMIT');
+        return null;
+      }
+      const claimed = await client.query<InputRow>(
+        `UPDATE session_inputs
+         SET status = 'attached', claim = $3::jsonb, updated_at = $4
+         WHERE id = (
+           SELECT i.id FROM session_inputs i
+           WHERE i.session_id = $1 AND i.tenant_id = $2 AND i.status = 'queued'
+             AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=$1 AND r.tenant_id=$2
+               AND r.parent_run_id IS NULL AND r.run_role IN ('root','continuation')
+               AND r.status IN ('pending','running','canceling'))
+             AND NOT EXISTS (SELECT 1 FROM session_inputs pending WHERE pending.session_id=$1
+               AND pending.tenant_id=$2 AND pending.kind IN ('advance','queue')
+               AND pending.status IN ('accepted','attached'))
+             AND ((${ANSWER_INPUT_SQL}) OR NOT EXISTS (SELECT 1 FROM session_questions q
+               WHERE q.session_id=$1 AND q.tenant_id=$2 AND q.status='answered' AND q.follow_up_requested
+                 AND q.answer_effects_pending AND q.follow_up_input_id IS NULL))
+           ORDER BY (${ANSWER_INPUT_SQL}) DESC, i.input_seq ASC LIMIT 1 FOR UPDATE OF i SKIP LOCKED
+         )
+         RETURNING *`,
+        [
+          sessionId,
+          scope.tenantId,
+          JSON.stringify({ claimedByRun, requestRef, claimedAt: now.toISOString() }),
+          now
+        ]
+      );
+      if ((claimed.rowCount ?? 0) !== 1) {
+        await client.query('COMMIT');
+        return null;
+      }
+      await client.query('COMMIT');
+      const input = mapInput(claimed.rows[0]!);
+      return { input, claim: { claimedByRun, requestRef, claimedAt: now.toISOString() } };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async liveRootRun(
+    scope: { tenantId: string },
+    sessionId: string
+  ): Promise<{ runId: string; status: string } | null> {
+    const result = await this.pool.query<QueryResultRow>(
+      `SELECT id, status FROM agent_runs
+       WHERE session_id = $1 AND tenant_id = $2 AND ${LIVE_ROOT_SQL}
+       ORDER BY created_at DESC LIMIT 1`,
+      [sessionId, scope.tenantId]
+    );
+    const row = result.rows[0];
+    return row ? { runId: String(row['id']), status: String(row['status']) } : null;
+  }
+
+  async mainlineRunOf(
+    scope: { tenantId: string },
+    sessionId: string
+  ): Promise<{ runId: string; status: string } | null> {
+    const result = await this.pool.query<QueryResultRow>(
+      `SELECT id, status FROM agent_runs
+       WHERE session_id = $1 AND tenant_id = $2
+         AND run_role IN ('root', 'continuation') AND parent_run_id IS NULL
+       ORDER BY created_at DESC LIMIT 1`,
+      [sessionId, scope.tenantId]
+    );
+    const row = result.rows[0];
+    return row ? { runId: String(row['id']), status: String(row['status']) } : null;
+  }
+
+  async liveRuns(
+    scope: { tenantId: string },
+    sessionId: string,
+    beforeStopEpoch?: number
+  ): Promise<string[]> {
+    const result = await this.pool.query<{ id: string }>(
+      `SELECT id FROM agent_runs WHERE session_id=$1 AND tenant_id=$2
+       AND status IN ('pending','running','canceling')
+         AND ($3::bigint IS NULL OR session_stop_epoch IS NULL OR session_stop_epoch < $3)`,
+      [sessionId, scope.tenantId, beforeStopEpoch ?? null]
+    );
+    return result.rows.map((r) => r.id);
+  }
+
+  async requeueIfUnclaimed(
+    scope: { tenantId: string },
+    sessionId: string,
+    inputId: string,
+    now: Date
+  ): Promise<boolean> {
+    const result = await this.pool.query(
+      `UPDATE session_inputs SET status = 'queued', claim = NULL, updated_at = $4
+       WHERE id = $1 AND session_id = $2 AND tenant_id = $3
+         AND kind IN ('advance','queue') AND status IN ('accepted','attached')
+         AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.tenant_id=$3
+           AND r.session_id=$2 AND r.idempotency_key='session-input:' || $1)
+       RETURNING id`,
+      [inputId, sessionId, scope.tenantId, now]
+    );
+    return (result.rowCount ?? 0) === 1;
+  }
+
+  async scanSessionsNeedingAdvance(
+    limit: number,
+    afterSessionId?: string
+  ): Promise<readonly { sessionId: string; tenantId: string }[]> {
+    const result = await this.pool.query<{ session_id: string; tenant_id: string }>(
+      `SELECT DISTINCT s.id AS session_id, s.tenant_id
+       FROM sessions s
+       LEFT JOIN session_inputs i ON i.session_id = s.id AND i.tenant_id = s.tenant_id
+       WHERE s.id > $2 AND (
+           EXISTS (SELECT 1 FROM session_controls c WHERE c.session_id=s.id AND c.tenant_id=s.tenant_id
+             AND c.intent IS NOT NULL AND c.result IS NOT NULL AND c.settled_at IS NULL)
+           OR EXISTS (SELECT 1 FROM session_delegations d WHERE d.session_id=s.id AND d.tenant_id=s.tenant_id
+             AND NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=s.id AND e.type='delegation.updated'
+               AND e.payload->>'delegationId'=d.id AND e.occurred_at>=d.updated_at))
+           OR
+           EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=s.id AND r.tenant_id=s.tenant_id
+             AND r.status IN ('pending','running','canceling'))
+           OR (s.lifecycle = 'open' AND (
+           (s.dispatch_paused AND EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=s.id AND r.tenant_id=s.tenant_id AND r.status IN ('pending','running','canceling')))
+           OR (i.status = 'queued' AND NOT s.dispatch_paused AND NOT session_has_blocking_question(s.id,s.tenant_id))
+           OR (i.status = 'attached' AND i.kind IN ('advance','queue') AND NOT s.dispatch_paused AND NOT session_has_blocking_question(s.id,s.tenant_id))
+           OR (i.status = 'accepted' AND i.claim IS NULL)
+           OR i.status IN ('runtime_received', 'applied')))
+         )
+       ORDER BY s.id
+       LIMIT $1`,
+      [limit, afterSessionId ?? '']
+    );
+    return result.rows.map((row) => ({ sessionId: row.session_id, tenantId: row.tenant_id }));
+  }
+
+  async beginControl(input: {
+    controlToken: string;
+    sessionId: string;
+    tenantId: string;
+    actorType: PrincipalType;
+    actorId: string;
+    action: 'stop' | 'continue' | 'cancel_queued';
+    expectedControlRevision: number;
+    now: Date;
+  }): Promise<
+    | { outcome: 'recorded' }
+    | { outcome: 'duplicate'; result: { outcome: string; runId: string | null } }
+  > {
+    const inserted = await this.pool.query(
+      `INSERT INTO session_controls (control_token, session_id, tenant_id, actor_type,
+                                    actor_id, action, expected_control_revision)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (control_token) DO NOTHING`,
+      [
+        input.controlToken,
+        input.sessionId,
+        input.tenantId,
+        input.actorType,
+        input.actorId,
+        input.action,
+        input.expectedControlRevision
+      ]
+    );
+    if ((inserted.rowCount ?? 0) === 1) return { outcome: 'recorded' };
+    const existing = await this.pool.query<QueryResultRow>(
+      `SELECT result FROM session_controls WHERE control_token = $1 AND tenant_id=$2
+       AND session_id=$3 AND actor_type=$4 AND actor_id=$5 AND action=$6`,
+      [
+        input.controlToken,
+        input.tenantId,
+        input.sessionId,
+        input.actorType,
+        input.actorId,
+        input.action
+      ]
+    );
+    if (!existing.rows[0])
+      return { outcome: 'duplicate', result: { outcome: 'rejected', runId: null } };
+    const result = (existing.rows[0]?.['result'] ?? null) as {
+      outcome: string;
+      runId: string | null;
+    } | null;
+    return { outcome: 'duplicate', result: result ?? { outcome: 'unknown', runId: null } };
+  }
+
+  async settleControl(
+    tenantId: string,
+    controlToken: string,
+    outcome: 'acknowledged' | 'target_settled' | 'control_revision_conflict' | 'rejected',
+    result: { outcome: string; runId: string | null },
+    now: Date
+  ): Promise<void> {
+    await this.pool.query(
+      `UPDATE session_controls
+       SET outcome = $3, result = $4::jsonb, settled_at = $5
+       WHERE control_token = $1 AND tenant_id = $2`,
+      [controlToken, tenantId, outcome, JSON.stringify(result), now]
+    );
+  }
+}
+
+const TERMINAL_RUN_STATUSES = new Set(['succeeded', 'failed', 'canceled']);
+
+function isTerminalRunStatus(status: string): boolean {
+  return TERMINAL_RUN_STATUSES.has(status);
+}

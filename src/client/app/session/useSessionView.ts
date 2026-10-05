@@ -1,0 +1,715 @@
+/**
+ * 统一 Session — view hook: authoritative load, SSE envelope tail, one-shot
+ * submit, control (US10).
+ *
+ * Invariants (UX §3/§9, contract §4):
+ * - Mount effects only READ (detail page, items, events tail, submission
+ *   status probe); a submission happens exclusively inside the send gesture.
+ * - One in-flight submission at a time; the server-issued submission token
+ *   makes a retried identical body replay instead of double-sending.
+ * - Cursors are opaque — they are passed back verbatim and never inspected;
+ *   resync notices mean refetch, not gap-filling.
+ * - Session switch cancels the old subscription and resets state, so no tail
+ *   frame from the previous session can bleed into the new one.
+ */
+
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react';
+import { useNavigate, useLocation } from 'react-router-dom';
+import { useAuth } from '@tlaic/shared/auth';
+import { ApiError } from '@tlaic/shared/api';
+import type { SessionDocumentReference, SessionExecutionOptions } from '@keeco/contracts';
+import {
+  AcceptedSessionSubmissionError,
+  sendSessionInput,
+  presentSessionSubmissionError
+} from './submission';
+import {
+  archiveSession,
+  getSessionDetail,
+  getSessionItems,
+  renameSession,
+  sessionControl,
+  streamSessionEvents
+} from './sessionApi';
+import {
+  initialSessionViewState,
+  sessionViewReducer,
+  type SessionViewState
+} from './sessionReducer';
+import type { SessionAttachmentRef, SessionPluginSelection, SessionStreamEnvelope } from './types';
+import { seedSessionPreferences } from './sessionDraft';
+
+export interface SessionSubmitInput {
+  text: string;
+  attachments: SessionAttachmentRef[];
+  plugins?: SessionPluginSelection[];
+  modelId?: string;
+  agentId?: string;
+  knowledgeBaseIds?: string[];
+  documentReferences?: SessionDocumentReference[];
+  resourceReferences?: { resourceId: string; versionRef: string }[];
+  skills?: { skillId: string; revisionId: string }[];
+  runtimeMode?: { id: string; revision: string };
+  executionOptions?: SessionExecutionOptions;
+  kind?: 'advance' | 'steer' | 'queue' | 'context';
+  targetRunId?: string;
+}
+
+export interface SessionSubmitResult {
+  ok: boolean;
+  sessionId?: string;
+  disposition?: string;
+  recoverySessionId?: string;
+  error?: string;
+}
+
+function delay(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = window.setTimeout(resolve, ms);
+    signal.addEventListener(
+      'abort',
+      () => {
+        window.clearTimeout(timer);
+        resolve();
+      },
+      { once: true }
+    );
+  });
+}
+
+export interface UseSessionViewResult {
+  state: SessionViewState;
+  /** User gesture only: one durable send through the admission draft. */
+  submit: (input: SessionSubmitInput) => Promise<SessionSubmitResult>;
+  submitting: boolean;
+  controlError?: string;
+  stop: () => Promise<void>;
+  resume: () => Promise<void>;
+  withdraw: (inputId: string) => Promise<void>;
+  rename: (title: string) => Promise<void>;
+  archive: () => Promise<void>;
+  refresh: () => Promise<void>;
+  loadOlder: () => Promise<void>;
+  hasOlder: boolean;
+  loadingOlder: boolean;
+}
+
+export function useSessionView(sessionId: string | null): UseSessionViewResult {
+  const [state, dispatch] = useReducer(sessionViewReducer, initialSessionViewState);
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [submitting, setSubmitting] = useState(false);
+  const [visible, setVisible] = useState(() => document.visibilityState !== 'hidden');
+  const [streamScope, setStreamScope] = useState<string>();
+  const [controlError, setControlError] = useState<string>();
+  const inflight = useRef(false);
+  const cursorRef = useRef<string | undefined>(undefined);
+  const loadingRef = useRef<{ sessionId: string; controller: AbortController } | null>(null);
+  const reloadRequested = useRef(false);
+  const loadRetryTimer = useRef<number | undefined>(undefined);
+  const loadRetryAttempt = useRef(0);
+  const activeSession = useRef(sessionId);
+  activeSession.current = sessionId;
+  const userId = user?.id;
+  const identity = `${user?.tenantId}:${userId ?? 'guest'}`;
+  const activeIdentity = useRef(identity);
+  activeIdentity.current = identity;
+
+  const stateRef = useRef(state);
+  stateRef.current = state;
+  const watermark = useRef<number | undefined>(undefined);
+  const oldest = useRef<number | undefined>(undefined);
+  const loadedPolicy = useRef<number | undefined>(undefined);
+  const initialSnapshotReady = useRef(false);
+  const initialEnvelopes = useRef<SessionStreamEnvelope[]>([]);
+  const [hasOlder, setHasOlder] = useState(false);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const olderLoad = useRef<AbortController | null>(null);
+  const itemsLoad = useRef<AbortController | null>(null);
+  /** Bumped by every tail page that names an item; a delta read started
+   * before the bump may predate the fold and has to read again. */
+  const itemEvents = useRef(0);
+
+  const applyTailEnvelope = useCallback((envelope: SessionStreamEnvelope) => {
+    if (envelope.kind === 'events' && envelope.page.events.some((event) => event.itemId))
+      itemEvents.current += 1;
+    // An early subscription may page through history already represented by
+    // the item snapshot. Its projection watermark, not the newer event head,
+    // proves which events are covered; projection-lag events must still apply.
+    const through = watermark.current;
+    if (
+      envelope.kind === 'events' &&
+      through !== undefined &&
+      envelope.page.policyRevision === loadedPolicy.current
+    ) {
+      dispatch({
+        type: 'envelope',
+        envelope: {
+          ...envelope,
+          page: {
+            ...envelope.page,
+            events: envelope.page.events.filter((event) => Number(event.seq) > through)
+          }
+        }
+      });
+    } else dispatch({ type: 'envelope', envelope });
+  }, []);
+
+  // ---- Authoritative load ------------------------------------------------------
+
+  const loadDetail = useCallback(async () => {
+    if (
+      !userId ||
+      !sessionId ||
+      activeSession.current !== sessionId ||
+      activeIdentity.current !== identity
+    )
+      return;
+    if (loadingRef.current?.sessionId === sessionId) {
+      reloadRequested.current = true;
+      return;
+    }
+    window.clearTimeout(loadRetryTimer.current);
+    loadRetryTimer.current = undefined;
+    loadingRef.current?.controller.abort();
+    const controller = new AbortController();
+    const load = { sessionId, controller };
+    loadingRef.current = load;
+    const current = () =>
+      !controller.signal.aborted &&
+      activeSession.current === sessionId &&
+      activeIdentity.current === identity &&
+      loadingRef.current === load;
+    dispatch({ type: 'loadStarted' });
+    try {
+      const detail = await getSessionDetail(sessionId, controller.signal);
+      if (!current()) return;
+      // Subscribe as soon as access is confirmed. Item hydration may involve
+      // many reads; its latency must not discard the beginning of a live reply.
+      setStreamScope(`${identity}:${sessionId}`);
+      while (detail.hasMoreInputs) {
+        const last = detail.inputs.at(-1)?.inputSeq;
+        if (last === undefined) break;
+        const next = await getSessionDetail(sessionId, controller.signal, last);
+        if (!current()) return;
+        if (next.inputs.length && next.inputs[0]!.inputSeq <= last)
+          throw new Error('输入分页未能继续。');
+        detail.inputs.push(...next.inputs);
+        detail.hasMoreInputs = next.hasMoreInputs ?? false;
+      }
+      if (!current()) return;
+      const replace =
+        watermark.current === undefined || loadedPolicy.current !== detail.session.policyRevision;
+      const items: import('./types').SessionItemView[] = [];
+      let after = watermark.current;
+      let nextWatermark = after;
+      let snapshotCursor: string | undefined;
+      for (;;) {
+        const page = await getSessionItems(sessionId, {
+          limit: 200,
+          ...(replace ? { before: Number.MAX_SAFE_INTEGER } : { after }),
+          signal: controller.signal
+        });
+        if (!current()) return;
+        if (
+          page.policyRevision !== undefined &&
+          page.policyRevision !== detail.session.policyRevision
+        ) {
+          reloadRequested.current = true;
+          return;
+        }
+        snapshotCursor ??= page.cursor;
+        items.push(...page.items);
+        nextWatermark = Math.max(nextWatermark ?? -1, page.through);
+        if (replace) {
+          oldest.current = page.before;
+          setHasOlder(page.hasMore === true);
+          break;
+        }
+        if (!page.hasMore) break;
+        if (after !== undefined && page.through <= after)
+          throw new Error('会话分页未能继续，请重新加载。');
+        after = page.through;
+      }
+      if (!current()) return;
+      const previous = stateRef.current;
+      const merged = replace
+        ? items
+        : Object.values({
+            ...previous.items,
+            ...Object.fromEntries(items.map((item) => [item.itemId, item]))
+          });
+      watermark.current = nextWatermark;
+      loadedPolicy.current = detail.session.policyRevision;
+      loadRetryAttempt.current = 0;
+      // Live envelopes may arrive during a read. Keep their cursor and
+      // request another delta instead of replacing their newer evidence.
+      if (replace && !initialEnvelopes.current.some((entry) => entry.kind === 'events'))
+        cursorRef.current = snapshotCursor;
+      dispatch({ type: 'detailLoaded', detail, items: merged });
+      initialSnapshotReady.current = true;
+      const buffered = initialEnvelopes.current;
+      initialEnvelopes.current = [];
+      for (const envelope of buffered) applyTailEnvelope(envelope);
+    } catch (error) {
+      if (!current()) return;
+      const message = error instanceof ApiError ? error.message : '会话加载失败，请稍后重试';
+      dispatch({ type: 'loadFailed', message });
+      // Retry reads after a transient outage, without replaying submissions
+      // or treating a permission/not-found response as a connection failure.
+      if (
+        (error instanceof ApiError &&
+          (error.status === 0 ||
+            error.status === 408 ||
+            error.status === 429 ||
+            error.status >= 500)) ||
+        error instanceof TypeError
+      ) {
+        const waitMs = Math.min(1000 * 2 ** Math.min(loadRetryAttempt.current++, 4), 15000);
+        loadRetryTimer.current = window.setTimeout(() => {
+          if (activeSession.current === sessionId && activeIdentity.current === identity)
+            void loadDetail();
+        }, waitMs);
+      }
+    } finally {
+      if (loadingRef.current === load) {
+        loadingRef.current = null;
+        if (reloadRequested.current && !controller.signal.aborted) {
+          reloadRequested.current = false;
+          void loadDetail();
+        }
+      }
+    }
+  }, [sessionId, userId, identity, applyTailEnvelope]);
+
+  useEffect(() => {
+    window.clearTimeout(loadRetryTimer.current);
+    loadRetryTimer.current = undefined;
+    loadRetryAttempt.current = 0;
+    loadingRef.current?.controller.abort();
+    loadingRef.current = null;
+    cursorRef.current = undefined;
+    watermark.current = undefined;
+    oldest.current = undefined;
+    loadedPolicy.current = undefined;
+    initialSnapshotReady.current = false;
+    initialEnvelopes.current = [];
+    setStreamScope(undefined);
+    olderLoad.current?.abort();
+    olderLoad.current = null;
+    itemsLoad.current?.abort();
+    itemsLoad.current = null;
+    setHasOlder(false);
+    setLoadingOlder(false);
+    setControlError(undefined);
+    dispatch({ type: 'reset' });
+    if (sessionId) void loadDetail();
+    return () => {
+      window.clearTimeout(loadRetryTimer.current);
+      loadRetryTimer.current = undefined;
+      loadingRef.current?.controller.abort();
+      loadingRef.current = null;
+    };
+  }, [sessionId, loadDetail]);
+
+  // Item changes during a run are frequent. They only need the item delta
+  // past the loaded watermark, not the session detail and input pages.
+  const loadItems = useCallback(async () => {
+    if (!sessionId || watermark.current === undefined) return;
+    if (loadingRef.current) {
+      reloadRequested.current = true;
+      return;
+    }
+    if (itemsLoad.current) return;
+    const controller = new AbortController();
+    itemsLoad.current = controller;
+    const ticket = itemEvents.current;
+    const policy = loadedPolicy.current;
+    const current = () =>
+      !controller.signal.aborted &&
+      activeSession.current === sessionId &&
+      activeIdentity.current === identity;
+    let again = false;
+    try {
+      let after = watermark.current;
+      const items: import('./types').SessionItemView[] = [];
+      for (;;) {
+        const page = await getSessionItems(sessionId, {
+          limit: 200,
+          after,
+          signal: controller.signal
+        });
+        if (!current()) return;
+        if (page.policyRevision !== undefined && page.policyRevision !== policy) {
+          void loadDetail();
+          return;
+        }
+        items.push(...page.items);
+        const advanced = page.through > after;
+        after = Math.max(after, page.through);
+        if (!page.hasMore || !advanced) break;
+      }
+      if (!current() || watermark.current === undefined) return;
+      watermark.current = Math.max(watermark.current, after);
+      dispatch({ type: 'itemsLoaded', items });
+      again = itemEvents.current !== ticket;
+    } catch {
+      if (current()) void loadDetail();
+    } finally {
+      if (itemsLoad.current === controller) itemsLoad.current = null;
+    }
+    if (again) void loadItems();
+  }, [sessionId, identity, loadDetail]);
+
+  // Resync watcher: resync notices and policy changes refetch the
+  // authoritative view; items-behind reads the item delta — never guessed state.
+  useEffect(() => {
+    if (!sessionId || state.status !== 'ready') return;
+    if (!state.needsResync && !state.itemsBehind) return;
+    const timer = window.setTimeout(
+      () => {
+        if (state.needsResync) {
+          dispatch({ type: 'resynced' });
+          void loadDetail();
+        } else void loadItems();
+      },
+      state.needsResync ? 250 : 120
+    );
+    return () => window.clearTimeout(timer);
+  }, [state.needsResync, state.itemsBehind, state.status, sessionId, loadDetail, loadItems]);
+
+  const loadOlder = useCallback(async () => {
+    if (!sessionId || oldest.current === undefined || olderLoad.current || !hasOlder) return;
+    const controller = new AbortController();
+    olderLoad.current = controller;
+    setLoadingOlder(true);
+    const before = oldest.current;
+    const policy = loadedPolicy.current;
+    try {
+      const page = await getSessionItems(sessionId, {
+        before,
+        limit: 200,
+        signal: controller.signal
+      });
+      if (
+        controller.signal.aborted ||
+        activeSession.current !== sessionId ||
+        activeIdentity.current !== identity
+      )
+        return;
+      if (
+        policy !== loadedPolicy.current ||
+        (page.policyRevision !== undefined && page.policyRevision !== policy)
+      ) {
+        await loadDetail();
+        return;
+      }
+      oldest.current = page.before;
+      setHasOlder(page.hasMore === true);
+      dispatch({ type: 'olderItemsLoaded', items: page.items });
+    } catch {
+      if (!controller.signal.aborted) setControlError('旧消息加载失败，请重试。');
+    } finally {
+      if (olderLoad.current === controller) {
+        olderLoad.current = null;
+        setLoadingOlder(false);
+      }
+    }
+  }, [sessionId, identity, hasOlder, loadDetail]);
+
+  // ---- SSE tail ------------------------------------------------------------------
+
+  // Background tabs must release their HTTP stream slot. Reopening the tab
+  // resumes from the last durable cursor; execution itself stays on the server.
+  useEffect(() => {
+    const changed = () => setVisible(document.visibilityState !== 'hidden');
+    document.addEventListener('visibilitychange', changed);
+    return () => document.removeEventListener('visibilitychange', changed);
+  }, []);
+
+  const revokedRef = useRef(false);
+  revokedRef.current = state.connection === 'revoked';
+  useEffect(() => {
+    if (
+      !visible ||
+      !userId ||
+      !sessionId ||
+      streamScope !== `${identity}:${sessionId}` ||
+      state.connection === 'revoked'
+    )
+      return;
+    const controller = new AbortController();
+    let stopped = false;
+    let attempt = 0;
+    const run = async (): Promise<void> => {
+      while (!stopped && !controller.signal.aborted) {
+        if (attempt > 0) await delay(Math.min(400 * attempt, 8000), controller.signal);
+        if (stopped || controller.signal.aborted) return;
+        try {
+          await streamSessionEvents(
+            sessionId,
+            cursorRef.current,
+            {
+              onEnvelope: (envelope) => {
+                if (
+                  stopped ||
+                  controller.signal.aborted ||
+                  activeSession.current !== sessionId ||
+                  activeIdentity.current !== identity
+                )
+                  return;
+                if (envelope.kind === 'events') cursorRef.current = envelope.page.cursor;
+                if (!initialSnapshotReady.current) {
+                  // Bound provisional memory. Durable history can be re-read;
+                  // a dropped preview remains visibly incomplete, never guessed.
+                  if (initialEnvelopes.current.length >= 512) {
+                    initialEnvelopes.current.shift();
+                    reloadRequested.current = true;
+                  }
+                  initialEnvelopes.current.push(envelope);
+                } else applyTailEnvelope(envelope);
+              },
+              onServerError: (code) => {
+                if (
+                  stopped ||
+                  activeSession.current !== sessionId ||
+                  activeIdentity.current !== identity
+                )
+                  return;
+                if (code === 'SESSION_REVOKED' || code === 'session_not_found') {
+                  stopped = true;
+                  initialEnvelopes.current = [];
+                  loadingRef.current?.controller.abort();
+                  window.clearTimeout(loadRetryTimer.current);
+                  loadRetryTimer.current = undefined;
+                  dispatch({ type: 'connection', value: 'revoked' });
+                  controller.abort();
+                  return;
+                }
+                dispatch({ type: 'connection', value: 'offline' });
+                if (code === 'STREAM_INVALID_FRAME') void loadDetail();
+              }
+            },
+            controller.signal
+          );
+          if (stopped || controller.signal.aborted) return;
+          attempt += 1;
+          dispatch({ type: 'connection', value: 'offline' });
+        } catch {
+          if (stopped || controller.signal.aborted) return;
+          attempt += 1;
+          dispatch({ type: 'connection', value: 'offline' });
+        }
+      }
+    };
+    void run();
+    return () => {
+      stopped = true;
+      controller.abort();
+    };
+  }, [
+    visible,
+    sessionId,
+    userId,
+    identity,
+    streamScope,
+    revokedRef.current,
+    loadDetail,
+    applyTailEnvelope
+  ]);
+
+  // ---- Offline bridge --------------------------------------------------------------
+
+  useEffect(() => {
+    const goOffline = () => dispatch({ type: 'connection', value: 'offline' });
+    const goOnline = () => dispatch({ type: 'connection', value: 'connecting' });
+    window.addEventListener('offline', goOffline);
+    window.addEventListener('online', goOnline);
+    return () => {
+      window.removeEventListener('offline', goOffline);
+      window.removeEventListener('online', goOnline);
+    };
+  }, []);
+
+  // ---- Submit (single owner) --------------------------------------------------------
+
+  const submit = useCallback(
+    async (input: SessionSubmitInput): Promise<SessionSubmitResult> => {
+      const text = input.text.trim();
+      if (!text) return { ok: false, error: '请输入内容后再发送。' };
+      if (inflight.current) return { ok: false, error: '上一次发送仍在进行，请稍候。' };
+      inflight.current = true;
+      setSubmitting(true);
+      const scope = sessionId ? `session:${sessionId}` : 'new';
+      const key = userId ? `${userId}:${scope}` : '';
+      try {
+        const liveRun = state.liveRun as { runId?: string } | null;
+        // Ordinary send always advances/queues; steering is an explicit gesture.
+        const kind = input.kind ?? 'advance';
+        const result = await sendSessionInput(key, {
+          text,
+          attachmentVersionIds: input.attachments.map((file) => file.fileId),
+          plugins: input.plugins ?? [],
+          kind,
+          ...(sessionId ? { sessionId } : {}),
+          ...(input.modelId ? { modelId: input.modelId } : {}),
+          ...(input.agentId ? { agentId: input.agentId } : {}),
+          ...(input.knowledgeBaseIds?.length ? { knowledgeBaseIds: input.knowledgeBaseIds } : {}),
+          ...(input.skills?.length ? { skills: input.skills } : {}),
+          ...(input.documentReferences?.length
+            ? { documentReferences: input.documentReferences }
+            : {}),
+          ...(input.resourceReferences?.length
+            ? { resourceReferences: input.resourceReferences }
+            : {}),
+          ...(input.runtimeMode ? { runtimeMode: input.runtimeMode } : {}),
+          ...(input.executionOptions ? { executionOptions: input.executionOptions } : {}),
+          ...(kind === 'steer'
+            ? {
+                targetRunId: input.targetRunId ?? liveRun?.runId,
+                expectedControlRevision: state.session?.controlRevision
+              }
+            : {})
+        });
+        if (!sessionId) {
+          seedSessionPreferences(
+            userId,
+            result.sessionId,
+            {
+              modelId: input.modelId ?? 'auto',
+              knowledgeBaseIds: input.knowledgeBaseIds ?? [],
+              plugins: input.plugins ?? [],
+              executionOptions: input.executionOptions ?? {},
+              runtimeMode: input.runtimeMode ?? null
+            },
+            input.skills ?? []
+          );
+          navigate(`/session/${result.sessionId}${location.search}`, { replace: true });
+          return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
+        }
+        // Same session: the tail delivers the facts; refresh the page so
+        // queue/steer state stays exact even if the stream lags.
+        void loadDetail();
+        return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
+      } catch (error) {
+        const message = presentSessionSubmissionError(error);
+        return {
+          ok: false,
+          error: message,
+          ...(error instanceof AcceptedSessionSubmissionError
+            ? { recoverySessionId: error.sessionId }
+            : {})
+        };
+      } finally {
+        inflight.current = false;
+        setSubmitting(false);
+      }
+    },
+    [sessionId, userId, navigate, location.search, loadDetail, state.liveRun, state.session]
+  );
+
+  // ---- Control ---------------------------------------------------------------------
+
+  const stop = useCallback(async () => {
+    if (!sessionId || !state.session) return;
+    setControlError(undefined);
+    try {
+      await sessionControl(sessionId, {
+        // Idempotency token for THIS gesture (not a business id): one token
+        // records one durable decision on the server.
+        controlToken: `stop-${userId}-${sessionId}-${state.session.controlRevision}`,
+        action: 'stop',
+        expectedControlRevision: state.session.controlRevision
+      });
+    } catch (error) {
+      setControlError(error instanceof Error ? error.message : '停止失败，请重试。');
+    }
+    void loadDetail();
+  }, [sessionId, userId, state.session, loadDetail]);
+
+  const resume = useCallback(async () => {
+    if (!sessionId || !state.session) return;
+    setControlError(undefined);
+    try {
+      await sessionControl(sessionId, {
+        controlToken: `continue-${userId}-${sessionId}-${state.session.controlRevision}`,
+        action: 'continue',
+        expectedControlRevision: state.session.controlRevision
+      });
+    } catch (error) {
+      setControlError(error instanceof Error ? error.message : '恢复失败，请重试。');
+    }
+    void loadDetail();
+  }, [sessionId, userId, state.session, loadDetail]);
+
+  const withdraw = useCallback(
+    async (inputId: string) => {
+      if (!sessionId || !state.session) return;
+      try {
+        await sessionControl(sessionId, {
+          controlToken: `withdraw-${userId}-${inputId}-${state.session.controlRevision}`,
+          action: 'cancel_queued',
+          expectedControlRevision: state.session.controlRevision,
+          inputId
+        });
+      } catch {
+        // Claimed meanwhile: the refreshed page shows the truth.
+      }
+      void loadDetail();
+    },
+    [sessionId, userId, state.session, loadDetail]
+  );
+
+  const rename = useCallback(
+    async (title: string) => {
+      if (!sessionId || !state.session) return;
+      try {
+        await renameSession(sessionId, { expectedRevision: state.session.revision, title });
+      } finally {
+        // Refresh conflicts too, but let the editor retain and report its
+        // unsaved draft instead of treating a rejected rename as success.
+        void loadDetail();
+      }
+    },
+    [sessionId, userId, state.session, loadDetail]
+  );
+
+  const archive = useCallback(async () => {
+    if (!sessionId || !state.session) return;
+    await archiveSession(sessionId, state.session.revision);
+  }, [sessionId, state.session]);
+
+  return useMemo(
+    () => ({
+      state,
+      submit,
+      submitting,
+      controlError,
+      stop,
+      resume,
+      withdraw,
+      rename,
+      archive,
+      loadOlder,
+      hasOlder,
+      loadingOlder,
+      refresh: loadDetail
+    }),
+    [
+      state,
+      submit,
+      submitting,
+      controlError,
+      stop,
+      resume,
+      withdraw,
+      rename,
+      archive,
+      loadDetail,
+      loadOlder,
+      hasOlder,
+      loadingOlder
+    ]
+  );
+}

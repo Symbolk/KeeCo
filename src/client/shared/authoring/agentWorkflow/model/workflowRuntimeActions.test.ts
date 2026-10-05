@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createHash, webcrypto } from 'node:crypto';
 import {
   createEventSignalEvidence,
   createHumanTaskDecisionEvidence
@@ -18,24 +19,47 @@ const humanTask = {
   version: 5
 };
 
-describe('workflow runtime action evidence', () => {
-  it('creates stable, backend-compatible evidence for an event signal', async () => {
-    const first = await createEventSignalEvidence(wait);
-    const retry = await createEventSignalEvidence(wait);
+describe.each(['native', 'portable'])(
+  'workflow runtime action evidence using %s SHA-256',
+  (implementation) => {
+    beforeEach(() => vi.stubGlobal('crypto', implementation === 'native' ? webcrypto : {}));
+    afterEach(() => vi.unstubAllGlobals());
+    it('creates stable, backend-compatible evidence for an event signal', async () => {
+      const first = await createEventSignalEvidence(wait);
+      const retry = await createEventSignalEvidence(wait);
 
-    expect(retry).toEqual(first);
-    expect(first.key).toMatch(/^manual-signal:[a-f0-9]{32}$/);
-    expect(first.digest).toMatch(/^sha256:[a-f0-9]{64}$/);
-  });
+      expect(retry).toEqual(first);
+      expect(first.key).toMatch(/^manual-signal:[a-f0-9]{32}$/);
+      expect(first.digest).toBe(
+        `sha256:${createHash('sha256')
+          .update(JSON.stringify({ signalKey: first.key }))
+          .digest('hex')}`
+      );
+    });
 
-  it('binds a human-task digest to the exact decision', async () => {
-    const approval = await createHumanTaskDecisionEvidence(humanTask, true);
-    const rejection = await createHumanTaskDecisionEvidence(humanTask, false);
+    it('binds a human-task digest to the exact decision', async () => {
+      const approval = await createHumanTaskDecisionEvidence(humanTask, true);
+      const rejection = await createHumanTaskDecisionEvidence(humanTask, false);
 
-    expect(approval).not.toEqual(rejection);
-    expect(approval.key).toMatch(/^human-decision:approve:[a-f0-9]{24}$/);
-    expect(rejection.key).toMatch(/^human-decision:reject:[a-f0-9]{24}$/);
-    expect(approval.digest).toMatch(/^sha256:[a-f0-9]{64}$/);
-    expect(rejection.digest).toMatch(/^sha256:[a-f0-9]{64}$/);
-  });
-});
+      expect(approval).not.toEqual(rejection);
+      expect(approval.key).toMatch(/^human-decision:approve:[a-f0-9]{24}$/);
+      expect(rejection.key).toMatch(/^human-decision:reject:[a-f0-9]{24}$/);
+      expect(approval.digest).toBe(
+        `sha256:${createHash('sha256')
+          .update(JSON.stringify({ approved: true }))
+          .digest('hex')}`
+      );
+      expect(rejection.digest).toBe(
+        `sha256:${createHash('sha256')
+          .update(JSON.stringify({ approved: false }))
+          .digest('hex')}`
+      );
+      const otherTask = await createHumanTaskDecisionEvidence(
+        { ...humanTask, id: 'other-task' },
+        true
+      );
+      expect(otherTask.key).not.toBe(approval.key);
+      expect(otherTask.digest).toBe(approval.digest);
+    });
+  }
+);

@@ -7,6 +7,7 @@ import react from '@vitejs/plugin-react';
 import tailwindcss from '@tailwindcss/vite';
 import { allowHttpDevelopmentSessionCookies, resolveApiProxyTarget } from './apiProxyTarget';
 import { WORKFLOW_EDITOR_VITE_DEDUPE } from './shared/authoring/agentWorkflow/canvas/viteDedupe';
+import { brandingAssetDefines, defaultFaviconUrl } from './brandingAssets';
 
 const require = createRequire(import.meta.url);
 const repoRoot = path.resolve(__dirname, '../..');
@@ -76,11 +77,22 @@ export default defineConfig(() => {
 
   return {
     envDir: false as const,
-    plugins: [react(), tailwindcss()],
+    plugins: [
+      react(),
+      tailwindcss(),
+      {
+        name: 'keeco-branding-assets',
+        transformIndexHtml: {
+          order: 'pre',
+          handler: (html) => html.replace('%KEECO_DEFAULT_FAVICON_URL%', defaultFaviconUrl)
+        }
+      }
+    ],
     // Prism language components are UMD modules that reference a free
     // `Prism` identifier. Make that dependency explicit after Rolldown splits
     // the agent page into a lazy production chunk.
     define: {
+      ...brandingAssetDefines,
       Prism: 'globalThis.Prism'
     },
     // Static release assets (avatars, logos, collaboration fixtures) live at

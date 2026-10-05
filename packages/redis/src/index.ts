@@ -168,20 +168,31 @@ export interface RateLimitResult {
 
 export interface RateLimiter {
   /**
-   * Atomic fixed-window consume: one INCR + conditional PEXPIRE inside a Lua
-   * script, so concurrent consumers can never both win the last slot or leave
-   * a key without TTL.
+   * Atomic fixed-window consume: one INCRBY + conditional PEXPIRE inside a
+   * Lua script, so concurrent consumers can never both win the last slot or
+   * leave a key without TTL. `amount` (P12/B04 token accounting) spends more
+   * than one unit atomically; omitted means 1.
    */
-  consume(bucket: string, limit: number, windowMs: number): Promise<RateLimitResult>;
+  consume(
+    bucket: string,
+    limit: number,
+    windowMs: number,
+    amount?: number
+  ): Promise<RateLimitResult>;
   /** Current count without consuming (0 when the window does not exist). */
-  status(bucket: string, limit: number, windowMs: number): Promise<RateLimitResult>;
+  status(
+    bucket: string,
+    limit: number,
+    windowMs: number
+  ): Promise<RateLimitResult & { consumed: number }>;
   /** Delete the bucket (e.g. reset login attempts after a successful login). */
   reset(bucket: string): Promise<void>;
 }
 
 const CONSUME_SCRIPT = `
-local current = redis.call('INCR', KEYS[1])
-if current == 1 then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
+local before = redis.call('GET', KEYS[1])
+local current = redis.call('INCRBY', KEYS[1], ARGV[2])
+if not before then redis.call('PEXPIRE', KEYS[1], ARGV[1]) end
 local ttl = redis.call('PTTL', KEYS[1])
 return { current, ttl }
 `;
@@ -208,16 +219,21 @@ export function createRateLimiter(
   return {
     forTenant(tenantId: string): RateLimiter {
       return {
-        async consume(bucket, limit, windowMs) {
+        async consume(bucket, limit, windowMs, amount = 1) {
           guard();
           if (!Number.isInteger(limit) || limit < 1)
             throw new RedisError('redis_invalid_key', 'rate limit must be a positive integer');
           if (!Number.isInteger(windowMs) || windowMs < 1)
             throw new RedisError('redis_invalid_key', 'rate-limit window must be a positive ms');
+          if (!Number.isSafeInteger(amount) || amount < 1)
+            throw new RedisError(
+              'redis_invalid_key',
+              'rate-limit amount must be a positive integer'
+            );
           const key = namespace.key(tenantId, 'ratelimit', bucket);
           const [count, ttl] = (await client.eval(CONSUME_SCRIPT, {
             keys: [key],
-            arguments: [String(windowMs)]
+            arguments: [String(windowMs), String(amount)]
           })) as [number, number];
           return toResult(count, ttl, limit);
         },
@@ -225,7 +241,8 @@ export function createRateLimiter(
           guard();
           const key = namespace.key(tenantId, 'ratelimit', bucket);
           const [raw, ttl] = await Promise.all([client.get(key), client.pTTL(key)]);
-          return toResult(raw ? Number(raw) : 0, ttl, limit);
+          const consumed = raw ? Number(raw) : 0;
+          return { ...toResult(consumed, ttl, limit), consumed };
         },
         async reset(bucket) {
           guard();

@@ -635,8 +635,10 @@ function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]): M
   const cells = new Map(sheet.cells.map((cell) => [cell.cell, cell]));
   const calculated = new Map<string, string>();
   const active = new Set<string>();
+  let remainingReferences = 100_000;
 
   function evaluateCell(address: string): number | undefined {
+    if (--remainingReferences < 0) return undefined;
     const cell = cells.get(address);
     if (!cell) return 0;
     if (!cell.formula) {
@@ -676,6 +678,52 @@ function calculatedSheetValues(sheet: ParsedSheet, visibleCells: SheetCell[]): M
         return result;
       }
       const rest = formula.slice(position);
+      const sum = /^SUM\s*\(/i.exec(rest);
+      if (sum) {
+        position += sum[0].length;
+        let total = 0;
+        let argumentsRead = 0;
+        while (argumentsRead++ < 255) {
+          skipSpace();
+          // References passed to SUM ignore text/booleans; expressions retain
+          // their normal arithmetic semantics. Unsupported formulas/errors do
+          // not become zero, and the original formula remains deferred.
+          const reference =
+            /^(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6})(?:\s*:\s*(\$?[A-Za-z]{1,3}\$?[1-9]\d{0,6}))?\s*(?=[,)])/.exec(
+              formula.slice(position)
+            );
+          let value: number | undefined;
+          if (reference) {
+            const range = rangeBounds(
+              `${reference[1]}${reference[2] ? `:${reference[2]}` : ''}`.replaceAll('$', '')
+            );
+            if (!range) return undefined;
+            position += reference[0].length;
+            value = 0;
+            for (let row = range.top; row <= range.bottom; row++) {
+              for (let column = range.left; column <= range.right; column++) {
+                const address = cellName(row, column);
+                const cell = cells.get(address);
+                if (cell && !cell.formula && ['s', 'str', 'inlineStr', 'b'].includes(cell.type)) {
+                  if (--remainingReferences < 0) return undefined;
+                  continue;
+                }
+                const number = evaluateCell(address);
+                if (number === undefined) return undefined;
+                value += number;
+              }
+            }
+          } else value = expression(depth + 1);
+          if (value === undefined || !Number.isFinite(value)) return undefined;
+          total += value;
+          if (!Number.isFinite(total)) return undefined;
+          skipSpace();
+          const separator = formula[position++];
+          if (separator === ')') return total;
+          if (separator !== ',') return undefined;
+        }
+        return undefined;
+      }
       const numeric = /^(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?/.exec(rest);
       if (numeric) {
         position += numeric[0].length;
@@ -2111,13 +2159,11 @@ export class XlsxFormatEngine {
     let rows = 0;
     let protectedWorkbook = safety.protected;
     let formula = false;
-    let sortConstraint = safety.commentConstraint;
     for (const [index, entry] of catalog.entries()) {
       const parsed = sheetData(archive, entry, strings);
       rows += parsed.rowCount;
       protectedWorkbook ||= parsed.protected;
       formula ||= parsed.formula;
-      sortConstraint ||= parsed.sortConstraint;
       const view: Record<string, unknown> = {
         sheetId: entry.id,
         name: entry.name,
@@ -2182,6 +2228,7 @@ export class XlsxFormatEngine {
       }
       sheets.push(view);
     }
+    const structure = workbookStructureSafety(archive, catalog);
     return {
       document: content,
       metadata: {
@@ -2189,19 +2236,21 @@ export class XlsxFormatEngine {
         sheets,
         partial: true,
         editable: sheets.some((sheet) => sheet['editable'] === true),
-        sheetStructureEditable: false,
-        sheetStructureReason: '工作表结构操作仍需按具体文件安全约束逐项验证',
-        sheetStructureConstraint: protectedWorkbook
-          ? 'protected_workbook'
-          : formula
-            ? 'formula_references'
-            : safety.namedReferences
-              ? 'named_references'
-              : safety.packageConstraint
-                ? 'external_or_structured_references'
-                : sortConstraint
-                  ? 'sort_constraints'
-                  : 'engine_pending',
+        sheetStructureEditable: structure.structureSafe,
+        ...(!structure.structureSafe
+          ? {
+              sheetStructureReason: '当前文件含保护或依赖引用，不能安全重命名或删除工作表',
+              sheetStructureConstraint: protectedWorkbook
+                ? 'protected_workbook'
+                : formula
+                  ? 'formula_references'
+                  : safety.namedReferences
+                    ? 'named_references'
+                    : safety.packageConstraint
+                      ? 'external_or_structured_references'
+                      : 'calculation_chain'
+            }
+          : {}),
         statistics: { sheets: sheets.length, rows }
       }
     };

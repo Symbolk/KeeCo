@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AuthorizedModelAuthoringView } from '@tlaic/shared/api';
-import { createRunnableAssistantSpec } from '../model/agentDraftFactory';
+import { createRunnableAgentSpec } from '../model/agentDraftFactory';
 import { ConversationalPreviewPanel } from './ConversationalPreviewPanel';
 
 const renderSharedAgentPage = vi.hoisted(() => vi.fn());
@@ -13,7 +13,7 @@ vi.mock('@tlaic/shared/agent', () => ({
   }
 }));
 
-const spec = createRunnableAssistantSpec({
+const spec = createRunnableAgentSpec({
   key: 'support-agent',
   name: '支持智能体',
   goal: '回答支持问题',

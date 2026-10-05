@@ -1,5 +1,5 @@
 import { Search, type LucideIcon } from 'lucide-react';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import './CatalogBrowseControls.css';
 
 export interface CatalogBrowseOption<Value extends string = string> {
@@ -17,7 +17,8 @@ export function CatalogBrowseControls<Value extends string>({
   options,
   value,
   onFilterChange,
-  searchActions
+  searchActions,
+  searchInputRef
 }: {
   searchLabel: string;
   searchPlaceholder: string;
@@ -28,25 +29,11 @@ export function CatalogBrowseControls<Value extends string>({
   value: Value;
   onFilterChange: (value: Value) => void;
   searchActions?: ReactNode;
+  searchInputRef?: Ref<HTMLInputElement>;
 }) {
   return (
     <div className="catalog-browse-controls">
-      <div className="catalog-browse-controls__search-row">
-        <label className="catalog-browse-controls__search">
-          <Search size={17} strokeWidth={1.8} aria-hidden="true" />
-          <input
-            type="search"
-            aria-label={searchLabel}
-            placeholder={searchPlaceholder}
-            value={searchValue}
-            onChange={(event) => onSearchChange(event.target.value)}
-          />
-        </label>
-        {searchActions ? (
-          <div className="catalog-browse-controls__actions">{searchActions}</div>
-        ) : null}
-      </div>
-      <div className="catalog-browse-controls__filter-row">
+      <div className="catalog-browse-controls__toolbar">
         <div
           className="catalog-browse-controls__filters tm-option-switch"
           role="listbox"
@@ -69,7 +56,21 @@ export function CatalogBrowseControls<Value extends string>({
             );
           })}
         </div>
+        {searchActions ? (
+          <div className="catalog-browse-controls__actions">{searchActions}</div>
+        ) : null}
       </div>
+      <label className="catalog-browse-controls__search">
+        <Search size={17} strokeWidth={1.8} aria-hidden="true" />
+        <input
+          ref={searchInputRef}
+          type="search"
+          aria-label={searchLabel}
+          placeholder={searchPlaceholder}
+          value={searchValue}
+          onChange={(event) => onSearchChange(event.target.value)}
+        />
+      </label>
     </div>
   );
 }

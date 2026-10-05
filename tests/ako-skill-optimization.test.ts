@@ -1,4 +1,4 @@
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { describe, expect, it } from 'vitest';
 import {
   AkoService,
@@ -99,7 +99,7 @@ describe('@keeco/skills optimization', () => {
       async () => true,
       async () => true
     );
-    const invocation = { actor, collaborationId: 'authoring-collaboration', pinnedSkills: [] };
+    const invocation = { actor, sessionId: 'authoring-collaboration', pinnedSkills: [] };
     const created = await admin.createSkill(invocation, {
       key: 'draft_only',
       name: 'Draft only'
@@ -467,11 +467,13 @@ describe('@keeco/skills optimization', () => {
     );
     await fiber;
     const feedback: string[] = [];
+    const feedbackUpgrades: ({ id: string; status: string } | undefined)[] = [];
     const admin = new SkillsAdmin(
       root.skills,
       {
-        async send({ content }) {
+        async send({ content, upgrade }) {
           feedback.push(content);
+          feedbackUpgrades.push(upgrade);
         }
       },
       async (_actor, permission) =>
@@ -480,7 +482,7 @@ describe('@keeco/skills optimization', () => {
     );
     const invocation = {
       actor,
-      collaborationId: 'collab-1',
+      sessionId: 'collab-1',
       pinnedSkills: [{ skillId: skill.id, revisionId: revision.id }]
     };
     const suite = await admin.createSuite(invocation, {
@@ -510,27 +512,33 @@ describe('@keeco/skills optimization', () => {
       rounds: 1
     });
     expect(result.upgrade?.status).toBe('pending');
-    expect(feedback.at(-1)).toContain(`同意技能升级 ${result.upgrade!.id}`);
+    // The confirmation prompt is prose plus the structured upgrade attachment;
+    // the decision command vocabulary (同意/拒绝技能升级 <id>) is unchanged.
+    expect(feedback.at(-1)).toContain('请由会话所有者在下方确认或拒绝发布');
+    expect(feedbackUpgrades.at(-1)).toMatchObject({
+      id: result.upgrade!.id,
+      status: 'pending'
+    });
     expect((await skills.getSkill(actor.tenantId, { id: skill.id })).latestRevisionId).toBe(
       revision.id
     );
     await expect(
       admin.decideFromHumanMessage({
         actor: { ...actor, userId: 'mallory' },
-        collaborationId: 'collab-1',
+        sessionId: 'collab-1',
         content: `同意技能升级 ${result.upgrade!.id}`
       })
     ).rejects.toMatchObject({ code: 'ako_upgrade_forbidden' });
     await expect(
       admin.decideFromHumanMessage({
         actor,
-        collaborationId: 'collab-other',
+        sessionId: 'collab-other',
         content: `同意技能升级 ${result.upgrade!.id}`
       })
     ).rejects.toMatchObject({ code: 'ako_upgrade_forbidden' });
     const rejected = await admin.decideFromHumanMessage({
       actor,
-      collaborationId: 'collab-1',
+      sessionId: 'collab-1',
       content: `拒绝技能升级 ${result.upgrade!.id}`
     });
     expect(rejected?.status).toBe('rejected');
@@ -571,7 +579,7 @@ describe('@keeco/skills optimization', () => {
     );
     const invocation = {
       actor,
-      collaborationId: 'collab-2',
+      sessionId: 'collab-2',
       pinnedSkills: [{ skillId: skill.id, revisionId: revision.id }]
     };
     await expect(
@@ -598,7 +606,7 @@ describe('@keeco/skills optimization', () => {
     expect(request.status).toBe('pending');
     const decision = {
       actor,
-      collaborationId: 'collab-2',
+      sessionId: 'collab-2',
       content: `同意技能升级 ${request.id}`
     };
     const concurrent = await Promise.all([

@@ -39,6 +39,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, apiProblemCode, createClientIdempotencyKey } from '@tlaic/shared/api';
+import { CatalogBrowseControls, CatalogItem, CatalogViewControls } from '@tlaic/shared/ui';
 import type {
   CaptureMatterRequest,
   CollaborationMatterContextItem,
@@ -58,6 +59,7 @@ import {
   useUnbindCollaborationMatter
 } from '@tlaic/shared/hooks';
 import './collaborationMatterWorkspace.css';
+import './collaborationCatalogList.css';
 import { MatterDetails } from './MatterDetails';
 import { isCurrentMatterSelection } from './matterRunSelection';
 import { matterCaptureDraftKey, readMatterCaptureDraft } from './matterCaptureDraft';
@@ -361,6 +363,9 @@ export function CollaborationMatterWorkspace({
   const [stateFilter, setStateFilter] = useState('all');
   const [ownerFilter, setOwnerFilter] = useState('all');
   const [tagFilter, setTagFilter] = useState('all');
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<'recent' | 'name'>('recent');
+  const [layout, setLayout] = useState<'list' | 'grid'>('list');
 
   const boardOwners = useMemo(() => {
     const owners = new Map<string, string>();
@@ -391,9 +396,21 @@ export function CollaborationMatterWorkspace({
         if (tagFilter !== 'all' && !(matter.workspace?.tags ?? []).includes(tagFilter)) {
           return false;
         }
+        const keyword = query.trim().toLocaleLowerCase();
+        if (
+          keyword &&
+          ![
+            matter.title,
+            matter.description ?? '',
+            matter.ownerDisplayName ?? '',
+            ...(matter.workspace?.tags ?? [])
+          ].some((value) => value.toLocaleLowerCase().includes(keyword))
+        ) {
+          return false;
+        }
         return true;
       }),
-    [boundMatters, workSetOnly, stateFilter, ownerFilter, tagFilter, currentUserId]
+    [boundMatters, workSetOnly, stateFilter, ownerFilter, tagFilter, currentUserId, query]
   );
 
   // 统计与分组都基于筛选后的集合，保证数字和下面的卡片永远一致。
@@ -467,11 +484,22 @@ export function CollaborationMatterWorkspace({
       }
       byKey.get(key)?.items.push(item);
     }
+    for (const group of groups) {
+      group.items.sort((left, right) =>
+        sort === 'name'
+          ? left.matter.title.localeCompare(right.matter.title, 'zh-CN')
+          : (right.matter.updatedAt ?? '').localeCompare(left.matter.updatedAt ?? '')
+      );
+    }
     return groups.filter((group) => group.items.length > 0);
-  }, [visibleMatters, currentUserId]);
+  }, [visibleMatters, currentUserId, sort]);
 
   const filtersActive =
-    workSetOnly || stateFilter !== 'all' || ownerFilter !== 'all' || tagFilter !== 'all';
+    workSetOnly ||
+    stateFilter !== 'all' ||
+    ownerFilter !== 'all' ||
+    tagFilter !== 'all' ||
+    Boolean(query);
 
   const completedGroup = boardGroups.find((group) => group.key === 'completed');
 
@@ -540,110 +568,86 @@ export function CollaborationMatterWorkspace({
         : [])
     ];
     return (
-      <article
+      <CatalogItem
         key={item.binding.bindingId}
-        className="matter-row"
-        data-state={item.matter.state}
-        data-selected={selected}
-        data-open={opened}
-        onClick={(event) => {
-          const target = event.target as HTMLElement;
-          if (target.closest('button, a, .ant-checkbox-wrapper, .ant-dropdown')) return;
-          setSelectedMatterId(item.matter.matterId);
+        className={opened ? 'is-selected' : selected ? 'is-current' : ''}
+        ariaLabel={`查看事项 ${item.matter.title}`}
+        titleActionLabel={item.matter.title}
+        item={{
+          title: item.matter.title,
+          description: item.matter.description || '暂无事项说明',
+          icon: (
+            <span className="matter-row-icon" data-tone={matterTone(item)}>
+              <CardIcon size={20} />
+            </span>
+          ),
+          source: item.matter.ownerDisplayName || item.matter.accountableOwner.id,
+          status: item.matter.state === 'blocked' ? '等待中' : matterStateLabel(item.matter.state),
+          tags: [
+            ...(showPriority ? [matterPriorityLabel(priority as string)] : []),
+            ...(workspace?.external ? ['对外'] : []),
+            ...tags
+          ],
+          meta: (
+            <span className="matter-catalog-meta">
+              <span className="matter-row-count">
+                <MessageSquare size={13} aria-hidden /> {discussionCount}
+              </span>
+              {dueLabel ? (
+                <span className="matter-due" data-overdue={overdue}>
+                  <Clock size={13} aria-hidden /> {dueLabel}
+                </span>
+              ) : null}
+              {members.length ? (
+                <Avatar.Group size={20} max={{ count: 3 }}>
+                  {members.map((member) => (
+                    <Tooltip key={member.id} title={`${member.displayName} · ${member.role}`}>
+                      <Avatar>{memberInitial(member.displayName)}</Avatar>
+                    </Tooltip>
+                  ))}
+                </Avatar.Group>
+              ) : null}
+            </span>
+          )
         }}
-      >
-        <Checkbox
-          className="matter-row-check"
-          checked={selected}
-          aria-label={`将 ${item.matter.title} 设为当前工作事项`}
-          onChange={() =>
-            selected && !selectionStale
-              ? onRunContextChange?.(undefined)
-              : openMatterRunSelection(item.matter)
-          }
-        />
-        <span className="matter-row-icon" data-tone={matterTone(item)} aria-hidden>
-          <CardIcon size={16} />
-        </span>
-        <div className="matter-row-main">
-          <div className="matter-row-title">
-            <button
-              type="button"
-              className="agent-home-matter-open"
-              onClick={() => setSelectedMatterId(item.matter.matterId)}
-            >
-              {item.matter.title}
-            </button>
-            {showPriority ? (
-              <span className="matter-priority" data-priority={priority}>
-                {matterPriorityLabel(priority as string)}
-              </span>
+        onOpen={() => setSelectedMatterId(item.matter.matterId)}
+        actions={
+          <>
+            {onRunContextChange ? (
+              <Checkbox
+                className="matter-row-check"
+                checked={selected}
+                aria-label={`将 ${item.matter.title} 设为当前工作事项`}
+                onChange={() =>
+                  selected && !selectionStale
+                    ? onRunContextChange(undefined)
+                    : openMatterRunSelection(item.matter)
+                }
+              />
             ) : null}
-            {workspace?.external ? <span className="matter-external">对外</span> : null}
-            {item.matter.state !== 'active' && item.matter.state !== 'completed' ? (
-              <span className="matter-state-chip" data-state={item.matter.state}>
-                {item.matter.state === 'blocked' ? '等待中' : matterStateLabel(item.matter.state)}
-              </span>
-            ) : null}
-            {tags.map((tag) => (
-              <span key={tag} className="matter-tag">
-                {tag}
-              </span>
-            ))}
-          </div>
-          {item.matter.description ? <p>{item.matter.description}</p> : null}
-        </div>
-        <div className="matter-row-meta">
-          <span className="matter-row-count">
-            <MessageSquare size={13} aria-hidden />
-            {discussionCount}
-          </span>
-          {dueLabel ? (
-            <span className="matter-due" data-overdue={overdue}>
-              <Clock size={13} aria-hidden />
-              {dueLabel}
-            </span>
-          ) : item.matter.state === 'blocked' ? (
-            <span className="matter-due" data-waiting="true">
-              <Clock size={13} aria-hidden />
-              等待中
-            </span>
-          ) : null}
-          {members.length ? (
-            <Avatar.Group size={20} max={{ count: 3 }}>
-              {members.map((member) => (
-                <Tooltip key={member.id} title={`${member.displayName} · ${member.role}`}>
-                  <Avatar>{memberInitial(member.displayName)}</Avatar>
-                </Tooltip>
-              ))}
-            </Avatar.Group>
-          ) : (
-            <span className="agent-home-matter-owner">
-              {item.matter.ownerDisplayName || item.matter.accountableOwner.id}
-            </span>
-          )}
-          <Dropdown
-            trigger={['click']}
-            menu={{
-              items: menuItems,
-              onClick: ({ key }) => {
-                if (key === 'bind-goal') void bindCurrentGoal(item.matter);
-                else if (key === 'unbind') confirmUnbind(item.matter);
-                else if (selected && !selectionStale) onRunContextChange?.(undefined);
-                else openMatterRunSelection(item.matter);
-              }
-            }}
-          >
-            <button
-              type="button"
-              className="matter-row-more"
-              aria-label={`${item.matter.title} 的更多操作`}
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: menuItems,
+                onClick: ({ key }) => {
+                  if (key === 'bind-goal') void bindCurrentGoal(item.matter);
+                  else if (key === 'unbind') confirmUnbind(item.matter);
+                  else if (selected && !selectionStale) onRunContextChange?.(undefined);
+                  else openMatterRunSelection(item.matter);
+                }
+              }}
             >
-              <MoreHorizontal size={16} aria-hidden />
-            </button>
-          </Dropdown>
-        </div>
-      </article>
+              <button
+                type="button"
+                className="matter-row-more"
+                aria-label={`${item.matter.title} 的更多操作`}
+              >
+                <MoreHorizontal size={16} aria-hidden />
+              </button>
+            </Dropdown>
+          </>
+        }
+      />
     );
   }
 
@@ -678,7 +682,9 @@ export function CollaborationMatterWorkspace({
                 {group.label}({group.items.length})
               </strong>
             </header>
-            <div className="matter-board-cards">{group.items.map(renderMatterCard)}</div>
+            <div className="matter-board-cards collaboration-catalog-list" data-layout={layout}>
+              {group.items.map(renderMatterCard)}
+            </div>
           </section>
         ))}
       {completedGroup ? (
@@ -689,7 +695,9 @@ export function CollaborationMatterWorkspace({
               {completedGroup.label} {completedGroup.items.length}
             </strong>
           </summary>
-          <div className="matter-board-cards">{completedGroup.items.map(renderMatterCard)}</div>
+          <div className="matter-board-cards collaboration-catalog-list" data-layout={layout}>
+            {completedGroup.items.map(renderMatterCard)}
+          </div>
         </details>
       ) : null}
     </div>
@@ -710,6 +718,7 @@ export function CollaborationMatterWorkspace({
             setStateFilter('all');
             setOwnerFilter('all');
             setTagFilter('all');
+            setQuery('');
           }}
         >
           清除筛选
@@ -742,27 +751,36 @@ export function CollaborationMatterWorkspace({
     <section className="agent-home-matter-workspace" aria-label="协作事项">
       <div className={`matter-board${selectedMatterId ? ' is-open' : ''}`}>
         <div className="matter-board-list" aria-label="事项列表">
+          <CatalogBrowseControls
+            searchLabel="搜索事项"
+            searchPlaceholder="搜索事项名称、说明、负责人或标签"
+            searchValue={query}
+            onSearchChange={setQuery}
+            filterLabel="事项范围"
+            options={[
+              { value: 'all', label: `全部事项（${boundMatters.length}）` },
+              {
+                value: 'mine',
+                label: `我的工作集（${boundMatters.filter((item) => item.matter.accountableOwner.id === currentUserId).length}）`
+              }
+            ]}
+            value={workSetOnly ? 'mine' : 'all'}
+            onFilterChange={(value) => setWorkSetOnly(value === 'mine')}
+            searchActions={
+              <CatalogViewControls
+                label="事项"
+                sort={sort}
+                sortOptions={[
+                  { value: 'recent', label: '最近更新' },
+                  { value: 'name', label: '按名称' }
+                ]}
+                onSortChange={setSort}
+                layout={layout}
+                onLayoutChange={setLayout}
+              />
+            }
+          />
           <div className="matter-board-filters" aria-label="事项筛选">
-            <div className="matter-board-scope" role="tablist" aria-label="事项范围">
-              <button
-                type="button"
-                role="tab"
-                className="matter-board-chip"
-                aria-selected={workSetOnly}
-                onClick={() => setWorkSetOnly(true)}
-              >
-                我的工作集
-              </button>
-              <button
-                type="button"
-                role="tab"
-                className="matter-board-chip"
-                aria-selected={!workSetOnly}
-                onClick={() => setWorkSetOnly(false)}
-              >
-                全部事项
-              </button>
-            </div>
             <MatterFilterChip
               label="按状态"
               value={stateFilter}
@@ -810,6 +828,7 @@ export function CollaborationMatterWorkspace({
                     setStateFilter('all');
                     setOwnerFilter('all');
                     setTagFilter('all');
+                    setQuery('');
                   }
                 }
               }}

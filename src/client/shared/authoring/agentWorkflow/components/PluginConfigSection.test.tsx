@@ -248,8 +248,8 @@ describe('PluginConfigSection', () => {
     renderSection();
 
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
-    expect(screen.getByText('天气查询 · weather')).toBeTruthy();
-    expect(screen.getByText('记忆（KeeCoMem） · memory')).toBeTruthy();
+    expect(screen.getByText('天气查询')).toBeTruthy();
+    expect(screen.getByText('记忆（KeeCoMem）')).toBeTruthy();
   });
 
   it('hides HTTP toolsets until a governed executor is available', () => {
@@ -260,8 +260,8 @@ describe('PluginConfigSection', () => {
     ]);
 
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
-    expect(screen.getByText('天气查询 · weather')).toBeTruthy();
-    expect(screen.queryByText('天气查询 · weather-http')).toBeNull();
+    expect(screen.getByText('天气查询')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /天气查询/ })).toHaveLength(1);
   });
 
   it('selects an installed builtin Office component with its exact release pins', () => {
@@ -272,8 +272,8 @@ describe('PluginConfigSection', () => {
     ]);
 
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
-    expect(screen.getByText('KeeCo Office · office')).toBeTruthy();
-    expect(screen.queryByText('天气查询 · weather-http')).toBeNull();
+    expect(screen.getByText('KeeCo Office')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /天气查询/ })).toHaveLength(1);
     fireEvent.click(screen.getByRole('button', { name: /KeeCo Office/ }));
 
     expect(onChange).toHaveBeenCalledWith(
@@ -380,7 +380,8 @@ describe('PluginConfigSection', () => {
       </MemoryRouter>
     );
 
-    const selectedTag = screen.getByText('记忆（KeeCoMem） · memory').closest('.ant-tag');
+    const selectedTag = screen.getAllByText('记忆（KeeCoMem）')[0]?.closest('.ant-tag');
+    expect(selectedTag?.getAttribute('title')).toBeNull();
     const close = selectedTag?.querySelector<HTMLElement>('.ant-tag-close-icon');
     expect(close).toBeTruthy();
     fireEvent.click(close!);

@@ -1,11 +1,10 @@
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { reasoningProfile } from './fixtures/model-parameters.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import WebSocket from 'ws';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
@@ -16,7 +15,6 @@ import {
 } from '@keeco/collaboration';
 import { composeExecutionWorker } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
-import { RUNTIME_PROTOCOL } from '../apps/api/src/collaboration-ws.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const refOf = (plan: EntryPlanRecord) => ({
@@ -30,39 +28,6 @@ async function until(check: () => Promise<boolean>) {
     await new Promise((done) => setTimeout(done, 20));
   }
   throw new Error('Execution did not converge');
-}
-function send(
-  socket: WebSocket,
-  collaborationId: string,
-  type: string,
-  payload: unknown
-): Promise<Record<string, unknown>> {
-  const id = randomBytes(8).toString('hex');
-  return new Promise((resolveResult, reject) => {
-    const timer = setTimeout(() => {
-      socket.off('message', receive);
-      reject(new Error('WS command timed out'));
-    }, 5000);
-    const receive = (data: WebSocket.RawData) => {
-      const frame = JSON.parse(String(data)) as Record<string, unknown>;
-      if (frame['correlationId'] !== id) return;
-      clearTimeout(timer);
-      socket.off('message', receive);
-      resolveResult(frame);
-    };
-    socket.on('message', receive);
-    socket.send(
-      JSON.stringify({
-        version: 1,
-        kind: 'command',
-        type,
-        id,
-        scope: 'collaboration',
-        collaborationId,
-        payload
-      })
-    );
-  });
 }
 
 describePg('authorized model selection through production assemblies', () => {
@@ -105,7 +70,6 @@ describePg('authorized model selection through production assemblies', () => {
     if (!address || typeof address === 'string') throw new Error('Provider socket required');
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
     let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
-    let socket: WebSocket | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema);
       const config = configSchema.parse({
@@ -270,32 +234,50 @@ describePg('authorized model selection through production assemblies', () => {
           })
         ).statusCode
       ).toBe(400);
-      const collab = await api.app.inject({
-        method: 'POST',
-        url: '/api/v1/collaborations',
-        headers,
-        payload: { kind: 'group', purpose: 'general', title: 'Model choices', ownerId: actor }
-      });
-      expect(collab.statusCode, collab.body).toBe(201);
-      const collaborationId = collab.json().collaboration.collaborationId as string;
+      // US11 slice (b): the legacy WS translator refuses writes on seeded
+      // historical rows (and the entry-plan surface retired with the
+      // negotiation matrix), so the outer-run selection proofs ride the worker
+      // lane directly — the same service authority the WS face used to
+      // delegate to, over the shared ledger.
+      const collaborationId = `colb_choice_${randomBytes(6).toString('hex')}`;
       const store = new PgCollaborationStore(pool);
-      const outer = await api.app.inject({
-        method: 'POST',
-        url: `/api/v1/collaborations/${collaborationId}/runs`,
-        headers,
-        payload: {
-          requestKey: 'chosen-outer-model',
-          prompt: 'Outer explicit selection',
-          modelPreference: 'choice-b'
-        }
+      await store.createCollaboration({
+        collaborationId,
+        kind: 'group',
+        purpose: 'general',
+        title: 'Model choices',
+        ownerId: actor,
+        tenantId,
+        workspaceId: config.runtime.workspaceId,
+        now: new Date()
       });
-      expect(outer.statusCode, outer.body).toBe(202);
-      const outerRun = await store.getOuterRun(outer.json().run.runId);
+      worker = await composeExecutionWorker({ context: new Context(), config });
+      const principal = { subjectKind: 'user' as const, subjectId: actor, source: 'ws-session' };
+      const scope = { tenantId, workspaceId: config.runtime.workspaceId };
+      const service = new CollaborationService({
+        store,
+        runs: worker.service,
+        runLedger: ledger,
+        scope
+      });
+      const submittedOuter = await service.submitRun({
+        collaborationId,
+        requestKey: 'chosen-outer-model',
+        prompt: 'Outer explicit selection',
+        modelPreference: 'choice-b',
+        principal
+      });
+      if (submittedOuter.outcome !== 'created' || !submittedOuter.run.innerRunId)
+        throw new Error(`Outer run refused: ${JSON.stringify(submittedOuter)}`);
+      const outerRun = await store.getOuterRun(submittedOuter.run.id);
       expect(outerRun?.model).toMatchObject({
         identifier: 'choice-b',
         expected: { modelCatalogId: catalogIds[1] }
       });
-      await until(async () => (await ledger.getRun(outerRun!.innerRunId!))?.status === 'succeeded');
+      await until(async () => {
+        await worker!.runOnce();
+        return (await ledger.getRun(outerRun!.innerRunId!))?.status === 'succeeded';
+      });
 
       const reopened = await api.app.inject({
         url: `/api/self/v1/collaboration-run?collaborationId=${collaborationId}&runId=${outerRun!.id}`,
@@ -306,54 +288,35 @@ describePg('authorized model selection through production assemblies', () => {
       expect(reopened.json().modelParameters).toEqual({ 'reasoning.effort': 'medium' });
       expect(reopened.json().modelParameterProfileRevision).toBe('profile-1');
       expect(requests[1]).toMatchObject({ reasoning_effort: 'medium', tier: 'standard' });
-      const url = await api.app.listen({ host: '127.0.0.1', port: 0 });
-      socket = new WebSocket(
-        `${url.replace('http:', 'ws:')}/api/self/v1/collaboration-runtime-channel`,
-        RUNTIME_PROTOCOL,
-        { headers: { cookie, origin: url } }
-      );
-      await new Promise<void>((done, reject) => {
-        socket!.once('open', done);
-        socket!.once('error', reject);
-      });
-      const drafted = await send(socket, collaborationId, 'plan.draft', {
+      // The entry-plan lane pins below ride the same service authority the
+      // retired plan.draft/plan.confirm WS commands delegated to.
+      const drafted = await service.draftPlan({
+        collaborationId,
         requestKey: 'ws-model-plan',
         goal: 'WS selected model',
         modelPreference: 'choice-b',
         modelParameters: { 'reasoning.effort': 'high' },
-        modelParameterProfileRevision: 'profile-1'
+        modelParameterProfileRevision: 'profile-1',
+        principal
       });
-      expect(drafted['kind'], JSON.stringify(drafted)).toBe('ack');
-      const plan = (
-        drafted['payload'] as { plan: { ref: unknown; content: Record<string, unknown> } }
-      ).plan;
+      if (drafted.outcome !== 'drafted') throw new Error(JSON.stringify(drafted));
+      const plan = drafted.plan;
       expect(plan.content['modelSelection']).toMatchObject({
         identifier: 'choice-b',
         expected: { modelCatalogId: catalogIds[1] }
       });
-      const confirmed = await send(socket, collaborationId, 'plan.confirm', { ref: plan.ref });
-      expect(confirmed['kind'], JSON.stringify(confirmed)).toBe('ack');
-      await until(
-        async () =>
+      const confirmedPlan = await service.confirmPlan(collaborationId, refOf(plan), principal);
+      expect(confirmedPlan).toMatchObject({ outcome: 'confirmed' });
+      await until(async () => {
+        await worker!.runOnce();
+        return (
           requests.length === 3 &&
           (await pool.query("SELECT 1 FROM agent_runs WHERE status='succeeded'")).rowCount === 3
-      );
+        );
+      });
       expect(requests.every((r) => r.model === 'upstream-b')).toBe(true);
-      socket.close();
-      await new Promise<void>((done) => socket!.once('close', () => done()));
-      socket = undefined;
       await api.app.close();
       api = undefined;
-
-      worker = await composeExecutionWorker({ context: new Context(), config });
-      const principal = { subjectKind: 'user' as const, subjectId: actor, source: 'ws-session' };
-      const scope = { tenantId, workspaceId: config.runtime.workspaceId };
-      const service = new CollaborationService({
-        store,
-        runs: worker.service,
-        runLedger: ledger,
-        scope
-      });
       const draft = await service.draftPlan({
         collaborationId,
         requestKey: 'worker-model-plan',
@@ -430,7 +393,7 @@ describePg('authorized model selection through production assemblies', () => {
         created: false
       });
       await replacement.reconcileAll();
-      await worker.runOnce();
+      await worker!.runOnce();
       await replacement.reconcileAll();
       expect((await store.getOuterRun(interrupted!.id))?.status).toBe('succeeded');
       expect(requests.map((r) => r.model)).toEqual(Array(4).fill('upstream-b'));
@@ -470,7 +433,6 @@ describePg('authorized model selection through production assemblies', () => {
       expect(await store.listMessages(collaborationId, { limit: 100 })).toEqual(beforeMessages);
     } finally {
       vi.restoreAllMocks();
-      socket?.terminate();
       await worker?.close();
       await api?.app.close();
       await new Promise<void>((done) => provider.close(() => done()));

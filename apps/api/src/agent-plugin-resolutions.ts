@@ -1,11 +1,17 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool } from 'pg';
 import {
   AgentPlatformError,
   type CandidatePluginResolutionService,
+  type PluginCatalog,
   type PluginProviderSelectionInput,
   type PluginResolutionRecord
 } from '@keeco/agent-platform';
 import type { AgentPlatformActor } from './agent-platform.js';
+import {
+  MarketSelectionError,
+  marketCandidateSelections
+} from './plugin-market-candidate-selection.js';
 
 /**
  * Candidate plugin resolution REST surface (P12c batch 6 b-4b). Paths and the
@@ -19,8 +25,24 @@ import type { AgentPlatformActor } from './agent-platform.js';
  * mapPluginResolution; the field is additive on the wire).
  */
 
+/** B03: one plugin's live capability projection row. */
+export interface LiveCapabilityRow {
+  readonly operations: readonly string[];
+}
+
 export interface AgentPluginResolutionRouteOptions {
   resolutions: CandidatePluginResolutionService;
+  pool?: Pool | null;
+  pluginCatalog?: PluginCatalog | null;
+  /**
+   * B03: live capability projection over the mounted harness generation.
+   * When provided, every resolved plugin's allowed operations are verified
+   * against the CURRENT view — a resolution naming operations the live
+   * generation does not expose is refused here, not discovered at dispatch
+   * (I-03: discovery, permission binding, and execution reference the same
+   * capability identity).
+   */
+  liveCapabilityOf?: (pluginKey: string) => LiveCapabilityRow | undefined;
   resolveActor: (request: FastifyRequest) => AgentPlatformActor | Promise<AgentPlatformActor>;
   authorize: (
     actor: AgentPlatformActor,
@@ -49,6 +71,12 @@ const ERROR_STATUS: Record<string, number> = {
 };
 
 function sendError(error: unknown, request: FastifyRequest, reply: FastifyReply): boolean {
+  if (error instanceof MarketSelectionError) {
+    void reply
+      .code(error.status)
+      .send({ error: { code: error.code, message: error.message, requestId: request.id } });
+    return true;
+  }
   if (!(error instanceof AgentPlatformError)) return false;
   const status = ERROR_STATUS[error.code] ?? 500;
   void reply
@@ -129,6 +157,44 @@ export function registerAgentPluginResolutionRoutes(
 ): void {
   const { resolutions, resolveActor, authorize } = options;
 
+  if (options.pool && options.pluginCatalog) {
+    const pool = options.pool;
+    const catalog = options.pluginCatalog;
+    app.post('/api/v1/agents/candidates/plugin-resolutions/from-market', async (request, reply) => {
+      const who = await resolveActor(request);
+      const query = request.query as Record<string, string | undefined>;
+      if (!(await authorize(who, 'agent.manage', query)))
+        return reply
+          .code(403)
+          .send({ error: { code: 'plugin_resolution_forbidden', requestId: request.id } });
+      try {
+        const agentId = query['agentId'] ?? '';
+        const candidateId = query['candidateId'] ?? '';
+        if (!agentId.trim() || !candidateId.trim())
+          throw new AgentPlatformError(
+            'plugin_resolution_candidate_required',
+            'Plugin resolution requires an exact candidate.'
+          );
+        const selections = await marketCandidateSelections({
+          pool,
+          catalog,
+          tenantId: who.tenantId,
+          userId: who.userId,
+          subject: { kind: 'agent', id: agentId },
+          body: request.body
+        });
+        const resolved = await resolutions.resolveCandidatePlugins(
+          { tenantId: who.tenantId, userId: who.userId },
+          { agentId, candidateId, selections }
+        );
+        return reply.code(201).send(resolved.map(toResolutionView));
+      } catch (error) {
+        if (sendError(error, request, reply)) return reply;
+        throw error;
+      }
+    });
+  }
+
   app.post('/api/v1/agents/candidates/plugin-resolutions', async (request, reply) => {
     const who = await resolveActor(request);
     const query = request.query as Record<string, string | undefined>;
@@ -145,6 +211,15 @@ export function registerAgentPluginResolutionRoutes(
           selections: toSelectionInputs(request.body)
         }
       );
+      const capabilityError = verifyAgainstLiveCapabilities(options.liveCapabilityOf, resolved);
+      if (capabilityError)
+        return reply.code(409).send({
+          error: {
+            code: capabilityError.code,
+            message: capabilityError.message,
+            requestId: request.id
+          }
+        });
       return reply.code(201).send(resolved.map(toResolutionView));
     } catch (error) {
       if (sendError(error, request, reply)) return reply;
@@ -170,4 +245,30 @@ export function registerAgentPluginResolutionRoutes(
       throw error;
     }
   });
+}
+
+/**
+ * B03: verify resolved plugins against the live capability projection. A
+ * resolution is refused when the mounted generation does not expose an
+ * allowed operation — the gap surfaces at resolution time, not at dispatch
+ * (I-03). Absent projection (no mounted generation) changes nothing.
+ */
+function verifyAgainstLiveCapabilities(
+  liveCapabilityOf: AgentPluginResolutionRouteOptions['liveCapabilityOf'],
+  resolved: readonly PluginResolutionRecord[]
+): { code: string; message: string } | null {
+  if (!liveCapabilityOf) return null;
+  for (const record of resolved) {
+    const live = liveCapabilityOf(record.pluginKey);
+    if (!live) continue;
+    const missing = record.allowedOperations.filter(
+      (operation) => !live.operations.includes(operation)
+    );
+    if (missing.length > 0)
+      return {
+        code: 'plugin_operation_not_available',
+        message: `plugin ${record.pluginKey} operations ${missing.join('/')} are not exposed by the live capability view; resolution refused`
+      };
+  }
+  return null;
 }

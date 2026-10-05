@@ -1,0 +1,293 @@
+/**
+ * 统一 Session — browser-side wire types (US10).
+ *
+ * Page-specific views extend the browser-safe `@keeco/contracts`. Submission
+ * receipts and recovery statuses use the shared HTTP contracts directly.
+ * All business ids (sessionId, inputId, runId, itemId, surfaceId…) are
+ * server-generated; the browser only echoes values the API issued. The one
+ * client-generated string is the control idempotency token, which names a
+ * retry of the user's own gesture — never a business entity.
+ */
+
+// ---- Session lifecycle ------------------------------------------------------------
+
+export type SessionLifecycle = 'open' | 'archived' | 'tombstoned';
+
+export interface SessionSummary {
+  id: string;
+  title: string;
+  lifecycle: SessionLifecycle;
+  revision: number;
+  mainRunId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SessionGoalView {
+  id: string;
+  sessionId: string;
+  revision: number;
+  objective: string;
+  status: 'active' | 'paused' | 'complete' | 'stopped' | 'budget_exhausted';
+  nextWake: string | null;
+  quota: { maxWakes?: number } | null;
+  authorization?: { principalId: string } | null;
+}
+
+export interface SessionView {
+  id: string;
+  title: string;
+  lifecycle: SessionLifecycle;
+  revision: number;
+  controlRevision: number;
+  policyRevision: number;
+  stopEpoch: number;
+  dispatchPaused?: boolean;
+  mainRunId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type SessionInputKind = 'advance' | 'steer' | 'queue' | 'context';
+
+export type SessionInputStatus =
+  | 'accepted'
+  | 'queued'
+  | 'runtime_received'
+  | 'applied'
+  | 'processed'
+  | 'scheduled'
+  | 'claimed'
+  | 'attached'
+  | 'steer_pending'
+  | 'withdrawn'
+  | 'blocked'
+  | 'rejected';
+
+export interface SessionInputView {
+  id: string;
+  inputSeq: number;
+  kind: SessionInputKind;
+  status: SessionInputStatus;
+  targetRunId: string | null;
+  claim: unknown;
+  blockedReason: string | null;
+  createdAt: string;
+}
+
+/** GET /api/v1/sessions/:sessionId — the authoritative page the store folds. */
+export interface SessionDetail {
+  session: SessionView;
+  role: string;
+  liveRun: unknown;
+  inputs: SessionInputView[];
+  hasMoreInputs?: boolean;
+  eventHead: number;
+}
+
+export type SessionSubmissionAccepted = import('@keeco/contracts').SessionSubmissionAccepted;
+
+export interface CreateSessionDraftResponse {
+  draftId: string;
+  submissionToken: string;
+  expiresAt: string;
+}
+
+export type SessionSubmissionStatus = import('@keeco/contracts').SessionSubmissionStatus;
+
+export interface SessionControlResult {
+  ok: true;
+  outcome: string;
+  runId?: string | null;
+  controlRevision?: number;
+  stopEpoch?: number;
+}
+
+// ---- Items (semantic timeline, contracts sessionItemViewSchema) -------------------
+
+export type SessionItemKind =
+  | 'user_message'
+  | 'agent_message'
+  | 'call'
+  | 'question'
+  | 'artifact_version'
+  | 'plan'
+  | 'surface'
+  | 'notice'
+  | 'resource_notice'
+  | 'delivery';
+
+export interface SessionItemView {
+  itemId: string;
+  sessionId: string;
+  kind: SessionItemKind;
+  parentItemId: string | null;
+  revision: number;
+  /** Cursor of the last event folded into this item (opaque). */
+  throughCursor: string;
+  audience: 'members' | 'editors' | 'owner';
+  payload: unknown;
+}
+
+// ---- Events (durable tail + transient previews) -----------------------------------
+
+export interface SessionEventSourceRef {
+  kind: 'session' | 'run' | 'document' | 'artifact';
+  id: string;
+  eventId: string;
+}
+
+export interface SessionEventActor {
+  type: 'human' | 'agent' | 'service';
+  id: string;
+}
+
+export interface SessionEventView {
+  eventId: string;
+  sessionId: string;
+  /** Decimal string — bigint on the wire, never a JS number. */
+  seq: string;
+  schemaVersion: number;
+  source: SessionEventSourceRef;
+  actor: SessionEventActor;
+  cause?: { inputId?: string; runId?: string; callId?: string };
+  type: string;
+  itemId?: string;
+  itemRevision?: number;
+  audience?: 'members' | 'editors' | 'owner';
+  payload: unknown;
+}
+
+export interface SessionEventsPageView {
+  events: SessionEventView[];
+  /** Opaque, audience/policy-bound cursor — never interpreted client-side. */
+  cursor: string;
+  previousCursor?: string;
+  resyncRequired: boolean;
+  policyRevision: number;
+}
+
+export interface SessionPreviewFrameView {
+  /** `tool`: raw JSON arguments of a tool call the model is still writing. */
+  contentKind?: 'text' | 'reasoning' | 'tool';
+  toolName?: string;
+  sessionId: string;
+  runId: string;
+  itemId: string;
+  anchorItemId?: string;
+  attemptId: string;
+  streamEpoch: string;
+  chunkIndex: number;
+  delta: string;
+}
+
+export type SessionStreamEnvelope =
+  | { kind: 'events'; page: SessionEventsPageView }
+  | { kind: 'preview'; frame: SessionPreviewFrameView }
+  | {
+      kind: 'resync_required';
+      reason: 'policy_changed' | 'cursor_expired' | 'retention_window' | 'unknown_schema';
+      policyRevision: number;
+    }
+  | { kind: 'heartbeat'; at: string };
+
+// ---- Surfaces (GenUI, contracts sessionSurfaceSchema) ------------------------------
+
+export type SurfaceComponent =
+  | { component: 'a2ui'; jsonl: string }
+  | { component: 'text'; text: string }
+  | { component: 'table'; columns: string[]; rows: unknown[][] }
+  | { component: 'metric'; label: string; value: string | number | boolean; unit?: string }
+  | {
+      component: 'chart';
+      chartKind: 'line' | 'bar' | 'pie';
+      series: { name: string; points: { x: number; y: number }[] }[];
+    }
+  | {
+      component: 'form';
+      fields: {
+        key: string;
+        label: string;
+        input: 'text' | 'number' | 'select';
+        options?: string[];
+        initialValue?: unknown;
+      }[];
+    }
+  | { component: 'version_compare'; baseVersionRef: string; headVersionRef: string }
+  | { component: 'unknown'; raw: Record<string, unknown> };
+
+export interface SurfaceAdmittedAction {
+  actionKey: string;
+  label: string;
+  /** Short-lived server token; one action, one idempotent result. */
+  actionToken: string;
+  expiresAt: string;
+  state?: 'ready' | 'pending' | 'accepted' | 'rejected';
+  inputRef?: string;
+}
+
+export interface SessionSurfaceView {
+  surfaceId: string;
+  sessionId: string;
+  schemaVersion: number;
+  rendererKey: string;
+  dataRevision: number;
+  components: SurfaceComponent[];
+  sourceCallId?: string;
+  sourceInputSeq?: number;
+  audience?: 'members' | 'editors' | 'owner';
+  actions: SurfaceAdmittedAction[];
+}
+
+export interface SurfaceActionRequestView {
+  actionToken: string;
+  actionKey: string;
+  baseDataRevision: number;
+  params: Record<string, unknown>;
+}
+
+export type SurfaceActionResult =
+  | { outcome: 'accepted' }
+  | { outcome: 'duplicate' }
+  | { outcome: 'rejected' }
+  | { outcome: 'conflict'; dataRevision: number };
+
+// ---- Attachments -------------------------------------------------------------------
+
+export interface SessionAttachmentRef {
+  fileId: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface SessionPluginSelection {
+  installationId: string;
+  controlVersion: number;
+  operations: string[];
+}
+
+// ---- Members (US11 target write path) -----------------------------------------------
+
+export interface SessionMemberView {
+  principalType: 'human' | 'agent';
+  principalId: string;
+  role: string;
+  status: 'active' | 'invited' | 'removed';
+  historyGrant: boolean;
+  historyFromInputSeq: number | null;
+  memberSince: string;
+  updatedAt: string;
+}
+
+export interface SessionMembersView {
+  members: SessionMemberView[];
+}
+
+// ---- Durable questions (DC03) --------------------------------------------------------
+
+export interface SessionAnswerResult {
+  outcome: 'answered' | 'replay';
+  questionId: string;
+  followUpInputId?: string;
+}

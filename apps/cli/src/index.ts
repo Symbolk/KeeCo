@@ -1,7 +1,13 @@
 import { resolve } from 'node:path';
 import { apiOrigin, configPath, loadConfig } from '@keeco/config';
 import { systemStatusSchema, monitorSnapshotSchema } from '@keeco/contracts';
-import { createPool, migrate } from '@keeco/storage';
+import {
+  createPool,
+  migrate,
+  acquireRuntimeAdmission,
+  assertTrialEntrypoint,
+  RuntimeAdmissionError
+} from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
 import { IdentityService, LoginThrottle, PgIdentityStore } from '@keeco/identity';
 import { generateMasterKey } from '@keeco/secrets';
@@ -16,7 +22,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes('--help') || args.length === 0) {
     console.log(
-      'KeeCo CLI\n  doctor [--config file]\n  monitor [--config file]\n  db migrate [--through NNNN] [--config file]  (apply a safe migration prefix without later data rewrites)\n  db migrate-identity [--apply] [--source-schema public] [--config file]  (legacy users → identity; dry-run by default)\n  db restore-legacy-passwords [--apply] [--source-schema public] [--config file]  (repair forced-reset hashes from legacy users; dry-run by default)\n  runs list|show|events [--config file]  (ledger observation; runs --help)\n  users list|create|reset-password [--config file]  (identity bootstrap; users --help)\n  worker [--once] [--trusted-local] [--config file]  (independent execution worker; SIGINT/SIGTERM drains)\n  acp serve|connect [--config file]  (ACP stdio agent / isolated peer; acp --help)\n  secrets generate-key  (print a fresh base64 master key for the secrets.masterKey setting)'
+      'KeeCo CLI\n  doctor [--config file]\n  monitor [--config file]\n  db migrate [--through NNNN | --allow-runtime-identity-rename] [--config file]  (safe prefix, or the explicit 0154 identity-rename cutover)\n  db migrate-identity [--apply] [--source-schema public] [--config file]  (legacy users → identity; dry-run by default)\n  db restore-legacy-passwords [--apply] [--source-schema public] [--config file]  (repair forced-reset hashes from legacy users; dry-run by default)\n  runs list|show|events [--config file]  (ledger observation; runs --help)\n  users list|create|reset-password [--config file]  (identity bootstrap; users --help)\n  worker [--once | --publication sha256:...] [--trusted-local] [--config file]  (independent execution worker; SIGINT/SIGTERM drains)\n  acp serve|connect [--config file]  (ACP stdio agent / isolated peer; acp --help)\n  secrets generate-key  (print a fresh base64 master key for the secrets.masterKey setting)'
     );
     return;
   }
@@ -67,13 +73,23 @@ async function main() {
     const throughVersion = throughIndex < 0 ? undefined : args[throughIndex + 1];
     if (throughIndex >= 0 && (!throughVersion || throughVersion.startsWith('--')))
       throw new Error('--through requires a migration version');
+    // P09/0154: the runtime identity renames are a cutover migration (stopped
+    // writers + verified backup + new build). The flag is the operator's
+    // explicit acknowledgment of that order, mirroring the UUID v7 gate.
+    const renameIndex = args.indexOf('--allow-runtime-identity-rename');
+    if (renameIndex !== args.lastIndexOf('--allow-runtime-identity-rename'))
+      throw new Error('Specify --allow-runtime-identity-rename only once');
+    if (renameIndex >= 0 && throughVersion)
+      throw new Error('--allow-runtime-identity-rename applies the full head, not a prefix');
+    const admission = await acquireRuntimeAdmission(config.database, true, () => process.exit(1));
     const pool = createPool(config.database, () => console.error('Database connection lost'));
     try {
       console.log(
         JSON.stringify(
           {
             applied: await migrate(pool, resolve('migrations'), config.database.schema, {
-              ...(throughVersion ? { throughVersion } : {})
+              ...(throughVersion ? { throughVersion } : {}),
+              ...(renameIndex >= 0 ? { allowRuntimeIdentityRename: true } : {})
             })
           },
           null,
@@ -82,6 +98,7 @@ async function main() {
       );
     } finally {
       await pool.end();
+      await admission.release();
     }
     return;
   }
@@ -106,11 +123,27 @@ async function main() {
     return;
   }
   if (args[0] === 'acp') {
-    await acpCommand(args.slice(1), config);
+    assertTrialEntrypoint(config, 'acp');
+    const admission = config.database
+      ? await acquireRuntimeAdmission(config.database, false, () => process.exit(1))
+      : null;
+    try {
+      await acpCommand(args.slice(1), config);
+    } finally {
+      await admission?.release();
+    }
     return;
   }
   if (args[0] === 'worker') {
-    await workerCommand(args.slice(1), config);
+    assertTrialEntrypoint(config, 'worker');
+    const admission = config.database
+      ? await acquireRuntimeAdmission(config.database, false, () => process.exit(1))
+      : null;
+    try {
+      await workerCommand(args.slice(1), config);
+    } finally {
+      await admission?.release();
+    }
     return;
   }
   if (args[0] !== 'doctor' && args[0] !== 'monitor') throw new Error('Unknown command; use --help');
@@ -127,7 +160,8 @@ async function main() {
   } else console.log(JSON.stringify(monitorSnapshotSchema.parse(data), null, 2));
 }
 
-main().catch(() => {
+main().catch((error: unknown) => {
+  if (error instanceof RuntimeAdmissionError) console.error(error.code);
   console.error(
     'Command failed. Check command, YAML configuration and service availability. No credential values are logged.'
   );

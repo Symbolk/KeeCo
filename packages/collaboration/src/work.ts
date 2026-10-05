@@ -346,7 +346,28 @@ export function decideWork(input: WorkMutation, facts: WorkFacts): Collaboration
 export class CollaborationWorkService {
   private closed = false;
   private readonly jobs = new Set<Promise<unknown>>();
-  constructor(private readonly store: CollaborationWorkStore) {}
+  /**
+   * US08: called after an invited participant's acceptance flips to active —
+   * the composition root mirrors the join into the collaboration's bound
+   * session here (invited participants mirror at acceptance, not at invite).
+   */
+  private readonly onParticipationAccepted:
+    | ((
+        actor: CollaborationWorkActor,
+        collaborationId: string,
+        participant: ParticipantRecord
+      ) => Promise<void>)
+    | undefined;
+  constructor(
+    private readonly store: CollaborationWorkStore,
+    onParticipationAccepted?: (
+      actor: CollaborationWorkActor,
+      collaborationId: string,
+      participant: ParticipantRecord
+    ) => Promise<void>
+  ) {
+    this.onParticipationAccepted = onParticipationAccepted;
+  }
   async close(): Promise<void> {
     this.closed = true;
     await Promise.allSettled([...this.jobs]);
@@ -412,6 +433,15 @@ export class CollaborationWorkService {
   }
   async acceptParticipation(actor: CollaborationWorkActor, collaborationId: string) {
     this.assertOpen();
-    return this.track(() => this.store.acceptWorkParticipation(actor, collaborationId, new Date()));
+    const participant = await this.track(() =>
+      this.store.acceptWorkParticipation(actor, collaborationId, new Date())
+    );
+    // US08: acceptance is the moment an invited work participant can first
+    // read — the composition root mirrors the join into the bound session
+    // here (never before), keeping the minimal-scope rule structural.
+    if (participant.status === 'active' && this.onParticipationAccepted) {
+      await this.onParticipationAccepted(actor, collaborationId, participant);
+    }
+    return participant;
   }
 }

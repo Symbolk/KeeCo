@@ -9,6 +9,9 @@ export type InstalledMcpPrincipal = InvocationContext['principal'];
  * bundle's declared URL/headers are NEVER the approval: the operator supplies
  * endpoint, resolved addresses, tool allow-list and outbound credential, and
  * the row is bound to the artifact bytes the configuration was derived from.
+ * A stdio approval (B06/V89) names the operator-approved executable identity
+ * instead of an endpoint: url stays '' and the sealed material is the child's
+ * environment map, not wire headers.
  */
 export interface InstalledMcpApproval {
   id: string;
@@ -26,9 +29,16 @@ export interface InstalledMcpApproval {
   url: string;
   addresses: string[];
   allowPrivateNetwork: boolean;
+  /**
+   * B06/V89: absent on rows approved before stdio (treated as http). For a
+   * stdio approval this is the declared transport identity from the verified
+   * artifact bytes; the executableId itself is only spawnable through the
+   * composition root's approved executable set.
+   */
+  transport?: { kind: 'stdio'; executableId: string; isolationProfile: string };
   profile: McpProfile;
   tools: string[];
-  /** SecretsBox ciphertext of the header map; AAD binds scope/installation/component/origin/revision. */
+  /** SecretsBox ciphertext of the header map (http) or environment map (stdio); AAD binds scope/installation/component/origin/revision. */
   sealedHeaders: string;
   status: 'approved' | 'revoked';
   createdAt: string;

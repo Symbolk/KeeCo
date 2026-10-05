@@ -1,0 +1,511 @@
+import { describe, expect, it } from 'vitest';
+import { initialSessionViewState, type SessionViewState } from './sessionReducer';
+import {
+  presentationEntries,
+  durationLabel,
+  type PresentationEntry,
+  type TimelineEntry,
+  type TurnEntry
+} from './timelinePresentation';
+import type { SessionItemView } from './types';
+const item = (
+  itemId: string,
+  kind: SessionItemView['kind'],
+  payload: unknown,
+  parentItemId: string | null = null
+): SessionItemView => ({
+  itemId,
+  kind,
+  payload,
+  parentItemId,
+  sessionId: 's',
+  revision: 1,
+  throughCursor: 'c',
+  audience: 'members'
+});
+const state = (items: SessionItemView[]): SessionViewState => ({
+  ...initialSessionViewState,
+  items: Object.fromEntries(items.map((i) => [i.itemId, i])),
+  itemOrder: items.map((i) => i.itemId)
+});
+const call = (id: string, runId = 'r1') =>
+  item(id, 'call', {
+    runId,
+    tool: 'web.search',
+    status: 'succeeded',
+    timelineAt: '2026-10-02T00:00:00Z'
+  });
+const message = (id: string, runId = 'r1') =>
+  item(id, 'agent_message', { runId, callId: id, text: id });
+const end = (runId = 'r1', status = 'succeeded') =>
+  item(`run:${runId}`, 'notice', {
+    runId,
+    status,
+    lastEventType: 'run.settled',
+    modelMessageProjection: true,
+    timelineAt: '2026-10-02T00:00:12Z'
+  });
+const idOf = (entry: TimelineEntry) => (entry.kind === 'item' ? entry.item.itemId : entry.itemId);
+const ids = (entries: TimelineEntry[] = []) => entries.map(idOf);
+const turns = (entries: PresentationEntry[]) =>
+  entries.filter((entry): entry is TurnEntry => entry.kind === 'turn');
+const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
+  expect(entries).toHaveLength(1);
+  const turn = entries[0];
+  if (turn?.kind !== 'turn') throw new Error('Missing turn');
+  return turn;
+};
+
+describe('turn grouping', () => {
+  it('keeps only real calls in the process and excludes internal preparation', () => {
+    const turn = onlyTurn(
+      presentationEntries(
+        state([
+          item('graph', 'call', { runId: 'r1', lastEventType: 'graph.sealed', status: 'succeeded' }),
+          item('plugin', 'call', {
+            runId: 'r1',
+            lastEventType: 'plugin.applied',
+            status: 'succeeded'
+          }),
+          item('skill', 'call', { runId: 'r1', lastEventType: 'skill.applied', status: 'succeeded' }),
+          call('actual-tool'),
+          message('answer'),
+          end()
+        ])
+      )
+    );
+    expect(turn.process).toMatchObject({ kind: 'process', settled: true });
+    expect(ids(turn.process?.entries)).toEqual(['skill', 'actual-tool']);
+    expect(turn.answer && idOf(turn.answer)).toBe('answer');
+    expect(ids(turn.notices)).toEqual(['run:r1']);
+  });
+  it('does not fabricate an activity group from context loading alone', () => {
+    const turn = onlyTurn(
+      presentationEntries(
+        state([
+          item('graph', 'call', { runId: 'r1', lastEventType: 'graph.sealed', status: 'succeeded' }),
+          item('skill', 'call', { runId: 'r1', lastEventType: 'skill.applied', status: 'succeeded' }),
+          message('answer'),
+          end()
+        ])
+      )
+    );
+    expect(turn.process).toBeUndefined();
+    expect(ids(turn.inline)).toEqual(['skill']);
+    expect(turn.answer && idOf(turn.answer)).toBe('answer');
+  });
+  it('retains the actual model start in duration after removing its duplicate call row', () => {
+    const turn = onlyTurn(
+      presentationEntries(
+        state([
+          item('model', 'call', {
+            tool: 'model.generate',
+            runId: 'r1',
+            callId: 'reply',
+            status: 'succeeded',
+            timelineAt: '2026-10-02T00:00:00Z'
+          }),
+          message('reply'),
+          item('tool', 'call', {
+            tool: 'web.search',
+            runId: 'r1',
+            status: 'succeeded',
+            timelineAt: '2026-10-02T00:00:10Z'
+          }),
+          message('answer'),
+          end()
+        ])
+      )
+    );
+    expect(turn.process).toMatchObject({ duration: '12 秒' });
+    expect(ids(turn.process?.entries)).toEqual(['reply', 'tool']);
+  });
+  it('removes only the model call that has a corresponding message, retaining tool and orphan records', () => {
+    const turn = onlyTurn(
+      presentationEntries(
+        state([
+          item('model', 'call', {
+            tool: 'model.generate',
+            runId: 'r1',
+            callId: 'reply',
+            status: 'succeeded'
+          }),
+          message('reply'),
+          call('tool'),
+          item('orphan', 'call', {
+            tool: 'model.generate',
+            runId: 'r1',
+            callId: 'other',
+            status: 'failed'
+          }),
+          end()
+        ])
+      )
+    );
+    expect(ids(turn.process?.entries)).toEqual(['reply', 'tool', 'orphan']);
+    expect(turn.answer).toBeUndefined();
+    expect(ids(turn.notices)).toEqual(['run:r1']);
+  });
+  it('hides a running model dispatch before its message arrives', () => {
+    expect(
+      presentationEntries(
+        state([
+          item('model', 'call', {
+            tool: 'model.generate',
+            runId: 'r1',
+            callId: 'pending',
+            status: 'running'
+          })
+        ])
+      )
+    ).toEqual([]);
+  });
+  it('keeps the final answer outside a process when adoption metadata arrives after the model call', () => {
+    const turn = onlyTurn(
+      presentationEntries(
+        state([
+          call('c1'),
+          message('answer'),
+          item('plugin', 'call', {
+            runId: 'r1',
+            lastEventType: 'plugin.applied',
+            status: 'succeeded'
+          }),
+          end()
+        ])
+      )
+    );
+    expect(turn.process).toMatchObject({ settled: true });
+    expect(ids(turn.process?.entries)).toEqual(['c1']);
+    expect(turn.answer && idOf(turn.answer)).toBe('answer');
+  });
+  it('keeps intermediate prose in order and places the final answer outside the finished process', () => {
+    const turn = onlyTurn(
+      presentationEntries(
+        state([call('c1'), message('progress'), call('c2'), message('answer'), end()])
+      )
+    );
+    expect(turn.process).toMatchObject({ settled: true, duration: '12 秒' });
+    expect(ids(turn.process?.entries)).toEqual(['c1', 'progress', 'c2']);
+    expect(turn.answer && idOf(turn.answer)).toBe('answer');
+    expect(turn.running).toBe(false);
+  });
+  it('does not mistake a completed model dispatch for a finished run', () => {
+    const turn = onlyTurn(presentationEntries(state([call('c1'), message('progress')])));
+    expect(turn.process).toMatchObject({ settled: false, running: false });
+  });
+  it('keeps one process across file and surface boundaries, with files and surfaces after the answer', () => {
+    const turn = onlyTurn(
+      presentationEntries(
+        state([
+          call('create'),
+          message('writing-next'),
+          item('file-v1', 'artifact_version', { runId: 'r1', resourceId: 'doc', versionRef: 'v1' }),
+          call('write'),
+          message('reading-next'),
+          item('chart', 'surface', { runId: 'r1' }),
+          call('read'),
+          message('answer'),
+          item('file-v2', 'artifact_version', { runId: 'r1', resourceId: 'doc', versionRef: 'v2' }),
+          item('other', 'artifact_version', { runId: 'r1', resourceId: 'img', versionRef: 'v1' }),
+          item('skill', 'call', { runId: 'r1', lastEventType: 'skill.applied' }),
+          end()
+        ])
+      )
+    );
+    expect(ids(turn.process?.entries)).toEqual([
+      'create',
+      'writing-next',
+      'write',
+      'reading-next',
+      'read',
+      'skill'
+    ]);
+    expect(turn.process?.duration).toBe('12 秒');
+    expect(turn.answer && idOf(turn.answer)).toBe('answer');
+    expect(ids(turn.surfaces)).toEqual(['chart']);
+    expect(ids(turn.files)).toEqual(['file-v2', 'other']);
+  });
+  it('groups every run that answers one input into a single turn', () => {
+    const entries = presentationEntries(
+      state([
+        item('u1', 'user_message', { text: 'first', sourceInputSeq: 3 }),
+        item('c1', 'call', {
+          runId: 'r1',
+          sourceInputSeq: 3,
+          tool: 'web.search',
+          status: 'succeeded'
+        }),
+        item('m1', 'agent_message', { runId: 'r2', sourceInputSeq: 3, text: 'done' }),
+        item('u2', 'user_message', { text: 'second', sourceInputSeq: 4 }),
+        item('m2', 'agent_message', { runId: 'r3', sourceInputSeq: 4, text: 'again' })
+      ])
+    );
+    expect(entries.map((entry) => entry.kind)).toEqual(['item', 'turn', 'item', 'turn']);
+    const [first, second] = turns(entries);
+    expect(ids(first?.process?.entries)).toEqual(['c1']);
+    expect(first?.answer && idOf(first.answer)).toBe('m1');
+    expect(second?.answer && idOf(second.answer)).toBe('m2');
+  });
+  it('keeps a delivered file and its link notice inside the turn that produced them', () => {
+    const entries = presentationEntries(
+      state([
+        item('u', 'user_message', { text: 'make it', sourceInputSeq: 5 }),
+        item('c1', 'call', { runId: 'r1', sourceInputSeq: 5, tool: 'files.write', status: 'succeeded' }),
+        item('resource:l1', 'resource_notice', {
+          sourceInputSeq: 5,
+          resourceId: 'doc',
+          versionRef: 'v1',
+          relation: 'artifact_delivery'
+        }),
+        item('artifact:doc:v1', 'artifact_version', {
+          sourceInputSeq: 5,
+          resourceId: 'doc',
+          versionRef: 'v1'
+        }),
+        item('delivery:d1', 'delivery', { sourceInputSeq: 5, status: 'draft' }),
+        item('m1', 'agent_message', { runId: 'r1', sourceInputSeq: 5, text: 'done' })
+      ])
+    );
+    expect(entries.map((entry) => entry.kind)).toEqual(['item', 'turn']);
+    const [turn] = turns(entries);
+    expect(ids(turn?.process?.entries)).toEqual(['c1']);
+    expect(turn?.answer && idOf(turn.answer)).toBe('m1');
+    expect(ids(turn?.files)).toEqual(['artifact:doc:v1', 'resource:l1']);
+    expect(ids(turn?.surfaces)).toEqual(['delivery:d1']);
+  });
+  it('never starts a turn from a session-recorded file notice', () => {
+    const entries = presentationEntries(
+      state([
+        item('resource:l1', 'resource_notice', { sourceInputSeq: 2, resourceId: 'ref' }),
+        item('u', 'user_message', { text: 'use this', sourceInputSeq: 2 })
+      ])
+    );
+    expect(entries.map((entry) => entry.kind)).toEqual(['item', 'item']);
+  });
+  it('keeps one turn per reply for older records without run identity', () => {
+    const entries = presentationEntries(
+      state([
+        item('a1', 'agent_message', { text: 'one' }),
+        item('a2', 'agent_message', { text: 'two' })
+      ])
+    );
+    expect(turns(entries).map((turn) => turn.answer && idOf(turn.answer))).toEqual(['a1', 'a2']);
+  });
+  it('names the call that is currently running', () => {
+    const input = state([
+      call('create'),
+      message('writing-next'),
+      item('write', 'call', { runId: 'r1', tool: 'files.write', status: 'running' })
+    ]);
+    input.session = { mainRunId: 'r1' } as SessionViewState['session'];
+    input.liveRun = { status: 'running' } as SessionViewState['liveRun'];
+    const turn = onlyTurn(presentationEntries(input));
+    expect(turn.running).toBe(true);
+    expect(turn.process).toMatchObject({ running: true, settled: false });
+    expect(turn.live).toMatchObject({ kind: 'call', item: { itemId: 'write' } });
+  });
+  it('anchors the elapsed time to the message the turn answers', () => {
+    const entries = presentationEntries(
+      state([
+        item('u', 'user_message', {
+          text: 'go',
+          sourceInputSeq: 1,
+          timelineAt: '2026-10-02T00:00:00Z'
+        }),
+        item('c', 'call', {
+          runId: 'r1',
+          sourceInputSeq: 1,
+          tool: 'web.search',
+          status: 'running',
+          timelineAt: '2026-10-02T00:00:05Z'
+        })
+      ])
+    );
+    expect(turns(entries)[0]?.startedAt).toBe(Date.parse('2026-10-02T00:00:00Z'));
+  });
+  it('reports the deepest running step of a delegation and puts approvals first', () => {
+    const parent = item('parent', 'call', {
+      runId: 'r1',
+      tool: 'agent.delegate',
+      status: 'running'
+    });
+    const child = item(
+      'child',
+      'call',
+      { runId: 'r1', tool: 'web.search', status: 'running' },
+      'parent'
+    );
+    expect(onlyTurn(presentationEntries(state([parent, child]))).live).toMatchObject({
+      kind: 'call',
+      item: { itemId: 'child' }
+    });
+    const asking = item(
+      'asking',
+      'call',
+      { runId: 'r1', tool: 'files.write', status: 'intended', approval: { status: 'pending' } },
+      'parent'
+    );
+    expect(onlyTurn(presentationEntries(state([parent, child, asking]))).live).toMatchObject({
+      kind: 'approval',
+      item: { itemId: 'asking' }
+    });
+  });
+  it('keeps a call still being written as a step, never as the answer', () => {
+    const input = state([
+      call('c1'),
+      item('model', 'call', { tool: 'model.generate', runId: 'r1', callId: 'm', status: 'running' })
+    ]);
+    input.previews = {
+      prose: {
+        runId: 'r1',
+        anchorItemId: 'model',
+        attemptId: 'a',
+        streamEpoch: 'e',
+        chunks: { 0: '我先写页面。' }
+      },
+      draft: {
+        runId: 'r1',
+        anchorItemId: 'model',
+        attemptId: 'a',
+        streamEpoch: 'e',
+        chunks: { 0: '{"operation":"create","arguments":{"title":"上海.html"' },
+        chunkKinds: { 0: 'tool' },
+        tool: { name: 'session.office' }
+      }
+    };
+    const turn = onlyTurn(presentationEntries(input));
+    expect(turn.answer).toBeUndefined();
+    expect(ids(turn.process?.entries)).toEqual(['c1', 'prose', 'draft']);
+    expect(turn.live).toEqual({ kind: 'draft', itemId: 'draft' });
+  });
+  it('shows a process for a call being written before any call is recorded', () => {
+    const input = state([
+      item('model', 'call', { tool: 'model.generate', runId: 'r1', callId: 'm', status: 'running' })
+    ]);
+    input.previews = {
+      draft: {
+        runId: 'r1',
+        anchorItemId: 'model',
+        attemptId: 'a',
+        streamEpoch: 'e',
+        chunks: { 0: '{"query":"上海' },
+        chunkKinds: { 0: 'tool' },
+        tool: { name: 'web.search' }
+      }
+    };
+    const turn = onlyTurn(presentationEntries(input));
+    expect(turn.process).toMatchObject({ running: true });
+    expect(ids(turn.process?.entries)).toEqual(['draft']);
+  });
+  it('leaves plan updates to the plan card instead of showing them as drafts', () => {
+    const input = state([
+      call('c1'),
+      item('model', 'call', { tool: 'model.generate', runId: 'r1', callId: 'm', status: 'running' })
+    ]);
+    input.previews = {
+      draft: {
+        runId: 'r1',
+        anchorItemId: 'model',
+        attemptId: 'a',
+        streamEpoch: 'e',
+        chunks: { 0: '{"steps":[' },
+        chunkKinds: { 0: 'tool' },
+        tool: { name: 'agent.plan' }
+      }
+    };
+    expect(ids(onlyTurn(presentationEntries(input)).process?.entries)).toEqual(['c1']);
+  });
+  it('pins the plan beside the live status while running and returns it once settled', () => {
+    const steps = [
+      call('c1'),
+      item('plan:r1', 'plan', { runId: 'r1', steps: [{ text: '搜索', status: 'in_progress' }] }),
+      item('c2', 'call', { runId: 'r1', tool: 'web.search', status: 'running' })
+    ];
+    const running = onlyTurn(presentationEntries(state(steps)));
+    expect(running.plan && idOf(running.plan)).toBe('plan:r1');
+    expect(ids(running.process?.entries)).toEqual(['c1', 'c2']);
+    const settled = onlyTurn(
+      presentationEntries(state([...steps.slice(0, 2), call('c2'), message('answer'), end()]))
+    );
+    expect(settled.plan).toBeUndefined();
+    expect(settled.live).toBeUndefined();
+    expect(ids(settled.process?.entries)).toEqual(['c1', 'plan:r1', 'c2']);
+  });
+  it('does not cross a user message, another run, or an interactive surface without a run', () => {
+    const entries = presentationEntries(
+      state([
+        call('c1'),
+        item('u', 'user_message', { text: 'new input' }),
+        call('c2', 'r2'),
+        item('form', 'surface', {}),
+        call('c3', 'r3')
+      ])
+    );
+    expect(entries.map((e) => e.kind)).toEqual(['turn', 'item', 'turn', 'item', 'turn']);
+  });
+  it('keeps nested pending approval actionable even if the parent has settled', () => {
+    const child = item(
+      'child',
+      'call',
+      { tool: 'files.write', status: 'intended', approval: { status: 'pending' } },
+      'c1'
+    );
+    const turn = onlyTurn(presentationEntries(state([call('c1'), child, message('answer'), end()])));
+    expect(turn.process).toMatchObject({ settled: true, attention: true });
+    expect(turn.process?.entries).toHaveLength(1);
+  });
+  it('does not advertise canceled calls as awaiting approval', () => {
+    const canceled = item('canceled', 'call', {
+      runId: 'r1',
+      tool: 'files.write',
+      status: 'canceled',
+      approval: { status: 'pending' }
+    });
+    expect(onlyTurn(presentationEntries(state([canceled]))).process).toMatchObject({
+      attention: false
+    });
+  });
+  it('keeps a failure notice visible after the answer', () => {
+    const turn = onlyTurn(
+      presentationEntries(state([call('c1'), message('partial'), end('r1', 'failed')]))
+    );
+    expect(turn.process).toMatchObject({ outcome: 'failed' });
+    expect(turn.answer && idOf(turn.answer)).toBe('partial');
+    expect(ids(turn.notices)).toEqual(['run:r1']);
+  });
+  it('retains an older agent-message settlement as a failure fact outside the folded process', () => {
+    const settlement = item('run:r1', 'agent_message', {
+      runId: 'r1',
+      status: 'failed',
+      lastEventType: 'run.settled',
+      failure: { message: 'actual timeout' }
+    });
+    const turn = onlyTurn(
+      presentationEntries(state([call('c1'), message('partial'), settlement]))
+    );
+    expect(turn.process).toMatchObject({ outcome: 'failed' });
+    expect(ids(turn.process?.entries)).not.toContain('run:r1');
+    expect(ids(turn.notices)).toEqual(['run:r1']);
+  });
+  it('treats a streaming preview as the answer and never uses invalid dates as duration', () => {
+    const input = state([call('c1')]);
+    input.previews = {
+      m: {
+        runId: 'r1',
+        anchorItemId: 'c1',
+        attemptId: 'a',
+        streamEpoch: 'e',
+        chunks: { 0: 'hello' }
+      }
+    };
+    const turn = onlyTurn(presentationEntries(input));
+    expect(turn.answer).toEqual({ kind: 'preview', itemId: 'm' });
+    expect(ids(turn.process?.entries)).toEqual(['c1']);
+    expect(turn.running).toBe(true);
+    expect(turn.live).toEqual({ kind: 'reply', itemId: 'm' });
+    expect(durationLabel(NaN, 0)).toBeUndefined();
+    expect(durationLabel(100, 0)).toBeUndefined();
+    expect(durationLabel(0, 61000)).toBe('1 分钟 1 秒');
+  });
+});

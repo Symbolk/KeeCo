@@ -76,6 +76,49 @@ async function world() {
 }
 
 describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
+  it('creates a readable instruction revision from the UI payload, with repeat and concurrent requests preserving one project', async () => {
+    const w = await world();
+    const person = await w.register('instruction-author');
+    const payload = {
+      name: 'Faithful summary',
+      description: 'Session authoring test',
+      instruction: '# Summary\n\nUse only the supplied material.'
+    };
+    const create = (body: unknown = payload) =>
+      w.app.inject({
+        method: 'POST',
+        url: '/api/v1/skill',
+        headers: person.headers,
+        payload: body as never
+      });
+    const [first, second] = await Promise.all([create(), create()]);
+    expect(first.statusCode, first.body).toBe(201);
+    expect(second.statusCode, second.body).toBe(201);
+    expect(first.json().id).toBe(second.json().id);
+    expect(first.json()).toMatchObject({ latestRevisionStatus: 'ready', latestRevisionNumber: 1 });
+    const service = new SkillService(new PgSkillStore(w.pool));
+    const instruction = await service.readInstruction(
+      person.actor.tenantId,
+      first.json().latestRevisionId
+    );
+    expect(instruction.text).toBe(payload.instruction);
+    expect((await create()).json().latestRevisionId).toBe(first.json().latestRevisionId);
+    expect(
+      (await w.app.inject({ url: '/api/v1/skill', headers: person.headers })).json().data
+    ).toHaveLength(1);
+    const conflicting = await create({
+      ...payload,
+      key: first.json().key,
+      instruction: '# Different'
+    });
+    expect(conflicting.statusCode, conflicting.body).toBe(409);
+    const invalid = await create({ ...payload, instruction: ' ' });
+    expect(invalid.statusCode, invalid.body).toBe(400);
+    expect(
+      (await w.app.inject({ url: '/api/v1/skill', headers: person.headers })).json().data
+    ).toHaveLength(1);
+  }, 60_000);
+
   it('authors, publishes and maintains personal Skills without any directory role', async () => {
     const w = await world();
     const person = await w.register('author');
@@ -422,7 +465,9 @@ describePg('personal Skill ownership and private authors (PostgreSQL)', () => {
     const before = (await db.pool.query('SELECT * FROM skill_drafts')).rows;
     expect(
       await migrate(db.pool, resolve('migrations'), db.schema, {
-        allowUuidV7DataRewrite: true
+        allowUuidV7DataRewrite: true,
+        // The head now also crosses the 0154 identity-rename cutover.
+        allowRuntimeIdentityRename: true
       })
     ).toContain('0094_skill_draft_authors.sql');
     expect((await db.pool.query('SELECT * FROM skill_drafts')).rows).toEqual(before);

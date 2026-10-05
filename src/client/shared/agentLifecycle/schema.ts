@@ -1,3 +1,4 @@
+import { sha256Hex } from '../crypto/sha256';
 import {
   AGENT_API_VERSION,
   AGENT_GRAPH_SCHEMA_VERSION,
@@ -2285,10 +2286,6 @@ export function stableCanonicalWorkflowJSON(spec: WorkflowSpec): string {
   return stringifyCanonicalValue(canonical);
 }
 
-function hexDigest(buffer: ArrayBuffer): string {
-  return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
 /**
  * Computes a source-neutral draft fingerprint for authoring feedback.
  *
@@ -2300,15 +2297,12 @@ export async function fingerprintAgentSpecDraft(
 ): Promise<AgentSpecDraftFingerprint> {
   const json = stableCanonicalJSON(spec);
   const preimage = `${CANONICAL_COMPILER_VERSION}\n${spec.apiVersion}\n${json}`;
-  if (globalThis.crypto?.subtle === undefined) {
-    throw new Error('Web Crypto SHA-256 is unavailable');
-  }
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', utf8Encoder.encode(preimage));
+  const digest = await sha256Hex(utf8Encoder.encode(preimage));
   return {
     compilerVersion: CANONICAL_COMPILER_VERSION,
     schemaVersion: AGENT_API_VERSION,
     json,
-    digest: `sha256:${hexDigest(digest)}`
+    digest: `sha256:${digest}`
   };
 }
 
@@ -2317,14 +2311,11 @@ export async function fingerprintWorkflowSpecDraft(
 ): Promise<WorkflowSpecDraftFingerprint> {
   const json = stableCanonicalWorkflowJSON(spec);
   const preimage = `${WORKFLOW_CANONICAL_COMPILER_VERSION}\n${spec.apiVersion}\n${json}`;
-  if (globalThis.crypto?.subtle === undefined) {
-    throw new Error('Web Crypto SHA-256 is unavailable');
-  }
-  const digest = await globalThis.crypto.subtle.digest('SHA-256', utf8Encoder.encode(preimage));
+  const digest = await sha256Hex(utf8Encoder.encode(preimage));
   return {
     compilerVersion: WORKFLOW_CANONICAL_COMPILER_VERSION,
     schemaVersion: WORKFLOW_API_VERSION,
     json,
-    digest: `sha256:${hexDigest(digest)}`
+    digest: `sha256:${digest}`
   };
 }

@@ -1,11 +1,11 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { ChannelError } from './types.js';
 import { ChannelRegistry, type ChannelAdapter, type ChannelEventVerifier } from './registry.js';
 import { InboundService, type InboundServiceOptions } from './inbound.js';
 import type { OutboundDispatcher } from './outbound.js';
 import type { RunCompletionReconciler } from './completion.js';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     channelRegistry: ChannelRegistryHost;
     channels: ChannelsHost;

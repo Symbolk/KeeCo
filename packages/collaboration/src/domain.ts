@@ -13,8 +13,14 @@ import {
  * remains the execution authority — this layer coordinates and records.
  */
 
-export type CollaborationKind = 'personal' | 'group' | 'task';
-export type CollaborationPurpose = 'general' | 'conversion' | 'automation';
+/**
+ * 'conversation' (session unification U1): the plain-form session — the
+ * assistant runtime logic executing inside collaboration mode with no
+ * resident 成果/事项/成员 structures. It lists through the session surface
+ * only (see PgCollaborationStore.listCollaborations).
+ */
+export type CollaborationKind = 'personal' | 'group' | 'task' | 'conversation';
+export type CollaborationPurpose = 'general' | 'conversion' | 'automation' | 'plain';
 
 export type PrincipalType = 'human' | 'agent' | 'service';
 export type ParticipantRole = 'owner' | 'coordinator' | 'contributor' | 'reviewer' | 'observer';
@@ -464,6 +470,14 @@ export interface CollaborationRecord {
   kind: CollaborationKind;
   purpose: CollaborationPurpose;
   title: string;
+  /**
+   * US08 re-root: the unified session that owns admission and execution
+   * facts for this collaboration, or null while it still runs standalone
+   * under the legacy root. Binding is one-way (a collaboration never moves
+   * to a second session) — 协作加入不换会话. Binding FACTS live in the
+   * session event log; this pointer is authoritative for routing only.
+   */
+  sessionId: string | null;
   /** Optimistic-concurrency counter; the legacy rename CAS reads and bumps it. */
   version: number;
   createdAt: Date;

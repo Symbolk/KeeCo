@@ -316,12 +316,27 @@ export interface OfficeInvocationContext {
 }
 
 /**
+ * The facts an installation authorization decision is pinned to (V86):
+ * installation identity, capability, and the authenticated actor — every one
+ * sealed by the caller's trusted context, never decoded from tool input.
+ */
+export interface InstallationAuthorizationRequest {
+  readonly installationId: string;
+  readonly operation: string;
+  readonly actor: DocumentActor;
+  /** 'human' invocations may directly save; 'model' invocations must propose. */
+  readonly source: 'human' | 'model';
+}
+
+/**
  * Installation/operation authorization port: must be supplied by the
  * composition root (E01). Missing authorization is an explicit refusal —
- * the service never defaults to allowed.
+ * the service never defaults to allowed. Called on EVERY invocation before
+ * the store or any cached receipt is touched, so a revocation takes effect
+ * at the next dispatch.
  */
 export interface InstallationAuthorizer {
-  authorize(installationId: string, operation: string): Promise<boolean>;
+  authorize(request: InstallationAuthorizationRequest): Promise<boolean>;
 }
 
 export interface OfficeServiceOptions {
@@ -333,6 +348,24 @@ export interface OfficeServiceOptions {
   ) => Promise<{ document: Uint8Array; metadata: unknown }>;
   installationAuthorizer: InstallationAuthorizer;
   now?: () => Date;
+  /**
+   * Fired after a human edit, undo, composition, or confirmation commits a document
+   * version. The composition root propagates the commit as a session
+   * content relation (supersedes the base version → old validations go
+   * stale) and lets the related-artifact drains advance. The document
+   * commit precedes this call, so a propagation failure never rolls the
+   * version back — adapters that need durability must provide it
+   * themselves (outbox/queue), matching how document revision jobs work.
+   */
+  onHumanVersionCommitted?: (commit: {
+    documentId: string;
+    previousVersion: number;
+    version: number;
+    digest: string;
+    actor: DocumentActor;
+    receiptRef: string;
+    partial: boolean;
+  }) => Promise<void>;
 }
 
 export interface AttachmentsPort {
@@ -442,11 +475,15 @@ export class OfficeService {
     if (!context.actor || !context.installationId || !context.callId) throw invalidRequest();
     if (body.length === 0 || Buffer.byteLength(body, 'utf8') > MAX_CONTROL_BYTES)
       throw invalidRequest();
-    // Authorization happens BEFORE touching the store or a cached receipt.
-    const allowed = await this.options.installationAuthorizer.authorize(
-      context.installationId,
-      operation
-    );
+    // Authorization happens BEFORE touching the store or a cached receipt,
+    // and is re-evaluated per dispatch — a revocation lands on the NEXT
+    // invocation, never only on process start (V86).
+    const allowed = await this.options.installationAuthorizer.authorize({
+      installationId: context.installationId,
+      operation,
+      actor: context.actor,
+      source: context.source
+    });
     if (!allowed)
       throw new OfficeServiceError(
         'permission_denied',
@@ -532,7 +569,7 @@ export class OfficeService {
         }
         documentId = `office-${documentDigest(Buffer.from(`${context.actor.tenantId}\u0000${context.actor.userId}\u0000${identity}`, 'utf8')).slice(0, 40)}`;
       }
-      return await this.options.store.transact(
+      const result = await this.options.store.transact(
         context.actor,
         documentId,
         mutation ? key : '',
@@ -549,6 +586,38 @@ export class OfficeService {
             guardedCompute
           )
       );
+      if (
+        ['confirm', 'transact', 'undo', 'compose'].includes(operation) &&
+        context.source !== 'model' &&
+        this.options.onHumanVersionCommitted &&
+        result &&
+        typeof result === 'object'
+      ) {
+        const committed = result as Record<string, unknown>;
+        if (
+          typeof committed['version'] === 'number' &&
+          typeof committed['digest'] === 'string' &&
+          (operation !== 'confirm' ||
+            (typeof committed['proposalId'] === 'string' &&
+              ['committed', 'partially_committed'].includes(String(committed['status']))))
+        ) {
+          await this.options
+            .onHumanVersionCommitted({
+              documentId,
+              previousVersion: committed['version'] - 1,
+              version: committed['version'],
+              digest: committed['digest'],
+              actor: context.actor,
+              receiptRef:
+                operation === 'confirm'
+                  ? `proposal:${String(committed['proposalId'])}`
+                  : `document-revision:${documentId}@v${committed['version']}:${committed['digest'].replace(/^sha256:/, '')}`,
+              partial: committed['status'] === 'partially_committed'
+            })
+            .catch(() => undefined); // Durable revision reconciliation repairs callback delivery.
+        }
+      }
+      return result;
     } finally {
       clearTimeout(windowTimer);
       context.signal?.removeEventListener('abort', onCallerAbort);
@@ -1705,7 +1774,7 @@ function capabilitiesView(): Record<string, unknown> {
         ? { commands: ['patchSourceRange', 'replaceSourceText'] }
         : {})
     })),
-    note: 'PPTX, DOCX, XLSX and source formats are available; PDF remains pending. XLSX styling and sorting are not mounted.'
+    note: 'Choose create.format explicitly (docx for Word, xlsx for spreadsheets, pptx for presentations). create.title sets the filename stem. Write the body after creation with compose or transact using the returned documentId, version and digest, then inspect. PDF supports reading and preview but not creation or editing. XLSX styling and sorting are not mounted.'
   };
 }
 

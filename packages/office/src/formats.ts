@@ -76,7 +76,7 @@ export const FORMATS: Record<OfficeFormat, FormatDescriptor> = {
     editable: false,
     composable: false,
     creatable: false,
-    available: false
+    available: true
   },
   markdown: {
     name: 'markdown',
@@ -128,6 +128,9 @@ const SOURCE_EXTENSIONS = new Map<string, OfficeFormat>([
     'tsx',
     'js',
     'jsx',
+    'html',
+    'htm',
+    'css',
     'mjs',
     'cjs',
     'py',

@@ -1,16 +1,7 @@
-import {
-  Bell,
-  BookOpen,
-  Brain,
-  CalendarClock,
-  House,
-  LayoutGrid,
-  SquarePen,
-  Workflow,
-  type LucideIcon
-} from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
+import { applicationCatalog, type ApplicationId } from '../../shared/applications/catalog';
 
-export type AppRootNavAction = 'new-collaboration' | 'automation';
+export type AppRootNavAction = 'automation';
 
 export interface AppRootNavItem {
   key: string;
@@ -21,79 +12,38 @@ export interface AppRootNavItem {
   action?: AppRootNavAction;
 }
 
-export const appNavItems: AppRootNavItem[] = [
-  {
-    key: 'desktop',
-    label: '桌面',
-    description: '回到 KeeCo 工作空间',
-    icon: House,
-    to: '/'
-  },
-  {
-    key: 'new-collaboration',
-    label: '发起协作',
-    description: '进入协作空间，开始一项新协作',
-    icon: SquarePen,
-    to: '/agent',
-    action: 'new-collaboration'
-  },
-  {
-    key: 'automation',
-    label: '自动任务',
-    description: '按计划自动执行重复任务',
-    icon: CalendarClock,
-    to: '/automations',
-    action: 'automation'
-  },
-  {
-    key: 'conversion',
-    label: '能力转化',
-    description: '把已有材料转化成可调用的平台能力',
-    icon: Workflow,
-    to: '/?purpose=conversion'
-  },
-  {
-    key: 'market',
-    label: '插件•技能',
-    description: '浏览智能体、模型、插件、技能与工作流',
-    icon: LayoutGrid,
-    to: '/market'
-  },
-  {
-    key: 'knowledge',
-    label: '知识库',
-    description: '管理可供智能体检索的知识',
-    icon: BookOpen,
-    to: '/knowledge'
-  },
-  {
-    key: 'memory',
-    label: '记忆',
-    description: '个人知识与长期记忆',
-    icon: Brain,
-    to: '/memory'
-  },
-  {
-    key: 'notifications',
-    label: '通知中心',
-    description: '查看与你相关的消息与提醒',
-    icon: Bell,
-    to: '/notifications'
-  }
-];
+const rootApplications = [
+  'desktop',
+  'session',
+  'automation',
+  'conversion',
+  'market',
+  'knowledge',
+  'memory',
+  'notifications'
+] as const satisfies readonly ApplicationId[];
+export const appNavItems: AppRootNavItem[] = rootApplications.map((key) => {
+  const application = applicationCatalog[key];
+  return {
+    key,
+    label: application.name,
+    description: application.description,
+    icon: application.icon,
+    to: key === 'market' ? '/market' : key === 'memory' ? '/memory' : application.href,
+    ...(key === 'automation' ? { action: 'automation' as const } : {})
+  };
+});
 
-export const appNavPlanningCopy: Record<Exclude<AppRootNavAction, 'new-collaboration'>, string> = {
-  automation: '打开自动任务'
+export const appNavPlanningCopy: Record<AppRootNavAction, string> = {
+  automation: `打开${applicationCatalog.automation.name}`
 };
 
 export function isAppRootNavActive(item: AppRootNavItem, pathname: string, search = ''): boolean {
-  if (item.key === 'desktop') return pathname === '/' && !search;
-  const purpose = new URLSearchParams(search).get('purpose')?.trim();
-  if (item.key === 'new-collaboration') {
-    const cid = new URLSearchParams(search).get('cid')?.trim();
-    if (cid || purpose === 'conversion' || purpose === 'automation') return false;
-    return pathname === '/agent' || (pathname === '/' && Boolean(search));
+  if (item.key === 'desktop') return (pathname === '/' || pathname === '/desktop') && !search;
+  if (item.key === 'session') {
+    return pathname === '/session' || pathname.startsWith('/session/');
   }
+  const purpose = new URLSearchParams(search).get('purpose')?.trim();
   if (item.key === 'automation' && pathname === '/' && purpose === 'automation') return true;
   if (item.key === 'market') {
     return (

@@ -2,6 +2,19 @@ import type { DriverTranscriptEntry } from './domain/driver.js';
 import type { ExecutionPrincipal } from './execution/binding.js';
 import type { ModelToolSpec } from './execution/model.js';
 
+/** Authorized, immutable Session history captured before Run admission. */
+export interface RunSessionContext {
+  sessionId: string;
+  policyRevision: number;
+  digest: string;
+  sourceInputSeq: number;
+  sections: readonly {
+    role: 'input' | 'agent' | 'summary' | 'notice';
+    text: string;
+    inputId: string | null;
+  }[];
+}
+
 /** Server-issued public context identity; never accepted from RunSubmit wire. */
 export interface RunContextReference {
   kind: 'collaboration';

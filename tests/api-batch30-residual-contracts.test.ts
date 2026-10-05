@@ -311,8 +311,8 @@ const contracts: ContractCase[] = [
   {
     method: 'POST',
     url: '/api/runtime/v1/human-tasks/decisions',
-    status: 501,
-    body: { error: { code: 'business_operation_not_implemented', message: expect.any(String) } }
+    status: 503,
+    body: { error: { code: 'workflow_runtime_unavailable', message: expect.any(String) } }
   }
 ];
 

@@ -10,6 +10,8 @@ import {
   SPEC_CANONICAL_SUITE,
   WorkflowAuthoringService,
   WorkflowLifecycleService,
+  newWorkflowReleaseId,
+  workflowReleaseDigest,
   type AgentPlatformStore
 } from '@keeco/agent-platform';
 
@@ -209,6 +211,35 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       expect(revokedAgain.revocation.id).toBe(revoked.revocation.id);
     });
 
+    it('leaves no release when runtime pin insertion fails', async () => {
+      const h = await make();
+      const workflow = await createdWorkflow(h);
+      const { revision } = await approvedCandidate(h, workflow.id);
+      const first = await h.lifecycle.publishRelease({
+        tenantId: 't1',
+        workflowId: workflow.id,
+        revisionId: revision.id,
+        channel: 'stable',
+        environmentId: 'env-local',
+        actor: 'author-1'
+      });
+      const base = {
+        ...first.release,
+        id: newWorkflowReleaseId(),
+        channel: 'beta' as const
+      };
+      const release = { ...base, releaseDigest: workflowReleaseDigest(base) };
+      const collidingPins = {
+        ...first.runtimeRevision,
+        releaseId: release.id
+      };
+      await expect(h.store.commitWorkflowPublication(release, collidingPins)).rejects.toThrow();
+      expect(
+        (await h.store.listWorkflowReleases('t1', workflow.id)).map((row) => row.channel)
+      ).toEqual(['stable']);
+      expect(await h.store.getWorkflowRuntimeRevisionForRelease('t1', release.id)).toBeNull();
+    });
+
     it('denies admission when required evidence is missing or failed', async () => {
       const h = await make();
       const workflow = await createdWorkflow(h, SPEC_WITH_SUITE);
@@ -373,7 +404,7 @@ describePg('workflow production chain (PostgreSQL)', () => {
     cleanup.push(() => pool.end());
     await migrate(pool, resolve('migrations'), fileConfig.database.schema);
     await pool.query(
-      `TRUNCATE agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
+      `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
        agent_candidate_artifacts, agent_construction_artifacts,
        agent_artifact_revisions, agent_candidate_sources,
        agent_construction_step_evidence, agent_construction_resolution_items,

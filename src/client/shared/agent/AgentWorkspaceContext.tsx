@@ -16,7 +16,7 @@ import './AgentPage.css';
 
 export type AgentWorkspaceResponseLanguage = 'zh-CN' | 'en-US' | 'ja-JP' | 'auto';
 export type AgentWorkspaceThinkingMode = 'off' | 'low' | 'medium' | 'high' | 'ultra';
-export type AgentWorkspaceChatRole = 'user' | 'assistant';
+export type AgentWorkspaceChatRole = import('./messageRole').AgentChatRole;
 export type AgentCollaborationStatus = 'idle' | 'running' | 'completed' | 'failed';
 export type AgentProcessKind =
   | 'reasoning'

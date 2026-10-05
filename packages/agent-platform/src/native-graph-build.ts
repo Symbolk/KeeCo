@@ -1,9 +1,6 @@
 import { createHash } from 'node:crypto';
-import {
-  compileGraphPlan,
-  GraphPlanError,
-  GRAPH_PLAN_VERSION
-} from '@keeco/agent-runtime/graph-plan';
+import { GRAPH_PLAN_VERSION } from '@keeco/agent-runtime/graph-plan';
+import { compileGraphSource } from '@keeco/agent-runtime/graph';
 import { canonicalizeSpec, parseAgentSpec } from './spec.js';
 import { isGraphAgentSpec } from './graph-definition/index.js';
 import { authorityDigest, newCandidateId, type AgentCandidateRecord } from './lifecycle.js';
@@ -60,13 +57,16 @@ export function compileNativeGraphBuild(
 
   // Compile from the source BEFORE adding its own artifact reference. The plan
   // digest must not depend on a candidate containing that same artifact digest.
-  let plan;
-  try {
-    plan = compileGraphPlan(spec);
-  } catch (error) {
-    if (!(error instanceof GraphPlanError)) throw error;
-    throw new AgentPlatformError('native_graph_invalid', `${error.code}: ${error.message}`);
+  // W01: compile failures surface as LOCATED diagnostics (code + JSON path),
+  // distinct from any execution failure — nothing dispatched, nothing built.
+  const compiled = compileGraphSource(spec);
+  if (!compiled.ok) {
+    const located = compiled.diagnostics
+      .map((diagnostic) => `${diagnostic.code} ${diagnostic.path}: ${diagnostic.message}`)
+      .join('; ');
+    throw new AgentPlatformError('native_graph_invalid', located);
   }
+  const plan = compiled.plan;
   const report = (check: string, result: string, details: unknown) => ({
     schema: NATIVE_GRAPH_BUILD_VERSION,
     check,

@@ -26,6 +26,11 @@ export interface InstallationPatch {
 export interface PluginPlatformStore {
   insertPackage(record: PluginPackageRecord): Promise<void>;
   findPackage(tenantId: string, id: string): Promise<PluginPackageRecord | undefined>;
+  /**
+   * R07: seal the installed content identity (tree digest) on a package —
+   * written when content lands in the harness package store.
+   */
+  sealContentDigest(tenantId: string, packageId: string, contentDigest: string): Promise<void>;
   /** Exact (namespace, key, version) lookup — the dependency resolution read. */
   findPackageVersion(
     tenantId: string,

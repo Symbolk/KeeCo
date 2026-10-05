@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError } from '../api/errors';
-import { createClientRandomId } from '../api/idempotency';
+import { createClientCorrelationToken } from '../api/idempotency';
 import {
   downloadOfficeAttachment,
   fetchOfficeCapabilities,
@@ -173,7 +173,8 @@ export function useOfficeSession(source: OfficeSource) {
     setLoading(true);
     setError('');
     const id = source.documentId || source.attachmentId || '';
-    if (openIdentity.current.id !== id) openIdentity.current = { id, key: createClientRandomId() };
+    if (openIdentity.current.id !== id)
+      openIdentity.current = { id, key: createClientCorrelationToken() };
     void (async () => {
       const opened = source.documentId
         ? { documentId: source.documentId }
@@ -420,7 +421,7 @@ export function useOfficeSession(source: OfficeSource) {
           commands,
           ...(expected ? { baseVersion: expected.version, baseDigest: expected.digest } : {})
         },
-        key: createClientRandomId()
+        key: createClientCorrelationToken()
       });
       if (!saved && !pending.current) {
         setStaged((previous) => ({ ...previous, [key]: commands }));
@@ -560,7 +561,7 @@ export function useOfficeSession(source: OfficeSource) {
             ? { baseVersion: sourceBaseline.version, baseDigest: sourceBaseline.digest }
             : {})
         },
-        key: createClientRandomId()
+        key: createClientCorrelationToken()
       });
       if (!saved) return false;
     }
@@ -589,7 +590,7 @@ export function useOfficeSession(source: OfficeSource) {
           ? { baseVersion: sourceBaseline.version, baseDigest: sourceBaseline.digest }
           : {})
       },
-      key: createClientRandomId()
+      key: createClientCorrelationToken()
     });
   };
   const keepDraft = async () => {

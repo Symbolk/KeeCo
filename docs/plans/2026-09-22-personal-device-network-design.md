@@ -1,6 +1,13 @@
 # KeeCo 个人设备网络与端云协作设计
 
 > **统一入口：** 产品流程、自动配置补齐、持续同步、共享及协作、工程交付与验收以[多端统一产品及实施规格](2026-09-22-multi-device-product-spec.md)为准。本篇保留为专题依据；此前分轮追加的优先级或阶段描述与统一规格冲突时不再生效。
+>
+> **2026-10-01 已被取代的条目（正文保留为历史依据，实施时不得照做）：**
+> - 第 1 节“官方 `cordis@4.0.0-rc.10`”、第 6 节“受信的官方 Cordis 插件”及图中“官方 Cordis”：改为仓库本地内核 `@keeco/cordis`，经 `packages/plugins` bundle → profile 装配预注册模块，见 [Cordis 设备互联方案 4.2](2026-09-23-cordis-device-network-design.md#42-使用仓库本地-cordis-内核)。
+> - 第 1 节“原 `src/client` 页面、交互、工具链保持不变”：统一 Session 范围内允许按 `CLAUDE.md` 调整前端数据流。
+> - 第 2 节“完整节点首期复用 PostgreSQL，C 端正式交付必须由安装流程管理本地 PG”：个人电脑默认改为 SQLite 轻量节点，PG 只用于完整节点，见[本地存储分层](2026-10-01-local-storage-tiers-design.md)。
+> - `packages/collaboration` 相关的分支汇合、外层协作与远端子任务适配：改为 Session delegation / participants，`@keeco/collaboration` 不再是最终运行时依赖。
+> - N0—N5 阶段编号：按[产品规格第 10 节对照表](2026-09-22-multi-device-product-spec.md#10-可执行交付清单)归入 D0—D5。
 
 状态：**设计增量，待分阶段实现和验收**。本次交付为产品、协议边界与实施方案，不代表组网、远程执行或移动客户端已经可用。实施顺序见[落地计划](2026-09-22-personal-device-network-implementation.md)。
 

@@ -9,8 +9,9 @@ import {
   type CollaborationResourceService,
   type OuterRunPrincipal,
   type OuterStatus,
-  type ResourceIngestion
-} from '@keeco/collaboration';
+  type ResourceIngestion,
+  type SessionResourceMirror
+} from './collaboration-legacy-vocabulary.js';
 import { isBindingIntact, toolUserArguments, type ExecutionBinding } from '@keeco/agent-runtime';
 import { FORMATS, isOfficeFormat } from '@keeco/office';
 import { nativeRuns } from './collaboration-native-links.js';
@@ -55,7 +56,11 @@ export class PgCollaborationResourceProjection implements CollaborationResourceP
     private readonly pool: Pool,
     private readonly resources: CollaborationResourceService,
     private readonly authorizeActor: (actor: CollaborationReadActor) => Promise<boolean>,
-    private readonly documentResources: PgCollaborationResources | null = null
+    private readonly documentResources: PgCollaborationResources | null = null,
+    /** US09: mirrors the exact base version each verified call was
+     * CAS-checked against as a session execution_read link. Unwired or
+     * unbound collaborations are skipped by the adapter. */
+    private readonly sessionLinks: SessionResourceMirror | null = null
   ) {}
 
   private async outer(id: string): Promise<Outer | null> {
@@ -104,7 +109,20 @@ export class PgCollaborationResourceProjection implements CollaborationResourceP
 
   async refresh(runId: string): Promise<void> {
     const run = await this.outer(runId);
-    if (!run || !isTerminalOuter(run.status) || run.principal?.subjectKind !== 'user') return;
+    if (!run || !isTerminalOuter(run.status)) return;
+    if (run.principal?.subjectKind !== 'user') {
+      // B08/G5: a terminal run without a user principal can never be attributed
+      // to a first-party reader. Jobs are enqueued for user principals, so a
+      // due job here means the principal changed after enqueue — retire it
+      // with an explicit durable reason instead of silently re-selecting it
+      // forever (the enqueue trigger self-heals the row if a later user
+      // principal version re-enqueues it).
+      await this.pool.query(
+        `UPDATE collaboration_resource_projection_jobs SET last_error='resource_projection_principal_not_user',available_at=now()+interval '1 day' WHERE run_id=$1 AND available_at<=now()`,
+        [run.id]
+      );
+      return;
+    }
     if (
       !(
         await this.pool.query(
@@ -280,7 +298,8 @@ export class PgCollaborationResourceProjection implements CollaborationResourceP
       )
         unavailable();
       const tool = binding.tools.find((tool) => tool.capability === call.capability_id);
-      const operation = toolUserArguments(call.input)['operation'];
+      const arguments_ = toolUserArguments(call.input);
+      const operation = arguments_['operation'];
       if (
         !tool ||
         tool.capabilityVersion !== call.capability_version ||
@@ -316,6 +335,35 @@ export class PgCollaborationResourceProjection implements CollaborationResourceP
           ? suppliedName
           : `未命名文档${FORMATS[format].extension}`;
       if (!resourceText(name, 255)) unavailable();
+      if (this.sessionLinks) {
+        // US09 execution_read: the base (documentId, baseVersion, baseDigest)
+        // the call's CAS was checked against IS the exact version this step
+        // actually read. Durable and idempotent (session link dedup); a
+        // mirror failure keeps the job queued so the next drain retries.
+        const baseDocumentId = arguments_['documentId'];
+        const baseVersion = arguments_['baseVersion'];
+        const baseDigest = arguments_['baseDigest'];
+        if (
+          typeof baseDocumentId === 'string' &&
+          resourceId(baseDocumentId) &&
+          typeof baseVersion === 'number' &&
+          Number.isSafeInteger(baseVersion) &&
+          baseVersion >= 1 &&
+          typeof baseDigest === 'string' &&
+          /^sha256:[a-f0-9]{64}$/.test(baseDigest)
+        ) {
+          await this.sessionLinks.mirrorResource({
+            collaborationId: run.collaboration_id,
+            actorType: 'service',
+            actorId: `run:${run.id}`,
+            relation: 'execution_read',
+            resourceId: `document:${baseDocumentId}`,
+            versionRef: `v${baseVersion}`,
+            digest: baseDigest,
+            sourceRef: `call:${call.id}`
+          });
+        }
+      }
       sources.push({
         collaborationId: run.collaboration_id,
         runId: run.id,

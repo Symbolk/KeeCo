@@ -1,0 +1,3 @@
+- insert:
+    - id: v04-row
+      name: '@example/v04-plugin'

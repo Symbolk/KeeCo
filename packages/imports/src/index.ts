@@ -366,7 +366,7 @@ export { toPluginPackageRegistration } from './handoff.js';
 export type { EcosystemPackageRegistration } from './handoff.js';
 
 export * from './standard/types.js';
-export { parseAgentSkill } from './standard/skill.js';
+export { parseAgentSkill, STANDARD_SKILL_NAME_PATTERN } from './standard/skill.js';
 export { parseAgentPluginMcp } from './standard/mcp.js';
 export { parseAgentPluginPackage } from './standard/package.js';
 export { readAgentPluginDirectory } from './standard/reader.js';

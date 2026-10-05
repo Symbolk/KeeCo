@@ -464,7 +464,7 @@ export function createInitialAgentSpec(input: InitialAgentSpecInput): AgentSpec 
     experience: {
       surfaces: [{ id: 'chat', kind: 'chat', title: input.name.trim() }]
     },
-    evaluationPolicy: { requiredSuites: ['safety'] },
+    evaluationPolicy: { requiredSuites: [] },
     observabilityPolicy: {
       traceLevel: 'node',
       logRetentionDays: 30,
@@ -563,7 +563,9 @@ export function createInitialWorkflowSpec(input: InitialWorkflowSpecInput): Work
       networkPolicy: input.sandbox ? 'declared' : 'denied',
       sandbox: input.sandbox
     },
-    evaluationPolicy: { requiredSuites: ['safety'] },
+    // Use the lifecycle service's executable structural validation by default.
+    // Additional suites require an explicitly configured validation process.
+    evaluationPolicy: { requiredSuites: [] },
     observabilityPolicy: {
       traceLevel: 'node',
       logRetentionDays: 30,
@@ -634,7 +636,7 @@ export function createGuidedWorkflowSpec(input: InitialWorkflowSpecInput): Workf
  * the usual case. Prompt remains available for reusable/deterministic template
  * composition inside an independently authored Workflow.
  */
-export function createRunnableAssistantSpec(input: RunnableAgentSpecInput): AgentSpec {
+export function createRunnableAgentSpec(input: RunnableAgentSpecInput): AgentSpec {
   const spec = createInitialAgentSpec(input);
   const dependencyId = normalizeModelDependencyID(input.modelCatalogId);
   const goal = input.goal.trim();

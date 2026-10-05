@@ -77,7 +77,7 @@ export default function MemoryPluginFilesPanel({
       }
     >
       {!enabled ? (
-        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选插件当前不可用" />
+        <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="所选连接当前不可用" />
       ) : root.isLoading ? (
         <Spin />
       ) : root.error ? (

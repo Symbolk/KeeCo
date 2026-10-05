@@ -1,4 +1,11 @@
 import { z } from 'zod';
+export * from './execution-options.js';
+import {
+  toolApprovalModeSchema,
+  modelParameterSelectionsSchema,
+  thinkingEffortSchema,
+  speedPreferenceSchema
+} from './execution-options.js';
 export * from './collaboration-work.js';
 
 export const eventSchema = z.object({
@@ -97,26 +104,11 @@ export const runBudgetSchema = z.strictObject({
 });
 export type RunBudget = z.infer<typeof runBudgetSchema>;
 
-export const toolApprovalModeSchema = z.enum(['always_ask', 'on_demand', 'full_access']);
-export type ToolApprovalMode = z.infer<typeof toolApprovalModeSchema>;
-
 export const toolApprovalDecisionSchema = z.strictObject({
   requestDigest: z.string().regex(/^[a-f0-9]{64}$/),
   decision: z.enum(['approved', 'rejected'])
 });
 
-export const modelParameterSelectionsSchema = z
-  .record(
-    z
-      .string()
-      .max(96)
-      .regex(/^[a-z][A-Za-z0-9]*(?:\.[a-z][A-Za-z0-9]*)+$/),
-    z.union([z.string().max(1024), z.number().finite(), z.boolean()])
-  )
-  .refine((value) => Object.keys(value).length <= 32);
-
-export const thinkingEffortSchema = z.enum(['low', 'standard', 'high']);
-export const speedPreferenceSchema = z.enum(['fast', 'balanced', 'stable']);
 export const collaborationDefaultsSchema = z.strictObject({
   modelPreference: z.string().trim().max(256),
   permissionMode: toolApprovalModeSchema,
@@ -328,6 +320,8 @@ export const collaborationPublicSchema = z.strictObject({
   kind: collaborationKindSchema,
   purpose: collaborationPurposeSchema,
   title: z.string(),
+  /** US08 one-way session binding; null while unbound. */
+  sessionId: z.string().min(1).max(128).nullable(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime()
 });
@@ -470,3 +464,14 @@ export type SubmitInput = z.infer<typeof submitInputSchema>;
 
 export * from './identity.js';
 export * from './collaboration-protocol.js';
+export * from './session.js';
+export * from './session-inputs.js';
+export * from './session-plugins.js';
+export * from './session-events.js';
+export * from './session-resources.js';
+export * from './skill-hub.js';
+
+export * from './session-activity.js';
+export * from './session-a2ui.js';
+
+export * from './session-document.js';

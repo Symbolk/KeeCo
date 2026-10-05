@@ -1,19 +1,21 @@
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { configSchema, loadConfig, type AppConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgRunStore, type ModelClient } from '@keeco/agent-runtime';
-import { composeExecutionWorker } from '@keeco/execution-plane';
+import { composeExecutionWorker, type ExecutionWorkerOptions } from '@keeco/execution-plane';
 import {
   cordisHost,
+  executionCompositionScope,
   openComposition,
   resolveProfile,
   workerBundle,
   workerCapabilityBundle,
   type Composition
 } from '@keeco/plugins';
+import { workerCommand } from '../apps/cli/src/worker.js';
 
 /**
  * O06/P17 independent execution worker: the same domain service, store
@@ -71,22 +73,38 @@ async function cleanLedger() {
   try {
     await migrate(pool, resolve('migrations'));
     await pool.query(
-      'TRUNCATE agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
+      'TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
     );
   } finally {
     await pool.end();
   }
 }
 
-async function submitRun(config: AppConfig, idempotencyKey: string, prompt: string) {
+async function submitRun(
+  config: AppConfig,
+  idempotencyKey: string,
+  prompt: string,
+  options: { tenantId?: string; workspaceId?: string; sealed?: boolean } = {}
+) {
   // Direct ledger submission (trusted-local profile: no binding): the run a
   // Gateway process accepted and this worker must pick up purely from PG.
   const pool = createPool(config.database!, () => {});
   try {
-    const store = new PgRunStore(pool);
+    const tenantId = options.tenantId ?? config.runtime.tenantId;
+    const workspaceId = options.workspaceId ?? config.runtime.workspaceId;
+    const store = new PgRunStore(
+      pool,
+      options.sealed
+        ? {
+            scope: executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId),
+            localPublicationId: null,
+            scopeFor: executionCompositionScope
+          }
+        : undefined
+    );
     const submitted = await store.submitRun({
-      tenantId: config.runtime.tenantId,
-      workspaceId: config.runtime.workspaceId,
+      tenantId,
+      workspaceId,
       runId: `run_${idempotencyKey}`,
       taskId: `task_${idempotencyKey}`,
       authority: config.runtime.authority,
@@ -153,6 +171,36 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
     ).rejects.toThrow(/requires database/);
   });
 
+  it('refuses a published worker without an exact fenced owner before opening resources', async () => {
+    const config = await makeConfig();
+    const scope = executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId);
+    for (const admission of [
+      { scope, localPublicationId: 'publication' },
+      {
+        scope,
+        localPublicationId: 'publication',
+        owner: { ownerId: 'node', fence: 0 }
+      },
+      {
+        scope,
+        localPublicationId: 'publication',
+        owner: { ownerId: 'node', fence: 1 },
+        scopeFor: () => 'wrong-scope'
+      }
+    ]) {
+      await expect(
+        composeExecutionWorker({
+          context: new Context(),
+          config,
+          trustedLocal: true,
+          compositionAdmission: admission as NonNullable<
+            ExecutionWorkerOptions['compositionAdmission']
+          >
+        })
+      ).rejects.toThrow('Published execution worker requires an exact fenced composition owner');
+    }
+  });
+
   it('refuses an Office-enabled worker without an application Cordis mount', async () => {
     const config = configSchema.parse({
       ...(await makeConfig()),
@@ -161,6 +209,102 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
     await expect(composeExecutionWorker({ context: new Context(), config })).rejects.toThrow(
       /Cordis Office mount/u
     );
+  });
+
+  it('leaves a bootstrap-owned pool open after normal close and failed preparation', async () => {
+    const config = await makeConfig();
+    const pool = createPool(config.database!, () => {});
+    try {
+      const worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        pool,
+        trustedLocal: true
+      });
+      await worker.close();
+      expect((await pool.query('SELECT 1 AS alive')).rows[0]?.alive).toBe(1);
+      await expect(
+        composeExecutionWorker({
+          context: new Context(),
+          config,
+          pool,
+          trustedLocal: true,
+          mountCapability: async () => {
+            throw new Error('candidate mount failed');
+          }
+        })
+      ).rejects.toThrow('candidate mount failed');
+      expect((await pool.query('SELECT 1 AS alive')).rows[0]?.alive).toBe(1);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  it('runs the CLI bootstrap with its pool alive through composition disposal', async () => {
+    const config = await makeConfig();
+    await expect(workerCommand(['--once', '--trusted-local'], config)).resolves.toBeUndefined();
+  });
+
+  it('releases activated capability owners when a later candidate mount fails', async () => {
+    const config = await makeConfig();
+    let budget: Context['budget'] | undefined;
+    let document: Context['document'] | undefined;
+    await expect(
+      composeExecutionWorker({
+        context: new Context(),
+        config,
+        trustedLocal: true,
+        mountCapability: async (scope, registration) => {
+          if (registration.name === '@keeco/agent-context')
+            throw new Error('candidate context failed');
+          const fiber = scope.plugin(registration.plugin, registration.config);
+          await fiber;
+          if (registration.name === '@keeco/execution-plane/budget') budget = scope.budget;
+          if (registration.name === '@keeco/document') document = scope.document;
+          return fiber;
+        }
+      })
+    ).rejects.toThrow('candidate context failed');
+    expect(budget?.released).toBe(true);
+    expect(document?.released).toBe(true);
+    await expect(
+      budget?.quota.checkRequest({ tenantId: 'tenant', subject: 'test', limit: 1, windowMs: 1000 })
+    ).rejects.toThrow(/closed/u);
+  });
+
+  it('reports cleanup failure together with the candidate activation error', async () => {
+    const config = await makeConfig();
+    const ownedFibers: Array<{ dispose(): Promise<unknown> }> = [];
+    const diagnostics: string[] = [];
+    const result = composeExecutionWorker({
+      context: new Context(),
+      config,
+      trustedLocal: true,
+      onLog: (message) => diagnostics.push(message),
+      mountCapability: async (scope, registration) => {
+        if (registration.name === '@keeco/agent-context')
+          throw new Error('candidate context failed');
+        const fiber = scope.plugin(registration.plugin, registration.config);
+        await fiber;
+        ownedFibers.push(fiber);
+        if (registration.name === '@keeco/execution-plane/budget')
+          vi.spyOn(scope.budget, 'close').mockRejectedValueOnce(new Error('budget dispose failed'));
+        return fiber;
+      }
+    });
+    try {
+      const failure: unknown = await result.catch((error: unknown) => error);
+      expect(failure).toBeInstanceOf(AggregateError);
+      const aggregate = failure as AggregateError;
+      expect(aggregate.message).toMatch(/cleanup was incomplete: budget-host/u);
+      expect(aggregate.errors).toEqual([
+        expect.objectContaining({ message: 'candidate context failed' }),
+        expect.objectContaining({ message: 'budget dispose failed' })
+      ]);
+      expect(diagnostics).toContain('worker preparation cleanup failed (budget-host)');
+    } finally {
+      await Promise.allSettled(ownedFibers.map((fiber) => fiber.dispose()));
+    }
   });
 
   it('executes a ledger-submitted run end-to-end through one drain pass', async () => {
@@ -189,6 +333,42 @@ describe.skipIf(!hasDatabase)('O06 execution worker (PostgreSQL)', () => {
         await pool.end();
       }
     } finally {
+      await worker.close();
+    }
+  });
+
+  it('dispatches a sealed static Run from another unpublished workspace', async () => {
+    const config = await makeConfig();
+    const model = new BlockingModel();
+    const worker = await composeExecutionWorker({
+      context: new Context(),
+      config,
+      trustedLocal: true,
+      modelClient: model,
+      compositionAdmission: {
+        scope: executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId),
+        localPublicationId: null,
+        scopeFor: executionCompositionScope
+      }
+    });
+    try {
+      const runId = await submitRun(config, 'worker-other-workspace', 'hello', {
+        tenantId: 'worker-other-tenant',
+        workspaceId: 'worker-other-workspace',
+        sealed: true
+      });
+      const pass = worker.runOnce();
+      await waitFor(() => model.started === 1);
+      model.releaseAll();
+      expect(await pass).toBe(1);
+      const pool = createPool(config.database!, () => {});
+      try {
+        expect((await new PgRunStore(pool).getRun(runId))?.status).toBe('running');
+      } finally {
+        await pool.end();
+      }
+    } finally {
+      model.releaseAll();
       await worker.close();
     }
   });

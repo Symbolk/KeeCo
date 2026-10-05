@@ -1,4 +1,4 @@
-import { Bot, FileText, ListChecks, MessageSquare, Users } from 'lucide-react';
+import { Bot, ChevronRight, FileText, ListChecks, MessageSquare, Users } from 'lucide-react';
 import type { CollaborationRunView } from '@tlaic/shared/api';
 import { AgentMessageContent } from '@tlaic/shared/agent';
 import {
@@ -6,8 +6,9 @@ import {
   type CollaborationInteractionItem
 } from './collaborationMessageTimeline';
 import { collaborationPrimaryItems } from './collaborationPrimaryProjection';
-import { CollaborationRunInvocationTrace } from './CollaborationRunInvocationTrace';
-import { assistantVisibleText } from './assistantVisibleText';
+import { collaborationAgentPresentation } from './collaborationAgentPresentation';
+import { CollaborationInlineProcess } from './CollaborationInlineProcess';
+import { CollaborationInteractionMessage } from './CollaborationInteractionMessage';
 import './CollaborationTrajectory.css';
 
 /** Chat and trajectory consume the same durable message projection. */
@@ -78,7 +79,7 @@ export function CollaborationTrajectory({
                     </div>
                   </li>
                 ) : null}
-                {timeline.map((message) => {
+                {timeline.map((message, messageIndex) => {
                   if (message.kind === 'interaction')
                     return (
                       <li key={message.id} className="collaboration-trajectory__event is-decision">
@@ -87,7 +88,7 @@ export function CollaborationTrajectory({
                         </span>
                         <div>
                           <strong>人工确认</strong>
-                          <p>{message.interaction.state}</p>
+                          <CollaborationInteractionMessage item={message.interaction} />
                         </div>
                       </li>
                     );
@@ -107,53 +108,90 @@ export function CollaborationTrajectory({
                         </div>
                       </li>
                     );
-                  const author =
-                    run.steps.find((step) => step.id === message.stepId)?.agentName || '协作主持';
-                  const prose = assistantVisibleText(
-                    message.content ||
-                      message.deltas
-                        .filter((delta) => delta.kind === 'message')
-                        .map((delta) => delta.text)
-                        .join('')
-                  );
-                  const reasoning = message.deltas
-                    .filter((delta) => delta.kind === 'reasoning')
-                    .map((delta) => delta.text)
-                    .join('')
-                    .trim();
-                  if (!prose && !reasoning && !message.invocations.length && !message.statusOnly)
+                  const step = run.steps.find((item) => item.id === message.stepId);
+                  const author = step?.agentName || '协作主持';
+                  const active =
+                    !message.result &&
+                    !message.statusOnly &&
+                    (step
+                      ? run.status === 'running' && step.status === 'running'
+                      : run.status === 'planning' || run.status === 'running') &&
+                    !timeline
+                      .slice(messageIndex + 1)
+                      .some((item) => item.kind === 'agent' && item.stepId === message.stepId);
+                  const presentation = collaborationAgentPresentation(run, message, active);
+                  if (
+                    !presentation.content &&
+                    !presentation.prose &&
+                    !message.deltas.some((delta) => delta.kind === 'reasoning') &&
+                    !message.invocations.length &&
+                    !message.statusOnly
+                  )
                     return null;
                   return (
-                    <li key={message.id} className="collaboration-trajectory__event is-assistant">
+                    <li key={message.id} className="collaboration-trajectory__event is-agent">
                       <span className="collaboration-trajectory__marker">
                         <Bot size={14} aria-hidden />
                       </span>
                       <div className="collaboration-trajectory__event-body">
                         <strong>{author}</strong>
-                        {prose ? (
-                          <AgentMessageContent content={prose} hideAskHumanHelp hideSuggestions />
+                        {message.invocations.length ? (
+                          <small className="collaboration-trajectory__call-count">
+                            {message.invocations.length} 项调用
+                          </small>
+                        ) : null}
+                        <CollaborationInlineProcess
+                          run={run}
+                          message={message}
+                          active={active}
+                          running={active}
+                          renderMessage={
+                            presentation.showProcessMessage
+                              ? (text) => (
+                                  <AgentMessageContent
+                                    content={text}
+                                    hideAskHumanHelp
+                                    hideSuggestions
+                                  />
+                                )
+                              : undefined
+                          }
+                        />
+                        {presentation.revisedPublishedProse ? (
+                          <details className="collaboration-answer-process" aria-label="处理过程">
+                            <summary aria-label="处理过程">
+                              <span>处理过程</span>
+                              <span className="collaboration-answer-process-preview" aria-hidden>
+                                ·{' '}
+                                {presentation.prose.match(/^#{1,3}\s+(.+)$/mu)?.[1] ||
+                                  presentation.prose.split('\n').find((line) => line.trim())}
+                              </span>
+                              <span className="collaboration-answer-process-count">
+                                {Array.from(presentation.prose).length.toLocaleString()} 字
+                              </span>
+                              <ChevronRight
+                                size={14}
+                                aria-hidden
+                                className="collaboration-answer-process-chevron"
+                              />
+                            </summary>
+                            <div className="collaboration-answer-process-body">
+                              <AgentMessageContent
+                                content={presentation.prose}
+                                hideAskHumanHelp
+                                hideSuggestions
+                              />
+                            </div>
+                          </details>
+                        ) : null}
+                        {presentation.content ? (
+                          <AgentMessageContent
+                            content={presentation.content}
+                            hideAskHumanHelp
+                            hideSuggestions
+                          />
                         ) : message.statusOnly ? (
                           <p>正在处理…</p>
-                        ) : null}
-                        {reasoning ? (
-                          <details>
-                            <summary>思考过程</summary>
-                            <AgentMessageContent
-                              content={reasoning}
-                              hideAskHumanHelp
-                              hideSuggestions
-                            />
-                          </details>
-                        ) : null}
-                        {message.invocations.length ? (
-                          <details open className="collaboration-trajectory__calls">
-                            <summary>{message.invocations.length} 项调用</summary>
-                            <CollaborationRunInvocationTrace
-                              run={run}
-                              items={message.invocations}
-                              running={run.status === 'running'}
-                            />
-                          </details>
                         ) : null}
                       </div>
                     </li>

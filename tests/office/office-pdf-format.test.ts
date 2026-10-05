@@ -75,8 +75,74 @@ describe('PDF format groundwork', () => {
       code: 'packageInvalid'
     });
     expect(() => engine.apply()).toThrow(/not available/);
-    expect(FORMATS.pdf.available).toBe(false);
+    expect(FORMATS.pdf).toMatchObject({
+      available: true,
+      editable: false,
+      creatable: false,
+      composable: false
+    });
     expect(engine.capabilities()).toMatchObject({ editable: false, commands: [] });
+  });
+
+  test('opens and renders original PDF bytes while refusing creation and edits', async () => {
+    const source = pdfFixture(2);
+    const host = new ComputeHost({ maxWorkers: 1 });
+    const service = new OfficeService({
+      store: new InMemoryDocumentStore(),
+      compute: (job, signal) => host.run(job, signal),
+      attachments: {
+        read: async () => ({ name: 'source.pdf', content: source }),
+        publish: async (_actor, id, name) => ({ id, name })
+      },
+      installationAuthorizer: { authorize: async () => true }
+    });
+    const actor = { tenantId: 'tenant', userId: 'alice' };
+    try {
+      const opened = (await service.invoke(
+        actor,
+        'open',
+        JSON.stringify({ attachmentId: 'source' }),
+        'open-pdf'
+      )) as { documentId: string; version: number; digest: string; metadata: unknown };
+      expect(opened.metadata).toMatchObject({
+        pageCount: 2,
+        editable: false,
+        text: expect.stringContaining('Hello PDF')
+      });
+      const rendered = (await service.invoke(
+        actor,
+        'render',
+        JSON.stringify({ documentId: opened.documentId }),
+        ''
+      )) as { metadata: { pdfBytes: Uint8Array } };
+      expect(Buffer.from(rendered.metadata.pdfBytes)).toEqual(Buffer.from(source));
+      await expect(
+        service.invoke(
+          actor,
+          'create',
+          JSON.stringify({ title: 'new', format: 'pdf' }),
+          'create-pdf'
+        )
+      ).rejects.toBeTruthy();
+      await expect(
+        service.invoke(
+          actor,
+          'transact',
+          JSON.stringify({
+            documentId: opened.documentId,
+            baseVersion: opened.version,
+            baseDigest: opened.digest,
+            commands: JSON.stringify([
+              { type: 'addPdfNote', page: 1, xPt: 10, yPt: 10, text: 'no edits' }
+            ])
+          }),
+          'edit-pdf'
+        )
+      ).rejects.toBeTruthy();
+    } finally {
+      await service.close();
+      await host.dispose();
+    }
   });
 
   test('runs the asynchronous PDF reader inside the bounded compute host', async () => {

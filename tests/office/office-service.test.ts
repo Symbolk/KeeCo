@@ -575,7 +575,7 @@ describe('installation authorization and actor boundaries', () => {
       attachments: memoryAttachments(),
       compute: (job, signal) => computeHost.run(job, signal),
       installationAuthorizer: {
-        authorize: async (installationId, operation) =>
+        authorize: async ({ installationId, operation }) =>
           installationId === 'allowed' && ['create', 'inspect'].includes(operation)
       }
     });

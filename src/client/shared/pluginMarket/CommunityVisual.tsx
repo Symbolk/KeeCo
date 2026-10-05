@@ -1,13 +1,51 @@
 import { Plug } from 'lucide-react';
 import {
-  ProductDetail as CommunityProductDetail,
+  ProductDetail,
   type ProductCardProps,
+  type ProductDetailProps,
   type ProductListProps
 } from '@linkeedeck/plugin-ui';
 import { CatalogItem } from '../ui/CatalogItem';
 import './plugin-ui.css';
 
-export { CommunityProductDetail };
+const statusLabels: Record<string, string> = {
+  active: '已启用',
+  activating: '启用中',
+  available: '可用',
+  bound: '已连接',
+  degraded: '状态异常',
+  disabled: '已停用',
+  failed: '失败',
+  healthy: '健康',
+  installed: '已安装',
+  installing: '安装中',
+  pending: '等待中',
+  released: '已释放',
+  releasing: '释放中',
+  unavailable: '不可用',
+  unhealthy: '不健康',
+  unknown: '待确认'
+};
+
+export function CommunityProductDetail({ document, ...props }: ProductDetailProps) {
+  return (
+    <ProductDetail
+      {...props}
+      document={{
+        ...document,
+        context: {
+          ...document.context,
+          installation: document.context.installation
+            ? (statusLabels[document.context.installation] ?? document.context.installation)
+            : undefined,
+          health: document.context.health
+            ? (statusLabels[document.context.health] ?? document.context.health)
+            : undefined
+        }
+      }}
+    />
+  );
+}
 
 const sourceLabels = { bundled: '随平台', enterprise: '企业', community: '社区' } as const;
 

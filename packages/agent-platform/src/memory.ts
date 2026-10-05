@@ -52,7 +52,8 @@ import { isTerminalConstructionStatus, validConstructionTransition } from './con
 import type {
   PluginDefinitionRecord,
   PluginProviderRevisionRecord,
-  PluginResolutionRecord
+  PluginResolutionRecord,
+  WorkflowPluginResolutionRecord
 } from './plugin-resolution.js';
 import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
 import type { ValidationEvidenceRecord } from './validation-evidence.js';
@@ -851,9 +852,22 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     return Promise.resolve(structuredClone(rows));
   }
 
-  insertWorkflowRelease(
-    release: WorkflowProductionReleaseRecord
-  ): Promise<WorkflowProductionReleaseRecord | null> {
+  commitWorkflowPublication(
+    release: WorkflowProductionReleaseRecord,
+    runtimeRevision: WorkflowRuntimeRevisionRecord
+  ): Promise<{
+    release: WorkflowProductionReleaseRecord;
+    runtimeRevision: WorkflowRuntimeRevisionRecord;
+    replayed: boolean;
+  }> {
+    if (
+      runtimeRevision.tenantId !== release.tenantId ||
+      runtimeRevision.workflowId !== release.workflowId ||
+      runtimeRevision.releaseId !== release.id ||
+      runtimeRevision.revisionId !== release.revisionId ||
+      runtimeRevision.revisionDigest !== release.revisionDigest
+    )
+      return Promise.reject(new AgentPlatformError('agent_invalid', 'publication pins mismatch'));
     const duplicate = [...this.workflowReleases.values()].find(
       (row) =>
         row.tenantId === release.tenantId &&
@@ -861,9 +875,40 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
         row.revisionId === release.revisionId &&
         row.channel === release.channel
     );
-    if (duplicate) return Promise.resolve(null);
+    if (duplicate) {
+      const prior = [...this.workflowRuntimeRevisions.values()].find(
+        (row) => row.tenantId === release.tenantId && row.releaseId === duplicate.id
+      );
+      if (!prior)
+        return Promise.reject(
+          new AgentPlatformError(
+            'workflow_runtime_revision_not_found',
+            'runtime revision missing for replayed release'
+          )
+        );
+      return Promise.resolve({
+        release: structuredClone(duplicate),
+        runtimeRevision: structuredClone(prior),
+        replayed: true
+      });
+    }
+    const key = this.key(runtimeRevision.tenantId, runtimeRevision.id);
+    if (
+      this.workflowRuntimeRevisions.has(key) ||
+      [...this.workflowRuntimeRevisions.values()].some(
+        (row) => row.tenantId === release.tenantId && row.releaseId === release.id
+      )
+    )
+      return Promise.reject(
+        new AgentPlatformError('agent_invalid', 'workflow runtime revision already exists')
+      );
     this.workflowReleases.set(this.key(release.tenantId, release.id), structuredClone(release));
-    return Promise.resolve(structuredClone(release));
+    this.workflowRuntimeRevisions.set(key, structuredClone(runtimeRevision));
+    return Promise.resolve({
+      release: structuredClone(release),
+      runtimeRevision: structuredClone(runtimeRevision),
+      replayed: false
+    });
   }
 
   getWorkflowRelease(
@@ -907,16 +952,6 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
       (row) => row.tenantId === tenantId && row.releaseId === releaseId
     );
     return Promise.resolve(structuredClone(found ?? null));
-  }
-
-  insertWorkflowRuntimeRevision(revision: WorkflowRuntimeRevisionRecord): Promise<void> {
-    const key = this.key(revision.tenantId, revision.id);
-    if (this.workflowRuntimeRevisions.has(key))
-      return Promise.reject(
-        new AgentPlatformError('agent_invalid', 'workflow runtime revision id already exists')
-      );
-    this.workflowRuntimeRevisions.set(key, structuredClone(revision));
-    return Promise.resolve();
   }
 
   getWorkflowRuntimeRevision(
@@ -1296,6 +1331,7 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
   private readonly pluginDefinitions = new Map<string, PluginDefinitionRecord>();
   private readonly pluginProviders = new Map<string, PluginProviderRevisionRecord>();
   private readonly pluginResolutions = new Map<string, PluginResolutionRecord>();
+  private readonly workflowPluginResolutions = new Map<string, WorkflowPluginResolutionRecord>();
 
   createOrGetPluginDefinition(
     definition: PluginDefinitionRecord
@@ -1356,6 +1392,65 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     return Promise.resolve({ resolution: structuredClone(resolution), created: true });
   }
 
+  async createOrGetPluginResolutionsBatch(
+    resolutions: readonly PluginResolutionRecord[]
+  ): Promise<PluginResolutionRecord[]> {
+    if (resolutions.length === 0) return Promise.resolve([]);
+    const { tenantId, candidateId } = resolutions[0]!;
+    const requested = new Map<string, PluginResolutionRecord>();
+    const ids = new Set<string>();
+    for (const resolution of resolutions) {
+      if (
+        resolution.tenantId !== tenantId ||
+        resolution.candidateId !== candidateId ||
+        requested.has(resolution.bindingId) ||
+        ids.has(resolution.id)
+      )
+        throw new AgentPlatformError(
+          'plugin_resolution_binding_conflict',
+          'Candidate plugin resolution set is inconsistent.'
+        );
+      requested.set(resolution.bindingId, resolution);
+      ids.add(resolution.id);
+    }
+    const existing = [...this.pluginResolutions.values()].filter(
+      (resolution) => resolution.tenantId === tenantId && resolution.candidateId === candidateId
+    );
+    if (existing.length > 0) {
+      if (
+        existing.length !== requested.size ||
+        existing.some(
+          (resolution) =>
+            requested.get(resolution.bindingId)?.resolutionDigest !== resolution.resolutionDigest
+        )
+      )
+        throw new AgentPlatformError(
+          'plugin_resolution_binding_conflict',
+          'Candidate plugin resolution set conflicts with stored content.'
+        );
+      return Promise.resolve(
+        structuredClone(existing.sort((a, b) => a.bindingId.localeCompare(b.bindingId)))
+      );
+    }
+    if (
+      resolutions.some((resolution) =>
+        this.pluginResolutions.has(this.key(tenantId, resolution.id))
+      )
+    )
+      throw new AgentPlatformError(
+        'plugin_resolution_binding_conflict',
+        'Candidate plugin resolution ID conflicts with stored content.'
+      );
+    for (const resolution of resolutions)
+      this.pluginResolutions.set(
+        this.key(resolution.tenantId, resolution.id),
+        structuredClone(resolution)
+      );
+    return Promise.resolve(
+      structuredClone([...resolutions].sort((a, b) => a.bindingId.localeCompare(b.bindingId)))
+    );
+  }
+
   listPluginResolutions(tenantId: string, candidateId: string): Promise<PluginResolutionRecord[]> {
     const rows = [...this.pluginResolutions.values()]
       .filter(
@@ -1367,6 +1462,89 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
           return a.providerRevisionId < b.providerRevisionId ? -1 : 1;
         return a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
       });
+    return Promise.resolve(structuredClone(rows));
+  }
+
+  async createOrGetWorkflowPluginResolutionsBatch(
+    resolutions: readonly WorkflowPluginResolutionRecord[]
+  ): Promise<WorkflowPluginResolutionRecord[]> {
+    if (resolutions.length === 0) return Promise.resolve([]);
+    const { tenantId, candidateId, workflowId, candidateDigest } = resolutions[0]!;
+    const requested = new Map<string, WorkflowPluginResolutionRecord>();
+    const ids = new Set<string>();
+    for (const resolution of resolutions) {
+      if (
+        resolution.tenantId !== tenantId ||
+        resolution.candidateId !== candidateId ||
+        resolution.workflowId !== workflowId ||
+        resolution.candidateDigest !== candidateDigest ||
+        requested.has(resolution.bindingId) ||
+        ids.has(resolution.id)
+      )
+        throw new AgentPlatformError(
+          'plugin_resolution_binding_conflict',
+          'Workflow candidate plugin resolution set is inconsistent.'
+        );
+      requested.set(resolution.bindingId, resolution);
+      ids.add(resolution.id);
+    }
+    const candidate = this.workflowCandidates.get(this.key(tenantId, candidateId));
+    if (
+      !candidate ||
+      candidate.workflowId !== workflowId ||
+      candidate.candidateDigest !== candidateDigest
+    )
+      throw new AgentPlatformError(
+        'plugin_resolution_binding_conflict',
+        'Workflow plugin resolution candidate identity is invalid.'
+      );
+    const existing = [...this.workflowPluginResolutions.values()].filter(
+      (resolution) => resolution.tenantId === tenantId && resolution.candidateId === candidateId
+    );
+    if (existing.length > 0) {
+      if (
+        existing.length !== requested.size ||
+        existing.some(
+          (resolution) =>
+            requested.get(resolution.bindingId)?.resolutionDigest !== resolution.resolutionDigest
+        )
+      )
+        throw new AgentPlatformError(
+          'plugin_resolution_binding_conflict',
+          'Workflow candidate plugin resolution set conflicts with stored content.'
+        );
+      return Promise.resolve(
+        structuredClone(existing.sort((a, b) => a.bindingId.localeCompare(b.bindingId)))
+      );
+    }
+    if (
+      resolutions.some((resolution) =>
+        this.workflowPluginResolutions.has(this.key(tenantId, resolution.id))
+      )
+    )
+      throw new AgentPlatformError(
+        'plugin_resolution_binding_conflict',
+        'Workflow candidate plugin resolution ID conflicts with stored content.'
+      );
+    for (const resolution of resolutions)
+      this.workflowPluginResolutions.set(
+        this.key(resolution.tenantId, resolution.id),
+        structuredClone(resolution)
+      );
+    return Promise.resolve(
+      structuredClone([...resolutions].sort((a, b) => a.bindingId.localeCompare(b.bindingId)))
+    );
+  }
+
+  listWorkflowPluginResolutions(
+    tenantId: string,
+    candidateId: string
+  ): Promise<WorkflowPluginResolutionRecord[]> {
+    const rows = [...this.workflowPluginResolutions.values()]
+      .filter(
+        (resolution) => resolution.tenantId === tenantId && resolution.candidateId === candidateId
+      )
+      .sort((a, b) => a.bindingId.localeCompare(b.bindingId));
     return Promise.resolve(structuredClone(rows));
   }
 

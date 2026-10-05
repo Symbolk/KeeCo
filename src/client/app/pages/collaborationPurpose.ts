@@ -1,3 +1,4 @@
+import { applicationCatalog } from '../../shared/applications/catalog';
 import type { CollaborationPurpose } from '@tlaic/shared/api';
 
 export function parseCollaborationPurpose(value?: string | null): CollaborationPurpose {
@@ -24,8 +25,8 @@ export function collaborationPurposePath(
 }
 
 export function collaborationPurposeLabel(purpose: CollaborationPurpose): string | undefined {
-  if (purpose === 'conversion') return '能力转化';
-  if (purpose === 'automation') return '自动任务';
+  if (purpose === 'conversion') return applicationCatalog.conversion.name;
+  if (purpose === 'automation') return applicationCatalog.automation.name;
   return undefined;
 }
 

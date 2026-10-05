@@ -21,7 +21,12 @@ import type {
   ExecutionPrincipal,
   SubmissionRefusal
 } from './execution/binding.js';
-import { approvalDigest, requiresToolApproval } from './domain/approval.js';
+import {
+  approvalDigest,
+  requiresToolApproval,
+  type ApprovalWaiver,
+  type ToolApprovalPolicy
+} from './domain/approval.js';
 import { invocationOf } from './execution/binding.js';
 import type {
   DispatchRevalidator,
@@ -68,6 +73,19 @@ export interface ModelOutputPublication {
   turn: number;
   channel: 'answer' | 'reasoning';
   text: string;
+}
+
+/** Provider content, tied to the actual model dispatch and attempt. */
+export interface SessionModelDelta {
+  sessionId: string;
+  runId: string;
+  callId: string;
+  attemptId: string;
+  chunkIndex: number;
+  contentKind?: 'text' | 'reasoning' | 'tool';
+  /** `tool` deltas: the tool call's position in this response and its name. */
+  toolCall?: { index: number; name?: string };
+  delta: string;
 }
 
 export interface ServiceObservation {
@@ -117,9 +135,12 @@ export interface AgentRunServiceOptions {
    * not fail the model call; the ledger result remains the authority.
    */
   onModelDelta?: (publication: ModelOutputPublication) => Promise<void>;
+  onSessionModelDelta?: (publication: SessionModelDelta) => Promise<void>;
   defaultBudget?: RunBudget;
   /** Pre-dispatch admission policy for tool calls; defaults to the run's declared tool set. */
   admission?: ToolAdmissionPolicy;
+  /** Waives human approval for calls that only change session-owned state. */
+  approvalPolicy?: ToolApprovalPolicy;
   /** Builds the derived model view without mutating the authoritative run transcript. */
   context?: AgentContextComposer;
   /** Optional sealed-graph adapter. Production graph admission remains separate. */
@@ -149,6 +170,20 @@ export interface AgentRunServiceOptions {
    * executed as empty history).
    */
   history?: RunHistoryReader;
+  /**
+   * F02.1: seal which loop may advance each submission, evaluated inside
+   * submit() with the resolved binding BEFORE the ledger row is written —
+   * 'harness' rows skip initializeRun and stay pending for the bridge's
+   * atomic claim (pending → running + session writer fence in one
+   * transaction), 'legacy' keeps the old loop's immediate transition.
+   * Graph-bound submissions must return 'legacy' (the graph driver has no
+   * bridge path); plain runs may return 'harness' only when this process
+   * actually holds an orchestrator plus an active composition generation to
+   * route them to. Absent = every submission is legacy (the migration-safe
+   * default). P09 note: the persisted vocabulary changed 'dsh' → 'harness'
+   * (0154); seals are only ever written by this option's two known values.
+   */
+  defaultExecutionKind?: (info: { binding: ExecutionBinding | null }) => 'harness' | 'legacy';
 }
 
 /**
@@ -291,8 +326,10 @@ export class AgentRunService {
   private readonly makeId: (prefix: string) => string;
   private readonly onObservation: (observation: ServiceObservation) => void;
   private readonly onModelDelta: ((publication: ModelOutputPublication) => Promise<void>) | null;
+  private readonly onSessionModelDelta: AgentRunServiceOptions['onSessionModelDelta'];
   private readonly defaultBudget: RunBudget;
   private readonly admission: ToolAdmissionPolicy;
+  private readonly approvalPolicy: ToolApprovalPolicy | null;
   private readonly context: AgentContextComposer;
   private readonly driver: AgentDriver;
   private readonly graph: GraphRunDriver | null;
@@ -309,6 +346,8 @@ export class AgentRunService {
   private readonly instructions: ExecutionInstructionProvider | null;
   private readonly history: RunHistoryReader | null;
   private readonly contextReader: RunContextReader | null;
+  private readonly defaultExecutionKind:
+    ((info: { binding: ExecutionBinding | null }) => 'harness' | 'legacy') | null;
 
   constructor(options: AgentRunServiceOptions) {
     this.contextReader = options.contextReader ?? null;
@@ -328,8 +367,10 @@ export class AgentRunService {
     this.makeId = options.makeId ?? (() => newEntityId());
     this.onObservation = options.onObservation ?? (() => undefined);
     this.onModelDelta = options.onModelDelta ?? null;
+    this.onSessionModelDelta = options.onSessionModelDelta;
     this.defaultBudget = options.defaultBudget ?? DEFAULT_BUDGET;
     this.admission = options.admission ?? runDeclaredToolsAdmissionPolicy();
+    this.approvalPolicy = options.approvalPolicy ?? null;
     this.context = options.context ?? passthroughAgentContextComposer;
     this.driver = options.driver ?? defaultAgentDriver;
     if (!this.driver.id || !this.driver.version)
@@ -338,10 +379,13 @@ export class AgentRunService {
     this.revalidator = options.revalidator ?? null;
     this.instructions = options.instructions ?? null;
     this.history = options.history ?? null;
+    this.defaultExecutionKind = options.defaultExecutionKind ?? null;
     this.graph = options.graph
       ? new GraphRunDriver({
           store: this.store,
           execution: options.graph,
+          classifyEffect: (capabilityId, input, run) =>
+            this.sideEffectOf(capabilityId, input, run.binding?.targetRequirements ?? null),
           now: this.now,
           makeId: this.makeId
         })
@@ -559,6 +603,12 @@ export class AgentRunService {
         message: 'Graph execution adapter is unavailable'
       };
     const budget = runBudgetSchema.parse({ ...this.defaultBudget, ...input.budget });
+    // F02.1: seal the execution authority with the resolved binding, before
+    // the row exists — the sealed kind is part of the run's durable identity
+    // and a duplicate submission returns the original row's kind.
+    const executionKind = this.defaultExecutionKind
+      ? this.defaultExecutionKind({ binding: binding.binding })
+      : 'legacy';
     let result: SubmitOutcome;
     try {
       result = await this.store.submitRun({
@@ -582,6 +632,9 @@ export class AgentRunService {
         binding: binding.binding,
         principal,
         history: history.history,
+        executionKind,
+        ...(context?.sessionContext ? { sessionContext: context.sessionContext } : {}),
+        ...(context?.sessionAdmission ? { sessionAdmission: context.sessionAdmission } : {}),
         ...(context?.context ? { context: context.context } : {}),
         ...(approvalMode ? { approvalMode } : {}),
         now: this.now()
@@ -616,7 +669,15 @@ export class AgentRunService {
       message: `Run accepted in workspace ${this.scopeValue.workspaceId}`,
       runId: run.id
     });
-    await this.initializeRun(run);
+    // F02.1: 'harness' runs stay pending — the bridge's atomic claim performs
+    // the pending → running transition under the run row lock together with
+    // its session writer fence. Advancing here (the old unconditional call)
+    // is exactly what let both loops own one run: initializeRun committed
+    // running + outbox rows before any bridge claim existed. The workflow
+    // runtime's claim (P14/F06) owns the same transition for its graph runs:
+    // its port can only prove the execution row after its CAS records the
+    // run mapping, so it defers initialization to its own next tick.
+    if (executionKind !== 'harness' && !context?.deferInitialization) await this.initializeRun(run);
     return result;
   }
 
@@ -656,6 +717,8 @@ export class AgentRunService {
     try {
       resolution = await this.resolver.resolveForSubmission({
         submission: input,
+        ...(context.plugins ? { plugins: context.plugins } : {}),
+        ...(context.skills?.length ? { skills: context.skills } : {}),
         principal: context.principal,
         scope: this.submissionScope(context.principal),
         agent: context.agent ?? null,
@@ -684,11 +747,23 @@ export class AgentRunService {
   }
 
   /** Read-only admission preflight: pin a choice before a durable plan/run is created. */
+  async prepareSessionExecution(input: RunSubmit, context: SubmissionContext) {
+    const result = await this.resolveBinding(input, context);
+    if (result.outcome === 'refused') return result;
+    if (!result.binding)
+      return {
+        outcome: 'refused' as const,
+        reason: 'missing_execution_binding',
+        message: 'No authorized execution binding'
+      };
+    return { outcome: 'resolved' as const, binding: result.binding };
+  }
+
   async prepareModelSelection(
     input: RunSubmit,
     context: SubmissionContext
   ): Promise<
-    | { outcome: 'resolved'; model: ModelSubmissionReference }
+    | { outcome: 'resolved'; model: ModelSubmissionReference; binding: ExecutionBinding }
     | { outcome: 'refused'; reason: SubmissionRefusal; message: string }
   > {
     const result = await this.resolveBinding(input, context);
@@ -704,6 +779,7 @@ export class AgentRunService {
     const speedPreference = input.speedPreference ?? context.model?.speedPreference;
     return {
       outcome: 'resolved',
+      binding: result.binding!,
       model: {
         identifier: model.identifier,
         ...(thinkingEffort ? { thinkingEffort } : {}),
@@ -827,192 +903,9 @@ export class AgentRunService {
         // installed agents, the wire declaration for free runs). The request
         // `tools` field never widens what the model is offered, what admission
         // allows, or what recovery rebuilds.
-        const binding = run.binding;
-        const toolIds = binding ? binding.tools.map((tool) => tool.capability) : run.input.tools;
-        // E01 round-5: verified skill instructions load BEFORE anything else —
-        // missing/corrupt/revoked content refuses the model call outright
-        // (zero model requests), and the assembled documents ride the call
-        // input so restarts replay the same verified content.
-        let skills: readonly AgentSkillInstruction[] = [];
-        if (binding && binding.skills.length > 0) {
-          if (!this.instructions) {
-            this.observe({
-              layer: 'L2',
-              level: 'error',
-              component: 'agent-runtime',
-              name: 'skill.instructions_unavailable',
-              message: 'No instruction provider is wired for a skill-pinned run',
-              runId
-            });
-            await this.failRun(
-              run,
-              'model_unavailable',
-              'Skill instruction authority unavailable; run refused (fail closed)'
-            );
-            return;
-          }
-          // E01 round-7: the instruction read is IN-FLIGHT WORK of this run —
-          // its controller is registered like an attempt's, so an accepted
-          // cancel interrupts a blocked byte read at its owner (the signal
-          // travels instructionsFor → getInstruction → the domain read).
-          const instructionController = new AbortController();
-          const instructionRunControllers = this.inflight.get(runId) ?? new Set<AbortController>();
-          this.inflight.set(runId, instructionRunControllers);
-          instructionRunControllers.add(instructionController);
-          let resolved: Awaited<ReturnType<ExecutionInstructionProvider['instructionsFor']>>;
-          try {
-            resolved = await this.instructions.instructionsFor(binding, {
-              signal: instructionController.signal
-            });
-          } finally {
-            instructionRunControllers.delete(instructionController);
-            if (instructionRunControllers.size === 0) this.inflight.delete(runId);
-          }
-          if (instructionController.signal.aborted) {
-            // The ledger already holds the cancel; no model call is created
-            // and the run converges canceled — the refusal text of an
-            // aborted read must not be recorded as a run failure.
-            this.observe({
-              layer: 'L2',
-              level: 'info',
-              component: 'agent-runtime',
-              name: 'skill.instructions_canceled',
-              message: 'Run canceled while assembling skill instructions; no model call created',
-              runId
-            });
-            return;
-          }
-          if (!resolved.ok) {
-            this.observe({
-              layer: 'L2',
-              level: 'error',
-              component: 'agent-runtime',
-              name: 'skill.instructions_refused',
-              message: `${resolved.reason}: ${resolved.message}`,
-              runId
-            });
-            await this.failRun(
-              run,
-              'model_unavailable',
-              `Skill instruction refusal (${resolved.reason}): ${resolved.message}`
-            );
-            return;
-          }
-          skills = resolved.instructions;
-        }
-        // E01 H1: the run's accepted prior-run history loads through the SAME
-        // authoritative reader that validated it at accept time — revalidated
-        // against the CURRENT ledger state on every model call, so a drifted,
-        // revoked or otherwise anomalous reference fails the run instead of
-        // degrading into empty-history execution. The combined view keeps the
-        // prior transcripts' roles/toolCalls/toolCallId verbatim ahead of the
-        // run's own transcript; the composer derives within budget from there.
-        let historyEntries: readonly DriverTranscriptEntry[] = [];
-        const accepted = run.input.history ?? null;
-        if (accepted && accepted.references.length > 0) {
-          if (!this.history || !isAcceptedRunHistory(accepted)) {
-            this.observe({
-              layer: 'L2',
-              level: 'error',
-              component: 'agent-runtime',
-              name: 'run.history_unavailable',
-              message: 'No history reader is wired for a run carrying accepted history',
-              runId
-            });
-            await this.failRun(
-              run,
-              'history_unavailable',
-              'Run history authority unavailable; run refused (fail closed)'
-            );
-            return;
-          }
-          const loaded = await this.history.loadTranscript({
-            principal: run.input.principal ?? null,
-            scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
-            history: accepted
-          });
-          if (!loaded.ok) {
-            this.observe({
-              layer: 'L2',
-              level: 'error',
-              component: 'agent-runtime',
-              name: 'run.history_refused',
-              message: `${loaded.reason}: ${loaded.message}`,
-              runId
-            });
-            await this.failRun(
-              run,
-              'history_unavailable',
-              `Run history refused (${loaded.reason}): ${loaded.message}`
-            );
-            return;
-          }
-          historyEntries = loaded.value;
-        }
-        let sharedContext: DriverTranscriptEntry[] = [];
-        let projectionId: string | null = null;
-        if (run.input.context) {
-          try {
-            const view = await this.loadContext(
-              run.input.context,
-              run.input.principal ?? null,
-              run
-            );
-            sharedContext = view.transcript;
-            projectionId = view.projectionId;
-          } catch {
-            await this.failRun(
-              run,
-              'history_unavailable',
-              'Collaboration context unavailable or revoked'
-            );
-            return;
-          }
-        }
-        const combinedTranscript: readonly DriverTranscriptEntry[] = [
-          ...sharedContext,
-          ...historyEntries,
-          ...action.transcript
-        ];
-        let assembled: AgentContextAssembly;
-        const contextController = new AbortController();
-        const contextControllers = this.inflight.get(runId) ?? new Set<AbortController>();
-        this.inflight.set(runId, contextControllers);
-        contextControllers.add(contextController);
-        const tools = this.toolSpecs(
-          toolIds,
-          binding?.targetRequirements ?? null,
-          binding?.tools ?? null
-        );
-        try {
-          assembled = await this.context.assemble({
-            runId,
-            iteration: action.iteration,
-            transcript: combinedTranscript,
-            principal: run.input.principal ?? null,
-            scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
-            ...(run.input.context ? { reference: run.input.context } : {}),
-            tools,
-            signal: contextController.signal,
-            ...(skills.length > 0 ? { skills } : {})
-          });
-        } catch (error) {
-          if (contextController.signal.aborted) return;
-          this.observe({
-            layer: 'L2',
-            level: 'error',
-            component: 'agent-runtime',
-            name: 'context.assembly_failed',
-            message: error instanceof Error ? error.message : 'Context assembly failed',
-            runId
-          });
-          await this.failRun(run, 'internal_error', 'Context assembly failed');
-          return;
-        } finally {
-          contextControllers.delete(contextController);
-          if (contextControllers.size === 0) this.inflight.delete(runId);
-        }
-        if (contextController.signal.aborted) return;
+        const prepared = await this.assembleModelCall(run, action.transcript, action.iteration);
+        if (!prepared) return;
+        const { assembled, tools, projectionId, appliedSkills } = prepared;
         const committed = await this.store.commitDriver({
           runId,
           expectedVersion: run.driverVersion,
@@ -1028,6 +921,7 @@ export class AgentRunService {
               input: {
                 transcript: assembled.transcript,
                 context: {
+                  ...(appliedSkills.length ? { appliedSkills } : {}),
                   ...(run.input.context ? { reference: run.input.context, projectionId } : {}),
                   strategyVersion: assembled.strategyVersion,
                   sourceEntryCount: assembled.sourceEntryCount,
@@ -1123,6 +1017,9 @@ export class AgentRunService {
           }))
           .filter(({ idempotencyKey }) => !existingKeys.has(idempotencyKey));
         if (pending.length) {
+          const waivers = await Promise.all(
+            pending.map(({ tool, prepared }) => this.approvalWaiverOf(run, tool.name, prepared.input))
+          );
           // Trusted correlation metadata first, the verbatim model payload under
           // rawArguments, parsed user arguments merged only when they passed
           // admission parsing — never the other way around (R01/R06).
@@ -1132,7 +1029,7 @@ export class AgentRunService {
             expectedGeneration: run.leaseGeneration,
             patch: { driverState: state },
             now: this.now(),
-            calls: pending.map(({ tool, prepared, idempotencyKey }) => ({
+            calls: pending.map(({ tool, prepared, idempotencyKey }, index) => ({
               callId: this.makeId('call'),
               kind: 'tool',
               capabilityId: tool.name,
@@ -1147,6 +1044,7 @@ export class AgentRunService {
                 prepared.input,
                 run.binding?.targetRequirements ?? null
               ),
+              approvalWaiver: waivers[index] ?? null,
               deadlineAt: null
             }))
           });
@@ -1224,6 +1122,37 @@ export class AgentRunService {
     return capability ? capabilitySideEffect(capability, input) : 'external-unknown';
   }
 
+  /** A policy failure keeps the call pending: approval is only ever waived, never lost. */
+  private async approvalWaiverOf(
+    run: RunRecord,
+    capabilityId: string,
+    input: Record<string, unknown>
+  ): Promise<ApprovalWaiver | null> {
+    const mode = run.input.approvalMode;
+    if (!this.approvalPolicy || !mode || mode === 'full_access') return null;
+    try {
+      return await this.approvalPolicy.waiver({
+        runId: run.id,
+        tenantId: run.tenantId,
+        mode,
+        capabilityId,
+        arguments: toolUserArguments(input)
+      });
+    } catch (error) {
+      this.observe({
+        layer: 'L2',
+        level: 'warn',
+        component: 'agent-runtime',
+        name: 'call.approval_policy_failed',
+        message: `Approval policy failed for ${capabilityId}; asking the user (${
+          error instanceof Error ? error.message : String(error)
+        })`,
+        runId: run.id
+      });
+      return null;
+    }
+  }
+
   /**
    * Tool ids become model-facing specs from the target the binding admits for
    * them — the model describes exactly the semantics dispatch will enforce.
@@ -1236,6 +1165,267 @@ export class AgentRunService {
    * no admissible declaration stay bare: the model may still attempt them
    * and dispatch records the no-target failure, which is the honest outcome.
    */
+  /** Graph nodes use the same verified skills, accepted history, Session
+   * context, cancellation and context budget as a normal agent turn. */
+  async prepareGraphAgentModel(
+    run: RunRecord,
+    transcript: readonly DriverTranscriptEntry[],
+    round: number,
+    tools: ExecutionBinding['tools'],
+    nodeInstructions: readonly string[]
+  ): Promise<Record<string, unknown> | undefined> {
+    if (
+      !run.binding?.graph ||
+      tools.some((tool) => {
+        const sealed = run.binding?.tools.find((entry) => entry.capability === tool.capability);
+        return (
+          !sealed ||
+          sealed.capabilityVersion !== tool.capabilityVersion ||
+          sealed.plugin?.resolutionDigest !== tool.plugin?.resolutionDigest ||
+          tool.operations.some((operation) => !sealed.operations.includes(operation))
+        );
+      })
+    ) {
+      await this.failRun(
+        run,
+        'internal_error',
+        'Graph node tool selection exceeds its sealed binding'
+      );
+      return;
+    }
+    const prepared = await this.assembleModelCall(run, transcript, round, tools);
+    if (!prepared) return;
+    const { assembled, projectionId, appliedSkills } = prepared;
+    return {
+      transcript: assembled.transcript,
+      instructions: [...nodeInstructions, ...assembled.instructions],
+      tools: prepared.tools,
+      round,
+      context: {
+        ...(appliedSkills.length ? { appliedSkills } : {}),
+        ...(run.input.context ? { reference: run.input.context, projectionId } : {}),
+        strategyVersion: assembled.strategyVersion,
+        sourceEntryCount: assembled.sourceEntryCount,
+        compactedEntryCount: assembled.compactedEntryCount,
+        sourceCharacterCount: assembled.sourceCharacterCount,
+        assembledCharacterCount: assembled.assembledCharacterCount,
+        ...(assembled.contributions ? { contributions: assembled.contributions } : {}),
+        ...(assembled.estimatedInputTokens !== undefined
+          ? { estimatedInputTokens: assembled.estimatedInputTokens }
+          : {})
+      }
+    };
+  }
+
+  /** Shared context/skill preparation for loop turns and graph agent nodes. */
+  private async assembleModelCall(
+    run: RunRecord,
+    transcript: readonly DriverTranscriptEntry[],
+    iteration: number,
+    selectedTools?: ExecutionBinding['tools']
+  ) {
+    const runId = run.id;
+    const binding = run.binding;
+    const sealedTools = selectedTools ?? binding?.tools ?? null;
+    const toolIds = sealedTools ? sealedTools.map((tool) => tool.capability) : run.input.tools;
+    // E01 round-5: verified skill instructions load BEFORE anything else —
+    // missing/corrupt/revoked content refuses the model call outright
+    // (zero model requests), and the assembled documents ride the call
+    // input so restarts replay the same verified content.
+    let skills: readonly AgentSkillInstruction[] = [];
+    if (binding && binding.skills.length > 0) {
+      if (!this.instructions) {
+        this.observe({
+          layer: 'L2',
+          level: 'error',
+          component: 'agent-runtime',
+          name: 'skill.instructions_unavailable',
+          message: 'No instruction provider is wired for a skill-pinned run',
+          runId
+        });
+        await this.failRun(
+          run,
+          'model_unavailable',
+          'Skill instruction authority unavailable; run refused (fail closed)'
+        );
+        return;
+      }
+      // E01 round-7: the instruction read is IN-FLIGHT WORK of this run —
+      // its controller is registered like an attempt's, so an accepted
+      // cancel interrupts a blocked byte read at its owner (the signal
+      // travels instructionsFor → getInstruction → the domain read).
+      const instructionController = new AbortController();
+      const instructionRunControllers = this.inflight.get(runId) ?? new Set<AbortController>();
+      this.inflight.set(runId, instructionRunControllers);
+      instructionRunControllers.add(instructionController);
+      let resolved: Awaited<ReturnType<ExecutionInstructionProvider['instructionsFor']>>;
+      try {
+        resolved = await this.instructions.instructionsFor(binding, {
+          signal: instructionController.signal,
+          runId
+        });
+      } finally {
+        instructionRunControllers.delete(instructionController);
+        if (instructionRunControllers.size === 0) this.inflight.delete(runId);
+      }
+      if (instructionController.signal.aborted) {
+        // The ledger already holds the cancel; no model call is created
+        // and the run converges canceled — the refusal text of an
+        // aborted read must not be recorded as a run failure.
+        this.observe({
+          layer: 'L2',
+          level: 'info',
+          component: 'agent-runtime',
+          name: 'skill.instructions_canceled',
+          message: 'Run canceled while assembling skill instructions; no model call created',
+          runId
+        });
+        return;
+      }
+      if (!resolved.ok) {
+        this.observe({
+          layer: 'L2',
+          level: 'error',
+          component: 'agent-runtime',
+          name: 'skill.instructions_refused',
+          message: `${resolved.reason}: ${resolved.message}`,
+          runId
+        });
+        await this.failRun(
+          run,
+          'model_unavailable',
+          `Skill instruction refusal (${resolved.reason}): ${resolved.message}`
+        );
+        return;
+      }
+      skills = resolved.instructions;
+    }
+    // E01 H1: the run's accepted prior-run history loads through the SAME
+    // authoritative reader that validated it at accept time — revalidated
+    // against the CURRENT ledger state on every model call, so a drifted,
+    // revoked or otherwise anomalous reference fails the run instead of
+    // degrading into empty-history execution. The combined view keeps the
+    // prior transcripts' roles/toolCalls/toolCallId verbatim ahead of the
+    // run's own transcript; the composer derives within budget from there.
+    let historyEntries: readonly DriverTranscriptEntry[] = [];
+    const accepted = run.input.history ?? null;
+    if (accepted && accepted.references.length > 0) {
+      if (!this.history || !isAcceptedRunHistory(accepted)) {
+        this.observe({
+          layer: 'L2',
+          level: 'error',
+          component: 'agent-runtime',
+          name: 'run.history_unavailable',
+          message: 'No history reader is wired for a run carrying accepted history',
+          runId
+        });
+        await this.failRun(
+          run,
+          'history_unavailable',
+          'Run history authority unavailable; run refused (fail closed)'
+        );
+        return;
+      }
+      const loaded = await this.history.loadTranscript({
+        principal: run.input.principal ?? null,
+        scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
+        history: accepted
+      });
+      if (!loaded.ok) {
+        this.observe({
+          layer: 'L2',
+          level: 'error',
+          component: 'agent-runtime',
+          name: 'run.history_refused',
+          message: `${loaded.reason}: ${loaded.message}`,
+          runId
+        });
+        await this.failRun(
+          run,
+          'history_unavailable',
+          `Run history refused (${loaded.reason}): ${loaded.message}`
+        );
+        return;
+      }
+      historyEntries = loaded.value;
+    }
+    let sharedContext: DriverTranscriptEntry[] = (run.input.sessionContext?.sections ?? []).map(
+      (section) => ({
+        // Section roles use the session vocabulary ('input' | 'agent' |
+        // 'summary' | 'notice'); the model protocol keeps 'assistant'
+        // only at this transcript boundary.
+        role: section.role === 'agent' ? ('assistant' as const) : ('user' as const),
+        content: section.text
+      })
+    );
+    let projectionId: string | null = null;
+    if (run.input.context) {
+      try {
+        const view = await this.loadContext(run.input.context, run.input.principal ?? null, run);
+        sharedContext = view.transcript;
+        projectionId = view.projectionId;
+      } catch {
+        await this.failRun(
+          run,
+          'history_unavailable',
+          'Collaboration context unavailable or revoked'
+        );
+        return;
+      }
+    }
+    const combinedTranscript: readonly DriverTranscriptEntry[] = [
+      ...sharedContext,
+      ...historyEntries,
+      ...transcript
+    ];
+    let assembled: AgentContextAssembly;
+    const contextController = new AbortController();
+    const contextControllers = this.inflight.get(runId) ?? new Set<AbortController>();
+    this.inflight.set(runId, contextControllers);
+    contextControllers.add(contextController);
+    const tools = this.toolSpecs(toolIds, binding?.targetRequirements ?? null, sealedTools);
+    try {
+      assembled = await this.context.assemble({
+        runId,
+        iteration: iteration,
+        transcript: combinedTranscript,
+        principal: run.input.principal ?? null,
+        scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
+        ...(run.input.context ? { reference: run.input.context } : {}),
+        tools,
+        signal: contextController.signal,
+        ...(skills.length > 0 ? { skills } : {})
+      });
+    } catch (error) {
+      if (contextController.signal.aborted) return;
+      this.observe({
+        layer: 'L2',
+        level: 'error',
+        component: 'agent-runtime',
+        name: 'context.assembly_failed',
+        message: error instanceof Error ? error.message : 'Context assembly failed',
+        runId
+      });
+      await this.failRun(run, 'internal_error', 'Context assembly failed');
+      return;
+    } finally {
+      contextControllers.delete(contextController);
+      if (contextControllers.size === 0) this.inflight.delete(runId);
+    }
+    if (contextController.signal.aborted) return;
+    // Persist adoption only for verified documents actually retained in the
+    // model input. Binding a skill alone is not evidence that it was loaded.
+    const appliedSkills = (binding?.skills ?? [])
+      .filter((pin) =>
+        skills.some(
+          (skill) =>
+            skill.revisionId === pin.revisionId && assembled.instructions.includes(skill.text)
+        )
+      )
+      .map(({ skillId, revisionId }) => ({ skillId, revisionId }));
+    return { assembled, tools, projectionId, appliedSkills };
+  }
+
   private toolSpecs(
     ids: string[],
     requirements: ExecutionBinding['targetRequirements'] | null,
@@ -1596,8 +1786,8 @@ export class AgentRunService {
   }
 
   /**
-   * Collaboration model calls stream. Chunks are coalesced so a token does
-   * not become its own durable event, then flushed before the receipt.
+   * Session and legacy collaboration model calls share the streaming path.
+   * Coalesced content is flushed before the receipt, preserving its channel.
    */
   private modelStreamRuntime(claim: DispatchClaim, signal: AbortSignal): ExecutionRuntimeContext {
     const publish = this.onModelDelta;
@@ -1605,7 +1795,11 @@ export class AgentRunService {
       claim.call.kind === 'model' && claim.run.input.context?.kind === 'collaboration'
         ? claim.run.input.context.id
         : null;
-    if (!publish || !contextId) return { signal };
+    const sessionId =
+      claim.call.kind === 'model' ? claim.run.input.sessionContext?.sessionId : undefined;
+    const sessionPublish = sessionId ? this.onSessionModelDelta : undefined;
+    if ((!publish || !contextId) && !sessionPublish) return { signal };
+    let chunkIndex = 0;
     const round = claim.call.input['round'];
     const turn = typeof round === 'number' && Number.isSafeInteger(round) && round >= 1 ? round : 1;
     const publication = {
@@ -1626,7 +1820,31 @@ export class AgentRunService {
       const text = pending;
       pending = '';
       const channel = pendingChannel;
-      chain = chain.then(() => publish({ ...publication, channel, text }).catch(() => undefined));
+      const index = chunkIndex;
+      chunkIndex += Math.ceil(text.length / 8192);
+      chain = chain.then(async () => {
+        try {
+          if (publish && contextId) await publish({ ...publication, contextId, channel, text });
+        } catch {
+          /* Transient output cannot fail a durable dispatch. */
+        }
+        try {
+          if (sessionPublish && sessionId) {
+            for (let offset = 0; offset < text.length; offset += 8192)
+              await sessionPublish({
+                sessionId,
+                runId: claim.run.id,
+                callId: claim.call.id,
+                attemptId: claim.attempt.id,
+                chunkIndex: index + offset / 8192,
+                contentKind: channel === 'reasoning' ? 'reasoning' : 'text',
+                delta: text.slice(offset, offset + 8192)
+              });
+          }
+        } catch {
+          /* The committed message repairs missed previews. */
+        }
+      });
     };
     const append = (channel: ModelOutputPublication['channel'], text: string): void => {
       if (!text) return;
@@ -1639,14 +1857,63 @@ export class AgentRunService {
         timer.unref?.();
       }
     };
+    // Tool arguments being written stream as their own preview per call.
+    const drafts = new Map<
+      number,
+      { name?: string; pending: string; chunkIndex: number; flushedAt: number }
+    >();
+    const flushDraft = (index: number): void => {
+      const draft = drafts.get(index);
+      if (!draft || !sessionPublish || !sessionId) return;
+      const text = draft.pending;
+      draft.pending = '';
+      draft.flushedAt = Date.now();
+      const first = draft.chunkIndex;
+      draft.chunkIndex += Math.max(1, Math.ceil(text.length / 8192));
+      const toolCall = { index, ...(draft.name ? { name: draft.name } : {}) };
+      chain = chain.then(async () => {
+        try {
+          for (let offset = 0; offset === 0 || offset < text.length; offset += 8192)
+            await sessionPublish({
+              sessionId,
+              runId: claim.run.id,
+              callId: claim.call.id,
+              attemptId: claim.attempt.id,
+              chunkIndex: first + offset / 8192,
+              contentKind: 'tool',
+              toolCall,
+              delta: text.slice(offset, offset + 8192)
+            });
+        } catch {
+          /* The tool call itself replaces its draft. */
+        }
+      });
+    };
     return {
       signal,
       onModelDelta: (delta: ModelStreamDelta) => {
         if (typeof delta.reasoning === 'string') append('reasoning', delta.reasoning);
         if (typeof delta.text === 'string') append('answer', delta.text);
+        if (delta.toolCall && sessionPublish) {
+          const { index } = delta.toolCall;
+          let draft = drafts.get(index);
+          if (!draft) {
+            draft = { pending: '', chunkIndex: 0, flushedAt: 0 };
+            drafts.set(index, draft);
+          }
+          if (!draft.name && delta.toolCall.name) draft.name = delta.toolCall.name;
+          draft.pending += delta.toolCall.arguments ?? '';
+          if (
+            draft.chunkIndex === 0 ||
+            draft.pending.length >= 4096 ||
+            Date.now() - draft.flushedAt >= 120
+          )
+            flushDraft(index);
+        }
       },
       flushModelDeltas: async () => {
         flushPending();
+        for (const [index, draft] of drafts) if (draft.pending) flushDraft(index);
         await chain;
       }
     };
@@ -1672,8 +1939,9 @@ export class AgentRunService {
             run.binding?.targetRequirements ?? null
           )
       )
-    )
+    ) {
       return null;
+    }
     const admissible = admissibleCapabilityTarget(
       this.targets,
       call.capabilityId,
@@ -1698,6 +1966,16 @@ export class AgentRunService {
     claim: DispatchClaim
   ): Promise<{ ok: true } | { ok: false; reason: string; message: string }> {
     try {
+      if (claim.run.input.sessionContext) {
+        if (!this.store.revalidateSessionRun)
+          return {
+            ok: false,
+            reason: 'session_authorization_unavailable',
+            message: '会话授权检查不可用。'
+          };
+        const authorization = await this.store.revalidateSessionRun(claim.run.id);
+        if (!authorization.ok) return authorization;
+      }
       if (claim.run.input.context)
         await this.loadContext(
           claim.run.input.context,
@@ -1978,7 +2256,11 @@ export class AgentRunService {
         output:
           call.status === 'succeeded'
             ? this.toolOutputText(call, run)
-            : `tool failed: ${call.error?.code ?? call.status}`
+            : `tool failed: ${call.error?.code ?? call.status}${
+                call.error?.message && call.error.message !== call.error.code
+                  ? `\n${call.error.message}`
+                  : ''
+              }`
       };
     });
     await this.applyDriverTransition(state, run.driverVersion, runId, (current) =>
@@ -2055,7 +2337,10 @@ export class AgentRunService {
   ): Promise<void> {
     let next: DriverState;
     try {
-      next = this.pinDriver(transition(structuredClone(state)));
+      next = this.pinDriver({
+        ...transition(structuredClone(state)),
+        ...(state.adoptedSteers ? { adoptedSteers: structuredClone(state.adoptedSteers) } : {})
+      });
     } catch {
       const run = await this.store.getRun(runId);
       if (run?.status === 'running' && run.driverVersion === expectedVersion)
@@ -2097,6 +2382,98 @@ export class AgentRunService {
       runId
     });
     return result;
+  }
+
+  /** Read the verified graph plan; no input receipt or execution is created. */
+  async supportsGraphSteerInput(runId: string): Promise<boolean | null> {
+    return this.graph ? this.graph.supportsSteerInput(runId) : null;
+  }
+
+  /**
+   * US08 steer for the LEGACY driver loop: append a supplementary user
+   * message to a live run's DriverState transcript. The write is the same
+   * optimistic-version CAS the loop itself uses (advanceDriver), so a racing
+   * step() loses its version and reconverges on reload — the NEXT model call
+   * builds its transcript from the persisted state, which now carries the
+   * steer text. An in-flight model call keeps its already-built input (the
+   * steer lands on the following iteration); a run that settles first was
+   * never steerable, and the caller's honest outcome is the settle
+   * rejection. Nothing here is a second engine or an in-process authority:
+   * the ledger row and its driver version stay the only truth.
+   */
+  async steerInput(
+    runId: string,
+    input: { inputId: string; text: string }
+  ): Promise<
+    | { outcome: 'appended'; runId: string }
+    | { outcome: 'run_not_found' }
+    | { outcome: 'run_not_live'; status: string }
+    | { outcome: 'run_not_driver' }
+    | { outcome: 'run_finalizing' }
+    | { outcome: 'steer_conflict' }
+    | { outcome: 'steer_not_supported' }
+  > {
+    const text = input.text.trim();
+    for (let guard = 0; guard < 8; guard++) {
+      const run = await this.store.getRun(runId);
+      if (!run) return { outcome: 'run_not_found' };
+      // A lost delivery ACK may be replayed after the run settles. The receipt
+      // and transcript were committed together, so acknowledge without appending.
+      if (isDriverState(run.driverState)) {
+        const prior = run.driverState.adoptedSteers?.find(
+          (receipt) => receipt.inputId === input.inputId
+        );
+        if (prior)
+          return prior.text === text
+            ? { outcome: 'appended', runId }
+            : { outcome: 'steer_conflict' };
+      }
+      if (hasGraphDriverState(run.driverState))
+        return this.graph
+          ? this.graph.steerInput(runId, { inputId: input.inputId, text })
+          : { outcome: 'run_not_driver' };
+      // Empty input is a no-op, but cannot overwrite a previous nonempty receipt.
+      if (text === '') return { outcome: 'appended', runId };
+      if (run.status !== 'pending' && run.status !== 'running' && run.status !== 'canceling')
+        return { outcome: 'run_not_live', status: run.status };
+      // Pending rows carry no driver state yet; the scheduler retries the
+      // steer after initialization. A pinned strategy we cannot serve is
+      // never appended under either — the run's own loop decides its fate.
+      if (!isDriverState(run.driverState) || !this.matchesDriver(run.driverState))
+        return { outcome: 'run_not_driver' };
+      const state = run.driverState;
+      if (state.phase === 'done') return { outcome: 'run_finalizing' };
+      const next = this.pinDriver({
+        ...structuredClone(state),
+        adoptedSteers: [...(state.adoptedSteers ?? []), { inputId: input.inputId, text }],
+        transcript: [...state.transcript, { role: 'user' as const, content: text }]
+      });
+      const updated = await this.store.advanceDriver(
+        runId,
+        run.driverVersion,
+        {
+          driverState: next,
+          event: { type: 'input.steered', payload: { inputId: input.inputId } }
+        },
+        this.now()
+      );
+      if (!updated) continue; // version moved under us — reload and retry
+      this.observe({
+        layer: 'L2',
+        level: 'info',
+        component: 'agent-runtime',
+        name: 'run.steered',
+        message: 'Supplementary input appended to the live driver transcript',
+        runId
+      });
+      // Re-drive the loop: a run parked between calls re-evaluates against
+      // the advanced state; an in-flight call keeps its own receipt path.
+      // step self-gates on canServeRun, so a non-serving process only wrote
+      // the ledger CAS and leaves execution to the owner.
+      await this.step(runId);
+      return { outcome: 'appended', runId };
+    }
+    return { outcome: 'steer_conflict' };
   }
 
   async rewind(runId: string, checkpointId: string): Promise<ReturnType<RunStore['rewindRun']>> {

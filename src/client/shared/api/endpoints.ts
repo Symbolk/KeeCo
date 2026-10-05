@@ -117,6 +117,7 @@ import type {
   MemberImportResult,
   MembersGovernanceView,
   MeResponse,
+  AccountContextsResponse,
   MonthlyQuota,
   ObservabilityAlertActionRequest,
   NotificationChannelType,
@@ -360,6 +361,8 @@ export const authApi = {
   /** Session identity used by login processing and bootstrap. */
   me: (options?: { tolerate401?: boolean; clientApp?: ClientApp }) => authApi.meCenter(options),
   meTenant: () => apiQuery<MeResponse>('/api/v1/me'),
+  workContexts: () =>
+    apiQuery<AccountContextsResponse>('/api/v1/account/contexts', { tolerate401: true }),
   selfProfile: () => apiQuery<MeResponse>('/api/self/v1/profile')
 };
 
@@ -1086,9 +1089,10 @@ export const collaborationDefaultsApi = {
     apiUpdate<CollaborationDefaultsView>('/api/self/v1/collaboration-defaults/update', body)
 };
 
-export const collaborationPluginCatalogApi = {
-  get: () => apiQuery<CollaborationPluginCatalogView>('/api/runtime/v1/collaboration-plugins')
+export const sessionPluginCatalogApi = {
+  get: () => apiQuery<CollaborationPluginCatalogView>('/api/v1/session-plugins')
 };
+export const collaborationPluginCatalogApi = sessionPluginCatalogApi;
 
 // ---- Usage ----
 

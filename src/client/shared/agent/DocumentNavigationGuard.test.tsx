@@ -1,0 +1,68 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createMemoryRouter, Link, RouterProvider } from 'react-router-dom';
+import { DocumentNavigationGuard } from './DocumentNavigationGuard';
+
+afterEach(cleanup);
+
+function setup(canLeave: () => boolean, flush: () => Promise<void>) {
+  const router = createMemoryRouter(
+    [
+      {
+        path: '/document',
+        element: (
+          <>
+            <DocumentNavigationGuard active canLeave={canLeave} flush={flush} />
+            <Link to="/next">离开</Link>
+          </>
+        )
+      },
+      { path: '/next', element: <p>目标页面</p> }
+    ],
+    { initialEntries: ['/document'] }
+  );
+  render(<RouterProvider router={router} />);
+  return router;
+}
+
+it('keeps the editor open when the human cancels the unsaved-change prompt', async () => {
+  const flush = vi.fn(async () => {});
+  const canLeave = vi.fn(() => false);
+  const router = setup(canLeave, flush);
+  fireEvent.click(screen.getByText('离开'));
+  await waitFor(() => expect(canLeave).toHaveBeenCalled());
+  expect(router.state.location.pathname).toBe('/document');
+  expect(flush).not.toHaveBeenCalled();
+});
+
+it('waits for review notes to save before leaving the document', async () => {
+  let resolve!: () => void;
+  const flush = vi.fn(
+    () =>
+      new Promise<void>((done) => {
+        resolve = done;
+      })
+  );
+  const router = setup(() => true, flush);
+  fireEvent.click(screen.getByText('离开'));
+  await waitFor(() => expect(flush).toHaveBeenCalled());
+  expect(router.state.location.pathname).toBe('/document');
+  resolve();
+  await screen.findByText('目标页面');
+});
+
+it('keeps the document open if saving review notes fails', async () => {
+  const router = setup(
+    () => true,
+    async () => {
+      throw new Error('offline');
+    }
+  );
+  fireEvent.click(screen.getByText('离开'));
+  await waitFor(() =>
+    expect(
+      [...router.state.blockers.values()].every((blocker) => blocker.state === 'unblocked')
+    ).toBe(true)
+  );
+  expect(router.state.location.pathname).toBe('/document');
+});

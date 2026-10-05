@@ -6,5 +6,15 @@
     "outDir": "dist"
   },
   "include": ["src/**/*.ts"],
-  "references": [{ "path": "../document" }, { "path": "../office-kernel" }]
+  "references": [
+    {
+      "path": "../document"
+    },
+    {
+      "path": "../office-kernel"
+    },
+    {
+      "path": "../cordis"
+    }
+  ]
 }

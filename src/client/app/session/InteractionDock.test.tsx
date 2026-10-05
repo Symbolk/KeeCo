@@ -1,0 +1,124 @@
+/**
+ * 统一 Session — InteractionDock: approvals and questions above the composer.
+ *
+ * WRITTEN, NOT RUN — executed in the unified verification phase.
+ * What is asserted: an approval card shows the mode that asked, the target
+ * and the concrete changes, and hands its own request to the decision
+ * handler exactly once while in flight; a failed decision stays on the card;
+ * questions answer by option or free text; nothing pending renders nothing.
+ */
+
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import InteractionDock from './InteractionDock';
+import type { ApprovalRequest } from './approvalPresentation';
+import type { SessionItemView } from './types';
+
+afterEach(() => {
+  cleanup();
+});
+
+const request: ApprovalRequest = {
+  itemId: 'call:edit',
+  runId: 'run-1',
+  callId: 'edit',
+  requestDigest: 'a'.repeat(64),
+  action: '编辑文档',
+  target: '季度报告.docx',
+  category: 'edit',
+  mode: 'on_demand',
+  reason: '「季度报告.docx」不是本会话中由 AI 生成的文件，属于需要你确认的操作。',
+  changes: ['替换文字：“旧标题” → “新标题”'],
+  more: 2
+};
+
+const question = (payload: unknown): SessionItemView => ({
+  itemId: 'q:1',
+  sessionId: 's1',
+  kind: 'question',
+  parentItemId: null,
+  revision: 1,
+  throughCursor: 'cur-1',
+  audience: 'members',
+  payload
+});
+
+describe('InteractionDock', () => {
+  it('renders nothing when nothing waits on the user', () => {
+    const { container } = render(
+      <InteractionDock questions={[]} approvals={[]} onAnswer={vi.fn()} onDecideApproval={vi.fn()} />
+    );
+    expect(container.firstChild).toBeNull();
+  });
+
+  it('shows a readable approval card and decides with the request itself', async () => {
+    let finish!: () => void;
+    const onDecideApproval = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[request]}
+        onAnswer={vi.fn()}
+        onDecideApproval={onDecideApproval}
+      />
+    );
+    const card = screen.getByRole('article', { name: '需要确认：编辑文档' });
+    expect(within(card).getByText('帮我批准')).toBeTruthy();
+    expect(within(card).getByText(/季度报告\.docx/)).toBeTruthy();
+    expect(within(card).getByText('替换文字：“旧标题” → “新标题”')).toBeTruthy();
+    expect(within(card).getByText('另有 2 处修改')).toBeTruthy();
+    expect(card.textContent).not.toMatch(/run-1|aaaa/);
+    fireEvent.click(within(card).getByRole('button', { name: '批准' }));
+    fireEvent.click(within(card).getByRole('button', { name: '批准' }));
+    expect(onDecideApproval).toHaveBeenCalledTimes(1);
+    expect(onDecideApproval).toHaveBeenCalledWith(request, 'approved');
+    expect((within(card).getByRole('button', { name: '拒绝' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
+    finish();
+    await waitFor(() =>
+      expect((within(card).getByRole('button', { name: '拒绝' }) as HTMLButtonElement).disabled).toBe(
+        false
+      )
+    );
+  });
+
+  it('keeps a failed decision on the card', async () => {
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[request]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn(() => Promise.reject(new Error('该请求已过期')))}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '拒绝' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('该请求已过期');
+  });
+
+  it('answers a question by option or by free text', () => {
+    const onAnswer = vi.fn();
+    const { rerender } = render(
+      <InteractionDock
+        questions={[question({ question: '使用哪个数据源？', options: ['旧的', '新的'] })]}
+        approvals={[]}
+        onAnswer={onAnswer}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '新的' }));
+    expect(onAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ itemId: 'q:1' }), '新的');
+    rerender(
+      <InteractionDock
+        questions={[{ ...question({ question: '出发时间？', reason: '影响行程安排' }), itemId: 'q:2' }]}
+        approvals={[]}
+        onAnswer={onAnswer}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    expect(screen.getByText('影响行程安排')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('回答'), { target: { value: '上午九点' } });
+    fireEvent.keyDown(screen.getByLabelText('回答'), { key: 'Enter' });
+    expect(onAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ itemId: 'q:2' }), '上午九点');
+  });
+});

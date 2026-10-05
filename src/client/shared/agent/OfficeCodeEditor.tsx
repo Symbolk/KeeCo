@@ -1,7 +1,12 @@
-import Editor, { type BeforeMount, type OnMount } from '@monaco-editor/react';
+import Editor, { loader, type BeforeMount, type OnMount } from '@monaco-editor/react';
+import * as monaco from 'monaco-editor';
 import { useEffect, useRef, useState } from 'react';
 import { installMonacoWorkers } from '../ui/monacoWorkers';
 import { useThemeRevision } from '../ui/useThemeRevision';
+
+// The Office editor is lazy loaded; use its installed runtime rather than the
+// wrapper's default CDN loader, so opening saved source works offline too.
+loader.config({ monaco });
 
 type MonacoEditor = Parameters<OnMount>[0];
 type MonacoDisposable = { dispose(): void };
@@ -34,6 +39,7 @@ const CODE_LANGUAGES: Record<string, string> = {
   h: 'cpp',
   hpp: 'cpp',
   html: 'html',
+  htm: 'html',
   java: 'java',
   js: 'javascript',
   jsx: 'javascript',
@@ -112,34 +118,36 @@ export function OfficeCodeEditor({
 
   return (
     <div className="office-code-editor" aria-label="代码文档编辑器">
-      <Editor
-        beforeMount={prepareMonaco}
-        onMount={mount}
-        path={modelPath}
-        language={officeCodeLanguage(name)}
-        theme={theme}
-        value={value}
-        keepCurrentModel={false}
-        loading={<span className="office-code-editor-loading">正在载入代码编辑器…</span>}
-        options={{
-          ariaLabel: '编辑文档原文',
-          automaticLayout: true,
-          readOnly,
-          domReadOnly: readOnly,
-          lineNumbers: 'on',
-          minimap: { enabled: false },
-          folding: true,
-          scrollBeyondLastLine: false,
-          fontSize: 13,
-          lineHeight: 21,
-          tabSize: 2,
-          insertSpaces: true,
-          detectIndentation: false,
-          wordWrap: 'off',
-          padding: { top: 16, bottom: 16 }
-        }}
-        onChange={(next) => onChange(next ?? '')}
-      />
+      <div className="office-code-editor-viewport">
+        <Editor
+          beforeMount={prepareMonaco}
+          onMount={mount}
+          path={modelPath}
+          language={officeCodeLanguage(name)}
+          theme={theme}
+          value={value}
+          keepCurrentModel={false}
+          loading={<span className="office-code-editor-loading">正在载入代码编辑器…</span>}
+          options={{
+            ariaLabel: '编辑文档原文',
+            automaticLayout: true,
+            readOnly,
+            domReadOnly: readOnly,
+            lineNumbers: 'on',
+            minimap: { enabled: false },
+            folding: true,
+            scrollBeyondLastLine: false,
+            fontSize: 13,
+            lineHeight: 21,
+            tabSize: 2,
+            insertSpaces: true,
+            detectIndentation: false,
+            wordWrap: 'off',
+            padding: { top: 16, bottom: 16 }
+          }}
+          onChange={(next) => onChange(next ?? '')}
+        />
+      </div>
     </div>
   );
 }

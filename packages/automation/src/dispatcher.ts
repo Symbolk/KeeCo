@@ -1,5 +1,5 @@
 import type { PgAutomationStore } from './store.js';
-import type { AutomationWork } from './types.js';
+import type { AutomationRun, AutomationWork } from './types.js';
 
 /** A business refusal is terminal; transport/storage failures are recoverable. */
 export class AutomationAdmissionRefused extends Error {
@@ -19,6 +19,14 @@ export interface AutomationExecutionPort {
     status: 'running' | 'succeeded' | 'failed';
     reason?: string;
   } | null>;
+  /**
+   * B08: best-effort cancellation of an admitted occurrence's native Run
+   * (pause/delete propagation into in-flight executions). Optional — a port
+   * with no reachable execution authority omits it and the host reports the
+   * gap honestly instead of pretending the execution stopped. 'missing' means
+   * no native Run exists to cancel; 'terminal' settles as a finished run.
+   */
+  cancel?(run: AutomationRun): Promise<'canceling' | 'canceled' | 'missing' | 'terminal'>;
 }
 
 export class AutomationDispatcher {

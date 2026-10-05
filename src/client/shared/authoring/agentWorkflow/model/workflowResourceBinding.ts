@@ -1,4 +1,5 @@
 import type { AgentPluginView } from '@tlaic/shared/api';
+import { parseValueSchema } from '@tlaic/shared/agent-lifecycle';
 import type {
   WorkflowSpec,
   ConditionBranch,
@@ -180,6 +181,45 @@ export function buildWorkflowPluginResources(
   return packagePluginResources(plugins).sort((left, right) =>
     left.name.localeCompare(right.name, 'zh-CN')
   );
+}
+
+/** Author a closed request shape without changing shared or platform schemas. */
+export function setWorkflowExtensionInputSchema(
+  spec: WorkflowSpec,
+  nodeId: string,
+  value: ValueSchema
+): WorkflowSpec {
+  const schema = parseValueSchema(structuredClone(value));
+  if (schema.type !== 'object') throw new Error('插件操作参数必须是对象结构');
+  const next = structuredClone(spec);
+  const node = next.graph.nodes.find(({ id }) => id === nodeId);
+  if (!node || !isWorkflowEnterpriseExtensionNode(node) || node.inputs.length !== 1)
+    throw new Error('请选择包含一个请求输入的扩展节点');
+  const input = node.inputs[0]!;
+  const currentName = input.schemaRef.replace(/^#\/schemas\//, '');
+  const shared =
+    next.graph.nodes.some((other) =>
+      [...other.inputs, ...other.outputs].some(
+        (port) => port !== input && port.schemaRef === input.schemaRef
+      )
+    ) ||
+    [
+      next.interface.inputSchemaRef,
+      next.interface.outputSchemaRef,
+      ...next.stateContract.slots.map(({ schemaRef }) => schemaRef),
+      ...next.triggerContract.triggers.map(({ inputSchemaRef }) => inputSchemaRef)
+    ].includes(input.schemaRef);
+  let name = currentName;
+  if (!/^PluginRequest\d+$/.test(name) || shared) {
+    let index = 1;
+    while (next.graph.schemas.some(({ name }) => name === `PluginRequest${index}`)) index += 1;
+    name = `PluginRequest${index}`;
+  }
+  const existing = next.graph.schemas.find((item) => item.name === name);
+  if (existing) existing.schema = schema;
+  else next.graph.schemas.push({ name, schema });
+  input.schemaRef = `#/schemas/${name}`;
+  return next;
 }
 
 export function workflowPluginResourcesForOperation(

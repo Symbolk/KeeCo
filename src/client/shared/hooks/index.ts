@@ -49,7 +49,7 @@ import {
   providersApi,
   quotaApi,
   collaborationDefaultsApi,
-  collaborationPluginCatalogApi,
+  sessionPluginCatalogApi,
   collaborationsApi,
   mattersApi,
   runtimeModelPreferenceApi,
@@ -102,6 +102,8 @@ export * from './conversion';
 export * from './knowledge';
 export * from './memoryWorkbench';
 export * from './selfCoreMemory';
+export * from './pluginCatalogPreview';
+export * from './skillHub';
 export { queryKeys } from './queryKeys';
 import type {
   AgentLaunchResult,
@@ -2581,6 +2583,7 @@ export function useCreateTenantSkill(
     mutationFn: (body) => tenantSkillsApi.createSkill(body),
     onSuccess: (...args) => {
       qc.invalidateQueries({ queryKey: queryKeys.tenantSkills.skills });
+      qc.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
       options?.onSuccess?.(...args);
     },
     ...options
@@ -4730,14 +4733,15 @@ export function useCollaborationDefaultsQuery(options?: QueryOpts<CollaborationD
 
 export { useRuntimeModes } from './runtimeModes';
 
-export function useCollaborationPluginCatalog(options?: QueryOpts<CollaborationPluginCatalogView>) {
+export function useSessionPluginCatalog(options?: QueryOpts<CollaborationPluginCatalogView>) {
   return useQuery<CollaborationPluginCatalogView, ApiError>({
-    queryKey: queryKeys.collaborationPluginCatalog.current,
-    queryFn: () => collaborationPluginCatalogApi.get(),
+    queryKey: queryKeys.sessionPluginCatalog.current,
+    queryFn: () => sessionPluginCatalogApi.get(),
     staleTime: 60_000,
     ...options
   });
 }
+export const useCollaborationPluginCatalog = useSessionPluginCatalog;
 
 export function useUpdateCollaborationDefaults(
   options?: UseMutationOptions<CollaborationDefaultsView, ApiError, CollaborationDefaultsView>

@@ -1,3 +1,4 @@
+import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { checkAttemptBudget, checkCallBudget } from '../domain/state.js';
@@ -5,6 +6,7 @@ import type {
   AttemptRecord,
   CallRecord,
   CheckpointRecord,
+  RunFailureCode,
   RunRecord,
   TaskRecord
 } from '../domain/state.js';
@@ -32,7 +34,12 @@ import {
   type ApprovalDecisionInput,
   type ApprovalDecisionResult
 } from '../domain/approval.js';
-import { assertTransition, driverCommitBudgetExceeded, driverCommitRefusal } from './port.js';
+import {
+  assertTransition,
+  driverCommitBudgetExceeded,
+  driverCommitRefusal,
+  SessionRunAdmissionError
+} from './port.js';
 
 interface OutboxRow {
   id: number;
@@ -92,6 +99,9 @@ export class InMemoryRunStore implements RunStore {
   }
 
   async submitRun(input: SubmitRunInput): Promise<SubmitOutcome> {
+    // Product Session requires the shared durable transaction. This standalone
+    // store has no Session authority and must not report a fictitious binding.
+    if (input.sessionAdmission) throw new SessionRunAdmissionError('session_input_unavailable');
     return this.transaction(() => {
       for (const run of this.runs.values()) {
         if (
@@ -113,9 +123,15 @@ export class InMemoryRunStore implements RunStore {
         idempotencyKey: input.idempotencyKey,
         idempotencyDigest: input.idempotencyDigest,
         binding: input.binding === null ? null : clone(input.binding),
+        // F02.1: sealed at submission, same identity rule as the PG store —
+        // a duplicate returns the original row's kind because it reads this.
+        executionKind: input.executionKind ?? 'legacy',
         authority: input.authority,
         status: 'pending',
         input: {
+          ...(input.sessionContext
+            ? { sessionContext: structuredClone(input.sessionContext) }
+            : {}),
           ...(input.context ? { context: clone(input.context) } : {}),
           prompt: input.prompt,
           tools: [...input.tools],
@@ -151,6 +167,31 @@ export class InMemoryRunStore implements RunStore {
   async getRun(runId: string): Promise<RunRecord | null> {
     const run = this.runs.get(runId);
     return run ? clone(run) : null;
+  }
+
+  /**
+   * Session-permission revalidation mirror of the PG store. A no-database
+   * node hosts no Session membership/delegation tables, so a run carrying a
+   * sessionContext cannot be re-verified — fail closed, never an implicit
+   * allow (Session permission is not a model grant).
+   */
+  revalidateSessionRun(
+    runId: string
+  ): Promise<{ ok: true } | { ok: false; reason: string; message: string }> {
+    const run = this.runs.get(runId);
+    if (!run) {
+      return Promise.resolve({
+        ok: false,
+        reason: 'run_missing',
+        message: '会话执行授权已失效，已停止继续派发。'
+      });
+    }
+    if (!run.input.sessionContext) return Promise.resolve({ ok: true } as const);
+    return Promise.resolve({
+      ok: false,
+      reason: 'session_authorization_unavailable',
+      message: '会话执行授权已失效，已停止继续派发。'
+    });
   }
 
   async getRunByIdempotency(scope: RunScope, idempotencyKey: string): Promise<RunRecord | null> {
@@ -266,7 +307,7 @@ export class InMemoryRunStore implements RunStore {
           createdAt: now,
           updatedAt: now
         };
-        call.approval = createCallApproval(run, call);
+        call.approval = createCallApproval(run, call, intent.approvalWaiver);
         return call;
       });
       const checkpoint: CheckpointRecord | null = input.checkpoint
@@ -300,7 +341,7 @@ export class InMemoryRunStore implements RunStore {
           claimedAt: null,
           createdAt: now
         });
-        if (call.approval)
+        if (call.approval?.status === 'pending')
           this.emit(
             run.id,
             'call.approval_requested',
@@ -380,9 +421,9 @@ export class InMemoryRunStore implements RunStore {
         createdAt: input.now,
         updatedAt: input.now
       };
-      call.approval = createCallApproval(run, call);
+      call.approval = createCallApproval(run, call, input.approvalWaiver);
       this.calls.set(call.id, call);
-      if (call.approval)
+      if (call.approval?.status === 'pending')
         this.emit(
           run.id,
           'call.approval_requested',
@@ -455,8 +496,12 @@ export class InMemoryRunStore implements RunStore {
           (row) =>
             !row.claimed &&
             !skipped.has(row.id) &&
-            (!input.canServeRun ||
-              (this.runs.has(row.runId) && input.canServeRun(this.runs.get(row.runId)!)))
+            // F02.1: 'harness' runs are bridge-only — the legacy loop's
+            // candidate scan matches 'legacy' exactly (unknown kinds are
+            // isolated here too), mirroring the PG store's SQL exclusion.
+            this.runs.has(row.runId) &&
+            (this.runs.get(row.runId)!.executionKind ?? 'legacy') === 'legacy' &&
+            (!input.canServeRun || input.canServeRun(this.runs.get(row.runId)!))
         );
         if (!entry) return null;
         entry.claimed = true;
@@ -647,6 +692,7 @@ export class InMemoryRunStore implements RunStore {
           call: clone(call)
         } satisfies ApplyReceiptResult;
       }
+      if (call.kind === 'model' && input.receipt.output) call.result = clone(input.receipt.output);
       switch (input.receipt.outcome) {
         case 'succeeded':
           call.status = 'succeeded';
@@ -745,6 +791,24 @@ export class InMemoryRunStore implements RunStore {
     });
   }
 
+  async refuseQueuedRun(
+    runId: string,
+    now: Date,
+    failure: { code: RunFailureCode; message: string }
+  ): Promise<{ refused: boolean }> {
+    return this.transaction(() => {
+      const run = this.runs.get(runId);
+      if (!run || run.status !== 'pending') return { refused: false };
+      assertTransition('pending', 'failed');
+      run.status = 'failed';
+      run.failure = { ...failure };
+      run.driverVersion++;
+      run.updatedAt = now;
+      this.emit(runId, 'run.refused', { code: failure.code }, now);
+      return { refused: true };
+    });
+  }
+
   async rewindRun(runId: string, checkpointId: string, now: Date): Promise<RewindResult> {
     return this.transaction(() => {
       const run = this.runs.get(runId);
@@ -789,13 +853,20 @@ export class InMemoryRunStore implements RunStore {
   }
 
   async listActiveRunIds(limit: number): Promise<string[]> {
-    return [...this.runs.values()]
-      .filter(
-        (run) => run.status === 'pending' || run.status === 'running' || run.status === 'canceling'
-      )
-      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
-      .slice(0, limit)
-      .map((run) => run.id);
+    return (
+      [...this.runs.values()]
+        .filter(
+          (run) =>
+            run.status === 'pending' || run.status === 'running' || run.status === 'canceling'
+        )
+        // F02.1: bridge-sealed runs are not adoptable by the legacy loop's
+        // restart scan — the bridge's own adoption path owns them; unknown
+        // kinds belong to neither loop (isolated).
+        .filter((run) => (run.executionKind ?? 'legacy') === 'legacy')
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
+        .slice(0, limit)
+        .map((run) => run.id)
+    );
   }
 
   async recoverExpired(input: {
@@ -809,8 +880,11 @@ export class InMemoryRunStore implements RunStore {
         (attempt) =>
           attempt.status === 'in-flight' &&
           attempt.leaseExpiresAt <= input.now &&
-          (!input.canServeRun ||
-            (this.runs.has(attempt.runId) && input.canServeRun(this.runs.get(attempt.runId)!)))
+          this.runs.has(attempt.runId) &&
+          // F02.1: bridge-sealed runs are excluded from legacy lease recovery;
+          // unknown kinds are isolated (legacy matches 'legacy' exactly).
+          (this.runs.get(attempt.runId)!.executionKind ?? 'legacy') === 'legacy' &&
+          (!input.canServeRun || input.canServeRun(this.runs.get(attempt.runId)!))
       )
       .sort((a, b) => a.dispatchedAt.getTime() - b.dispatchedAt.getTime())
       .slice(0, input.limit);
@@ -865,6 +939,16 @@ export class InMemoryRunStore implements RunStore {
           call.status = 'unknown';
           call.updatedAt = input.now;
           this.emit(run.id, 'call.side-effect-unknown', { callId: call.id }, input.now);
+          if (
+            run.status === 'running' &&
+            (run.driverState as { version?: string } | null)?.version === GRAPH_DRIVER_VERSION
+          )
+            return {
+              action: 'call-failed',
+              runId: run.id,
+              callId: call.id,
+              code: 'unknown_side_effect'
+            } as RecoveryAction;
           assertTransition(run.status, 'failed');
           run.status = 'failed';
           run.failure = {

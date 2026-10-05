@@ -1,4 +1,4 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { DEFAULT_RUN_BUDGET } from '@keeco/agent-runtime';
 import { QuotaGuard, type RateWindowFactory } from '@keeco/quota';
 import {
@@ -20,14 +20,19 @@ export interface BudgetPluginOptions {
   onError?: (message: string) => void;
 }
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     budget: BudgetHost;
   }
 }
 
 /** Execution bounds, atomic rate admission and durable usage share one plugin owner.
- * Financial reservations/hard spending caps are not implemented by these authorities.
+ * Hard spending caps live in the governed dispatch path (P12/B04): the
+ * provider row's spendLimitMicros caps the tenant's provider spend window,
+ * charged from the metered cost only on a 'recorded' receipt outcome —
+ * see createSpendCappedRecorder in model-governance.ts. Reservations
+ * (pre-held balances) remain out of scope by design: charges follow
+ * settled receipts, never projections.
  */
 export class BudgetHost extends Service {
   readonly defaultRunBudget = Object.freeze({ ...DEFAULT_RUN_BUDGET });
@@ -45,9 +50,24 @@ export class BudgetHost extends Service {
     super(ctx, 'budget');
     const enter = <T>(work: () => Promise<T>) => this.enter(work);
     this.quota = new QuotaGuard({
-      forTenant: (tenantId) => ({
-        consume: (...args) => enter(() => options.windows.forTenant(tenantId).consume(...args))
-      })
+      forTenant: (tenantId) => {
+        const inner = options.windows.forTenant(tenantId);
+        // P12/B04: forward the read-only peek when the backend provides it
+        // (the token-window pre-call gate); absent backends surface as a
+        // null peek the caller diagnoses, never as a silent admission.
+        // Capture the member before the callback: property-access narrowing
+        // does not survive into closures, but the captured const does.
+        const innerStatus = typeof inner.status === 'function' ? inner.status : undefined;
+        return {
+          consume: (...args) => enter(() => inner.consume(...args)),
+          ...(innerStatus !== undefined
+            ? {
+                status: (...args: Parameters<typeof innerStatus>) =>
+                  enter(() => innerStatus(...args))
+              }
+            : {})
+        };
+      }
     });
     this.ledger = options.usage
       ? new ResilientUsageStore(options.usage.store, options.usage.outbox)

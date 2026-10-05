@@ -231,6 +231,35 @@ describe('MarketPluginDetailPage', () => {
     expect(screen.getByTestId('location').textContent).toBe('/market/plugins');
   });
 
+  it('renders a live Agent catalog offer with its exact package source', () => {
+    const detail = offerDetail();
+    detail.offer.visibility = { scope: 'user', tenantId: 'tenant-a', userId: 'user-a' };
+    delete detail.offer.binding;
+    delete detail.offer.provider;
+    detail.offer.runtimeProvider = {
+      installationHandle: 'installation-1',
+      projectionDigest: digest,
+      componentKey: 'search-component',
+      definitionRevisionDigest: digest,
+      policyReceiptDigest: digest,
+      pluginKey: 'search'
+    };
+    detail.offer.dependencies = [];
+    detail.offer.contributions = [];
+    sharedMock.usePluginMarketOffer.mockReturnValue({
+      data: detail,
+      isLoading: false,
+      error: null,
+      refetch: vi.fn()
+    });
+
+    renderDetail('/market/plugin?id=customer-lookup&revision=revision-1');
+
+    expect(screen.getByRole('heading', { name: '客户查询' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: /依赖/ }));
+    expect(screen.getByText('不依赖其他插件')).toBeTruthy();
+  });
+
   it('uses the current catalog even when the URL carries an old revision', () => {
     const detail = offerDetail();
     sharedMock.usePluginMarketOffers.mockReturnValue({

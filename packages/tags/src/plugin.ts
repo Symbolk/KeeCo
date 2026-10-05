@@ -1,8 +1,8 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import { TagsService, type TagsServiceDeps } from './service.js';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     tags: TagsServiceHost;
   }

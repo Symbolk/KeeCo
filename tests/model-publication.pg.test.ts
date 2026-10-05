@@ -1,4 +1,4 @@
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -11,6 +11,8 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
   AgentLifecycleService,
+  parseAgentSpec,
+  isGraphAgentSpec,
   CandidateConfigurationService,
   PgAgentPlatformStore
 } from '@keeco/agent-platform';
@@ -26,6 +28,7 @@ import {
   modelPublicationResolver
 } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
+import { fixtures } from './helpers/graph-driver-fixtures.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -287,423 +290,499 @@ describePg('personal model publication revisions', () => {
     ).toBe(201);
   });
 
-  it('captures without admin rights, resolves a real closure, rejects drift, retains immutable history and purges personal snapshots', async () => {
-    const context = await world();
-    const { pool, config, service, lifecycle, configurations, register } = context;
-    let app = context.app;
-    const selected = await loopbackProvider();
-    const shared = await loopbackProvider();
-    const person = await register('author');
-    const other = await register('other');
-    const headers = { cookie: person.cookie };
-    const providerResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/model-providers?scope=own',
-      headers,
-      payload: {
-        providerKey: 'own',
-        name: 'Personal connection',
-        baseUrl: selected.baseUrl,
-        apiKey: 'fixture-secret-never-in-snapshot'
-      }
-    });
-    expect(providerResponse.statusCode, providerResponse.body).toBe(201);
-    const provider = providerResponse.json().data;
-    const modelResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/models?scope=own',
-      headers,
-      payload: {
-        providerId: provider.id,
-        modelId: 'personal-model',
-        upstreamModelId: 'upstream-v1',
-        displayName: 'Personal model'
-      }
-    });
-    expect(modelResponse.statusCode, modelResponse.body).toBe(201);
-    const model = modelResponse.json().data;
-    // A distinct, accessible shared catalog has exactly the same public name.
-    const sharedProvider = await app.inject({
-      method: 'POST',
-      url: '/api/v1/model-providers?scope=platform',
-      headers,
-      payload: {
-        providerKey: 'shared',
-        name: 'Shared connection',
-        baseUrl: shared.baseUrl,
-        apiKey: 'shared-fixture-key'
-      }
-    });
-    expect(sharedProvider.statusCode, sharedProvider.body).toBe(201);
-    const sharedModel = await app.inject({
-      method: 'POST',
-      url: '/api/v1/models?scope=platform',
-      headers,
-      payload: {
-        providerId: sharedProvider.json().data.id,
-        modelId: 'personal-model',
-        upstreamModelId: 'shared-upstream',
-        displayName: 'Shared model'
-      }
-    });
-    expect(sharedModel.statusCode, sharedModel.body).toBe(201);
-    await pool.query('DELETE FROM identity_user_roles WHERE user_id=$1', [person.actor.userId]);
-    await pool.query("UPDATE identity_users SET roles='[]'::jsonb WHERE id=$1", [
-      person.actor.userId
-    ]);
-    const skillResponse = await app.inject({
-      method: 'POST',
-      url: '/api/v1/skill',
-      headers,
-      payload: { key: 'personal-instruction', name: 'Personal instruction' }
-    });
-    expect(skillResponse.statusCode, skillResponse.body).toBe(201);
-    const skillRevision = await app.inject({
-      method: 'POST',
-      url: `/api/v1/skill/revisions?id=${skillResponse.json().id}`,
-      headers,
-      payload: {
-        manifest: {
-          instructionTemplate: 'PERSONAL_PUBLICATION_SKILL_CANARY',
-          operations: ['execute'],
-          inputSchemaDigest: `sha256:${'a'.repeat(64)}`,
-          outputSchemaDigest: `sha256:${'b'.repeat(64)}`
-        }
-      }
-    });
-    expect(skillRevision.statusCode, skillRevision.body).toBe(201);
-    expect((await app.inject({ url: '/api/v1/model-providers', headers })).statusCode).toBe(403);
-    const skillCaptureUrl = `/api/v1/skill/revisions/${skillRevision.json().id}/publication-revisions`;
-    expect(
-      (await app.inject({ method: 'POST', url: skillCaptureUrl, payload: {} })).statusCode
-    ).toBe(401);
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: skillCaptureUrl,
-          headers: { cookie: other.cookie },
-          payload: {}
-        })
-      ).statusCode
-    ).toBe(404);
-    const skillCapture = await app.inject({
-      method: 'POST',
-      url: skillCaptureUrl,
-      headers,
-      payload: {}
-    });
-    expect(skillCapture.statusCode, skillCapture.body).toBe(201);
-    const skillPin = skillCapture.json();
-    expect(skillCapture.body).not.toContain('PERSONAL_PUBLICATION_SKILL_CANARY');
-    expect(
-      (await app.inject({ method: 'POST', url: skillCaptureUrl, headers, payload: {} })).json()
-    ).toEqual(skillPin);
-    const captureUrl = `/api/v1/models/${model.id}/publication-revisions`;
-    expect((await app.inject({ method: 'POST', url: captureUrl, payload: {} })).statusCode).toBe(
-      401
-    );
-    expect(
-      (
-        await app.inject({
-          method: 'POST',
-          url: captureUrl,
-          headers: { cookie: other.cookie },
-          payload: {}
-        })
-      ).statusCode
-    ).toBe(404);
-    const capture = () => app.inject({ method: 'POST', url: captureUrl, headers, payload: {} });
-    const captured = await capture();
-    expect(captured.statusCode, captured.body).toBe(201);
-    expect(captured.json().ingressProtocol).toBe('openai.chat');
-    const revisionDigest = captured.json().revisionDigest as string;
-    expect(captured.body).not.toContain('fixture-secret');
-    expect(captured.body).not.toContain('baseUrl');
-    expect((await capture()).json()).toEqual(captured.json());
-    const rows = await pool.query(
-      'SELECT snapshot FROM model_publication_revisions WHERE tenant_id=$1',
-      [person.actor.tenantId]
-    );
-    expect(rows.rowCount).toBe(1);
-    expect(JSON.stringify(rows.rows)).not.toMatch(/credentialRef|apiKey|fixture-secret/);
-    await expect(service.resolve(other.actor, revisionDigest)).rejects.toMatchObject({
-      code: 'modelhub_not_found'
-    });
-
-    const createdAgent = await app.inject({
-      method: 'POST',
-      url: '/api/v1/agents',
-      headers,
-      payload: {
-        name: 'Publication test',
-        spec: {
-          apiVersion: 'agent.tlaic.io/v1alpha1',
-          kind: 'Agent',
-          metadata: { key: 'publication-test', name: 'Publication test' },
-          instructions: { system: 'Use the selected personal model.' },
-          executionRequirements: {
-            networkPolicy: 'isolated',
-            deploymentTarget: 'platform',
-            sandboxProvider: ''
-          },
-          dependencyRequirements: [
-            { id: 'chat', kind: 'model', revisionDigest },
-            { id: 'instructions', kind: 'skill', revisionDigest: skillPin.revisionDigest }
-          ],
-          pluginBindings: [],
-          graph: { nodes: [], controlEdges: [] },
-          triggerContract: { triggers: [{ id: 'chat', kind: 'conversation' }] }
-        }
-      }
-    });
-    expect(createdAgent.statusCode, createdAgent.body).toBe(201);
-    const agent = createdAgent.json() as { id: string };
-
-    // Use the unchanged page's construction request, followed by its plugin,
-    // validation, admission and release sequence. No pre-inserted build/approval.
-    const built = await app.inject({
-      method: 'POST',
-      url: `/api/v1/agents/construction-runs?agentId=${agent.id}`,
-      headers,
-      payload: {
-        expectedDraftVersion: 1,
-        idempotencyKey: 'personal-publication',
-        source: { kind: 'native', version: 'native/v1', native: {} }
-      }
-    });
-    expect(built.statusCode, built.body).toBe(202);
-    expect(built.json().status).toBe('succeeded');
-    const candidate = await lifecycle.getCandidate(person.actor.tenantId, built.json().candidateId);
-    const plugins = await app.inject({
-      method: 'POST',
-      url: `/api/v1/agents/candidates/plugin-resolutions?agentId=${agent.id}&candidateId=${candidate.id}`,
-      headers,
-      payload: { selections: [] }
-    });
-    expect(plugins.statusCode, plugins.body).toBe(201);
-    const admissionUrl = `/api/v1/agents/candidates/admission-decisions?agentId=${agent.id}&candidateId=${candidate.id}`;
-    const forged = await app.inject({
-      method: 'POST',
-      url: admissionUrl,
-      headers,
-      payload: { outcome: 'approved', attestation: 'forged' }
-    });
-    expect(forged.statusCode).toBe(400);
-    const validation = await app.inject({
-      method: 'POST',
-      url: `/api/v1/agents/candidates/validations?agentId=${agent.id}&candidateId=${candidate.id}`,
-      headers,
-      payload: {}
-    });
-    expect(validation.statusCode, validation.body).toBe(200);
-    expect(validation.json().every((row: { result: string }) => row.result === 'passed')).toBe(
-      true
-    );
-    const admitted = await app.inject({ method: 'POST', url: admissionUrl, headers, payload: {} });
-    expect(admitted.statusCode, admitted.body).toBe(201);
-    expect(admitted.json().decision.outcome).toBe('approved');
-    const revision = admitted.json().revision as { id: string };
-    const published = await app.inject({
-      method: 'POST',
-      url: `/api/v1/agents/releases?agentId=${agent.id}`,
-      headers,
-      payload: { revisionId: revision.id, channel: 'stable' }
-    });
-    expect(published.statusCode, published.body).toBe(201);
-    const release = published.json() as { id: string };
-    const installed = await app.inject({
-      method: 'POST',
-      url: '/api/v1/agent-installations',
-      headers,
-      payload: { agentId: agent.id, releaseId: release.id }
-    });
-    expect(installed.statusCode, installed.body).toBe(201);
-    const installation = installed.json() as { id: string };
-    // Inspect the closure only after the page sequence has created it.
-    const resolutionUrl = `/api/v1/agents/candidates/configuration-resolution?agentId=${agent.id}&candidateId=${candidate.id}`;
-    const resolved = await app.inject({ method: 'POST', url: resolutionUrl, headers, payload: {} });
-    expect(resolved.statusCode, resolved.body).toBe(201);
-    expect(resolved.json().models).toMatchObject([
-      { dependencyId: 'chat', catalogId: model.id, revisionDigest }
-    ]);
-    expect(resolved.body).not.toContain('baseUrl');
-    const sealed = await configurations.getCandidateConfiguration(
-      person.actor,
-      agent.id,
-      candidate.id
-    );
-    expect(sealed.models[0]?.baseUrl).toBe(selected.baseUrl);
-    const execution = await agentPinAuthorityOf(lifecycle, configurations).resolveInstalledRelease({
-      tenantId: person.actor.tenantId,
-      agentId: agent.id
-    });
-    expect(execution.configuration?.models).toEqual([
-      {
-        dependencyId: 'chat',
-        modelId: 'personal-model',
-        revisionDigest,
-        modelCatalogId: model.id,
-        routeId: sealed.models[0]!.providerRouteId,
-        providerId: provider.id,
-        routeProtocol: 'openai.chat',
-        upstreamModelId: 'upstream-v1',
-        providerBaseUrl: selected.baseUrl
-      }
-    ]);
-
-    // Persist a run, dispose the submitting worker, then execute from a new
-    // production worker. Construction, validation and approval above are real;
-    // model responses still come from the local HTTP protocol fixture.
-    await app.close();
-    const submittingWorker = await composeExecutionWorker({ context: new Context(), config });
-    cleanup.push(() => submittingWorker.close());
-    const submitted = await submittingWorker.service.submit(
-      { idempotencyKey: 'selected-model-restart', prompt: 'Reply with the selected model.' },
-      {
-        principal: {
-          tenantId: person.actor.tenantId,
-          workspaceId: config.runtime.workspaceId,
-          subject: { kind: 'user', id: person.actor.userId },
-          source: 'http-session',
-          delegatedBy: null
-        },
-        agent: { agentId: agent.id, installationId: installation.id }
-      }
-    );
-    expect(submitted.outcome, JSON.stringify(submitted)).toBe('created');
-    if (submitted.outcome !== 'created') throw new Error('Run refused');
-    expect(submitted.run.binding?.model?.modelCatalogId).toBe(model.id);
-    await submittingWorker.close();
-    expect(selected.requests).toHaveLength(0);
-    const recoveringWorker = await composeExecutionWorker({ context: new Context(), config });
-    cleanup.push(() => recoveringWorker.close());
-    const runs = new PgRunStore(pool);
-    for (let pass = 0; pass < 8; pass++) {
-      await recoveringWorker.runOnce();
-      const run = await runs.getRun(submitted.run.id);
-      if (run && ['succeeded', 'failed', 'canceled'].includes(run.status)) break;
-    }
-    const completed = await runs.getRun(submitted.run.id);
-    expect(completed?.status, JSON.stringify(completed)).toBe('succeeded');
-    expect(completed?.binding?.model?.modelCatalogId).toBe(model.id);
-    expect(selected.requests).toMatchObject([
-      { model: 'upstream-v1', authorization: 'Bearer fixture-secret-never-in-snapshot' }
-    ]);
-    expect(JSON.stringify(selected.requests[0]?.messages)).toContain(
-      'PERSONAL_PUBLICATION_SKILL_CANARY'
-    );
-    expect(shared.requests).toHaveLength(0);
-    const pending = await recoveringWorker.service.submit(
-      { idempotencyKey: 'skill-revoked-before-dispatch', prompt: 'Use the published skill.' },
-      {
-        principal: {
-          tenantId: person.actor.tenantId,
-          workspaceId: config.runtime.workspaceId,
-          subject: { kind: 'user', id: person.actor.userId },
-          source: 'http-session',
-          delegatedBy: null
-        },
-        agent: { agentId: agent.id, installationId: installation.id }
-      }
-    );
-    expect(pending.outcome).toBe('created');
-    if (pending.outcome !== 'created') throw new Error('Run refused');
-    await new SkillService(new PgSkillStore(pool)).revokeRevision({
-      tenantId: person.actor.tenantId,
-      revisionId: skillRevision.json().id,
-      actor: person.actor.userId,
-      reasonCode: 'test_revocation'
-    });
-    await recoveringWorker.runOnce();
-    expect((await runs.getRun(pending.run.id))?.status).toBe('failed');
-    expect(selected.requests).toHaveLength(1);
-    expect(shared.requests).toHaveLength(0);
-    await recoveringWorker.close();
-    const reopened = await buildApp(config);
-    app = reopened.app;
-    cleanup.push(() => reopened.app.close());
-    expect(
-      (await app.inject({ method: 'POST', url: skillCaptureUrl, headers, payload: {} })).statusCode
-    ).toBe(409);
-    const revokedResolution = await app.inject({
-      method: 'POST',
-      url: resolutionUrl,
-      headers,
-      payload: {}
-    });
-    expect(revokedResolution.statusCode).toBe(400);
-    expect(revokedResolution.json().error.code).toBe('deployment_dependency_unresolved');
-    await pool.query(
-      'UPDATE skill_publication_revisions SET entry_content_digest=$1 WHERE tenant_id=$2',
-      [`sha256:${'f'.repeat(64)}`, person.actor.tenantId]
-    );
-    await expect(
-      new PgSkillPublicationStore(pool).read(person.actor.tenantId, skillPin.revisionDigest)
-    ).rejects.toThrow('integrity failure');
-
-    const updateProvider = (payload: Record<string, unknown>) =>
-      app.inject({
+  it.each(['loop', 'graph'] as const)(
+    'captures without admin rights and executes the published %s with its pinned model and skill across worker recovery',
+    async (kind) => {
+      const context = await world();
+      const { pool, config, service, lifecycle, configurations, register } = context;
+      let app = context.app;
+      const selected = await loopbackProvider();
+      const shared = await loopbackProvider();
+      const person = await register('author');
+      const other = await register('other');
+      const headers = { cookie: person.cookie };
+      const providerResponse = await app.inject({
         method: 'POST',
-        url: `/api/v1/model-providers/update?scope=own&id=${provider.id}`,
+        url: '/api/v1/model-providers?scope=own',
         headers,
-        payload
+        payload: {
+          providerKey: 'own',
+          name: 'Personal connection',
+          baseUrl: selected.baseUrl,
+          apiKey: 'fixture-secret-never-in-snapshot'
+        }
       });
-    expect((await updateProvider({ apiKey: 'rotated-fixture-secret' })).statusCode).toBe(200);
-    expect((await capture()).json().revisionDigest).toBe(revisionDigest);
-    expect((await service.resolve(person.actor, revisionDigest)).revisionDigest).toBe(
-      revisionDigest
-    );
-    expect(
-      (await updateProvider({ baseUrl: 'https://changed.example.invalid/v1' })).statusCode
-    ).toBe(200);
-    await expect(service.resolve(person.actor, revisionDigest)).rejects.toMatchObject({
-      code: 'model_revision_drift'
-    });
-    const changed = await app.inject({ method: 'POST', url: resolutionUrl, headers, payload: {} });
-    expect(changed.statusCode, changed.body).toBe(400);
-    expect(changed.json().error.code).toBe('deployment_dependency_unresolved');
-    expect(
-      (await configurations.getCandidateConfiguration(person.actor, agent.id, candidate.id))
-        .closureDigest
-    ).toBe(sealed.closureDigest);
-    const updated = await capture();
-    expect(updated.statusCode).toBe(201);
-    expect(updated.json().revisionDigest).not.toBe(revisionDigest);
-    expect((await pool.query('SELECT 1 FROM model_publication_revisions')).rowCount).toBe(2);
+      expect(providerResponse.statusCode, providerResponse.body).toBe(201);
+      const provider = providerResponse.json().data;
+      const modelResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models?scope=own',
+        headers,
+        payload: {
+          providerId: provider.id,
+          modelId: 'personal-model',
+          upstreamModelId: 'upstream-v1',
+          displayName: 'Personal model'
+        }
+      });
+      expect(modelResponse.statusCode, modelResponse.body).toBe(201);
+      const model = modelResponse.json().data;
+      // A distinct, accessible shared catalog has exactly the same public name.
+      const sharedProvider = await app.inject({
+        method: 'POST',
+        url: '/api/v1/model-providers?scope=platform',
+        headers,
+        payload: {
+          providerKey: 'shared',
+          name: 'Shared connection',
+          baseUrl: shared.baseUrl,
+          apiKey: 'shared-fixture-key'
+        }
+      });
+      expect(sharedProvider.statusCode, sharedProvider.body).toBe(201);
+      const sharedModel = await app.inject({
+        method: 'POST',
+        url: '/api/v1/models?scope=platform',
+        headers,
+        payload: {
+          providerId: sharedProvider.json().data.id,
+          modelId: 'personal-model',
+          upstreamModelId: 'shared-upstream',
+          displayName: 'Shared model'
+        }
+      });
+      expect(sharedModel.statusCode, sharedModel.body).toBe(201);
+      await pool.query('DELETE FROM identity_user_roles WHERE user_id=$1', [person.actor.userId]);
+      await pool.query("UPDATE identity_users SET roles='[]'::jsonb WHERE id=$1", [
+        person.actor.userId
+      ]);
+      const skillResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/skill',
+        headers,
+        payload: { key: 'personal-instruction', name: 'Personal instruction' }
+      });
+      expect(skillResponse.statusCode, skillResponse.body).toBe(201);
+      const skillRevision = await app.inject({
+        method: 'POST',
+        url: `/api/v1/skill/revisions?id=${skillResponse.json().id}`,
+        headers,
+        payload: {
+          manifest: {
+            instructionTemplate: 'PERSONAL_PUBLICATION_SKILL_CANARY',
+            operations: ['execute'],
+            inputSchemaDigest: `sha256:${'a'.repeat(64)}`,
+            outputSchemaDigest: `sha256:${'b'.repeat(64)}`
+          }
+        }
+      });
+      expect(skillRevision.statusCode, skillRevision.body).toBe(201);
+      expect((await app.inject({ url: '/api/v1/model-providers', headers })).statusCode).toBe(403);
+      const skillCaptureUrl = `/api/v1/skill/revisions/${skillRevision.json().id}/publication-revisions`;
+      expect(
+        (await app.inject({ method: 'POST', url: skillCaptureUrl, payload: {} })).statusCode
+      ).toBe(401);
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: skillCaptureUrl,
+            headers: { cookie: other.cookie },
+            payload: {}
+          })
+        ).statusCode
+      ).toBe(404);
+      const skillCapture = await app.inject({
+        method: 'POST',
+        url: skillCaptureUrl,
+        headers,
+        payload: {}
+      });
+      expect(skillCapture.statusCode, skillCapture.body).toBe(201);
+      const skillPin = skillCapture.json();
+      expect(skillCapture.body).not.toContain('PERSONAL_PUBLICATION_SKILL_CANARY');
+      expect(
+        (await app.inject({ method: 'POST', url: skillCaptureUrl, headers, payload: {} })).json()
+      ).toEqual(skillPin);
+      const captureUrl = `/api/v1/models/${model.id}/publication-revisions`;
+      expect((await app.inject({ method: 'POST', url: captureUrl, payload: {} })).statusCode).toBe(
+        401
+      );
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: captureUrl,
+            headers: { cookie: other.cookie },
+            payload: {}
+          })
+        ).statusCode
+      ).toBe(404);
+      const capture = () => app.inject({ method: 'POST', url: captureUrl, headers, payload: {} });
+      const captured = await capture();
+      expect(captured.statusCode, captured.body).toBe(201);
+      expect(captured.json().ingressProtocol).toBe('openai.chat');
+      const revisionDigest = captured.json().revisionDigest as string;
+      expect(captured.body).not.toContain('fixture-secret');
+      expect(captured.body).not.toContain('baseUrl');
+      expect((await capture()).json()).toEqual(captured.json());
+      const rows = await pool.query(
+        'SELECT snapshot FROM model_publication_revisions WHERE tenant_id=$1',
+        [person.actor.tenantId]
+      );
+      expect(rows.rowCount).toBe(1);
+      expect(JSON.stringify(rows.rows)).not.toMatch(/credentialRef|apiKey|fixture-secret/);
+      await expect(service.resolve(other.actor, revisionDigest)).rejects.toMatchObject({
+        code: 'modelhub_not_found'
+      });
 
-    for (const baseUrl of [
-      'https://user:password-in-url@example.invalid/v1',
-      'https://example.invalid/v1?api_key=key-in-query',
-      'https://example.invalid/v1#token-in-fragment'
-    ]) {
-      expect((await updateProvider({ baseUrl })).statusCode).toBe(200);
-      const denied = await capture();
-      expect(denied.statusCode, denied.body).toBe(400);
-      expect(denied.body).not.toContain(baseUrl);
+      const graphSpec = parseAgentSpec(fixtures.runnableAgent);
+      if (!isGraphAgentSpec(graphSpec)) throw new Error('Graph fixture required');
+      graphSpec.dependencyRequirements = [
+        { id: 'chat', kind: 'model', revisionDigest },
+        { id: 'instructions', kind: 'skill', revisionDigest: skillPin.revisionDigest }
+      ];
+      for (const node of graphSpec.graph.nodes)
+        if (node.kind === 'AgentStep') node.config.agentStep.modelDependencyId = 'chat';
+      const createdAgent = await app.inject({
+        method: 'POST',
+        url: '/api/v1/agents',
+        headers,
+        payload: {
+          name: 'Publication test',
+          spec:
+            kind === 'graph'
+              ? graphSpec
+              : {
+                  apiVersion: 'agent.tlaic.io/v1alpha1',
+                  kind: 'Agent',
+                  metadata: { key: 'publication-test', name: 'Publication test' },
+                  instructions: { system: 'Use the selected personal model.' },
+                  executionRequirements: {
+                    networkPolicy: 'isolated',
+                    deploymentTarget: 'platform',
+                    sandboxProvider: ''
+                  },
+                  dependencyRequirements: [
+                    { id: 'chat', kind: 'model', revisionDigest },
+                    { id: 'instructions', kind: 'skill', revisionDigest: skillPin.revisionDigest }
+                  ],
+                  pluginBindings: [],
+                  graph: { nodes: [], controlEdges: [] },
+                  triggerContract: { triggers: [{ id: 'chat', kind: 'conversation' }] }
+                }
+        }
+      });
+      expect(createdAgent.statusCode, createdAgent.body).toBe(201);
+      const agent = createdAgent.json() as { id: string };
+
+      // Use the unchanged page's construction request, followed by its plugin,
+      // validation, admission and release sequence. No pre-inserted build/approval.
+      const built = await app.inject({
+        method: 'POST',
+        url: `/api/v1/agents/construction-runs?agentId=${agent.id}`,
+        headers,
+        payload: {
+          expectedDraftVersion: 1,
+          idempotencyKey: 'personal-publication',
+          source: { kind: 'native', version: 'native/v1', native: {} }
+        }
+      });
+      expect(built.statusCode, built.body).toBe(202);
+      expect(built.json().status).toBe('succeeded');
+      const candidate = await lifecycle.getCandidate(
+        person.actor.tenantId,
+        built.json().candidateId
+      );
+      const plugins = await app.inject({
+        method: 'POST',
+        url: `/api/v1/agents/candidates/plugin-resolutions?agentId=${agent.id}&candidateId=${candidate.id}`,
+        headers,
+        payload: { selections: [] }
+      });
+      expect(plugins.statusCode, plugins.body).toBe(201);
+      const admissionUrl = `/api/v1/agents/candidates/admission-decisions?agentId=${agent.id}&candidateId=${candidate.id}`;
+      const forged = await app.inject({
+        method: 'POST',
+        url: admissionUrl,
+        headers,
+        payload: { outcome: 'approved', attestation: 'forged' }
+      });
+      expect(forged.statusCode).toBe(400);
+      const validation = await app.inject({
+        method: 'POST',
+        url: `/api/v1/agents/candidates/validations?agentId=${agent.id}&candidateId=${candidate.id}`,
+        headers,
+        payload: {}
+      });
+      expect(validation.statusCode, validation.body).toBe(200);
+      expect(
+        validation.json().every((row: { result: string }) => row.result === 'passed'),
+        validation.body
+      ).toBe(true);
+      const admitted = await app.inject({
+        method: 'POST',
+        url: admissionUrl,
+        headers,
+        payload: {}
+      });
+      expect(admitted.statusCode, admitted.body).toBe(201);
+      expect(admitted.json().decision.outcome).toBe('approved');
+      const revision = admitted.json().revision as { id: string };
+      const published = await app.inject({
+        method: 'POST',
+        url: `/api/v1/agents/releases?agentId=${agent.id}`,
+        headers,
+        payload: { revisionId: revision.id, channel: 'stable' }
+      });
+      expect(published.statusCode, published.body).toBe(201);
+      const release = published.json() as { id: string };
+      const installed = await app.inject({
+        method: 'POST',
+        url: '/api/v1/agent-installations',
+        headers,
+        payload: { agentId: agent.id, releaseId: release.id }
+      });
+      expect(installed.statusCode, installed.body).toBe(201);
+      const installation = installed.json() as { id: string };
+      const sessionCatalog = await app.inject({ url: '/api/self/v1/agent-center/agents', headers });
+      expect(sessionCatalog.statusCode, sessionCatalog.body).toBe(200);
+      expect(sessionCatalog.json().data).toEqual(
+        expect.arrayContaining([expect.objectContaining({ id: agent.id })])
+      );
+      // Inspect the closure only after the page sequence has created it.
+      const resolutionUrl = `/api/v1/agents/candidates/configuration-resolution?agentId=${agent.id}&candidateId=${candidate.id}`;
+      const resolved = await app.inject({
+        method: 'POST',
+        url: resolutionUrl,
+        headers,
+        payload: {}
+      });
+      expect(resolved.statusCode, resolved.body).toBe(201);
+      expect(resolved.json().models).toMatchObject([
+        { dependencyId: 'chat', catalogId: model.id, revisionDigest }
+      ]);
+      expect(resolved.body).not.toContain('baseUrl');
+      const sealed = await configurations.getCandidateConfiguration(
+        person.actor,
+        agent.id,
+        candidate.id
+      );
+      expect(sealed.models[0]?.baseUrl).toBe(selected.baseUrl);
+      const execution = await agentPinAuthorityOf(
+        lifecycle,
+        configurations
+      ).resolveInstalledRelease({
+        tenantId: person.actor.tenantId,
+        agentId: agent.id
+      });
+      expect(execution.configuration?.models).toEqual([
+        {
+          dependencyId: 'chat',
+          modelId: 'personal-model',
+          revisionDigest,
+          modelCatalogId: model.id,
+          routeId: sealed.models[0]!.providerRouteId,
+          providerId: provider.id,
+          routeProtocol: 'openai.chat',
+          upstreamModelId: 'upstream-v1',
+          providerBaseUrl: selected.baseUrl
+        }
+      ]);
+
+      // Persist a run, dispose the submitting worker, then execute from a new
+      // production worker. Construction, validation and approval above are real;
+      // model responses still come from the local HTTP protocol fixture.
+      await app.close();
+      const createWorker = async () => {
+        const runtimeContext = new Context();
+        const worker = await composeExecutionWorker({ context: runtimeContext, config });
+        return {
+          ...worker,
+          service: kind === 'graph' ? runtimeContext.workflowRuns.runs : worker.service
+        };
+      };
+      const submittingWorker = await createWorker();
+      cleanup.push(() => submittingWorker.close());
+      const submitted = await submittingWorker.service.submit(
+        {
+          idempotencyKey: 'selected-model-restart',
+          prompt:
+            kind === 'graph'
+              ? JSON.stringify({ question: 'Reply with the selected model.' })
+              : 'Reply with the selected model.'
+        },
+        {
+          principal: {
+            tenantId: person.actor.tenantId,
+            workspaceId: config.runtime.workspaceId,
+            subject: { kind: 'user', id: person.actor.userId },
+            source: 'http-session',
+            delegatedBy: null
+          },
+          agent: { agentId: agent.id, installationId: installation.id }
+        }
+      );
+      expect(submitted.outcome, JSON.stringify(submitted)).toBe('created');
+      if (submitted.outcome !== 'created') throw new Error('Run refused');
+      expect(
+        (submitted.run.binding?.model ?? submitted.run.binding?.graph?.models[0]?.model)
+          ?.modelCatalogId
+      ).toBe(model.id);
+      await submittingWorker.close();
+      expect(selected.requests).toHaveLength(0);
+      const recoveringWorker = await createWorker();
+      cleanup.push(() => recoveringWorker.close());
+      const runs = new PgRunStore(pool);
+      for (let pass = 0; pass < 8; pass++) {
+        await recoveringWorker.runOnce();
+        const run = await runs.getRun(submitted.run.id);
+        if (run && ['succeeded', 'failed', 'canceled'].includes(run.status)) break;
+      }
+      const completed = await runs.getRun(submitted.run.id);
+      expect(completed?.status, JSON.stringify(completed)).toBe('succeeded');
+      expect(
+        (completed?.binding?.model ?? completed?.binding?.graph?.models[0]?.model)?.modelCatalogId
+      ).toBe(model.id);
+      expect(selected.requests).toMatchObject([
+        { model: 'upstream-v1', authorization: 'Bearer fixture-secret-never-in-snapshot' }
+      ]);
+      expect(JSON.stringify(selected.requests[0]?.messages)).toContain(
+        'PERSONAL_PUBLICATION_SKILL_CANARY'
+      );
+      expect(shared.requests).toHaveLength(0);
+      const pending = await recoveringWorker.service.submit(
+        {
+          idempotencyKey: 'skill-revoked-before-dispatch',
+          prompt:
+            kind === 'graph'
+              ? JSON.stringify({ question: 'Use the published skill.' })
+              : 'Use the published skill.'
+        },
+        {
+          principal: {
+            tenantId: person.actor.tenantId,
+            workspaceId: config.runtime.workspaceId,
+            subject: { kind: 'user', id: person.actor.userId },
+            source: 'http-session',
+            delegatedBy: null
+          },
+          agent: { agentId: agent.id, installationId: installation.id }
+        }
+      );
+      expect(pending.outcome).toBe('created');
+      if (pending.outcome !== 'created') throw new Error('Run refused');
+      await new SkillService(new PgSkillStore(pool)).revokeRevision({
+        tenantId: person.actor.tenantId,
+        revisionId: skillRevision.json().id,
+        actor: person.actor.userId,
+        reasonCode: 'test_revocation'
+      });
+      await recoveringWorker.runOnce();
+      // B07/V92 freeze-the-pin: this run SEALED its skill pin at submission,
+      // before the revocation — the pin, not current metadata, decides, so the
+      // dispatch serves the frozen bytes and the run succeeds (pinned by
+      // tests/p13-skills-pinned-bytes.test.ts). Revocation is enforced one line
+      // later where the contract requires it: NEW seals are refused outright.
+      expect((await runs.getRun(pending.run.id))?.status).toBe('succeeded');
+      expect(selected.requests).toHaveLength(2);
+      // The revoked revision's frozen instruction still reached the model.
+      expect(JSON.stringify(selected.requests[1]?.messages)).toContain(
+        'PERSONAL_PUBLICATION_SKILL_CANARY'
+      );
+      expect(shared.requests).toHaveLength(0);
+      await recoveringWorker.close();
+      const reopened = await buildApp(config);
+      app = reopened.app;
+      cleanup.push(() => reopened.app.close());
+      expect(
+        (await app.inject({ method: 'POST', url: skillCaptureUrl, headers, payload: {} }))
+          .statusCode
+      ).toBe(409);
+      const revokedResolution = await app.inject({
+        method: 'POST',
+        url: resolutionUrl,
+        headers,
+        payload: {}
+      });
+      expect(revokedResolution.statusCode).toBe(400);
+      expect(revokedResolution.json().error.code).toBe('deployment_dependency_unresolved');
+      await pool.query(
+        'UPDATE skill_publication_revisions SET entry_content_digest=$1 WHERE tenant_id=$2',
+        [`sha256:${'f'.repeat(64)}`, person.actor.tenantId]
+      );
+      await expect(
+        new PgSkillPublicationStore(pool).read(person.actor.tenantId, skillPin.revisionDigest)
+      ).rejects.toThrow('integrity failure');
+
+      const updateProvider = (payload: Record<string, unknown>) =>
+        app.inject({
+          method: 'POST',
+          url: `/api/v1/model-providers/update?scope=own&id=${provider.id}`,
+          headers,
+          payload
+        });
+      expect((await updateProvider({ apiKey: 'rotated-fixture-secret' })).statusCode).toBe(200);
+      expect((await capture()).json().revisionDigest).toBe(revisionDigest);
+      expect((await service.resolve(person.actor, revisionDigest)).revisionDigest).toBe(
+        revisionDigest
+      );
+      expect(
+        (await updateProvider({ baseUrl: 'https://changed.example.invalid/v1' })).statusCode
+      ).toBe(200);
+      await expect(service.resolve(person.actor, revisionDigest)).rejects.toMatchObject({
+        code: 'model_revision_drift'
+      });
+      const changed = await app.inject({
+        method: 'POST',
+        url: resolutionUrl,
+        headers,
+        payload: {}
+      });
+      expect(changed.statusCode, changed.body).toBe(400);
+      expect(changed.json().error.code).toBe('deployment_dependency_unresolved');
+      expect(
+        (await configurations.getCandidateConfiguration(person.actor, agent.id, candidate.id))
+          .closureDigest
+      ).toBe(sealed.closureDigest);
+      const updated = await capture();
+      expect(updated.statusCode).toBe(201);
+      expect(updated.json().revisionDigest).not.toBe(revisionDigest);
+      expect((await pool.query('SELECT 1 FROM model_publication_revisions')).rowCount).toBe(2);
+
+      for (const baseUrl of [
+        'https://user:password-in-url@example.invalid/v1',
+        'https://example.invalid/v1?api_key=key-in-query',
+        'https://example.invalid/v1#token-in-fragment'
+      ]) {
+        expect((await updateProvider({ baseUrl })).statusCode).toBe(200);
+        const denied = await capture();
+        expect(denied.statusCode, denied.body).toBe(400);
+        expect(denied.body).not.toContain(baseUrl);
+      }
+      expect((await pool.query('SELECT 1 FROM model_publication_revisions')).rowCount).toBe(2);
+
+      const closed = await app.inject({
+        method: 'POST',
+        url: '/api/v1/account/close',
+        headers,
+        payload: { currentPassword: 'publication-password-123', confirmation: 'close-account' }
+      });
+      expect(closed.statusCode, closed.body).toBe(200);
+      expect(
+        (
+          await pool.query('SELECT 1 FROM skill_publication_revisions WHERE tenant_id=$1', [
+            person.actor.tenantId
+          ])
+        ).rowCount
+      ).toBe(0);
+      expect(
+        (
+          await pool.query('SELECT 1 FROM model_publication_revisions WHERE tenant_id=$1', [
+            person.actor.tenantId
+          ])
+        ).rowCount
+      ).toBe(0);
     }
-    expect((await pool.query('SELECT 1 FROM model_publication_revisions')).rowCount).toBe(2);
-
-    const closed = await app.inject({
-      method: 'POST',
-      url: '/api/v1/account/close',
-      headers,
-      payload: { currentPassword: 'publication-password-123', confirmation: 'close-account' }
-    });
-    expect(closed.statusCode, closed.body).toBe(200);
-    expect(
-      (
-        await pool.query('SELECT 1 FROM skill_publication_revisions WHERE tenant_id=$1', [
-          person.actor.tenantId
-        ])
-      ).rowCount
-    ).toBe(0);
-    expect(
-      (
-        await pool.query('SELECT 1 FROM model_publication_revisions WHERE tenant_id=$1', [
-          person.actor.tenantId
-        ])
-      ).rowCount
-    ).toBe(0);
-  });
+  );
 });

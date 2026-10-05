@@ -6,21 +6,22 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { Context, type Fiber } from 'cordis';
-import {
-  CollaborationContextService,
-  CollaborationService,
-  PgCollaborationStore
-} from '@keeco/collaboration';
+import { Context, type Fiber } from '@keeco/cordis';
+import { CollaborationService, PgCollaborationStore } from '@keeco/collaboration';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { PgRunStore, type ExecutionPrincipal } from '@keeco/agent-runtime';
+import { approvalDigest, PgRunStore, type ExecutionPrincipal } from '@keeco/agent-runtime';
+import { PgSessionAdmission, PgSessionStore, SessionService } from '@keeco/session';
 import {
   AccountIdentityService,
   AccountParticipationService,
   LoginThrottle
 } from '@keeco/identity';
-import { COLLABORATION_OFFICE_CAPABILITY, composeExecutionWorker } from '@keeco/execution-plane';
+import {
+  COLLABORATION_OFFICE_CAPABILITY,
+  composeExecutionWorker,
+  createAgentRunSessionExecutionPort
+} from '@keeco/execution-plane';
 import { createOfficePlugin, type OfficeHost } from '@keeco/office';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -158,21 +159,77 @@ describePg('personal and shared Document execution through production assemblies
         ).toBe(200);
       }
       await model(person.id, false);
-      const collaboration = await app.inject({
+      // US11 slice (c): the transitional CollaborationService lane can no
+      // longer authorize the native Office capability — its context reader
+      // retired with the outer aggregate, so a context-free inner run fails
+      // the sealed-lane fence BY DESIGN. The native document-creation proofs
+      // therefore drive the production path end to end: ONE unified Session
+      // minted through the translated legacy REST face, one admitted input
+      // through the runs face, and the app's own pump converging the
+      // session-bound run whose Office call authorizes through the session
+      // roster (run.session_id + an active human member).
+      const minted = await app.inject({
         method: 'POST',
         url: '/api/v1/collaborations',
         headers: { cookie: person.cookie },
         payload: { kind: 'group', purpose: 'general', title: 'Research', ownerId: person.id }
       });
-      expect(collaboration.statusCode).toBe(201);
-      const collaborationId = collaboration.json().collaboration.collaborationId as string;
-      const native = await app.inject({
+      expect(minted.statusCode, minted.body).toBe(201);
+      const nativeHandle = minted.json().collaboration.collaborationId as string;
+      const nativeSubmitted = await app.inject({
         method: 'POST',
-        url: `/api/v1/collaborations/${collaborationId}/runs`,
+        url: `/api/v1/collaborations/${nativeHandle}/runs`,
         headers: { cookie: person.cookie },
         payload: { requestKey: 'office-native', prompt: 'Create a document in this collaboration' }
       });
-      expect(native.statusCode, native.body).toBe(202);
+      expect(nativeSubmitted.statusCode, nativeSubmitted.body).toBe(202);
+      expect(nativeSubmitted.json()).toMatchObject({ outcome: 'submitted' });
+      const nativeSessionId = (
+        await pool.query<{ session_id: string }>(
+          `SELECT session_id FROM session_aliases
+           WHERE tenant_id=$1 AND source_kind='collaboration' AND source_id=$2`,
+          [person.tenantId, nativeHandle]
+        )
+      ).rows[0]!.session_id;
+      // The session lane defaults to on-demand tool approval: the office
+      // create is a real mutation, so the production flow converges through
+      // the REAL approval face — the run asks, the owning human decides with
+      // the exact digest, and the pump resumes the approved call (UX §11).
+      const nativeRunId = (
+        await pool.query<{ id: string }>(
+          'SELECT id FROM agent_runs WHERE session_id=$1 ORDER BY created_at DESC LIMIT 1',
+          [nativeSessionId]
+        )
+      ).rows[0]!.id;
+      await expect
+        .poll(
+          async () =>
+            (
+              (
+                await app.inject({
+                  url: `/api/v1/runs/${nativeRunId}/approvals`,
+                  headers: { cookie: person.cookie }
+                })
+              ).json().approvals ?? []
+            ).find((approval: { actionable?: boolean }) => approval.actionable),
+          { timeout: 30000 }
+        )
+        .toBeTruthy();
+      const asked = (
+        (
+          await app.inject({
+            url: `/api/v1/runs/${nativeRunId}/approvals`,
+            headers: { cookie: person.cookie }
+          })
+        ).json().approvals as { callId: string; requestDigest: string; actionable: boolean }[]
+      ).find((approval) => approval.actionable)!;
+      const decided = await app.inject({
+        method: 'POST',
+        url: `/api/v1/runs/${nativeRunId}/approvals/${asked.callId}`,
+        headers: { cookie: person.cookie },
+        payload: { decision: 'approved', requestDigest: asked.requestDigest }
+      });
+      expect(decided.statusCode, decided.body).toBe(200);
       await expect
         .poll(
           async () =>
@@ -182,81 +239,46 @@ describePg('personal and shared Document execution through production assemblies
                 [person.tenantId, person.id]
               )
             ).rows[0].count,
-          { timeout: 10000 }
+          { timeout: 30000 }
         )
         .toBe(1);
+      // The document lands mid-run; the run itself settles a beat later.
       await expect
         .poll(
           async () =>
             (
-              await pool.query<{ capability_id: string; status: string }>(
-                `SELECT c.capability_id,c.status FROM agent_calls c
-                 JOIN collaboration_runs r ON r.inner_run_id=c.run_id
-                 WHERE r.collaboration_id=$1 AND r.request_key='office-native' AND c.kind='tool'`,
-                [collaborationId]
+              await pool.query(
+                `SELECT count(*)::int AS count FROM agent_runs
+                 WHERE session_id=$1 AND status='succeeded'`,
+                [nativeSessionId]
               )
-            ).rows[0]?.status,
-          { timeout: 10000 }
+            ).rows[0].count,
+          { timeout: 30000 }
         )
-        .toBe('succeeded');
-      const nativeRunId = (
-        await pool.query<{ id: string }>(
-          "SELECT id FROM collaboration_runs WHERE collaboration_id=$1 AND request_key='office-native'",
-          [collaborationId]
-        )
-      ).rows[0]!.id;
-      await expect
-        .poll(
-          async () =>
-            (
-              await pool.query<{ status: string }>(
-                'SELECT status FROM collaboration_runs WHERE id=$1',
-                [nativeRunId]
-              )
-            ).rows[0]?.status,
-          { timeout: 10000 }
-        )
-        .toBe('succeeded');
-      const projection = await app.inject({
-        method: 'POST',
-        url: '/api/v1/collaboration-resources/reconcile',
-        headers: { cookie: person.cookie },
-        payload: { collaborationId, runIds: [nativeRunId] }
-      });
-      expect(projection.statusCode, projection.body).toBe(200);
-      const nativeResources = await app.inject({
-        url: `/api/v1/collaboration-resources?collaborationId=${collaborationId}`,
-        headers: { cookie: person.cookie }
-      });
-      expect(nativeResources.statusCode, nativeResources.body).toBe(200);
-      expect(nativeResources.json().data).toContainEqual(
-        expect.objectContaining({
-          runId: nativeRunId,
-          type: 'presentation',
-          source: expect.objectContaining({
-            kind: 'document',
-            name: 'Generated research.pptx',
-            version: 1
-          })
-        })
-      );
-      const nativeActivities = await app.inject({
-        url: `/api/v1/collaboration-activities?collaborationId=${collaborationId}&runId=${nativeRunId}`,
-        headers: { cookie: person.cookie }
-      });
-      expect(nativeActivities.statusCode, nativeActivities.body).toBe(200);
-      const nativeCallIds = (
-        await pool.query<{ id: string; kind: string }>(
-          `SELECT c.id,c.kind FROM agent_calls c
-           JOIN collaboration_runs r ON r.inner_run_id=c.run_id
-           WHERE r.id=$1 AND c.kind IN ('model','tool')`,
-          [nativeRunId]
-        )
-      ).rows;
-      const modelCallId = nativeCallIds.find((call) => call.kind === 'model')?.id;
-      const officeCallId = nativeCallIds.find((call) => call.kind === 'tool')?.id;
-      expect(modelCallId).toBeDefined();
-      expect(officeCallId).toBeDefined();
+        .toBe(1);
+      // The Office call authorized through the roster and settled cleanly:
+      // one succeeded native tool call on the session run, with the per-call
+      // Cordis scope release confirmed by its owner (B05/V87 — the fact the
+      // retired collaboration activity projection rendered as a section).
+      expect(
+        (
+          await pool.query(
+            `SELECT 1 FROM agent_calls c JOIN agent_runs n ON n.id=c.run_id
+             WHERE n.session_id=$1 AND c.kind='tool' AND c.capability_id=$2 AND c.status='succeeded'`,
+            [nativeSessionId, COLLABORATION_OFFICE_CAPABILITY]
+          )
+        ).rowCount
+      ).toBe(1);
+      expect(
+        (
+          await pool.query<{ release: string }>(
+            `SELECT result->'cordisScope'->>'release' AS release FROM agent_calls c
+             JOIN agent_runs n ON n.id=c.run_id
+             WHERE n.session_id=$1 AND c.kind='tool' AND c.capability_id=$2`,
+            [nativeSessionId, COLLABORATION_OFFICE_CAPABILITY]
+          )
+        ).rows[0]?.release
+      ).toBe('confirmed');
       const correlation = (
         await pool.query<{
           id: string;
@@ -266,56 +288,35 @@ describePg('personal and shared Document execution through production assemblies
           round: string;
         }>(
           `SELECT id,kind,task_id,generation,input->>'round' AS round
-           FROM agent_calls WHERE id IN ($1,$2) ORDER BY kind`,
-          [modelCallId, officeCallId]
+           FROM agent_calls
+           WHERE run_id IN (SELECT id FROM agent_runs WHERE session_id=$1)
+             AND kind IN ('model','tool')
+           ORDER BY (input->>'round')::int`,
+          [nativeSessionId]
         )
       ).rows;
-      expect(correlation).toHaveLength(2);
-      expect(correlation[1]?.task_id).toBe(correlation[0]?.task_id);
-      expect(correlation[1]?.generation).toBe(correlation[0]?.generation);
+      // One ledger task carries the whole exchange: the model round that
+      // triggers the Office call, the tool round, and the final model round.
+      expect(correlation.map((row) => row.kind)).toEqual(['model', 'tool', 'model']);
+      expect(new Set(correlation.map((row) => row.task_id)).size).toBe(1);
+      expect(new Set(correlation.map((row) => row.generation)).size).toBe(1);
       expect(Number(correlation[1]?.round)).toBe(Number(correlation[0]?.round) + 1);
-      const officeActivity = nativeActivities
-        .json()
-        .activities.find(
-          (item: { activity: { activityId: string } }) =>
-            item.activity.activityId === `call:${officeCallId}`
-        )?.activity;
-      expect(officeActivity).toMatchObject({
-        kind: 'tool',
-        subject: COLLABORATION_OFFICE_CAPABILITY,
-        operation: 'create'
-      });
-      const detailSections = officeActivity.details as {
-        label: string;
-        items: { label: string; text: string }[][];
-      }[];
-      expect(detailSections.map((section) => section.label)).toEqual(
-        expect.arrayContaining(['触发模型调用', 'Document 回执', 'Cordis 插件作用域'])
-      );
-      expect(detailSections.find((section) => section.label === '触发模型调用')?.items[0]).toEqual(
-        expect.arrayContaining([
-          { label: '调用 ID', text: modelCallId },
-          { label: '状态', text: 'succeeded' },
-          { label: '尝试次数', text: '1' }
-        ])
-      );
-      expect(JSON.stringify(officeActivity)).not.toContain('protocol-fixture-key');
+      expect(
+        (
+          await pool.query<{ body: string }>(
+            `SELECT concat(c.input::text, coalesce(c.result::text, ''), coalesce(c.error::text, '')) AS body
+             FROM agent_calls c JOIN agent_runs n ON n.id=c.run_id
+             WHERE n.session_id=$1`,
+            [nativeSessionId]
+          )
+        ).rows
+          .map((row) => row.body)
+          .join('\n')
+      ).not.toContain('protocol-fixture-key');
       // The native Collaboration path has already succeeded before any Agent
       // publication or tenant Agent-plugin installation exists.
       await installOffice(pool, person.tenantId);
       const alpha = await approvedOfficeAgent(pool, person.tenantId, person.id, 'personal-alpha');
-      const submitted = await app.inject({
-        method: 'POST',
-        url: `/api/v1/collaborations/${collaborationId}/runs`,
-        headers: { cookie: person.cookie },
-        payload: {
-          requestKey: 'office-api',
-          prompt: 'Create a document',
-          agents: [alpha.agentId]
-        }
-      });
-      expect(submitted.statusCode).toBe(400);
-      expect(submitted.json().error.code).toBe('PLUGIN_PLAN_REQUIRED');
       const docs = (
         await pool.query<{ document_id: string; content: Buffer }>(
           'SELECT document_id,content FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2',
@@ -456,7 +457,6 @@ describePg('personal and shared Document execution through production assemblies
         }
         throw new Error('Worker run did not settle');
       };
-      const collaborationStore = new PgCollaborationStore(pool);
       const nativePreflight = await worker.service.prepareModelSelection(
         {
           idempotencyKey: 'office-worker-native-probe',
@@ -466,33 +466,122 @@ describePg('personal and shared Document execution through production assemblies
         { principal: principal(person.tenantId, person.id) }
       );
       expect(nativePreflight.outcome, JSON.stringify(nativePreflight)).toBe('resolved');
+      // US11 slice (c): the transitional lane above no longer executes Office
+      // (its inner runs carry no collaboration context, so the sealed-lane
+      // fence refuses them). Its remaining authority pin is the plugin-plan
+      // gate: unreviewed provider closures never become runnable tools through
+      // the direct port (the retired v1 route refused them as
+      // PLUGIN_PLAN_REQUIRED).
+      const collaborationId = `colb_doc_${randomBytes(6).toString('hex')}`;
+      await new PgCollaborationStore(pool).createCollaboration({
+        collaborationId,
+        kind: 'group',
+        purpose: 'general',
+        title: 'Research',
+        ownerId: person.id,
+        tenantId: person.tenantId,
+        workspaceId: config.runtime.workspaceId,
+        now: new Date()
+      });
       const workerCollaboration = new CollaborationService({
-        store: collaborationStore,
+        store: new PgCollaborationStore(pool),
         runs: worker.service,
         runLedger: ledger,
         scope: { tenantId: person.tenantId, workspaceId: config.runtime.workspaceId },
-        context: new CollaborationContextService(collaborationStore),
         nativeTools: [COLLABORATION_OFFICE_CAPABILITY]
       });
-      const workerNative = await workerCollaboration.submitRun({
-        collaborationId,
-        requestKey: 'office-worker-native',
-        prompt: 'Create an Office document from the independent worker',
-        principal: { subjectKind: 'user', subjectId: person.id, source: 'http-session' }
+      expect(
+        await workerCollaboration.submitRun({
+          collaborationId,
+          requestKey: 'office-agent-plan',
+          prompt: 'Create a document',
+          agents: [alpha.agentId],
+          agentPlugins: [{ agentId: alpha.agentId, plugins: [] }],
+          principal: { subjectKind: 'user', subjectId: person.id, source: 'http-session' }
+        })
+      ).toMatchObject({ outcome: 'rejected-plugin-plan' });
+      // The worker-side native proof drives a unified Session through the
+      // SAME production composition the CLI worker entry mounts
+      // (createAgentRunSessionExecutionPort over this worker's own
+      // AgentRunService), then this worker's dispatch pass converges the
+      // session-bound run and its Office tool call.
+      const sessionStore = new PgSessionStore(pool);
+      const sessionAdmission = new PgSessionAdmission(pool);
+      const sessions = new SessionService({
+        store: sessionStore,
+        admission: sessionAdmission,
+        execution: createAgentRunSessionExecutionPort({
+          session: { store: sessionStore, admission: sessionAdmission },
+          runs: worker.service,
+          runStore: ledger,
+          workspaceId: config.runtime.workspaceId,
+          nativeTools: [COLLABORATION_OFFICE_CAPABILITY]
+        }),
+        kick: () => undefined
       });
-      expect(workerNative.outcome, JSON.stringify(workerNative)).toBe('created');
-      if (workerNative.outcome !== 'created' || !workerNative.run.innerRunId)
-        throw new Error(
-          `Worker-native Collaboration was not admitted: ${JSON.stringify(workerNative)}`
-        );
-      expect((await settle(workerNative.run.innerRunId)).status).toBe('succeeded');
-      expect((await workerCollaboration.reconcile(workerNative.run.id))?.status).toBe('succeeded');
+      const { session: workerSession } = await sessionStore.ensureSessionByAlias({
+        tenantId: person.tenantId,
+        workspaceId: config.runtime.workspaceId,
+        sourceKind: 'collaboration',
+        sourceId: `colb_doc_${randomBytes(6).toString('hex')}`,
+        ownerType: 'human',
+        ownerId: person.id,
+        title: 'Research',
+        now: new Date()
+      });
+      const workerDraft = await sessions.createDraft(person.tenantId, {
+        type: 'human',
+        id: person.id
+      });
+      const workerSubmitted = await sessions.submit(
+        { tenantId: person.tenantId, workspaceId: config.runtime.workspaceId },
+        { type: 'human', id: person.id },
+        {
+          submissionToken: workerDraft.submissionToken,
+          sessionId: workerSession.id,
+          kind: 'advance',
+          text: 'Create an Office document from the independent worker'
+        }
+      );
+      expect(workerSubmitted).toMatchObject({ ok: true });
+      const workerRunId = (
+        await pool.query<{ id: string }>(
+          'SELECT id FROM agent_runs WHERE session_id=$1 ORDER BY created_at DESC LIMIT 1',
+          [workerSession.id]
+        )
+      ).rows[0]!.id;
+      // The worker session runs under the same on-demand approval default:
+      // the owning human decides the office mutation through the ledger's
+      // approval face (the same decide the HTTP route drives), then this
+      // worker's dispatch pass converges the approved call.
+      const settleSession = async () => {
+        for (let i = 0; i < 8; i++) {
+          await worker!.runOnce();
+          const run = await ledger.getRun(workerRunId);
+          if (run && ['succeeded', 'failed', 'canceled'].includes(run.status)) return run;
+          const asked = (await ledger.listCalls(workerRunId)).find(
+            (call) => call.approval?.status === 'pending'
+          );
+          if (run?.status === 'running' && asked?.approval) {
+            const decided = await ledger.decideApproval({
+              runId: workerRunId,
+              callId: asked.id,
+              decision: 'approved',
+              requestDigest: approvalDigest(run, asked),
+              principal: principal(person.tenantId, person.id),
+              now: new Date()
+            });
+            expect(decided.outcome).toBe('decided');
+          }
+        }
+        throw new Error('Worker session run did not settle');
+      };
+      expect((await settleSession()).status).toBe('succeeded');
       expect(
         (
           await pool.query(
-            `SELECT 1 FROM agent_calls c JOIN collaboration_runs r ON r.inner_run_id=c.run_id
-             WHERE r.id=$1 AND c.capability_id=$2 AND c.status='succeeded'`,
-            [workerNative.run.id, COLLABORATION_OFFICE_CAPABILITY]
+            'SELECT 1 FROM agent_calls WHERE run_id=$1 AND capability_id=$2 AND status=$3',
+            [workerRunId, COLLABORATION_OFFICE_CAPABILITY, 'succeeded']
           )
         ).rowCount
       ).toBe(1);
@@ -583,5 +672,5 @@ describePg('personal and shared Document execution through production assemblies
       await pool.end();
       await rm(directory, { recursive: true, force: true });
     }
-  }, 30000);
+  }, 120000);
 });

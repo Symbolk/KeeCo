@@ -3,7 +3,7 @@ import { z } from 'zod';
 import {
   CollaborationObservationError,
   type CollaborationObservations
-} from '@keeco/collaboration';
+} from '@keeco/execution-plane';
 
 const identifier = z.string().trim().min(1).max(256);
 const usageQuery = z.object({ collaborationId: identifier });

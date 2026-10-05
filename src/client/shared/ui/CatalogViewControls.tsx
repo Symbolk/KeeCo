@@ -1,3 +1,4 @@
+import { LayoutGrid, List } from 'lucide-react';
 import './CatalogViewControls.css';
 
 export type CatalogLayout = 'list' | 'grid';
@@ -30,15 +31,20 @@ export function CatalogViewControls<Sort extends string>({
           </option>
         ))}
       </select>
-      <div role="group" aria-label={`${label}展示方式`} className="catalog-view-controls__layout">
+      <div role="group" aria-label={`${label}展示方式`} className="catalog-view-controls__layout tm-option-switch">
         {(['list', 'grid'] as const).map((value) => (
           <button
             key={value}
             type="button"
+            aria-label={value === 'list' ? '列表' : '网格'}
             aria-pressed={layout === value}
             onClick={() => onLayoutChange(value)}
           >
-            {value === 'list' ? '列表' : '网格'}
+            {value === 'list' ? (
+              <List size={17} strokeWidth={1.8} aria-hidden="true" />
+            ) : (
+              <LayoutGrid size={17} strokeWidth={1.8} aria-hidden="true" />
+            )}
           </button>
         ))}
       </div>

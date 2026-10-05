@@ -73,6 +73,7 @@ import {
 import { createCatalogNode } from '../model/agentDraftFactory';
 import { bindWorkflowStructuredJoin } from '../model/workflowResourceBinding';
 import {
+  buildWorkflowNodeDisplayLabels,
   workflowRuntimeEdgeKey,
   workflowNodeRuntimePresentation,
   type WorkflowEdgeRuntimeState,
@@ -197,6 +198,7 @@ const WorkflowCanvasSchemaRegistryContext = createContext<FlowgramSchemaRegistry
 interface WorkflowCanvasNodeActions {
   readOnly: boolean;
   endNodeCount: number;
+  nodeLabels: ReadonlyMap<string, string>;
   onDuplicateNode?: (nodeId: string) => void;
   onDeleteNode?: (nodeId: string) => void;
   onContinueFromPort?: (
@@ -211,7 +213,8 @@ interface WorkflowCanvasNodeActions {
 
 const WorkflowCanvasNodeActionsContext = createContext<WorkflowCanvasNodeActions>({
   readOnly: true,
-  endNodeCount: 0
+  endNodeCount: 0,
+  nodeLabels: new Map()
 });
 interface WorkflowCanvasAuthorizationGroupState {
   group: AuthorizationGroup;
@@ -401,6 +404,8 @@ function FlowgramLineAddButton({
   const center = line.center;
   const sourceNodeId = String(fromPort.node.id);
   const targetNodeId = String(toPort.node.id);
+  const sourceLabel = nodeActions.nodeLabels.get(sourceNodeId) ?? '步骤';
+  const targetLabel = nodeActions.nodeLabels.get(targetNodeId) ?? '步骤';
   const edge = controlEdgeFromFlowgramPorts(fromPort, toPort);
   const portLabel = workflowControlPortLabel(edge.from.port);
   const showPortLabel = isWorkflowBranchPort(edge.from.port);
@@ -431,8 +436,8 @@ function FlowgramLineAddButton({
       {showPortLabel ? (
         <span
           className="agent-workbench-line-port-label"
-          aria-label={`${sourceNodeId} 的${portLabel}分支连接到 ${targetNodeId}${runtimeLabel ? `，${runtimeLabel}` : ''}`}
-          title={`${sourceNodeId} · ${portLabel}`}
+          aria-label={`${sourceLabel}的${portLabel}分支连接到${targetLabel}${runtimeLabel ? `，${runtimeLabel}` : ''}`}
+          title={`${sourceLabel} · ${portLabel}`}
         >
           <span className="agent-workbench-line-port-dot" aria-hidden />
           <span>{portLabel}</span>
@@ -444,7 +449,7 @@ function FlowgramLineAddButton({
           className="agent-workbench-line-add-button"
           data-flowgram-line-add
           data-line-id={line.id}
-          aria-label={`在 ${sourceNodeId} 到 ${targetNodeId} 的连线中添加节点`}
+          aria-label={`在 ${sourceLabel} 到 ${targetLabel} 的连线中添加节点`}
           title="在这条连线中插入节点"
           onMouseDown={(event) => event.stopPropagation()}
           onClick={(event) => {
@@ -501,7 +506,7 @@ function workflowLineRuntimeState(
     return 'taken';
   }
   if (targetIsAmbiguous) return undefined;
-  if (!target || target.status === 'pending') return undefined;
+  if (!target || target.status === 'pending' || target.status === 'unrecorded') return undefined;
   if (target.status === 'skipped') return 'skipped';
   if (target.status === 'not_run') return 'not-run';
   if (target.status === 'failed') return 'failed';
@@ -1236,10 +1241,15 @@ export function WorkflowCanvas({
   }
 
   const endNodeCount = spec.graph.nodes.filter(({ kind }) => kind === 'End').length;
+  const nodeLabels = useMemo(
+    () => buildWorkflowNodeDisplayLabels(spec.graph.nodes),
+    [spec.graph.nodes]
+  );
   const nodeActions = useMemo<WorkflowCanvasNodeActions>(
     () => ({
       readOnly,
       endNodeCount,
+      nodeLabels,
       onDuplicateNode: (nodeId) => {
         const group = authorizationGroupForNode(
           latestRef.current.editor,
@@ -1274,7 +1284,7 @@ export function WorkflowCanvas({
         : (port, pointer, targetPort) =>
             openConnectionInsertion(port, pointer.clientX, pointer.clientY, ref.current, targetPort)
     }),
-    [endNodeCount, readOnly]
+    [endNodeCount, readOnly, nodeLabels]
   );
   const nodeActionsRef = useRef(nodeActions);
   nodeActionsRef.current = nodeActions;

@@ -1,3 +1,4 @@
+import type { PoolClient } from 'pg';
 import type {
   AgentDraftRecord,
   AgentRecord,
@@ -49,7 +50,8 @@ import type {
 import type {
   PluginDefinitionRecord,
   PluginProviderRevisionRecord,
-  PluginResolutionRecord
+  PluginResolutionRecord,
+  WorkflowPluginResolutionRecord
 } from './plugin-resolution.js';
 import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
 import type { ValidationEvidenceRecord } from './validation-evidence.js';
@@ -75,7 +77,11 @@ export interface AgentPlatformStore {
   findAgentByIdempotencyKey(tenantId: string, key: string): Promise<AgentRecord | null>;
   listAgents(tenantId: string, options?: { limit?: number }): Promise<AgentRecord[]>;
 
-  getDraft(tenantId: string, agentId: string): Promise<AgentDraftRecord | null>;
+  getDraft(
+    tenantId: string,
+    agentId: string,
+    options?: { client: PoolClient; lock: 'share' }
+  ): Promise<AgentDraftRecord | null>;
   /** Throws agent_version_conflict when expectedVersion no longer matches. */
   saveDraft(draft: AgentDraftRecord, expectedVersion: number): Promise<void>;
 
@@ -177,7 +183,11 @@ export interface AgentPlatformStore {
   listWorkflows(tenantId: string, options?: { limit?: number }): Promise<WorkflowRecord[]>;
   saveWorkflow(workflow: WorkflowRecord, expectedVersion: number): Promise<void>;
 
-  getWorkflowDraft(tenantId: string, workflowId: string): Promise<WorkflowDraftRecord | null>;
+  getWorkflowDraft(
+    tenantId: string,
+    workflowId: string,
+    options?: { client: PoolClient; lock: 'share' }
+  ): Promise<WorkflowDraftRecord | null>;
   saveWorkflowDraft(draft: WorkflowDraftRecord, expectedVersion: number): Promise<void>;
 
   getWorkflowEditorDocument(
@@ -239,10 +249,15 @@ export interface AgentPlatformStore {
     candidateId: string
   ): Promise<WorkflowAdmissionDecisionRecord[]>;
 
-  /** Returns null when (tenant, workflow, revision, channel) already exists. */
-  insertWorkflowRelease(
-    release: WorkflowProductionReleaseRecord
-  ): Promise<WorkflowProductionReleaseRecord | null>;
+  /** Atomically persist a release and its runtime pins, or return the complete prior publication. */
+  commitWorkflowPublication(
+    release: WorkflowProductionReleaseRecord,
+    runtimeRevision: WorkflowRuntimeRevisionRecord
+  ): Promise<{
+    release: WorkflowProductionReleaseRecord;
+    runtimeRevision: WorkflowRuntimeRevisionRecord;
+    replayed: boolean;
+  }>;
   getWorkflowRelease(tenantId: string, id: string): Promise<WorkflowProductionReleaseRecord | null>;
   listWorkflowReleases(
     tenantId: string,
@@ -258,7 +273,6 @@ export interface AgentPlatformStore {
     releaseId: string
   ): Promise<WorkflowReleaseRevocationRecord | null>;
 
-  insertWorkflowRuntimeRevision(revision: WorkflowRuntimeRevisionRecord): Promise<void>;
   getWorkflowRuntimeRevision(
     tenantId: string,
     id: string
@@ -398,7 +412,19 @@ export interface AgentPlatformStore {
   createOrGetPluginResolution(
     resolution: PluginResolutionRecord
   ): Promise<{ resolution: PluginResolutionRecord; created: boolean }>;
+  /** Seal the complete candidate plugin set atomically; conflicting or partial prior sets fail. */
+  createOrGetPluginResolutionsBatch(
+    resolutions: readonly PluginResolutionRecord[]
+  ): Promise<PluginResolutionRecord[]>;
   listPluginResolutions(tenantId: string, candidateId: string): Promise<PluginResolutionRecord[]>;
+  /** Workflow candidates use the same provider plane with their own typed owner. */
+  createOrGetWorkflowPluginResolutionsBatch(
+    resolutions: readonly WorkflowPluginResolutionRecord[]
+  ): Promise<WorkflowPluginResolutionRecord[]>;
+  listWorkflowPluginResolutions(
+    tenantId: string,
+    candidateId: string
+  ): Promise<WorkflowPluginResolutionRecord[]>;
 
   // P12c batch 6 (b-4c): candidate configuration resolution plane. One
   // immutable closure per (tenant, candidate) — UNIQUE(tenant_id,

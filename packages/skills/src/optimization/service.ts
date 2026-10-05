@@ -190,7 +190,7 @@ export interface AkoServiceOptions {
   executor: AkoExecutor;
   proposer?: AkoProposer;
   assetWriter?: AkoInstructionAssetWriter;
-  authorizeUpgradeDecision?: (actor: AkoActor, collaborationId: string) => Promise<boolean>;
+  authorizeUpgradeDecision?: (actor: AkoActor, sessionId: string) => Promise<boolean>;
   now?: () => Date;
 }
 
@@ -667,23 +667,24 @@ export class AkoService {
   /** A model may propose an upgrade, but only the collaboration owner can decide it. */
   async requestUpgrade(
     actor: AkoActor,
-    collaborationId: string,
-    reportId: string
+    sessionId: string,
+    reportId: string,
+    sourceInputSeq?: number
   ): Promise<SkillUpgradeRequest> {
     requireActor(actor);
-    if (!collaborationId.trim())
-      throw new AkoError('ako_upgrade_invalid', 'Collaboration is required');
+    if (!sessionId.trim()) throw new AkoError('ako_upgrade_invalid', 'Session is required');
     const report = await this.getReport(actor, reportId);
     if (!report.complete || !report.eligible || report.reasonCodes.length > 0)
       throw new AkoError('ako_report_ineligible', 'Evaluation did not pass the upgrade gate');
     const candidate = await this.getCandidate(actor, report.candidateId);
     if (candidate.baseRevisionId !== report.baseRevisionId)
       throw new AkoError('ako_integrity_error', 'Upgrade candidate differs from report');
-    const id = `sug_${digest([actor.tenantId, collaborationId, reportId]).slice(7, 39)}`;
+    const id = `sug_${digest([actor.tenantId, sessionId, reportId]).slice(7, 39)}`;
     return this.options.store.saveUpgrade({
       id,
       tenantId: actor.tenantId,
-      collaborationId,
+      sessionId,
+      ...(sourceInputSeq ? { sourceInputSeq } : {}),
       requestedBy: actor.userId,
       reportId,
       candidateId: candidate.id,
@@ -707,16 +708,20 @@ export class AkoService {
 
   async decideUpgrade(
     actor: AkoActor,
-    collaborationId: string,
+    sessionId: string,
     id: string,
     approved: boolean
   ): Promise<SkillUpgradeRequest> {
-    if (!(await this.options.authorizeUpgradeDecision?.(actor, collaborationId)))
-      throw new AkoError('ako_upgrade_forbidden', 'Collaboration owner permission is required');
+    if (!(await this.options.authorizeUpgradeDecision?.(actor, sessionId)))
+      throw new AkoError('ako_upgrade_forbidden', 'Session owner permission is required');
     const request = await this.getUpgrade(actor, id);
-    if (request.collaborationId !== collaborationId)
-      throw new AkoError('ako_upgrade_forbidden', 'Upgrade belongs to another collaboration');
-    if (request.status === 'published' || request.status === 'rejected') return request;
+    if (request.sessionId !== sessionId)
+      throw new AkoError('ako_upgrade_forbidden', 'Upgrade belongs to another session');
+    if (request.status === 'published' || request.status === 'rejected') {
+      if ((request.status === 'published') !== approved)
+        throw new AkoError('ako_upgrade_conflict', 'Upgrade decision cannot be changed on replay');
+      return request;
+    }
     if (request.status === 'failed')
       throw new AkoError('ako_upgrade_conflict', 'Upgrade failed and must be evaluated again');
     if ((request.status === 'approved' || request.status === 'publishing') && !approved)
@@ -733,8 +738,12 @@ export class AkoService {
         : request;
     if (!decided || !decided.decidedBy)
       throw new AkoError('ako_upgrade_conflict', 'Upgrade decision changed');
-    if (decided.status === 'rejected' || decided.status === 'published') return decided;
-    if (decided.status !== 'approved' && decided.status !== 'publishing')
+    if (decided.status === 'rejected' || decided.status === 'published') {
+      if ((decided.status === 'published') !== approved)
+        throw new AkoError('ako_upgrade_conflict', 'Upgrade decision changed');
+      return decided;
+    }
+    if (!approved || (decided.status !== 'approved' && decided.status !== 'publishing'))
       throw new AkoError('ako_upgrade_conflict', 'Upgrade decision changed');
     const now = this.now();
     const claimId = newEntityId();

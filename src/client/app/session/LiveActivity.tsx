@@ -1,0 +1,157 @@
+/** What a running turn is doing right now: the call the model is still
+ * writing, and one status line at the bottom of the turn. */
+import { useEffect, useMemo, useState, type JSX } from 'react';
+import { officeDocumentName, officeTargetName, presentCall } from './callPresentation';
+import { previewText, type SessionViewState } from './sessionReducer';
+import type { LiveActivity } from './timelinePresentation';
+import { describeToolDraft, type ToolDraftView } from './toolDraft';
+import type { SessionItemView } from './types';
+import { toolIcon } from './zcode/ToolSummaryRow';
+
+const TAIL_LINES = 12;
+const TAIL_LINE_WIDTH = 240;
+const REPLY_STALL_MS = 4000;
+
+function draftView(
+  state: SessionViewState,
+  itemId: string,
+  items: readonly SessionItemView[]
+): ToolDraftView {
+  const sessionId = state.session?.id ?? '';
+  const raw = previewText(state, itemId, 'tool');
+  return describeToolDraft(state.previews[itemId]?.tool?.name, raw, (id) =>
+    officeDocumentName(id, sessionId, items)
+  );
+}
+
+/** A tool call the model is still writing, e.g. a page being authored. */
+export function ToolDraftCard({
+  state,
+  itemId,
+  items
+}: {
+  state: SessionViewState;
+  itemId: string;
+  items: readonly SessionItemView[];
+}): JSX.Element {
+  const view = draftView(state, itemId, items);
+  const Icon = toolIcon(view.category);
+  const tail = useMemo(
+    () =>
+      view.body
+        ?.split('\n')
+        .slice(-TAIL_LINES)
+        .map((line) =>
+          line.length > TAIL_LINE_WIDTH ? `${line.slice(0, TAIL_LINE_WIDTH)}…` : line
+        )
+        .join('\n'),
+    [view.body]
+  );
+  return (
+    <section
+      className="sess-draft"
+      aria-label={`${view.headline}${view.target ? ` ${view.target}` : ''}`}
+    >
+      <div className="sess-draft-head">
+        <Icon size={16} aria-hidden />
+        <span className="sess-draft-headline">{view.headline}</span>
+        {view.target ? <span className="sess-tool-subject">{view.target}</span> : null}
+        {view.size ? (
+          <span className="sess-draft-meta">
+            {view.size} · {view.lines} 行
+          </span>
+        ) : null}
+      </div>
+      {tail !== undefined ? (
+        <pre className="sess-draft-body" aria-hidden>
+          <code>{tail}</code>
+        </pre>
+      ) : null}
+    </section>
+  );
+}
+
+export function elapsedLabel(ms: number): string {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  if (seconds < 60) return `${seconds} 秒`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} 分 ${String(seconds % 60).padStart(2, '0')} 秒`;
+  return `${Math.floor(minutes / 60)} 小时 ${String(minutes % 60).padStart(2, '0')} 分`;
+}
+
+function useNow(intervalMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(timer);
+  }, [intervalMs]);
+  return now;
+}
+
+export function liveLabel(
+  live: LiveActivity,
+  state: SessionViewState,
+  items: readonly SessionItemView[]
+): { label: string; detail?: string } {
+  switch (live.kind) {
+    case 'approval': {
+      const view = presentCall(live.item.payload);
+      return { label: '等待你的确认', detail: view.label };
+    }
+    case 'draft': {
+      const view = draftView(state, live.itemId, items);
+      const detail = [view.target, view.size].filter(Boolean).join(' · ');
+      return { label: view.headline, ...(detail ? { detail } : {}) };
+    }
+    case 'call': {
+      const view = presentCall(live.item.payload);
+      const subject = view.subject ?? officeTargetName(live.item, items) ?? view.summary;
+      return {
+        label: `正在${/^[\u3400-\u9fff]/u.test(view.label) ? '' : '使用 '}${view.label}`,
+        ...(subject ? { detail: subject } : {})
+      };
+    }
+    case 'reply':
+      return { label: '正在回复' };
+    case 'thinking':
+      return { label: '正在思考' };
+  }
+}
+
+/** The single runtime indicator of a running turn, kept at its bottom. */
+export function TurnLiveStatus({
+  live,
+  startedAt,
+  state,
+  items
+}: {
+  live: LiveActivity;
+  startedAt?: number;
+  state: SessionViewState;
+  items: readonly SessionItemView[];
+}): JSX.Element {
+  const [mountedAt] = useState(() => Date.now());
+  const now = useNow(1000);
+  // A reply that stopped growing has moved on, usually to a tool call whose
+  // arguments are not streamed; do not keep claiming it is replying.
+  const progress =
+    live.kind === 'reply' ? `${live.itemId}:${previewText(state, live.itemId).length}` : live.kind;
+  const [changedAt, setChangedAt] = useState(() => Date.now());
+  useEffect(() => setChangedAt(Date.now()), [progress]);
+  const stalled = live.kind === 'reply' && now - changedAt >= REPLY_STALL_MS;
+  const { label, detail } = stalled
+    ? { label: '正在准备下一步', detail: undefined }
+    : liveLabel(live, state, items);
+  return (
+    <div className="sess-live" data-kind={live.kind}>
+      <span className="sess-live-dot" aria-hidden />
+      <span role="status" className="sess-live-text">
+        <span className="sess-live-label">{label}</span>
+        {detail ? <span className="sess-live-detail">{detail}</span> : null}
+      </span>
+      <span className="sess-live-elapsed" aria-hidden>
+        {elapsedLabel(now - Math.min(startedAt ?? mountedAt, now))}
+      </span>
+    </div>
+  );
+}

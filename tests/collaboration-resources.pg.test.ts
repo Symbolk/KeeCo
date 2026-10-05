@@ -6,7 +6,11 @@ import WebSocket from 'ws';
 import { describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { CollaborationResourceService, type SaveResourceRequest } from '@keeco/collaboration';
+import {
+  CollaborationResourceService,
+  PgCollaborationStore,
+  type SaveResourceRequest
+} from '@keeco/collaboration';
 import {
   DocumentResourceSources,
   DocumentHostAttachments,
@@ -52,19 +56,28 @@ describePg('collaboration resource catalog and independent source authorities', 
       };
       const owner = await register('resources@example.test');
       const foreign = await register('foreign-resources@example.test');
-      const created = await api.app.inject({
-        method: 'POST',
-        url: '/api/v1/collaborations',
-        headers: owner.headers,
-        payload: {
+      // US11 slice (a): the v1 REST create face mints unified Sessions now;
+      // the resource catalog is transitional historical machinery keyed by
+      // real collaborations rows, so this suite seeds them directly on the
+      // store (the routes and the service never consult the compat layer).
+      const seedCollaboration = async (
+        actor: { tenantId: string; userId: string },
+        title: string
+      ) => {
+        const id = `colb_res_${randomBytes(6).toString('hex')}`;
+        await new PgCollaborationStore(pool).createCollaboration({
+          collaborationId: id,
           kind: 'group',
           purpose: 'general',
-          title: 'Resources',
-          ownerId: owner.actor.userId
-        }
-      });
-      expect(created.statusCode, created.body).toBe(201);
-      const cid = created.json().collaboration.collaborationId as string;
+          title,
+          ownerId: actor.userId,
+          tenantId: actor.tenantId,
+          workspaceId: 'default',
+          now: new Date()
+        });
+        return id;
+      };
+      const cid = await seedCollaboration(owner.actor, 'Resources');
       const documents = new PgDocumentStore(pool);
       const meta = new PgArtifactMetaStore(pool);
       const artifacts = new ArtifactService(meta, new InMemoryBlobStore());
@@ -495,19 +508,7 @@ describePg('collaboration resource catalog and independent source authorities', 
       expect((await attachments.read(owner.actor, 'attachment-one')).content.toString()).toBe(
         'artifact bytes'
       );
-      const foreignCollaboration = await api.app.inject({
-        method: 'POST',
-        url: '/api/v1/collaborations',
-        headers: foreign.headers,
-        payload: {
-          kind: 'group',
-          purpose: 'general',
-          title: 'To delete',
-          ownerId: foreign.actor.userId
-        }
-      });
-      expect(foreignCollaboration.statusCode, foreignCollaboration.body).toBe(201);
-      const foreignId = foreignCollaboration.json().collaboration.collaborationId as string;
+      const foreignId = await seedCollaboration(foreign.actor, 'To delete');
       const foreignDigest = await seedDocument(foreign.actor, 1, 'foreign private document');
       const foreignRequest = {
         ...request,

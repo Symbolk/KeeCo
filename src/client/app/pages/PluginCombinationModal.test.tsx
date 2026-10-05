@@ -29,16 +29,19 @@ let catalogError: Error | null = null;
 let catalogLoading = false;
 let catalogHookCallCount = 0;
 
-vi.mock('@tlaic/shared/hooks', () => ({
-  useCollaborationPluginCatalog: () => {
+vi.mock('@tlaic/shared/hooks', () => {
+  const catalogHook = () => {
     catalogHookCallCount += 1;
     return {
       data: { items: catalogItems },
       isLoading: catalogLoading,
       error: catalogError
     };
-  }
-}));
+  };
+  return {
+    useSessionPluginCatalog: catalogHook
+  };
+});
 
 const observerCallbacks: IntersectionObserverCallback[] = [];
 
@@ -150,7 +153,7 @@ it('keeps the automatic-capability notice, catalog, and footer in separate layou
   expect(body.children[2].classList.contains('plugin-combination-footer')).toBe(true);
 });
 
-it('shows an active Cordis Office plugin in direct collaboration without Agent selection', async () => {
+it('shows every available plugin in direct collaboration without Agent selection', async () => {
   const office: ExecutionPluginCatalogItemView = {
     ...catalogItems[0],
     id: 'keeco-office',
@@ -172,16 +175,17 @@ it('shows an active Cordis Office plugin in direct collaboration without Agent s
         />
       </AntApp>
     );
-    expect(screen.getByRole('tab', { name: '官方内置' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '已安装' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: '已装配' })).toBeNull();
     expect(screen.getByRole('tab', { name: '推荐' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '社区发现' })).toBeTruthy();
     expect(screen.getByText('KeeCo Office')).toBeTruthy();
+    expect(screen.getByText('插件 1')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '添加' })).toBeNull();
     expect(screen.queryByText('已安装的 Cordis 插件按需接入协作')).toBeNull();
     expect(screen.queryByText(/这里展示当前可用于直接协作/)).toBeNull();
     expect(screen.queryByText('已安装插件由协作运行时按需调用')).toBeNull();
-    fireEvent.change(screen.getByRole('textbox', { name: '搜索已安装协作插件' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索已安装协作插件' }), {
       target: { value: '没有匹配' }
     });
     expect(screen.getByText('没有找到匹配的已安装插件')).toBeTruthy();
@@ -198,7 +202,7 @@ it('shows an active Cordis Office plugin in direct collaboration without Agent s
   }
 });
 
-it('does not claim Office is available when its live catalog projection is absent', () => {
+it('uses the shared browse controls for filtering and layout in direct collaboration', () => {
   render(
     <AntApp>
       <PluginCombinationModal
@@ -210,11 +214,71 @@ it('does not claim Office is available when its live catalog projection is absen
       />
     </AntApp>
   );
-  expect(screen.getByText(/安装并启用 KeeCo Office 后会显示在这里/)).toBeTruthy();
-  expect(screen.queryByText('KeeCo Office')).toBeNull();
+  const filters = within(screen.getByRole('listbox', { name: '已安装协作插件筛选' }));
+  fireEvent.click(filters.getByRole('option', { name: '可配置 0' }));
+  expect(screen.getByText('没有找到匹配的已安装插件')).toBeTruthy();
+  fireEvent.click(filters.getByRole('option', { name: '全部插件 16' }));
+  fireEvent.click(
+    within(screen.getByRole('group', { name: '已安装协作插件展示方式' })).getByRole('button', {
+      name: '网格'
+    })
+  );
+  expect(
+    document.querySelector('.plugin-combination-native__list')?.getAttribute('data-layout')
+  ).toBe('grid');
+});
+
+it('does not claim plugins are available when the live catalog projection is absent', () => {
+  const previous = [...catalogItems];
+  catalogItems.length = 0;
+  try {
+    render(
+      <AntApp>
+        <PluginCombinationModal
+          open
+          directCollaboration
+          combination={{ collaborationPluginIds: [], agentOverrides: [] }}
+          onChange={vi.fn()}
+          onClose={vi.fn()}
+        />
+      </AntApp>
+    );
+    expect(screen.getByText(/安装并启用插件后会显示在这里/)).toBeTruthy();
+    expect(screen.queryByText('KeeCo Office')).toBeNull();
+  } finally {
+    catalogItems.push(...previous);
+  }
 });
 
 describe('PluginCombinationModal market', () => {
+  it('sorts and switches the shared catalog layout without changing selection', () => {
+    const onChange = vi.fn();
+    render(
+      <AntApp>
+        <PluginCombinationModal
+          open
+          combination={{ collaborationPluginIds: ['plugin-1'], agentOverrides: [] }}
+          onChange={onChange}
+          onClose={vi.fn()}
+        />
+      </AntApp>
+    );
+    fireEvent.change(screen.getByRole('combobox', { name: '协作插件目录排序' }), {
+      target: { value: 'name' }
+    });
+    const rows = document.querySelectorAll('.plugin-combination-catalog-row');
+    expect(rows[0]?.textContent).toContain('插件 1');
+    expect(rows[1]?.textContent).toContain('插件 10');
+    fireEvent.click(
+      within(screen.getByRole('group', { name: '协作插件目录展示方式' })).getByRole('button', {
+        name: '网格'
+      })
+    );
+    expect(document.querySelector('.plugin-combination-list')?.getAttribute('data-layout')).toBe(
+      'grid'
+    );
+    expect(onChange).not.toHaveBeenCalled();
+  });
   it('filters by the declared contract, combines search and tags, and preserves selections', async () => {
     const original = catalogItems[12];
     catalogItems[12] = { ...original, contract: 'harness.memory.v1', category: 'search' };
@@ -235,10 +299,10 @@ describe('PluginCombinationModal market', () => {
       expect(screen.getByText('插件 13')).toBeTruthy();
       expect(screen.queryByText('插件 2')).toBeNull();
       expect(screen.queryByText('插件 1')).toBeNull();
-      expect(screen.getByRole('button', { name: '已选 1' })).toBeTruthy();
+      expect(screen.getByRole('option', { name: '已选 1' })).toBeTruthy();
       expect(screen.getByText('找到 1 项')).toBeTruthy();
 
-      const search = screen.getByRole('textbox', { name: '搜索插件市场' });
+      const search = screen.getByRole('searchbox', { name: '搜索插件市场' });
       fireEvent.change(search, { target: { value: 'HARNESS.MEMORY.V1' } });
       await waitFor(() => expect(screen.getByText('插件 13')).toBeTruthy());
       fireEvent.change(search, { target: { value: 'tool' } });
@@ -266,7 +330,7 @@ describe('PluginCombinationModal market', () => {
           />
         </AntApp>
       );
-      fireEvent.change(screen.getByRole('textbox', { name: '搜索插件市场' }), {
+      fireEvent.change(screen.getByRole('searchbox', { name: '搜索插件市场' }), {
         target: { value: keyword }
       });
       await waitFor(() => expect(screen.getByText('找到 16 项')).toBeTruthy());
@@ -338,11 +402,11 @@ describe('PluginCombinationModal market', () => {
     );
 
     expect(screen.queryByText('协作共用插件')).toBeNull();
-    expect(screen.getByRole('button', { name: '已选 1' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: '已选 1' })).toBeTruthy();
     expect(screen.getByText('插件 1')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '全部插件 16' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: '全部插件 16' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: /插件市场/ })).toBeNull();
-    const search = screen.getByRole('textbox', { name: '搜索插件市场' });
+    const search = screen.getByRole('searchbox', { name: '搜索插件市场' });
     expect(screen.getByText('插件 2')).toBeTruthy();
     expect(screen.getByText('插件 10')).toBeTruthy();
     expect(screen.queryByText('插件 11')).toBeNull();
@@ -390,7 +454,7 @@ describe('PluginCombinationModal market', () => {
         />
       </AntApp>
     );
-    fireEvent.click(screen.getByRole('button', { name: '已选 2' }));
+    fireEvent.click(screen.getByRole('option', { name: '已选 2' }));
     expect(screen.getByText('插件 1')).toBeTruthy();
     expect(screen.getByText('插件 13')).toBeTruthy();
     expect(screen.queryByText('插件 2')).toBeNull();
@@ -401,7 +465,7 @@ describe('PluginCombinationModal market', () => {
       collaborationPluginIds: ['plugin-1'],
       agentOverrides: []
     });
-    fireEvent.click(screen.getByRole('button', { name: '全部插件 16' }));
+    fireEvent.click(screen.getByRole('option', { name: '全部插件 16' }));
     expect(screen.getByText('插件 2')).toBeTruthy();
     expect(screen.queryByText('插件 13')).toBeNull();
   });

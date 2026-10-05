@@ -22,8 +22,8 @@ export type CollaborationInteractionItem = Extract<
   { kind: 'interaction' }
 >;
 
-export interface CollaborationAssistantMessage {
-  kind: 'assistant';
+export interface CollaborationAgentMessage {
+  kind: 'agent';
   id: string;
   stepId: string;
   createdAt: string;
@@ -40,7 +40,7 @@ export interface CollaborationAssistantMessage {
 }
 
 export type CollaborationTimelineMessage =
-  | CollaborationAssistantMessage
+  | CollaborationAgentMessage
   | (CollaborationPrimaryItemIdentity & { kind: 'user'; input: CollaborationRunUserInputView })
   | (CollaborationPrimaryItemIdentity & {
       kind: 'interaction';
@@ -262,7 +262,7 @@ export function collaborationMessageTimeline(
 
   facts.sort((a, b) => compareCollaborationTimestamps(a.createdAt, b.createdAt));
   const messages: CollaborationTimelineMessage[] = [];
-  const authorTurns = new Map<string, CollaborationAssistantMessage>();
+  const authorTurns = new Map<string, CollaborationAgentMessage>();
   for (const fact of facts) {
     if (fact.input) {
       messages.push({
@@ -292,11 +292,11 @@ export function collaborationMessageTimeline(
     const previous = messages.at(-1);
     const message =
       authorTurns.get(key) ??
-      (fact.turn === undefined && previous?.kind === 'assistant' && previous.stepId === fact.stepId
+      (fact.turn === undefined && previous?.kind === 'agent' && previous.stepId === fact.stepId
         ? previous
         : undefined);
-    const target: CollaborationAssistantMessage = message ?? {
-      kind: 'assistant',
+    const target: CollaborationAgentMessage = message ?? {
+      kind: 'agent',
       id: fact.id,
       stepId: fact.stepId,
       createdAt: fact.createdAt,
@@ -316,7 +316,7 @@ export function collaborationMessageTimeline(
   }
   return messages.filter(
     (message) =>
-      message.kind !== 'assistant' ||
+      message.kind !== 'agent' ||
       message.statusOnly ||
       message.invocations.length > 0 ||
       message.content ||

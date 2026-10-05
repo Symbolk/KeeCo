@@ -10,7 +10,7 @@ import {
   type ResourceSource,
   type ResourceWrite,
   type SaveResourceRequest
-} from '@keeco/collaboration';
+} from './collaboration-legacy-vocabulary.js';
 import { DocumentError, type DocumentStore } from '@keeco/document';
 import type { DocumentHostAttachments } from './document-attachments.js';
 

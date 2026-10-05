@@ -1,4 +1,4 @@
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -176,38 +176,27 @@ describePg('persisted preferences through production API and independent worker'
       expect(
         (await api.app.inject({ url: legacy, headers: other.headers })).json().modelPreference
       ).toBe('');
-      const created = await api.app.inject({
-        method: 'POST',
-        url: '/api/v1/collaborations',
-        headers,
-        payload: { kind: 'group', purpose: 'general', title: 'Preferences', ownerId: owner.userId }
-      });
-      expect(created.statusCode, created.body).toBe(201);
-      const collaborationId = created.json().collaboration.collaborationId as string;
+      // US11 slice (b): the legacy WS is now the session-backed translator and
+      // refuses writes on seeded historical rows, so the defaults fixtures
+      // seed the transitional store directly. The refusal below is the REAL
+      // end-to-end retirement pin over PostgreSQL (collaboration-ws-p06 pins
+      // the same contract against a canned pool); every defaults proof that
+      // rode the WS run.start/plan faces rides the WORKER LANE — the
+      // transitional outer-run authority until slice (c) moves the
+      // capabilities — which consumes the same actor defaults in submitRun.
       const store = new PgCollaborationStore(pool);
       const ledger = new PgRunStore(pool);
-      const runsUrl = `/api/v1/collaborations/${collaborationId}/runs`;
-      const rawInput = { requestKey: 'default-from-settings', prompt: 'Use saved preferences' };
-      const submitted = await api.app.inject({
-        method: 'POST',
-        url: runsUrl,
-        headers,
-        payload: rawInput
+      const collaborationId = `colb_defaults_${randomBytes(6).toString('hex')}`;
+      await store.createCollaboration({
+        collaborationId,
+        kind: 'group',
+        purpose: 'general',
+        title: 'Preferences',
+        ownerId: owner.userId,
+        tenantId: owner.tenantId,
+        workspaceId: config.runtime.workspaceId,
+        now: new Date()
       });
-      expect(submitted.statusCode, submitted.body).toBe(202);
-      await until(
-        async () =>
-          requests.length === 1 &&
-          (await pool.query("SELECT 1 FROM agent_runs WHERE status='succeeded'")).rowCount === 1
-      );
-      expect(requests[0]).toMatchObject({
-        model: 'upstream-a',
-        reasoning_effort: 'high',
-        service_tier: 'priority'
-      });
-      const admitted = await store.getOuterRun(submitted.json().run.runId);
-      expect(admitted?.approvalMode).toBe('always_ask');
-      expect((await ledger.getRun(admitted!.innerRunId!))?.input.approvalMode).toBe('always_ask');
       const origin = await api.app.listen({ host: '127.0.0.1', port: 0 });
       socket = new WebSocket(
         `${origin.replace('http:', 'ws:')}/api/self/v1/collaboration-runtime-channel`,
@@ -218,19 +207,59 @@ describePg('persisted preferences through production API and independent worker'
         socket!.once('open', done);
         socket!.once('error', reject);
       });
-      const drafted = await command(socket, collaborationId, 'plan.draft', {
-        requestKey: 'default-plan',
-        goal: 'Freeze settings'
+      const refused = await command(socket, collaborationId, 'run.start', {
+        requestKey: 'retired-defaults-write',
+        input: { text: '旧偏好空间的请求' }
       });
-      expect(drafted['kind'], JSON.stringify(drafted)).toBe('ack');
-      const plan = (
-        drafted['payload'] as { plan: { ref: unknown; content: Record<string, unknown> } }
-      ).plan;
-      expect(plan.content['modelSelection']).toMatchObject({
-        identifier: 'model-a',
-        thinkingEffort: 'high',
-        speedPreference: 'fast'
+      expect(refused['kind'], JSON.stringify(refused)).toBe('error');
+      expect(refused['payload']).toMatchObject({ code: 'collaboration_retired' });
+      expect((await pool.query('SELECT 1 FROM agent_runs')).rowCount).toBe(0);
+      expect(requests).toHaveLength(0);
+      socket.close();
+      await new Promise<void>((done) => socket!.once('close', () => done()));
+      socket = undefined;
+      const defaults = new PgCollaborationDefaultsStore(pool);
+      worker = await composeExecutionWorker({ context: new Context(), config });
+      const scope = { tenantId: owner.tenantId, workspaceId: config.runtime.workspaceId };
+      const principal = {
+        subjectKind: 'user' as const,
+        subjectId: owner.userId,
+        source: 'ws-session'
+      };
+      const service = new CollaborationService({
+        store,
+        runs: worker.service,
+        runLedger: ledger,
+        scope,
+        defaults
       });
+      // Either this worker or the app's pump may hold the dispatch lease; the
+      // loop converges on the ledger truth either way.
+      const settle = async (innerId: string) => {
+        await until(async () => {
+          await worker!.runOnce();
+          const run = await ledger.getRun(innerId);
+          return !!run && ['succeeded', 'failed', 'canceled'].includes(run.status);
+        });
+      };
+      const submitted = await service.submitRun({
+        collaborationId,
+        requestKey: 'default-from-settings',
+        prompt: 'Use saved preferences',
+        principal
+      });
+      if (submitted.outcome !== 'created' || !submitted.run.innerRunId)
+        throw new Error(`Defaults run refused: ${JSON.stringify(submitted)}`);
+      const plainRunId = submitted.run.id;
+      await settle(submitted.run.innerRunId);
+      expect(requests[0]).toMatchObject({
+        model: 'upstream-a',
+        reasoning_effort: 'high',
+        service_tier: 'priority'
+      });
+      const admitted = await store.getOuterRun(plainRunId);
+      expect(admitted?.approvalMode).toBe('always_ask');
+      expect((await ledger.getRun(admitted!.innerRunId!))?.input.approvalMode).toBe('always_ask');
       expect(
         (
           await api.app.inject({
@@ -241,48 +270,46 @@ describePg('persisted preferences through production API and independent worker'
           })
         ).statusCode
       ).toBe(200);
-      expect(
-        (await api.app.inject({ method: 'POST', url: runsUrl, headers, payload: rawInput })).json()
-          .run.runId
-      ).toBe(admitted!.id);
-      expect(
-        (await command(socket, collaborationId, 'plan.confirm', { ref: plan.ref }))['kind']
-      ).toBe('ack');
-      await until(
-        async () =>
-          requests.length === 2 &&
-          (await pool.query("SELECT 1 FROM agent_runs WHERE status='succeeded'")).rowCount === 2
-      );
+      // Replay through the same authority: identical request identity returns
+      // the original run without rereading the (already changed) settings —
+      // request identity is checked before consulting mutable settings.
+      const replayed = await service.submitRun({
+        collaborationId,
+        requestKey: 'default-from-settings',
+        prompt: 'Use saved preferences',
+        principal
+      });
+      expect(replayed).toMatchObject({ outcome: 'duplicate', run: { id: plainRunId } });
+      expect(requests).toHaveLength(1);
+      const updated = await service.submitRun({
+        collaborationId,
+        requestKey: 'updated-settings',
+        prompt: 'Use saved preferences',
+        principal
+      });
+      if (updated.outcome !== 'created' || !updated.run.innerRunId)
+        throw new Error(`Updated run refused: ${JSON.stringify(updated)}`);
+      await settle(updated.run.innerRunId);
       expect(requests[1]).toMatchObject({
-        model: 'upstream-a',
-        reasoning_effort: 'high',
-        service_tier: 'priority'
-      });
-      const latest = await api.app.inject({
-        method: 'POST',
-        url: runsUrl,
-        headers,
-        payload: { ...rawInput, requestKey: 'updated-settings' }
-      });
-      expect(latest.statusCode, latest.body).toBe(202);
-      await until(async () => requests.length === 3);
-      expect(requests[2]).toMatchObject({
         model: 'upstream-b',
         reasoning_effort: 'low',
         service_tier: 'default'
       });
-      const overridden = await command(socket, collaborationId, 'run.start', {
+      const overridden = await service.submitRun({
+        collaborationId,
         requestKey: 'explicit-preferences',
-        input: { text: 'Explicit wins' },
+        prompt: 'Explicit wins',
         modelPreference: 'model-a',
-        permissionMode: 'on_demand',
+        approvalMode: 'on_demand',
         thinkingEffort: 'standard',
         speedPreference: 'balanced',
-        modelParameters: { 'reasoning.effort': 'high' }
+        modelParameters: { 'reasoning.effort': 'high' },
+        principal
       });
-      expect(overridden['kind'], JSON.stringify(overridden)).toBe('ack');
-      await until(async () => requests.length === 4);
-      expect(requests[3]).toMatchObject({
+      if (overridden.outcome !== 'created' || !overridden.run.innerRunId)
+        throw new Error(`Override run refused: ${JSON.stringify(overridden)}`);
+      await settle(overridden.run.innerRunId);
+      expect(requests[2]).toMatchObject({
         model: 'upstream-a',
         reasoning_effort: 'high',
         service_tier: 'auto'
@@ -319,36 +346,21 @@ describePg('persisted preferences through production API and independent worker'
       expect(native.statusCode, native.body).toBe(202);
       await until(
         async () =>
-          requests.length === 5 &&
-          (await pool.query("SELECT 1 FROM agent_runs WHERE status='succeeded'")).rowCount === 5
+          requests.length === 4 &&
+          (await pool.query("SELECT 1 FROM agent_runs WHERE status='succeeded'")).rowCount === 4
       );
-      expect(requests[4]).toMatchObject({
+      expect(requests[3]).toMatchObject({
         model: 'upstream-a',
         reasoning_effort: 'medium',
         service_tier: 'default'
       });
-      socket.close();
-      await new Promise<void>((done) => socket!.once('close', () => done()));
-      socket = undefined;
       await api.app.close();
       api = undefined;
 
-      const defaults = new PgCollaborationDefaultsStore(pool);
+      // The entry-plan half: current settings freeze into a reviewed plan and
+      // the recovery path never rereads them. The same worker/service above
+      // hold the transitional authority; slice (c) moves the capability.
       await defaults.write({ tenantId: owner.tenantId, userId: owner.userId }, initial);
-      worker = await composeExecutionWorker({ context: new Context(), config });
-      const scope = { tenantId: owner.tenantId, workspaceId: config.runtime.workspaceId };
-      const principal = {
-        subjectKind: 'user' as const,
-        subjectId: owner.userId,
-        source: 'ws-session'
-      };
-      const service = new CollaborationService({
-        store,
-        runs: worker.service,
-        runLedger: ledger,
-        scope,
-        defaults
-      });
       const draft = await service.draftPlan({
         collaborationId,
         requestKey: 'worker-defaults',
@@ -393,8 +405,8 @@ describePg('persisted preferences through production API and independent worker'
       await worker.runOnce();
       await replacement.reconcileAll();
       expect((await store.getOuterRun(accepted!.confirmedRunId!))?.status).toBe('succeeded');
-      expect(requests).toHaveLength(6);
-      expect(requests[5]).toMatchObject({
+      expect(requests).toHaveLength(5);
+      expect(requests[4]).toMatchObject({
         model: 'upstream-a',
         reasoning_effort: 'high',
         service_tier: 'priority'
@@ -403,11 +415,11 @@ describePg('persisted preferences through production API and independent worker'
       expect(
         (await pool.query('SELECT 1 FROM usage_events WHERE tenant_id=$1', [owner.tenantId]))
           .rowCount
-      ).toBe(6);
+      ).toBe(5);
       expect(
         (await pool.query('SELECT 1 FROM request_traces WHERE tenant_id=$1', [owner.tenantId]))
           .rowCount
-      ).toBe(6);
+      ).toBe(5);
       expect(await defaults.read({ tenantId: owner.tenantId, userId: owner.userId })).toEqual(
         changed
       );

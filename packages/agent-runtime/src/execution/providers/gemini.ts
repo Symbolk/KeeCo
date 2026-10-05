@@ -145,6 +145,7 @@ export class GeminiGenerateContentModelAdapter implements ModelClient {
     if (system) body['systemInstruction'] = { parts: [{ text: system }] };
     if (request.tools.length) body['tools'] = geminiTools(request.tools);
     return completeProviderTurn({
+      protocol: 'gemini.generate_content',
       url: `${geminiBase(this.options.baseUrl)}/models/${encodeURIComponent(this.options.model)}:${operation}`,
       headers: { 'x-goog-api-key': this.options.apiKey },
       body,

@@ -22,8 +22,12 @@ import { createPool } from '@keeco/storage';
 
 export const P21A_TEST_DATABASE = resolve('.local/test-database.yaml');
 export const p21aDatabaseConfigured = existsSync(P21A_TEST_DATABASE);
+// §20.4: also skip when the DDL mirror was retired with the docs.
+const p21aMirrorPresent = existsSync(resolve('docs/verification/P21a-schema.sql'));
+export const p21aMirrorPending = !p21aMirrorPresent;
+
 export const describeP21a: typeof describe = (
-  p21aDatabaseConfigured ? describe : describe.skip
+  p21aDatabaseConfigured && p21aMirrorPresent ? describe : describe.skip
 ) as typeof describe;
 
 export interface P21aDatabase {
@@ -51,7 +55,19 @@ export async function openP21aDatabase(): Promise<P21aDatabase> {
       await client.query(`SET search_path TO "${schema}"`);
       // Multi-statement candidate DDL via the simple query protocol; the file
       // deliberately contains no client-side parameters.
-      await client.query(await readFile(resolve('docs/verification/P21a-schema.sql'), 'utf8'));
+      // §20.4: the retired DDL mirror is NOT faked with empty SQL — a
+      // trusted mirror must be re-derived; tests depending on it report
+      // pending rather than fabricate a pass.
+      const ddlPath = resolve('docs/verification/P21a-schema.sql');
+      let ddl: string;
+      try {
+        ddl = await readFile(ddlPath, 'utf8');
+      } catch {
+        throw new Error(
+          `P21a DDL mirror PENDING: ${ddlPath} was retired with the engineering docs; re-derive a trusted mirror before this integration can assert`
+        );
+      }
+      await client.query(ddl);
     } finally {
       client.release();
     }

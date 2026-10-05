@@ -1,7 +1,9 @@
 import Fastify from 'fastify';
+import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { RunRecord } from '@keeco/agent-runtime';
-import type { CollaborationService, OuterRunRecord } from '@keeco/collaboration';
+import type { OuterRunRecord } from '@keeco/collaboration';
+import type { CollaborationCompat } from '../apps/api/src/collaboration-compat.js';
 import {
   registerCollaborationRunPluginRoutes,
   type CollaborationRunPluginRouteOptions
@@ -89,21 +91,26 @@ async function build(
 ): Promise<ReturnType<typeof Fastify>> {
   const app = Fastify({ logger: false });
   apps.push(app);
-  const service = {
-    getCollaboration: async (id: string) =>
-      id === 'collaboration-1'
-        ? {
-            id,
-            tenantId: 'tenant-1',
-            workspaceId: 'workspace-1'
-          }
+  // US11 slice (b): the route reads only the compat translation surface —
+  // resolve/membershipOf/envelope/runRecord — never a CollaborationService.
+  const compat = {
+    resolve: async (tenantId: string, id: string) =>
+      id === 'collaboration-1' && tenantId === 'tenant-1'
+        ? { disposition: 'translated', sessionId: 'session-1' }
         : null,
-    getOuterRun: async (id: string) => (id === 'run-1' ? outerRun() : null),
-    membership: async (_collaborationId: string, _kind: 'human', userId: string) =>
-      userId === 'user-1' ? { id: 'participant-1' } : null
-  } as unknown as Pick<CollaborationService, 'getCollaboration' | 'getOuterRun' | 'membership'>;
+    membershipOf: async (_resolved: unknown, _kind: 'human', userId: string) =>
+      userId === 'user-1'
+        ? { principalType: 'human', principalId: userId, role: 'owner', status: 'active' }
+        : null,
+    envelope: () => ({
+      collaborationId: 'collaboration-1',
+      tenantId: 'tenant-1',
+      workspaceId: 'workspace-1'
+    }),
+    runRecord: async (_resolved: unknown, runId: string) => (runId === 'run-1' ? outerRun() : null)
+  } as unknown as CollaborationCompat;
   registerCollaborationRunPluginRoutes(app, {
-    service,
+    compat: () => compat,
     ledger: { getRun: async (id) => (id === 'inner-1' ? innerRun() : null) },
     workspaceId: 'workspace-1',
     resolveActor: () => ({ tenantId: 'tenant-1', userId: 'user-1' }),
@@ -114,6 +121,42 @@ async function build(
 }
 
 describe('collaboration run plugin projection', () => {
+  it('shows current Cordis plugins separately from the immutable child closure and retains membership isolation', async () => {
+    const documents = bundledPluginCatalog([
+      { id: 'keeco-account-identity', name: '@keeco/identity', active: true },
+      { id: 'keeco-office', name: '@keeco/office', active: true }
+    ]);
+    const app = await build({ cordis: async () => documents, catalog: null });
+    const response = await app.inject({
+      url: '/api/self/v1/collaboration-runs/plugins?collaborationId=collaboration-1&runId=run-1'
+    });
+    expect(response.statusCode).toBe(200);
+    expect(
+      response.json().currentPlugins.map((item: { cordisIdentity: string }) => item.cordisIdentity)
+    ).toEqual(['cordis:bundled:identity', 'cordis:bundled:office']);
+    expect(response.json().groups[0].catalog.items).toEqual([]); // Legacy MCP pin is history, not a Cordis entry.
+    expect(response.json().groups[0].catalog.availableItems).toHaveLength(2);
+    expect(response.json().groups[0].catalog.canRevise).toBe(false);
+    expect(
+      response
+        .json()
+        .groups[0].catalog.availableItems.every((item: { selectable: boolean }) => !item.selectable)
+    ).toBe(true);
+    const hidden = await build({
+      cordis: async () => {
+        throw new Error('Must not read foreign inventory');
+      },
+      resolveActor: () => ({ tenantId: 'foreign', userId: 'user-1' })
+    });
+    expect(
+      (
+        await hidden.inject({
+          url: '/api/v1/collaboration-runs/plugins?collaborationId=collaboration-1&runId=run-1'
+        })
+      ).statusCode
+    ).toBe(404);
+  });
+
   it('projects exact sealed child plugins without exposing the child run id', async () => {
     const app = await build();
     const response = await app.inject({

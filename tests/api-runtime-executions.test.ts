@@ -12,13 +12,41 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
+import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import {
+  ModelCatalogService,
+  PgModelCatalogStore,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  TenantScopeModelAccessPolicy,
+  type CatalogActor
+} from '@keeco/model-gateway';
+import {
+  PgWorkflowRuntime,
+  WorkflowAgentPinAuthority,
+  modelAuthorityOf,
+  workflowBindingAuthority
+} from '@keeco/execution-plane';
+import {
+  PgAgentPlatformStore,
+  WorkflowAuthoringService,
+  WorkflowLifecycleService
+} from '@keeco/agent-platform';
 import { registerRuntimeExecRoutes } from '../apps/api/src/runtime-executions.js';
+import { modelCallGraph } from './helpers/graph-driver-fixtures.js';
+import { graphPrincipal } from './helpers/graph-bound-fixture.js';
 
 /**
- * Workflow executions surface against real PostgreSQL (migration 0063
- * tables): trigger creates a real tracked row, list/detail/observation/
- * result project its actual state, cancel moves it terminal (a second
- * cancel honestly 404s), and effects/signals/question-answer answer the
+ * Workflow executions surface against real PostgreSQL: the P14/F06 lanes are
+ * REAL runtime work items, so the route test composes the same chain the
+ * worker/API compose (catalog → authoring → candidate → admission → release →
+ * PgWorkflowRuntime bound to a graph-capable AgentRunService) in a throwaway
+ * schema. What is proven at the ROUTE layer: trigger seals admission and
+ * creates a tracked row (201), list/detail/observation/result project the
+ * actual unclaimed state (honest empties, never synthesized facts), cancel
+ * records the convergence REQUEST (the flip itself belongs to the ledger run
+ * path — proven in tests/workflow-runtime-execution.pg.test.ts), admission
+ * failures map honestly, and effects/signals/question-answer answer the
  * documented bounded 503 until the workflow runtime adapters compose.
  * Live-stack verification of the same contract lives in
  * scripts/acceptance/p19-live-batch16-executions.mjs.
@@ -36,28 +64,185 @@ describePg('workflow executions surface (PostgreSQL)', () => {
   it('serves the trigger/projections/cancel chain and the honest boundaries', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool: Pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    // Throwaway schema: the full workflow chain (catalog, authoring, release
+    // pins, executions) never touches the shared integration tables.
+    const schema = 'exec_route_' + randomBytes(8).toString('hex');
+    const pool: Pool = createPool({ ...fileConfig.database, schema }, () => {});
+    // Cleanup runs in REVERSE registration order: drop the throwaway schema
+    // while the pool still lives, then end the pool.
+    cleanup.push(async () => {
+      try {
+        await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
+
+    const TENANT = graphPrincipal.tenantId;
+    const WORKSPACE = graphPrincipal.workspaceId;
+    const ACTOR = graphPrincipal.subject.id;
+
+    // Catalog: one enabled openai.chat model on an active credentialed
+    // provider — the minimum production admission requires. The provider URL
+    // is never contacted in this suite: nothing pumps the execution, so no
+    // dispatch ever happens (route layer only, by design).
+    const catalog = new PgModelCatalogStore(pool);
+    const credentials = new ProviderCredentialResolver(
+      new SecretsBox({ masterKey: generateMasterKey() })
+    );
+    const policy = new TenantScopeModelAccessPolicy(catalog);
+    const catalogService = new ModelCatalogService(
+      catalog,
+      credentials,
+      new ProviderProbe({ store: catalog, credentials, fetchImpl: fetch }),
+      policy
+    );
+    const own: CatalogActor = { tenantId: TENANT, userId: ACTOR, admin: false };
+    const provider = await catalogService.createProvider(own, {
+      providerKey: 'exec-route',
+      name: 'Exec Route',
+      baseUrl: 'http://127.0.0.1:9/unreached',
+      apiKey: 'fixture-secret',
+      rpmLimit: null,
+      tpmLimit: null
+    });
+    const model = await catalogService.createModel(own, {
+      providerId: provider.id,
+      modelId: 'workflow-main',
+      legacyModelIds: [],
+      upstreamModelId: 'upstream-main',
+      displayName: 'Workflow main',
+      protocol: 'openai.chat'
+    });
+
+    // Real authoring chain: workflow → candidate → validation → admission →
+    // published release. Admission on the route reads exactly this chain.
+    const platform = new PgAgentPlatformStore(pool);
+    const authoring = new WorkflowAuthoringService(platform);
+    const lifecycle = new WorkflowLifecycleService(platform);
+    const { workflow } = await authoring.createWorkflow({
+      tenantId: TENANT,
+      name: 'exec-route-fixture',
+      actor: ACTOR,
+      spec: modelCallGraph(model.id)
+    });
+    const { candidate } = await lifecycle.createCandidate({
+      tenantId: TENANT,
+      workflowId: workflow.id,
+      actor: ACTOR
+    });
+    await lifecycle.recordValidation({
+      tenantId: TENANT,
+      workflowId: workflow.id,
+      candidateId: candidate.id,
+      actor: ACTOR
+    });
+    const admittedChain = await lifecycle.admitCandidate({
+      tenantId: TENANT,
+      workflowId: workflow.id,
+      candidateId: candidate.id,
+      actor: ACTOR
+    });
+    if (!admittedChain.revision) throw new Error('workflow: admission did not mint a revision');
+    await lifecycle.publishRelease({
+      tenantId: TENANT,
+      workflowId: workflow.id,
+      revisionId: admittedChain.revision.id,
+      channel: 'stable',
+      environmentId: 'env-fixture',
+      actor: ACTOR
+    });
+
+    // P14 composition order, same as WorkflowRunHost: the runtime (and its
+    // graph port) exist first, the service is constructed with that port,
+    // and only then does the runtime bind the owning service. The service
+    // exists to complete the composition; nothing claims the execution, so
+    // the echo target is never invoked.
+    const store = new PgRunStore(pool);
+    const modelAuthority = modelAuthorityOf(catalog, policy, credentials);
+    const targets = [new LocalTrustedTarget(new EchoModelAdapter(), [])];
+    const resolver = workflowBindingAuthority(
+      {
+        account: {
+          async userById() {
+            return { status: 'active' };
+          }
+        },
+        services: null,
+        model: modelAuthority,
+        skills: null,
+        plugins: null,
+        targets,
+        scope: graphPrincipal
+      },
+      new WorkflowAgentPinAuthority({ pool, models: catalog })
+    );
+    const runtime = new PgWorkflowRuntime({
+      pool,
+      models: catalog,
+      runs: store,
+      workspaceId: WORKSPACE,
+      workerId: 'exec-route-test-worker'
+    });
+    const runs = new AgentRunService({
+      store,
+      targets,
+      authority: 'workflow-route-fixture',
+      scope: graphPrincipal,
+      principalScope: true,
+      resolver,
+      revalidator: resolver,
+      instructions: resolver,
+      defaultExecutionKind: () => 'legacy',
+      graph: runtime.graph,
+      canServeRun: (run) => !!run.binding?.graph
+    });
+    runtime.bindService(runs);
 
     const app: FastifyInstance = Fastify({ logger: false });
     registerRuntimeExecRoutes(app, {
       pool,
+      workflowRuntime: runtime,
       authorize: async () => true,
-      resolveActor: () => ({ tenantId: 'local', userId: 'usr-exec-test' })
+      resolveActor: () => ({ tenantId: TENANT, userId: ACTOR })
     });
     cleanup.push(() => app.close());
     await app.ready();
 
-    const runId = randomBytes(4).toString('hex');
+    // Trigger validation and admission mapping, honestly:
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/runtime/v1/executions',
+          payload: { workflowId: workflow.id }
+        })
+      ).statusCode
+    ).toBe(400); // payload is required
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/runtime/v1/executions',
+          payload: { workflowId: 'wf_never_published', payload: { ok: true } }
+        })
+      ).statusCode
+    ).toBe(404); // no published runtime revision → admission fails closed
+
     const started = await app.inject({
       method: 'POST',
       url: '/api/runtime/v1/executions',
-      payload: { workflowId: `wf_it_${runId}` }
+      payload: { workflowId: workflow.id, payload: { note: 'route trigger' } }
     });
     expect(started.statusCode).toBe(201);
     const executionId = started.json().id as string;
     expect(executionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7/);
+    // Admission sealed the executable identity into the row.
+    expect(started.json().created).toBe(true);
+    expect(started.json().status).toBe('queued');
+    expect(String(started.json().runtimeRevisionId)).not.toBe('');
+    expect(String(started.json().runtimeRevisionDigest)).not.toBe('');
 
     const listed = await app.inject({ url: '/api/runtime/v1/executions' });
     expect(listed.statusCode).toBe(200);
@@ -70,6 +255,7 @@ describePg('workflow executions surface (PostgreSQL)', () => {
     });
     expect(detail.statusCode).toBe(200);
     expect(detail.json().id).toBe(executionId);
+    expect(detail.json().status).toBe('queued');
     expect(
       (
         await app.inject({
@@ -78,34 +264,57 @@ describePg('workflow executions surface (PostgreSQL)', () => {
       ).statusCode
     ).toBe(404);
 
+    // Observation of an UNCLAIMED execution: honest empties (no run, no node
+    // runs, no synthesized facts) — only the execution timeline entry.
     const observation = await app.inject({
       url: `/api/runtime/v1/executions/observation?executionID=${executionId}`
     });
     expect(observation.statusCode).toBe(200);
     expect(observation.json().execution.id).toBe(executionId);
-    expect(Array.isArray(observation.json().events)).toBe(true);
+    expect(observation.json().execution.status).toBe('queued');
+    expect(observation.json().nodeRuns).toEqual([]);
+    expect(observation.json().tokens).toEqual([]);
+    expect(observation.json().timeline).toEqual([{ kind: 'execution', status: 'pending' }]);
+    expect(observation.json().summary).toMatchObject({ nodeCount: 0, unifiedStatus: 'pending' });
 
     const result = await app.inject({
       url: `/api/runtime/v1/executions/result?executionID=${executionId}`
     });
     expect(result.statusCode).toBe(200);
-    expect(result.json()).toMatchObject({ executionId, status: 'pending', result: null });
+    expect(result.json()).toEqual({ executionId, outputs: [] });
 
+    // Cancel is a REQUEST, never a direct state write: the marker is recorded
+    // and the wire stays 'queued' until the ledger run's own cancel path
+    // converges it (proven in tests/workflow-runtime-execution.pg.test.ts).
     const cancelled = await app.inject({
       method: 'POST',
       url: '/api/runtime/v1/executions/cancel',
       payload: { executionID: executionId }
     });
     expect(cancelled.statusCode).toBe(200);
-    expect(cancelled.json().status).toBe('cancelled');
+    expect(cancelled.json().status).toBe('queued');
+    expect(cancelled.json().cancelRequestedAt).not.toBeNull();
+    // The execution is NOT terminal (no pump claimed it), so a repeated
+    // cancel request stays an accepted idempotent request — the honest 404
+    // belongs to terminal executions only.
     const cancelAgain = await app.inject({
       method: 'POST',
       url: '/api/runtime/v1/executions/cancel',
       payload: { executionID: executionId }
     });
-    expect(cancelAgain.statusCode).toBe(404);
+    expect(cancelAgain.statusCode).toBe(200);
+    expect(cancelAgain.json().cancelRequestedAt).not.toBeNull();
+    expect(
+      (
+        await app.inject({
+          method: 'POST',
+          url: '/api/runtime/v1/executions/cancel',
+          payload: { executionID: 'wexec_absent_it' }
+        })
+      ).statusCode
+    ).toBe(404);
 
-    for (const [method, path, code] of [
+    for (const [method, path] of [
       ['GET', '/api/runtime/v1/executions/effects/resolve', 'effects_unavailable'],
       ['POST', '/api/runtime/v1/executions/effects/resolve', 'effects_unavailable'],
       ['POST', '/api/runtime/v1/executions/signals', 'signals_unavailable'],
@@ -116,8 +325,8 @@ describePg('workflow executions surface (PostgreSQL)', () => {
         url: path,
         ...(method === 'POST' ? { payload: {} } : {})
       });
-      expect(response.statusCode).toBe(503);
-      expect(response.json().error.code).toBe(code);
+      expect(response.statusCode).toBe(404);
+      expect(response.json().error.code).toBe('workflow_interaction_not_found');
     }
   });
 

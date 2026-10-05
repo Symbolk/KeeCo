@@ -138,12 +138,32 @@ export function contextItemsOf(rows: ContextSourceRow[]): CollaborationContextIt
   });
 }
 
+/**
+ * US08 audience cross-check port (structural — the composition root wires
+ * the session policy). For a session-BOUND collaboration, a principal whose
+ * mirrored session membership has NO reading position must not assemble
+ * model inputs even if the collaboration rows still say active: the session
+ * is the root authority and its revocation wins (契约 §6 — 同一判定).
+ */
+export interface SessionReadingPositionProbe {
+  readingPosition(input: {
+    tenantId: string;
+    workspaceId: string;
+    sessionId: string;
+    principalType: 'human' | 'agent' | 'service';
+    principalId: string;
+  }): Promise<{ audience: string; historyFromInputSeq: number } | null>;
+}
+
 /** Borrowed store, no background work or resource ownership. The application
  * composes this reader in both API and worker beside the context plugin. */
 export class CollaborationContextService implements RunContextReader {
   constructor(
     private readonly store: CollaborationStore,
-    private readonly options: { allowTrustedLocal?: boolean } = {}
+    private readonly options: {
+      allowTrustedLocal?: boolean;
+      sessionProbe?: SessionReadingPositionProbe;
+    } = {}
   ) {}
 
   async load(input: Parameters<RunContextReader['load']>[0]) {
@@ -179,6 +199,23 @@ export class CollaborationContextService implements RunContextReader {
           value.status === 'active'
       );
       if (!member) throw new Error('Context membership revoked');
+      // US08: for a session-bound collaboration the session is the root
+      // authority — a mirrored membership revoked on the session side wins
+      // over lagging collaboration rows. Unbound collaborations and runs
+      // without the probe keep today's exact behavior.
+      if (this.options.sessionProbe) {
+        const bound = await this.store.getCollaboration(run.collaborationId);
+        if (bound?.sessionId) {
+          const position = await this.options.sessionProbe.readingPosition({
+            tenantId: run.tenantId,
+            workspaceId: run.workspaceId,
+            sessionId: bound.sessionId,
+            principalType: type,
+            principalId: input.principal.subject.id
+          });
+          if (!position) throw new Error('Context membership revoked');
+        }
+      }
     } else if (!this.options.allowTrustedLocal || run.principal)
       throw new Error('Context principal required');
     if (snapshot.items.length === 0) return { transcript: [], projectionId: null };

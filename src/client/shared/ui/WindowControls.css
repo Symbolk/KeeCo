@@ -20,7 +20,7 @@
 .system-window-controls > button:hover {
   background: #8491a426;
 }
-.system-window-controls > .system-window-close:hover {
+.system-window-controls:not(.controls-macos) > .system-window-close:hover {
   background: #c42b1c;
   color: white;
 }

@@ -4,7 +4,7 @@ import { parsePluginLifecycle } from './pluginLifecycle';
 import { validGoalProgress } from './collaborationGoalProgress';
 import { isRuntimeModeView } from './runtimeModes';
 import { getActiveTenantScope } from './tenantScope';
-import { createClientRandomId } from './idempotency';
+import { createClientCorrelationToken } from './idempotency';
 import { mergePreparationStages } from './collaborationPreparation';
 import {
   parseEntryPlan,
@@ -2778,7 +2778,7 @@ function hasOnlyKeys(value: Record<string, unknown>, keys: string[]): boolean {
 }
 
 function messageId(prefix: string): string {
-  return `${prefix}_${createClientRandomId()}`;
+  return `${prefix}_${createClientCorrelationToken()}`;
 }
 
 function parseActivityDetails(value: unknown): CollaborationRunActivityView['details'] {

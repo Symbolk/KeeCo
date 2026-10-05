@@ -104,7 +104,7 @@ export interface PluginBinding {
   readonly protocol: ProviderProtocol;
 }
 
-/** Legacy service.PluginBinder. */
+/** Exact installation attestation. Implementations must be read-only and idempotent. */
 export interface PluginBinder {
   bindPlugin(actor: { tenantId: string; userId: string }, binding: PluginBinding): Promise<void>;
 }

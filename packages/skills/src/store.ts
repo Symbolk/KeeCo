@@ -53,7 +53,7 @@ export interface SkillStore {
     /** When set and the latest ready non-revoked revision carries this digest, skip. */
     skipIfLatestDigest?: string;
     /** Compare-and-swap publication guard, checked under the skill row lock. */
-    expectedLatestRevisionId?: string;
+    expectedLatestRevisionId?: string | null;
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }>;
   getRevision(tenantId: string, id: string): Promise<SkillRevisionRecord | null>;
   listRevisions(tenantId: string, skillId: string): Promise<SkillRevisionRecord[]>;

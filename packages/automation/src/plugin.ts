@@ -1,4 +1,4 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { Pool } from 'pg';
 import { AutomationDispatcher, type AutomationExecutionPort } from './dispatcher.js';
 import { PgAutomationStore } from './store.js';
@@ -14,7 +14,7 @@ export interface AutomationPluginOptions {
   now?: () => Date;
   onError?: (error: unknown) => void;
 }
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     automation: AutomationHost;
   }
@@ -24,6 +24,7 @@ declare module 'cordis' {
 export class AutomationHost extends Service {
   private readonly store: PgAutomationStore;
   private readonly dispatcher: AutomationDispatcher;
+  private readonly execution: AutomationExecutionPort;
   private readonly operations = new Set<Promise<unknown>>();
   private closing = false;
   private closePromise: Promise<void> | null = null;
@@ -32,6 +33,7 @@ export class AutomationHost extends Service {
   constructor(ctx: Context, options: AutomationPluginOptions) {
     super(ctx, 'automation');
     this.store = new PgAutomationStore(options.pool, options.now);
+    this.execution = options.execution;
     this.dispatcher = new AutomationDispatcher(
       this.store,
       options.execution,
@@ -45,6 +47,40 @@ export class AutomationHost extends Service {
     void operation.finally(() => this.operations.delete(operation)).catch(() => {});
     return operation;
   }
+  /**
+   * B08: propagate a pause/delete to this task's in-flight admitted
+   * occurrences. Each native Run is canceled through the execution authority
+   * (a port without a cancel hook is an honest no-op — the occurrence stays
+   * recoverable, never a fake "stopped"), and only a durably recorded stop
+   * settles the occurrence, without stealing a live worker's lease. Never
+   * throws: the pause/delete is already committed, and one occurrence's
+   * propagation failure must not fail it.
+   */
+  private async cancelInFlight(
+    actor: AutomationActor,
+    taskId: string,
+    reason: string
+  ): Promise<number> {
+    try {
+      let canceled = 0;
+      for (const run of await this.store.inFlight(actor, taskId)) {
+        try {
+          if (!this.execution.cancel) continue;
+          const outcome = await this.execution.cancel(run);
+          // 'missing' → no native Run to cancel; 'terminal' → it finished on
+          // its own; both stay untouched and converge through the normal loop.
+          if (outcome === 'missing' || outcome === 'terminal') continue;
+          await this.store.settleCanceling(run.id, reason);
+          canceled += 1;
+        } catch {
+          /* This occurrence keeps its status and converges on its own. */
+        }
+      }
+      return canceled;
+    } catch {
+      return 0;
+    }
+  }
   list(actor: AutomationActor, limit?: number, includePaused?: boolean) {
     return this.enter(() => this.store.list(actor, limit, includePaused));
   }
@@ -55,13 +91,23 @@ export class AutomationHost extends Service {
     return this.enter(() => this.store.findWrite(actor, key));
   }
   write(actor: AutomationActor, input: TaskCommand, taskId?: string) {
-    return this.enter(() => this.store.write(actor, input, taskId));
+    return this.enter(async () => {
+      const task = await this.store.write(actor, input, taskId);
+      // B08: disabling a task (pause, or an exhausted one-shot) also stops its
+      // admitted in-flight occurrences; pending unclaimed work was already
+      // skipped inside the write transaction.
+      if (taskId && !task.enabled) await this.cancelInFlight(actor, taskId, 'task_paused');
+      return task;
+    });
   }
   setEnabled(actor: AutomationActor, taskId: string, enabled: boolean) {
-    return this.enter(() => this.store.setEnabled(actor, taskId, enabled));
+    return this.write(actor, { enabled, patchFields: ['enabled'] }, taskId);
   }
   delete(actor: AutomationActor, taskId: string) {
-    return this.enter(() => this.store.delete(actor, taskId));
+    return this.enter(async () => {
+      await this.store.delete(actor, taskId);
+      return this.cancelInFlight(actor, taskId, 'task_deleted');
+    });
   }
   listRuns(actor: AutomationActor, taskId?: string, limit?: number) {
     return this.enter(() => this.store.listRuns(actor, taskId, limit));

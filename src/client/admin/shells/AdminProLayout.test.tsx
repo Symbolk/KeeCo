@@ -57,10 +57,10 @@ describe('AdminProLayout', () => {
     render(
       <ConfigProvider>
         <App>
-          <MemoryRouter initialEntries={['/center/risks']}>
+          <MemoryRouter initialEntries={['/center/workspaces']}>
             <AdminProLayout
               surface="platform"
-              activeKey="risks"
+              activeKey="tenants"
               items={buildCenterNavigation()}
               rootLabel="平台控制台"
               ariaLabel="平台控制台导航"
@@ -85,13 +85,13 @@ describe('AdminProLayout', () => {
     const breadcrumb = document.querySelector('.admin-pro-header-breadcrumb');
     expect(breadcrumb).not.toBeNull();
     expect(breadcrumb?.textContent).toContain('平台控制台');
-    expect(breadcrumb?.textContent).toContain('风险与待办');
+    expect(breadcrumb?.textContent).toContain('租户 / 工作区');
 
     const searchInput = screen.getByRole('combobox', { name: '搜索菜单、资源' });
     expect(searchInput.closest('.admin-pro-header-search-slot')).not.toBeNull();
 
     const docsButton = screen.getByRole('link', { name: '文档中心' });
-    expect(docsButton.getAttribute('href')).toBe('/docs/platform/workbench/risks');
+    expect(docsButton.getAttribute('href')).toBe('/docs/platform/workbench/workspaces');
   });
 
   it('keeps the Pro menu classes so the collapsed sider still shows icons', async () => {

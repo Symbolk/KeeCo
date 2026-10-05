@@ -19,6 +19,7 @@ interface PackageRow {
   package_key: string;
   version: string;
   digest: string;
+  content_digest: string | null;
   kind: string;
   trust: PluginPackageRecord['trust'];
   manifest: Record<string, unknown>;
@@ -54,6 +55,7 @@ function toPackage(row: PackageRow): PluginPackageRecord {
     packageKey: row.package_key,
     version: row.version,
     digest: row.digest,
+    ...(row.content_digest !== null ? { contentDigest: row.content_digest } : {}),
     kind: row.kind,
     trust: row.trust,
     manifest: row.manifest,
@@ -84,7 +86,7 @@ function toInstallation(row: InstallationRow): PluginInstallationRecord {
   };
 }
 
-const PACKAGE_COLUMNS = `id, tenant_id, source_namespace, package_key, version, digest,
+const PACKAGE_COLUMNS = `id, tenant_id, source_namespace, package_key, version, digest, content_digest,
   kind, trust, manifest, dependencies, status, created_at`;
 const INSTALLATION_COLUMNS = `id, tenant_id, package_id, scope_kind, scope_id, desired_state,
   observed_state, control_version, idempotency_key, dependency_lock, activated_at, revoked_at, revoke_reason,
@@ -188,8 +190,8 @@ export class PgPluginPlatformStore implements PluginPlatformStore, StandardPlugi
   async insertPackage(record: PluginPackageRecord): Promise<void> {
     await this.pool.query(
       `INSERT INTO plugin_packages (id, tenant_id, source_namespace, package_key, version,
-         digest, kind, trust, manifest, dependencies, status, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+         digest, content_digest, kind, trust, manifest, dependencies, status, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [
         record.id,
         record.tenantId,
@@ -197,6 +199,7 @@ export class PgPluginPlatformStore implements PluginPlatformStore, StandardPlugi
         record.packageKey,
         record.version,
         record.digest,
+        record.contentDigest ?? null,
         record.kind,
         record.trust,
         JSON.stringify(record.manifest),
@@ -205,6 +208,28 @@ export class PgPluginPlatformStore implements PluginPlatformStore, StandardPlugi
         record.createdAt
       ]
     );
+  }
+
+  /**
+   * R07: seal the installed content identity on a package row — written by
+   * the content-install path the moment bytes land in the package store, so
+   * every later enable locates content by its full immutable identity.
+   */
+  async sealContentDigest(
+    tenantId: string,
+    packageId: string,
+    contentDigest: string
+  ): Promise<void> {
+    const result = await this.pool.query(
+      `UPDATE plugin_packages SET content_digest = $3
+       WHERE tenant_id = $1 AND id = $2`,
+      [tenantId, packageId, contentDigest]
+    );
+    if (result.rowCount !== 1)
+      throw new PluginPlatformError(
+        'plugin_not_found',
+        `plugin package ${packageId} not found for content sealing`
+      );
   }
 
   async findPackage(tenantId: string, id: string): Promise<PluginPackageRecord | undefined> {

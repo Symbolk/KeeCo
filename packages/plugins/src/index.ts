@@ -3,10 +3,12 @@ export { assertUnpublishedComposition, executionCompositionScope } from './admis
 export {
   resolveProfile,
   lockProfile,
+  publishedEntriesForRole,
   type CompositionBundle,
   type ResolvedProfile,
   type CompositionArtifactPin,
-  type LockedProfile
+  type LockedProfile,
+  type PublishedCompositionRole
 } from './bundle.js';
 export {
   InMemoryCompositionPublicationStore,
@@ -14,10 +16,24 @@ export {
   compositionArtifactVerifier,
   type CompositionPublicationStore,
   type CompositionPublicationHead,
+  type CompositionOwnerClaim,
+  type CompositionOwnerRole,
+  type UnconfirmedCompositionOwner,
   type CompositionArtifactVerifier
 } from './publication.js';
 export { openComposition, type Composition, type PluginRegistration } from './mount.js';
-export { preparePublishedComposition, type TrustedPublishedModule } from './prepare.js';
+export {
+  preparePublishedComposition,
+  verifyMountedPublishedComposition,
+  PublishedPreparationCleanupError,
+  type TrustedPublishedCode,
+  type TrustedPublishedModule
+} from './prepare.js';
+export {
+  prepareOwnedPublishedComposition,
+  type PreparedCompositionOwner
+} from './owner-prepare.js';
+export { disposePublishedComposition } from './owner-release.js';
 export {
   accountIdentityRegistration,
   skillsRegistration,
@@ -54,3 +70,25 @@ export {
   type CompositionRevision
 } from './preset.js';
 export type { CompositionPatch } from './compose.js';
+
+// Deterministic first-party code archives shared by the API stager and the
+// CLI Worker, so both roles derive identical digests for the same pins (B01).
+export {
+  buildCodeArchive,
+  decodeCodeArchive,
+  deploymentPinPackages,
+  digestCodeBytes,
+  firstPartyCode,
+  firstPartyClosure,
+  isCodeArchive,
+  packageNameOf,
+  stripCodeArchivePackage,
+  type DecodedCodeFile,
+  type FirstPartyCode,
+  type StrippedCodePackage
+} from './trusted-code.js';
+export {
+  PublishedCodeRecovery,
+  type ArchivedCodeSource,
+  type PublishedCodeRecoveryOptions
+} from './published-recovery.js';

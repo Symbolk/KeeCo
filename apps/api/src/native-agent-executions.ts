@@ -1,3 +1,9 @@
+import type { PluginCatalog } from '@keeco/agent-platform';
+import {
+  cordisSessionItems,
+  cordisSealedItems,
+  type CordisCatalogReader
+} from './cordis-plugin-views.js';
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
@@ -14,6 +20,8 @@ import type { AgentRuntimeTrigger } from './agent-runtime-sessions.js';
 
 export interface AgentExecutionRoutesOptions {
   pool: Pool;
+  cordis?: CordisCatalogReader;
+  catalog?: PluginCatalog | null;
   ledger?: RunStore;
   runs?: AgentRunService;
   workspaceId?: string;
@@ -276,11 +284,35 @@ export function registerAgentExecutionRoutes(
         'execution_authority_unavailable',
         'Historical execution has no connected execution authority.'
       );
+    const actor = options.resolveActor(request)!;
+    const current = options.cordis
+      ? cordisSessionItems(
+          await options.cordis(actor),
+          options.catalog
+            ? await options.catalog.listPlugins(
+                {
+                  ...actor,
+                  workspaceIds: options.workspaceId ? [options.workspaceId] : [],
+                  includeAllScopes: false
+                },
+                0
+              )
+            : []
+        )
+      : null;
+    const sealed = execution.run.binding ? pluginItemsOf(execution.run.binding) : [];
     return reply.send({
       revision: execution.run.leaseGeneration + 1,
       revisionToken: execution.run.binding?.closureDigest ?? '',
-      items: execution.run.binding ? pluginItemsOf(execution.run.binding) : [],
-      availableItems: []
+      items: current ? cordisSealedItems(sealed, current) : sealed,
+      availableItems: current
+        ? current.map((item) => ({
+            ...item,
+            selectable: false,
+            removable: false,
+            statusDetail: `${item.statusDetail} 本轮已密封，变更用于新一轮执行。`
+          }))
+        : []
     });
   };
   const revise = async (request: FastifyRequest, reply: FastifyReply) => {

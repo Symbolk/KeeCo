@@ -39,7 +39,10 @@ export function PluginConfigurationForm({
   onDelete
 }: PluginConfigurationFormProps) {
   const [form] = Form.useForm<Record<string, unknown>>();
-  const [feedback, setFeedback] = useState<{ type: 'success' | 'error'; message: string }>();
+  const [feedback, setFeedback] = useState<{
+    type: 'success' | 'error' | 'info';
+    message: string;
+  }>();
   const [saved, setSaved] = useState(0);
   const changedFields = useRef(new Set<string>());
   const [clearedFields, setClearedFields] = useState(new Set<string>());
@@ -89,13 +92,22 @@ export function PluginConfigurationForm({
   async function submit() {
     setFeedback(undefined);
     try {
-      await onSave(await changedValues());
+      const result = await onSave(await changedValues());
+      const outcome =
+        result && typeof result === 'object' && 'applyOutcome' in result
+          ? result.applyOutcome
+          : undefined;
       changedFields.current.clear();
       setSaved((value) => value + 1);
       setClearedFields(new Set());
       setFeedback({
-        type: 'success',
-        message: '配置已保存。'
+        type: outcome === 'pending' || outcome === 'restart-required' ? 'info' : 'success',
+        message:
+          outcome === 'pending'
+            ? '配置已保存，启用插件后生效。'
+            : outcome === 'restart-required'
+              ? '配置已保存，需要重启；当前仍使用原配置。'
+              : '配置已保存。'
       });
     } catch (error) {
       if (error && typeof error === 'object' && 'errorFields' in error) return;
@@ -109,13 +121,26 @@ export function PluginConfigurationForm({
   async function lifecycle(action: 'disable' | 'delete') {
     setFeedback(undefined);
     try {
-      await (action === 'disable' ? onDisable() : onDelete());
+      const result = await (action === 'disable' ? onDisable() : onDelete());
+      const outcome =
+        result && typeof result === 'object' && 'applyOutcome' in result
+          ? result.applyOutcome
+          : undefined;
       changedFields.current.clear();
       setClearedFields(new Set());
       form.resetFields();
       setFeedback({
-        type: 'success',
-        message: action === 'disable' ? '配置已停用。' : '当前配置已删除。'
+        type: outcome === 'pending' || outcome === 'restart-required' ? 'info' : 'success',
+        message:
+          outcome === 'pending'
+            ? '默认配置已保存，启用插件后生效。'
+            : outcome === 'restart-required'
+              ? '默认配置已保存，需要重启后生效。'
+              : action === 'disable'
+                ? '配置已停用。'
+                : configuration.configurationScope === 'tenant'
+                  ? '已恢复插件默认配置。'
+                  : '当前配置已删除。'
       });
     } catch (error) {
       setFeedback({
@@ -246,7 +271,11 @@ export function PluginConfigurationForm({
                 <Popconfirm
                   title="停用当前配置？"
                   description={
-                    scope === 'self' ? '停用后将恢复租户配置。' : '停用后租户默认值不再生效。'
+                    configuration.configurationScope === 'tenant'
+                      ? '插件将停止接收新调用，进行中的调用按运行时规则排空。'
+                      : scope === 'self'
+                        ? '停用后将恢复租户配置。'
+                        : '停用后租户默认值不再生效。'
                   }
                   okText="停用"
                   cancelText="取消"
@@ -257,14 +286,22 @@ export function PluginConfigurationForm({
                   </Button>
                 </Popconfirm>
                 <Popconfirm
-                  title="删除当前配置？"
-                  description="只删除当前作用域的配置，不会删除插件。"
-                  okText="删除"
+                  title={
+                    configuration.configurationScope === 'tenant'
+                      ? '恢复插件默认配置？'
+                      : '删除当前配置？'
+                  }
+                  description={
+                    configuration.configurationScope === 'tenant'
+                      ? '恢复包的默认配置，历史记录仍保留。'
+                      : '只删除当前作用域的配置，不会删除插件。'
+                  }
+                  okText={configuration.configurationScope === 'tenant' ? '恢复默认' : '删除'}
                   cancelText="取消"
                   onConfirm={() => lifecycle('delete')}
                 >
                   <Button type="text" size="small" danger>
-                    删除
+                    {configuration.configurationScope === 'tenant' ? '恢复默认' : '删除'}
                   </Button>
                 </Popconfirm>
               </>
@@ -296,6 +333,14 @@ function configurationFieldControl(
       : property.default !== undefined
         ? `默认值：${String(property.default)}`
         : undefined;
+  if (property.format === 'multiline')
+    return (
+      <Input.TextArea
+        autoSize={{ minRows: 8, maxRows: 24 }}
+        spellCheck={false}
+        aria-label={property.title}
+      />
+    );
   if (property.enum?.length) {
     return (
       <Select

@@ -23,7 +23,6 @@ export const platformProfile = [
 export const apiProfile = [
   { id: 'keeco-document', name: '@keeco/document' },
   { id: 'keeco-budget', name: '@keeco/execution-plane/budget' },
-  { id: 'keeco-orchestration', name: '@keeco/execution-plane/orchestration' },
   { id: 'keeco-channel-registry', name: '@keeco/channels/registry' },
   { id: 'keeco-channels', name: '@keeco/channels' },
   ...['feishu', 'wecom', 'wechat', 'dingtalk', 'telegram'].map((provider) => ({
@@ -37,7 +36,11 @@ export const apiProfile = [
   { id: 'keeco-execution-binding', name: '@keeco/execution-binding' },
   { id: 'keeco-agent-driver', name: '@keeco/execution-plane/agent-driver' },
   { id: 'keeco-agent-runs', name: '@keeco/execution-plane/agent-runs' },
-  { id: 'keeco-collaboration-work', name: '@keeco/execution-plane/collaboration-work' },
+  // P14/F06: the second graph run service over the same ledger — both
+  // entrypoints (apps/api app.ts and the worker) mount it beside the loop
+  // service; run-state partitioning is enforced by canServeRun, not by the
+  // profile order.
+  { id: 'keeco-workflow-runs', name: '@keeco/execution-plane/workflow-runs' },
   { id: 'KeeCoMem', name: '@keeco/memory' },
   { id: 'KeeCoMem.workbench', name: '@keeco/memory-workbench' },
   { id: 'keeco-automation', name: '@keeco/automation' },
@@ -64,6 +67,7 @@ export const workerCapabilityProfile = [
       'keeco-native-agent-tools',
       'keeco-agent-driver',
       'keeco-agent-runs',
+      'keeco-workflow-runs',
       'keeco-websearch'
     ].includes(entry.id)
   )
@@ -74,10 +78,15 @@ export const officeScopeProfile = [
   { id: 'keeco-office', name: '@keeco/office' }
 ] as const satisfies readonly CompositionEntry[];
 
-/** The host checks these exact peer versions before any bundle is mounted. */
+/**
+ * The host checks these exact peer versions before any bundle is mounted
+ * (P10: the local kernel identity — same names/versions as
+ * `harnessHostPeers` in @keeco/harness). Publications sealed under the old
+ * upstream names do not silently re-validate; they must be re-published.
+ */
 export const cordisHost = {
-  cordis: '4.0.0-rc.10',
-  '@cordisjs/plugin-loader': '1.0.0-rc.7'
+  '@keeco/cordis': '0.1.0',
+  '@keeco/cordis-plugin-loader': '0.1.0'
 } as const;
 
 export const platformBundle = {

@@ -9,8 +9,10 @@ import {
 import {
   NATIVE_VALIDATION_SUITES,
   NATIVE_ARTIFACT_DEPENDENCY,
+  readNativeGraphPlan,
   verifyNativeCandidate
 } from './native-build.js';
+import { isGraphAgentSpec } from './graph-definition/index.js';
 import { validationEvidenceDigest } from './validation-evidence.js';
 
 export const AGENT_ADMISSION_POLICY = 'keeco-native-admission/v1';
@@ -104,7 +106,22 @@ export async function verifyAdmissionProof(
   ) {
     if (!artifact) unverified();
     try {
-      verifyNativeCandidate(candidate, artifact, true);
+      if (isGraphAgentSpec(candidate.canonicalSpec)) {
+        readNativeGraphPlan(candidate, artifact);
+        const expected = admissionDigest({
+          suite: 'sandbox-conformance',
+          candidateDigest: candidate.candidateDigest,
+          payload: {
+            runtime: 'platform-agent-graph',
+            scope: 'verified-plan-and-runtime-capability',
+            revisionDigest: artifact.revisionDigest
+          }
+        });
+        if (rows.find((row) => row.suite === 'sandbox-conformance')?.payloadDigest !== expected)
+          unverified();
+      } else {
+        verifyNativeCandidate(candidate, artifact, true);
+      }
     } catch {
       unverified();
     }

@@ -2,7 +2,13 @@ import type { StandardResourceContext, StandardPluginService } from '@keeco/plug
 import type { SecretsBox } from '@keeco/secrets';
 import type { McpIntentStore } from './store.js';
 import type { InstalledMcpPrincipal, InstalledMcpStore } from './installed-store.js';
-import type { McpInputDecisionPort, McpLimits, McpProfile, McpTool } from './types.js';
+import type {
+  McpInputDecisionPort,
+  McpLimits,
+  McpProcessHost,
+  McpProfile,
+  McpTool
+} from './types.js';
 
 export type InstalledMcpAction = 'approve' | 'connect' | 'list' | 'call' | 'recover';
 export interface InstalledMcpPolicy {
@@ -56,6 +62,19 @@ export interface InstalledMcpOptions {
   secrets: SecretsBox;
   intents: McpIntentStore;
   /**
+   * B06/V89: the process owner for stdio components. Without it a stdio
+   * approval is persistable but activation refuses (stdio_host_missing) —
+   * never silently downgraded to another transport.
+   */
+  host?: McpProcessHost;
+  /**
+   * B06/V88: fired when the served catalog changed observably (revocation
+   * withdrew a binding, a live observation changed the tool set, a binding
+   * suspended) so a projection may resync immediately instead of waiting for
+   * its next poll. Observation only; never authority.
+   */
+  onCatalogChange?(): void;
+  /**
    * Human/operator decision port for elicitation (P25d HTTP 管理面). When
    * absent the client never advertises the elicitation capability, so a peer
    * asking for input is declined/kept unknown — never auto-fulfilled.
@@ -95,15 +114,20 @@ export interface ApproveInstalledMcp {
   packageDigest: string;
   /** Current approval revision (null when none exists); mismatch is a conflict. */
   expectedRevision: number | null;
-  /** Must equal the URL of the registered component configuration in the verified artifact bytes. */
+  /** Must equal the URL of the registered component configuration in the verified artifact bytes ('' for stdio). */
   url: string;
-  /** Explicitly approved socket addresses for that URL's host. */
+  /** Explicitly approved socket addresses for that URL's host (empty for stdio). */
   addresses: string[];
   allowPrivateNetwork: boolean;
   profile?: McpProfile;
   tools: string[];
   /** Outbound secret supplied by an authorized operator; never gateway_api_keys hash material. */
   headers: Readonly<Record<string, string>>;
+  /**
+   * B06/V89 (stdio only): the operator-approved environment map for the
+   * spawned child. Sealed like headers; the child inherits NOTHING else.
+   */
+  environment?: Readonly<Record<string, string>>;
 }
 export interface RevokeInstalledMcpApproval {
   principal: InstalledMcpPrincipal;

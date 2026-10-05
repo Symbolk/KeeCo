@@ -1,6 +1,8 @@
 import type { BoundModel, ExecutionBinding } from './binding.js';
-import { graphNodeRequestKey } from '../graph/request-key.js';
+import { graphNodeRequestKey, graphSequenceCallKey } from '../graph/request-key.js';
 import type { GraphPathSegment } from '../graph/driver-state.js';
+import type { ModelParameters } from '@keeco/contracts/graph-definition';
+import { compileGenerationParameters } from './providers/generation-parameters.js';
 
 export const GRAPH_BINDING_VERSION = 'execution-graph/v1';
 
@@ -15,7 +17,11 @@ export interface BoundGraph {
     readonly revisionDigest: string;
     readonly model: BoundModel;
   }[];
-  readonly nodes: readonly { readonly nodeId: string; readonly dependencyId: string }[];
+  readonly nodes: readonly {
+    readonly nodeId: string;
+    readonly dependencyId: string;
+    readonly parameters?: ModelParameters;
+  }[];
 }
 
 const digest = (value: string) => /^sha256:[a-f0-9]{64}$/.test(value);
@@ -44,6 +50,12 @@ export function assertBoundGraph(graph: BoundGraph, checkModel: (model: BoundMod
     if (!id(node.nodeId) || nodes.has(node.nodeId) || !dependencies.has(node.dependencyId))
       throw new Error('execution binding: invalid graph model node');
     nodes.add(node.nodeId);
+    if (node.parameters !== undefined)
+      compileGenerationParameters(
+        graph.models.find((pin) => pin.dependencyId === node.dependencyId)!.model.routeProtocol,
+        node.parameters,
+        {}
+      );
   }
 }
 
@@ -53,7 +65,7 @@ export function modelForBoundCall(
   call: { input?: Record<string, unknown>; idempotencyKey?: string; generation?: number },
   capabilityId: string,
   runId?: string
-): BoundModel | null {
+): (BoundModel & { readonly generationParameters?: ModelParameters }) | null {
   if (!binding?.graph) return binding?.model ?? null;
   if (capabilityId !== 'model.generate') return null;
   const request = call.input?.graphRequest;
@@ -92,11 +104,15 @@ export function modelForBoundCall(
     nodeId: row.nodeId,
     attempt: Number(row.attempt)
   });
-  if (row.key !== key || call.idempotencyKey !== key)
+  const callKey =
+    row.sequence === undefined ? key : graphSequenceCallKey(key, Number(row.sequence));
+  if (row.sequence !== undefined && typeof row.sequence !== 'number')
+    throw new Error('Graph model call sequence is invalid');
+  if (row.key !== key || call.idempotencyKey !== callKey)
     throw new Error('Graph model call path does not match its ledger key');
   const node = binding.graph.nodes.find((entry) => entry.nodeId === row.nodeId);
   const pin =
     node && binding.graph.models.find((entry) => entry.dependencyId === node.dependencyId);
   if (!pin) throw new Error('Graph model node has no sealed model dependency');
-  return pin.model;
+  return node?.parameters ? { ...pin.model, generationParameters: node.parameters } : pin.model;
 }

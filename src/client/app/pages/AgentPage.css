@@ -1853,7 +1853,7 @@
   border-radius: 50%;
 }
 
-.agent-home-assistant-message.collaboration-run-stream {
+.agent-home-agent-message.collaboration-run-stream {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: start;
@@ -1861,7 +1861,7 @@
   width: 100%;
 }
 
-.agent-home-assistant-message {
+.agent-home-agent-message {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
   align-items: start;
@@ -1869,12 +1869,12 @@
   width: 100%;
 }
 
-.agent-home-assistant-message > .agent-home-agent-avatar.compact {
+.agent-home-agent-message > .agent-home-agent-avatar.compact {
   width: 36px;
   height: 36px;
 }
 
-.agent-home-assistant-message > div:not(.agent-home-reply-actions) {
+.agent-home-agent-message > div:not(.agent-home-reply-actions) {
   display: grid;
   min-width: 0;
   width: 100%;
@@ -1882,7 +1882,7 @@
   padding-top: 2px;
 }
 
-.agent-home-assistant-message > div > strong {
+.agent-home-agent-message > div > strong {
   color: var(--app-heading);
   font-size: 13px;
   font-weight: 650;
@@ -1975,8 +1975,8 @@
   margin-left: 23px;
 }
 
-.agent-home-assistant-reply,
-.agent-home-assistant-pending {
+.agent-home-agent-reply,
+.agent-home-agent-pending {
   margin: 0;
   color: var(--app-text);
   font-size: 14px;
@@ -1984,7 +1984,7 @@
   overflow-wrap: anywhere;
 }
 
-.agent-home-assistant-pending {
+.agent-home-agent-pending {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -1992,7 +1992,7 @@
   white-space: pre-wrap;
 }
 
-.agent-home-assistant-error {
+.agent-home-agent-error {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -2025,14 +2025,14 @@
   font-weight: 600;
 }
 
-.agent-home-assistant-error p {
+.agent-home-agent-error p {
   margin: 0;
   color: var(--app-text);
   font-size: 14px;
   line-height: 1.75;
 }
 
-.agent-home-assistant-error button {
+.agent-home-agent-error button {
   padding: 0;
   color: var(--app-primary);
   font: inherit;
@@ -2043,7 +2043,7 @@
   border: 0;
 }
 
-.agent-home-assistant-error button:hover {
+.agent-home-agent-error button:hover {
   text-decoration: underline;
 }
 
@@ -4308,7 +4308,7 @@ div.agent-home-participant-identity {
 }
 
 .agent-home-page-with-status
-  .agent-home-run-message.agent-home-assistant-message
+  .agent-home-run-message.agent-home-agent-message
   > div:not(.agent-home-reply-actions) {
   max-width: none;
   width: 100%;
@@ -4836,7 +4836,7 @@ div.agent-home-participant-identity {
   background: color-mix(in srgb, var(--app-warning) 8%, transparent);
 }
 
-.agent-home-assistant-reply {
+.agent-home-agent-reply {
   color: var(--app-text);
   font-size: 14px;
   line-height: 1.75;
@@ -4918,7 +4918,7 @@ div.agent-home-participant-identity {
   margin-bottom: 0;
 }
 
-.agent-home-assistant-reply-streaming::after {
+.agent-home-agent-reply-streaming::after {
   display: inline-block;
   width: 2px;
   height: 1em;
@@ -4941,7 +4941,7 @@ div.agent-home-participant-identity {
     animation: none;
   }
 
-  .agent-home-assistant-reply-streaming::after {
+  .agent-home-agent-reply-streaming::after {
     animation: none;
   }
 }
@@ -5891,4 +5891,12 @@ div.agent-home-participant-identity {
 /* Keep generated document headings visible when the collaboration split narrows. */
 .agent-document-workspace .office-word-paragraph {
   field-sizing: content;
+}
+
+.agent-home-launch-progress {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  padding-block: 32px;
+  width: 100%;
 }

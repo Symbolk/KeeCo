@@ -4,14 +4,14 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { Context } from '@keeco/cordis';
+import { CollaborationService, PgCollaborationStore } from '@keeco/collaboration';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { PgCollaborationObservations } from '@keeco/execution-plane';
+import { PgRunStore } from '@keeco/agent-runtime';
+import { PgCollaborationObservations, composeExecutionWorker } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
-import WebSocket from 'ws';
-import { once } from 'node:events';
-import { RUNTIME_PROTOCOL, toLegacyRunView } from '../apps/api/src/collaboration-ws.js';
-import { PgCollaborationStore } from '@keeco/collaboration';
+import { toLegacyRunView } from '../apps/api/src/collaboration-ws.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
 
@@ -43,7 +43,7 @@ describePg('collaboration observations from production execution ledgers', () =>
     const address = provider.address();
     if (!address || typeof address === 'string') throw new Error('Provider address missing');
     let api: Awaited<ReturnType<typeof buildApp>> | undefined;
-    let socket: WebSocket | undefined;
+    let worker: Awaited<ReturnType<typeof composeExecutionWorker>> | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema);
       const config = configSchema.parse({
@@ -97,34 +97,55 @@ describePg('collaboration observations from production execution ledgers', () =>
         }
       });
       expect(model.statusCode, model.body).toBe(201);
-      const created = await api.app.inject({
-        method: 'POST',
-        url: '/api/v1/collaborations',
-        headers: owner.headers,
-        payload: { kind: 'group', purpose: 'general', title: 'Observed', ownerId: owner.userId }
+      // US11 slice (b): the legacy WS is now the session-backed translator and
+      // refuses writes on seeded historical rows, so the observation fixtures
+      // seed the transitional store directly and drive the outer run through
+      // the WORKER LANE — the transitional outer-run authority until slice (c)
+      // moves the capabilities. The observation reads (usage/activities routes,
+      // PgCollaborationObservations) are authority-agnostic: they read the
+      // ledger tables the run writes either way.
+      const collaborationId = `colb_obs_${randomBytes(6).toString('hex')}`;
+      const collaborationStore = new PgCollaborationStore(pool);
+      await collaborationStore.createCollaboration({
+        collaborationId,
+        kind: 'group',
+        purpose: 'general',
+        title: 'Observed',
+        ownerId: owner.userId,
+        tenantId: owner.tenantId,
+        workspaceId: config.runtime.workspaceId,
+        now: new Date()
       });
-      expect(created.statusCode, created.body).toBe(201);
-      const collaborationId = created.json().collaboration.collaborationId as string;
-      const submit = await api.app.inject({
-        method: 'POST',
-        url: `/api/v1/collaborations/${collaborationId}/runs`,
-        headers: owner.headers,
-        payload: {
-          requestKey: 'observed',
-          prompt: 'private-prompt',
-          modelPreference: 'observed-model'
-        }
+      worker = await composeExecutionWorker({ context: new Context(), config });
+      const ledger = new PgRunStore(pool);
+      const outerLane = new CollaborationService({
+        store: collaborationStore,
+        runs: worker.service,
+        runLedger: ledger,
+        scope: { tenantId: owner.tenantId, workspaceId: config.runtime.workspaceId }
+        // US11 slice (c): no context capture — the worker no longer mounts a
+        // collaboration context reader, so the inner run settles through the
+        // plain lane and the observation projections read the ledger either way.
       });
-      expect(submit.statusCode, submit.body).toBe(202);
-      const runId = submit.json().run.runId as string;
-      await expect
-        .poll(
-          async () =>
-            (await pool.query('SELECT status FROM collaboration_runs WHERE id=$1', [runId])).rows[0]
-              ?.status,
-          { timeout: 10_000, interval: 30 }
-        )
-        .toBe('succeeded');
+      const submitted = await outerLane.submitRun({
+        collaborationId,
+        requestKey: 'observed',
+        prompt: 'private-prompt',
+        modelPreference: 'observed-model',
+        principal: { subjectKind: 'user', subjectId: owner.userId, source: 'http-session' }
+      });
+      expect(submitted.outcome, JSON.stringify(submitted)).toBe('created');
+      if (submitted.outcome !== 'created' || !submitted.run.innerRunId)
+        throw new Error(`Observation run was not admitted: ${JSON.stringify(submitted)}`);
+      const runId = submitted.run.id;
+      let settled = false;
+      for (let attempt = 0; attempt < 8 && !settled; attempt++) {
+        await worker.runOnce();
+        const inner = await ledger.getRun(submitted.run.innerRunId);
+        settled = !!inner && ['succeeded', 'failed', 'canceled'].includes(inner.status);
+      }
+      if (!settled) throw new Error('Observation run did not settle');
+      expect((await outerLane.reconcile(runId))?.status).toBe('succeeded');
       expect(requests).toBe(1);
       const summaries = await api.app.inject({
         url: '/api/self/v1/collaboration-runs',
@@ -199,103 +220,13 @@ describePg('collaboration observations from production execution ledgers', () =>
           (await api.app.inject({ url: activityUrl + suffix, headers: owner.headers })).statusCode
         ).toBe(400);
 
-      const origin = await api.app.listen({ host: '127.0.0.1', port: 0 });
-      socket = new WebSocket(
-        `${origin.replace('http:', 'ws:')}/api/self/v1/collaboration-runtime-channel`,
-        RUNTIME_PROTOCOL,
-        { headers: { ...owner.headers, origin } }
-      );
-      await once(socket, 'open');
-      const live = await new Promise<Record<string, unknown>>((done, reject) => {
-        const timer = setTimeout(() => reject(new Error('Activity replay timed out')), 5000);
-        socket!.on('message', (raw) => {
-          const frame = JSON.parse(String(raw));
-          if (frame.type !== 'activity.upsert') return;
-          clearTimeout(timer);
-          done(frame.payload.run);
-        });
-        socket!.send(
-          JSON.stringify({
-            version: 1,
-            kind: 'command',
-            type: 'collaboration.subscribe',
-            id: 'observations-subscribe',
-            scope: 'collaboration',
-            collaborationId,
-            payload: { afterSequence: 0 }
-          })
-        );
-      });
-      expect(live['usage']).toMatchObject({ tokens: 5, costMicros: 7000 });
-      expect(live['activities']).toEqual([]);
-      expect(live['steps']).toMatchObject([
-        {
-          status: 'succeeded',
-          agentLoop: {
-            turns: [
-              {
-                number: 1,
-                steps: history.json().activities.map((item: { activity: unknown }) => item.activity)
-              }
-            ]
-          }
-        }
-      ]);
-      socket.terminate();
-      socket = undefined;
-
-      // A one-model snapshot must be accepted too; a long hot window alone can
-      // hide an invalid model activity by evicting it before the parser sees it.
-      const parsedLive = JSON.parse(
-        execFileSync(
-          process.execPath,
-          [
-            'node_modules/tsx/dist/cli.mjs',
-            '--tsconfig',
-            'src/client/tsconfig.json',
-            'tests/fixtures/collaboration-observation-client.mjs'
-          ],
-          {
-            input: JSON.stringify({
-              run: live,
-              events: history
-                .json()
-                .activities.map(
-                  (item: {
-                    eventSequence: number;
-                    epoch: number;
-                    stepId: string;
-                    turn: number;
-                    sequence: number;
-                    activity: { activityId: string; parentActivityId: string; revision: number };
-                  }) => ({
-                    version: 1,
-                    kind: 'event',
-                    type: 'activity.upsert',
-                    id: `event-${item.eventSequence}`,
-                    collaborationId,
-                    runId,
-                    sequence: item.eventSequence,
-                    payload: {
-                      runId,
-                      scope: 'step',
-                      epoch: item.epoch,
-                      stepId: item.stepId,
-                      turn: item.turn,
-                      sequence: item.sequence,
-                      activityId: item.activity.activityId,
-                      parentActivityId: item.activity.parentActivityId,
-                      revision: item.activity.revision,
-                      activity: item.activity
-                    }
-                  })
-                )
-            }),
-            encoding: 'utf8'
-          }
-        )
-      );
-      expect(parsedLive.steps).toEqual(live['steps']);
+      // US11 slice (b) retirement: the session-backed WS translator no longer
+      // emits activity.upsert frames (legacy renderers see generic session
+      // events instead), so the WS activity-replay pins and the small-window
+      // client-parser equivalence pin retired with the server-side activity
+      // fold. The REST activities/usage routes above remain the observation
+      // read surface, and the long-window client parse below still exercises
+      // the REAL toLegacyRunView translation the compat layer serves.
 
       // Stop background pumps before simulating durable replay and recovery snapshots.
       await api.app.close();
@@ -378,6 +309,17 @@ describePg('collaboration observations from production execution ledgers', () =>
       expect(await reader.usage(owner, collaborationId)).toMatchObject({ tokens: 0, runsCount: 0 });
       expect((await reader.runView(runId))?.usage.tokens).toBe(5);
       await pool.query("UPDATE collaboration_runs SET status='succeeded' WHERE id=$1", [runId]);
+      // US14 seed fixture (A9): slice (c) retired context capture on the
+      // transitional lane, so the immutable collaboration context the
+      // reader's historical context-identity arm folds is seeded here in the
+      // pre-retirement shape (kind+id — exactly what that arm reads). The
+      // lost-acknowledgment, context-removal and historical-copy proofs
+      // below all ride this one durable fact, as they did on live capture.
+      await pool.query(
+        `UPDATE agent_runs SET input=input||jsonb_build_object('context',jsonb_build_object('kind','collaboration','id',$1))
+         WHERE id=(SELECT inner_run_id FROM collaboration_runs WHERE id=$1)`,
+        [runId]
+      );
 
       const metered = (
         await pool.query('SELECT * FROM usage_events WHERE tenant_id=$1', [owner.tenantId])
@@ -706,7 +648,7 @@ describePg('collaboration observations from production execution ledgers', () =>
         await pool.query('ALTER TABLE unavailable_usage_events RENAME TO usage_events');
       }
     } finally {
-      socket?.terminate();
+      await worker?.close();
       await api?.app.close();
       await new Promise<void>((done) => provider.close(() => done()));
       await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);

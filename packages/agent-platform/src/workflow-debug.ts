@@ -35,6 +35,8 @@ export interface WorkflowDebugRuntimeRevisionRecord {
   readonly planDigest: string;
   readonly triggers: readonly WorkflowDebugTrigger[];
   readonly environmentId: string;
+  readonly candidateId?: string;
+  readonly pluginResolutionDigests?: readonly string[];
   readonly createdBy: string;
   readonly createdAt: Date;
   readonly expiresAt: Date;
@@ -93,6 +95,8 @@ export function debugRevisionDigest(input: {
   behaviorDigest: string;
   planDigest: string;
   environmentId: string;
+  candidateId?: string;
+  pluginResolutionDigests?: readonly string[];
 }): string {
   return sha256(
     stableStringify({
@@ -102,7 +106,13 @@ export function debugRevisionDigest(input: {
       snapshotId: input.snapshotId,
       behaviorDigest: input.behaviorDigest,
       planDigest: input.planDigest,
-      environmentId: input.environmentId
+      environmentId: input.environmentId,
+      ...(input.candidateId
+        ? {
+            candidateId: input.candidateId,
+            pluginResolutionDigests: [...(input.pluginResolutionDigests ?? [])].sort()
+          }
+        : {})
     })
   );
 }

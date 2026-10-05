@@ -93,7 +93,7 @@ it('inspects and downloads the catalog version when newer document content may e
     result: { inspect: { text: '已保存版本' } }
   }));
   renderExplorer({ items: [], artifactCollection: [resourceArtifact(savedResource)] });
-  fireEvent.click(screen.getByRole('row', { name: '查看成果 发布演示' }));
+  fireEvent.click(screen.getByRole('link', { name: '查看成果 发布演示' }));
   await screen.findByText('已保存版本');
   expect(invokeOffice).toHaveBeenCalledWith('inspect', { documentId: 'doc-1', targetVersion: 3 });
   fireEvent.click(screen.getByRole('button', { name: '发布演示 的更多操作' }));
@@ -112,7 +112,7 @@ describe('CollaborationArtifactExplorer', () => {
       items: [items[1]!]
     });
     const inProgress = screen.getByLabelText('全部成果');
-    fireEvent.click(within(inProgress).getByRole('row', { name: '查看成果 发布计划' }));
+    fireEvent.click(within(inProgress).getByRole('link', { name: '查看成果 发布计划' }));
     const detail = screen.getByRole('region', { name: '成果详情' });
     expect(within(detail).getByRole('heading', { name: '发布计划' })).toBeTruthy();
     fireEvent.click(within(detail).getByRole('button', { name: '版本' }));
@@ -127,7 +127,7 @@ describe('CollaborationArtifactExplorer', () => {
     const onPreview = vi.fn();
     renderExplorer({ onPreview });
     const completed = screen.getByLabelText('全部成果');
-    fireEvent.click(within(completed).getByRole('row', { name: '查看成果 weekly-report' }));
+    fireEvent.click(within(completed).getByRole('link', { name: '查看成果 weekly-report' }));
     expect(screen.getByRole('heading', { name: 'weekly-report' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '打开' }));
     expect(await screen.findByRole('region', { name: '文档预览：weekly-report.md' })).toBeTruthy();
@@ -136,13 +136,13 @@ describe('CollaborationArtifactExplorer', () => {
 
   it('filters the board by artifact type instead of file format', () => {
     renderExplorer();
-    fireEvent.click(screen.getByRole('tab', { name: '文档' }));
+    fireEvent.click(screen.getByRole('option', { name: '文档' }));
     expect(
-      within(screen.getByLabelText('全部成果')).getByRole('row', {
+      within(screen.getByLabelText('全部成果')).getByRole('link', {
         name: '查看成果 weekly-report'
       })
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole('tab', { name: '代码' }));
+    fireEvent.click(screen.getByRole('option', { name: '代码' }));
     expect(screen.queryByLabelText('最近完成')).toBeNull();
     expect(screen.getByLabelText('全部成果')).toBeTruthy();
   });
@@ -167,7 +167,7 @@ describe('CollaborationArtifactExplorer', () => {
       ]
     });
     expect(screen.getByText('还没有形成可持续维护的成果')).toBeTruthy();
-    expect(screen.getByRole('tab', { name: '全部' })).toBeTruthy();
+    expect(screen.getByRole('option', { name: '全部' })).toBeTruthy();
     expect(screen.queryByLabelText('最近在用')).toBeNull();
     expect(screen.queryByLabelText('进行中')).toBeNull();
     expect(screen.queryByLabelText('最近完成')).toBeNull();
@@ -176,29 +176,29 @@ describe('CollaborationArtifactExplorer', () => {
   });
 });
 
-it('shows every collection as rows without card controls or duplicate shortcuts', () => {
+it('renders every collection with the shared catalog card and view controls', () => {
   renderExplorer({ items: [items[1]!] });
-  expect(screen.getByRole('table')).toBeTruthy();
-  expect(screen.getByRole('row', { name: '查看成果 发布计划' })).toBeTruthy();
-  expect(screen.queryByRole('button', { name: '卡片视图' })).toBeNull();
-  expect(screen.queryByRole('button', { name: '列表视图' })).toBeNull();
+  expect(screen.getByLabelText('成果列表')).toBeTruthy();
+  expect(screen.getByRole('link', { name: '查看成果 发布计划' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '网格' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '列表' })).toBeTruthy();
   expect(screen.queryByRole('article')).toBeNull();
   expect(screen.queryByRole('region', { name: '最近在用' })).toBeNull();
 });
 
 it('distinguishes an empty filter from an empty workspace and lets users clear it', () => {
   renderExplorer();
-  fireEvent.click(screen.getByRole('tab', { name: '代码' }));
+  fireEvent.click(screen.getByRole('option', { name: '代码' }));
   expect(screen.getByText('没有符合筛选条件的成果')).toBeTruthy();
   expect(screen.queryByText('还没有形成可持续维护的成果')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '查看全部成果' }));
-  expect(screen.getByRole('row', { name: '查看成果 发布计划' })).toBeTruthy();
+  expect(screen.getByRole('link', { name: '查看成果 发布计划' })).toBeTruthy();
 });
 
 it('uses a compact file entry when the recorded document cannot be previewed', async () => {
   vi.mocked(invokeOffice).mockRejectedValue(new Error('no historical preview'));
   renderExplorer({ items: [items[1]!] });
-  fireEvent.click(screen.getByRole('row', { name: '查看成果 发布计划' }));
+  fireEvent.click(screen.getByRole('link', { name: '查看成果 发布计划' }));
   expect(await screen.findByText('此版本暂无预览')).toBeTruthy();
   expect(screen.getByRole('button', { name: '打开' })).toBeTruthy();
   expect(screen.queryByText('协作中持续维护的工作文档')).toBeNull();
@@ -230,9 +230,9 @@ function renderExplorer(
   );
 }
 
-it('keeps list controls usable and supports opening a row with the keyboard', () => {
+it('keeps list controls usable and supports opening a card with the keyboard', () => {
   renderExplorer();
-  fireEvent.keyDown(screen.getByRole('row', { name: '查看成果 发布计划' }), { key: 'Enter' });
+  fireEvent.keyDown(screen.getByRole('link', { name: '查看成果 发布计划' }), { key: 'Enter' });
   expect(screen.getByRole('region', { name: '成果详情' })).toBeTruthy();
 });
 
@@ -247,9 +247,9 @@ it('shows the current working document cover and version without mutating the ch
         : { svg: '<svg xmlns="http://www.w3.org/2000/svg" />' }
   }));
   renderExplorer({ items: [items[1]!] });
-  fireEvent.click(screen.getByRole('row', { name: '查看成果 发布计划' }));
+  fireEvent.click(screen.getByRole('link', { name: '查看成果 发布计划' }));
   expect(await screen.findByRole('img', { name: '发布计划 首页预览' })).toBeTruthy();
-  expect(screen.getByText('v4')).toBeTruthy();
+  expect(screen.getAllByText('v4').length).toBeGreaterThan(0);
   expect(items[1]!.officeDocumentVersion).toBe(3);
   expect(invokeOffice).toHaveBeenCalledWith('inspect', {
     documentId: 'office-draft'
@@ -285,7 +285,7 @@ it('falls back to inspected text when a concurrent edit advances the rendered ve
         : { svg: '<svg xmlns="http://www.w3.org/2000/svg" />' }
   }));
   renderExplorer({ items: [items[1]!] });
-  fireEvent.click(screen.getByRole('row', { name: '查看成果 发布计划' }));
+  fireEvent.click(screen.getByRole('link', { name: '查看成果 发布计划' }));
   expect(await screen.findByText('历史版本标题')).toBeTruthy();
   expect(screen.queryByRole('img', { name: '发布计划 首页预览' })).toBeNull();
 });
@@ -293,15 +293,15 @@ it('falls back to inspected text when a concurrent edit advances the rendered ve
 it('keeps dense collections reachable through pagination and resets the page after filtering', () => {
   const collection = createArtifactDesignFixtures(80);
   renderExplorer({ items: [], artifactCollection: collection });
-  expect(screen.getAllByRole('row')).toHaveLength(21);
+  expect(screen.getAllByRole('link', { name: /^查看成果 / })).toHaveLength(20);
   fireEvent.click(screen.getByRole('button', { name: '下一页' }));
   expect(screen.getByText('2 / 4')).toBeTruthy();
-  expect(screen.getByRole('row', { name: `查看成果 ${collection[20]!.title}` })).toBeTruthy();
-  fireEvent.click(screen.getByRole('tab', { name: '代码' }));
-  expect(screen.getAllByRole('row')).toHaveLength(
-    collection.filter((item) => item.type === 'code').length + 1
+  expect(screen.getByRole('link', { name: `查看成果 ${collection[20]!.title}` })).toBeTruthy();
+  fireEvent.click(screen.getByRole('option', { name: '代码' }));
+  expect(screen.getAllByRole('link', { name: /^查看成果 / })).toHaveLength(
+    collection.filter((item) => item.type === 'code').length
   );
   expect(screen.queryByRole('navigation', { name: '成果列表分页' })).toBeNull();
-  fireEvent.click(screen.getByRole('tab', { name: '全部' }));
+  fireEvent.click(screen.getByRole('option', { name: '全部' }));
   expect(screen.getByText('1 / 4')).toBeTruthy();
 });

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import type { Pool } from 'pg';
 import type { SideEffect, ToolApprovalMode } from '@keeco/contracts';
 import { loadConfig } from '@keeco/config';
@@ -19,7 +19,8 @@ import {
   type ApprovalDecisionInput,
   type ExecutionPrincipal,
   type RunStore,
-  type CallRecord
+  type CallRecord,
+  type ToolApprovalPolicy
 } from '@keeco/agent-runtime';
 import { registerRunRoutes } from '../apps/api/src/runs.js';
 
@@ -67,10 +68,12 @@ for (const backend of ['memory', 'pg'] as const) {
 
     function service(
       sideEffect: SideEffect = 'idempotent',
-      sideEffectForInput?: (input: Readonly<Record<string, unknown>>) => SideEffect
+      sideEffectForInput?: (input: Readonly<Record<string, unknown>>) => SideEffect,
+      approvalPolicy?: ToolApprovalPolicy
     ) {
       return new AgentRunService({
         store,
+        ...(approvalPolicy ? { approvalPolicy } : {}),
         scope: principal,
         authority: 'test',
         workerId: randomBytes(5).toString('hex'),
@@ -320,6 +323,91 @@ for (const backend of ['memory', 'pg'] as const) {
       const full = await waiting('full_access');
       expect(full.call.approval).toBeNull();
       expect(effects).toBe(2);
+    });
+
+    it('records the asking mode on the approval', async () => {
+      const { call } = await waiting('always_ask');
+      expect(call.approval).toMatchObject({ status: 'pending', mode: 'always_ask' });
+    });
+
+    describe('session-owned waivers', () => {
+      async function runWith(policy: ToolApprovalPolicy, mode: ToolApprovalMode = 'on_demand') {
+        const api = service('idempotent', undefined, policy);
+        const submitted = await api.submit(
+          {
+            idempotencyKey: randomBytes(12).toString('hex'),
+            prompt: '[use-tool] write exact value',
+            tools: ['approval.write'],
+            approvalMode: mode
+          },
+          { principal }
+        );
+        if (submitted.outcome !== 'created') throw new Error('Submission not created');
+        await api.drain();
+        const call = (await store.listCalls(submitted.run.id)).find((row) => row.kind === 'tool');
+        if (!call) throw new Error('Tool intent missing');
+        return { call, runId: submitted.run.id };
+      }
+
+      it('records a waived call as approved by policy and runs it without asking', async () => {
+        const seen: unknown[] = [];
+        const { call, runId } = await runWith({
+          async waiver(input) {
+            seen.push(input);
+            return 'session-owned';
+          }
+        });
+        expect(seen).toEqual([
+          expect.objectContaining({
+            runId,
+            tenantId: principal.tenantId,
+            mode: 'on_demand',
+            capabilityId: 'approval.write',
+            arguments: { text: 'write exact value' }
+          })
+        ]);
+        expect(call.approval).toMatchObject({
+          status: 'approved',
+          decidedBy: 'policy:session-owned',
+          mode: 'on_demand'
+        });
+        expect(effects).toBe(1);
+        expect((await store.getRun(runId))?.status).toBe('succeeded');
+        const events = await store.listEvents(runId, 0, 100);
+        expect(events.events.some((e) => e.type === 'call.approval_requested')).toBe(false);
+        expect(await store.decideApproval(decision(call, 'rejected'))).toEqual({
+          outcome: 'rejected',
+          reason: 'conflict'
+        });
+      });
+
+      it('still asks when the policy declines or fails', async () => {
+        const declined = await runWith({ waiver: async () => null });
+        expect(declined.call.approval?.status).toBe('pending');
+        const failed = await runWith({
+          waiver: async () => {
+            throw new Error('lookup unavailable');
+          }
+        });
+        expect(failed.call.approval?.status).toBe('pending');
+        expect(effects).toBe(0);
+      });
+
+      it('does not consult the policy under full access', async () => {
+        let consulted = 0;
+        const { call } = await runWith(
+          {
+            async waiver() {
+              consulted++;
+              return 'session-owned';
+            }
+          },
+          'full_access'
+        );
+        expect(consulted).toBe(0);
+        expect(call.approval).toBeNull();
+        expect(effects).toBe(1);
+      });
     });
 
     it('classifies each operation before approval and preserves previously approved calls', async () => {

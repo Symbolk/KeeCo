@@ -1,9 +1,11 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import { toolUserArguments, requestedModelParameters } from '@keeco/agent-runtime';
+import type { RunBudget } from '@keeco/contracts';
 import type { CollaborationDefaultsStore } from './defaults.js';
 import type { CollaborationObservations, CollaborationRunObservation } from './observations.js';
 import type { CollaborationContextService } from './context.js';
+import type { SessionJoinMirror } from './session-root.js';
 import type { CollaborationResourceProjection } from './resources.js';
 import type {
   AgentRunService,
@@ -89,6 +91,33 @@ export interface CollaborationServiceOptions {
   publishedAgents?: PublishedAgentResolver;
   /** Trusted, Collaboration-native capabilities; never Agent plugin selections. */
   nativeTools?: readonly string[];
+  /**
+   * B08 single-loop routing for INNER runs (§27.3 R09.2): called after each
+   * durable inner accept. 'bridge' → the orchestrator's DSH loop advances
+   * the inner run; 'legacy' → the ledger loop as before; 'unrouted' →
+   * refused or awaiting a matching execution owner, never a silent legacy
+   * handoff. Absent = always legacy.
+   */
+  routeInnerRun?: (run: {
+    readonly id: string;
+    readonly tenantId: string;
+  }) => Promise<'bridge' | 'legacy' | 'unrouted'>;
+  /**
+   * B08: the budget sealed into inner submissions of BACKGROUND-sourced runs
+   * (channel-originated turns). Interactive principals keep the ledger's
+   * default budget exactly as before; absent = every inner run keeps today's
+   * behavior. The budget rides the inner submission itself, so it is part of
+   * the idempotency digest and survives crash recovery from the ledger.
+   */
+  backgroundBudget?: RunBudget;
+  /**
+   * US08 re-root: mirrors participation of a session-bound collaboration
+   * into the unified session's membership surface (composition root wires
+   * the real adapter over SessionParticipants). Absent = collaborations
+   * run standalone exactly as before; binding without a mirror is allowed
+   * for read-only migrations.
+   */
+  sessionRoot?: SessionJoinMirror;
 }
 
 /** Per-branch binding from a published Agent revision. P05 does not invent this. */
@@ -292,6 +321,17 @@ export class CollaborationService {
   private readonly observe: (observation: ServiceObservation) => void;
   private readonly publishedAgents: PublishedAgentResolver;
   private readonly nativeTools: readonly string[];
+  /** B08 inner-run routing hook (R09.2); null = every inner run stays legacy. */
+  private readonly routeInnerRun:
+    | ((run: {
+        readonly id: string;
+        readonly tenantId: string;
+      }) => Promise<'bridge' | 'legacy' | 'unrouted'>)
+    | null;
+  /** B08 background inner-run budget; null = the ledger default applies. */
+  private readonly backgroundBudget: RunBudget | null;
+  /** US08 re-root bridge; null = standalone collaborations, no mirroring. */
+  private readonly sessionRoot: SessionJoinMirror | null;
 
   private readonly context: CollaborationContextService | null;
   private readonly defaults: CollaborationDefaultsStore | null;
@@ -312,6 +352,20 @@ export class CollaborationService {
     this.observe = (observation) => options.onObservation?.(observation);
     this.publishedAgents = options.publishedAgents ?? defaultPublishedAgents;
     this.nativeTools = [...new Set(options.nativeTools ?? [])];
+    this.routeInnerRun = options.routeInnerRun ?? null;
+    this.backgroundBudget = options.backgroundBudget ?? null;
+    this.sessionRoot = options.sessionRoot ?? null;
+  }
+
+  /**
+   * B08: the budget a background-sourced outer run forwards to its inner
+   * submission. Only channel-originated principals qualify — interactive
+   * sessions (ws/http/trusted-local/acp-stdio) and principal-less runs keep
+   * the ledger default; the persisted source, never the transport, decides.
+   */
+  private backgroundBudgetOf(run: Pick<OuterRunRecord, 'principal'>): Partial<RunBudget> | null {
+    if (!this.backgroundBudget || run.principal?.source !== 'channel') return null;
+    return this.backgroundBudget;
   }
 
   /**
@@ -349,6 +403,8 @@ export class CollaborationService {
       purpose: CollaborationRecord['purpose'];
       title: string;
       ownerId: string;
+      /** US08: birth the collaboration already bound to a session. */
+      sessionId?: string;
     },
     scope: CollabScope = this.scope
   ): Promise<CollaborationRecord> {
@@ -358,6 +414,7 @@ export class CollaborationService {
       purpose: input.purpose,
       title: input.title,
       ownerId: input.ownerId,
+      ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
       tenantId: scope.tenantId,
       workspaceId: scope.workspaceId,
       now: this.now()
@@ -390,6 +447,8 @@ export class CollaborationService {
       purpose: CollaborationRecord['purpose'];
       title: string;
       ownerId: string;
+      /** US08: bind at birth when creating; ignored if the row exists. */
+      sessionId?: string;
     },
     scope: CollabScope = this.scope
   ): Promise<{ record: CollaborationRecord; created: boolean }> {
@@ -405,6 +464,7 @@ export class CollaborationService {
       purpose: input.purpose,
       title: input.title,
       ownerId: input.ownerId,
+      ...(input.sessionId !== undefined ? { sessionId: input.sessionId } : {}),
       tenantId: scope.tenantId,
       workspaceId: scope.workspaceId,
       now: this.now()
@@ -418,6 +478,59 @@ export class CollaborationService {
       collaborationId: record.id
     });
     return { record, created: true };
+  }
+
+  /**
+   * US08 re-root: bind a standalone collaboration to the unified session
+   * that owns its admission and execution facts from now on. Owner-gated
+   * (an active owner participant must perform the bind); idempotent for the
+   * same session; a bound collaboration NEVER moves to a different session
+   * (协作加入不换会话 — the session identity is stable across the join).
+   * On a fresh bind the binding owner is mirrored into the session (the
+   * adapter maps owner→owner when the session lacks one, else editor).
+   */
+  async bindSession(input: {
+    collaborationId: string;
+    sessionId: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+  }): Promise<import('./store.js').BindSessionResult> {
+    const participants = await this.store.listParticipants(input.collaborationId);
+    const actor = participants.find(
+      (row) =>
+        row.principalType === input.actorType &&
+        row.principalId === input.actorId &&
+        row.status === 'active'
+    );
+    if (!actor || actor.role !== 'owner') {
+      return { outcome: 'rejected', reason: '只有协作所有者能绑定会话。' };
+    }
+    const result = await this.store.bindSession({
+      collaborationId: input.collaborationId,
+      sessionId: input.sessionId,
+      actorType: input.actorType,
+      actorId: input.actorId,
+      now: this.now()
+    });
+    if (result.outcome === 'bound') {
+      this.observe({
+        layer: 'L1',
+        level: 'info',
+        component: 'collaboration',
+        name: 'collaboration.session_bound',
+        message: `Collaboration ${result.record.id} bound to session ${input.sessionId}`,
+        collaborationId: result.record.id
+      });
+      if (this.sessionRoot && actor.principalType !== 'service')
+        await this.sessionRoot.mirrorJoin({
+          collaborationId: result.record.id,
+          sessionId: input.sessionId,
+          participant: actor,
+          actorType: input.actorType,
+          actorId: input.actorId
+        });
+    }
+    return result;
   }
 
   /** First-turn replay is keyed by request digest, never by a derived entity ID. */
@@ -517,7 +630,45 @@ export class CollaborationService {
         message: `Participant ${input.principalId} added as ${input.role} (${result.participant.status})`,
         collaborationId: input.collaborationId
       });
+    // US08: a participant of a session-bound collaboration is mirrored into
+    // the session membership surface — one join, both authorities, no session
+    // switch. Humans land 'invited', which already counts as a member in the
+    // collaboration baseline, so the mirror starts at add time; the reading
+    // floor (join head) keeps pre-join history invisible either way, and
+    // acceptance re-mirrors idempotently.
+    if (result.outcome === 'added' && result.participant.status !== 'removed')
+      await this.mirrorJoinIfBound(input.collaborationId, input, result.participant);
     return result;
+  }
+
+  /** US08: mirror one active participant into the bound session (best
+   * effort AFTER the collaboration row commits — the mirror adapter is
+   * idempotent, so a crash between commit and mirror converges on retry). */
+  private async mirrorJoinIfBound(
+    collaborationId: string,
+    actor: { actorType: 'human' | 'agent' | 'service'; actorId: string; reason?: string },
+    participant: ParticipantRecord
+  ): Promise<void> {
+    if (!this.sessionRoot) return;
+    const record = await this.store.getCollaboration(collaborationId);
+    if (!record?.sessionId || participant.principalType === 'service') return;
+    const mirrored = await this.sessionRoot.mirrorJoin({
+      collaborationId,
+      sessionId: record.sessionId,
+      participant,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      ...(actor.reason !== undefined ? { reason: actor.reason } : {})
+    });
+    if (mirrored.outcome !== 'mirrored')
+      this.observe({
+        layer: 'L1',
+        level: 'warn',
+        component: 'collaboration',
+        name: 'collaboration.session_mirror',
+        message: `Session join mirror ${mirrored.outcome}: ${mirrored.detail ?? ''}`,
+        collaborationId
+      });
   }
 
   async removeParticipant(input: {
@@ -528,7 +679,25 @@ export class CollaborationService {
     actorId: string;
     now: Date;
   }): Promise<import('./domain.js').ParticipantRecord | null> {
-    return this.store.removeParticipant(input);
+    const [record, removed] = await Promise.all([
+      this.store.getCollaboration(input.collaborationId),
+      this.store.removeParticipant(input)
+    ]);
+    // US08: revoking collaboration participation revokes the mirrored session
+    // membership too — the session's policy_revision bump narrows open
+    // streams. A null record or unbound collaboration stays legacy.
+    if (removed && record?.sessionId && this.sessionRoot && removed.principalType !== 'service') {
+      await this.sessionRoot
+        .mirrorLeave({
+          collaborationId: record.id,
+          sessionId: record.sessionId,
+          participant: removed,
+          actorType: input.actorType,
+          actorId: input.actorId
+        })
+        .catch(() => undefined);
+    }
+    return removed;
   }
 
   async listParticipants(collaborationId: string): Promise<ParticipantRecord[]> {
@@ -985,11 +1154,13 @@ export class CollaborationService {
     const attempt = run.attemptCount + 1;
     if (current.branches) return this.startBranchAttempt(current, attempt, inherited);
 
+    const backgroundBudget = this.backgroundBudgetOf(current);
     const submitted = await this.runs.submit(
       {
         idempotencyKey: innerIdempotencyKey(current.collaborationId, current.requestKey, attempt),
         prompt: current.prompt,
         ...(current.approvalMode ? { approvalMode: current.approvalMode } : {}),
+        ...(backgroundBudget ? { budget: backgroundBudget } : {}),
         tools: [...this.nativeTools]
       },
       {
@@ -1017,6 +1188,10 @@ export class CollaborationService {
         payload: { runId: run.id, innerRunId: submitted.run.id, attempt }
       }
     });
+    // B08 (R09.2): route the durably accepted inner run — sealed composition
+    // first, never a silent legacy handoff.
+    if (this.routeInnerRun)
+      await this.routeInnerRun({ id: submitted.run.id, tenantId: submitted.run.tenantId });
     current = await this.cas(current, {
       status: 'running',
       event: { type: 'run.started', payload: { runId: run.id, innerRunId: submitted.run.id } }
@@ -1112,6 +1287,7 @@ export class CollaborationService {
   ): Promise<OuterRunRecord> {
     let current = run;
     const declared = current.branches ?? [];
+    const backgroundBudget = this.backgroundBudgetOf(current);
     for (let index = 0; index < declared.length; index++) {
       const branch = (current.branches ?? declared)[index]!;
       if (branch.innerRunId) continue;
@@ -1125,6 +1301,7 @@ export class CollaborationService {
           ),
           prompt: branch.prompt ?? current.prompt,
           ...(current.approvalMode ? { approvalMode: current.approvalMode } : {}),
+          ...(backgroundBudget ? { budget: backgroundBudget } : {}),
           tools: branch.tools ?? []
         },
         {
@@ -1168,6 +1345,10 @@ export class CollaborationService {
           }
         }
       });
+      // B08 (R09.2): route each durably accepted branch inner run as it is
+      // persisted — sealed composition first, never a silent legacy handoff.
+      if (this.routeInnerRun)
+        await this.routeInnerRun({ id: submitted.run.id, tenantId: submitted.run.tenantId });
     }
     const branches = current.branches ?? declared;
     if (branches.some((branch) => branch.innerRunId === null)) {
@@ -1607,9 +1788,16 @@ export class CollaborationService {
    * authority on what the model produced; the outer record never copies it).
    * Returns null when the run is unknown to this scope.
    */
-  async projectChannelOutcome(runId: string): Promise<ChannelRunProjection | null> {
+  async projectChannelOutcome(
+    runId: string,
+    scope: CollabScope = this.scope
+  ): Promise<ChannelRunProjection | null> {
     const run = await this.store.getOuterRun(runId);
     if (!run) return null;
+    // B08/G4: the store is shared across tenants, so a bare run id must not
+    // become a cross-tenant read. A run outside this scope is unknown here —
+    // exactly like a missing one — and the answer text stays unread.
+    if (run.tenantId !== scope.tenantId || run.workspaceId !== scope.workspaceId) return null;
     const failureCode = run.failure?.code ?? '';
     let answer = '';
     if (run.status === 'succeeded' || run.status === 'partial') {

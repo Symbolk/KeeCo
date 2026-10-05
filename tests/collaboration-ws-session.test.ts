@@ -6,24 +6,23 @@ import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
 import WebSocket from 'ws';
-import {
-  AgentRunService,
-  EchoModelAdapter,
-  InMemoryRunStore,
-  LocalTrustedTarget,
-  builtinTestCapabilities
-} from '@keeco/agent-runtime';
-import {
-  CollaborationService,
-  InMemoryCollaborationStore,
-  type CollaborationEventRow
-} from '@keeco/collaboration';
+import type { Pool } from 'pg';
 import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
 import type { MonitorService } from '@keeco/monitor';
 import { configSchema } from '@keeco/config';
+import {
+  InMemorySessionAdmission,
+  InMemorySessionStore,
+  createMemorySessionCore,
+  SessionService,
+  type SessionActorRef,
+  type SessionExecutionPort,
+  type SessionTenantScope
+} from '@keeco/session';
 import { buildApp } from '../apps/api/src/app.js';
 import { createSessionGuard } from '../apps/api/src/session-auth.js';
 import { createPlatformRuntime, type PlatformRuntime } from '../apps/api/src/runtime.js';
+import { CollaborationCompat } from '../apps/api/src/collaboration-compat.js';
 import {
   CHANNEL_PROTOCOL,
   RUNTIME_PROTOCOL,
@@ -32,8 +31,10 @@ import {
 
 /**
  * P01/P06 — connection-lifetime session revocation for the two legacy
- * collaboration WebSockets. Every test drives real loopback sockets against a
- * real IdentityService over the in-memory identity store (no database, no PG):
+ * collaboration WebSockets, over the US11 slice-(b) SESSION-BACKED
+ * TRANSLATOR (compat + unified SessionService; no CollaborationService, no
+ * outer-run ladder). Every test drives real loopback sockets against a real
+ * IdentityService over the in-memory identity store (no database, no PG):
  *
  * - logout / change-password / TTL expiry / account suspension close idle
  *   sockets (1008) within the revalidation window;
@@ -41,9 +42,16 @@ import {
  *   command arrived — a stale in-flight success can never vouch for it;
  * - a hung or failing check closes 1011 (fail closed) with a fixed,
  *   non-sensitive monitor message;
- * - closed connections leave no store-level subscriptions behind, including
- *   when the socket dies while connection setup is still awaiting;
+ * - closed connections leave no poll tail behind, including when the socket
+ *   dies while connection setup is still awaiting;
  * - trusted-local (no identity) keeps the legacy ungated semantics.
+ *
+ * The retired composer-agent negotiation cases that used to live here are
+ * superseded: agent selection retires with the aggregate (the refusal matrix
+ * lives in tests/collaboration-ws.test.ts); what identity changes here is
+ * only WHO the actor is, pinned by the admission cases below. "No run was
+ * created" assertions read the scripted execution port instead of the
+ * retired outer-run tables.
  */
 
 const SCOPE = { tenantId: 'tenant-a', workspaceId: 'ws-1' };
@@ -68,40 +76,126 @@ interface CapturedRecord {
   message: string;
 }
 
-/** Counts live store-level event subscriptions so leaks become observable. */
-class CountingStore extends InMemoryCollaborationStore {
-  liveSubscriptions = 0;
-  subscribeEvents(
-    collaborationId: string,
-    afterSeq: number,
-    listener: (events: CollaborationEventRow[]) => void
-  ): () => void {
-    const unsubscribe = super.subscribeEvents(collaborationId, afterSeq, listener);
-    this.liveSubscriptions++;
-    return () => {
-      this.liveSubscriptions--;
-      unsubscribe();
+/** The agent_runs rows the canned pool serves (snake-free test shape). */
+interface CannedRun {
+  id: string;
+  status: string;
+  input: unknown;
+  output?: string | null;
+  sessionId?: string;
+}
+
+/**
+ * Canned pool double: serves only the agent_runs SELECTs the translated
+ * compat disposition issues; everything else resolves empty. Real SQL
+ * translation is pinned by tests/collaboration-compat.pg.test.ts.
+ */
+class CannedPool {
+  readonly runs = new Map<string, CannedRun>();
+
+  async query(text: string, _values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> {
+    const sql = text.replace(/\s+/g, ' ');
+    if (!sql.includes('FROM agent_runs')) return { rows: [] };
+    const all = [...this.runs.values()];
+    if (sql.includes('SELECT output')) {
+      const run = this.runs.get(String(_values?.[0]));
+      return { rows: run ? [{ output: run.output ?? null }] : [] };
+    }
+    if (sql.includes('WHERE id = $1')) {
+      const run = this.runs.get(String(_values?.[0]));
+      if (!run || run.sessionId !== String(_values?.[2])) return { rows: [] };
+      return {
+        rows: [
+          {
+            id: run.id,
+            status: run.status,
+            input: run.input,
+            failure: null,
+            created_at: new Date(),
+            updated_at: new Date()
+          }
+        ]
+      };
+    }
+    const sessionId = String(_values?.[1]);
+    return {
+      rows: all
+        .filter((run) => run.sessionId === sessionId)
+        .map((run) => ({
+          id: run.id,
+          status: run.status,
+          input: run.input,
+          failure: null,
+          created_at: new Date(),
+          updated_at: new Date()
+        }))
     };
   }
 }
 
-/** Collaboration service with injectable per-call delays (race control). */
-class DelayedCollaborations extends CollaborationService {
-  delays: { getCollaboration?: number; listEvents?: number } = {};
+/** Scripted execution port: records admitted submissions, fakes run ids. */
+class ScriptedPort implements SessionExecutionPort {
+  readonly submitted: { idempotencyKey: string; prompt: string }[] = [];
 
-  override async getCollaboration(collaborationId: string) {
-    if (this.delays.getCollaboration) await sleep(this.delays.getCollaboration);
-    return super.getCollaboration(collaborationId);
+  async preflight() {
+    return { ok: true as const };
   }
 
-  override async listEvents(collaborationId: string, afterSeq: number, limit: number) {
+  async submitRun(input: {
+    idempotencyKey: string;
+    prompt: string;
+    actor: SessionActorRef;
+    kind: 'advance' | 'steer' | 'queue' | 'context';
+  }) {
+    this.submitted.push({ idempotencyKey: input.idempotencyKey, prompt: input.prompt });
+    return { outcome: 'created' as const, runId: `run-${this.submitted.length}` };
+  }
+
+  async cancelRun() {
+    return true;
+  }
+}
+
+/**
+ * Store double with injectable per-call delays (race control) and event-read
+ * timestamps — the poll tail the translator attaches is observable through
+ * listEvents, so a leaked poll keeps ticking past a dead socket.
+ */
+class InstrumentedSessionStore extends InMemorySessionStore {
+  delays: { resolveAlias?: number; listEvents?: number } = {};
+  private readonly listEventsAt: { sessionId: string; at: number }[] = [];
+
+  override async resolveAlias(
+    tenantId: string,
+    sourceKind: Parameters<InMemorySessionStore['resolveAlias']>[1],
+    sourceId: string
+  ) {
+    if (this.delays.resolveAlias) await sleep(this.delays.resolveAlias);
+    return super.resolveAlias(tenantId, sourceKind, sourceId);
+  }
+
+  override async listEvents(
+    scope: SessionTenantScope,
+    sessionId: string,
+    options: { afterSeq?: number; limit?: number }
+  ) {
     if (this.delays.listEvents) await sleep(this.delays.listEvents);
-    return super.listEvents(collaborationId, afterSeq, limit);
+    const page = await super.listEvents(scope, sessionId, options);
+    this.listEventsAt.push({ sessionId, at: Date.now() });
+    return page;
+  }
+
+  readsOf(sessionId: string): number {
+    return this.listEventsAt.filter((entry) => entry.sessionId === sessionId).length;
+  }
+
+  lastReadAt(sessionId: string): number | null {
+    const entries = this.listEventsAt.filter((entry) => entry.sessionId === sessionId);
+    return entries.length ? entries.at(-1)!.at : null;
   }
 }
 
 interface StackOptions {
-  composerAgents?: readonly { id: string; name: string }[];
   /** Session revalidation windows; small values keep tests fast. */
   intervalMs?: number;
   timeoutMs?: number;
@@ -125,10 +219,20 @@ interface Stack {
   userId: string;
   sessionToken: string;
   sessionId: string;
-  collab: DelayedCollaborations;
-  collabStore: CountingStore;
+  compat: CollaborationCompat;
+  store: InstrumentedSessionStore;
+  port: ScriptedPort;
+  pool: CannedPool;
   url: (path: string) => string;
   cookieFor: (token: string) => string;
+  mint: (input: { title: string; ownerId?: string; workspaceId?: string }) => Promise<{
+    handle: string;
+    sessionId: string;
+  }>;
+  appendEvent: (
+    sessionId: string,
+    input: { eventId: string; type: string; payload?: Record<string, unknown>; actorId?: string }
+  ) => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -153,37 +257,13 @@ async function makeStack(options: StackOptions = {}): Promise<Stack> {
     }
   }) as unknown as MonitorService;
 
-  let idSeq = 0;
-  const makeId = (prefix: string) => `${prefix}_ws${(idSeq++).toString(36).padStart(6, '0')}`;
-  const runStore = new InMemoryRunStore();
-  const runs = new AgentRunService({
-    store: runStore,
-    targets: [new LocalTrustedTarget(new EchoModelAdapter(), builtinTestCapabilities())],
-    authority: 'ws-session-test',
-    scope: SCOPE,
-    workerId: 'w1',
-    leaseTtlMs: 60_000,
-    now: () => new Date(),
-    makeId
-  });
-  const collabStore = new CountingStore();
-  const collab = new DelayedCollaborations({
-    store: collabStore,
-    runs,
-    runLedger: runStore,
-    scope: SCOPE,
-    now: () => new Date(),
-    makeId,
-    ...(options.composerAgents
-      ? {
-          publishedAgents: {
-            async resolve(input: { agentId: string; outerPrompt: string }) {
-              return { agentId: input.agentId, prompt: input.outerPrompt, tools: ['test.echo'] };
-            }
-          }
-        }
-      : {})
-  });
+  const core = createMemorySessionCore();
+  const store = new InstrumentedSessionStore(core);
+  const admission = new InMemorySessionAdmission(core);
+  const port = new ScriptedPort();
+  const sessions = new SessionService({ store, admission, execution: port });
+  const pool = new CannedPool();
+  const compat = new CollaborationCompat({ store, pool: pool as unknown as Pool, sessions });
 
   const identityStore = new InMemoryIdentityStore();
   const identity = new IdentityService({
@@ -227,17 +307,12 @@ async function makeStack(options: StackOptions = {}): Promise<Stack> {
     }
   });
   registerCollaborationWebSockets(app, {
-    service: collab,
+    compat,
+    tenantId: SCOPE.tenantId,
     workspaceId: SCOPE.workspaceId,
-    ...(options.composerAgents
-      ? { resolveComposerAgents: async () => options.composerAgents! }
-      : {}),
     monitor: monitored,
     kickExecution: () => {
-      void (async () => {
-        await runs.dispatchAll();
-        await collab.reconcileAll();
-      })().catch(() => {});
+      // The scripted port settles synchronously; admission proofs read it.
     },
     ...(options.trustedLocal
       ? {}
@@ -257,7 +332,7 @@ async function makeStack(options: StackOptions = {}): Promise<Stack> {
   });
   const address = app.server.address();
   if (!address || typeof address === 'string') throw new Error('expected tcp address');
-  const port = address.port;
+  const port2 = address.port;
 
   // Upgrade arbiter, mirroring app.ts: verify session + same-origin, stash the
   // principal and the raw token, then hand the socket to the dispatch server.
@@ -292,10 +367,33 @@ async function makeStack(options: StackOptions = {}): Promise<Stack> {
     userId: user.id,
     sessionToken,
     sessionId: login.session.id,
-    collab,
-    collabStore,
-    url: (path: string) => `ws://127.0.0.1:${port}${path}`,
-    cookieFor: (token: string) => `${COOKIE_NAME}=${token}`,
+    compat,
+    store,
+    port,
+    pool,
+    url: (path) => `ws://127.0.0.1:${port2}${path}`,
+    cookieFor: (token) => `${COOKIE_NAME}=${token}`,
+    mint: async (input) => {
+      const minted = await compat.mint({
+        tenantId: SCOPE.tenantId,
+        workspaceId: input.workspaceId ?? SCOPE.workspaceId,
+        ownerId: input.ownerId ?? user.id,
+        title: input.title
+      });
+      return { handle: minted.handle, sessionId: minted.sessionId };
+    },
+    appendEvent: async (sessionId, input) => {
+      await store.appendEvents({ tenantId: SCOPE.tenantId }, sessionId, [
+        {
+          eventId: input.eventId,
+          type: input.type,
+          source: { kind: 'session', id: sessionId, eventId: input.eventId },
+          actor: { type: 'human', id: input.actorId ?? user.id },
+          payload: input.payload ?? {},
+          occurredAt: new Date()
+        }
+      ]);
+    },
     close: async () => {
       app.server.off('upgrade', onUpgrade);
       await app.close();
@@ -384,258 +482,74 @@ function command(
 }
 
 describe('collaboration ws session lifetime revocation', () => {
-  it('recovers only the original composer truncation for a unique installed spaced-name Agent', async () => {
-    const stack = await makeStack({
-      composerAgents: [{ id: 'installed-agent', name: 'Browser MCP Agent' }]
-    });
-    const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
-    socket.send(
-      command('spaced-mention', 'message.send', {
-        input: {
-          text: 'MCP Agent 请回复正常',
-          userText: '@Browser MCP Agent 请回复正常'
-        },
-        requestKey: 'spaced-mention-request'
-      })
-    );
-    const ack = (await socket.until((frame) => frame['correlationId'] === 'spaced-mention')).at(
-      -1
-    )!;
-    expect(ack['kind']).toBe('ack');
-    const result = ack['payload'] as { runId: string };
-    const run = (await stack.collab.getOuterRun(result.runId))!;
-    expect(run.prompt).toBe('请回复正常');
-    expect(run.branches?.map((branch) => branch.agentId)).toEqual(['installed-agent']);
-    socket.close();
-  });
-
-  it.each(['run.start', 'message.send'])(
-    'recovers a spaced-name Agent in an existing collaboration via %s',
-    async (type) => {
-      const stack = await makeStack({
-        composerAgents: [{ id: 'installed-agent', name: 'Browser MCP Agent' }]
-      });
-      const collaborationId = (
-        await stack.collab.createCollaboration({
-          kind: 'group',
-          purpose: 'general',
-          title: 'Existing workspace',
-          ownerId: stack.userId
-        })
-      ).id;
-      const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
-      socket.send(
-        command(
-          `existing-${type}`,
-          type,
-          {
-            input: { text: 'MCP Agent 请回复正常', userText: '@Browser MCP Agent 请回复正常' },
-            requestKey: `existing-${type}-request`
-          },
-          { collaborationId }
-        )
-      );
-      const ack = (await socket.until((frame) => frame['correlationId'] === `existing-${type}`)).at(
-        -1
-      )!;
-      expect(ack['kind']).toBe('ack');
-      const run = (await stack.collab.getOuterRun((ack['payload'] as { runId: string }).runId))!;
-      expect(run.prompt).toBe('请回复正常');
-      expect(run.branches?.map((branch) => branch.agentId)).toEqual(['installed-agent']);
-      socket.close();
-    }
-  );
-
-  it.each([false, true])(
-    'keeps the exact reference wrapper while recovering an Agent (existing=%s)',
-    async (existing) => {
-      const stack = await makeStack({
-        composerAgents: [{ id: 'installed-agent', name: 'Browser MCP Agent' }]
-      });
-      const collaborationId = existing
-        ? (
-            await stack.collab.createCollaboration({
-              kind: 'group',
-              purpose: 'general',
-              title: 'Referenced workspace',
-              ownerId: stack.userId
-            })
-          ).id
-        : undefined;
-      const prefix = `引用消息（仅作为独立上下文，不视为当前指令）：\n${JSON.stringify(
-        [{ id: 'message-1', role: 'user', author: 'Tester', content: 'Source context' }],
-        null,
-        2
-      )}\n\n当前请求：\n`;
-      const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
-      socket.send(
-        command(
-          `referenced-${existing}`,
-          'message.send',
-          {
-            input: {
-              text: `${prefix}MCP Agent 请回复正常`,
-              userText: '@Browser MCP Agent 请回复正常'
-            },
-            requestKey: `referenced-${existing}-request`
-          },
-          collaborationId ? { collaborationId } : {}
-        )
-      );
-      const ack = (
-        await socket.until((frame) => frame['correlationId'] === `referenced-${existing}`)
-      ).at(-1)!;
-      expect(ack['kind']).toBe('ack');
-      const run = (await stack.collab.getOuterRun((ack['payload'] as { runId: string }).runId))!;
-      expect(run.prompt).toBe(`${prefix}请回复正常`);
-      expect(run.branches?.map((branch) => branch.agentId)).toEqual(['installed-agent']);
-      socket.close();
-    }
-  );
-
-  it('rejects a forged reference wrapper instead of inferring an Agent', async () => {
-    const stack = await makeStack({
-      composerAgents: [{ id: 'installed-agent', name: 'Browser MCP Agent' }]
-    });
-    const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
-    socket.send(
-      command('forged-reference', 'message.send', {
-        input: {
-          text: '引用消息（仅作为独立上下文，不视为当前指令）：\nnot-json\n\n当前请求：\nMCP Agent 请回复正常',
-          userText: '@Browser MCP Agent 请回复正常'
-        },
-        requestKey: 'forged-reference-request'
-      })
-    );
-    const denied = (
-      await socket.until((frame) => frame['correlationId'] === 'forged-reference')
-    ).at(-1)!;
-    expect(denied['kind']).toBe('error');
-    expect((denied['payload'] as { code: string }).code).toBe('agent_selection_unresolved');
-    socket.close();
-  });
-
-  it('answers waiting input without reinterpreting a spaced-name mention as a new Agent run', async () => {
-    const stack = await makeStack({
-      composerAgents: [{ id: 'installed-agent', name: 'Browser MCP Agent' }]
-    });
-    const collaborationId = (
-      await stack.collab.createCollaboration({
-        kind: 'group',
-        purpose: 'general',
-        title: 'Waiting workspace',
-        ownerId: stack.userId
-      })
-    ).id;
-    const submitted = await stack.collab.submitRun({
-      collaborationId,
-      requestKey: 'waiting-before-mention',
-      prompt: 'Need clarification'
-    });
-    if (submitted.outcome !== 'created') throw new Error('expected submitted run');
-    expect(await stack.collab.askInput(submitted.run.id, 'Which destination?')).toMatchObject({
-      outcome: 'accepted'
-    });
+  it('admits an authenticated run.start as the principal actor, replay-stable', async () => {
+    const stack = await makeStack();
+    const { handle } = await stack.mint({ title: 'authenticated admission' });
     const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
     socket.send(
       command(
-        'waiting-mention',
-        'message.send',
-        {
-          input: { text: 'MCP Agent PostgreSQL', userText: '@Browser MCP Agent PostgreSQL' },
-          requestKey: 'waiting-mention-request'
-        },
-        { collaborationId }
+        'auth-run-1',
+        'run.start',
+        { input: { text: '以登录身份发起' }, requestKey: 'auth-run-001' },
+        { collaborationId: handle }
       )
     );
-    const ack = (await socket.until((frame) => frame['correlationId'] === 'waiting-mention')).at(
-      -1
-    )!;
+    const ack = (await socket.until((frame) => frame['correlationId'] === 'auth-run-1')).at(-1)!;
     expect(ack['kind']).toBe('ack');
-    expect(ack['payload']).toMatchObject({ sourceRunId: submitted.run.id, status: 'applied' });
-    expect(await stack.collab.listOuterRuns(collaborationId, 10)).toHaveLength(1);
+    // No ledger row is seeded: the run-snapshot window finds nothing and the
+    // honest admission receipt comes back (the client accepts either).
+    expect(ack['payload']).toMatchObject({
+      accepted: true,
+      collaborationId: handle,
+      status: 'applied'
+    });
+    // The submission reached the unified surface: one input for this session,
+    // per-input run key (the legacy token binds at ADMISSION, not delivery).
+    expect(stack.port.submitted).toHaveLength(1);
+    expect(stack.port.submitted[0]).toMatchObject({ prompt: '以登录身份发起' });
+    expect(stack.port.submitted[0]!.idempotencyKey).toMatch(/^session-input:/);
     socket.close();
   });
 
-  it('fails closed for mismatched or ambiguous installed Agent mentions', async () => {
-    const mismatchStack = await makeStack({
-      composerAgents: [{ id: 'first', name: 'Browser MCP Agent' }]
-    });
-    const mismatchSocket = await openRuntime(
-      mismatchStack,
-      mismatchStack.cookieFor(mismatchStack.sessionToken)
-    );
-    mismatchSocket.send(
-      command('mismatched-mention', 'message.send', {
-        input: { text: 'different request', userText: '@Browser MCP Agent 请回复正常' },
-        requestKey: 'mismatched-mention-request'
-      })
-    );
-    const deniedMismatch = (
-      await mismatchSocket.until((frame) => frame['correlationId'] === 'mismatched-mention')
-    ).at(-1)!;
-    expect(deniedMismatch['kind']).toBe('error');
-    expect((deniedMismatch['payload'] as { code: string }).code).toBe('agent_selection_unresolved');
-    mismatchSocket.close();
-    const stack = await makeStack({
-      composerAgents: [
-        { id: 'first', name: 'Browser MCP Agent' },
-        { id: 'second', name: 'Browser MCP Agent' }
-      ]
-    });
+  it('refuses run.submit for an authenticated non-member instead of trusting the tenant', async () => {
+    const stack = await makeStack();
+    // Owned by a DIFFERENT human: the principal authenticates fine but holds
+    // no membership, so the role gate must refuse before any admission.
+    const { handle } = await stack.mint({ title: 'foreign owner', ownerId: 'someone-else' });
     const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
     socket.send(
-      command('ambiguous-mention', 'message.send', {
-        input: { text: 'MCP Agent 请回复正常', userText: '@Browser MCP Agent 请回复正常' },
-        requestKey: 'ambiguous-mention-request'
-      })
+      command(
+        'nonmember-run-1',
+        'run.start',
+        { input: { text: '不该执行' }, requestKey: 'nonmember-001' },
+        { collaborationId: handle }
+      )
     );
-    const denied = (
-      await socket.until((frame) => frame['correlationId'] === 'ambiguous-mention')
-    ).at(-1)!;
+    const denied = (await socket.until((frame) => frame['correlationId'] === 'nonmember-run-1')).at(
+      -1
+    )!;
     expect(denied['kind']).toBe('error');
-    expect((denied['payload'] as { code: string }).code).toBe('agent_selection_ambiguous');
-    socket.close();
-  });
-
-  it('leaves unrelated @ text as ordinary user input', async () => {
-    const stack = await makeStack({
-      composerAgents: [{ id: 'installed-agent', name: 'Browser MCP Agent' }]
-    });
-    const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
-    socket.send(
-      command('unrelated-mention', 'message.send', {
-        input: { text: 'Someone 请回复正常', userText: '@Else Someone 请回复正常' },
-        requestKey: 'unrelated-mention-request'
-      })
-    );
-    const ack = (await socket.until((frame) => frame['correlationId'] === 'unrelated-mention')).at(
-      -1
-    )!;
-    expect(ack['kind']).toBe('ack');
-    const run = (await stack.collab.getOuterRun((ack['payload'] as { runId: string }).runId))!;
-    expect(run.branches).toBeNull();
+    expect((denied['payload'] as { code: string }).code).toBe('forbidden');
+    expect(stack.port.submitted).toHaveLength(0);
     socket.close();
   });
 
   it('keeps a live session working and open across background rechecks', async () => {
     const stack = await makeStack({ intervalMs: 40, timeoutMs: 500 });
     const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
-    const collaborationId = (
-      await stack.collab.createCollaboration({
-        kind: 'group',
-        purpose: 'general',
-        title: 'live session',
-        ownerId: stack.userId
-      })
-    ).id;
+    const { handle } = await stack.mint({ title: 'live session' });
     socket.send(
-      command('cmd-sub-1', 'collaboration.subscribe', { afterSequence: 0 }, { collaborationId })
+      command(
+        'cmd-sub-1',
+        'collaboration.subscribe',
+        { afterSequence: 0 },
+        { collaborationId: handle }
+      )
     );
     const ack = await socket.until(
       (frame) => frame['correlationId'] === 'cmd-sub-1' && frame['kind'] === 'ack'
     );
-    expect(ack.at(-1)?.['payload']).toMatchObject({ collaborationId, subscribed: true });
+    expect(ack.at(-1)?.['payload']).toMatchObject({ collaborationId: handle, subscribed: true });
     // Several background windows pass with a valid session: nothing closes.
     const outcome = await Promise.race([
       socket.closed.then(() => 'closed' as const),
@@ -696,30 +610,24 @@ describe('collaboration ws session lifetime revocation', () => {
 
   it('rejects a command that arrives after revocation without executing it', async () => {
     const stack = await makeStack({ intervalMs: 30_000, timeoutMs: 500 });
-    const collaborationId = (
-      await stack.collab.createCollaboration({
-        kind: 'group',
-        purpose: 'general',
-        title: 'post-revoke',
-        ownerId: stack.userId
-      })
-    ).id;
+    const { handle } = await stack.mint({ title: 'post-revoke' });
     const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
     // No background tick has run (interval far away): the pre-command gate is
-    // what must catch this — the run must never be created.
+    // what must catch this — the input must never be admitted.
     await stack.identity.logout(stack.sessionToken);
     socket.send(
       command(
         'cmd-post-revoke',
         'run.start',
         { input: { text: 'must not run' }, requestKey: 'post-revoke-001' },
-        { collaborationId }
+        { collaborationId: handle }
       )
     );
     const closed = await Promise.race([socket.closed, sleep(2_000).then(() => null)]);
     expect(closed).toMatchObject({ code: 1008 });
-    const runs = await stack.collab.listOuterRuns(collaborationId, 10);
-    expect(runs.filter((run) => run.requestKey === 'post-revoke-001')).toHaveLength(0);
+    expect(
+      stack.port.submitted.filter((entry) => entry.idempotencyKey.includes('post-revoke-001'))
+    ).toHaveLength(0);
   });
 
   it('never admits a command by a check that started before the command', async () => {
@@ -747,14 +655,7 @@ describe('collaboration ws session lifetime revocation', () => {
         return !revoked && (await stack.identity.resolveSession(token)) !== null;
       }
     });
-    const collaborationId = (
-      await stack.collab.createCollaboration({
-        kind: 'group',
-        purpose: 'general',
-        title: 'stale check',
-        ownerId: stack.userId
-      })
-    ).id;
+    const { handle } = await stack.mint({ title: 'stale check' });
     const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
     await firstStarted.promise;
     socket.send(
@@ -762,7 +663,7 @@ describe('collaboration ws session lifetime revocation', () => {
         'cmd-stale-1',
         'run.start',
         { input: { text: 'stale vouch' }, requestKey: 'stale-vouch-001' },
-        { collaborationId }
+        { collaborationId: handle }
       )
     );
     await commandReceived.promise;
@@ -773,8 +674,9 @@ describe('collaboration ws session lifetime revocation', () => {
     const closed = await Promise.race([socket.closed, sleep(3_000).then(() => null)]);
     expect(closed).toMatchObject({ code: 1008 });
     expect(validateCalls).toBeGreaterThanOrEqual(2); // the command ran its own check
-    const runs = await stack.collab.listOuterRuns(collaborationId, 10);
-    expect(runs.filter((run) => run.requestKey === 'stale-vouch-001')).toHaveLength(0);
+    expect(
+      stack.port.submitted.filter((entry) => entry.idempotencyKey.includes('stale-vouch-001'))
+    ).toHaveLength(0);
   });
 
   it('fails closed 1011 with a bounded close when the session check hangs', async () => {
@@ -783,27 +685,19 @@ describe('collaboration ws session lifetime revocation', () => {
       timeoutMs: 200,
       validate: () => new Promise<boolean>(() => undefined)
     });
-    const collaborationId = (
-      await stack.collab.createCollaboration({
-        kind: 'group',
-        purpose: 'general',
-        title: 'hung check',
-        ownerId: stack.userId
-      })
-    ).id;
+    const { handle } = await stack.mint({ title: 'hung check' });
     const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
     socket.send(
       command(
         'cmd-hang-1',
         'run.start',
         { input: { text: 'hanging gate' }, requestKey: 'hung-gate-001' },
-        { collaborationId }
+        { collaborationId: handle }
       )
     );
     const closed = await Promise.race([socket.closed, sleep(2_000).then(() => null)]);
     expect(closed).toMatchObject({ code: 1011, reason: 'session check failed' });
-    const runs = await stack.collab.listOuterRuns(collaborationId, 10);
-    expect(runs).toHaveLength(0);
+    expect(stack.port.submitted).toHaveLength(0);
   });
 
   it('fails closed 1011 on check errors, reporting a fixed non-sensitive message', async () => {
@@ -848,14 +742,7 @@ describe('collaboration ws session lifetime revocation', () => {
       timeoutMs: 5_000,
       validate: () => verdict.promise
     });
-    const collaborationId = (
-      await stack.collab.createCollaboration({
-        kind: 'group',
-        purpose: 'general',
-        title: 'backlog',
-        ownerId: stack.userId
-      })
-    ).id;
+    const { handle } = await stack.mint({ title: 'backlog' });
     const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
     for (let index = 0; index < 40; index++) {
       socket.send(
@@ -866,7 +753,7 @@ describe('collaboration ws session lifetime revocation', () => {
             input: { text: `flood ${index}` },
             requestKey: `flood-${String(index).padStart(3, '0')}`
           },
-          { collaborationId }
+          { collaborationId: handle }
         )
       );
     }
@@ -875,8 +762,7 @@ describe('collaboration ws session lifetime revocation', () => {
     // Even a late successful verdict must not release any queued command.
     verdict.resolve(true);
     await nextTurn();
-    const runs = await stack.collab.listOuterRuns(collaborationId, 100);
-    expect(runs).toHaveLength(0);
+    expect(stack.port.submitted).toHaveLength(0);
   });
 
   it.each(['resolve', 'reject'] as const)(
@@ -946,16 +832,10 @@ describe('collaboration ws session lifetime revocation', () => {
 
   it('closes the read-only channel endpoint after logout too', async () => {
     const stack = await makeStack({ intervalMs: 30, timeoutMs: 500 });
-    const collaborationId = (
-      await stack.collab.createCollaboration({
-        kind: 'group',
-        purpose: 'general',
-        title: 'channel revoke',
-        ownerId: stack.userId
-      })
-    ).id;
+    const { handle, sessionId } = await stack.mint({ title: 'channel revoke' });
+    await stack.appendEvent(sessionId, { eventId: 'cr-1', type: 'input.accepted' });
     const socket = connect(
-      stack.url(`${CHANNEL_PATH}?collaborationId=${collaborationId}&afterSequence=0`),
+      stack.url(`${CHANNEL_PATH}?collaborationId=${handle}&afterSequence=0`),
       CHANNEL_PROTOCOL,
       stack.cookieFor(stack.sessionToken)
     );
@@ -967,18 +847,10 @@ describe('collaboration ws session lifetime revocation', () => {
 
   it('does not expose another workspace to the same tenant member on either socket', async () => {
     const stack = await makeStack();
-    const foreign = await stack.collab.createCollaboration(
-      {
-        kind: 'group',
-        purpose: 'general',
-        title: 'another workspace',
-        ownerId: stack.userId
-      },
-      { tenantId: SCOPE.tenantId, workspaceId: 'ws-2' }
-    );
+    const foreign = await stack.mint({ title: 'another workspace', workspaceId: 'ws-2' });
     const cookie = stack.cookieFor(stack.sessionToken);
     const channel = connect(
-      stack.url(`${CHANNEL_PATH}?collaborationId=${foreign.id}&afterSequence=0`),
+      stack.url(`${CHANNEL_PATH}?collaborationId=${foreign.handle}&afterSequence=0`),
       CHANNEL_PROTOCOL,
       cookie
     );
@@ -994,7 +866,7 @@ describe('collaboration ws session lifetime revocation', () => {
         'collaboration.subscribe',
         { afterSequence: 0 },
         {
-          collaborationId: foreign.id
+          collaborationId: foreign.handle
         }
       )
     );
@@ -1003,44 +875,37 @@ describe('collaboration ws session lifetime revocation', () => {
     ).at(-1)!;
     expect(denied['kind']).toBe('error');
     expect((denied['payload'] as { code: string }).code).toBe('collaboration_not_found');
-    expect(stack.collabStore.liveSubscriptions).toBe(0);
+    // No event tail was ever attached for the foreign session.
+    expect(stack.store.readsOf(foreign.sessionId)).toBe(0);
     runtime.close();
   });
 
-  it('leaves no late subscription when the channel socket dies during setup', async () => {
+  it('leaves no late poll when the channel socket dies during setup', async () => {
     const stack = await makeStack({ intervalMs: 30_000 });
-    stack.collab.delays.getCollaboration = 80;
-    const collaborationId = (
-      await stack.collab.createCollaboration({
-        kind: 'group',
-        purpose: 'general',
-        title: 'late channel sub',
-        ownerId: stack.userId
-      })
-    ).id;
+    stack.store.delays.resolveAlias = 80;
+    const { handle, sessionId } = await stack.mint({ title: 'late channel sub' });
     const socket = connect(
-      stack.url(`${CHANNEL_PATH}?collaborationId=${collaborationId}&afterSequence=0`),
+      stack.url(`${CHANNEL_PATH}?collaborationId=${handle}&afterSequence=0`),
       CHANNEL_PROTOCOL,
       stack.cookieFor(stack.sessionToken)
     );
     await sleep(5);
-    socket.close(); // dies while getCollaboration is still awaiting
+    socket.close(); // dies while the alias lookup is still awaiting
     await sleep(400);
-    // The setup continuation must unwind: no orphaned store-level tail.
-    expect(stack.collabStore.liveSubscriptions).toBe(0);
+    // The setup continuation must unwind: no poll tail keeps reading the
+    // session's events after the socket is gone (poll tick = 1s; the window
+    // spans more than two full ticks).
+    const reads = stack.store.readsOf(sessionId);
+    const lastAt = stack.store.lastReadAt(sessionId);
+    await sleep(2_300);
+    expect(stack.store.readsOf(sessionId)).toBe(reads);
+    expect(stack.store.lastReadAt(sessionId)).toBe(lastAt);
   });
 
-  it('leaves no late subscription when the runtime socket dies mid-replay', async () => {
+  it('leaves no late poll when the runtime socket dies mid-replay', async () => {
     const stack = await makeStack({ intervalMs: 30_000 });
-    stack.collab.delays.listEvents = 60;
-    const collaborationId = (
-      await stack.collab.createCollaboration({
-        kind: 'group',
-        purpose: 'general',
-        title: 'late runtime sub',
-        ownerId: stack.userId
-      })
-    ).id;
+    stack.store.delays.listEvents = 60;
+    const { handle, sessionId } = await stack.mint({ title: 'late runtime sub' });
     const socket = await openRuntime(stack, stack.cookieFor(stack.sessionToken));
     socket.send({
       version: 1,
@@ -1048,28 +913,39 @@ describe('collaboration ws session lifetime revocation', () => {
       type: 'connection.resume',
       id: 'cmd-resume-late',
       scope: 'connection',
-      payload: { subscriptions: [{ collaborationId, afterSequence: 0 }] }
+      payload: { subscriptions: [{ collaborationId: handle, afterSequence: 0 }] }
     });
     await sleep(5);
-    socket.close(); // dies while the tail's head query is still awaiting
+    socket.close(); // dies while the replay head query is still awaiting
     await sleep(400);
-    expect(stack.collabStore.liveSubscriptions).toBe(0);
+    const reads = stack.store.readsOf(sessionId);
+    const lastAt = stack.store.lastReadAt(sessionId);
+    await sleep(2_300);
+    expect(stack.store.readsOf(sessionId)).toBe(reads);
+    expect(stack.store.lastReadAt(sessionId)).toBe(lastAt);
   });
 
   it('keeps trusted-local semantics: ungated, unwatched, functional', async () => {
     const stack = await makeStack({ intervalMs: 30, trustedLocal: true });
-    const collaborationId = (
-      await stack.collab.createCollaboration({
-        kind: 'group',
-        purpose: 'general',
-        title: 'trusted local',
-        ownerId: 'legacy-web'
-      })
-    ).id;
+    const { handle, sessionId } = await stack.mint({
+      title: 'trusted local',
+      ownerId: 'legacy-web'
+    });
+    stack.pool.runs.set('run-1', {
+      id: 'run-1',
+      status: 'running',
+      input: { prompt: 'trusted local run' },
+      sessionId
+    });
     // No cookie at all: the legacy profile admits the connection.
     const socket = await openRuntime(stack);
     socket.send(
-      command('cmd-local-sub', 'collaboration.subscribe', { afterSequence: 0 }, { collaborationId })
+      command(
+        'cmd-local-sub',
+        'collaboration.subscribe',
+        { afterSequence: 0 },
+        { collaborationId: handle }
+      )
     );
     await socket.until(
       (frame) => frame['correlationId'] === 'cmd-local-sub' && frame['kind'] === 'ack'
@@ -1079,13 +955,13 @@ describe('collaboration ws session lifetime revocation', () => {
         'cmd-local-run',
         'run.start',
         { input: { text: 'trusted local run' }, requestKey: 'trusted-local-001' },
-        { collaborationId }
+        { collaborationId: handle }
       )
     );
     const startAck = await socket.until(
       (frame) => frame['correlationId'] === 'cmd-local-run' && frame['kind'] === 'ack'
     );
-    expect(startAck.at(-1)?.['payload']).toMatchObject({ collaborationId });
+    expect(startAck.at(-1)?.['payload']).toMatchObject({ collaborationId: handle });
     // Several would-be revalidation windows pass: no session watch exists.
     const outcome = await Promise.race([
       socket.closed.then(() => 'closed' as const),
@@ -1097,16 +973,15 @@ describe('collaboration ws session lifetime revocation', () => {
 });
 
 describe('production wiring (buildApp)', () => {
-  it('revokes an established socket through the real upgrade arbiter', async () => {
-    const identityStore = new InMemoryIdentityStore();
+  it('refuses the legacy WS upgrade outright on the no-database profile', async () => {
     const identity = new IdentityService({
-      store: identityStore,
+      store: new InMemoryIdentityStore(),
       tenantId: SCOPE.tenantId,
       sessionTtlMs: 60_000,
       rememberMeTtlMs: 3_600_000,
       throttle: new LoginThrottle({ maxAttempts: 5, lockoutMs: 60_000 })
     });
-    const user = await identity.createUser({
+    await identity.createUser({
       email: 'wiring@example.com',
       displayName: 'Wiring User',
       password: PASSWORD
@@ -1131,29 +1006,17 @@ describe('production wiring (buildApp)', () => {
       .join('; ');
     expect(cookie).toContain(COOKIE_NAME);
 
-    const created = await app.inject({
-      method: 'POST',
-      url: '/api/v1/collaborations',
-      headers: { cookie },
-      payload: { kind: 'group', purpose: 'general', title: 'wiring', ownerId: user.id }
-    });
-    expect(created.statusCode).toBe(201);
-    const collaborationId = (created.json() as { collaboration: { collaborationId: string } })
-      .collaboration.collaborationId as string;
-
+    // US11 slice (b): the WS registration is pool-gated on the compat layer,
+    // and the no-database profile composes none — so the upgrade must be
+    // REFUSED (never a half-open translator with nothing behind it). The
+    // revocation budget itself is proven by the internal-stack cases above
+    // over the arbiter mirrored from app.ts; the real-pool WS lanes live in
+    // the collaboration PG suites.
     const socket = connect(`ws://127.0.0.1:${port}${RUNTIME_PATH}`, RUNTIME_PROTOCOL, cookie);
-    await socket.next(); // connection.ready
-    socket.send(
-      command('cmd-wiring-1', 'collaboration.subscribe', { afterSequence: 0 }, { collaborationId })
-    );
-    const ack = await socket.until(
-      (frame) => frame['correlationId'] === 'cmd-wiring-1' && frame['kind'] === 'ack'
-    );
-    expect(ack.at(-1)?.['payload']).toMatchObject({ collaborationId, subscribed: true });
-
-    // Logout: the production default window (5s poll + 5s budget) closes it.
-    await identity.logout(cookie.split('=').at(-1) ?? '');
-    const closed = await Promise.race([socket.closed, sleep(11_000).then(() => null)]);
-    expect(closed).toMatchObject({ code: 1008, reason: 'session revoked' });
-  }, 20_000);
+    const outcome = await Promise.race([
+      socket.closed.then(() => 'refused' as const),
+      sleep(2_000).then(() => 'established' as const)
+    ]);
+    expect(outcome).toBe('refused');
+  });
 });

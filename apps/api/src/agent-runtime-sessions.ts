@@ -220,6 +220,23 @@ const promptFromPayload = (payload: unknown): string => {
 export type TriggerResult =
   { ok: true; executionId: string } | { ok: false; status: number; code: string; message: string };
 
+/**
+ * US11 native-execution entry projection (migration map §2): bind the
+ * triggered Run into the unified Session for the runtime conversation —
+ * root when the mainline slot is free, child of the live root otherwise.
+ * The runtime session stays the admission credential; the unified Session
+ * carries the product identity. Implemented over the session stores by the
+ * composition root (`native-execution-session.ts`).
+ */
+export interface NativeExecutionSessionProjection {
+  projectTriggeredRun(input: {
+    run: RunRecord;
+    conversationId: string;
+    ownerUserId: string;
+    prompt: string;
+  }): Promise<void>;
+}
+
 export class AgentRuntimeTrigger {
   constructor(
     private readonly options: {
@@ -237,11 +254,59 @@ export class AgentRuntimeTrigger {
        */
       publications?: ExecutionPublicationService | null;
       onAdmitted?: () => void;
+      /**
+       * Second pump kick once the accepted Run is fully projected (routing
+       * decided, session binding committed). The submit-time onAdmitted kick
+       * races this request's own routeRun/project transactions — both take
+       * the run row lock, and a claim pass landing inside that window SKIP
+       * LOCKEDs the row and finds nothing, deferring dispatch to the lease
+       * tick (60s at defaults). Kicking again with no lock outstanding
+       * closes that window; the kick itself is single-flight idempotent.
+       */
+      onProjected?: () => void;
+      /**
+       * US11 unified-Session projection for the triggered Run (bindRun
+       * root/child). Absent keeps the legacy trigger behavior — composed by
+       * the composition root whenever the unified session surface exists.
+       */
+      sessionProjection?: NativeExecutionSessionProjection | null;
+      /**
+       * B08 single-loop routing after a durable accept (§27.3 R09.2): the
+       * run's sealed composition decides — 'bridge' → the orchestrator's DSH
+       * loop, 'legacy' → explicitly-marked legacy identity only, 'unrouted' →
+       * refused or awaiting a matching execution owner. Absent = always
+       * legacy. A trigger surface is an entry like every other: the durable
+       * accept alone is not a routing decision.
+       */
+      routeRun?: (run: {
+        readonly id: string;
+        readonly tenantId: string;
+      }) => Promise<'bridge' | 'legacy' | 'unrouted'>;
     }
   ) {}
 
   private keyOf(sessionId: string, requestKey: string): string {
     return `agent-execution:${sessionId}:${requestKey}`;
+  }
+
+  /**
+   * US11: bind the durably admitted Run into the unified Session for the
+   * runtime conversation. Throws on failure (same discipline as `record`) —
+   * the run stays durable and the same requestKey replays idempotently into
+   * both projections.
+   */
+  private async project(
+    run: RunRecord,
+    session: RuntimeSessionRecord,
+    ownerUserId: string,
+    prompt: string
+  ): Promise<void> {
+    await this.options.sessionProjection?.projectTriggeredRun({
+      run,
+      conversationId: session.conversationId,
+      ownerUserId,
+      prompt
+    });
   }
 
   private async record(input: {
@@ -388,6 +453,9 @@ export class AgentRuntimeTrigger {
           code: 'execution_conflict',
           message: 'Idempotency key resolves to a different execution.'
         };
+      // Replay also (re)projects: a first attempt may have failed between
+      // the durable accept and the session binding.
+      await this.project(existing, session, actor.userId, prompt);
       return {
         ok: true,
         executionId: await this.record({
@@ -496,6 +564,17 @@ export class AgentRuntimeTrigger {
         message: 'Native execution identity conflict.'
       };
     this.options.onAdmitted?.();
+    // B08/R09: route the durably accepted run through the single decision
+    // point — the trigger entry must not silently assume the legacy loop.
+    if (this.options.routeRun)
+      await this.options.routeRun({ id: admitted.run.id, tenantId: admitted.run.tenantId });
+    // US11: project the admitted Run into the unified Session (bindRun
+    // root/child) before the legacy identity projection.
+    await this.project(admitted.run, session, actor.userId, prompt);
+    // Close the submit-kick race above: by now routing and projection have
+    // committed and released the run row lock, so this pass can actually
+    // claim the run instead of SKIP LOCKED-ing past it.
+    this.options.onProjected?.();
     return {
       ok: true,
       executionId: await this.record({

@@ -13,6 +13,7 @@ import {
 } from './plugin-market-standard.js';
 import type { StandardMarketSnapshot } from './plugin-market-standard.js';
 import type { BundledPluginDocument } from './bundled-plugin-catalog.js';
+import { cordisDisplayDocument, type CordisPluginDocument } from './cordis-plugin-catalog.js';
 import { projectDisplay } from './plugin-market-display.js';
 import {
   reconcileStandardMarketCatalog,
@@ -50,6 +51,11 @@ export interface MarketCatalogOptions {
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
   standard?: StandardPluginService | null;
+  /** Production plugin inventory: only real Cordis declarations/Fibers. */
+  cordis?: (actor: {
+    tenantId: string;
+    userId: string;
+  }) => Promise<readonly CordisPluginDocument[]>;
   bundled?: (actor: {
     tenantId: string;
     userId: string;
@@ -205,6 +211,38 @@ export function registerPluginMarketCatalog(
     // ------------------------------------------------------------- catalog list
     scope.get('/api/v1/plugin-market/catalog', async (request, reply) => {
       const actor = await requirePermission(request, 'workspace.access');
+      if (options.cordis) {
+        const query = allowedQuery(request, ['tenantId', 'cursor', 'pageSize']);
+        const pageSize = parsePageSize(query['pageSize'], 100);
+        const documents = await options.cordis(actor);
+        const cursor = query['cursor'] ? PlainCursor.decode(query['cursor']) : null;
+        const offset = cursor?.['offset'] ?? 0;
+        const fingerprint = digestOf(
+          documents.map((document) => [
+            document.product.sourceNamespace,
+            document.product.packageKey
+          ])
+        );
+        if (cursor && (cursor['version'] !== 'cordis-v1' || cursor['fingerprint'] !== fingerprint))
+          throw marketFail.cursor();
+        if (
+          typeof offset !== 'number' ||
+          !Number.isSafeInteger(offset) ||
+          offset < 0 ||
+          offset > documents.length
+        )
+          throw marketFail.cursor();
+        const items = documents.slice(offset, offset + pageSize).map(cordisDisplayDocument);
+        const next = offset + items.length;
+        return reply.send({
+          items,
+          ...(next < documents.length
+            ? {
+                nextCursor: PlainCursor.encode({ version: 'cordis-v1', fingerprint, offset: next })
+              }
+            : {})
+        });
+      }
       const canReadStandard = await authorize(actor, 'plugin.read');
       const standardRevisions = await readableStandardRevisions(
         options.standard,
@@ -326,7 +364,12 @@ export function registerPluginMarketCatalog(
 
     scope.get('/api/v1/plugin-market/catalog/entry', async (request, reply) => {
       const actor = await requirePermission(request, 'workspace.access');
-      const query = allowedQuery(request, ['sourceNamespace', 'packageKey', 'packageId']);
+      const query = allowedQuery(request, [
+        'tenantId',
+        'sourceNamespace',
+        'packageKey',
+        'packageId'
+      ]);
       const namespace = requireString(
         query['sourceNamespace'],
         'Catalog entry identity is invalid.'
@@ -334,6 +377,15 @@ export function registerPluginMarketCatalog(
       const packageKey = requireString(query['packageKey'], 'Catalog entry identity is invalid.');
       if (namespace.length > 128 || packageKey.length > 256) {
         throw marketFail.invalid('Catalog entry identity is invalid.');
+      }
+      if (options.cordis && !query['packageId']) {
+        const document = (await options.cordis(actor)).find(
+          (item) =>
+            item.product.sourceNamespace === namespace && item.product.packageKey === packageKey
+        );
+        return reply.send(
+          document ? { found: true, document: cordisDisplayDocument(document) } : { found: false }
+        );
       }
       const packageId = query['packageId']?.trim() ?? '';
       if (packageId && (namespace !== 'agent-plugins' || packageId.length > 256)) {

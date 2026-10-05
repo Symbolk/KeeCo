@@ -1,0 +1,655 @@
+import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SessionDetail, SessionItemView } from './types';
+import { ApiError } from '@tlaic/shared/api';
+
+const mocks = vi.hoisted(() => ({
+  detail: vi.fn(),
+  items: vi.fn(),
+  stream: vi.fn(),
+  navigate: vi.fn(),
+  location: { search: '' },
+  user: { id: 'owner', tenantId: 'tenant' } as { id: string; tenantId: string } | null
+}));
+vi.mock('@tlaic/shared/auth', () => ({
+  useAuth: () => ({ user: mocks.user })
+}));
+vi.mock('react-router-dom', () => ({
+  useNavigate: () => mocks.navigate,
+  useLocation: () => mocks.location
+}));
+vi.mock('./sessionApi', () => ({
+  getSessionDetail: mocks.detail,
+  getSessionItems: mocks.items,
+  streamSessionEvents: mocks.stream,
+  archiveSession: vi.fn(),
+  renameSession: vi.fn(),
+  sessionControl: vi.fn()
+}));
+vi.mock('./submission', () => ({
+  sendSessionInput: vi.fn(),
+  presentSessionSubmissionError: () => '发送失败',
+  AcceptedSessionSubmissionError: class extends Error {}
+}));
+import { useSessionView } from './useSessionView';
+import { previewText, previewPhase } from './sessionReducer';
+import type { SessionStreamEnvelope } from './types';
+import {
+  loadSessionCapabilities,
+  loadSessionSkillSelections,
+  saveSessionCapabilities,
+  saveSessionSkillSelections
+} from './sessionDraft';
+
+const detail = (policyRevision = 1): SessionDetail => ({
+  session: {
+    id: 's1',
+    title: 'session',
+    lifecycle: 'open',
+    revision: 0,
+    controlRevision: 0,
+    policyRevision,
+    stopEpoch: 0,
+    mainRunId: null,
+    createdAt: '',
+    updatedAt: ''
+  },
+  role: 'owner',
+  liveRun: null,
+  inputs: [],
+  eventHead: 100
+});
+const item = (id: string, seq: number, revision = 1): SessionItemView => ({
+  itemId: id,
+  sessionId: 's1',
+  kind: 'user_message',
+  parentItemId: null,
+  revision,
+  throughCursor: String(seq),
+  audience: 'members',
+  payload: { text: id }
+});
+beforeEach(() => {
+  localStorage.clear();
+  mocks.user = { id: 'owner', tenantId: 'tenant' };
+  mocks.location.search = '';
+  mocks.detail.mockResolvedValue(detail());
+  mocks.stream.mockImplementation(() => new Promise(() => {}));
+});
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+  vi.resetAllMocks();
+});
+
+describe('bounded Session history loading', () => {
+  it('buffers real reasoning and text while the initial authorized item snapshot is loading', async () => {
+    let finish!: (value: unknown) => void;
+    mocks.items.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
+    expect(result.current.state.status).toBe('loading');
+    const handlers = mocks.stream.mock.calls[0][2];
+    const frame = {
+      sessionId: 's1',
+      runId: 'r1',
+      itemId: 'reply',
+      attemptId: 'a1',
+      streamEpoch: 'e1',
+      chunkIndex: 0,
+      contentKind: 'reasoning',
+      delta: '真实思考'
+    };
+    act(() => {
+      handlers.onEnvelope({ kind: 'preview', frame });
+      handlers.onEnvelope({
+        kind: 'preview',
+        frame: {
+          ...frame,
+          chunkIndex: 1,
+          contentKind: 'text',
+          delta: '真实正文'
+        }
+      });
+      handlers.onEnvelope({
+        kind: 'events',
+        page: {
+          events: [],
+          cursor: 'tail-after-snapshot',
+          policyRevision: 1,
+          hasMore: false
+        }
+      });
+    });
+    expect(result.current.state.previews).toEqual({});
+    await act(async () =>
+      finish({
+        items: [],
+        through: 100,
+        cursor: 'snapshot-before-tail',
+        hasMore: false,
+        policyRevision: 1
+      })
+    );
+    expect(previewText(result.current.state, 'reply', 'reasoning')).toBe('真实思考');
+    expect(previewText(result.current.state, 'reply')).toBe('真实正文');
+    expect(previewPhase(result.current.state, 'reply')).toBe('streaming');
+    expect(mocks.stream).toHaveBeenCalledTimes(1);
+    expect(result.current.state.cursor).toBe('tail-after-snapshot');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    act(() => document.dispatchEvent(new Event('visibilitychange')));
+    act(() => {
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(2));
+    expect(mocks.stream.mock.calls[1][1]).toBe('tail-after-snapshot');
+  });
+
+  it('does not resurrect buffered preview text when the initial snapshot already contains its receipt', async () => {
+    let finish!: (value: unknown) => void;
+    mocks.items.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
+    act(() =>
+      mocks.stream.mock.calls[0][2].onEnvelope({
+        kind: 'preview',
+        frame: {
+          sessionId: 's1',
+          runId: 'r1',
+          itemId: 'reply',
+          attemptId: 'a1',
+          streamEpoch: 'e1',
+          chunkIndex: 0,
+          delta: '未确认部分'
+        }
+      })
+    );
+    await act(async () =>
+      finish({
+        items: [
+          {
+            ...item('reply', 100),
+            kind: 'agent_message',
+            payload: { text: '已保存完整回复' }
+          }
+        ],
+        through: 100,
+        hasMore: false,
+        policyRevision: 1
+      })
+    );
+    expect(result.current.state.previews).toEqual({});
+    expect(result.current.state.items.reply.payload).toEqual({ text: '已保存完整回复' });
+  });
+
+  it('cancels initial hydration and discards buffered content when the stream reports revoked access', async () => {
+    let finish!: (value: unknown) => void;
+    mocks.items.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
+    const handlers = mocks.stream.mock.calls[0][2];
+    act(() => {
+      handlers.onEnvelope({
+        kind: 'preview',
+        frame: {
+          sessionId: 's1',
+          runId: 'r1',
+          itemId: 'reply',
+          attemptId: 'a1',
+          streamEpoch: 'e1',
+          chunkIndex: 0,
+          delta: '撤销前片段'
+        }
+      });
+      handlers.onServerError('SESSION_REVOKED');
+    });
+    expect(mocks.items.mock.calls[0][1].signal.aborted).toBe(true);
+    await act(async () =>
+      finish({
+        items: [item('late-content', 100)],
+        through: 100,
+        hasMore: false,
+        policyRevision: 1
+      })
+    );
+    expect(result.current.state.connection).toBe('revoked');
+    expect(result.current.state.items).toEqual({});
+    expect(result.current.state.previews).toEqual({});
+  });
+
+  it('ignores history covered by the snapshot while retaining events beyond a lagging projection', async () => {
+    let finish!: (value: unknown) => void;
+    mocks.items.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
+    const handlers = mocks.stream.mock.calls[0][2];
+    act(() =>
+      handlers.onEnvelope({
+        kind: 'events',
+        page: {
+          cursor: 'old-history-cursor',
+          policyRevision: 1,
+          hasMore: false,
+          events: [
+            { type: 'input.accepted', seq: '70', payload: {} },
+            { type: 'call.updated', seq: '80', itemId: 'older-than-window', payload: {} }
+          ]
+        }
+      })
+    );
+    await act(async () => finish({ items: [], through: 90, hasMore: false, policyRevision: 1 }));
+    expect(result.current.state.needsResync).toBe(false);
+    expect(result.current.state.itemsBehind).toBe(false);
+    // Detail eventHead is 100, but only the projection through 90 is confirmed.
+    act(() =>
+      handlers.onEnvelope({
+        kind: 'events',
+        page: {
+          cursor: 'new-event-cursor',
+          policyRevision: 1,
+          hasMore: false,
+          events: [{ type: 'call.updated', seq: '95', itemId: 'not-yet-projected', payload: {} }]
+        }
+      })
+    );
+    expect(result.current.state.itemsBehind).toBe(true);
+    expect(result.current.state.cursor).toBe('new-event-cursor');
+  });
+
+  it('preserves accepted first-turn preferences before navigating without copying sent attachments', async () => {
+    mocks.location.search = '?panel=files';
+    const { sendSessionInput } = await import('./submission');
+    const accepted = { sessionId: 'created', disposition: 'scheduled' };
+    vi.mocked(sendSessionInput).mockResolvedValue(accepted as never);
+    const preferences = {
+      modelId: 'qwen-catalog',
+      knowledgeBaseIds: ['knowledge'],
+      plugins: [{ installationId: 'installed', controlVersion: 2, operations: ['text.normalize'] }],
+      executionOptions: { approvalMode: 'on_demand' as const, modelParameters: { temperature: 0 } },
+      runtimeMode: { id: 'react', revision: 'r1' }
+    };
+    const skills = [{ skillId: 'summary', revisionId: 'r2' }];
+    mocks.navigate.mockImplementation(() => {
+      expect(loadSessionCapabilities('owner', 'session:created')).toEqual(preferences);
+      expect(loadSessionSkillSelections('owner', 'session:created')).toEqual(skills);
+    });
+    const { result } = renderHook(() => useSessionView(null));
+    await act(async () => {
+      expect(
+        await result.current.submit({
+          text: '材料',
+          attachments: [{ fileId: 'sent-file' } as never],
+          resourceReferences: [{ resourceId: 'sent-resource', versionRef: 'v1' }],
+          skills,
+          ...preferences
+        })
+      ).toMatchObject({ ok: true, sessionId: 'created' });
+    });
+    expect(mocks.navigate).toHaveBeenCalledWith('/session/created?panel=files', { replace: true });
+    expect(localStorage.getItem('keeco.session.attachments.owner.session:created')).toBeNull();
+    expect(localStorage.getItem('keeco.session.references.owner.session:created')).toBeNull();
+    expect(loadSessionCapabilities('other-user', 'session:created').modelId).toBe('auto');
+
+    // An idempotent replay must not replace later preferences in that session.
+    saveSessionCapabilities('owner', 'session:created', { ...preferences, modelId: 'changed' });
+    saveSessionSkillSelections('owner', 'session:created', []);
+    mocks.navigate.mockImplementation(() => {});
+    await act(async () => {
+      await result.current.submit({ text: '材料', attachments: [], ...preferences, skills });
+    });
+    expect(loadSessionCapabilities('owner', 'session:created').modelId).toBe('changed');
+    expect(loadSessionSkillSelections('owner', 'session:created')).toEqual([]);
+  });
+
+  it('does not seed preferences or navigate when new-session admission fails', async () => {
+    const { sendSessionInput } = await import('./submission');
+    vi.mocked(sendSessionInput).mockRejectedValue(new ApiError(422, 'refused'));
+    const { result } = renderHook(() => useSessionView(null));
+    await act(async () => {
+      expect(
+        await result.current.submit({ text: '材料', attachments: [], modelId: 'qwen-catalog' })
+      ).toMatchObject({ ok: false });
+    });
+    expect(mocks.navigate).not.toHaveBeenCalled();
+    expect(localStorage.length).toBe(0);
+  });
+
+  it('releases hidden-tab streams and resumes from the last durable cursor without submitting', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    mocks.items.mockResolvedValue({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    expect(mocks.stream).not.toHaveBeenCalled();
+    act(() => {
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
+    const [sessionId, cursor, handlers, signal] = mocks.stream.mock.calls[0];
+    act(() =>
+      handlers.onEnvelope({
+        kind: 'events',
+        page: {
+          events: [],
+          cursor: 'durable-cursor',
+          hasMore: false
+        }
+      })
+    );
+    act(() => {
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    expect(signal.aborted).toBe(true);
+    expect(mocks.stream).toHaveBeenCalledTimes(1);
+    act(() => {
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(2));
+    expect(sessionId).toBe('s1');
+    expect(cursor).toBeUndefined();
+    expect(mocks.stream.mock.calls[1][1]).toBe('durable-cursor');
+    const { sendSessionInput } = await import('./submission');
+    expect(sendSessionInput).not.toHaveBeenCalled();
+  });
+
+  it('propagates a rename conflict while refreshing the authoritative title', async () => {
+    mocks.items.mockResolvedValue({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    const { renameSession } = await import('./sessionApi');
+    vi.mocked(renameSession).mockRejectedValueOnce(new ApiError(409, 'revision conflict'));
+    mocks.detail.mockResolvedValue({
+      ...detail(),
+      session: { ...detail().session, title: '并发修改的新名称', revision: 1 }
+    });
+    await act(async () => {
+      await expect(result.current.rename('未保存的名称')).rejects.toThrow('revision conflict');
+    });
+    await waitFor(() => expect(result.current.state.session?.title).toBe('并发修改的新名称'));
+    expect(renameSession).toHaveBeenCalledWith('s1', {
+      expectedRevision: 0,
+      title: '未保存的名称'
+    });
+  });
+
+  it('clears the previous identity on logout and only resumes reads after login without submitting', async () => {
+    mocks.items.mockResolvedValue({
+      items: [item('private-content', 100)],
+      through: 100,
+      hasMore: false,
+      policyRevision: 1
+    });
+    const { result, rerender } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    const streamSignal = mocks.stream.mock.calls[0]?.[3] as AbortSignal;
+    expect(result.current.state.items['private-content']).toBeTruthy();
+    mocks.user = null;
+    rerender();
+    await waitFor(() => expect(Object.keys(result.current.state.items)).toHaveLength(0));
+    expect(streamSignal.aborted).toBe(true);
+    const readsBefore = mocks.detail.mock.calls.length;
+    await act(async () => {
+      await result.current.refresh();
+    });
+    expect(mocks.detail).toHaveBeenCalledTimes(readsBefore);
+    mocks.user = { id: 'owner', tenantId: 'tenant' };
+    rerender();
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    expect(result.current.state.items['private-content']).toBeTruthy();
+    const { sendSessionInput } = await import('./submission');
+    expect(sendSessionInput).not.toHaveBeenCalled();
+  });
+  it('recovers initial reads after a transient outage and starts streaming without resubmission', async () => {
+    vi.useFakeTimers();
+    mocks.detail.mockRejectedValueOnce(new ApiError(503, 'temporarily unavailable'));
+    mocks.items.mockResolvedValue({
+      items: [item('saved', 100)],
+      through: 100,
+      hasMore: false,
+      policyRevision: 1
+    });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await act(async () => {});
+    expect(result.current.state.status).toBe('error');
+    expect(mocks.stream).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(result.current.state.status).toBe('ready');
+    expect(result.current.state.items.saved).toBeTruthy();
+    expect(mocks.detail).toHaveBeenCalledTimes(2);
+    expect(mocks.stream).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry revoked access and cancels a pending retry when leaving the session', async () => {
+    vi.useFakeTimers();
+    mocks.detail.mockRejectedValueOnce(new ApiError(403, 'forbidden'));
+    const first = renderHook(() => useSessionView('s1'));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20000);
+    });
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
+    first.unmount();
+    mocks.detail.mockRejectedValueOnce(new ApiError(503, 'unavailable'));
+    const second = renderHook(() => useSessionView('s1'));
+    await act(async () => {});
+    second.unmount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20000);
+    });
+    expect(mocks.detail).toHaveBeenCalledTimes(2);
+  });
+
+  it('continues streaming during an incremental refetch and replaces the preview on commit', async () => {
+    mocks.items.mockResolvedValueOnce({
+      items: [],
+      through: 100,
+      hasMore: false,
+      policyRevision: 1
+    });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
+    const handlers = mocks.stream.mock.calls[0][2] as {
+      onEnvelope: (event: SessionStreamEnvelope) => void;
+    };
+    let finish!: (value: unknown) => void;
+    mocks.items.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+    );
+    let refresh!: Promise<void>;
+    act(() => {
+      refresh = result.current.refresh();
+    });
+    await waitFor(() => expect(finish).toBeDefined());
+    const frame = {
+      sessionId: 's1',
+      runId: 'r1',
+      itemId: 'reply',
+      attemptId: 'a1',
+      streamEpoch: 'e1',
+      chunkIndex: 0,
+      delta: '流式'
+    };
+    act(() => handlers.onEnvelope({ kind: 'preview', frame }));
+    act(() =>
+      handlers.onEnvelope({ kind: 'preview', frame: { ...frame, chunkIndex: 1, delta: '回复' } })
+    );
+    expect(previewText(result.current.state, 'reply')).toBe('流式回复');
+    expect(mocks.stream).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish({ items: [], through: 100, hasMore: false, policyRevision: 1 });
+      await refresh;
+    });
+    expect(previewText(result.current.state, 'reply')).toBe('流式回复');
+    mocks.items.mockResolvedValueOnce({
+      items: [{ ...item('reply', 101), kind: 'agent_message', payload: { text: '流式回复完成' } }],
+      through: 101,
+      hasMore: false,
+      policyRevision: 1
+    });
+    await act(() => result.current.refresh());
+    expect(result.current.state.previews.reply).toBeUndefined();
+    expect(result.current.state.items.reply?.payload).toEqual({ text: '流式回复完成' });
+    expect(mocks.stream).toHaveBeenCalledTimes(1);
+  });
+
+  it('renders the recent page immediately and loads earlier messages only on demand', async () => {
+    mocks.items.mockResolvedValueOnce({
+      items: [item('recent', 100)],
+      through: 100,
+      before: 81,
+      hasMore: true,
+      cursor: 'tail-cursor',
+      policyRevision: 1
+    });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    expect(mocks.items).toHaveBeenCalledTimes(1);
+    expect(mocks.items.mock.calls[0][1]).toMatchObject({
+      before: Number.MAX_SAFE_INTEGER,
+      limit: 200
+    });
+    expect(result.current.hasOlder).toBe(true);
+    mocks.items.mockResolvedValueOnce({
+      items: [item('older', 80)],
+      through: 80,
+      before: 0,
+      hasMore: false,
+      policyRevision: 1
+    });
+    await act(() => result.current.loadOlder());
+    expect(mocks.items.mock.calls[1][1]).toMatchObject({ before: 81 });
+    expect(result.current.state.itemOrder).toEqual(['older', 'recent']);
+    expect(result.current.hasOlder).toBe(false);
+  });
+
+  it('refreshes changed items from the watermark and keeps already loaded history', async () => {
+    mocks.items.mockResolvedValueOnce({
+      items: [item('recent', 100)],
+      through: 100,
+      before: 80,
+      hasMore: true,
+      policyRevision: 1
+    });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    mocks.items.mockResolvedValueOnce({
+      items: [item('older', 79)],
+      through: 79,
+      before: 0,
+      hasMore: false,
+      policyRevision: 1
+    });
+    await act(() => result.current.loadOlder());
+    mocks.items.mockResolvedValueOnce({
+      items: [item('recent', 101, 2), item('new', 102)],
+      through: 102,
+      hasMore: false,
+      policyRevision: 1
+    });
+    await act(() => result.current.refresh());
+    expect(mocks.items.mock.calls[2][1]).toMatchObject({ after: 100 });
+    expect(Object.keys(result.current.state.items).sort()).toEqual(['new', 'older', 'recent']);
+    expect(result.current.state.items.recent?.revision).toBe(2);
+  });
+
+  it('reads only the item delta when a run step changes, not the whole session detail', async () => {
+    mocks.items.mockResolvedValueOnce({
+      items: [item('recent', 100)],
+      through: 100,
+      before: 0,
+      hasMore: false,
+      policyRevision: 1
+    });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
+    const handlers = mocks.stream.mock.calls[0][2];
+    mocks.items.mockResolvedValueOnce({
+      items: [{ ...item('step', 101), kind: 'call', payload: { status: 'running' } }],
+      through: 101,
+      hasMore: false,
+      policyRevision: 1
+    });
+    act(() =>
+      handlers.onEnvelope({
+        kind: 'events',
+        page: {
+          cursor: 'step-cursor',
+          policyRevision: 1,
+          hasMore: false,
+          events: [{ type: 'call.updated', seq: '101', itemId: 'step', payload: {} }]
+        }
+      })
+    );
+    await waitFor(() => expect(result.current.state.items.step).toBeDefined());
+    expect(mocks.items.mock.calls[1][1]).toMatchObject({ after: 100 });
+    expect(mocks.detail).toHaveBeenCalledTimes(1);
+    expect(result.current.state.itemsBehind).toBe(false);
+    // A session fact (the run settling) still refreshes the detail page.
+    mocks.items.mockResolvedValue({ items: [], through: 101, hasMore: false, policyRevision: 1 });
+    act(() =>
+      handlers.onEnvelope({
+        kind: 'events',
+        page: {
+          cursor: 'settled-cursor',
+          policyRevision: 1,
+          hasMore: false,
+          events: [{ type: 'run.settled', seq: '102', itemId: 'run:r1', payload: {} }]
+        }
+      })
+    );
+    await waitFor(() => expect(mocks.detail).toHaveBeenCalledTimes(2));
+  });
+
+  it('replaces the loaded window when policy changes so old grants do not survive', async () => {
+    mocks.items.mockResolvedValueOnce({
+      items: [item('old-grant', 100)],
+      through: 100,
+      before: 0,
+      hasMore: false,
+      policyRevision: 1
+    });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    mocks.detail.mockResolvedValue(detail(2));
+    mocks.items.mockResolvedValueOnce({
+      items: [item('new-grant', 101)],
+      through: 101,
+      before: 0,
+      hasMore: false,
+      policyRevision: 2
+    });
+    await act(() => result.current.refresh());
+    expect(mocks.items.mock.calls[1][1]).toMatchObject({ before: Number.MAX_SAFE_INTEGER });
+    expect(result.current.state.items['old-grant']).toBeUndefined();
+    expect(result.current.state.items['new-grant']).toBeDefined();
+  });
+});

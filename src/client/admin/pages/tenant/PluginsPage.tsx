@@ -5,6 +5,7 @@ import { useCan } from '@tlaic/shared/auth';
 import { EnterpriseCatalogSurface, PluginCatalogSurface } from '@tlaic/shared/pluginMarket';
 import { AdminPageHeader } from '../../components/AdminPageHeader';
 import { PluginLifecycleSurface } from './PluginLifecycleSurface';
+import { HarnessLifecyclePanel } from './HarnessLifecyclePanel';
 import './PluginsPage.css';
 
 export default function PluginsPage() {
@@ -25,6 +26,7 @@ export default function PluginsPage() {
         })}
       />
       <PluginLifecycleSurface tenantId={tenantId} />
+      <HarnessLifecyclePanel tenantId={tenantId} />
       <EnterpriseCatalogSurface
         tenantId={tenantId}
         canManage={canManage}

@@ -67,7 +67,7 @@ export function MarketProductCard({
         description: product.description,
         icon: <Icon size={22} strokeWidth={1.75} />,
         source: openSkillSource ?? (kind === 'skill' ? '技能' : '插件'),
-        tags: [...(product.key ? [product.key] : []), ...(product.operations ?? [])],
+        tags: product.operations ?? [],
         status: status.label,
         meta: versionLabel
       }}

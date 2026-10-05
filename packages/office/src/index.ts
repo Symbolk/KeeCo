@@ -6,11 +6,13 @@ export {
   type OfficeServiceOptions,
   type OfficeInvocationContext,
   type InstallationAuthorizer,
+  type InstallationAuthorizationRequest,
   type AttachmentsPort,
   type Operation
 } from './service.js';
 export {
   OfficeServiceError,
+  OfficeArgumentError,
   invalidRequest,
   notFound,
   conflict,
@@ -37,7 +39,12 @@ export {
   type OfficeArguments,
   type ParsedInvocation
 } from './arguments.js';
-export { OFFICE_TOOLS } from './tools.js';
+export {
+  OFFICE_TOOLS,
+  OFFICE_REPLY_GUIDANCE,
+  PPTX_INSERT_SLIDE_GUIDANCE,
+  SOURCE_EDIT_GUIDANCE
+} from './tools.js';
 export { ComputeHost, type ComputeHostOptions, type ComputeJob } from './worker-host.js';
 export {
   OfficeHost,
@@ -45,6 +52,7 @@ export {
   createDocumentOfficePlugin,
   type OfficePluginOptions
 } from './plugin.js';
+export { attachmentTextFromInspection, type AttachmentTextExtraction } from './attachment-text.js';
 export {
   validateImage,
   isPng,

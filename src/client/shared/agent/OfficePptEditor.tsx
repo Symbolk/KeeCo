@@ -33,7 +33,7 @@ import {
   type OfficeSlide,
   type OfficeThemeInfo
 } from '../api/office';
-import { createClientRandomId } from '../api/idempotency';
+import { createClientCorrelationToken } from '../api/idempotency';
 import { pptTextCommands } from './officeTextEdit';
 import {
   OfficeColorPicker,
@@ -418,14 +418,14 @@ export function OfficePptEditor({
   const removeMultiple = () => {
     if (!canDeleteSelection || locked) return;
     apply(
-      `delete:selection:${createClientRandomId()}`,
+      `delete:selection:${createClientCorrelationToken()}`,
       selectedIds.map((elementId) => ({ type: 'deleteElement', elementId }))
     );
     select();
   };
   const add = (command: OfficeCommand) => {
     if (frozen) return;
-    session.apply(`add:${createClientRandomId()}`, [command]);
+    session.apply(`add:${createClientCorrelationToken()}`, [command]);
   };
   const insertImage = async (file?: File) => {
     if (!file || locked) return;
@@ -439,7 +439,7 @@ export function OfficePptEditor({
       add({
         type: 'insertImage',
         slideId: slide.slideId,
-        clientRef: createClientRandomId(),
+        clientRef: createClientCorrelationToken(),
         assetId: attachment.id,
         name: file.name,
         xEmu: Math.round(pageWidth * 0.22),
@@ -738,7 +738,7 @@ export function OfficePptEditor({
                 add({
                   type: 'insertTextBox',
                   slideId: slide.slideId,
-                  clientRef: createClientRandomId(),
+                  clientRef: createClientCorrelationToken(),
                   text: '输入文字',
                   xEmu: Math.round(pageWidth * 0.1),
                   yEmu: Math.round(pageHeight * 0.4),
@@ -773,7 +773,7 @@ export function OfficePptEditor({
                 add({
                   type: 'insertChart',
                   slideId: slide.slideId,
-                  clientRef: createClientRandomId(),
+                  clientRef: createClientCorrelationToken(),
                   ...draft,
                   xEmu: Math.round(pageWidth * 0.14),
                   yEmu: Math.round(pageHeight * 0.19),
@@ -795,7 +795,7 @@ export function OfficePptEditor({
               onClick={() =>
                 add({
                   type: 'duplicateSlide',
-                  clientRef: createClientRandomId(),
+                  clientRef: createClientCorrelationToken(),
                   sourceSlideId: slide.slideId,
                   afterSlideId: slide.slideId
                 })

@@ -9,7 +9,8 @@ import {
   type InstalledMcpPrincipal,
   type InstalledMcpStore,
   type Json,
-  type McpInputDecisionPort
+  type McpInputDecisionPort,
+  type McpRuntimeCapabilityStatement
 } from '@keeco/protocol-mcp';
 
 /**
@@ -135,6 +136,12 @@ export interface McpAdminRouteOptions {
   readonly resolveActor: (request: FastifyRequest) => McpAdminActor | Promise<McpAdminActor>;
   /** Directory-backed per-request judgment; false when the plane is absent. */
   readonly hasPermission: (actor: McpAdminActor, permission: 'mcp.approve') => Promise<boolean>;
+  /**
+   * R08.6: the structured capability statement derived from the runtime's
+   * actual implemented operations — the public entry returns this instead
+   * of a bare support constant.
+   */
+  readonly capabilities: () => McpRuntimeCapabilityStatement;
 }
 
 function fail(
@@ -157,7 +164,10 @@ const MCP_ERROR_STATUS: Record<string, number> = {
   endpoint_not_approved: 422,
   invalid_tool_approval: 400,
   credential_header_forbidden: 400,
-  unsupported_profile: 400
+  unsupported_profile: 400,
+  stdio_host_missing: 503,
+  executable_not_approved: 422,
+  spawn_failed: 503
 };
 
 function sendServiceError(error: unknown, request: FastifyRequest, reply: FastifyReply): boolean {
@@ -182,12 +192,23 @@ const approveSchema = z.strictObject({
   packageDigest: z.string().min(1).max(200),
   /** Current approval revision (null when none exists); mismatch is a conflict. */
   expectedRevision: z.number().int().min(0).nullable(),
-  url: z.string().min(1).max(2048),
-  addresses: z.array(z.string().min(1).max(200)).min(1).max(16),
+  /** HTTP approvals pin the endpoint; a stdio approval sends '' (B06/V89). */
+  url: z.string().max(2048),
+  addresses: z.array(z.string().min(1).max(200)).max(16),
   allowPrivateNetwork: z.boolean(),
   profile: z.enum(['2026-07-28', '2025-11-25']).optional(),
   tools: z.array(z.string().min(1).max(500)).min(1).max(256),
-  headers: z.record(z.string().min(1).max(200), z.string().min(1).max(8192))
+  headers: z.record(z.string().min(1).max(200), z.string().min(1).max(8192)),
+  /** stdio only: the child's ENTIRE sealed environment; never combined with headers. */
+  environment: z
+    .record(z.string().regex(/^[A-Za-z_][A-Za-z0-9_]{0,255}$/), z.string().min(1).max(8192))
+    // zod 4 records have no `.max()`; bound the entry count with a refinement
+    // (same rejection semantics: at most 64 environment entries).
+    .refine(
+      (entries) => Object.keys(entries).length <= 64,
+      'environment may contain at most 64 entries'
+    )
+    .optional()
 });
 
 const revokeSchema = z.strictObject({
@@ -204,7 +225,8 @@ const decideSchema = z.strictObject({
 });
 
 export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRouteOptions): void {
-  const { owner, store, decisions, workspaceId, resolveActor, hasPermission } = options;
+  const { owner, store, decisions, workspaceId, resolveActor, hasPermission, capabilities } =
+    options;
 
   /** Session-derived approval-scope principal; the body never supplies identity. */
   const principalOf = (actor: McpAdminActor): InstalledMcpPrincipal => ({
@@ -281,7 +303,8 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
         allowPrivateNetwork: parsed.data.allowPrivateNetwork,
         ...(parsed.data.profile !== undefined ? { profile: parsed.data.profile } : {}),
         tools: parsed.data.tools,
-        headers: parsed.data.headers
+        headers: parsed.data.headers,
+        ...(parsed.data.environment !== undefined ? { environment: parsed.data.environment } : {})
       });
       return reply.code(201).send({ data: view });
     });
@@ -303,6 +326,15 @@ export function registerMcpAdminRoutes(app: FastifyInstance, options: McpAdminRo
       });
       return { data: view };
     });
+  });
+
+  app.get('/api/v1/mcp/capabilities', async (request, reply) => {
+    const actor = await requireApproveScope(request, reply);
+    if (!actor) return reply;
+    // R08.6: structured support/refusal derived from the operations the MCP
+    // runtime actually implements — a refusal states its reason here; it is
+    // never reduced to a bare constant on this surface.
+    return { data: capabilities() };
   });
 
   app.get('/api/v1/mcp/input-requests', async (request, reply) => {

@@ -235,12 +235,24 @@ describe('MarketPage', () => {
     vi.restoreAllMocks();
   });
 
+  it('expands the desktop exploration design and switches catalogs', () => {
+    renderPage('/market?view=explore');
+    expect(screen.getByRole('heading', { name: '为你的工作，添一种能力' })).toBeTruthy();
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '应用商店分类' })).getByRole('button', {
+        name: '插件'
+      })
+    );
+    expect(screen.getByLabelText('插件目录')).toBeTruthy();
+    expect(screen.getByTestId('location').textContent).toBe('/market/plugins');
+  });
+
   it('keeps the agent directory as a full-width list with shared search and filters', () => {
     const { container } = renderPage();
 
     expect(screen.getByRole('searchbox', { name: '搜索智能体' })).toBeTruthy();
     expect(
-      container.querySelector('.aaas-page')?.classList.contains('app-page-container-scrollable')
+      container.querySelector('.aaas-page')?.classList.contains('workspace-market-shell')
     ).toBe(true);
     expect(screen.queryByText('我的')).toBeNull();
     expect(screen.queryByRole('heading', { name: '我创建的' })).toBeNull();
@@ -249,14 +261,16 @@ describe('MarketPage', () => {
     expect(screen.queryByRole('button', { name: '能力需求反馈' })).toBeNull();
     expect(screen.getByRole('button', { name: '创建' })).toBeTruthy();
     expect(screen.getByLabelText('智能体标签')).toBeTruthy();
-    expect(container.querySelector('.market-catalog-content')).toBeTruthy();
+    expect(container.querySelector('.workspace-market-page .resource-content')).toBeTruthy();
     expect(screen.getByRole('option', { name: '全部' })).toBeTruthy();
     expect(screen.getByRole('option', { name: '热门' })).toBeTruthy();
     expect(screen.queryByRole('option', { name: '我的' })).toBeNull();
     expect(screen.getAllByText('BaseAgent').length).toBeGreaterThan(0);
     expect(screen.getAllByText('Custom Worker').length).toBeGreaterThan(0);
     expect(screen.getAllByText('TL-Claw').length).toBeGreaterThan(0);
-    expect(screen.getByRole('tab', { name: '智能体' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('button', { name: '智能体' }).getAttribute('aria-current')).toBe(
+      'page'
+    );
   });
 
   it('sorts agents and switches the shared catalog layout', () => {
@@ -281,9 +295,9 @@ describe('MarketPage', () => {
   it('opens the catalog that matches the market path', () => {
     const { container } = renderPage('/market/skills');
 
-    expect(screen.getByRole('tab', { name: '技能' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.queryByText('技能目录')).toBeNull();
-    expect(screen.getByLabelText('技能目录')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '技能' }).getAttribute('aria-current')).toBe('page');
+    expect(screen.getByRole('radio', { name: '技能目录' })).toBeTruthy();
+    expect(screen.getByPlaceholderText('搜索技能名称或用途')).toBeTruthy();
     expect(container.querySelector('.core-module-catalog')).toBeNull();
     expect(container.querySelector('.panel')).toBeNull();
     expect(screen.queryByPlaceholderText('搜索名称、激活键或操作')).toBeNull();
@@ -293,14 +307,12 @@ describe('MarketPage', () => {
   it('renders the plugin library at its own market path', () => {
     renderPage('/market/plugins');
 
-    expect(screen.getByRole('tab', { name: '插件' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
-      '智能体',
-      '模型',
-      '插件',
-      '技能',
-      '工作流'
-    ]);
+    expect(screen.getByRole('button', { name: '插件' }).getAttribute('aria-current')).toBe('page');
+    expect(
+      within(screen.getByRole('navigation', { name: '应用商店分类' }))
+        .getAllByRole('button')
+        .map((tab) => tab.textContent)
+    ).toEqual(['探索能力', '插件', '技能', '智能体', '模型', '工作流']);
     expect(screen.getByLabelText('插件目录')).toBeTruthy();
     expect(screen.queryByText('BaseAgent')).toBeNull();
   });
@@ -308,7 +320,9 @@ describe('MarketPage', () => {
   it('shows workflow catalog in its market tab', () => {
     const { container } = renderPage('/market/workflows');
 
-    expect(screen.getByRole('tab', { name: '工作流' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('button', { name: '工作流' }).getAttribute('aria-current')).toBe(
+      'page'
+    );
     expect(screen.getByLabelText('工作流目录')).toBeTruthy();
     expect(screen.getByText('报销审批流')).toBeTruthy();
     expect(screen.getByText('4 个节点')).toBeTruthy();
@@ -336,13 +350,13 @@ describe('MarketPage', () => {
   it('switches marketplace catalogs through tabs', async () => {
     renderPage('/market/plugins');
 
-    fireEvent.click(screen.getByRole('tab', { name: '技能' }));
-    expect(await screen.findByLabelText('技能目录')).toBeTruthy();
-    expect(screen.queryByText('技能目录')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '技能' }));
+    expect(await screen.findByRole('radio', { name: '技能目录' })).toBeTruthy();
+    expect(screen.getByPlaceholderText('搜索技能名称或用途')).toBeTruthy();
     expect(screen.queryByText('我的')).toBeNull();
     expect(screen.getByTestId('location').textContent).toBe('/market/skills');
 
-    fireEvent.click(screen.getByRole('tab', { name: '插件' }));
+    fireEvent.click(screen.getByRole('button', { name: '插件' }));
     expect(await screen.findByLabelText('插件目录')).toBeTruthy();
     expect(screen.getByTestId('location').textContent).toBe('/market/plugins');
   });
@@ -482,7 +496,7 @@ describe('MarketPage', () => {
     if (!card) throw new Error('Custom Worker card not found');
     fireEvent.click(card);
 
-    expect(screen.getByTestId('location').textContent).toBe('/agent');
+    expect(screen.getByTestId('location').textContent).toBe('/session');
     expect(screen.getByTestId('location-state').textContent).toContain('mentionAgent');
     expect(screen.getByTestId('location-state').textContent).toContain('Custom Worker');
     expect(launchMutate).not.toHaveBeenCalled();
@@ -516,7 +530,7 @@ describe('MarketPage', () => {
     if (!card) throw new Error('BaseAgent card not found');
     fireEvent.click(card);
 
-    expect(screen.getByTestId('location').textContent).toBe('/agent');
+    expect(screen.getByTestId('location').textContent).toBe('/session');
     expect(screen.getByTestId('location-state').textContent).toContain('mentionAgent');
     expect(screen.getByTestId('location-state').textContent).toContain('8739e4ffd940');
     expect(screen.getByTestId('location-state').textContent).toContain('BaseAgent');

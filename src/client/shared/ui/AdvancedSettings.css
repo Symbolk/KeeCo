@@ -46,6 +46,23 @@
   border-right: 1px solid var(--tlaic-settings-border);
 }
 
+.tlaic-advanced-settings-nav-intro {
+  display: grid;
+  gap: 3px;
+  padding: 3px 12px 7px;
+}
+
+.tlaic-advanced-settings-nav-intro strong {
+  color: var(--tlaic-settings-heading);
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.tlaic-advanced-settings-nav-intro span {
+  color: var(--tlaic-settings-muted);
+  font-size: 11px;
+}
+
 .tlaic-advanced-settings-close {
   display: grid;
   width: 28px;
@@ -158,6 +175,33 @@
   min-height: 36px;
   display: flex;
   align-items: center;
+  gap: 14px;
+}
+
+.tlaic-advanced-settings-panel > header > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tlaic-advanced-settings-panel-icon {
+  display: grid;
+  flex: none;
+  width: 42px;
+  height: 42px;
+  place-items: center;
+  color: var(--tlaic-color-primary, #7c3aed);
+  background: color-mix(
+    in srgb,
+    var(--tlaic-color-primary, #7c3aed) 11%,
+    var(--tlaic-settings-surface)
+  );
+  border-radius: 11px;
+}
+
+.tlaic-advanced-settings-panel-icon svg {
+  width: 22px;
+  height: 22px;
 }
 
 .tlaic-advanced-settings-panel > header h2 {
@@ -166,6 +210,13 @@
   font-size: 20px;
   font-weight: 720;
   letter-spacing: -0.03em;
+}
+
+.tlaic-advanced-settings-panel > header p {
+  margin: 0;
+  color: var(--tlaic-settings-muted);
+  font-size: 13px;
+  line-height: 1.45;
 }
 
 .tlaic-advanced-settings-empty {

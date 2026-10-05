@@ -1,15 +1,15 @@
 import type { AgentContextContributor } from '@keeco/agent-context';
 import type { AgentContextAssemblyRequest } from '@keeco/agent-runtime';
-import type { OuterRunRecord } from '@keeco/collaboration';
+import type { OuterRunPrincipal } from './collaboration-legacy-vocabulary.js';
 import type { CoreMemoryService } from '@keeco/memory';
 
 export interface AgentMemoryContexts {
-  getOuterRun(
-    id: string
-  ): Promise<Pick<
-    OuterRunRecord,
-    'tenantId' | 'workspaceId' | 'principal' | 'collaborationId'
-  > | null>;
+  getOuterRun(id: string): Promise<{
+    tenantId: string;
+    workspaceId: string;
+    principal: OuterRunPrincipal | null;
+    collaborationId: string;
+  } | null>;
 }
 export type AgentMemorySource = Pick<CoreMemoryService, 'selfMemory' | 'recallCoreMemory'>;
 

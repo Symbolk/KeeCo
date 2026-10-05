@@ -13,7 +13,7 @@ export default function CenterLayout() {
       !item.requiredAnyPermissions ||
       item.requiredAnyPermissions.some((permission) => hasPermission(roles, permission))
   );
-  const activeKey = resolveAdminActiveKey(location.pathname, navItems, 'overview');
+  const activeKey = resolveAdminActiveKey(location.pathname, navItems, navItems[0]?.key ?? '');
 
   return (
     <AdminProLayout

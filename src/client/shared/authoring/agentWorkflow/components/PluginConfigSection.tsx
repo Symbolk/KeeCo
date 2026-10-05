@@ -116,11 +116,12 @@ function pluginResource(item: AgentPluginView): PluginCatalogResource {
   return {
     projectId: `${item.installationHandle}:${item.componentKey}`,
     dependencyId: item.pluginKey,
-    name: `${item.displayName} · ${item.componentKey}`,
+    name: item.displayName,
     description: item.description,
     operations: item.operations,
     revisionDigest: item.definitionRevisionDigest,
-    available: Boolean(item.projectionDigest && item.definitionRevisionDigest),
+    available:
+      item.selectable !== false && Boolean(item.projectionDigest && item.definitionRevisionDigest),
     plugin: item
   };
 }
@@ -190,6 +191,7 @@ function pluginDisplayName(
   dependencyId: string,
   project?: PluginCatalogResource
 ) {
+  if (project?.plugin?.displayName.trim()) return project.plugin.displayName;
   if (project?.name.trim()) return project.name;
   if (dependencyId.trim().toLowerCase() === 'memory') return '记忆（KeeCoMem）';
   return kind === 'plugin' ? '已配置插件' : '已配置技能';
@@ -417,7 +419,7 @@ export function PluginConfigSection({
   function renderSelected(
     kind: PluginSource,
     projects: PluginCatalogResource[],
-    options?: { empty?: boolean; emptyLabel?: string; label?: 'name' | 'id' }
+    options?: { empty?: boolean; emptyLabel?: string }
   ) {
     if (kind === 'skill') {
       const dependencies = spec.dependencyRequirements.filter((item) => item.kind === 'skill');
@@ -438,7 +440,6 @@ export function PluginConfigSection({
                 key={dependency.id}
                 color="purple"
                 closable={!disabled}
-                title={dependency.id}
                 onClose={() =>
                   onChange(
                     applySkillSelection(
@@ -449,9 +450,7 @@ export function PluginConfigSection({
                   )
                 }
               >
-                {options?.label === 'id'
-                  ? dependency.id
-                  : pluginDisplayName('skill', dependency.id, project)}
+                {pluginDisplayName('skill', dependency.id, project)}
               </Tag>
             );
           })}
@@ -476,12 +475,9 @@ export function PluginConfigSection({
               key={binding.id}
               color={kind === 'plugin' ? 'blue' : 'purple'}
               closable={!disabled}
-              title={binding.pluginDependencyId}
               onClose={() => onChange(removePlugin(spec, binding.id))}
             >
-              {options?.label === 'id'
-                ? binding.pluginDependencyId
-                : pluginDisplayName(kind, binding.pluginDependencyId, project)}
+              {pluginDisplayName(kind, binding.pluginDependencyId, project)}
             </Tag>
           );
         })}
@@ -623,8 +619,7 @@ export function PluginConfigSection({
             actions: (kind) => renderPluginActions(kind, 'small'),
             selected: (kind) =>
               renderSelected(kind, kind === 'plugin' ? allPluginProjects : skillProjects, {
-                emptyLabel: '未选择',
-                label: 'id'
+                emptyLabel: '未选择'
               })
           })
         : sources.map((kind) => renderPluginSource(kind))}

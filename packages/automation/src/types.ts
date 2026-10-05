@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { runBudgetSchema } from '@keeco/contracts';
 import { normalizeSchedule, scheduleSchema } from './schedule.js';
 
 export class AutomationError extends Error {
@@ -26,7 +27,15 @@ export const definitionSchema = z.strictObject({
     .default('request_approval'),
   schedule: scheduleSchema,
   enabled: z.boolean().default(false),
-  source: z.enum(['manual', 'conversation', 'agent_authored']).default('manual')
+  source: z.enum(['manual', 'conversation', 'agent_authored']).default('manual'),
+  /**
+   * B08: optional per-task execution budget forwarded into the native Run
+   * submission (partial fields merge over the ledger default). Absent keeps
+   * the ledger default; the value is part of the definition digest (binds
+   * enable approvals) and of every occurrence snapshot, so the frozen
+   * automation handoff covers it end-to-end.
+   */
+  budget: runBudgetSchema.partial().optional()
 });
 const fields = [
   'name',
@@ -36,7 +45,8 @@ const fields = [
   'permission',
   'schedule',
   'enabled',
-  'source'
+  'source',
+  'budget'
 ] as const;
 export const commandSchema = definitionSchema.partial().extend({
   idempotencyKey: z.string().trim().min(1).max(256).optional(),

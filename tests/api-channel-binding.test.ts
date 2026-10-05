@@ -127,7 +127,10 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
 
     const config = configSchema.parse({
       logging: { level: 'silent' },
-      database: fileConfig.database
+      database: fileConfig.database,
+      // The model-gateway (credentials live encrypted in the database) — the
+      // catalog routes this suite seeds through exist only with the master key.
+      secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
     });
     const built = await buildApp(config, {
       identity,
@@ -169,6 +172,61 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
       payload: { surface: 'app', tenantId: 'local' }
     });
     expect(activated.statusCode).toBe(200);
+
+    // Unified conversation admission pins a model binding at ACCEPT time (the
+    // model authority is part of admission, not just execution), and the
+    // channel lane's service actor resolves the tenant-shared default — the
+    // workspace default. Seed exactly that: grant the catalog-admin role this
+    // seeding needs, then publish ONE ownerless enabled provider+model.
+    const adminRow = await pool.query<{ id: string }>(
+      `SELECT id FROM identity_users WHERE tenant_id = 'local' AND email = 'binding@example.com'`
+    );
+    const adminId = adminRow.rows[0]?.id;
+    if (!adminId) throw new Error('binding user missing');
+    await pool.query(`UPDATE identity_users SET roles = '["tenant_admin"]'::jsonb WHERE id = $1`, [
+      adminId
+    ]);
+    await pool.query(
+      `INSERT INTO identity_user_roles (user_id, role_id)
+       SELECT $1, r.id FROM identity_roles r WHERE r.code = 'tenant_admin'
+       ON CONFLICT DO NOTHING`,
+      [adminId]
+    );
+    const seedProvider = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/model-providers',
+      headers: { cookie },
+      payload: {
+        providerKey: 'binding-seed',
+        name: 'Binding Seed',
+        baseUrl: 'http://127.0.0.1:9/v1',
+        apiKey: 'fixture-key'
+      }
+    });
+    expect(seedProvider.statusCode, seedProvider.body).toBe(201);
+    const seedModel = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/models',
+      headers: { cookie },
+      payload: {
+        providerId: seedProvider.json().data.id,
+        modelId: 'binding-default',
+        upstreamModelId: 'binding-upstream',
+        displayName: 'Binding Default'
+      }
+    });
+    expect(seedModel.statusCode, seedModel.body).toBe(201);
+    cleanup.push(async () => {
+      await pool.query(
+        `DELETE FROM model_routes WHERE provider_id IN
+           (SELECT id FROM model_providers WHERE provider_key = 'binding-seed')`
+      );
+      await pool.query(
+        `DELETE FROM models WHERE provider_id IN
+           (SELECT id FROM model_providers WHERE provider_key = 'binding-seed')`
+      );
+      await pool.query(`DELETE FROM model_providers WHERE provider_key = 'binding-seed'`);
+    });
 
     // Issue a single-use, ten-minute code (legacy wire contract).
     const issue = await built.app.inject({
@@ -237,7 +295,7 @@ describePg('channel identity binding plane wired end to end (PostgreSQL)', () =>
       headers: { 'content-type': 'application/json' },
       payload: updateBody('hello after binding')
     });
-    expect(admitted.statusCode).toBe(200);
+    expect(admitted.statusCode, admitted.body).toBe(200);
     expect(admitted.json()).toMatchObject({
       accepted: true,
       status: 'admitted',

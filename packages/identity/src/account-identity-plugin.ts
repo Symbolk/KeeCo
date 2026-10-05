@@ -1,8 +1,8 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { Pool } from 'pg';
 import { AccountIdentityService, type AccountIdentityOptions } from './account-identity.js';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     accountIdentity: AccountIdentityHost;
   }

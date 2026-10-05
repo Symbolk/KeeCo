@@ -1,7 +1,7 @@
 import { Alert, Button, Flex, Result } from 'antd';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ResolvedExperienceSurface } from '@tlaic/shared/agent';
-import { createClientRandomId, type AgentExecutionView } from '@tlaic/shared/api';
+import { createClientCorrelationToken, type AgentExecutionView } from '@tlaic/shared/api';
 import {
   useAgentExecution,
   useAgentExecutionResult,
@@ -151,5 +151,5 @@ export function ArtifactWorkspaceRuntime({
 }
 
 function createArtifactWorkspaceRequestScope(): string {
-  return createClientRandomId();
+  return createClientCorrelationToken();
 }

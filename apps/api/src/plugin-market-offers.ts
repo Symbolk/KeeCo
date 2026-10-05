@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
-import type { Pool, QueryResultRow } from 'pg';
+import type { Pool, PoolClient, QueryResultRow } from 'pg';
+import type { AgentPluginView, PluginCatalog } from '@keeco/agent-platform';
 import {
   assertTenantContext,
   digestOf,
@@ -11,6 +12,15 @@ import {
   allowedQuery,
   SignedCursorCodec
 } from './plugin-market-shared.js';
+import { reconcileAgentMarketOffers } from './plugin-market-agent-offers.js';
+import { cordisPluginOffer } from './cordis-plugin-offers.js';
+import { cordisExecutionView } from './cordis-plugin-views.js';
+import type { CordisPluginDocument } from './cordis-plugin-catalog.js';
+import {
+  reconcileSubjectPolicy,
+  type MarketPolicySource,
+  type MarketSubject
+} from './plugin-market-policies.js';
 
 /**
  * The harness offer/policy/selection engine, ported from the legacy
@@ -28,6 +38,18 @@ import {
 
 export interface OfferEngineOptions {
   pool: Pool;
+  /** The same live, actor-scoped provider catalog used by Agent candidate resolution. */
+  pluginCatalog?: PluginCatalog | null;
+  /** Enable exact tool offers only for verified Cordis-owned business views. */
+  cordisExecutionCatalog?: boolean;
+  /** Plugin-facing reads use the Cordis inventory. Candidate tool binding
+   * continues to use the separate, exact business-capability ports. */
+  cordis?: (actor: {
+    tenantId: string;
+    userId: string;
+  }) => Promise<readonly CordisPluginDocument[]>;
+  /** The saved consumer drafts own Agent/Workflow plugin slot requirements. */
+  policySource?: MarketPolicySource | null;
   /** Fail-closed tenant permission judgment (workspace.access / agent.manage). */
   authorize: (actor: { tenantId: string; userId: string }, permission: string) => Promise<boolean>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
@@ -57,13 +79,48 @@ function exactRef(value: unknown, what: string): ExactRef {
   };
 }
 
-function subjectOf(query: Record<string, string>): { kind: string; id: string } {
+function subjectOf(query: Record<string, string>): MarketSubject {
   const kind = query['subjectKind'] ?? '';
   const id = query['subjectId'] ?? '';
   if ((kind !== 'agent' && kind !== 'workflow') || id.trim() === '') {
     throw marketFail.invalid('Plugin subject is invalid.');
   }
   return { kind, id: id.trim() };
+}
+
+/** A saved selection is data, not a verified executable publication. */
+export function savedCompositionPreview(
+  document: Record<string, unknown>,
+  sourceSnapshot: Record<string, unknown>
+) {
+  const composition = {
+    selection: document['ref'],
+    policy: document['policy'],
+    slots: document['slots']
+  };
+  return {
+    selection: document['ref'],
+    policy: document['policy'],
+    sourceSnapshot,
+    compositionDigest: digestOf(composition),
+    runtime: {
+      state: 'not_prepared' as const,
+      publicationId: null,
+      reason: 'No verified executable composition has been prepared for this selection.'
+    }
+  };
+}
+
+function liveOfferAvailability(ref: ExactRef, available: boolean) {
+  return {
+    offer: ref,
+    status: available ? 'available' : 'unavailable',
+    sourceRevisionId: ref.revisionId,
+    sourceRevisionDigest: ref.digest,
+    observedAt: new Date().toISOString(),
+    reasonCode: available ? 'available' : 'source-unavailable',
+    observationDigest: digestOf({ ref, available })
+  };
 }
 
 export function registerPluginMarketOffers(
@@ -100,6 +157,87 @@ export function registerPluginMarketOffers(
     // ------------------------------------------------------------------ offers
     scope.get('/api/v1/plugin-market/offers', async (request, reply) => {
       const actor = await requirePermission(request, 'workspace.access');
+      if (options.cordis) {
+        const query = allowedQuery(request, [
+          'tenantId',
+          'source',
+          'contract',
+          'availability',
+          'pageSize',
+          'cursor'
+        ]);
+        const pageSize = parsePageSize(query['pageSize'], 50);
+        const cursor = query['cursor'] ? cursorCodec.decode(query['cursor']) : null;
+        if (cursor && (cursor['version'] !== 'cordis-v1' || typeof cursor['after'] !== 'string'))
+          throw marketFail.cursor();
+        const documents = await options.cordis(actor);
+        const executableViews =
+          options.cordisExecutionCatalog && options.pluginCatalog
+            ? await options.pluginCatalog.listPlugins(
+                { ...actor, workspaceIds: [], includeAllScopes: false },
+                0
+              )
+            : [];
+        const active =
+          options.cordisExecutionCatalog && options.pluginCatalog
+            ? await reconcileAgentMarketOffers({
+                pool,
+                catalog: options.pluginCatalog,
+                views: executableViews.filter((view) =>
+                  documents.some((document) => cordisExecutionView(document, [view]))
+                ),
+                ...actor
+              })
+            : null;
+        const items = documents
+          .map((document) => {
+            const view = cordisExecutionView(document, executableViews);
+            const offer = view
+              ? [...(active?.values() ?? [])].find(
+                  (offer) =>
+                    offer.view.installationHandle === view.installationHandle &&
+                    offer.view.componentKey === view.componentKey
+                )
+              : null;
+            if (!offer) return cordisPluginOffer(document).item;
+            const metadata = cordisPluginOffer(document).item;
+            return {
+              ...metadata,
+              latestKnown: offer.ref,
+              contract: 'harness.tool.v1',
+              assemblyClass: 'execution_extension',
+              display: offer.document['display'] as typeof metadata.display,
+              availability: liveOfferAvailability(offer.ref, true)
+            };
+          })
+          .filter(
+            (item) =>
+              (!query['source'] || item.source === query['source']) &&
+              (!query['contract'] || item.contract === query['contract']) &&
+              (!query['availability'] || item.availability.status === query['availability'])
+          )
+          .sort((a, b) => a.latestKnown.offerId.localeCompare(b.latestKnown.offerId))
+          .filter((item) => !cursor || item.latestKnown.offerId > String(cursor['after']));
+        const page = items.slice(0, pageSize);
+        return reply.send({
+          items: page,
+          nextCursor:
+            items.length > pageSize
+              ? cursorCodec.encode({
+                  version: 'cordis-v1',
+                  after: page.at(-1)!.latestKnown.offerId
+                })
+              : ''
+        });
+      }
+      const activeOffers = options.pluginCatalog
+        ? await reconcileAgentMarketOffers({
+            pool,
+            catalog: options.pluginCatalog,
+            tenantId: actor.tenantId,
+            userId: actor.userId
+          })
+        : null;
       const query = allowedQuery(request, [
         'tenantId',
         'source',
@@ -112,6 +250,13 @@ export function registerPluginMarketOffers(
       const after = query['cursor'] ? cursorCodec.decode(query['cursor']) : null;
       const filters = [actor.tenantId];
       const where: string[] = ['tenant_id = $1'];
+      if (options.pluginCatalog) {
+        filters.push(actor.userId);
+        where.push(
+          `(display->'labels'->>'market.projection' IS DISTINCT FROM 'agent-catalog/v1'
+            OR display->'labels'->>'market.audience' = $${filters.length})`
+        );
+      }
       if (query['source']) {
         filters.push(query['source']);
         where.push(`source = $${filters.length}`);
@@ -137,18 +282,33 @@ export function registerPluginMarketOffers(
       const page = hasNext ? rows.slice(0, pageSize) : rows;
       const last = page.at(-1);
       return reply.send({
-        items: page.map((row) => ({
-          display: row['display'],
-          latestKnown: {
+        items: page.map((row) => {
+          const ref = {
             offerId: row['offer_id'],
             revisionId: row['latest_revision_id'],
             digest: row['latest_digest']
-          },
-          source: row['source'],
-          contract: row['contract'],
-          assemblyClass: row['assembly_class'],
-          createdAt: new Date(String(row['created_at'])).toISOString()
-        })),
+          } as ExactRef;
+          const projected =
+            (row['display'] as { labels?: Record<string, string> })?.labels?.[
+              'market.projection'
+            ] === 'agent-catalog/v1';
+          return {
+            display: row['display'],
+            latestKnown: ref,
+            source: row['source'],
+            contract: row['contract'],
+            assemblyClass: row['assembly_class'],
+            ...(projected
+              ? {
+                  availability: liveOfferAvailability(
+                    ref,
+                    activeOffers?.get(ref.offerId)?.ref.digest === ref.digest
+                  )
+                }
+              : {}),
+            createdAt: new Date(String(row['created_at'])).toISOString()
+          };
+        }),
         nextCursor:
           hasNext && last
             ? cursorCodec.encode({
@@ -166,6 +326,18 @@ export function registerPluginMarketOffers(
         { offerId: query['offerId'], revisionId: query['revisionId'], digest: query['digest'] },
         'offer'
       );
+      if (options.cordis && ref.offerId.startsWith('cordis.')) {
+        const offer = (await options.cordis(actor))
+          .map(cordisPluginOffer)
+          .find(
+            (item) =>
+              item.item.latestKnown.offerId === ref.offerId &&
+              item.item.latestKnown.revisionId === ref.revisionId &&
+              item.item.latestKnown.digest === ref.digest
+          );
+        if (!offer) throw marketFail.notFound();
+        return reply.send(offer.detail);
+      }
       const result = await pool.query<QueryResultRow>(
         `SELECT document, created_at FROM plugin_market_offer_revisions
        WHERE tenant_id = $1 AND offer_id = $2 AND revision_id = $3 AND digest = $4`,
@@ -173,8 +345,36 @@ export function registerPluginMarketOffers(
       );
       const row = result.rows[0];
       if (!row) throw marketFail.notFound();
+      const document = row['document'] as Record<string, unknown>;
+      const visibility = document['visibility'] as Record<string, unknown> | undefined;
+      if (
+        document['runtimeProvider'] &&
+        (visibility?.['tenantId'] !== actor.tenantId || visibility['userId'] !== actor.userId)
+      )
+        throw marketFail.notFound();
+      const projected =
+        (document['display'] as { labels?: Record<string, string> } | undefined)?.labels?.[
+          'market.projection'
+        ] === 'agent-catalog/v1';
+      const active =
+        projected && options.pluginCatalog
+          ? await reconcileAgentMarketOffers({
+              pool,
+              catalog: options.pluginCatalog,
+              tenantId: actor.tenantId,
+              userId: actor.userId
+            })
+          : null;
       return reply.send({
-        offer: row['document'],
+        offer: document,
+        ...(projected
+          ? {
+              availability: liveOfferAvailability(
+                ref,
+                active?.get(ref.offerId)?.ref.digest === ref.digest
+              )
+            }
+          : {}),
         createdAt: new Date(String(row['created_at'])).toISOString()
       });
     });
@@ -210,6 +410,15 @@ export function registerPluginMarketOffers(
           )
         ).rows[0];
       } else {
+        if (options.policySource) {
+          const derived = await reconcileSubjectPolicy({
+            pool,
+            source: options.policySource,
+            tenantId: actor.tenantId,
+            subject
+          });
+          return reply.send(derived.document);
+        }
         // Current effective policy: the newest revision for the subject, else
         // the deterministic empty default (the legacy default-policy branch).
         row = (
@@ -322,15 +531,33 @@ export function registerPluginMarketOffers(
 
     const resolveSelection = async (
       tenantId: string,
-      body: Record<string, unknown>
+      userId: string,
+      body: Record<string, unknown>,
+      client?: PoolClient,
+      liveViews?: readonly AgentPluginView[] | null
     ): Promise<{ resolved: Record<string, unknown>; snapshot: Record<string, unknown> }> => {
+      const database = client ?? pool;
+      const activeOffers = options.pluginCatalog
+        ? await reconcileAgentMarketOffers({
+            pool,
+            ...(client ? { client } : {}),
+            ...(liveViews ? { views: liveViews } : {}),
+            catalog: options.pluginCatalog,
+            tenantId,
+            userId
+          })
+        : null;
       const subject = body['subject'];
       if (subject === null || typeof subject !== 'object')
         throw marketFail.invalid('Plugin subject is invalid.');
       const subjectRecord = subject as Record<string, unknown>;
       const kind = subjectRecord['kind'];
       const subjectId = subjectRecord['id'];
-      if ((kind !== 'agent' && kind !== 'workflow') || typeof subjectId !== 'string') {
+      if (
+        (kind !== 'agent' && kind !== 'workflow') ||
+        typeof subjectId !== 'string' ||
+        !subjectId.trim()
+      ) {
         throw marketFail.invalid('Plugin subject is invalid.');
       }
       const policy = exactRef(
@@ -341,8 +568,23 @@ export function registerPluginMarketOffers(
         },
         'policy'
       );
+      if (options.policySource) {
+        const current = await reconcileSubjectPolicy({
+          pool: database,
+          ...(client ? { draftClient: client } : {}),
+          source: options.policySource,
+          tenantId,
+          subject: { kind, id: subjectId }
+        });
+        if (
+          current.ref.policyId !== policy.offerId ||
+          current.ref.revisionId !== policy.revisionId ||
+          current.ref.digest !== policy.digest
+        )
+          throw marketFail.conflict('Plugin policy changed with the consumer draft.');
+      }
       const policyRow = (
-        await pool.query<QueryResultRow>(
+        await database.query<QueryResultRow>(
           `SELECT document FROM plugin_market_policies
          WHERE tenant_id = $1 AND subject_kind = $2 AND subject_id = $3
            AND policy_id = $4 AND revision_id = $5 AND digest = $6`,
@@ -358,7 +600,7 @@ export function registerPluginMarketOffers(
           policy.digest === defaultRef['digest'];
         if (!matchesDefault) throw marketFail.notFound();
         const storedPolicy = (
-          await pool.query<QueryResultRow>(
+          await database.query<QueryResultRow>(
             `SELECT 1 FROM plugin_market_policies
              WHERE tenant_id = $1 AND subject_kind = $2 AND subject_id = $3 LIMIT 1`,
             [tenantId, kind, subjectId]
@@ -377,25 +619,93 @@ export function registerPluginMarketOffers(
       const bySlot = new Map<string, Record<string, unknown>>();
       for (const intent of requested) {
         const slotId = intent['slotId'];
-        if (typeof slotId !== 'string') throw marketFail.invalid('Slot intent is invalid.');
+        if (typeof slotId !== 'string' || !slotId || bySlot.has(slotId))
+          throw marketFail.invalid('Slot intent is invalid.');
         bySlot.set(slotId, intent);
       }
+      const policySlots = new Map(
+        (policyDocument.slots ?? []).map((slot) => [String(slot['slotId'] ?? ''), slot])
+      );
+      if (
+        policySlots.size !== (policyDocument.slots ?? []).length ||
+        [...bySlot.keys()].some((slotId) => !policySlots.has(slotId))
+      )
+        throw marketFail.invalid('Selection has an unknown or duplicate policy slot.');
       const violations: Array<Record<string, unknown>> = [];
       const resolvedSlots: Array<Record<string, unknown>> = [];
-      const loadOffer = async (ref: unknown): Promise<QueryResultRow | undefined> => {
+      const loadOffer = async (
+        ref: unknown,
+        slot: Record<string, unknown>
+      ): Promise<QueryResultRow | undefined> => {
         const exact = exactRef(ref, 'offer');
-        return (
-          await pool.query<QueryResultRow>(
+        if (activeOffers) {
+          const active = activeOffers.get(exact.offerId);
+          if (
+            !active ||
+            active.ref.revisionId !== exact.revisionId ||
+            active.ref.digest !== exact.digest
+          )
+            return undefined;
+        }
+        const row = (
+          await database.query<QueryResultRow>(
             `SELECT document FROM plugin_market_offer_revisions
            WHERE tenant_id = $1 AND offer_id = $2 AND revision_id = $3 AND digest = $4`,
             [tenantId, exact.offerId, exact.revisionId, exact.digest]
           )
         ).rows[0];
+        if (!row) return undefined;
+        const offer = row['document'] as Record<string, unknown>;
+        const iface = offer['interface'] as Record<string, unknown> | undefined;
+        const provider = offer['runtimeProvider'] as Record<string, unknown> | undefined;
+        if (
+          slot['contract'] !== offer['contract'] ||
+          slot['assemblyClass'] !== offer['assemblyClass']
+        )
+          return undefined;
+        const requiredOperations = slot['requiredOperations'];
+        const allowedOperations = Array.isArray(iface?.['allowedOperations'])
+          ? (iface['allowedOperations'] as unknown[])
+          : [];
+        if (
+          requiredOperations !== undefined &&
+          (!Array.isArray(requiredOperations) ||
+            requiredOperations.some(
+              (operation) => typeof operation !== 'string' || !allowedOperations.includes(operation)
+            ))
+        )
+          return undefined;
+        const definitionDigest = slot['definitionRevisionDigest'];
+        if (
+          typeof definitionDigest === 'string' &&
+          definitionDigest !== '' &&
+          provider?.['definitionRevisionDigest'] !== definitionDigest
+        )
+          return undefined;
+        const requirements = slot['requirements'] as Record<string, unknown> | undefined;
+        if (requirements) {
+          if (
+            requirements['contract'] !== offer['contract'] ||
+            requirements['assemblyClass'] !== offer['assemblyClass'] ||
+            requirements['interfaceSchemaDigest'] !== iface?.['interfaceSchemaDigest']
+          )
+            return undefined;
+          if (
+            !Array.isArray(requirements['requiredOperations']) ||
+            (requirements['requiredOperations'] as unknown[]).some(
+              (operation) => typeof operation !== 'string' || !allowedOperations.includes(operation)
+            )
+          )
+            return undefined;
+        }
+        return row;
       };
       const selectedPairs: Array<{ slotId: string; ref: ExactRef; reason: string }> = [];
       for (const slot of policyDocument.slots ?? []) {
         const slotId = String(slot['slotId'] ?? '');
         const mode = bySlot.get(slotId)?.['mode'] ?? 'inherit';
+        if (mode !== 'inherit' && mode !== 'explicit' && mode !== 'disabled')
+          throw marketFail.invalid('Slot mode is invalid.');
         const chosen: ExactRef[] = [];
         const reasons = new Map<string, string>();
         const push = (ref: ExactRef, reason: string): void => {
@@ -409,7 +719,7 @@ export function registerPluginMarketOffers(
           if (!Array.isArray(offers)) throw marketFail.invalid('Explicit slot requires offers.');
           for (const offer of offers) {
             const ref = exactRef(offer, 'offer');
-            const row = await loadOffer(ref);
+            const row = await loadOffer(ref, slot);
             if (!row) {
               violations.push({
                 code: 'explicit-selection-unavailable',
@@ -425,7 +735,7 @@ export function registerPluginMarketOffers(
           const defaults = Array.isArray(slot['defaults']) ? (slot['defaults'] as unknown[]) : [];
           for (const def of defaults) {
             const ref = exactRef(def, 'offer');
-            const row = await loadOffer(ref);
+            const row = await loadOffer(ref, slot);
             if (!row) {
               violations.push({
                 code: 'default-unavailable',
@@ -437,22 +747,6 @@ export function registerPluginMarketOffers(
             }
             push(ref, 'default');
           }
-        }
-        const min = Number(slot['minSelections'] ?? 0);
-        const max = Number(slot['maxSelections'] ?? 0);
-        if (chosen.length < min) {
-          violations.push({
-            code: 'cardinality',
-            slotId,
-            message: 'The slot needs more selections.'
-          });
-        }
-        if (max > 0 && chosen.length > max) {
-          violations.push({
-            code: 'cardinality',
-            slotId,
-            message: 'The slot allows fewer selections.'
-          });
         }
         for (const ref of chosen)
           selectedPairs.push({
@@ -478,45 +772,29 @@ export function registerPluginMarketOffers(
           }))
         });
       }
-      // conflict rules: both sides selected → violation
       const selectedKeys = new Set(
         selectedPairs.map(
           (pair) =>
             `${pair.slotId}\u0000${pair.ref.offerId}\u0000${pair.ref.revisionId}\u0000${pair.ref.digest}`
         )
       );
-      for (const rule of policyDocument.conflictRules ?? []) {
-        const left = rule['left'] as Record<string, unknown> | undefined;
-        const right = rule['right'] as Record<string, unknown> | undefined;
-        const keyOf = (target: Record<string, unknown> | undefined): string => {
-          const slotId = String(target?.['slotId'] ?? '');
-          const offer = target?.['offer'] as Record<string, unknown> | undefined;
-          return `${slotId}\u0000${offer?.['offerId']}\u0000${offer?.['revisionId']}\u0000${offer?.['digest']}`;
-        };
-        if (selectedKeys.has(keyOf(left)) && selectedKeys.has(keyOf(right))) {
-          violations.push({
-            code: 'conflict',
-            ruleId: String(rule['ruleId'] ?? ''),
-            message: 'The selection violates a conflict rule.'
-          });
-        }
-      }
-      // dependency rules: selected without requires
+      const keyOf = (target: Record<string, unknown> | undefined): string => {
+        const slotId = String(target?.['slotId'] ?? '');
+        const offer = target?.['offer'] as Record<string, unknown> | undefined;
+        return `${slotId}\u0000${offer?.['offerId']}\u0000${offer?.['revisionId']}\u0000${offer?.['digest']}`;
+      };
+      // Dependency additions precede final conflict and cardinality checks.
       for (const rule of policyDocument.dependencyRules ?? []) {
         const selected = rule['selected'] as Record<string, unknown> | undefined;
         const requires = rule['requires'] as Record<string, unknown> | undefined;
-        const keyOf = (target: Record<string, unknown> | undefined): string => {
-          const slotId = String(target?.['slotId'] ?? '');
-          const offer = target?.['offer'] as Record<string, unknown> | undefined;
-          return `${slotId}\u0000${offer?.['offerId']}\u0000${offer?.['revisionId']}\u0000${offer?.['digest']}`;
-        };
         const autoSelect = rule['autoSelect'] === true;
         if (selectedKeys.has(keyOf(selected))) {
           if (selectedKeys.has(keyOf(requires))) continue;
           if (autoSelect && requires) {
             const slotId = String(requires['slotId'] ?? '');
             const ref = exactRef(requires['offer'], 'offer');
-            const row = await loadOffer(ref);
+            const policySlot = policySlots.get(slotId);
+            const row = policySlot ? await loadOffer(ref, policySlot) : undefined;
             if (!row) {
               violations.push({
                 code: 'dependency-missing',
@@ -539,10 +817,15 @@ export function registerPluginMarketOffers(
                 observationDigest: digestOf({ ref })
               }
             };
-            if (slot) {
+            if (slot && slot['mode'] !== 'disabled') {
               (slot['selections'] as unknown[]).push(selection);
             } else {
-              resolvedSlots.push({ slotId, mode: 'inherit', selections: [selection] });
+              violations.push({
+                code: 'dependency-missing',
+                ruleId: String(rule['ruleId'] ?? ''),
+                message: 'A dependency cannot enter a disabled or unknown slot.'
+              });
+              continue;
             }
             selectedKeys.add(keyOf(requires));
           } else {
@@ -554,6 +837,36 @@ export function registerPluginMarketOffers(
           }
         }
       }
+      for (const rule of policyDocument.conflictRules ?? []) {
+        if (
+          selectedKeys.has(keyOf(rule['left'] as Record<string, unknown> | undefined)) &&
+          selectedKeys.has(keyOf(rule['right'] as Record<string, unknown> | undefined))
+        )
+          violations.push({
+            code: 'conflict',
+            ruleId: String(rule['ruleId'] ?? ''),
+            message: 'The selection violates a conflict rule.'
+          });
+      }
+      for (const resolved of resolvedSlots) {
+        const slotId = String(resolved['slotId']);
+        const policySlot = policySlots.get(slotId)!;
+        const count = (resolved['selections'] as unknown[]).length;
+        const min = Number(policySlot['minSelections'] ?? 0);
+        const max = Number(policySlot['maxSelections'] ?? 0);
+        if (count < min || (resolved['mode'] === 'disabled' && count > 0))
+          violations.push({
+            code: 'cardinality',
+            slotId,
+            message: 'The slot needs more selections.'
+          });
+        if (max > 0 && count > max)
+          violations.push({
+            code: 'cardinality',
+            slotId,
+            message: 'The slot allows fewer selections.'
+          });
+      }
       if (violations.length > 0)
         throw marketFail.selection(
           violations,
@@ -561,18 +874,17 @@ export function registerPluginMarketOffers(
         );
       const selectionId = newId('sel');
       const revisionId = newId('rev');
+      const snapshot = { revisionId: policy.revisionId, digest: policy.digest };
       const resolved = {
         schemaVersion: 'v1',
         ref: { selectionId, revisionId, digest: 'pending' },
         subject: { kind, id: subjectId },
         policy: { policyId: policy.offerId, revisionId: policy.revisionId, digest: policy.digest },
-        sourceSnapshot: { revisionId: 'pending', digest: 'pending' },
+        sourceSnapshot: snapshot,
         slots: resolvedSlots
       };
       const digest = digestOf(resolved);
       resolved['ref'] = { selectionId, revisionId, digest };
-      const snapshot = { revisionId: policy.revisionId, digest: policy.digest };
-      resolved['sourceSnapshot'] = snapshot;
       return { resolved, snapshot };
     };
 
@@ -583,6 +895,7 @@ export function registerPluginMarketOffers(
         throw marketFail.invalid('A JSON request body is required.');
       const { resolved, snapshot } = await resolveSelection(
         actor.tenantId,
+        actor.userId,
         body as Record<string, unknown>
       );
       return reply.send({ selection: resolved, snapshot });
@@ -590,30 +903,102 @@ export function registerPluginMarketOffers(
 
     scope.post('/api/v1/plugin-market/selections', async (request, reply) => {
       const actor = await requirePermission(request, 'agent.manage');
-      const key = (request.headers['idempotency-key'] as string | undefined)?.trim() ?? '';
+      const header = request.headers['idempotency-key'];
+      const key = typeof header === 'string' ? header.trim() : '';
       if (key === '' || key.length > 256) throw marketFail.idempotency();
       const body = request.body;
-      if (body === null || typeof body !== 'object')
+      if (body === null || typeof body !== 'object' || Array.isArray(body))
         throw marketFail.invalid('A JSON request body is required.');
       const record = body as Record<string, unknown>;
-      const { resolved, snapshot } = await resolveSelection(actor.tenantId, record);
-      const ref = resolved['ref'] as ExactRef & { selectionId: string };
-      const subject = resolved['subject'] as { kind: string; id: string };
-      const policyRef = resolved['policy'] as ExactRef & { policyId: string };
       const expectedVersion = record['expectedSubjectVersion'];
+      if (
+        typeof expectedVersion !== 'number' ||
+        !Number.isSafeInteger(expectedVersion) ||
+        expectedVersion < 0
+      )
+        throw marketFail.invalid('The expected subject version is required.');
+      const rawSubject = record['subject'] as Record<string, unknown> | undefined;
+      const subject = subjectOf({
+        subjectKind: typeof rawSubject?.['kind'] === 'string' ? rawSubject['kind'] : '',
+        subjectId: typeof rawSubject?.['id'] === 'string' ? rawSubject['id'] : ''
+      });
+      if (rawSubject?.['id'] !== subject.id) throw marketFail.invalid('Plugin subject is invalid.');
+      const requestDigest = digestOf({
+        tenantId: actor.tenantId,
+        userId: actor.userId,
+        body: record
+      });
+      const readReplay = async (database: Pool | PoolClient) => {
+        const replayed = (
+          await database.query<QueryResultRow>(
+            `SELECT request_digest, response FROM plugin_market_selection_requests
+             WHERE tenant_id=$1 AND user_id=$2 AND idempotency_key=$3`,
+            [actor.tenantId, actor.userId, key]
+          )
+        ).rows[0];
+        if (!replayed) return null;
+        if (replayed['request_digest'] !== requestDigest)
+          throw marketFail.conflict(
+            'The idempotency key belongs to a different selection request.'
+          );
+        const original = replayed['response'] as Record<string, unknown>;
+        const originalSelection = original['selection'] as Record<string, unknown>;
+        const current = (
+          await database.query<QueryResultRow>(
+            `SELECT selection_id, revision_id, digest FROM plugin_market_subject_bindings
+             WHERE tenant_id=$1 AND subject_kind=$2 AND subject_id=$3`,
+            [actor.tenantId, subject.kind, subject.id]
+          )
+        ).rows[0];
+        const currentlyBound =
+          current !== undefined &&
+          current['selection_id'] === originalSelection['selectionId'] &&
+          current['revision_id'] === originalSelection['revisionId'] &&
+          current['digest'] === originalSelection['digest'];
+        return { ...original, createdRevision: false, replay: true, currentlyBound };
+      };
+      const existingReplay = await readReplay(pool);
+      if (existingReplay) return reply.send(existingReplay);
+      const liveViews = options.pluginCatalog
+        ? await options.pluginCatalog.listPlugins(
+            {
+              tenantId: actor.tenantId,
+              userId: actor.userId,
+              workspaceIds: [],
+              includeAllScopes: false
+            },
+            0
+          )
+        : null;
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+          JSON.stringify(['market-selection-request', actor.tenantId, actor.userId, key])
+        ]);
+        const replayed = await readReplay(client);
+        if (replayed) {
+          await client.query('COMMIT');
+          return reply.send(replayed);
+        }
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+          JSON.stringify(['market-selection-subject', actor.tenantId, subject.kind, subject.id])
+        ]);
+        const { resolved, snapshot } = await resolveSelection(
+          actor.tenantId,
+          actor.userId,
+          record,
+          client,
+          liveViews
+        );
+        const ref = resolved['ref'] as ExactRef & { selectionId: string };
+        const policyRef = resolved['policy'] as ExactRef & { policyId: string };
         const existing = await client.query<QueryResultRow>(
           `SELECT generation FROM plugin_market_subject_bindings
          WHERE tenant_id = $1 AND subject_kind = $2 AND subject_id = $3 FOR UPDATE`,
           [actor.tenantId, subject.kind, subject.id]
         );
-        if (
-          typeof expectedVersion === 'number' &&
-          expectedVersion > 0 &&
-          Number(existing.rows[0]?.['generation'] ?? 0) !== expectedVersion
-        ) {
+        if (Number(existing.rows[0]?.['generation'] ?? 0) !== expectedVersion) {
           throw marketFail.conflict('The subject changed since the request.');
         }
         await client.query(
@@ -632,13 +1017,14 @@ export function registerPluginMarketOffers(
           ]
         );
         const generation = Number(existing.rows[0]?.['generation'] ?? 0) + 1;
-        await client.query(
+        const binding = await client.query<QueryResultRow>(
           `INSERT INTO plugin_market_subject_bindings
            (tenant_id, subject_kind, subject_id, selection_id, revision_id, digest, generation, updated_at)
          VALUES ($1,$2,$3,$4,$5,$6,$7,now())
          ON CONFLICT (tenant_id, subject_kind, subject_id) DO UPDATE SET
            selection_id = EXCLUDED.selection_id, revision_id = EXCLUDED.revision_id,
-           digest = EXCLUDED.digest, generation = EXCLUDED.generation, updated_at = now()`,
+           digest = EXCLUDED.digest, generation = EXCLUDED.generation, updated_at = now()
+         RETURNING updated_at`,
           [
             actor.tenantId,
             subject.kind,
@@ -649,8 +1035,7 @@ export function registerPluginMarketOffers(
             generation
           ]
         );
-        await client.query('COMMIT');
-        return reply.code(201).send({
+        const response = {
           selection: ref,
           policy: {
             policyId: policyRef.policyId,
@@ -658,14 +1043,44 @@ export function registerPluginMarketOffers(
             digest: policyRef.digest
           },
           sourceSnapshot: snapshot,
-          binding: { selection: ref, generation, updatedAt: new Date().toISOString() },
+          binding: {
+            selection: ref,
+            generation,
+            updatedAt: new Date(String(binding.rows[0]?.['updated_at'])).toISOString()
+          },
           createdRevision: true,
           replay: false,
           currentlyBound: true
-        });
-      } catch (error) {
-        await client.query('ROLLBACK').catch(() => undefined);
-        throw error;
+        };
+        await client.query(
+          `INSERT INTO plugin_market_selection_requests
+           (tenant_id,user_id,idempotency_key,request_digest,subject_kind,subject_id,
+            selection_id,revision_id,digest,response)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+          [
+            actor.tenantId,
+            actor.userId,
+            key,
+            requestDigest,
+            subject.kind,
+            subject.id,
+            ref.selectionId,
+            ref.revisionId,
+            ref.digest,
+            JSON.stringify(response)
+          ]
+        );
+        await client.query('COMMIT');
+        return reply.code(201).send(response);
+      } catch (cause) {
+        try {
+          await client.query('ROLLBACK');
+        } catch (rollbackError) {
+          throw new AggregateError([cause, rollbackError], 'Selection rollback failed', {
+            cause: rollbackError
+          });
+        }
+        throw cause;
       } finally {
         client.release();
       }
@@ -681,12 +1096,12 @@ export function registerPluginMarketOffers(
         subjectKind: String((record['subject'] as Record<string, unknown>)?.['kind'] ?? ''),
         subjectId: String((record['subject'] as Record<string, unknown>)?.['id'] ?? '')
       });
-      const selectionRef = record['selection'] as Record<string, unknown>;
+      const selectionRef = record['selection'] as Record<string, unknown> | undefined;
       const ref = exactRef(
         {
-          offerId: selectionRef['selectionId'],
-          revisionId: selectionRef['revisionId'],
-          digest: selectionRef['digest']
+          offerId: selectionRef?.['selectionId'],
+          revisionId: selectionRef?.['revisionId'],
+          digest: selectionRef?.['digest']
         },
         'selection'
       );
@@ -701,24 +1116,7 @@ export function registerPluginMarketOffers(
       if (!row) throw marketFail.notFound();
       const document = row['document'] as Record<string, unknown>;
       const snapshot = row['source_snapshot'] as Record<string, string>;
-      const composition = {
-        selection: document['ref'],
-        policy: document['policy'],
-        slots: document['slots']
-      };
-      const compositionDigest = digestOf(composition);
-      return reply.send({
-        selection: document['ref'],
-        policy: document['policy'],
-        sourceSnapshot: snapshot,
-        compositionDigest,
-        structuralRevisionId: newId('struct'),
-        structuralRevisionDigest: digestOf({ compositionDigest, kind: 'structural' }),
-        executionPlanId: newId('plan'),
-        executionPlanRevision: 1,
-        executionPlanDigest: digestOf({ compositionDigest, kind: 'execution' }),
-        violations: []
-      });
+      return reply.send(savedCompositionPreview(document, snapshot));
     });
   });
 }

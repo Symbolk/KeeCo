@@ -5,6 +5,7 @@ export * from './domain/toolInput.js';
 export * from './store/port.js';
 export * from './store/memory.js';
 export * from './store/pg.js';
+export * from './store/session-authorization.js';
 export * from './store/pg-publications.js';
 export * from './execution/model.js';
 export * from './execution/binding.js';

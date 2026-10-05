@@ -10,7 +10,8 @@ import {
   type AcpAgentProfile,
   type AcpAuthorizationPort,
   type AcpObservationSink,
-  type AcpProtocolStore
+  type AcpProtocolStore,
+  type AcpSessionProjection
 } from '@keeco/protocol-acp';
 
 /**
@@ -54,6 +55,15 @@ export interface AcpServeDeps {
   readonly protocolStore: AcpProtocolStore;
   readonly history?: RunHistoryReader | null;
   readonly executionScope?: { readonly tenantId: string; readonly workspaceId: string } | null;
+  /** B08 single-loop routing after a durable accept (R09.2; absent = legacy). */
+  readonly routeRun?: (run: {
+    readonly id: string;
+    readonly tenantId: string;
+  }) => Promise<'bridge' | 'legacy' | 'unrouted'>;
+  /** P11/V94 bridge-loop convergence after a durable cancel (best-effort). */
+  readonly cancelBridgedRun?: (runId: string) => Promise<boolean>;
+  /** US11 unified-Session projection (see AcpAgentRoleDeps.sessionProjection). */
+  readonly sessionProjection?: AcpSessionProjection | null;
   readonly observe?: AcpObservationSink | null;
   readonly now?: () => Date;
 }
@@ -78,8 +88,11 @@ export function createAcpServeRole(config: AcpServeConfigInput, deps: AcpServeDe
     protocolStore: deps.protocolStore,
     ...(deps.history !== undefined ? { history: deps.history } : {}),
     ...(deps.executionScope !== undefined ? { executionScope: deps.executionScope } : {}),
+    ...(deps.routeRun !== undefined ? { routeRun: deps.routeRun } : {}),
+    ...(deps.cancelBridgedRun !== undefined ? { cancelBridgedRun: deps.cancelBridgedRun } : {}),
     // C4: serving over stdio REQUIRES a host admission handle.
     admission: { authority, required: true },
+    ...(deps.sessionProjection !== undefined ? { sessionProjection: deps.sessionProjection } : {}),
     config: {
       agentInfo: config.agentInfo,
       profile: config.profile,

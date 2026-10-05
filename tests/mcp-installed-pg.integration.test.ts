@@ -39,6 +39,11 @@ const code = async (work: Promise<unknown>): Promise<string> => {
   }
 };
 
+// §20.4 trusted-input rebuild: the three retired candidate mirrors
+// (P25d-install/P25d-mcp/P25d-mcp-installed) were each promoted verbatim
+// (header comments only) into production migrations 0047/0048/0049 by root on
+// 2026-09-20 — the schema comes from the migration chain, never from the
+// deleted docs tree, so no mirror-presence skip gate remains.
 describePg(
   'installed MCP owner on PostgreSQL: candidate DDL, restart resume, durable fences',
   () => {
@@ -75,9 +80,9 @@ describePg(
         'migrations/0012_plugin_platform.sql',
         'migrations/0122_plugin_transition_states.sql',
         'migrations/0014_artifacts.sql',
-        'docs/verification/P25d-install-schema.sql',
-        'docs/verification/P25d-mcp-schema.sql',
-        'docs/verification/P25d-mcp-installed-schema.sql'
+        'migrations/0047_plugin_standard_install.sql',
+        'migrations/0048_protocol_mcp_intents.sql',
+        'migrations/0049_mcp_installed.sql'
       ])
         await pool.query(await readFile(resolve(path), 'utf8'));
       peer = await loopbackPeer();

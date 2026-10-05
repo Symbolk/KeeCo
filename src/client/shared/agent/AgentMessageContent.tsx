@@ -38,6 +38,7 @@ import 'prismjs/components/prism-typescript';
 import 'prismjs/components/prism-yaml';
 import ReactMarkdown, { defaultUrlTransform, type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
+import { remarkLineBreakTags } from './remarkLineBreakTags';
 import { AskHumanHelpCard, parseAskHumanHelpSchema } from './AskHumanHelpCard';
 import { MessageFileCard } from './MessageFileCard';
 import { MessageFileGroup, type GroupedFile } from './MessageFileGroup';
@@ -481,27 +482,6 @@ function MarkdownTable({ children, ...props }: TableHTMLAttributes<HTMLTableElem
       </div>
     </div>
   );
-}
-
-interface MarkdownNode {
-  type: string;
-  value?: string;
-  children?: MarkdownNode[];
-}
-
-function remarkLineBreakTags() {
-  function visit(node: MarkdownNode) {
-    if (!node.children) return;
-    node.children = node.children.map((child) => {
-      // Recognize only a plain break token. Code, escaped text and arbitrary
-      // HTML retain ReactMarkdown's existing safe rendering behavior.
-      if (child.type === 'html' && /^<br\s*\/?>$/i.test(child.value ?? ''))
-        return { type: 'break' };
-      visit(child);
-      return child;
-    });
-  }
-  return visit;
 }
 
 function MarkdownMessage({ content }: { content: string }) {

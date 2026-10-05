@@ -1,4 +1,6 @@
 import { Modal, Popover } from 'antd';
+import { createPortal } from 'react-dom';
+import { useDesktopStyle } from '../systemAppearance/preferences';
 import {
   ArrowUp,
   AtSign,
@@ -474,6 +476,10 @@ export function AgentInputComposer({
 }: AgentInputComposerProps) {
   const voiceHelpModalWidth = useResponsiveModalWidth('32vw');
   const enabled = { ...defaultFeatures, ...features };
+  const visibleRuntimeMode =
+    runtimeModes?.selected?.id !== runtimeModes?.catalog?.defaultId
+      ? runtimeModes?.selected
+      : undefined;
   const ownInputRef = useRef<HTMLTextAreaElement>(null);
   const composerInputRef = inputRef ?? ownInputRef;
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -817,9 +823,11 @@ export function AgentInputComposer({
   const activeModelProvider =
     modelProviders.find((provider) => provider.key === modelProviderKey) ?? modelProviders[0];
   const normalizedModelSearch = modelSearch.trim().toLocaleLowerCase();
-  const filteredProviderModels = (activeModelProvider?.models ?? []).filter(
-    (option) => !normalizedModelSearch || option.searchText.includes(normalizedModelSearch)
-  );
+  const filteredProviderModels = normalizedModelSearch
+    ? modelOptions.filter(
+        (option) => !option.system && option.searchText.includes(normalizedModelSearch)
+      )
+    : (activeModelProvider?.models ?? []);
 
   const composerTrigger = enabled.extensions
     ? findComposerTrigger(value, caretRef.current || value.length)
@@ -1355,30 +1363,30 @@ export function AgentInputComposer({
               value={value}
               wrapperClassName="agent-home-composer-input-stack"
               before={
-                runtimeModes?.selected ||
+                visibleRuntimeMode ||
                 selectedParticipants.length ||
                 contentReferences.length ||
                 messageReferences.length ||
                 attachments.length ? (
                   <>
-                    {runtimeModes?.selected ? (
+                    {visibleRuntimeMode ? (
                       <div className="agent-home-composer-context">
                         <span
                           className="agent-home-composer-mode"
                           role="status"
                           aria-label="已选执行机制"
-                          title={runtimeModes.selected.mechanism.idea}
+                          title={visibleRuntimeMode.mechanism.idea}
                         >
                           <WandSparkles size={13} aria-hidden />
                           <span className="agent-home-composer-mode-label">机制</span>
                           <span className="agent-home-composer-mode-name">
-                            {runtimeModes.selected.name}
+                            {visibleRuntimeMode.name}
                           </span>
-                          {runtimeModes.onReset ? (
+                          {runtimeModes?.onReset ? (
                             <button
                               type="button"
                               className="agent-home-composer-mode-remove"
-                              aria-label={`移除执行机制 ${runtimeModes.selected.name}，使用默认机制`}
+                              aria-label={`移除执行机制 ${visibleRuntimeMode.name}，使用默认机制`}
                               title="使用默认机制"
                               onClick={runtimeModes.onReset}
                             >
@@ -1558,192 +1566,194 @@ export function AgentInputComposer({
               onValueChange={onValueChange}
             />
             {composerPaletteKind ? (
-              <div
-                ref={paletteRef}
-                className={`agent-home-composer-palette${plusCascadeOpen ? ' is-cascade' : ''}`}
-                role={plusCascadeOpen ? 'menu' : 'listbox'}
-                aria-label={
-                  composerPaletteKind === 'plus'
-                    ? '添加内容'
-                    : composerPaletteKind === 'mention'
-                      ? '选择智能体'
-                      : '选择快捷指令'
-                }
-              >
-                {plusCascadeOpen ? null : (
-                  <header>
-                    <strong>
-                      {composerPaletteKind === 'plus'
-                        ? '+ 添加内容'
-                        : composerPaletteKind === 'mention'
-                          ? '@ 指定智能体'
-                          : '/ 快捷指令'}
-                    </strong>
-                    <span>
-                      {composerPaletteKind === 'plus'
-                        ? '添加文件、图片，指定智能体，或选择执行机制'
-                        : composerPaletteKind === 'mention'
-                          ? '将请求交给明确的执行者'
-                          : '选择执行机制，或插入常用任务模板'}
-                    </span>
-                  </header>
-                )}
-                {composerPaletteKind === 'mention' ? (
-                  mentionSuggestions.length ? (
-                    <div className="agent-home-palette-options">
-                      {mentionSuggestions.map((agent) => (
-                        <ComposerPaletteOption
-                          key={agent.id}
-                          icon={Bot}
-                          name={agent.name}
-                          description={agent.description || '指定此智能体完成请求'}
-                          selected={selectedParticipants.some(
-                            (item) => item.kind === 'agent' && item.id === agent.id
-                          )}
-                          onSelect={() => selectMention(agent)}
-                        />
-                      ))}
-                    </div>
-                  ) : (
-                    <p className="agent-home-palette-empty">没有匹配的智能体</p>
-                  )
-                ) : plusCascadeOpen ? (
-                  <ComposerPlusCascade
-                    extensionActions={extensionActions}
-                    onSelectExtension={(action) => {
-                      dismissComposerTrigger();
-                      action.onSelect();
-                    }}
-                    fileVisible={fileOptionVisible}
-                    agentsEnabled={enabled.agents}
-                    agentsLoading={agentsLoading}
-                    agents={agents}
-                    selectedParticipants={selectedParticipants}
-                    skillsEnabled={enabled.quickCommands}
-                    collaborationMode={collaborationMode}
-                    runtimeModes={runtimeModes}
-                    onCloseMode={closeRuntimeModeMenu}
-                    commands={commands}
-                    openKey={plusCascadeKey}
-                    onOpenKeyChange={setPlusCascadeKey}
-                    onAttach={handleAttachmentSelect}
-                    onSelectAgent={selectMention}
-                    onSelectMode={selectCollaborationMode}
-                    onSelectCommand={selectComposerCommand}
-                    onSelectSkill={selectQuickCommand}
-                  />
-                ) : (
-                  <div className="agent-home-palette-groups">
-                    {composerPaletteKind === 'plus'
-                      ? extensionActions
-                          .filter((action) =>
-                            matchesComposerQuery(
-                              normalizedTriggerQuery,
-                              action.label,
-                              action.description
-                            )
-                          )
-                          .map((action) => (
-                            <ComposerPaletteOption
-                              key={action.id}
-                              icon={action.icon}
-                              name={action.label}
-                              description={action.description}
-                              disabled={action.disabled}
-                              onSelect={() => {
-                                dismissComposerTrigger();
-                                action.onSelect();
-                              }}
-                            />
-                          ))
-                      : null}
-                    {composerPaletteKind === 'plus' && fileOptionVisible ? (
-                      <section aria-label="附件">
-                        <div className="agent-home-palette-options compact">
+              <ComposerPalettePortal>
+                <div
+                  ref={paletteRef}
+                  className={`agent-home-composer-palette${plusCascadeOpen ? ' is-cascade' : ''}`}
+                  role={plusCascadeOpen ? 'menu' : 'listbox'}
+                  aria-label={
+                    composerPaletteKind === 'plus'
+                      ? '添加内容'
+                      : composerPaletteKind === 'mention'
+                        ? '选择智能体'
+                        : '选择快捷指令'
+                  }
+                >
+                  {plusCascadeOpen ? null : (
+                    <header>
+                      <strong>
+                        {composerPaletteKind === 'plus'
+                          ? '+ 添加内容'
+                          : composerPaletteKind === 'mention'
+                            ? '@ 指定智能体'
+                            : '/ 快捷指令'}
+                      </strong>
+                      <span>
+                        {composerPaletteKind === 'plus'
+                          ? '添加文件、图片，指定智能体，或选择执行机制'
+                          : composerPaletteKind === 'mention'
+                            ? '将请求交给明确的执行者'
+                            : '选择执行机制，或插入常用任务模板'}
+                      </span>
+                    </header>
+                  )}
+                  {composerPaletteKind === 'mention' ? (
+                    mentionSuggestions.length ? (
+                      <div className="agent-home-palette-options">
+                        {mentionSuggestions.map((agent) => (
                           <ComposerPaletteOption
-                            icon={Paperclip}
-                            name="附件"
-                            description="添加本轮消息所需的文件、图片或文档"
-                            onSelect={handleAttachmentSelect}
+                            key={agent.id}
+                            icon={Bot}
+                            name={agent.name}
+                            description={agent.description || '指定此智能体完成请求'}
+                            selected={selectedParticipants.some(
+                              (item) => item.kind === 'agent' && item.id === agent.id
+                            )}
+                            onSelect={() => selectMention(agent)}
                           />
-                        </div>
-                      </section>
-                    ) : null}
-                    {composerPaletteKind === 'plus' && enabled.agents ? (
-                      <section aria-label="智能体">
-                        <h3>智能体</h3>
-                        {agentsLoading ? (
-                          <p className="agent-home-palette-empty">正在加载…</p>
-                        ) : agents.length === 0 ? (
-                          <p className="agent-home-palette-empty">暂无可用的智能体</p>
-                        ) : mentionSuggestions.length === 0 ? (
-                          <p className="agent-home-palette-empty">没有匹配的智能体</p>
-                        ) : (
-                          <div className="agent-home-palette-options compact">
-                            {mentionSuggestions.map((agent) => (
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="agent-home-palette-empty">没有匹配的智能体</p>
+                    )
+                  ) : plusCascadeOpen ? (
+                    <ComposerPlusCascade
+                      extensionActions={extensionActions}
+                      onSelectExtension={(action) => {
+                        dismissComposerTrigger();
+                        action.onSelect();
+                      }}
+                      fileVisible={fileOptionVisible}
+                      agentsEnabled={enabled.agents}
+                      agentsLoading={agentsLoading}
+                      agents={agents}
+                      selectedParticipants={selectedParticipants}
+                      skillsEnabled={enabled.quickCommands}
+                      collaborationMode={collaborationMode}
+                      runtimeModes={runtimeModes}
+                      onCloseMode={closeRuntimeModeMenu}
+                      commands={commands}
+                      openKey={plusCascadeKey}
+                      onOpenKeyChange={setPlusCascadeKey}
+                      onAttach={handleAttachmentSelect}
+                      onSelectAgent={selectMention}
+                      onSelectMode={selectCollaborationMode}
+                      onSelectCommand={selectComposerCommand}
+                      onSelectSkill={selectQuickCommand}
+                    />
+                  ) : (
+                    <div className="agent-home-palette-groups">
+                      {composerPaletteKind === 'plus'
+                        ? extensionActions
+                            .filter((action) =>
+                              matchesComposerQuery(
+                                normalizedTriggerQuery,
+                                action.label,
+                                action.description
+                              )
+                            )
+                            .map((action) => (
                               <ComposerPaletteOption
-                                key={agent.id}
-                                icon={Bot}
-                                name={agent.name}
-                                description={agent.description || '指定此智能体完成请求'}
-                                selected={selectedParticipants.some(
-                                  (item) => item.kind === 'agent' && item.id === agent.id
-                                )}
-                                onSelect={() => selectMention(agent)}
+                                key={action.id}
+                                icon={action.icon}
+                                name={action.label}
+                                description={action.description}
+                                disabled={action.disabled}
+                                onSelect={() => {
+                                  dismissComposerTrigger();
+                                  action.onSelect();
+                                }}
+                              />
+                            ))
+                        : null}
+                      {composerPaletteKind === 'plus' && fileOptionVisible ? (
+                        <section aria-label="附件">
+                          <div className="agent-home-palette-options compact">
+                            <ComposerPaletteOption
+                              icon={Paperclip}
+                              name="附件"
+                              description="添加本轮消息所需的文件、图片或文档"
+                              onSelect={handleAttachmentSelect}
+                            />
+                          </div>
+                        </section>
+                      ) : null}
+                      {composerPaletteKind === 'plus' && enabled.agents ? (
+                        <section aria-label="智能体">
+                          <h3>智能体</h3>
+                          {agentsLoading ? (
+                            <p className="agent-home-palette-empty">正在加载…</p>
+                          ) : agents.length === 0 ? (
+                            <p className="agent-home-palette-empty">暂无可用的智能体</p>
+                          ) : mentionSuggestions.length === 0 ? (
+                            <p className="agent-home-palette-empty">没有匹配的智能体</p>
+                          ) : (
+                            <div className="agent-home-palette-options compact">
+                              {mentionSuggestions.map((agent) => (
+                                <ComposerPaletteOption
+                                  key={agent.id}
+                                  icon={Bot}
+                                  name={agent.name}
+                                  description={agent.description || '指定此智能体完成请求'}
+                                  selected={selectedParticipants.some(
+                                    (item) => item.kind === 'agent' && item.id === agent.id
+                                  )}
+                                  onSelect={() => selectMention(agent)}
+                                />
+                              ))}
+                            </div>
+                          )}
+                        </section>
+                      ) : null}
+                      {runtimeModes ? (
+                        <section aria-label="执行机制">
+                          <RuntimeModeMenu
+                            control={runtimeModes}
+                            query={normalizedTriggerQuery}
+                            onClose={closeRuntimeModeMenu}
+                          />
+                        </section>
+                      ) : null}
+                      {orchestrationModeSuggestions.length ? (
+                        <section aria-label="执行机制">
+                          <h3>执行机制</h3>
+                          <div className="agent-home-palette-options compact">
+                            {orchestrationModeSuggestions.map((option) => {
+                              const CollaborationModeIcon = collaborationModeIcons[option];
+                              return (
+                                <ComposerPaletteOption
+                                  key={option}
+                                  icon={CollaborationModeIcon}
+                                  name={collaborationModeLabels[option]}
+                                  description={collaborationModeDescriptions[option]}
+                                  selected={collaborationMode === option}
+                                  onSelect={() => selectCollaborationMode(option)}
+                                />
+                              );
+                            })}
+                          </div>
+                        </section>
+                      ) : null}
+                      {skillCommandSuggestions.length ? (
+                        <section aria-label="技能">
+                          <h3>技能</h3>
+                          <div className="agent-home-palette-options compact">
+                            {skillCommandSuggestions.map((command) => (
+                              <ComposerPaletteOption
+                                key={command.id}
+                                icon={Sparkles}
+                                name={`/${command.name}`}
+                                description={command.description}
+                                onSelect={() => selectQuickCommand(command)}
                               />
                             ))}
                           </div>
-                        )}
-                      </section>
-                    ) : null}
-                    {runtimeModes ? (
-                      <section aria-label="执行机制">
-                        <RuntimeModeMenu
-                          control={runtimeModes}
-                          query={normalizedTriggerQuery}
-                          onClose={closeRuntimeModeMenu}
-                        />
-                      </section>
-                    ) : null}
-                    {orchestrationModeSuggestions.length ? (
-                      <section aria-label="执行机制">
-                        <h3>执行机制</h3>
-                        <div className="agent-home-palette-options compact">
-                          {orchestrationModeSuggestions.map((option) => {
-                            const CollaborationModeIcon = collaborationModeIcons[option];
-                            return (
-                              <ComposerPaletteOption
-                                key={option}
-                                icon={CollaborationModeIcon}
-                                name={collaborationModeLabels[option]}
-                                description={collaborationModeDescriptions[option]}
-                                selected={collaborationMode === option}
-                                onSelect={() => selectCollaborationMode(option)}
-                              />
-                            );
-                          })}
-                        </div>
-                      </section>
-                    ) : null}
-                    {skillCommandSuggestions.length ? (
-                      <section aria-label="技能">
-                        <h3>技能</h3>
-                        <div className="agent-home-palette-options compact">
-                          {skillCommandSuggestions.map((command) => (
-                            <ComposerPaletteOption
-                              key={command.id}
-                              icon={Sparkles}
-                              name={`/${command.name}`}
-                              description={command.description}
-                              onSelect={() => selectQuickCommand(command)}
-                            />
-                          ))}
-                        </div>
-                      </section>
-                    ) : null}
-                  </div>
-                )}
-              </div>
+                        </section>
+                      ) : null}
+                    </div>
+                  )}
+                </div>
+              </ComposerPalettePortal>
             ) : null}
             {enabled.model && modelsError ? (
               <div className="agent-home-model-error" role="alert">
@@ -1779,11 +1789,7 @@ export function AgentInputComposer({
                       placement="topLeft"
                       arrow={false}
                       classNames={{ root: 'agent-home-permission-popover' }}
-                      getPopupContainer={(triggerNode) =>
-                        triggerNode.closest<HTMLElement>('.agent-home-composer') ??
-                        triggerNode.parentElement ??
-                        document.body
-                      }
+                      getPopupContainer={() => document.body}
                       content={
                         <div
                           className="agent-home-permission-panel"
@@ -1910,9 +1916,7 @@ export function AgentInputComposer({
                       placement="topLeft"
                       arrow={false}
                       classNames={{ root: 'agent-home-model-popover-shell' }}
-                      getPopupContainer={(triggerNode) =>
-                        triggerNode.closest<HTMLElement>('.app-site-shell') ?? document.body
-                      }
+                      getPopupContainer={() => document.body}
                       content={
                         <div className="agent-home-model-menu" role="menu" aria-label="协作偏好">
                           {modelMenuView === 'root' || modelMenuView === 'model' ? (
@@ -1958,7 +1962,7 @@ export function AgentInputComposer({
                               })}
                               {parameterProfile ? (
                                 <div className="agent-home-model-advanced">
-                                  <span>由 ModelHub · {parameterProfile?.revision}</span>
+                                  <span>参数选项由模型配置提供</span>
                                   <ChevronUp size={14} aria-hidden />
                                 </div>
                               ) : null}
@@ -2048,7 +2052,7 @@ export function AgentInputComposer({
                                         <input
                                           type="search"
                                           aria-label="搜索模型"
-                                          placeholder="搜索模型名称或调用 ID"
+                                          placeholder="搜索模型名称"
                                           value={modelSearch}
                                           onChange={(event) => setModelSearch(event.target.value)}
                                           onKeyDown={(event) => event.stopPropagation()}
@@ -2057,18 +2061,22 @@ export function AgentInputComposer({
                                       <div
                                         className="agent-home-model-choice-list"
                                         role="group"
-                                        aria-label={activeModelProvider?.name ?? '模型'}
+                                        aria-label={
+                                          normalizedModelSearch
+                                            ? '模型搜索结果'
+                                            : (activeModelProvider?.name ?? '模型')
+                                        }
                                       >
-                                        {activeModelProvider?.warning ? (
+                                        {!normalizedModelSearch && activeModelProvider?.warning ? (
                                           <p className="agent-home-model-empty" role="alert">
                                             {activeModelProvider.warning}
                                           </p>
                                         ) : null}
-                                        {activeModelProvider?.loading ? (
+                                        {!normalizedModelSearch && activeModelProvider?.loading ? (
                                           <p className="agent-home-model-empty" role="status">
                                             正在加载该供应商的模型…
                                           </p>
-                                        ) : activeModelProvider?.error ? (
+                                        ) : !normalizedModelSearch && activeModelProvider?.error ? (
                                           <div className="agent-home-model-empty" role="alert">
                                             <p>{activeModelProvider.error}</p>
                                             <button
@@ -2117,17 +2125,27 @@ export function AgentInputComposer({
                                               ? '模型列表加载失败'
                                               : modelsLoading
                                                 ? '正在加载模型…'
-                                                : activeModelProvider?.personal &&
-                                                    !activeModelProvider.modelsLoaded
-                                                  ? '点击供应商加载模型'
+                                                : normalizedModelSearch
+                                                  ? '没有匹配的模型'
                                                   : activeModelProvider?.personal &&
-                                                      !normalizedModelSearch
-                                                    ? '供应商暂未返回可用模型，点击供应商可重新加载'
-                                                    : activeModelProvider
-                                                      ? '没有匹配的模型'
-                                                      : '暂无可用模型'}
+                                                      !activeModelProvider.modelsLoaded
+                                                    ? '点击供应商加载模型'
+                                                    : activeModelProvider?.personal &&
+                                                        !normalizedModelSearch
+                                                      ? '供应商暂未返回可用模型，点击供应商可重新加载'
+                                                      : activeModelProvider
+                                                        ? '没有匹配的模型'
+                                                        : '暂无可用模型'}
                                           </p>
                                         )}
+                                        {normalizedModelSearch &&
+                                        modelProviders.some(
+                                          (provider) => provider.personal && !provider.modelsLoaded
+                                        ) ? (
+                                          <p className="agent-home-model-empty">
+                                            搜索已加载的模型；个人供应商可点击加载更多模型。
+                                          </p>
+                                        ) : null}
                                       </div>
                                     </div>
                                   </div>
@@ -2944,4 +2962,10 @@ function composerAttachmentIcon(kind: ComposerAttachmentKind): LucideIcon {
     default:
       return Paperclip;
   }
+}
+
+/** Escape glass cards and application windows that clip or contain overlays. */
+function ComposerPalettePortal({ children }: { children: ReactNode }) {
+  const { style } = useDesktopStyle();
+  return style === 'ios' || style === 'android' ? createPortal(children, document.body) : children;
 }

@@ -29,7 +29,7 @@ export default function MemorySessionsPanel({
       <section>
         <Typography.Title level={5}>Session（{sessions.length}）</Typography.Title>
         <Typography.Paragraph type="secondary" style={{ marginTop: 0 }}>
-          只展示可见消息正文，不拆进时间轴，也不会推送到记忆插件。
+          只展示可见消息正文，不拆进时间轴，也不会推送到记忆连接。
         </Typography.Paragraph>
         {sessions.length ? (
           sessions.map((item) => (

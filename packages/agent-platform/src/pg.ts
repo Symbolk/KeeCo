@@ -69,13 +69,16 @@ import {
 import {
   decodePluginProviderRevisionSnapshot,
   decodePluginResolutionSnapshot,
+  decodeWorkflowPluginResolutionSnapshot,
   encodePluginProviderRevisionSnapshot,
-  encodePluginResolutionSnapshot
+  encodePluginResolutionSnapshot,
+  encodeWorkflowPluginResolutionSnapshot
 } from './plugin-resolution.js';
 import type {
   PluginDefinitionRecord,
   PluginProviderRevisionRecord,
-  PluginResolutionRecord
+  PluginResolutionRecord,
+  WorkflowPluginResolutionRecord
 } from './plugin-resolution.js';
 import {
   decodeCandidateConfigurationSnapshot,
@@ -452,9 +455,13 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return result.rows.map(toAgent);
   }
 
-  async getDraft(tenantId: string, agentId: string): Promise<AgentDraftRecord | null> {
-    const result = await this.pool.query<DraftRow>(
-      'SELECT * FROM agent_drafts WHERE tenant_id = $1 AND agent_id = $2',
+  async getDraft(
+    tenantId: string,
+    agentId: string,
+    options?: { client: PoolClient; lock: 'share' }
+  ): Promise<AgentDraftRecord | null> {
+    const result = await (options?.client ?? this.pool).query<DraftRow>(
+      `SELECT * FROM agent_drafts WHERE tenant_id = $1 AND agent_id = $2${options ? ' FOR SHARE' : ''}`,
       [tenantId, agentId]
     );
     const row = result.rows[0];
@@ -1198,10 +1205,11 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
 
   async getWorkflowDraft(
     tenantId: string,
-    workflowId: string
+    workflowId: string,
+    options?: { client: PoolClient; lock: 'share' }
   ): Promise<WorkflowDraftRecord | null> {
-    const result = await this.pool.query<WorkflowDraftRow>(
-      'SELECT * FROM workflow_drafts WHERE tenant_id = $1 AND workflow_id = $2',
+    const result = await (options?.client ?? this.pool).query<WorkflowDraftRow>(
+      `SELECT * FROM workflow_drafts WHERE tenant_id = $1 AND workflow_id = $2${options ? ' FOR SHARE' : ''}`,
       [tenantId, workflowId]
     );
     const row = result.rows[0];
@@ -1522,37 +1530,109 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return result.rows.map(toWorkflowDecision);
   }
 
-  async insertWorkflowRelease(
-    release: WorkflowProductionReleaseRecord
-  ): Promise<WorkflowProductionReleaseRecord | null> {
-    const result = await this.pool.query<WorkflowReleaseRow>(
-      `INSERT INTO workflow_production_releases
+  async commitWorkflowPublication(
+    release: WorkflowProductionReleaseRecord,
+    runtimeRevision: WorkflowRuntimeRevisionRecord
+  ): Promise<{
+    release: WorkflowProductionReleaseRecord;
+    runtimeRevision: WorkflowRuntimeRevisionRecord;
+    replayed: boolean;
+  }> {
+    if (
+      runtimeRevision.tenantId !== release.tenantId ||
+      runtimeRevision.workflowId !== release.workflowId ||
+      runtimeRevision.releaseId !== release.id ||
+      runtimeRevision.revisionId !== release.revisionId ||
+      runtimeRevision.revisionDigest !== release.revisionDigest
+    )
+      throw new AgentPlatformError('agent_invalid', 'publication pins mismatch');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const result = await client.query<WorkflowReleaseRow>(
+        `INSERT INTO workflow_production_releases
          (id, tenant_id, workflow_id, revision_id, revision_digest, channel, release_notes,
           rollout_constraints, environment_id, execution_mode, provider_id, external_route_ref,
           release_digest, created_by, created_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
        ON CONFLICT (tenant_id, workflow_id, revision_id, channel) DO NOTHING
        RETURNING *`,
-      [
-        release.id,
-        release.tenantId,
-        release.workflowId,
-        release.revisionId,
-        release.revisionDigest,
-        release.channel,
-        release.releaseNotes,
-        JSON.stringify(release.rolloutConstraints),
-        release.environmentId,
-        release.executionMode,
-        release.providerId,
-        release.externalRouteRef,
-        release.releaseDigest,
-        release.createdBy,
-        release.createdAt
-      ]
-    );
-    const row = result.rows[0];
-    return row ? toWorkflowRelease(row) : null;
+        [
+          release.id,
+          release.tenantId,
+          release.workflowId,
+          release.revisionId,
+          release.revisionDigest,
+          release.channel,
+          release.releaseNotes,
+          JSON.stringify(release.rolloutConstraints),
+          release.environmentId,
+          release.executionMode,
+          release.providerId,
+          release.externalRouteRef,
+          release.releaseDigest,
+          release.createdBy,
+          release.createdAt
+        ]
+      );
+      const row = result.rows[0];
+      if (!row) {
+        const existing = await client.query<WorkflowReleaseRow>(
+          `SELECT * FROM workflow_production_releases
+           WHERE tenant_id=$1 AND workflow_id=$2 AND revision_id=$3 AND channel=$4`,
+          [release.tenantId, release.workflowId, release.revisionId, release.channel]
+        );
+        const prior = existing.rows[0];
+        if (!prior) throw new AgentPlatformError('agent_invalid', 'release replay lookup failed');
+        const pins = await client.query<WorkflowRuntimeRevisionRow>(
+          'SELECT * FROM workflow_runtime_revisions WHERE tenant_id=$1 AND release_id=$2',
+          [release.tenantId, prior.id]
+        );
+        const priorPins = pins.rows[0];
+        if (!priorPins)
+          throw new AgentPlatformError(
+            'workflow_runtime_revision_not_found',
+            'runtime revision missing for replayed release'
+          );
+        await client.query('COMMIT');
+        return {
+          release: toWorkflowRelease(prior),
+          runtimeRevision: toWorkflowRuntimeRevision(priorPins),
+          replayed: true
+        };
+      }
+      await client.query(
+        `INSERT INTO workflow_runtime_revisions
+           (id, tenant_id, workflow_id, release_id, revision_id, revision_digest,
+            deployment_revision_id, deployment_revision_digest, plan_digest,
+            revision_digest_value, composition_revision_id, composition_revision_digest,
+            plugin_resolution_digests, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+        [
+          runtimeRevision.id,
+          runtimeRevision.tenantId,
+          runtimeRevision.workflowId,
+          runtimeRevision.releaseId,
+          runtimeRevision.revisionId,
+          runtimeRevision.revisionDigest,
+          runtimeRevision.deploymentRevisionId,
+          runtimeRevision.deploymentRevisionDigest,
+          runtimeRevision.planDigest,
+          runtimeRevision.runtimeRevisionDigest,
+          runtimeRevision.compositionRevisionId,
+          runtimeRevision.compositionRevisionDigest,
+          JSON.stringify(runtimeRevision.pluginResolutionDigests),
+          runtimeRevision.createdAt
+        ]
+      );
+      await client.query('COMMIT');
+      return { release: toWorkflowRelease(row), runtimeRevision, replayed: false };
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async getWorkflowRelease(
@@ -1614,31 +1694,6 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return row ? toWorkflowRevocation(row) : null;
   }
 
-  async insertWorkflowRuntimeRevision(revision: WorkflowRuntimeRevisionRecord): Promise<void> {
-    await this.pool.query(
-      `INSERT INTO workflow_runtime_revisions
-         (id, tenant_id, workflow_id, release_id, revision_id, revision_digest,
-          deployment_revision_id, deployment_revision_digest, plan_digest,
-          revision_digest_value, composition_revision_id, composition_revision_digest, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [
-        revision.id,
-        revision.tenantId,
-        revision.workflowId,
-        revision.releaseId,
-        revision.revisionId,
-        revision.revisionDigest,
-        revision.deploymentRevisionId,
-        revision.deploymentRevisionDigest,
-        revision.planDigest,
-        revision.runtimeRevisionDigest,
-        revision.compositionRevisionId,
-        revision.compositionRevisionDigest,
-        revision.createdAt
-      ]
-    );
-  }
-
   async getWorkflowRuntimeRevision(
     tenantId: string,
     id: string
@@ -1671,8 +1726,8 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     const result = await this.pool.query<WorkflowDebugRevisionRow>(
       `INSERT INTO workflow_debug_runtime_revisions
          (id, tenant_id, workflow_id, snapshot_id, behavior_digest, revision_digest,
-          plan_digest, triggers, environment_id, created_by, created_at, expires_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+          plan_digest, triggers, environment_id, created_by, created_at, expires_at, candidate_id, plugin_resolution_digests)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
        ON CONFLICT (tenant_id, revision_digest) DO NOTHING
        RETURNING *`,
       [
@@ -1687,7 +1742,9 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         revision.environmentId,
         revision.createdBy,
         revision.createdAt,
-        revision.expiresAt
+        revision.expiresAt,
+        revision.candidateId ?? null,
+        JSON.stringify(revision.pluginResolutionDigests ?? [])
       ]
     );
     const row = result.rows[0];
@@ -2619,6 +2676,94 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return { resolution: toPluginResolution(row), created: false };
   }
 
+  async createOrGetPluginResolutionsBatch(
+    resolutions: readonly PluginResolutionRecord[]
+  ): Promise<PluginResolutionRecord[]> {
+    if (resolutions.length === 0) return [];
+    const { tenantId, candidateId } = resolutions[0]!;
+    const requested = new Map<string, PluginResolutionRecord>();
+    const ids = new Set<string>();
+    for (const resolution of resolutions) {
+      if (
+        resolution.tenantId !== tenantId ||
+        resolution.candidateId !== candidateId ||
+        requested.has(resolution.bindingId) ||
+        ids.has(resolution.id)
+      )
+        throw new AgentPlatformError(
+          'plugin_resolution_binding_conflict',
+          'Candidate plugin resolution set is inconsistent.'
+        );
+      requested.set(resolution.bindingId, resolution);
+      ids.add(resolution.id);
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        JSON.stringify(['candidate-plugin-resolutions', tenantId, candidateId])
+      ]);
+      const existing = await client.query<PluginResolutionRow>(
+        `SELECT * FROM plugin_resolutions
+         WHERE tenant_id=$1 AND candidate_id=$2 FOR UPDATE`,
+        [tenantId, candidateId]
+      );
+      let stored: PluginResolutionRecord[];
+      if (existing.rows.length > 0) {
+        stored = existing.rows.map(toPluginResolution);
+        if (
+          stored.length !== requested.size ||
+          stored.some(
+            (resolution) =>
+              requested.get(resolution.bindingId)?.resolutionDigest !== resolution.resolutionDigest
+          )
+        )
+          throw new AgentPlatformError(
+            'plugin_resolution_binding_conflict',
+            'Candidate plugin resolution set conflicts with stored content.'
+          );
+      } else {
+        stored = [];
+        for (const resolution of resolutions) {
+          const inserted = await client.query<PluginResolutionRow>(
+            `INSERT INTO plugin_resolutions
+               (tenant_id, id, agent_id, candidate_id, binding_id, provider_revision_id,
+                snapshot, resolution_digest, created_by, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             RETURNING *`,
+            [
+              resolution.tenantId,
+              resolution.id,
+              resolution.agentId,
+              resolution.candidateId,
+              resolution.bindingId,
+              resolution.providerRevisionId,
+              JSON.stringify(encodePluginResolutionSnapshot(resolution)),
+              resolution.resolutionDigest,
+              resolution.createdBy,
+              resolution.createdAt
+            ]
+          );
+          stored.push(toPluginResolution(inserted.rows[0]!));
+        }
+      }
+      stored.sort((a, b) => a.bindingId.localeCompare(b.bindingId));
+      await client.query('COMMIT');
+      return stored;
+    } catch (cause) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        throw new AggregateError([cause, rollbackError], 'Plugin resolution rollback failed', {
+          cause: rollbackError
+        });
+      }
+      throw cause;
+    } finally {
+      client.release();
+    }
+  }
+
   async listPluginResolutions(
     tenantId: string,
     candidateId: string
@@ -2630,6 +2775,121 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
       [tenantId, candidateId]
     );
     return result.rows.map(toPluginResolution);
+  }
+
+  async createOrGetWorkflowPluginResolutionsBatch(
+    resolutions: readonly WorkflowPluginResolutionRecord[]
+  ): Promise<WorkflowPluginResolutionRecord[]> {
+    if (resolutions.length === 0) return [];
+    const { tenantId, candidateId, workflowId, candidateDigest } = resolutions[0]!;
+    const requested = new Map<string, WorkflowPluginResolutionRecord>();
+    const ids = new Set<string>();
+    for (const resolution of resolutions) {
+      if (
+        resolution.tenantId !== tenantId ||
+        resolution.candidateId !== candidateId ||
+        resolution.workflowId !== workflowId ||
+        resolution.candidateDigest !== candidateDigest ||
+        requested.has(resolution.bindingId) ||
+        ids.has(resolution.id)
+      )
+        throw new AgentPlatformError(
+          'plugin_resolution_binding_conflict',
+          'Workflow candidate plugin resolution set is inconsistent.'
+        );
+      requested.set(resolution.bindingId, resolution);
+      ids.add(resolution.id);
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        JSON.stringify(['workflow-candidate-plugin-resolutions', tenantId, candidateId])
+      ]);
+      const candidate = await client.query<{ candidate_digest: string }>(
+        `SELECT candidate_digest FROM workflow_candidates
+         WHERE tenant_id=$1 AND workflow_id=$2 AND id=$3 FOR SHARE`,
+        [tenantId, workflowId, candidateId]
+      );
+      if (candidate.rows[0]?.candidate_digest !== candidateDigest)
+        throw new AgentPlatformError(
+          'plugin_resolution_binding_conflict',
+          'Workflow plugin resolution candidate identity is invalid.'
+        );
+      const existing = await client.query<WorkflowPluginResolutionRow>(
+        `SELECT * FROM workflow_plugin_resolutions
+         WHERE tenant_id=$1 AND candidate_id=$2 FOR UPDATE`,
+        [tenantId, candidateId]
+      );
+      let stored: WorkflowPluginResolutionRecord[];
+      if (existing.rows.length > 0) {
+        stored = existing.rows.map(toWorkflowPluginResolution);
+        if (
+          stored.length !== requested.size ||
+          stored.some(
+            (resolution) =>
+              requested.get(resolution.bindingId)?.resolutionDigest !== resolution.resolutionDigest
+          )
+        )
+          throw new AgentPlatformError(
+            'plugin_resolution_binding_conflict',
+            'Workflow candidate plugin resolution set conflicts with stored content.'
+          );
+      } else {
+        stored = [];
+        for (const resolution of resolutions) {
+          const inserted = await client.query<WorkflowPluginResolutionRow>(
+            `INSERT INTO workflow_plugin_resolutions
+               (tenant_id, id, workflow_id, candidate_id, binding_id, provider_revision_id,
+                snapshot, resolution_digest, created_by, created_at)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+             RETURNING *`,
+            [
+              resolution.tenantId,
+              resolution.id,
+              resolution.workflowId,
+              resolution.candidateId,
+              resolution.bindingId,
+              resolution.providerRevisionId,
+              JSON.stringify(encodeWorkflowPluginResolutionSnapshot(resolution)),
+              resolution.resolutionDigest,
+              resolution.createdBy,
+              resolution.createdAt
+            ]
+          );
+          stored.push(toWorkflowPluginResolution(inserted.rows[0]!));
+        }
+      }
+      stored.sort((a, b) => a.bindingId.localeCompare(b.bindingId));
+      await client.query('COMMIT');
+      return stored;
+    } catch (cause) {
+      try {
+        await client.query('ROLLBACK');
+      } catch (rollbackError) {
+        throw new AggregateError(
+          [cause, rollbackError],
+          'Workflow plugin resolution rollback failed',
+          { cause: rollbackError }
+        );
+      }
+      throw cause;
+    } finally {
+      client.release();
+    }
+  }
+
+  async listWorkflowPluginResolutions(
+    tenantId: string,
+    candidateId: string
+  ): Promise<WorkflowPluginResolutionRecord[]> {
+    const result = await this.pool.query<WorkflowPluginResolutionRow>(
+      `SELECT * FROM workflow_plugin_resolutions
+       WHERE tenant_id=$1 AND candidate_id=$2
+       ORDER BY binding_id, provider_revision_id, id`,
+      [tenantId, candidateId]
+    );
+    return result.rows.map(toWorkflowPluginResolution);
   }
 
   // P12c batch 6 (b-4c): candidate configuration resolutions.
@@ -3011,6 +3271,8 @@ interface WorkflowDebugRevisionRow extends QueryResultRow {
   plan_digest: string;
   triggers: WorkflowDebugRuntimeRevisionRecord['triggers'];
   environment_id: string;
+  candidate_id: string | null;
+  plugin_resolution_digests: string[];
   created_by: string;
   created_at: Date;
   expires_at: Date;
@@ -3101,6 +3363,7 @@ interface WorkflowRuntimeRevisionRow extends QueryResultRow {
   revision_digest_value: string;
   composition_revision_id: string;
   composition_revision_digest: string;
+  plugin_resolution_digests: string[];
   created_at: Date;
 }
 
@@ -3190,6 +3453,9 @@ const toWorkflowDebugRevision = (
   planDigest: row.plan_digest,
   triggers: row.triggers,
   environmentId: row.environment_id,
+  ...(row.candidate_id
+    ? { candidateId: row.candidate_id, pluginResolutionDigests: row.plugin_resolution_digests }
+    : {}),
   createdBy: row.created_by,
   createdAt: row.created_at,
   expiresAt: row.expires_at
@@ -3282,6 +3548,7 @@ const toWorkflowRuntimeRevision = (
   runtimeRevisionDigest: row.revision_digest_value,
   compositionRevisionId: row.composition_revision_id,
   compositionRevisionDigest: row.composition_revision_digest,
+  pluginResolutionDigests: row.plugin_resolution_digests,
   createdAt: row.created_at
 });
 
@@ -3585,6 +3852,42 @@ const toPluginResolution = (row: PluginResolutionRow): PluginResolutionRecord =>
     createdBy: row.created_by,
     createdAt: row.created_at
   });
+
+interface WorkflowPluginResolutionRow extends QueryResultRow {
+  tenant_id: string;
+  id: string;
+  workflow_id: string;
+  candidate_id: string;
+  binding_id: string;
+  provider_revision_id: string;
+  snapshot: unknown;
+  resolution_digest: string;
+  created_by: string;
+  created_at: Date;
+}
+
+const toWorkflowPluginResolution = (
+  row: WorkflowPluginResolutionRow
+): WorkflowPluginResolutionRecord => {
+  const resolution = decodeWorkflowPluginResolutionSnapshot(row.snapshot, {
+    id: row.id,
+    resolutionDigest: row.resolution_digest,
+    createdBy: row.created_by,
+    createdAt: row.created_at
+  });
+  if (
+    resolution.tenantId !== row.tenant_id ||
+    resolution.workflowId !== row.workflow_id ||
+    resolution.candidateId !== row.candidate_id ||
+    resolution.bindingId !== row.binding_id ||
+    resolution.providerRevisionId !== row.provider_revision_id
+  )
+    throw new AgentPlatformError(
+      'plugin_definition_mismatch',
+      'Workflow plugin resolution row does not match its sealed snapshot.'
+    );
+  return resolution;
+};
 
 // P12c batch 6 (b-4c): candidate configuration resolution rows; snapshot
 // decode re-derives and re-checks the closure digest on every read.

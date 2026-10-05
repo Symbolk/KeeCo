@@ -4,6 +4,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import type { ModelParameters } from '@keeco/contracts/graph-definition';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
@@ -44,7 +45,7 @@ for (const backend of ['memory', 'pg'] as const) {
       for (const close of cleanup.splice(0).reverse()) await close();
     });
 
-    async function fixture() {
+    async function fixture(parameters?: ModelParameters) {
       let store: RunStore = new InMemoryRunStore(),
         resumed = store;
       let catalog: ModelCatalogStore = new InMemoryModelCatalogStore();
@@ -69,10 +70,12 @@ for (const backend of ['memory', 'pg'] as const) {
         catalog = new PgModelCatalogStore(pool);
       }
       const requests: { model: string; auth: string | undefined }[] = [];
+      const bodies: Record<string, unknown>[] = [];
       const server = createServer(async (request, response) => {
         const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(Buffer.from(chunk));
         const body = JSON.parse(Buffer.concat(chunks).toString('utf8')) as { model: string };
+        bodies.push(body);
         requests.push({ model: body.model, auth: request.headers.authorization });
         response.writeHead(200, { 'content-type': 'application/json' });
         response.end(
@@ -145,7 +148,7 @@ for (const backend of ['memory', 'pg'] as const) {
       const models = await Promise.all(
         ids.map((id) => modelAuthority.resolveAuthorized(principal, 'same-name', id))
       );
-      const plan = twoModelPlan(),
+      const plan = twoModelPlan(parameters),
         release = graphReleaseFixture(plan, models);
       const model = createDispatchModelClient({
         store: catalog,
@@ -204,11 +207,40 @@ for (const backend of ['memory', 'pg'] as const) {
         ids,
         providers,
         requests,
+        bodies,
         active,
         worker,
         submit
       };
     }
+
+    it('sends only each node’s persisted parameters across worker recovery', async () => {
+      const f = await fixture({
+        temperatureMilli: 0,
+        topPMilli: 750,
+        maxOutputTokens: 128,
+        frequencyPenaltyMilli: -250,
+        presencePenaltyMilli: 100,
+        responseFormat: 'json_object'
+      });
+      const run = await f.submit();
+      const replacement = f.worker(f.resumed);
+      await replacement.recover();
+      await replacement.dispatchAll();
+      expect(f.bodies).toHaveLength(2);
+      expect(f.bodies[0]).toMatchObject({
+        temperature: 0,
+        top_p: 0.75,
+        max_tokens: 128,
+        frequency_penalty: -0.25,
+        presence_penalty: 0.1,
+        response_format: { type: 'json_object' }
+      });
+      expect(f.bodies[1]).not.toHaveProperty('temperature');
+      expect(f.bodies[1]).not.toHaveProperty('response_format');
+      expect(f.bodies[1]?.max_tokens).toBe(8192);
+      expect(await f.resumed.getRun(run.id)).toMatchObject({ status: 'succeeded' });
+    });
 
     it('recovers the exact next model across worker replacement and absorbs only credential rotation', async () => {
       const f = await fixture(),

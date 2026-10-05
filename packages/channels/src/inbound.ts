@@ -9,6 +9,7 @@ import {
 import {
   enqueueStatusNotice,
   type OutboundRunCompletion,
+  type RunCompletion,
   type RunCompletionRouteRegistrar,
   type RunLaunchRequest
 } from './completion.js';
@@ -88,7 +89,7 @@ export interface ConversationStarter {
 
 /** Legacy RunLauncher: drives one admitted run; completion receives its outcome. */
 export interface RunLauncher {
-  launch(request: RunLaunchRequest, completion: OutboundRunCompletion): Promise<void>;
+  launch(request: RunLaunchRequest, completion: RunCompletion): Promise<void>;
 }
 
 /** Legacy InboundReceipt. */

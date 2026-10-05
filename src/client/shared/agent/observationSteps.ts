@@ -152,14 +152,16 @@ function skillWorkStep(operation: AgentOperationView): AgentProcessStep {
   const key = operation.skillKey?.trim() ?? '';
   const read = operation.operation === 'skill_read';
   const subject = key || '已配置技能';
+  const file = operation.skillPath?.trim();
+  const reference = file ? `文件 ${file}` : '参考资料';
   return {
     id: operation.id,
     kind: 'skill_call',
     title: read ? '查阅技能参考资料' : '加载技能指令',
     detail: statusDetail(
       operation.status,
-      read ? `已参考技能 ${subject} 的参考资料` : `已加载技能 ${subject} 的执行指令`,
-      read ? `正在阅读技能 ${subject} 的参考资料` : `正在加载技能 ${subject} 的执行指令`,
+      read ? `已读取技能 ${subject} 的${reference}` : `已加载技能 ${subject} 的执行指令`,
+      read ? `正在阅读技能 ${subject} 的${reference}` : `正在加载技能 ${subject} 的执行指令`,
       '这项技能操作没有完成'
     ),
     status: workStepStatus(operation.status),

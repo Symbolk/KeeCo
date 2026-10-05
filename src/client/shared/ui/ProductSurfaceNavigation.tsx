@@ -1,3 +1,4 @@
+import { applicationCatalog } from '../applications/catalog';
 import './ProductSurfaceNavigation.css';
 
 export type ProductSurfaceNavigationKey =
@@ -24,12 +25,12 @@ const navigationCopy: Record<
   'zh-CN': {
     ariaLabel: '网站功能导航',
     labels: {
-      app: '用户主页',
-      profile: '个人中心',
+      app: applicationCatalog.desktop.name,
+      profile: applicationCatalog.profile.name,
       admin: '租户控制台',
       platform: '平台管理',
       docs: '文档中心',
-      settings: '设置'
+      settings: applicationCatalog.settings.name
     }
   },
   'zh-TW': {

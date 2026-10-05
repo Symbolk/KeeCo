@@ -1,10 +1,10 @@
+import { applicationCatalog } from '../../shared/applications/catalog';
 import { App, Button, Drawer, Grid, Layout, Modal, Popover, Tooltip } from 'antd';
 import {
   BookOpen,
   Database,
   Menu,
   PanelLeft,
-  Store,
   UserRound,
   type LucideIcon
 } from 'lucide-react';
@@ -62,9 +62,9 @@ const headerNavCatalog: AppHeaderNavItem[] = [
   {
     key: 'aaas',
     to: '/market',
-    label: '插件•技能',
-    description: '浏览智能体、模型、插件、技能与工作流',
-    icon: Store
+    label: applicationCatalog.market.name,
+    description: applicationCatalog.market.description,
+    icon: applicationCatalog.market.icon
   },
   {
     key: 'docs',
@@ -200,6 +200,8 @@ export default function AppLayout() {
   const isAuthoringWorkspace = isMarketAuthoringPath(location.pathname);
   const isFocusedSurface = isMarketFocusedSurfacePath(location.pathname);
   const isOsDesktop = isDesktopHome(location);
+  const isSessionSurface =
+    location.pathname === '/session' || location.pathname.startsWith('/session/');
   const showAppNav =
     !isSandboxWorkspace &&
     !isFocusedSurface &&
@@ -697,7 +699,7 @@ export default function AppLayout() {
               ) : null}
               <Content
                 className={
-                  isWorkspaceHome
+                  isWorkspaceHome || isSessionSurface
                     ? 'app-site-content app-site-content-workspace'
                     : 'app-site-content w-full'
                 }
@@ -709,7 +711,9 @@ export default function AppLayout() {
                 </PageErrorBoundary>
               </Content>
             </div>
-            <AgentWorkspaceDock hidden={isOsDesktop || isWorkspaceHome || !user} />
+            <AgentWorkspaceDock
+              hidden={isOsDesktop || isWorkspaceHome || isSessionSurface || !user}
+            />
             <PlatformFeedback variant="host" open={feedbackOpen} onOpenChange={setFeedbackOpen} />
             <Modal
               title={appSiteConfig.header.signOut}

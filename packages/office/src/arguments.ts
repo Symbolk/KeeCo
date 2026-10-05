@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { invalidRequest } from './errors.js';
+import { invalidRequest, OfficeArgumentError } from './errors.js';
 
 /**
  * Office tool arguments (P14-5b), ported from runtime/service.go Arguments.
@@ -128,7 +128,12 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
   if (!isPlainObject(parsed)) throw invalidRequest();
   const allowed = (ALLOWED_FIELDS as Record<string, string>)[operation] ?? '';
   for (const field of Object.keys(parsed)) {
-    if (!` ${allowed} `.includes(` ${field} `)) throw invalidRequest();
+    if (!` ${allowed} `.includes(` ${field} `))
+      throw new OfficeArgumentError(
+        field === 'operation'
+          ? 'office: operation belongs at the top level of the tool call, outside arguments. Remove arguments.operation and keep the top-level operation.'
+          : `office: ${typedOperation} arguments accept only these fields: ${allowed || '(none)'}. Remove other fields.`
+      );
   }
   const args: OfficeArguments = {};
   // DisallowUnknownFields on the Arguments struct: every field must be one of

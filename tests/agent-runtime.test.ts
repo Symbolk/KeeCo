@@ -450,6 +450,46 @@ function runStoreContract(
       expect(canceledCall.outcome).toBe('rejected');
     });
 
+    it.each(['failed', 'canceled'] as const)(
+      'retains partial model output on a %s receipt without accepting later replacements',
+      async (outcome) => {
+        const store = await makeStore();
+        const run = await seedRun(store, { id: `run_partial_${outcome}` });
+        const claim = await openCall(store, run.id);
+        if (outcome === 'canceled') await store.cancelRun(run.id, later(1));
+        const output = {
+          content: 'actual partial text',
+          reasoning: 'actual reasoning',
+          toolCalls: [],
+          partial: true
+        };
+        const receipt = {
+          attemptId: claim.attempt.id,
+          leaseGeneration: claim.attempt.generation,
+          outcome,
+          output,
+          error: { code: 'interrupted', message: 'interrupted' }
+        };
+        expect(
+          (await store.applyReceipt({ attemptId: claim.attempt.id, receipt, now: later(10) }))
+            .result
+        ).toBe('settled');
+        expect((await store.listCalls(run.id))[0]).toMatchObject({
+          status: outcome,
+          result: output
+        });
+        await store.applyReceipt({
+          attemptId: claim.attempt.id,
+          receipt: { ...receipt, outcome: 'succeeded', output: { content: 'late replacement' } },
+          now: later(20)
+        });
+        expect((await store.listCalls(run.id))[0]).toMatchObject({
+          status: outcome,
+          result: output
+        });
+      }
+    );
+
     it('cancels immediately without in-flight attempts and converges with them', async () => {
       const store = await makeStore();
       const idle = await seedRun(store, { id: 'run_cancel_idle' });
@@ -681,7 +721,7 @@ if (existsSync(databaseConfig)) {
       const pool = createPool(config.database, () => {});
       try {
         await pool.query(
-          'TRUNCATE agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
+          'TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
         );
       } finally {
         await pool.end();

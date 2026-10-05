@@ -26,7 +26,11 @@ export default function TenantLayout() {
     return scope.release;
   }, [qc, tenantId]);
 
-  const items = buildTenantNavigation(tenantId);
+  const items = buildTenantNavigation(tenantId).filter(
+    (item) =>
+      !item.requiredAnyPermissions ||
+      item.requiredAnyPermissions.some((permission) => hasPermission(user?.roles ?? [], permission))
+  );
   const activeKey = resolveAdminActiveKey(location.pathname, items, 'overview');
   const canReturnToCenter = hasPermission(user?.roles ?? [], 'tenant.manage');
   const workspaceLabel = tFallback(t, 'console.workspace', '租户控制台');

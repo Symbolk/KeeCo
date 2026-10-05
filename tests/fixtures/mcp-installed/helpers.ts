@@ -29,7 +29,8 @@ import {
   type InstalledMcpStore,
   type InvocationContext,
   type McpInputDecisionPort,
-  type McpIntentStore
+  type McpIntentStore,
+  type McpProcessHost
 } from '@keeco/protocol-mcp';
 // First-party loopback peer; it does not attest production isolation.
 // @ts-expect-error maintained JavaScript fixture
@@ -60,6 +61,12 @@ export interface LoopbackPeer {
   authorizations: (string | undefined)[];
   lists: number;
   listGate: Promise<void> | null;
+  /**
+   * R08.6 fixture hook: when set, tools/list serves THIS catalog instead of
+   * the static one — simulating a server-side schema change or withdrawal
+   * between calls. Null restores the default catalog.
+   */
+  catalog: unknown[] | null;
   authorization(): string | undefined;
   connections(): Promise<number>;
   close(): Promise<void>;
@@ -72,6 +79,7 @@ export async function loopbackPeer(): Promise<LoopbackPeer> {
     authorizations: [],
     lists: 0,
     listGate: null,
+    catalog: null,
     authorization: () => peer.authorizations.at(-1),
     connections: async () => 0,
     close: async () => undefined
@@ -124,14 +132,29 @@ export async function loopbackPeer(): Promise<LoopbackPeer> {
   return peer;
 }
 
-/** A standard Agent Plugins package whose mcp.json declares the loopback peer (and a decoy secret). */
+/**
+ * A standard Agent Plugins package whose mcp.json declares the loopback peer
+ * (and a decoy secret). A stdio declaration names the operator-approved
+ * executable identity (B06/V89) — `executableId` + `isolationProfile`, the
+ * only stdio shape the owner's configuration parser accepts.
+ */
 export function buildSupply(
   url: string,
-  options: { transport?: 'streamable-http' | 'stdio'; marker?: string; name?: string } = {}
+  options: {
+    transport?: 'streamable-http' | 'stdio';
+    marker?: string;
+    name?: string;
+    executableId?: string;
+    isolationProfile?: string;
+  } = {}
 ) {
   const config =
     options.transport === 'stdio'
-      ? { type: 'stdio', command: 'node', args: ['server.mjs'] }
+      ? {
+          type: 'stdio',
+          executableId: options.executableId ?? 'mcp-fixture',
+          isolationProfile: options.isolationProfile ?? 'default'
+        }
       : { type: 'streamable-http', url, headers: { Authorization: BUNDLE_SECRET } };
   const parsed = parseAgentPluginPackage({
     market: 'agent-plugins',
@@ -170,6 +193,10 @@ export interface HarnessOptions {
   ownerLeaseRenewMs?: number;
   remoteRelease?: InstalledMcpOptions['remoteRelease'];
   onOwnerDiagnostic?: InstalledMcpOptions['onOwnerDiagnostic'];
+  /** B06: composed stdio process host (absent = stdio activation fails closed). */
+  host?: McpProcessHost;
+  /** B06: catalog-change notification (revocation/withdrawal immediacy probes). */
+  onCatalogChange?: () => void;
   /** Elicitation decision port passed through to every runtime the owner creates. */
   decisions?: McpInputDecisionPort;
   /** Wrap the real owner before handing it to the platform (concurrency probes). */
@@ -229,6 +256,8 @@ export function harness(options: HarnessOptions = {}) {
     ...(options.ownerLeaseRenewMs ? { ownerLeaseRenewMs: options.ownerLeaseRenewMs } : {}),
     ...(options.remoteRelease ? { remoteRelease: options.remoteRelease } : {}),
     ...(options.onOwnerDiagnostic ? { onOwnerDiagnostic: options.onOwnerDiagnostic } : {}),
+    ...(options.host ? { host: options.host } : {}),
+    ...(options.onCatalogChange ? { onCatalogChange: options.onCatalogChange } : {}),
     ...(options.decisions ? { decisions: options.decisions } : {})
   });
   owners['mcp-server'] = options.ownerWrapper ? options.ownerWrapper(owner) : owner;

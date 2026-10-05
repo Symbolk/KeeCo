@@ -1,6 +1,6 @@
 .desktop-style-settings {
-  padding: 24px;
-  margin-bottom: 20px;
+  padding: 20px 22px;
+  margin-bottom: 12px;
   border: 1px solid var(--app-border, #dfe4ed);
   border-radius: 16px;
   background: var(--app-surface, #fff);
@@ -12,7 +12,7 @@
   gap: 16px;
 }
 .desktop-style-settings h3 {
-  margin: 0 0 8px;
+  margin: 0 0 4px;
   font-size: 17px;
   color: var(--app-heading);
 }
@@ -28,7 +28,7 @@
 .desktop-style-settings fieldset {
   border: 0;
   padding: 0;
-  margin: 20px 0 0;
+  margin: 16px 0 0;
   min-width: 0;
 }
 .desktop-style-settings legend {
@@ -37,7 +37,7 @@
   gap: 8px;
   font-weight: 600;
   font-size: 13px;
-  margin-bottom: 12px;
+  margin-bottom: 8px;
 }
 .desktop-style-options {
   display: grid;
@@ -51,7 +51,7 @@
   border: 1px solid var(--app-border, #dce1ec);
   border-radius: 12px;
   text-align: left;
-  padding: 12px;
+  padding: 9px 11px;
   cursor: pointer;
 }
 .desktop-style-options button[aria-pressed='true'] {
@@ -78,9 +78,9 @@
   gap: 5px;
   position: relative;
   overflow: hidden;
-  height: 75px;
-  padding: 13px 10px 20px;
-  margin-bottom: 10px;
+  height: 50px;
+  padding: 9px 8px 12px;
+  margin-bottom: 7px;
   border-radius: 6px;
   background: linear-gradient(130deg, #c8e7ff, #9299f8);
 }
@@ -93,6 +93,16 @@
 .preview-macos {
   background: linear-gradient(150deg, #cce4fc, #b7bcdb 55%, #f5dac3);
 }
+.preview-web {
+  background: var(--app-surface-alt, #f4f6fa);
+}
+.preview-web i {
+  background: var(--app-surface, #fff);
+  border-color: var(--app-border, #dfe4ed);
+}
+.desktop-style-settings fieldset:first-of-type .desktop-style-options {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
 .preview-ios i {
   border-radius: 9px;
 }
@@ -103,7 +113,28 @@
 .preview-system {
   background: linear-gradient(120deg, #c8e7ff 50%, #b2b5ec 50%);
 }
+
+.desktop-style-preview-details {
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--app-border-soft, #e2e8f0);
+}
+
+.desktop-style-preview-details summary {
+  width: fit-content;
+  color: var(--app-primary, #7055f5);
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.desktop-style-preview-details[open] > :last-child {
+  margin-top: 14px;
+}
 @media (max-width: 580px) {
+  .desktop-style-settings fieldset:first-of-type .desktop-style-options {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
   .desktop-style-settings {
     padding: 16px;
   }

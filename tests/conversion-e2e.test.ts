@@ -42,6 +42,11 @@ import {
   type ConversionServiceDeps
 } from '@keeco/conversion';
 import { InMemoryMatterStore } from './matter-fakes.js';
+import {
+  createCollaborationCanceller,
+  createCollaborationReceiptObserver,
+  createCollaborationStarter
+} from './helpers/conversion-collaboration-fixture.js';
 import { registerConversionRoutes } from '../apps/api/src/conversion.js';
 
 /**
@@ -52,6 +57,12 @@ import { registerConversionRoutes } from '../apps/api/src/conversion.js';
  * the agent-runtime ledger. Nothing here stubs a domain authority; the model
  * client is the sanctioned test adapter and conversion never completes from
  * it (completion requires the real draft write-back via the real catalogs).
+ *
+ * US11 slice (c): the collaboration construction adapters left the package
+ * (production binds no starter — the aggregate is retired), so this suite
+ * binds them from the transitional fixture over the SAME real
+ * CollaborationService, keeping the construction lane provable until a
+ * unified-Session starter exists.
  */
 
 const TENANT = 'tenant-1';
@@ -239,10 +250,14 @@ async function makeStack(over: Partial<ConversionServiceDeps> = {}): Promise<Sta
       constructionAgentId: agent.id,
       agentPlatform,
       skills,
-      collaboration,
       nativeSkillGenerator: async (job: ConversionJob) =>
         `# ${job.prompt.split('\n')[0] ?? '技能'}\n\n## 适用\n来自转化任务 ${job.id}`
     }),
+    // The retired construction lane, bound from the transitional fixture over
+    // the real collaboration service (slice (c): no production binding).
+    collaboration: createCollaborationStarter(collaboration),
+    canceller: createCollaborationCanceller(collaboration),
+    receipts: createCollaborationReceiptObserver(collaboration),
     now: () => NOW,
     newId: () => makeId('job'),
     ...over

@@ -9,9 +9,9 @@ describe('AdminConsoleMenu', () => {
 
   it('renders Ant Design selected state and navigates to the chosen center item', () => {
     render(
-      <MemoryRouter initialEntries={['/center']}>
+      <MemoryRouter initialEntries={['/center/workspaces']}>
         <AdminConsoleMenu
-          activeKey="overview"
+          activeKey="tenants"
           ariaLabel="平台控制台菜单"
           collapsed={false}
           items={buildCenterNavigation()}
@@ -22,12 +22,12 @@ describe('AdminConsoleMenu', () => {
 
     const menu = screen.getByRole('menu', { name: '平台控制台菜单' });
     expect(menu.classList.contains('ant-menu-inline')).toBe(true);
-    expect(screen.getByRole('menuitem', { name: '总览' }).classList).toContain(
+    expect(screen.getByRole('menuitem', { name: '租户 / 工作区' }).classList).toContain(
       'ant-menu-item-selected'
     );
 
-    fireEvent.click(screen.getByRole('menuitem', { name: '风险与待办' }));
-    expect(screen.getByTestId('location').textContent).toBe('/center/risks');
+    fireEvent.click(screen.getByRole('menuitem', { name: '域名与准入' }));
+    expect(screen.getByTestId('location').textContent).toBe('/center/login-hosts');
   });
 
   it('renders the standard model asset entry in the platform center menu', () => {

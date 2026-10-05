@@ -1,59 +1,50 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
-import type {
-  CollaborationEvent,
-  CollaborationPublic,
-  MessagePublic,
-  OuterRunPublic,
-  ParticipantPublic
-} from '@keeco/contracts';
+import type { CollaborationPublic } from '@keeco/contracts';
 import {
   askInputSchema,
   collaborationCreateSchema,
   collaborationEventsPageSchema,
-  collaborationPublicSchema,
   messagePostSchema,
-  messagePublicSchema,
   outerCommandSchema,
-  outerRunPublicSchema,
   outerRunSubmitSchema,
   participantAddSchema,
-  participantPublicSchema,
   submitInputSchema
 } from '@keeco/contracts';
-import type {
-  CollaborationEventRow,
-  CollaborationRecord,
-  CollaborationService,
-  MessageRecord,
-  OuterRunPrincipal,
-  OuterRunRecord,
-  ParticipantRecord
-} from '@keeco/collaboration';
-import { roleAllowed, type CollaborationAction } from '@keeco/collaboration';
-import type { FastifyRequest } from 'fastify';
+import { newEntityId } from '@keeco/ids';
 import { parseSkillUpgradeDecision } from '@keeco/skills';
+import {
+  CollaborationCompat,
+  legacyRoleAllowed,
+  type LegacyCollaborationAction,
+  type LegacyCollaborationEnvelope,
+  type LegacyCollaborationHandle
+} from './collaboration-compat.js';
 
 export interface CollaborationRoutesOptions {
-  service: CollaborationService;
+  /**
+   * US11 slice (a): the session-backed translation layer, resolved PER CALL
+   * (the collaboration mount precedes the session block that composes it —
+   * the channel-bridge idiom). Every handle the legacy surface still speaks
+   * resolves through HERE — no CollaborationService instantiation, no
+   * outer-run authority, never a new collaborations row. Null on the
+   * no-database profile: reads that need the surface degrade honestly
+   * (bounded 503, never a fake translation), exactly like the channel entry.
+   */
+  compat: () => CollaborationCompat | null;
   monitor: MonitorService;
   /**
    * Non-blocking execution kick (R09): mutating handlers call it after the
-   * durable accept; the app's single-flight pump runs inner dispatch plus the
-   * outer convergence pass off the request path.
+   * durable accept; the app's single-flight pump runs session convergence plus
+   * the scheduler lane off the request path.
    */
   kickExecution: () => void;
   /** Concurrent event-stream connections; excess gets 503 STREAM_LIMIT. */
   maxStreams?: number;
   workspaceId?: string;
+  /** Tenant used on the trusted-local profile (no session principal). */
+  defaultTenantId?: string;
   revalidateSession?: (request: FastifyRequest) => Promise<boolean>;
-  /**
-   * E01 server-side principal derivation (HTTP session). The outer run
-   * persists it atomically before it becomes claimable; every continuation
-   * (retry, waiting_input, resume, rewind, branch rebuild) inherits it.
-   * Absent on the trusted-local profile.
-   */
-  outerPrincipalOf?: (request: FastifyRequest) => OuterRunPrincipal | null;
   decideSkillUpgrade?: (input: {
     tenantId: string;
     userId: string;
@@ -62,120 +53,54 @@ export interface CollaborationRoutesOptions {
   }) => Promise<void>;
 }
 
-function toCollaboration(record: CollaborationRecord): CollaborationPublic {
-  return collaborationPublicSchema.parse({
-    collaborationId: record.id,
-    tenantId: record.tenantId,
-    workspaceId: record.workspaceId,
-    kind: record.kind,
-    purpose: record.purpose,
-    title: record.title,
-    createdAt: record.createdAt.toISOString(),
-    updatedAt: record.updatedAt.toISOString()
-  });
-}
-
-function toParticipant(record: ParticipantRecord): ParticipantPublic {
-  return participantPublicSchema.parse({
-    participantId: record.id,
-    collaborationId: record.collaborationId,
-    principalType: record.principalType,
-    principalId: record.principalId,
-    role: record.role,
-    scope: record.participantScope,
-    status: record.status,
-    addedBy: record.addedBy,
-    reason: record.reason,
-    createdAt: record.createdAt.toISOString(),
-    updatedAt: record.updatedAt.toISOString()
-  });
-}
-
-function toMessage(record: MessageRecord): MessagePublic {
-  return messagePublicSchema.parse({
-    messageId: record.id,
-    collaborationId: record.collaborationId,
-    threadId: record.threadId,
-    seq: record.seq,
-    type: record.type,
-    authorType: record.authorType,
-    authorId: record.authorId,
-    replyTo: record.replyTo,
-    content: record.content,
-    withdrawnAt: record.withdrawnAt ? record.withdrawnAt.toISOString() : null,
-    createdAt: record.createdAt.toISOString()
-  });
-}
-
-function toOuterRun(record: OuterRunRecord): OuterRunPublic {
-  return outerRunPublicSchema.parse({
-    runId: record.id,
-    collaborationId: record.collaborationId,
-    status: record.status,
-    attemptCount: record.attemptCount,
-    maxAttempts: record.maxAttempts,
-    prompt: record.prompt,
-    innerRunId: record.innerRunId,
-    continuationRunId: record.continuationRunId,
-    branches: record.branches
-      ? record.branches.map((branch) => ({
-          agentId: branch.agentId,
-          innerRunId: branch.innerRunId,
-          status: branch.status
-        }))
-      : null,
-    failure: record.failure,
-    waiting: record.waiting
-      ? { question: record.waiting.question, askedAt: record.waiting.askedAt }
-      : null,
-    createdAt: record.createdAt.toISOString(),
-    updatedAt: record.updatedAt.toISOString()
-  });
-}
-
-function toEvent(row: CollaborationEventRow): CollaborationEvent {
+/** The v1 public envelope (collaborationPublicSchema has no version field). */
+function toCollaboration(envelope: LegacyCollaborationEnvelope): CollaborationPublic {
   return {
-    collaborationId: row.collaborationId,
-    seq: row.seq,
-    type: row.type,
-    occurredAt: row.occurredAt.toISOString(),
-    payload: row.payload
+    collaborationId: envelope.collaborationId,
+    tenantId: envelope.tenantId,
+    workspaceId: envelope.workspaceId,
+    kind: envelope.kind,
+    purpose: envelope.purpose,
+    title: envelope.title,
+    sessionId: envelope.sessionId,
+    createdAt: envelope.createdAt,
+    updatedAt: envelope.updatedAt
   };
 }
 
 /**
- * Collaboration API: the user-visible lifecycle above the run ledger. Handlers
- * validate, delegate to the coordination service, and kick the single-flight
- * execution pump after mutating requests (never awaiting it, R09); reads stay
- * read-only.
+ * Collaboration API, US11 slice (a) shape: the retired outer aggregate's REST
+ * face, translated onto the unified Session surface. Handlers resolve every
+ * handle through the compat layer, gate reads/writes on the translated
+ * membership roster (the ONE roster authority), and kick the single-flight
+ * pump after mutating requests (never awaiting it, R09). Historical rows
+ * without a session binding serve read-only and REFUSE writes with the honest
+ * retirement notice — the aggregate is retired, not kept alive.
  */
 export function registerCollaborationRoutes(
   app: FastifyInstance,
   options: CollaborationRoutesOptions
 ): void {
-  const { service, monitor, kickExecution, outerPrincipalOf } = options;
-  const scopeOf = (request: FastifyRequest) =>
-    request.sessionPrincipal
-      ? {
-          tenantId: request.sessionPrincipal.user.tenantId,
-          workspaceId: options.workspaceId ?? 'default'
+  const { monitor, kickExecution } = options;
+  ensureStreamRegistry(app);
+  const workspaceOf = () => options.workspaceId ?? 'default';
+  const tenantOf = (request: FastifyRequest) =>
+    request.sessionPrincipal?.user.tenantId ?? options.defaultTenantId ?? 'default';
+
+  /** The translation surface, or the honest bounded refusal (no database). */
+  const requireCompat = (reply: FastifyReply): CollaborationCompat | null => {
+    const compat = options.compat();
+    if (!compat) {
+      void reply.code(503).send({
+        error: {
+          code: 'COLLABORATION_SURFACE_UNAVAILABLE',
+          message: '未配置数据库：协作兼容层需要统一会话存储。',
+          requestId: reply.request.id
         }
-      : undefined;
-  const canRead = async (request: FastifyRequest, collaborationId: string): Promise<boolean> => {
-    const principal = request.sessionPrincipal;
-    if (!principal) return true;
-    const record = await service.getCollaboration(collaborationId);
-    return (
-      record?.tenantId === principal.user.tenantId &&
-      record.workspaceId === (options.workspaceId ?? 'default') &&
-      (await service.membership(collaborationId, 'human', principal.user.id)) !== null
-    );
+      });
+    }
+    return compat;
   };
-  const maxStreams = options.maxStreams ?? 32;
-  const streams = new Set<() => void>();
-  app.addHook('onClose', async () => {
-    for (const close of [...streams]) close();
-  });
 
   const invalid = (reply: FastifyReply, code: string, message: string) =>
     reply.code(400).send({ error: { code, message, requestId: reply.request.id } });
@@ -185,12 +110,6 @@ export function registerCollaborationRoutes(
       error: { code, message: 'Resource not found', requestId: reply.request.id }
     });
 
-  /**
-   * Actor binding (S2): once a session is verified, client-declared human
-   * principals must be the session user — otherwise any caller could create,
-   * speak or answer as someone else. Unguarded (trusted-local profile,
-   * `sessionPrincipal` null) requests pass through unchanged.
-   */
   const actorMismatch = (reply: FastifyReply, claimed: string, actual: string) =>
     reply.code(403).send({
       error: {
@@ -201,21 +120,64 @@ export function registerCollaborationRoutes(
     });
 
   /**
-   * Role gate (S2): with a verified session, mutating actions require an
-   * active-or-invited membership whose role admits the action. Checked before
-   * existence probes so non-members cannot distinguish 404 from 403.
-   * Unguarded (trusted-local) requests pass through.
+   * The retirement refusal (slice-(a) decision): historical unbound handles
+   * never gain new writes. 410 Gone with the retirement notice, so clients can
+   * distinguish "retired" from "not found" and from authorization failures.
    */
-  const requireAction = async (
+  const retired = (reply: FastifyReply) =>
+    reply.code(410).send({
+      error: {
+        code: 'COLLABORATION_RETIRED',
+        message:
+          '该协作已归档为历史数据：协作聚合已退役，写入请使用统一会话接口（/api/v1/sessions）。',
+        requestId: reply.request.id
+      }
+    });
+
+  /** Resolve-or-404 through the ONE handle authority. */
+  const resolveOr404 = async (
+    compat: CollaborationCompat,
     request: FastifyRequest,
     reply: FastifyReply,
-    collaborationId: string,
-    action: CollaborationAction
+    collaborationId: string
+  ): Promise<LegacyCollaborationHandle | null> => {
+    const resolved = await compat.resolve(tenantOf(request), collaborationId);
+    if (!resolved) {
+      await notFound(reply, 'COLLABORATION_NOT_FOUND');
+      return null;
+    }
+    return resolved;
+  };
+
+  /**
+   * Read gate (S2 semantics preserved): with a verified session the reader
+   * must hold any non-removed membership on the handle's live roster surface
+   * (session memberships for translated handles, legacy rows for readonly).
+   * Unguarded (trusted-local) requests pass through.
+   */
+  const canRead = async (
+    compat: CollaborationCompat,
+    request: FastifyRequest,
+    resolved: LegacyCollaborationHandle
   ): Promise<boolean> => {
     const principal = request.sessionPrincipal;
     if (!principal) return true;
-    const member = await service.membership(collaborationId, 'human', principal.user.id);
-    if (!member || !(await canRead(request, collaborationId))) {
+    const member = await compat.membershipOf(resolved, 'human', principal.user.id);
+    return member !== null;
+  };
+
+  /** Role gate (S2): membership + the legacy action table over the mapped role. */
+  const requireAction = async (
+    compat: CollaborationCompat,
+    request: FastifyRequest,
+    reply: FastifyReply,
+    resolved: LegacyCollaborationHandle,
+    action: LegacyCollaborationAction
+  ): Promise<boolean> => {
+    const principal = request.sessionPrincipal;
+    if (!principal) return true;
+    const member = await compat.membershipOf(resolved, 'human', principal.user.id);
+    if (!member || !(await canRead(compat, request, resolved))) {
       await reply.code(403).send({
         error: {
           code: 'NOT_PARTICIPANT',
@@ -225,7 +187,7 @@ export function registerCollaborationRoutes(
       });
       return false;
     }
-    if (!roleAllowed(member.role, action)) {
+    if (!legacyRoleAllowed(member.role, action)) {
       await reply.code(403).send({
         error: {
           code: 'ROLE_FORBIDDEN',
@@ -238,10 +200,14 @@ export function registerCollaborationRoutes(
     return true;
   };
 
-  /** Kick the execution pump; execution and convergence happen off the request path. */
+  /** Kick the execution pump; convergence happens off the request path. */
   const drive = (): void => kickExecution();
 
+  // ---- Collaboration envelope ---------------------------------------------------------
+
   app.post('/api/v1/collaborations', async (request, reply) => {
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
     const parsed = collaborationCreateSchema.safeParse(request.body);
     if (!parsed.success)
       return invalid(
@@ -252,11 +218,28 @@ export function registerCollaborationRoutes(
     const principal = request.sessionPrincipal;
     if (principal && parsed.data.ownerId !== principal.user.id)
       return actorMismatch(reply, parsed.data.ownerId, principal.user.id);
-    const record = await service.createCollaboration(parsed.data, scopeOf(request));
-    return reply.code(201).send({ collaboration: toCollaboration(record) });
+    // Slice-(a) decision: create mints ONE unified Session under a fresh
+    // opaque handle (kind='collaboration' alias). kind/purpose in the request
+    // stay accepted but neutral — Session carries no outer-coordination facts.
+    const minted = await compat.mint({
+      tenantId: tenantOf(request),
+      workspaceId: workspaceOf(),
+      ownerId: parsed.data.ownerId,
+      title: parsed.data.title
+    });
+    monitor.record({
+      layer: 'L1',
+      level: 'info',
+      component: 'api',
+      name: 'collaboration.compat.minted',
+      message: `Legacy collaboration create translated to session ${minted.sessionId}`
+    });
+    return reply.code(201).send({ collaboration: toCollaboration(minted.envelope) });
   });
 
-  app.get('/api/v1/collaborations', async (request) => {
+  app.get('/api/v1/collaborations', async (request, reply) => {
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
     const query = request.query as Record<string, string | undefined>;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 20) || 20, 1), 100);
     const afterCreatedAt =
@@ -264,27 +247,80 @@ export function registerCollaborationRoutes(
         ? new Date(query['afterCreatedAt'])
         : undefined;
     const afterId = query['afterId'];
-    const collaborations = await service.listCollaborations(
-      {
-        limit,
-        ...(request.sessionPrincipal ? { memberId: request.sessionPrincipal.user.id } : {}),
-        ...(afterCreatedAt ? { afterCreatedAt, ...(afterId ? { afterId } : {}) } : {})
-      },
-      scopeOf(request)
-    );
-    return { collaborations: collaborations.map(toCollaboration) };
+    const entries = await compat.list(tenantOf(request), {
+      limit,
+      workspaceId: workspaceOf(),
+      ...(request.sessionPrincipal ? { memberId: request.sessionPrincipal.user.id } : {}),
+      ...(afterCreatedAt ? { afterUpdatedAt: afterCreatedAt, ...(afterId ? { afterId } : {}) } : {})
+    });
+    return { collaborations: entries.map((entry) => toCollaboration(entry.envelope)) };
   });
 
   app.get('/api/v1/collaborations/:collaborationId', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
-    const record = await service.getCollaboration(collaborationId);
-    if (!record || !(await canRead(request, collaborationId)))
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await canRead(compat, request, resolved)))
       return notFound(reply, 'COLLABORATION_NOT_FOUND');
-    return { collaboration: toCollaboration(record) };
+    return { collaboration: toCollaboration(compat.envelope(resolved)) };
+  });
+
+  // US08/US10 transitional binding face. New handles are BORN bound (the mint
+  // is the binding), so translated handles answer already-bound; historical
+  // rows no longer accept bindings — the 0166 gate is closed by retirement.
+  app.post('/api/v1/collaborations/:collaborationId/session-binding', async (request, reply) => {
+    const { collaborationId } = request.params as { collaborationId: string };
+    const principal = request.sessionPrincipal;
+    if (!principal) {
+      return reply.code(401).send({
+        error: { code: 'AUTHENTICATION_REQUIRED', message: '需要登录后绑定会话。' }
+      });
+    }
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
+    const body = request.body as { sessionId?: unknown };
+    if (typeof body.sessionId !== 'string' || body.sessionId === '') {
+      return invalid(reply, 'INVALID_SESSION_BINDING', 'sessionId is required');
+    }
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (resolved.disposition === 'readonly') return retired(reply);
+    if (resolved.sessionId !== body.sessionId) {
+      // Binding migration across sessions was never legal (0166 one-way gate)
+      // and stays illegal here: the handle's session is fixed at translation.
+      return reply.code(409).send({
+        error: {
+          code: 'SESSION_BOUND_ELSEWHERE',
+          message: '该句柄已绑定其他会话，绑定不可迁移。',
+          requestId: request.id
+        }
+      });
+    }
+    return reply.send({
+      collaboration: toCollaboration(compat.envelope(resolved)),
+      outcome: 'bound'
+    });
+  });
+
+  // ---- Participants --------------------------------------------------------------------
+
+  app.get('/api/v1/collaborations/:collaborationId/participants', async (request, reply) => {
+    const { collaborationId } = request.params as { collaborationId: string };
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await canRead(compat, request, resolved)))
+      return notFound(reply, 'COLLABORATION_NOT_FOUND');
+    return { participants: await compat.participants(resolved) };
   });
 
   app.post('/api/v1/collaborations/:collaborationId/participants', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
     const parsed = participantAddSchema.safeParse(request.body);
     if (!parsed.success)
       return invalid(reply, 'INVALID_PARTICIPANT', 'Participant add failed schema validation');
@@ -298,44 +334,42 @@ export function registerCollaborationRoutes(
         `${parsed.data.actorType}:${parsed.data.actorId}`,
         `human:${principal.user.id}`
       );
-    if (!(await requireAction(request, reply, collaborationId, 'participant.add'))) return reply;
-    const added = await service.addParticipant({
-      collaborationId,
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await requireAction(compat, request, reply, resolved, 'participant.add'))) return reply;
+    const added = await compat.addParticipant(resolved, {
       principalType: parsed.data.principalType,
       principalId: parsed.data.principalId,
-      role: parsed.data.role,
-      participantScope: parsed.data.scope,
-      actorType: parsed.data.actorType,
-      actorId: parsed.data.actorId,
-      ...(parsed.data.reason ? { reason: parsed.data.reason } : {})
+      role: parsed.data.role
     });
-    if (added.outcome === 'rejected') {
-      const missing = added.reason === 'collaboration-missing';
-      return reply.code(missing ? 404 : 409).send({
+    if (added.outcome === 'retired') return retired(reply);
+    if (added.outcome === 'refused') {
+      return reply.code(403).send({
         error: {
-          code: missing ? 'COLLABORATION_NOT_FOUND' : 'PARTICIPANT_REJECTED',
-          message: `Participant add rejected: ${added.reason}`,
+          code: 'PARTICIPANT_REJECTED',
+          message: `Participant add rejected: ${added.code}`,
           requestId: request.id
         }
       });
     }
+    const participants = await compat.participants(resolved);
+    const participant = participants.find(
+      (candidate) =>
+        candidate.principalType === parsed.data.principalType &&
+        candidate.principalId === parsed.data.principalId
+    );
     return reply.code(added.outcome === 'added' ? 201 : 200).send({
       outcome: added.outcome,
-      participant: toParticipant(added.participant)
+      ...(participant ? { participant } : {})
     });
   });
 
-  app.get('/api/v1/collaborations/:collaborationId/participants', async (request, reply) => {
-    const { collaborationId } = request.params as { collaborationId: string };
-    const record = await service.getCollaboration(collaborationId);
-    if (!record || !(await canRead(request, collaborationId)))
-      return notFound(reply, 'COLLABORATION_NOT_FOUND');
-    const participants = await service.listParticipants(collaborationId);
-    return { participants: participants.map(toParticipant) };
-  });
+  // ---- Messages ------------------------------------------------------------------------
 
   app.post('/api/v1/collaborations/:collaborationId/messages', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
     const parsed = messagePostSchema.safeParse(request.body);
     if (!parsed.success)
       return invalid(reply, 'INVALID_MESSAGE', 'Message failed schema validation');
@@ -349,22 +383,27 @@ export function registerCollaborationRoutes(
         `${parsed.data.authorType}:${parsed.data.authorId}`,
         `human:${principal.user.id}`
       );
-    if (!(await requireAction(request, reply, collaborationId, 'message.post'))) return reply;
-    const posted = await service.postMessage({
-      collaborationId,
-      ...(parsed.data.threadId ? { threadId: parsed.data.threadId } : {}),
-      type: parsed.data.type,
-      authorType: parsed.data.authorType,
-      authorId: parsed.data.authorId,
-      ...(parsed.data.replyTo !== undefined ? { replyTo: parsed.data.replyTo } : {}),
-      content: parsed.data.content
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await requireAction(compat, request, reply, resolved, 'message.post'))) return reply;
+    if (resolved.disposition === 'readonly') return retired(reply);
+    // Only plain human text translates: the outer-coordination message kinds
+    // (proposal/decision/task_update/…) retired with the aggregate. A legacy
+    // text message IS a unified input — natural conversation, one input per
+    // message, fresh token per post (the legacy post had no idempotency key).
+    if (parsed.data.type !== 'text') {
+      return retired(reply);
+    }
+    const posted = await compat.submitRun(resolved, {
+      requestKey: `msg:${newEntityId()}`,
+      prompt: parsed.data.content,
+      actorId: parsed.data.authorId
     });
-    if (posted.outcome === 'rejected') {
-      const missing = posted.reason === 'collaboration-missing';
-      return reply.code(missing ? 404 : 400).send({
+    if (posted.outcome === 'refused') {
+      return reply.code(503).send({
         error: {
-          code: missing ? 'COLLABORATION_NOT_FOUND' : 'INVALID_MESSAGE',
-          message: `Message rejected: ${posted.reason}`,
+          code: 'MESSAGE_REFUSED',
+          message: `Message refused: ${posted.code}`,
           requestId: request.id
         }
       });
@@ -387,62 +426,91 @@ export function registerCollaborationRoutes(
         });
       }
     }
-    return reply.code(201).send({ outcome: 'posted', message: toMessage(posted.message) });
+    if (posted.outcome === 'retired') return retired(reply);
+    drive();
+    return reply.code(201).send({ outcome: 'posted', inputId: posted.inputId });
   });
 
   app.get('/api/v1/collaborations/:collaborationId/messages', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
-    const record = await service.getCollaboration(collaborationId);
-    if (!record || !(await canRead(request, collaborationId)))
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await canRead(compat, request, resolved)))
       return notFound(reply, 'COLLABORATION_NOT_FOUND');
     const query = request.query as Record<string, string | undefined>;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 50) || 50, 1), 200);
     const afterRaw = Number(query['afterSeq'] ?? 0);
     const afterSeq = Number.isInteger(afterRaw) && afterRaw >= 0 ? afterRaw : 0;
-    const messages = await service.listMessages(collaborationId, { limit, afterSeq });
-    return { messages: messages.map(toMessage) };
+    // The afterSeq cursor keeps the legacy contract ("messages with seq > N")
+    // on both dispositions; the compat maps it onto the session event seq for
+    // translated handles internally (message seq = event seq + 1).
+    const messages = await compat.messages(resolved, { limit, afterSeq });
+    return { messages };
   });
 
   app.post(
     '/api/v1/collaborations/:collaborationId/messages/:messageId/withdraw',
     async (request, reply) => {
-      const { collaborationId, messageId } = request.params as {
-        collaborationId: string;
-        messageId: string;
-      };
-      if (!(await requireAction(request, reply, collaborationId, 'message.withdraw'))) return reply;
-      const withdrawn = await service.withdrawMessage(collaborationId, messageId);
-      if (!withdrawn) return notFound(reply, 'MESSAGE_NOT_FOUND');
-      return { message: toMessage(withdrawn) };
+      const { collaborationId } = request.params as { collaborationId: string };
+      const compat = requireCompat(reply);
+      if (!compat) return reply;
+      const resolved = await resolveOr404(compat, request, reply, collaborationId);
+      if (!resolved) return reply;
+      if (!(await requireAction(compat, request, reply, resolved, 'message.withdraw')))
+        return reply;
+      // Withdrawal retired with the aggregate: the unified surface keeps the
+      // event log append-only (input withdrawal exists only for QUEUED
+      // inputs, a different contract). Honest refusal on both dispositions.
+      return retired(reply);
     }
   );
 
+  // ---- Events --------------------------------------------------------------------------
+
   app.get('/api/v1/collaborations/:collaborationId/events', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
-    const record = await service.getCollaboration(collaborationId);
-    if (!record || !(await canRead(request, collaborationId)))
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await canRead(compat, request, resolved)))
       return notFound(reply, 'COLLABORATION_NOT_FOUND');
     const query = request.query as Record<string, string | undefined>;
     const afterRaw = Number(query['after'] ?? 0);
     const after = Number.isInteger(afterRaw) && afterRaw >= 0 ? afterRaw : 0;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 100) || 100, 1), 500);
-    const page = await service.listEvents(collaborationId, after, limit);
+    const page = await compat.events(resolved, { after, limit });
     return collaborationEventsPageSchema.parse({
-      events: page.events.map(toEvent),
-      cursor: page.cursor,
+      events: page.events.map((event) => ({
+        collaborationId: event.collaborationId,
+        seq: event.seq,
+        type: event.type,
+        occurredAt: event.occurredAt.toISOString(),
+        payload: event.payload
+      })),
+      cursor: page.events.at(-1)?.seq ?? after,
       head: page.head
     });
   });
 
-  // Live tail of the same per-collaboration event log the paged route reads.
-  // Each frame carries the persistent seq as the SSE id, so EventSource
-  // reconnects resume from Last-Event-ID; ?after= overrides it explicitly.
+  // Live tail of the same event log the paged route reads, as a polling tail:
+  // translated handles tail session_events, readonly handles tail
+  // collaboration_events, both through the compat's gap-free cursor reads.
+  // (The legacy PG store's subscribe was poll-backed internally — same
+  // delivery semantics, and the retirement period needs nothing more.)
   app.get('/api/v1/collaborations/:collaborationId/events/stream', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
-    const record = await service.getCollaboration(collaborationId);
-    if (!record || !(await canRead(request, collaborationId)))
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await canRead(compat, request, resolved)))
       return notFound(reply, 'COLLABORATION_NOT_FOUND');
-    if (streams.size >= maxStreams)
+    const streams = options.maxStreams ?? 32;
+    const registry = collaborationEventStreams.get(app)!;
+    if (registry.size >= streams)
       return reply.code(503).send({
         error: { code: 'STREAM_LIMIT', message: 'Stream limit reached', requestId: request.id }
       });
@@ -455,11 +523,6 @@ export function registerCollaborationRoutes(
         : Number.isInteger(lastEventId) && lastEventId >= 0
           ? lastEventId
           : 0;
-    // Snapshot the head before subscribing: the live subscription starts
-    // there, so the polling store (PostgreSQL) never re-delivers rows the
-    // backlog drain below is about to send. Events appended after the
-    // snapshot reach us through the subscription only.
-    const { head } = await service.listEvents(collaborationId, 0, 1);
     reply.hijack();
     reply.raw.writeHead(200, {
       'content-type': 'text/event-stream',
@@ -467,168 +530,154 @@ export function registerCollaborationRoutes(
       'x-accel-buffering': 'no',
       'x-request-id': request.id
     });
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let poll: ReturnType<typeof setInterval> | undefined;
     let closed = false;
-    let unsubscribe: () => void = () => {};
     const close = () => {
       if (closed) return;
       closed = true;
-      if (heartbeat) clearInterval(heartbeat);
-      unsubscribe();
-      streams.delete(close);
+      if (poll) clearInterval(poll);
+      registry.delete(close);
       reply.raw.end();
     };
-    let writes = Promise.resolve();
-    const write = (event: CollaborationEventRow) => {
-      writes = writes
+    const authorized = async (): Promise<boolean> =>
+      (await canRead(compat, request, resolved)) &&
+      !(options.revalidateSession && !(await options.revalidateSession(request)));
+    let writing = Promise.resolve();
+    const write = (payload: string): void => {
+      writing = writing
         .then(async () => {
           if (closed) return;
-          if (
-            !(await canRead(request, collaborationId)) ||
-            (options.revalidateSession && !(await options.revalidateSession(request)))
-          ) {
-            close();
-            return;
-          }
-          writeAuthorized(event);
+          if (reply.raw.write(payload)) return;
+          close();
         })
         .catch(close);
     };
-    const writeAuthorized = (event: CollaborationEventRow) => {
-      if (closed) return;
-      if (
-        !reply.raw.write(
-          `event: collaboration-event\nid: ${event.seq}\ndata: ${JSON.stringify(toEvent(event))}\n\n`
-        )
-      )
-        close();
-    };
-    // Subscribe (from the snapshotted head) before draining the backlog so
-    // nothing appended in between is lost; live events arriving during the
-    // drain are buffered and flushed after it, deduplicated against the
-    // drained cursor.
-    let draining = true;
-    const buffered: CollaborationEventRow[] = [];
-    unsubscribe = service.subscribeEvents(collaborationId, head, (events) => {
-      if (draining) buffered.push(...events);
-      else for (const event of events) write(event);
-    });
-    streams.add(close);
+    registry.add(close);
     reply.raw.on('close', close);
-    void (async () => {
-      try {
-        let cursor = start;
-        for (;;) {
-          const page = await service.listEvents(collaborationId, cursor, 500);
-          if (!page.events.length) break;
-          cursor = page.cursor;
-          for (const event of page.events) write(event);
-          if (page.events.length < 500) break;
-        }
-        draining = false;
-        for (const event of buffered) if (event.seq > cursor) write(event);
-      } catch {
+    let cursor = start;
+    const drain = async (): Promise<number> => {
+      if (!(await authorized())) {
         close();
+        return 0;
       }
-    })();
+      const page = await compat.events(resolved, { after: cursor, limit: 500 });
+      for (const event of page.events) {
+        write(
+          `event: collaboration-event\nid: ${event.seq}\ndata: ${JSON.stringify({
+            collaborationId: event.collaborationId,
+            seq: event.seq,
+            type: event.type,
+            occurredAt: event.occurredAt.toISOString(),
+            payload: event.payload
+          })}\n\n`
+        );
+        cursor = event.seq;
+      }
+      return page.events.length;
+    };
+    // Backlog first, then the poll cadence: 1s tail, heartbeat when a poll
+    // delivered nothing for ~15 consecutive ticks — the legacy stream's
+    // user-visible contract.
+    await drain().catch(close);
     if (!closed) {
-      heartbeat = setInterval(() => {
+      let quietTicks = 0;
+      poll = setInterval(() => {
         void (async () => {
-          if (
-            !(await canRead(request, collaborationId)) ||
-            (options.revalidateSession && !(await options.revalidateSession(request)))
-          )
-            return close();
-          if (!closed && !reply.raw.write(': heartbeat\n\n')) close();
+          if (closed) return;
+          const delivered = await drain();
+          if (closed) return;
+          quietTicks = delivered > 0 ? 0 : quietTicks + 1;
+          if (quietTicks >= 15) {
+            quietTicks = 0;
+            write(': heartbeat\n\n');
+          }
         })().catch(close);
-      }, 15000);
-      heartbeat.unref();
+      }, 1000);
+      poll.unref();
     }
   });
 
+  // ---- Runs ----------------------------------------------------------------------------
+
   app.post('/api/v1/collaborations/:collaborationId/runs', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
     const parsed = outerRunSubmitSchema.safeParse(request.body);
     if (!parsed.success)
       return invalid(reply, 'INVALID_SUBMISSION', 'Run submission failed schema validation');
-    if (!(await requireAction(request, reply, collaborationId, 'run.submit'))) return reply;
-    // E01: the outer run carries the authenticated session principal from the
-    // first durable write; inner submissions inherit it through the ledger.
-    const submitted = await service.submitRun({
-      collaborationId,
-      ...parsed.data,
-      ...(outerPrincipalOf ? { principal: outerPrincipalOf(request) } : {})
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await requireAction(compat, request, reply, resolved, 'run.submit'))) return reply;
+    if (resolved.disposition === 'readonly') return retired(reply);
+    // E01 successor: the submitting actor is the server-derived session user
+    // (trusted-local keeps the single-local-actor convention), and the durable
+    // fact is the session INPUT — the ledger run it mints inherits the actor
+    // through the unified admission, no client-declared principals. The
+    // trusted-local lane acts as the session OWNER (the command route's
+    // established representation): the S03 membership gate admits only roster
+    // principals, and an authenticated principal was already role-gated by
+    // requireAction above — the placeholder id is never a member.
+    const submitted = await compat.submitRun(resolved, {
+      requestKey: parsed.data.requestKey,
+      prompt: parsed.data.prompt,
+      actorId: request.sessionPrincipal?.user.id ?? resolved.session.ownerId
     });
-    if (submitted.outcome === 'rejected-model') {
-      return reply
-        .code(
-          submitted.reason === 'missing_service' || submitted.reason === 'model_unavailable'
-            ? 503
-            : 403
-        )
-        .send({
+    if (submitted.outcome === 'retired') return retired(reply);
+    if (submitted.outcome === 'refused') {
+      if (submitted.code === 'submission_conflict') {
+        return reply.code(409).send({
           error: {
-            code: 'MODEL_SELECTION_REFUSED',
-            message: submitted.reason,
+            code: 'IDEMPOTENCY_CONFLICT',
+            message: 'Request key already used with a different prompt',
             requestId: request.id
           }
         });
-    }
-    if (submitted.outcome === 'rejected-agents') {
-      return invalid(
-        reply,
-        'INVALID_SUBMISSION',
-        'agents must list 1–8 unique agent ids when present'
-      );
-    }
-    if (submitted.outcome === 'rejected-plugin-plan') {
-      return invalid(
-        reply,
-        'PLUGIN_PLAN_REQUIRED',
-        'published Agent plugins require a confirmed entry plan'
-      );
-    }
-    if (submitted.outcome === 'conflict') {
-      return reply.code(409).send({
+      }
+      return reply.code(503).send({
         error: {
-          code: 'IDEMPOTENCY_CONFLICT',
-          message: 'Request key already used with a different prompt',
+          code: 'SUBMISSION_REFUSED',
+          message: `Submission refused: ${submitted.code}`,
           requestId: request.id
         }
       });
     }
-    // Durable accept only (R09): the pump converges the outer record in the
-    // background; the response carries the accepted state and progress
-    // arrives via the run view and the event log.
+    // Durable accept only (R09): the scheduler mints the ledger run off the
+    // request path, so the honest response carries the accepted input, not a
+    // fabricated run id. Legacy consumers of this route were the WS plane;
+    // its translated successor (slice b) reads the run from the ledger.
     drive();
-    const run = await service.getOuterRun(submitted.run.id);
-    return reply.code(submitted.outcome === 'created' ? 202 : 200).send({
+    return reply.code(submitted.outcome === 'submitted' ? 202 : 200).send({
       outcome: submitted.outcome,
-      run: toOuterRun(run ?? submitted.run)
+      inputId: submitted.inputId
     });
   });
 
   app.get('/api/v1/collaborations/:collaborationId/runs', async (request, reply) => {
     const { collaborationId } = request.params as { collaborationId: string };
-    const record = await service.getCollaboration(collaborationId);
-    if (!record || !(await canRead(request, collaborationId)))
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await canRead(compat, request, resolved)))
       return notFound(reply, 'COLLABORATION_NOT_FOUND');
     const query = request.query as Record<string, string | undefined>;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 20) || 20, 1), 100);
-    const outerRuns = await service.listOuterRuns(collaborationId, limit);
-    return { runs: outerRuns.map(toOuterRun) };
+    const runs = await compat.runs(resolved);
+    return { runs: runs.slice(-limit) };
   });
 
   app.get('/api/v1/collaborations/:collaborationId/runs/:runId', async (request, reply) => {
     const { collaborationId, runId } = request.params as { collaborationId: string; runId: string };
-    const run = await service.getOuterRun(runId);
-    if (
-      !run ||
-      run.collaborationId !== collaborationId ||
-      !(await canRead(request, collaborationId))
-    )
-      return notFound(reply, 'RUN_NOT_FOUND');
-    return { run: toOuterRun(run) };
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await canRead(compat, request, resolved))) return notFound(reply, 'RUN_NOT_FOUND');
+    const runs = await compat.runs(resolved);
+    const run = runs.find((candidate) => candidate.runId === runId);
+    if (!run) return notFound(reply, 'RUN_NOT_FOUND');
+    return { run };
   });
 
   app.post(
@@ -638,6 +687,8 @@ export function registerCollaborationRoutes(
         collaborationId: string;
         runId: string;
       };
+      const compat = requireCompat(reply);
+      if (!compat) return reply;
       const parsed = outerCommandSchema.safeParse(
         (request.body as { command?: unknown } | null)?.command
       );
@@ -647,15 +698,26 @@ export function registerCollaborationRoutes(
           'INVALID_COMMAND',
           'Command must be one of cancel|interrupt|resume|retry|pause|continue'
         );
-      if (!(await requireAction(request, reply, collaborationId, 'run.command'))) return reply;
-      const run = await service.getOuterRun(runId);
-      if (!run || run.collaborationId !== collaborationId) return notFound(reply, 'RUN_NOT_FOUND');
-      const commanded = await service.command(runId, parsed.data);
-      if (commanded.outcome === 'rejected') {
+      const resolved = await resolveOr404(compat, request, reply, collaborationId);
+      if (!resolved) return reply;
+      if (!(await requireAction(compat, request, reply, resolved, 'run.command'))) return reply;
+      if (resolved.disposition === 'readonly') return retired(reply);
+      const commanded = await compat.command(resolved, {
+        runId,
+        command: parsed.data,
+        // Trusted-local keeps the single-local-actor convention: the operator
+        // acts AS the session owner (there is no principal to name, and every
+        // other gate in this profile is already ungated — the session's own
+        // membership check must not become a phantom second actor). The
+        // identity lane still names the verified principal.
+        actorId: request.sessionPrincipal?.user.id ?? resolved.session.ownerId
+      });
+      if (commanded.outcome === 'retired') return retired(reply);
+      if (commanded.outcome === 'refused') {
         return reply.code(409).send({
           error: {
             code: 'COMMAND_REJECTED',
-            message: `Command ${parsed.data} rejected: ${commanded.reason}`,
+            message: `Command ${parsed.data} rejected: ${commanded.code}`,
             requestId: request.id
           }
         });
@@ -665,58 +727,97 @@ export function registerCollaborationRoutes(
         level: 'info',
         component: 'api',
         name: 'run.commanded',
-        message: `Command ${parsed.data} on outer run ${runId}`,
+        message: `Command ${parsed.data} translated to session control (${collaborationId})`,
         requestId: request.id
       });
       drive();
-      const after = await service.getOuterRun(runId);
-      return { outcome: 'accepted', run: toOuterRun(after ?? commanded.run) };
+      return { outcome: 'accepted', controlRevision: commanded.controlRevision };
     }
   );
 
   app.post('/api/v1/collaborations/:collaborationId/runs/:runId/ask', async (request, reply) => {
-    const { collaborationId, runId } = request.params as { collaborationId: string; runId: string };
+    const { collaborationId } = request.params as { collaborationId: string };
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
     const parsed = askInputSchema.safeParse(request.body);
     if (!parsed.success) return invalid(reply, 'INVALID_ASK', 'ask requires a question');
-    if (!(await requireAction(request, reply, collaborationId, 'run.input'))) return reply;
-    const run = await service.getOuterRun(runId);
-    if (!run || run.collaborationId !== collaborationId) return notFound(reply, 'RUN_NOT_FOUND');
-    const asked = await service.askInput(runId, parsed.data.question);
-    if (asked.outcome === 'rejected') {
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await requireAction(compat, request, reply, resolved, 'run.input'))) return reply;
+    if (resolved.disposition === 'readonly') return retired(reply);
+    // The unified equivalent of a mid-run question is the next input — the
+    // scheduler delivers it to the live run where the plane supports steering,
+    // else it queues as the next advance. Same durable path as every input.
+    const asked = await compat.submitRun(resolved, {
+      requestKey: `ask:${newEntityId()}`,
+      prompt: parsed.data.question,
+      // Trusted-local acts as the session owner (same representation as the
+      // runs route): the S03 gate only admits roster principals.
+      actorId: request.sessionPrincipal?.user.id ?? resolved.session.ownerId
+    });
+    if (asked.outcome === 'refused') {
       return reply.code(409).send({
         error: {
           code: 'ASK_REJECTED',
-          message: `Ask rejected: ${asked.reason}`,
+          message: `Ask rejected: ${asked.code}`,
           requestId: request.id
         }
       });
     }
-    return { outcome: 'accepted', run: toOuterRun(asked.run) };
+    if (asked.outcome === 'retired') return retired(reply);
+    drive();
+    return { outcome: 'accepted', inputId: asked.inputId };
   });
 
   app.post('/api/v1/collaborations/:collaborationId/runs/:runId/input', async (request, reply) => {
-    const { collaborationId, runId } = request.params as { collaborationId: string; runId: string };
+    const { collaborationId } = request.params as { collaborationId: string };
+    const compat = requireCompat(reply);
+    if (!compat) return reply;
     const parsed = submitInputSchema.safeParse(request.body);
     if (!parsed.success)
       return invalid(reply, 'INVALID_INPUT', 'input requires authorId and answer');
     const principal = request.sessionPrincipal;
     if (principal && parsed.data.authorId !== principal.user.id)
       return actorMismatch(reply, parsed.data.authorId, principal.user.id);
-    if (!(await requireAction(request, reply, collaborationId, 'run.input'))) return reply;
-    const run = await service.getOuterRun(runId);
-    if (!run || run.collaborationId !== collaborationId) return notFound(reply, 'RUN_NOT_FOUND');
-    const submitted = await service.submitInput(runId, parsed.data);
-    if (submitted.outcome === 'rejected') {
+    const resolved = await resolveOr404(compat, request, reply, collaborationId);
+    if (!resolved) return reply;
+    if (!(await requireAction(compat, request, reply, resolved, 'run.input'))) return reply;
+    if (resolved.disposition === 'readonly') return retired(reply);
+    // A waiting-run answer is the next session input; approvals unify into
+    // the same interaction path (审批统一到 ledger + session_interactions).
+    const submitted = await compat.submitRun(resolved, {
+      requestKey: `input:${newEntityId()}`,
+      prompt: parsed.data.answer,
+      actorId: parsed.data.authorId
+    });
+    if (submitted.outcome === 'refused') {
       return reply.code(409).send({
         error: {
           code: 'INPUT_REJECTED',
-          message: `Input rejected: ${submitted.reason}`,
+          message: `Input rejected: ${submitted.code}`,
           requestId: request.id
         }
       });
     }
+    if (submitted.outcome === 'retired') return retired(reply);
     drive();
-    const after = await service.getOuterRun(runId);
-    return { outcome: 'accepted', run: toOuterRun(after ?? submitted.run) };
+    return { outcome: 'accepted', inputId: submitted.inputId };
+  });
+}
+
+/**
+ * Per-app stream registries (module-level: one registration per Fastify
+ * instance, and the onClose hook needs the same identity).
+ */
+const collaborationEventStreams = new WeakMap<FastifyInstance, Set<() => void>>();
+const registeredApps = new WeakSet<FastifyInstance>();
+
+/** Registered once per app so every stream closes on shutdown. */
+function ensureStreamRegistry(app: FastifyInstance): void {
+  if (registeredApps.has(app)) return;
+  registeredApps.add(app);
+  collaborationEventStreams.set(app, new Set());
+  app.addHook('onClose', async () => {
+    for (const close of [...(collaborationEventStreams.get(app) ?? [])]) close();
   });
 }

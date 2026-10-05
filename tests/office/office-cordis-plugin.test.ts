@@ -1,5 +1,5 @@
-import { Context } from 'cordis';
-import { describe, expect, test } from 'vitest';
+import { Context } from '@keeco/cordis';
+import { describe, expect, test, vi } from 'vitest';
 import { InMemoryDocumentStore, type DocumentActor } from '@keeco/document';
 import { createOfficePlugin, type AttachmentsPort } from '@keeco/office';
 import type { PluginInstallationRecord, PluginPackageRecord } from '@keeco/plugin-platform';
@@ -25,6 +25,51 @@ function attachments(): AttachmentsPort {
 }
 
 describe('Cordis Office plugin', () => {
+  test('forwards a durable human save through the mounted plugin to session propagation', async () => {
+    const root = new Context();
+    const onCommit = vi.fn(async () => {});
+    const fiber = root.plugin(
+      createOfficePlugin({
+        store: new InMemoryDocumentStore(),
+        attachments: attachments(),
+        installationAuthorizer: { authorize: async () => true },
+        onHumanVersionCommitted: onCommit
+      })
+    );
+    await fiber;
+    try {
+      const created = (await root.office.invoke(
+        actor,
+        'create',
+        JSON.stringify({ format: 'xlsx' }),
+        'propagation-create'
+      )) as { documentId: string; version: number; digest: string };
+      expect(onCommit).not.toHaveBeenCalled();
+      const saved = (await root.office.invoke(
+        actor,
+        'transact',
+        JSON.stringify({
+          documentId: created.documentId,
+          baseVersion: created.version,
+          baseDigest: created.digest,
+          commands: [{ type: 'setTableCell', sheetId: 's1', cell: 'B2', number: 42 }]
+        }),
+        'propagation-save'
+      )) as { version: number; digest: string };
+      expect(onCommit).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          documentId: created.documentId,
+          previousVersion: 1,
+          version: saved.version,
+          digest: saved.digest,
+          actor
+        })
+      );
+    } finally {
+      await fiber.dispose();
+    }
+  });
+
   test('provides a real Document-backed service and confirms resource release', async () => {
     const root = new Context();
     const fiber = root.plugin(

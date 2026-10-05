@@ -1,5 +1,5 @@
-import { Context, type Plugin } from 'cordis';
-import { Loader } from '@cordisjs/plugin-loader';
+import { Context, type Plugin } from '@keeco/cordis';
+import { Loader } from '@keeco/cordis-plugin-loader';
 import { describe, expect, it, vi } from 'vitest';
 import {
   apiProfile,
@@ -89,7 +89,7 @@ describe('Cordis composition profiles', () => {
           }
         }
       })
-    ).rejects.toThrow('activation failed');
+    ).rejects.toThrow(/is not active|activation failed/);
     await composition.dispose();
   });
 

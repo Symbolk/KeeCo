@@ -1,0 +1,231 @@
+/**
+ * US06 semantic item projection: folds durable session events into
+ * session_items rows (contract §9, "items aggregate events"). This is a
+ * REBUILDABLE projection, never a second state machine — every item row is
+ * derivable from the event log, the fold is idempotent per (item, through_seq),
+ * and the watermark in session_projection_offsets records how far the fold has
+ * advanced. Final committed items are what correct old preview tail frames:
+ * preview frames were never part of the item, so the committed revision
+ * supersedes them by construction (UX §5).
+ */
+
+import type { SessionItemKind, SessionItemView } from '@keeco/contracts';
+import type { SessionEventRow, SessionStore, SessionTenantScope } from './ports.js';
+
+/** How far the item fold has advanced: source is the session's own event log. */
+export const ITEM_PROJECTION_KIND = 'items';
+
+/** One item-bearing event folded into its semantic item. */
+export interface ItemFoldInput {
+  readonly itemId: string;
+  readonly kind: SessionItemKind;
+  readonly parentItemId: string | null;
+  readonly audience: 'members' | 'editors' | 'owner';
+  readonly throughSeq: number;
+  readonly payload: unknown;
+  readonly now: Date;
+}
+
+export interface FoldOutcome {
+  readonly folded: boolean;
+  readonly revision: number;
+}
+
+/**
+ * Item/offset persistence the projection needs. Implemented by the same
+ * PgSessionStore / InMemorySessionStore that implements SessionStore, so one
+ * object wires the whole session package.
+ */
+export interface SessionProjectionStore {
+  /**
+   * Idempotently fold one event into its item: absent items are created at
+   * revision 1; an event whose seq is not strictly past the item's
+   * through_seq is a replay and changes nothing. The payload merge is
+   * shallow with the event payload winning.
+   */
+  foldItemEvent(
+    scope: SessionTenantScope,
+    sessionId: string,
+    fold: ItemFoldInput
+  ): Promise<FoldOutcome>;
+
+  listItems(
+    scope: SessionTenantScope,
+    sessionId: string,
+    options?: { limit?: number; afterSeq?: number; beforeSeq?: number; actionableOnly?: boolean }
+  ): Promise<SessionItemView[]>;
+
+  /** Current watermark for a projection kind (0 = nothing folded). */
+  projectionOffset(scope: SessionTenantScope, sessionId: string, kind: string): Promise<number>;
+
+  /** Monotonic watermark advance; never moves backwards. */
+  advanceProjectionOffset(
+    scope: SessionTenantScope,
+    sessionId: string,
+    kind: string,
+    throughSeq: number,
+    now: Date
+  ): Promise<void>;
+
+  /** Recovery/admin: delete the session's item rows and reset the watermark. */
+  resetItemProjection(scope: SessionTenantScope, sessionId: string): Promise<void>;
+}
+
+/** Event-type → item shape. Unknown item-bearing events fold as notices. */
+const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
+  'input.accepted': 'user_message',
+  'input.delivery_deferred': 'user_message',
+  'input.delivered': 'user_message',
+  'history.user_message': 'user_message',
+  'history.agent_message': 'agent_message',
+  'agent.message.committed': 'agent_message',
+  'agent.message.interrupted': 'agent_message',
+  'input.rejected': 'user_message',
+  'run.settled': 'agent_message',
+  'context.compacted': 'notice',
+  // US07 DC03: a question IS timeline-visible (one stable item per question;
+  // the answer event merges into the same notice row). Delegation lifecycle
+  // events carry no itemId — child work never writes main history (B09).
+  'question.asked': 'question',
+  'question.answered': 'question',
+  'surface.published': 'surface',
+  'surface.action': 'surface',
+  'artifact.available': 'artifact_version',
+  'resource.linked': 'resource_notice',
+  'resource.unlinked': 'resource_notice',
+  'content.relation': 'resource_notice',
+  'artifact.validation': 'artifact_version',
+  // One stable timeline row per manifest: draft/approve/receipt events merge
+  // into the same `delivery:{manifestId}` item (partial receipts stay honest).
+  'delivery.drafted': 'delivery',
+  'delivery.approved': 'delivery',
+  'delivery.receipt': 'delivery',
+  'call.updated': 'call',
+  'skill.applied': 'call',
+  'plugin.applied': 'call',
+  'graph.sealed': 'call',
+  'knowledge.retrieved': 'call',
+  // Branch adoption is a readable content decision, one line per branch.
+  'branch.adopted': 'notice',
+  'delegation.updated': 'call',
+  'plan.updated': 'plan',
+  'goal.created': 'plan',
+  'goal.updated': 'plan',
+  'goal.woken': 'plan',
+  'goal.stopped': 'plan'
+};
+
+/** Non-item events that still belong to the timeline's activity feed.
+ * `run.started` is intentionally absent: a run starting is not a semantic row
+ * (UX §5) — `run.settled` creates the run's agent_message item. */
+const NOTICE_EVENT_TYPES = new Set(['goal.created', 'goal.woken', 'goal.stopped']);
+
+const runItemPayload = (row: SessionEventRow): Record<string, unknown> => {
+  const payload = (row.payload ?? {}) as Record<string, unknown>;
+  return {
+    ...payload,
+    lastEventType: row.type,
+    ...(row.type === 'question.asked' ? { status: 'open', answered: false } : {}),
+    ...(row.type === 'question.answered' ? { status: 'resolved', answered: true } : {})
+  };
+};
+
+const inputItemPayload = (row: SessionEventRow): Record<string, unknown> => {
+  const payload = (row.payload ?? {}) as Record<string, unknown>;
+  if (row.type === 'input.rejected') return { ...payload, rejected: true };
+  return payload;
+};
+
+/**
+ * The folder itself. `advance` is the steady-state entry (fold whatever is
+ * new); `rebuild` proves derivability by resetting and refolding from zero.
+ */
+export class SessionItemProjection {
+  private readonly store: SessionStore & SessionProjectionStore;
+
+  constructor(deps: { store: SessionStore & SessionProjectionStore }) {
+    this.store = deps.store;
+  }
+
+  /** Fold all events past the watermark. Bounded batches; idempotent. */
+  async advance(
+    scope: SessionTenantScope,
+    sessionId: string,
+    now: Date = new Date()
+  ): Promise<{ foldedEvents: number; throughSeq: number }> {
+    let through = await this.store.projectionOffset(scope, sessionId, ITEM_PROJECTION_KIND);
+    let foldedEvents = 0;
+    for (;;) {
+      const batch = await this.store.listEvents(scope, sessionId, {
+        afterSeq: through,
+        limit: 200
+      });
+      if (batch.events.length === 0) break;
+      for (const row of batch.events) {
+        const fold = this.foldOf(row);
+        if (fold) await this.store.foldItemEvent(scope, sessionId, { ...fold, now });
+        foldedEvents += 1;
+      }
+      through = batch.lastSeq;
+      await this.store.advanceProjectionOffset(
+        scope,
+        sessionId,
+        ITEM_PROJECTION_KIND,
+        through,
+        now
+      );
+      if (batch.events.length < 200) break;
+    }
+    return { foldedEvents, throughSeq: through };
+  }
+
+  /** Refold from zero after resetting — the rebuildability proof. */
+  async rebuild(
+    scope: SessionTenantScope,
+    sessionId: string,
+    now: Date = new Date()
+  ): Promise<{ foldedEvents: number; throughSeq: number }> {
+    await this.store.resetItemProjection(scope, sessionId);
+    return this.advance(scope, sessionId, now);
+  }
+
+  /**
+   * Derive one event's item fold. `input.*` and `run.settled` map to their
+   * timeline kinds; `run.started` and goal activity fold as notices so the
+   * timeline shows work without a second authority; events without an item
+   * identity advance the watermark only.
+   */
+  private foldOf(row: SessionEventRow): Omit<ItemFoldInput, 'now'> | null {
+    const audience = row.audience ?? 'members';
+    if (row.itemId !== null && row.itemId !== undefined) {
+      const kind =
+        row.type === 'run.settled' &&
+        (row.payload as { modelMessageProjection?: boolean } | null)?.modelMessageProjection
+          ? 'notice'
+          : (ITEM_EVENT_KIND[row.type] ?? 'notice');
+      const payload = row.itemId.startsWith('input:') ? inputItemPayload(row) : runItemPayload(row);
+      if (row.source.kind === 'run' && payload['runId'] === undefined)
+        payload['runId'] = row.source.id;
+      if (payload['timelineAt'] === undefined) payload['timelineAt'] = row.occurredAt.toISOString();
+      return {
+        itemId: row.itemId,
+        kind,
+        parentItemId: typeof payload['parentItemId'] === 'string' ? payload['parentItemId'] : null,
+        audience,
+        throughSeq: row.seq,
+        payload
+      };
+    }
+    if (NOTICE_EVENT_TYPES.has(row.type)) {
+      return {
+        itemId: `${row.type}:${row.eventId}`,
+        kind: 'notice',
+        parentItemId: null,
+        audience,
+        throughSeq: row.seq,
+        payload: { ...(row.payload as Record<string, unknown>), type: row.type }
+      };
+    }
+    return null;
+  }
+}

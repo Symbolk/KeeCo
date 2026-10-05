@@ -137,13 +137,17 @@ describePg('whole account closure', () => {
     );
     await pool.query(
       `INSERT INTO identity_audit_log(tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at)
-      VALUES ('',$1,'personal_space.purged','tenant','deleted-proven','{}',now()),
+      VALUES ('','proven-user','account.credentials.activate','account',$1,'{}',now()-interval '1 minute'),
+      ('','proven-user','personal_space.purged','tenant','deleted-proven','{}',now()),
+      ('','reused-user','account.credentials.activate','account',$1,'{}',now()-interval '1 minute'),
       ('','reused-user','account.credentials.activate','account',$2,'{}',now()-interval '1 minute'),
-      ('','reused-user','account.credentials.activate','account',$3,'{}',now()-interval '1 minute'),
       ('','reused-user','personal_space.purged','tenant','deleted-ambiguous','{}',now())`,
-      [alice.contexts[0].id, alice.accountId, bob.accountId]
+      [alice.accountId, bob.accountId]
     );
-    await migrate(pool, resolve('migrations'), schema, { allowUuidV7DataRewrite: true });
+    await migrate(pool, resolve('migrations'), schema, {
+      allowUuidV7DataRewrite: true,
+      allowRuntimeIdentityRename: true
+    });
     expect(
       (await pool.query('SELECT * FROM identity_account_credentials ORDER BY account_id')).rows
     ).toEqual(credentials);

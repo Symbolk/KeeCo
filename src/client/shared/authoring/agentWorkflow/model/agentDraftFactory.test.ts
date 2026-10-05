@@ -15,7 +15,7 @@ import {
   createCatalogNode,
   createInitialAgentSpec,
   createInitialWorkflowSpec,
-  createRunnableAssistantSpec,
+  createRunnableAgentSpec,
   ensureEmployeeCallableTrigger,
   ensureWorkflowRuntimeSchemas
 } from './agentDraftFactory';
@@ -24,10 +24,10 @@ import {
   matchConversationalTemplateGraph
 } from './conversationalTemplate';
 
-describe('createRunnableAssistantSpec', () => {
+describe('createRunnableAgentSpec', () => {
   it('emits the closed AgentStep conversational template and pins the model revision', () => {
     const digest = `sha256:${'a'.repeat(64)}`;
-    const spec = createRunnableAssistantSpec({
+    const spec = createRunnableAgentSpec({
       key: 'support-agent',
       name: '支持智能体',
       goal: '准确回答支持问题',
@@ -129,6 +129,7 @@ describe('createInitialAgentSpec', () => {
       description: '校验单据并完成分级审批',
       tags: ['finance', 'approval']
     });
+    expect(spec.evaluationPolicy.requiredSuites).toEqual([]);
   });
 
   it('keeps the blank Start → End workflow runnable as a pass-through', () => {

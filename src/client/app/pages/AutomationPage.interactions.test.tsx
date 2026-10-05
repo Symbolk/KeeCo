@@ -199,7 +199,7 @@ describe('AutomationPage interactions', () => {
     tenant.tasks = [task(), task({ id: 'automation-weekly', name: '每周回顾', enabled: false })];
     renderAutomation();
 
-    fireEvent.click(screen.getByRole('option', { name: '已暂停 1' }));
+    fireEvent.click(screen.getByRole('button', { name: '已暂停' }));
     expect(screen.queryByRole('button', { name: '编辑 每日简报' })).toBeNull();
     expect(screen.getAllByRole('button', { name: '编辑 每周回顾' })).toHaveLength(2);
 

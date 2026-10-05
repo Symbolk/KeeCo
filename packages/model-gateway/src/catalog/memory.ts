@@ -88,6 +88,7 @@ export class InMemoryModelCatalogStore implements ModelCatalogStore {
       ...(patch.credentialRef !== undefined ? { credentialRef: patch.credentialRef } : {}),
       ...(patch.rpmLimit !== undefined ? { rpmLimit: patch.rpmLimit } : {}),
       ...(patch.tpmLimit !== undefined ? { tpmLimit: patch.tpmLimit } : {}),
+      ...(patch.spendLimitMicros !== undefined ? { spendLimitMicros: patch.spendLimitMicros } : {}),
       ...(patch.status !== undefined ? { status: patch.status } : {}),
       updatedAt: new Date()
     };

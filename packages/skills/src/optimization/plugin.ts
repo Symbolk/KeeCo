@@ -1,7 +1,7 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { AkoService, type AkoServiceOptions } from './service.js';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     skills: SkillsHost;
   }

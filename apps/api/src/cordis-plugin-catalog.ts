@@ -1,0 +1,251 @@
+import type { Pool } from 'pg';
+import type { HarnessBootstrap } from '@keeco/execution-plane';
+import type { PluginPlatformStore } from '@keeco/plugin-platform';
+import type { BundledPluginDocument } from './bundled-plugin-catalog.js';
+import { TEXT_PACKAGE_DIGEST } from './first-party-text-package.js';
+
+export interface CordisPluginDocument {
+  schemaVersion: 'tlaic.plugin.display/v1';
+  product: Omit<
+    BundledPluginDocument['product'],
+    'sourceNamespace' | 'publisher' | 'publisherOrigin' | 'distributionSource'
+  > & {
+    sourceNamespace: string;
+    publisher: string;
+    publisherOrigin: 'first-party' | 'third-party';
+    distributionSource: 'bundled' | 'enterprise';
+  };
+  release:
+    | null
+    | (Omit<NonNullable<BundledPluginDocument['release']>, 'sourceNamespace'> & {
+        sourceNamespace: string;
+      });
+  context: BundledPluginDocument['context'] & { configuration?: 'required' | 'optional' };
+  native?: {
+    installationId: string;
+    packageId: string;
+    controlVersion: number;
+    desiredState: string;
+    entryId: string;
+  };
+  actions: [];
+}
+
+const coreNames: Readonly<Record<string, [string, string]>> = {
+  llm: ['模型运行时', 'Cordis LlmRuntime 插件，负责模型提供方与路由。'],
+  systemPrompt: ['上下文与提示词', 'Cordis SystemPrompt 插件，组合运行上下文与提示词。'],
+  tools: ['工具运行时', 'Cordis ToolRuntime 插件，注册和执行作用域内的工具。'],
+  sessions: ['会话运行时', 'Cordis SessionStore 插件，管理运行会话。'],
+  sessionProjections: ['会话投影', 'Cordis SessionProjectionRegistry 插件，管理会话投影。'],
+  agents: ['智能体注册', 'Cordis AgentRegistry 插件，维护运行时智能体。'],
+  agentLoop: ['Harness 执行循环', 'Cordis AgentLoop 插件，驱动会话的模型与工具循环。'],
+  sessionPersistence: ['会话持久化', 'Cordis 会话持久化插件，将会话事实保存到 PostgreSQL。'],
+  loader: ['Cordis Loader', '真实装载的 Cordis Loader 插件，负责原生插件条目的装配。']
+};
+
+/** Real Cordis entries and Fibers, never inferred from a protocol connection
+ * or an Agent Plugins manifest. Durable associations alone prove no liveness. */
+export async function cordisPluginCatalog(options: {
+  tenantId: string;
+  processTenantId: string;
+  platform: readonly BundledPluginDocument[];
+  bootstrap: HarnessBootstrap;
+  store: PluginPlatformStore;
+  pool: Pool;
+  configurationRequired?: ReadonlySet<string>;
+}): Promise<readonly CordisPluginDocument[]> {
+  const documents: CordisPluginDocument[] = options.platform.map((document) => ({
+    ...document,
+    product: {
+      ...document.product,
+      sceneTags: [...new Set(['Cordis', ...document.product.sceneTags])]
+    },
+    context: {
+      ...document.context,
+      configuration: options.configurationRequired?.has(document.product.packageKey)
+        ? 'required'
+        : 'optional'
+    }
+  }));
+  const [installations, packages] = await Promise.all([
+    options.store.listInstallations(options.tenantId),
+    options.store.listPackages(options.tenantId)
+  ]);
+  const byPackage = new Map(packages.map((pkg) => [pkg.id, pkg]));
+  const visibleGenerations = new Set<string>();
+  for (const installation of installations) {
+    if (installation.revokedAt || installation.scopeKind !== 'tenant') continue;
+    const pkg = byPackage.get(installation.packageId);
+    if (!pkg?.contentDigest || pkg.status !== 'available') continue;
+    const declarations = pkg.manifest?.['entries'];
+    if (!Array.isArray(declarations) || declarations.length === 0) continue;
+    const generation = options.bootstrap.installationGeneration(installation.id);
+    const snapshot = generation?.snapshot(false);
+    let owned = false;
+    if (
+      generation &&
+      snapshot?.state === 'active' &&
+      !snapshot.admissionClosed &&
+      installation.desiredState === 'enabled'
+    ) {
+      const association = await options.pool.query(
+        `SELECT 1 FROM plugin_instance_associations a
+         JOIN plugin_installations i ON i.id=a.installation_id
+         WHERE a.installation_id=$1 AND i.tenant_id=$2 AND i.control_version=$3
+           AND a.owner_id=$4 AND a.generation_id=$5 AND a.publication_id=$6 AND a.state='active'
+           AND EXISTS (SELECT 1 FROM plugin_management_operations op
+             WHERE op.installation_id=i.id AND op.result_kind='applied' AND op.settled_at IS NOT NULL
+               AND op.outcome->>'effectivePublicationId'=$6)`,
+        [
+          installation.id,
+          options.tenantId,
+          installation.controlVersion,
+          options.bootstrap.ownerId,
+          generation.id,
+          generation.publicationId
+        ]
+      );
+      owned = !!association.rowCount;
+      if (owned) visibleGenerations.add(generation.id);
+    }
+    // Dependency entries also run as real Cordis plugins. Their live Loader
+    // facts remain visible even when the root package does not declare them.
+    const rows = [...declarations];
+    if (owned)
+      for (const row of snapshot?.entries ?? []) {
+        if (!rows.some((d) => d && typeof d === 'object' && d.id === row.id && d.name === row.name))
+          rows.push({ id: row.id, name: row.name });
+      }
+    for (const declaration of rows) {
+      if (!declaration || typeof declaration !== 'object') continue;
+      const entry = declaration as { id?: unknown; name?: unknown };
+      if (
+        typeof entry.id !== 'string' ||
+        !entry.id ||
+        typeof entry.name !== 'string' ||
+        !entry.name
+      )
+        continue;
+      const loaded = !!(
+        owned &&
+        snapshot?.entries.some(
+          (row) => row.id === entry.id && row.name === entry.name && row.active
+        )
+      );
+      const declaredByRoot = declarations.some(
+        (d) => d && typeof d === 'object' && d.id === entry.id && d.name === entry.name
+      );
+      const packageKey =
+        declarations.length === 1 && declaredByRoot
+          ? pkg.packageKey
+          : `${pkg.packageKey}.${entry.id}`;
+      const native: CordisPluginDocument = {
+        native: {
+          installationId: installation.id,
+          packageId: pkg.id,
+          controlVersion: installation.controlVersion,
+          desiredState: installation.desiredState,
+          entryId: entry.id
+        },
+        schemaVersion: 'tlaic.plugin.display/v1',
+        product: {
+          sourceNamespace: pkg.sourceNamespace,
+          packageKey,
+          name: entry.name === '@keeco/text-tools' ? '文本规范化' : entry.name,
+          summary:
+            entry.name === '@keeco/text-tools'
+              ? 'Cordis 插件：规范化 Unicode、空白和大小写。'
+              : '通过原生 Cordis Loader 装载的插件。',
+          publisher:
+            pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
+              ? 'KeeCo'
+              : pkg.sourceNamespace,
+          publisherOrigin:
+            pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
+              ? 'first-party'
+              : 'third-party',
+          distributionSource: 'enterprise',
+          delivery: 'builtin-static',
+          sceneTags: ['Cordis', '原生插件'],
+          contracts: ['cordis.service']
+        },
+        // Informational inventory grants no Agent binding or unload right.
+        release: declaredByRoot
+          ? {
+              sourceNamespace: pkg.sourceNamespace,
+              releaseId: owned ? generation!.publicationId : pkg.digest,
+              releaseDigest: `sha256:${pkg.contentDigest}`,
+              version: pkg.version,
+              protocol: 'builtin',
+              delivery: 'builtin-static',
+              compatibility: {},
+              permissionSummary: [],
+              publishedAt: pkg.createdAt,
+              catalogOnly: true
+            }
+          : null,
+        context: {
+          kind: 'enterprise',
+          installation: 'installed',
+          health: loaded ? 'available' : 'unavailable',
+          configuration: 'optional'
+        },
+        actions: []
+      };
+      const index = documents.findIndex(
+        (d) => d.native?.installationId === installation.id && d.native.entryId === entry.id
+      );
+      if (index < 0) documents.push(native);
+      else if (loaded) documents[index] = native;
+    }
+  }
+  const core = new Map<string, { active: boolean; name: string }>();
+  for (const snapshot of options.bootstrap.snapshot()) {
+    const visible =
+      snapshot.slot?.kind === 'default'
+        ? options.tenantId === options.processTenantId
+        : visibleGenerations.has(snapshot.id);
+    if (!visible || snapshot.state !== 'active' || snapshot.admissionClosed) continue;
+    for (const row of snapshot.corePlugins ?? []) {
+      const prior = core.get(row.id);
+      core.set(row.id, { name: row.name, active: row.active || (prior?.active ?? false) });
+    }
+  }
+  for (const [id, row] of core) {
+    const [name, summary] = coreNames[row.name] ?? [row.name, '实际装载的 Cordis 核心插件。'];
+    documents.push({
+      schemaVersion: 'tlaic.plugin.display/v1',
+      product: {
+        sourceNamespace: 'bundled',
+        packageKey: `harness.${id}`,
+        name,
+        summary,
+        publisher: 'KeeCo',
+        publisherOrigin: 'first-party',
+        distributionSource: 'bundled',
+        delivery: 'builtin-static',
+        sceneTags: ['Cordis', '运行时'],
+        contracts: ['cordis.service']
+      },
+      release: null,
+      context: {
+        kind: 'enterprise',
+        installation: row.active ? 'installed' : 'not-installed',
+        health: row.active ? 'available' : 'unavailable'
+      },
+      actions: []
+    });
+  }
+  return documents;
+}
+
+/** Strip management metadata at the strict display-document transport boundary. */
+export function cordisDisplayDocument(document: CordisPluginDocument) {
+  return {
+    schemaVersion: document.schemaVersion,
+    product: document.product,
+    release: document.release,
+    context: document.context,
+    actions: document.actions
+  };
+}

@@ -3,6 +3,15 @@ import { contentDigest, decodeUtf8 } from '../formats/util.js';
 import { isObject } from './types.js';
 import type { StandardSkill } from './types.js';
 
+/**
+ * The standard skill `name` grammar: lowercase unicode letters, digits and
+ * intra-word hyphens, at most 64 characters. Exported so REMOTE package
+ * adapters (the community hub's dotted slug directories) adapt to the
+ * standard name against the same pattern the parser enforces — never a
+ * drifting copy of the regex.
+ */
+export const STANDARD_SKILL_NAME_PATTERN = /^[\p{Ll}\p{Lo}\p{Nd}]+(?:-[\p{Ll}\p{Lo}\p{Nd}]+)*$/u;
+
 /** Explicit Agent Skills parser; unrelated to permissive legacy market formats. */
 export function parseAgentSkill(
   bytes: Uint8Array,
@@ -26,7 +35,7 @@ export function parseAgentSkill(
   if (
     typeof name !== 'string' ||
     [...name].length > 64 ||
-    !/^[\p{Ll}\p{Lo}\p{Nd}]+(?:-[\p{Ll}\p{Lo}\p{Nd}]+)*$/u.test(name) ||
+    !STANDARD_SKILL_NAME_PATTERN.test(name) ||
     name !== directoryName
   ) {
     throw new Error('Skill name must match its directory and naming constraints');

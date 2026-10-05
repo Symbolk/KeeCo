@@ -152,6 +152,7 @@ export class OpenAIChatModelAdapter implements ModelClient {
     if (request.stream === true) body['stream_options'] = { include_usage: true };
     if (request.tools.length) body['tools'] = openAiTools(request.tools);
     return completeProviderTurn({
+      protocol: 'openai.chat',
       url: `${versionedBase(this.options.baseUrl)}/chat/completions`,
       headers: { authorization: `Bearer ${this.options.apiKey}` },
       body,

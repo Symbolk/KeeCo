@@ -150,6 +150,7 @@ export interface WorkflowRuntimeRevisionRecord {
   readonly runtimeRevisionDigest: string;
   readonly compositionRevisionId: string;
   readonly compositionRevisionDigest: string;
+  readonly pluginResolutionDigests: readonly string[];
   readonly createdAt: Date;
 }
 
@@ -308,9 +309,13 @@ export function mintRuntimeRevision(input: {
   tenantId: string;
   release: WorkflowProductionReleaseRecord;
   planDigest: string;
+  pluginResolutionDigests: readonly string[];
   now: Date;
 }): WorkflowRuntimeRevisionRecord {
   const { release } = input;
+  const pluginResolutionDigests = [...input.pluginResolutionDigests].sort();
+  if (pluginResolutionDigests.some((digest) => !DIGEST_PATTERN.test(digest)))
+    throw new AgentPlatformError('agent_invalid', 'plugin resolution digest is malformed');
   const deploymentRevisionId = newWorkflowDeploymentRevisionId();
   const deploymentRevisionDigest = sha256(
     stableStringify({
@@ -346,11 +351,12 @@ export function mintRuntimeRevision(input: {
   const compositionRevisionId = newWorkflowCompositionRevisionId();
   const compositionRevisionDigest = sha256(
     stableStringify({
-      schemaVersion: 'workflow-runtime-composition.tlaic.io/v1',
+      schemaVersion: 'workflow-runtime-composition.tlaic.io/v2',
       tenantId: input.tenantId,
       id: compositionRevisionId,
       deploymentRevisionDigest,
-      runtimeRevisionDigest
+      runtimeRevisionDigest,
+      pluginResolutionDigests
     })
   );
   return {
@@ -366,6 +372,7 @@ export function mintRuntimeRevision(input: {
     runtimeRevisionDigest,
     compositionRevisionId,
     compositionRevisionDigest,
+    pluginResolutionDigests,
     createdAt: input.now
   };
 }

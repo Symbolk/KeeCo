@@ -172,6 +172,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
     if (system) body['system'] = system;
     if (request.tools.length) body['tools'] = anthropicTools(request.tools);
     return completeProviderTurn({
+      protocol: 'anthropic.messages',
       url: `${versionedBase(this.options.baseUrl)}/messages`,
       headers: {
         'x-api-key': this.options.apiKey,

@@ -1,15 +1,18 @@
-import { afterAll, describe, expect, test } from 'vitest';
+import { afterAll, describe, expect, test, vi } from 'vitest';
 import { InMemoryDocumentStore, type DocumentActor } from '@keeco/document';
-import { ComputeHost, OfficeService } from '@keeco/office';
+import { ComputeHost, OfficeService, type OfficeServiceOptions } from '@keeco/office';
 
 const actor: DocumentActor = { tenantId: 'tenant', userId: 'spreadsheet-writer' };
 const hosts: ComputeHost[] = [];
 afterAll(async () => Promise.all(hosts.splice(0).map((host) => host.dispose())));
 
-function setup(): OfficeService {
+function setup(
+  onHumanVersionCommitted?: OfficeServiceOptions['onHumanVersionCommitted']
+): OfficeService {
   const host = new ComputeHost();
   hosts.push(host);
   return new OfficeService({
+    ...(onHumanVersionCommitted ? { onHumanVersionCommitted } : {}),
     store: new InMemoryDocumentStore(),
     attachments: {
       async read() {
@@ -42,7 +45,8 @@ interface WorkbookReceipt {
 
 describe('XLSX through the Document-backed Office service', () => {
   test('creates, saves, and reads a targeted cell from a durable revision', async () => {
-    const office = setup();
+    const onCommit = vi.fn(async () => {});
+    const office = setup(onCommit);
     const created = (await office.invoke(
       actor,
       'create',
@@ -50,6 +54,7 @@ describe('XLSX through the Document-backed Office service', () => {
       'xlsx-create'
     )) as WorkbookReceipt;
     expect(created).toMatchObject({ version: 1, format: 'xlsx' });
+    expect(onCommit).not.toHaveBeenCalled();
     const before = (await office.invoke(
       actor,
       'inspect',
@@ -73,6 +78,16 @@ describe('XLSX through the Document-backed Office service', () => {
       'xlsx-cell-edit'
     )) as WorkbookReceipt;
     expect(saved.version).toBe(2);
+    expect(onCommit).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        documentId: created.documentId,
+        previousVersion: 1,
+        version: 2,
+        digest: saved.digest,
+        actor,
+        receiptRef: expect.stringContaining(`document-revision:${created.documentId}@v2:`)
+      })
+    );
     const reopened = (await office.invoke(
       actor,
       'inspect',
@@ -83,10 +98,25 @@ describe('XLSX through the Document-backed Office service', () => {
     expect(reopened.metadata.sheets[0]?.cells).toEqual([
       expect.objectContaining({ cell: 'B2', value: '42' })
     ]);
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    onCommit.mockRejectedValueOnce(new Error('delivery interrupted'));
+    const undone = await office.invoke(
+      actor,
+      'undo',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: saved.version,
+        baseDigest: saved.digest
+      }),
+      'xlsx-undo'
+    );
+    expect(undone).toMatchObject({ version: 3 });
+    expect(onCommit).toHaveBeenCalledTimes(2);
   });
 
   test('rejects a write outside a sealed cell selection and leaves the version unchanged', async () => {
-    const office = setup();
+    const onCommit = vi.fn(async () => {});
+    const office = setup(onCommit);
     const created = (await office.invoke(
       actor,
       'create',
@@ -138,5 +168,6 @@ describe('XLSX through the Document-backed Office service', () => {
       'xlsx-inside'
     )) as WorkbookReceipt;
     expect(saved.version).toBe(2);
+    expect(onCommit).not.toHaveBeenCalled();
   });
 });

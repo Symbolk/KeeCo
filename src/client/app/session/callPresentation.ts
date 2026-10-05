@@ -1,0 +1,658 @@
+import { sessionActivitySchema, type SessionActivity } from '@keeco/contracts';
+import { resourceVersionLabel } from './artifactPayload';
+import type { SessionItemView } from './types';
+/** Derive a user-facing call view from durable facts without changing their identities. */
+export type CallStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown' | 'waiting';
+
+export function hasPendingApproval(payload: unknown): boolean {
+  const value = record(payload);
+  return (
+    record(value?.approval)?.status === 'pending' &&
+    !['succeeded', 'completed', 'ok', 'failed', 'canceled', 'cancelled'].includes(
+      String(value?.status).toLowerCase()
+    )
+  );
+}
+type RecordValue = Record<string, unknown>;
+export function record(value: unknown): RecordValue | undefined {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as RecordValue)
+    : undefined;
+}
+function decode(value: unknown): unknown {
+  for (let depth = 0; depth < 3 && typeof value === 'string'; depth++) {
+    try {
+      value = JSON.parse(value);
+    } catch {
+      break;
+    }
+  }
+  return value;
+}
+/** Resolve a pending edit's target only from confirmed Office receipts in this
+ * session. Document locators remain internal; requested titles are not evidence
+ * of an existing file's name. */
+export function officeTargetName(
+  item: SessionItemView,
+  items: readonly SessionItemView[]
+): string | undefined {
+  const payload = record(item.payload);
+  if (!['plugin.keeco-office', 'session.office'].includes(String(payload?.tool))) return;
+  const receipt = record(decode(payload?.receipt ?? payload?.detail));
+  const parameters = record(decode(receipt?.parameters));
+  const documentId = record(decode(parameters?.arguments))?.documentId;
+  if (typeof documentId !== 'string') return;
+  return officeDocumentName(documentId, item.sessionId, items);
+}
+/** File name of an Office document from its confirmed receipts in this session. */
+export function officeDocumentName(
+  documentId: string,
+  sessionId: string,
+  items: readonly SessionItemView[]
+): string | undefined {
+  for (let index = items.length - 1; index >= 0; index--) {
+    const candidate = items[index];
+    if (candidate.sessionId !== sessionId || candidate.kind !== 'call') continue;
+    const facts = record(candidate.payload);
+    if (
+      !['plugin.keeco-office', 'session.office'].includes(String(facts?.tool)) ||
+      !['succeeded', 'completed', 'ok'].includes(String(facts?.status).toLowerCase())
+    )
+      continue;
+    const output = record(decode(record(decode(facts?.receipt ?? facts?.detail))?.output));
+    if (output?.documentId === documentId && typeof output.sourceName === 'string')
+      return output.sourceName;
+  }
+}
+/** Context preparation has no tool dispatch. Keep its durable receipt while
+ * excluding it from the user-facing tool execution history, as in Codex's
+ * skill injection / tool event distinction. */
+export function callPresentationRole(value: unknown): 'call' | 'skill-context' | 'internal' {
+  const payload = record(value);
+  const receipt = record(decode(payload?.receipt ?? payload?.detail));
+  if (
+    ['graph.sealed', 'plugin.applied'].includes(String(payload?.lastEventType)) ||
+    receipt?.adoption === 'execution_binding' ||
+    // The plan card itself shows every plan update.
+    payload?.tool === 'agent.plan'
+  )
+    return 'internal';
+  if (payload?.lastEventType === 'skill.applied' || receipt?.adoption === 'prompt_context')
+    return 'skill-context';
+  return 'call';
+}
+// These are Office addressing fields, not document content. Preserve prose
+// verbatim, including text that happens to discuss an ID or a checksum.
+const officeAddressFields = new Set([
+  'id',
+  'documentId',
+  'resourceId',
+  'digest',
+  'baseDigest',
+  'proposalDigest',
+  'contentDigest',
+  'sha256',
+  'versionRef',
+  'sourceFileId',
+  'fileId',
+  'attachmentId',
+  'blockId',
+  'blockIds',
+  'afterBlockId',
+  'slideId',
+  'sheetId',
+  'elementId',
+  'paragraphId',
+  'afterSlideId',
+  'sourceSlideId',
+  'titleElementId',
+  'bodyElementId',
+  'clientRef',
+  'proposalId',
+  'reviewScopes',
+  'reviewAnnotations',
+  'tenantId'
+]);
+function officeContent(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(officeContent);
+  const fields = record(value);
+  if (!fields) return value;
+  return Object.fromEntries(
+    Object.entries(fields)
+      .filter(([key]) => !officeAddressFields.has(key))
+      .map(([key, entry]) => [key, officeContent(entry)])
+  );
+}
+function officeCommands(value: unknown): unknown {
+  const commands = decode(value);
+  if (!Array.isArray(commands)) return value;
+  const actions: Record<string, string> = {
+    insertParagraph: '插入段落',
+    insertTable: '插入表格',
+    replaceAllText: '替换文字',
+    setTextBody: '设置正文',
+    patchSourceRange: '修改选定文本',
+    replaceSourceText: '替换源文本',
+    replaceText: '替换文字',
+    replaceTextRange: '替换选中文字',
+    setNotes: '设置幻灯片备注',
+    insertSlide: '新增幻灯片',
+    duplicateSlide: '复制幻灯片',
+    moveSlide: '移动幻灯片',
+    deleteSlide: '删除幻灯片',
+    addSheet: '新增工作表',
+    renameSheet: '重命名工作表',
+    deleteSheet: '删除工作表',
+    setTableCell: '写入单元格',
+    setCellFormula: '设置单元格公式',
+    setRangeValues: '写入单元格区域',
+    setColumnWidth: '设置列宽',
+    setRowHeight: '设置行高',
+    mergeCells: '合并单元格',
+    unmergeCells: '取消合并单元格',
+    setAutoFilter: '设置筛选',
+    freezePanes: '冻结行列'
+  };
+  const fields: Record<string, string> = {
+    type: '操作',
+    text: '正文',
+    find: '查找文字',
+    replacement: '替换为',
+    expectedMatches: '预期匹配数量',
+    expectedText: '原文',
+    startCharacter: '起始字符位置',
+    endCharacter: '结束字符位置',
+    rows: '行数',
+    columns: '列数',
+    style: '样式',
+    name: '名称',
+    title: '标题',
+    paragraphs: '段落',
+    runs: '文字片段',
+    bullets: '要点',
+    stylePolicy: '样式处理',
+    cell: '单元格',
+    range: '单元格区域',
+    value: '内容',
+    values: '内容',
+    number: '数值',
+    formula: '公式',
+    parseFormulas: '识别公式',
+    column: '列',
+    row: '行',
+    width: '宽度',
+    height: '高度',
+    enabled: '启用',
+    frozenRows: '冻结行数',
+    frozenColumns: '冻结列数'
+  };
+  return commands.map((command) => {
+    const visible = record(officeContent(command));
+    return visible
+      ? Object.fromEntries(
+          Object.entries(visible).map(([key, entry]) => [
+            fields[key] ?? key,
+            key === 'type' && typeof entry === 'string' ? (actions[entry] ?? entry) : entry
+          ])
+        )
+      : command;
+  });
+}
+const names: Record<string, string> = {
+  执行图已封存: '准备工作流',
+  'model.generate': '生成回复',
+  'agent.plan': '更新计划',
+  'agent.capabilities': '查看可用能力',
+  'agent.result': '读取完整结果',
+  'memory.read': '读取记忆',
+  'memory.write': '保存记忆',
+  'text.normalize': '规范化文本',
+  'session.question': '询问用户',
+  'session.delegate': '分配协作任务',
+  'session.delegations': '查看协作进展',
+  'session.resource.read': '读取资料',
+  'session.resource.link': '添加参考资料',
+  'session.surface.publish': '展示交互内容',
+  'knowledge.retrieve': '检索知识库',
+  'skill.read': '阅读操作指南',
+  'skills-admin.get_skill_revision': '读取技能版本',
+  'web.search': '搜索网页',
+  'web.fetch': '阅读网页',
+  'files.scan': '查找文件',
+  'files.read': '读取文件',
+  'files.write': '编辑文件',
+  read_file: '读取文件',
+  write_file: '编辑文件',
+  apply_patch: '修改文件',
+  exec_command: '运行命令',
+  'shell.execute': '运行命令'
+};
+const officeActions: Record<string, string> = {
+  create: '创建文档',
+  edit: '编辑文档',
+  compose: '编写文档',
+  inspect: '查看文档',
+  read: '读取文档',
+  export: '导出文档',
+  capabilities: '查看文档处理能力',
+  render: '预览文档',
+  open: '打开文档',
+  transact: '编辑文档',
+  undo: '撤销文档修改',
+  propose: '提出文档修改',
+  listproposals: '查看待确认修改',
+  confirm: '确认文档修改',
+  reject: '拒绝文档修改',
+  startgeneration: '开始生成文档',
+  updateoutline: '更新文档大纲',
+  generatepage: '生成页面'
+};
+function readableToolName(name?: string): string | undefined {
+  if (name && names[name]) return names[name];
+  if (name === 'keeco-office' || name === 'plugin.keeco-office') return 'KeeCo Office';
+  if (!name || /^(?:plugin\.|[\w-]+:)|^[a-z0-9]+(?:[._-][a-z0-9]+)+$/i.test(name)) return undefined;
+  return name;
+}
+// Localization follows semantic actions from the server, not provider function names.
+const activityLabels: Record<SessionActivity['action'], [string, string]> = {
+  generate: ['生成回复', 'model'],
+  memoryRead: ['读取记忆', 'memory'],
+  memoryWrite: ['保存记忆', 'memory'],
+  normalize: ['规范化文本', 'tool'],
+  ask: ['询问用户', 'question'],
+  delegate: ['分配协作任务', 'team'],
+  delegations: ['查看协作进展', 'team'],
+  resourceRead: ['读取资料', 'read'],
+  resourceLink: ['添加参考资料', 'read'],
+  surface: ['展示交互内容', 'tool'],
+  knowledge: ['检索知识库', 'search'],
+  skillRead: ['阅读技能', 'read'],
+  skillLoad: ['加载技能', 'read'],
+  pluginLoad: ['加载工具', 'plugin'],
+  search: ['搜索网页', 'search'],
+  webRead: ['阅读网页', 'web'],
+  fileFind: ['查找文件', 'search'],
+  fileRead: ['读取文件', 'read'],
+  fileWrite: ['修改文件', 'edit'],
+  command: ['运行命令', 'command'],
+  tool: ['使用工具', 'tool']
+};
+export function presentCall(value: unknown) {
+  const payload = record(value) ?? {};
+  const receiptValue = decode(payload.receipt ?? payload.detail);
+  const receipt = record(receiptValue);
+  const parameters = decode(receipt?.parameters);
+  const envelope = record(parameters);
+  const operation = typeof envelope?.operation === 'string' ? envelope.operation : undefined;
+  const tool = typeof payload.tool === 'string' ? payload.tool : undefined;
+  const title = typeof payload.title === 'string' ? payload.title : undefined;
+  const identity = operation ?? tool ?? title ?? '调用';
+  const humanTitle =
+    title && /[\u3400-\u9fff]/u.test(title)
+      ? (names[title] ?? title.trim().slice(0, 80))
+      : undefined;
+  const preparingPlugin = title?.startsWith('载入插件 ');
+  const preparingSkill = title?.startsWith('载入技能 ');
+  const parsedActivity = sessionActivitySchema.safeParse(payload.activity);
+  const activity = parsedActivity.success ? parsedActivity.data : undefined;
+  const office = tool === 'plugin.keeco-office' || tool === 'session.office';
+  const officeLabel = office ? (officeActions[operation ?? ''] ?? '处理文档') : undefined;
+  const skillRevisionRead = identity === 'skills-admin.get_skill_revision';
+  const label =
+    officeLabel ??
+    (skillRevisionRead
+      ? names[identity]
+      : activity
+        ? activity.action === 'tool'
+          ? (readableToolName(activity.name) ?? humanTitle ?? '使用工具')
+          : activityLabels[activity.action][0]
+        : preparingPlugin
+          ? '准备可用工具'
+          : preparingSkill
+            ? '准备操作指南'
+            : (names[identity] ?? humanTitle ?? '使用工具'));
+  const category = skillRevisionRead
+    ? 'read'
+    : activity
+      ? activityLabels[activity.action][1]
+      : preparingPlugin
+        ? 'plugin'
+        : preparingSkill
+          ? 'read'
+          : identity === 'model.generate'
+            ? 'model'
+            : identity.startsWith('memory.')
+              ? 'memory'
+              : ['web.search', 'knowledge.retrieve', 'files.scan'].includes(identity)
+                ? 'search'
+                : identity === 'web.fetch'
+                  ? 'web'
+                  : ['files.read', 'read_file', 'skill.read', 'session.resource.read'].includes(
+                        identity
+                      )
+                    ? 'read'
+                    : ['files.write', 'write_file', 'apply_patch'].includes(identity)
+                      ? 'edit'
+                      : ['exec_command', 'shell.execute'].includes(identity)
+                        ? 'command'
+                        : identity === 'session.question'
+                          ? 'question'
+                          : identity.startsWith('session.delegat')
+                            ? 'team'
+                            : 'tool';
+  const raw = typeof payload.status === 'string' ? payload.status.toLowerCase() : '';
+  const approval = record(payload.approval);
+  const status: CallStatus = ['succeeded', 'completed', 'ok'].includes(raw)
+    ? 'succeeded'
+    : ['failed', 'error', 'rejected', 'refused'].includes(raw)
+      ? 'failed'
+      : ['canceled', 'cancelled'].includes(raw)
+        ? 'cancelled'
+        : raw === 'external-unknown'
+          ? 'unknown'
+          : approval?.status === 'pending' || raw === 'waiting_question'
+            ? 'waiting'
+            : ['running', 'intended', 'dispatched', 'pending'].includes(raw) ||
+                payload.lastEventType === 'call.started'
+              ? 'running'
+              : 'unknown';
+  let input =
+    operation && envelope && Object.hasOwn(envelope, 'arguments')
+      ? decode(envelope.arguments)
+      : parameters;
+  let output = decode(receipt?.output);
+  let documentFacts: Record<string, string | number> | undefined;
+  let documentText: string | undefined;
+  let surfaceStreams: string[] | undefined;
+  let surfaceActions: { label: string; ttlMs?: number }[] | undefined;
+  if (identity === 'session.surface.publish') {
+    const fields = record(input);
+    const components = Array.isArray(fields?.components) ? fields.components : [];
+    surfaceStreams = components.flatMap((component) => {
+      const value = record(component);
+      return value?.component === 'a2ui' && typeof value.jsonl === 'string' ? [value.jsonl] : [];
+    });
+    const remaining = components.filter((component) => record(component)?.component !== 'a2ui');
+    const actions = Array.isArray(fields?.actions) ? fields.actions : [];
+    const summary: Record<string, unknown> = {};
+    if (remaining.length) summary['界面内容'] = remaining;
+    surfaceActions = actions.flatMap((action) => {
+      const value = record(action);
+      return typeof value?.label === 'string'
+        ? [
+            {
+              label: value.label,
+              ...(typeof value.ttlMs === 'number' ? { ttlMs: value.ttlMs } : {})
+            }
+          ]
+        : [];
+    });
+    input = Object.keys(summary).length ? summary : undefined;
+    // The published surface is rendered in the timeline. Its locator and
+    // concurrency revision are not another visible result.
+    const result = record(output);
+    if (result) {
+      const contents = Object.fromEntries(
+        Object.entries(result).filter(([key]) => !['surfaceId', 'dataRevision'].includes(key))
+      );
+      output = Object.keys(contents).length ? contents : undefined;
+    }
+  }
+  const resourceCall = ['session.resource.read', 'session.resource.link'].includes(identity);
+  if (resourceCall) {
+    const args = record(input);
+    const fields = record(output);
+    // These tools return owner/ledger envelopes. Only their resource contents
+    // and useful version/pagination facts belong in the conversation.
+    const resourceInput: Record<string, unknown> = {};
+    if (typeof args?.versionRef === 'string')
+      resourceInput['版本'] = resourceVersionLabel(args.versionRef);
+    if (typeof args?.offset === 'number') resourceInput['读取起点'] = args.offset;
+    if (args?.relation === 'working_set') resourceInput['用途'] = '参考资料';
+    if (args?.relation === 'artifact_delivery') resourceInput['用途'] = '产物';
+    input = Object.keys(resourceInput).length ? resourceInput : undefined;
+    if (identity === 'session.resource.read' && fields) {
+      const contents: Record<string, unknown> = {};
+      if (typeof fields.text === 'string') contents['内容'] = fields.text;
+      for (const [key, label] of Object.entries({
+        contentLength: '文件大小（字节）',
+        offset: '读取起点',
+        totalCharacters: '总字符数',
+        nextOffset: '后续读取起点'
+      })) {
+        if (typeof fields[key] === 'number') contents[label] = fields[key];
+      }
+      if (fields.requiresDocumentTool === true) contents['阅读方式'] = '使用文档工具读取';
+      output = Object.keys(contents).length ? contents : undefined;
+    } else if (fields) {
+      // The resource notice/artifact card already represents the actual link.
+      output = undefined;
+    }
+  }
+  if (identity === 'skill.read') {
+    input = undefined;
+    const fields = record(output);
+    if (fields) {
+      output =
+        typeof fields.text === 'string'
+          ? fields.text
+          : Array.isArray(fields.skills)
+            ? { 可用技能数量: fields.skills.length }
+            : undefined;
+    }
+  }
+  if (skillRevisionRead) {
+    // Version locators and content hashes belong to the retained receipt.
+    // Render only instruction text actually returned by this revision read.
+    input = undefined;
+    const revision = record(record(output)?.revision);
+    const instruction = record(revision?.manifest)?.instructionTemplate;
+    if (typeof instruction === 'string') {
+      output = instruction;
+    } else if (revision) {
+      const facts: Record<string, unknown> = {};
+      if (typeof revision.revisionNumber === 'number') facts['平台版本'] = revision.revisionNumber;
+      if (typeof revision.revoked === 'boolean') facts['已撤销'] = revision.revoked;
+      output = Object.keys(facts).length ? facts : undefined;
+    }
+  }
+  if (office) {
+    input = officeContent(input);
+    const fields = record(input);
+    const labels: Record<string, string> = {
+      title: '文档名称',
+      format: '格式',
+      baseVersion: '基于版本',
+      textSearch: '查找文字',
+      commands: '修改内容'
+    };
+    if (fields)
+      input = Object.fromEntries(
+        Object.entries(fields).map(([key, value]) => [
+          labels[key] ?? key,
+          key === 'commands' ? officeCommands(value) : value
+        ])
+      );
+  }
+  if (office && record(output)) {
+    const file = record(output)!;
+    const details: Record<string, string | number> = {};
+    if (typeof file.sourceName === 'string') details['文件名'] = file.sourceName;
+    if (typeof file.format === 'string') details['格式'] = file.format.toUpperCase();
+    if (typeof file.version === 'number') details['版本'] = file.version;
+    const metadata = record(file.metadata);
+    if (typeof metadata?.text === 'string') documentText = metadata.text;
+    else if (Array.isArray(metadata?.blocks)) {
+      documentText = metadata.blocks
+        .map((block) => record(block)?.text)
+        .filter((text): text is string => typeof text === 'string')
+        .join('\n');
+    }
+    const statistics = record(metadata?.statistics);
+    for (const [key, name] of Object.entries({
+      tables: '表格数',
+      characters: '字符数',
+      paragraphs: '段落数'
+    })) {
+      if (typeof statistics?.[key] === 'number') details[name] = statistics[key];
+    }
+    // File facts and substantive contents are independent: a filename must
+    // never suppress the body returned by inspect or another operation.
+    if (Object.keys(details).length) {
+      documentFacts = details;
+    }
+    const visible = Object.fromEntries(
+      Object.entries(record(officeContent(file)) ?? {}).filter(
+        ([key]) => !['sourceName', 'format', 'version'].includes(key)
+      )
+    );
+    if (documentText !== undefined) {
+      // Preserve separately returned body content alongside prose. The
+      // remaining Office layout/style/editability metadata is diagnostic,
+      // not another user-facing result card.
+      const remaining = Object.fromEntries(
+        Object.entries(record(visible.metadata) ?? {}).filter(([key]) =>
+          ['content', 'tables', 'sheets', 'worksheets', 'slides'].includes(key)
+        )
+      );
+      if (Object.keys(remaining).length) visible.metadata = remaining;
+      else delete visible.metadata;
+    }
+    output = Object.keys(visible).length ? visible : undefined;
+  }
+  if (identity === 'model.generate') {
+    // Model dispatch envelopes contain full tool schemas and provider wire
+    // metadata, not user-authored tool arguments. Keep those in diagnostics.
+    input =
+      envelope && typeof envelope.round === 'number' ? { 生成轮次: envelope.round + 1 } : undefined;
+    const response = record(output);
+    output = response
+      ? typeof response.text === 'string'
+        ? response.text
+        : typeof response.content === 'string'
+          ? response.content
+          : undefined
+      : output;
+  }
+  const inputFields = record(input);
+  const target =
+    inputFields?.path ?? inputFields?.filePath ?? inputFields?.command ?? inputFields?.query;
+  const resultFields = record(output);
+  const shortResult =
+    typeof output === 'string'
+      ? output
+      : typeof resultFields?.text === 'string'
+        ? resultFields.text
+        : undefined;
+  const summary =
+    typeof target === 'string'
+      ? target.replace(/\s+/g, ' ').slice(0, 110)
+      : identity !== 'model.generate' && shortResult
+        ? shortResult.replace(/\s+/g, ' ').slice(0, 110)
+        : undefined;
+  return {
+    role: callPresentationRole(payload),
+    label,
+    category,
+    activity,
+    subject: office
+      ? (documentFacts?.['文件名'] as string | undefined)
+      : activity
+        ? [
+            readableToolName(activity.name) === label ? undefined : readableToolName(activity.name),
+            resourceCall ||
+            identity === 'skill.read' ||
+            skillRevisionRead ||
+            (activity.result && activity.action === 'normalize')
+              ? undefined
+              : activity.target,
+            activity.query ? `“${activity.query}”` : undefined
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : undefined,
+    resultSummary: activity?.result,
+    summary,
+    identity,
+    status,
+    statusLabel: {
+      running: '执行中',
+      succeeded: '已完成',
+      failed: '执行失败',
+      cancelled: '已取消',
+      unknown: '结果待核对',
+      waiting: '等待回应'
+    }[status],
+    input,
+    output,
+    documentFacts,
+    documentText,
+    surfaceStreams,
+    surfaceActions,
+    hasOutput: output !== null && output !== undefined,
+    // Translate only the known, code-only Office failure. A more specific
+    // receipt message stays verbatim; do not infer a cause from the inputs.
+    error:
+      office && receipt?.error === 'invalid_request'
+        ? '文档调用参数不符合工具要求。'
+        : receipt?.error,
+    truncated: receipt?.truncated === true,
+    technical: receiptValue
+  };
+}
+export function formatCallValue(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value, null, 2) ?? '';
+}
+
+/**
+ * Delegated sub-tasks that actually run side by side: siblings from the same
+ * input and parent where neither waits for the other. Everything else is a
+ * sequence and shares the timeline's single baseline.
+ */
+export function parallelDelegations(
+  items: readonly { itemId: string; parentItemId: string | null; payload: unknown }[]
+): Set<string> {
+  const groups = new Map<
+    string,
+    { itemId: string; delegationId: string; waitFor: readonly unknown[] }[]
+  >();
+  for (const item of items) {
+    const payload = record(item.payload);
+    if (typeof payload?.delegationId !== 'string') continue;
+    const waitFor = record(decode(payload.detail))?.waitFor;
+    const key = `${item.parentItemId ?? ''}\n${String(payload.sourceInputSeq ?? '')}`;
+    const group = groups.get(key) ?? [];
+    group.push({
+      itemId: item.itemId,
+      delegationId: payload.delegationId,
+      waitFor: Array.isArray(waitFor) ? waitFor : []
+    });
+    groups.set(key, group);
+  }
+  const parallel = new Set<string>();
+  for (const group of groups.values()) {
+    for (const a of group) {
+      const concurrent = group.some(
+        (b) => b !== a && !a.waitFor.includes(b.delegationId) && !b.waitFor.includes(a.delegationId)
+      );
+      if (concurrent) parallel.add(a.itemId);
+    }
+  }
+  return parallel;
+}
+
+export function callFamily<T extends { itemId: string; parentItemId: string | null }>(
+  roots: readonly T[],
+  all: readonly T[]
+): T[] {
+  const included = new Set(roots.map((item) => item.itemId));
+  for (;;) {
+    const size = included.size;
+    for (const item of all) {
+      if (item.parentItemId && included.has(item.parentItemId)) included.add(item.itemId);
+    }
+    if (size === included.size) break;
+  }
+  return all.filter((item) => included.has(item.itemId));
+}

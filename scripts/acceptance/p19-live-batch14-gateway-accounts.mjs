@@ -341,58 +341,104 @@ if (
 
 // ================= branding =================
 const brandingRead = await call('GET', '/api/center/v1/branding', cookie);
-if (brandingRead.status !== 200 || typeof brandingRead.json['companyName'] !== 'string') {
-  fail(`branding read: ${brandingRead.status}`);
+if (brandingRead.status !== 200 || typeof brandingRead.json?.['companyName'] !== 'string') {
+  throw new Error(`Cannot snapshot branding before acceptance: ${brandingRead.status}`);
 }
-const brandingUpdate = await call('POST', '/api/center/v1/branding/update', cookie, {
-  companyName: `Batch14 Co ${runKey}`,
-  companyShortName: 'B14',
-  productName: 'KeeCo',
-  productShortName: 'KC',
-  loginCardSubtitle: 'batch14',
-  loginStoryLines: ['line1', 'line2'],
-  adminTitle: 'Admin',
-  appTitle: 'App',
-  defaultLocale: 'zh-CN',
-  themeColor: '#0a0a0a',
-  copyrightText: 'batch14',
-  supportEmail: 'support@keeco.test',
-  supportUrl: 'https://keeco.test/support',
-  privacyUrl: 'https://keeco.test/privacy',
-  termsUrl: 'https://keeco.test/terms',
-  icpNumber: ''
-});
-if (
-  brandingUpdate.status !== 200 ||
-  brandingUpdate.json['companyName'] !== `Batch14 Co ${runKey}`
-) {
-  fail(`branding update: ${brandingUpdate.status}`);
-}
-// 1x1 transparent PNG (the asset policy sniffs magic bytes: png/jpeg/webp).
-const assetBytes = Buffer.from(
-  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
-  'base64'
+const originalBranding = Object.fromEntries(
+  Object.entries(brandingRead.json).filter(
+    ([key]) => !['profileKey', 'revision', 'assets', 'updatedAt'].includes(key)
+  )
 );
-const assetUpsert = await httpFetch(`${url}/api/center/v1/branding/assets/upsert?slot=favicon`, {
-  method: 'POST',
-  headers: { cookie, 'content-type': 'image/png' },
-  body: assetBytes
-});
-const assetMeta = await assetUpsert.json().catch(() => null);
-if (
-  assetUpsert.status !== 200 ||
-  assetMeta?.['slot'] !== 'favicon' ||
-  assetMeta?.['byteSize'] !== assetBytes.length
-) {
-  fail(`branding asset upsert: ${assetUpsert.status} ${JSON.stringify(assetMeta)}`);
+let originalFavicon = null;
+if (brandingRead.json['assets']?.['favicon']) {
+  const response = await httpFetch(`${url}/api/public/v1/branding/assets?slot=favicon`, {
+    headers: { cookie }
+  });
+  if (response.status !== 200) {
+    throw new Error(`Cannot snapshot favicon before acceptance: ${response.status}`);
+  }
+  originalFavicon = {
+    contentType: response.headers.get('content-type') ?? 'application/octet-stream',
+    bytes: Buffer.from(await response.arrayBuffer())
+  };
 }
-const assetDelete = await call(
-  'POST',
-  '/api/center/v1/branding/assets/delete?slot=favicon',
-  cookie,
-  {}
-);
-if (assetDelete.status !== 204) fail(`branding asset delete: ${assetDelete.status}`);
+let faviconTouched = false;
+try {
+  const brandingUpdate = await call('POST', '/api/center/v1/branding/update', cookie, {
+    companyName: `Batch14 Co ${runKey}`,
+    companyShortName: 'B14',
+    productName: 'KeeCo',
+    productShortName: 'KC',
+    loginCardSubtitle: 'batch14',
+    loginStoryLines: ['line1', 'line2'],
+    adminTitle: 'Admin',
+    appTitle: 'App',
+    defaultLocale: 'zh-CN',
+    themeColor: '#0a0a0a',
+    copyrightText: 'batch14',
+    supportEmail: 'support@keeco.test',
+    supportUrl: 'https://keeco.test/support',
+    privacyUrl: 'https://keeco.test/privacy',
+    termsUrl: 'https://keeco.test/terms',
+    icpNumber: ''
+  });
+  if (
+    brandingUpdate.status !== 200 ||
+    brandingUpdate.json['companyName'] !== `Batch14 Co ${runKey}`
+  ) {
+    fail(`branding update: ${brandingUpdate.status}`);
+  }
+  // 1x1 transparent PNG (the asset policy sniffs magic bytes: png/jpeg/webp).
+  const assetBytes = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+    'base64'
+  );
+  faviconTouched = true;
+  const assetUpsert = await httpFetch(`${url}/api/center/v1/branding/assets/upsert?slot=favicon`, {
+    method: 'POST',
+    headers: { cookie, 'content-type': 'image/png' },
+    body: assetBytes
+  });
+  const assetMeta = await assetUpsert.json().catch(() => null);
+  if (
+    assetUpsert.status !== 200 ||
+    assetMeta?.['slot'] !== 'favicon' ||
+    assetMeta?.['byteSize'] !== assetBytes.length
+  ) {
+    fail(`branding asset upsert: ${assetUpsert.status} ${JSON.stringify(assetMeta)}`);
+  }
+  const assetDelete = await call(
+    'POST',
+    '/api/center/v1/branding/assets/delete?slot=favicon',
+    cookie,
+    {}
+  );
+  if (assetDelete.status !== 204) fail(`branding asset delete: ${assetDelete.status}`);
+} finally {
+  // Restore shared branding even when a probe throws. Existing enterprise
+  // favicons must survive the upsert/delete acceptance round trip as well.
+  try {
+    if (faviconTouched && originalFavicon) {
+      const restored = await httpFetch(`${url}/api/center/v1/branding/assets/upsert?slot=favicon`, {
+        method: 'POST',
+        headers: { cookie, 'content-type': originalFavicon.contentType },
+        body: originalFavicon.bytes
+      });
+      if (restored.status !== 200) fail(`branding favicon restore: ${restored.status}`);
+    } else if (faviconTouched) {
+      const restored = await call(
+        'POST',
+        '/api/center/v1/branding/assets/delete?slot=favicon',
+        cookie,
+        {}
+      );
+      if (restored.status !== 204) fail(`branding favicon cleanup: ${restored.status}`);
+    }
+  } finally {
+    const restored = await call('POST', '/api/center/v1/branding/update', cookie, originalBranding);
+    if (restored.status !== 200) fail(`branding profile restore: ${restored.status}`);
+  }
+}
 
 // ================= conversion-jobs =================
 const job = await call('POST', '/api/self/v1/conversion-jobs', cookie, {

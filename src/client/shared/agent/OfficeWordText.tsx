@@ -4,6 +4,15 @@ import type { DocxBlock } from '../api/office';
 export type WordTextRange = { start: number; count: number };
 type TextFormat = NonNullable<DocxBlock['format']>;
 
+/** The editor uses stable block IDs internally, but readers locate a
+ * paragraph by its position in the inspected document. */
+export function wordParagraphLabel(blockId: string, blocks: readonly DocxBlock[]): string {
+  const index = blocks
+    .filter((block) => block.type === 'paragraph')
+    .findIndex((block) => block.blockId === blockId);
+  return index < 0 ? '段落' : `第 ${index + 1} 段`;
+}
+
 const EAST_ASIAN_FONT_FALLBACKS: Record<string, string[]> = {
   宋体: ['Songti SC', 'SimSun'],
   黑体: ['Heiti SC', 'SimHei'],
@@ -100,6 +109,7 @@ function restoreRange(element: HTMLElement, selected: WordTextRange) {
 /** Editable text uses DOM text nodes only. Imported HTML is never persisted. */
 export function OfficeWordText({
   block,
+  label,
   value,
   className,
   style,
@@ -112,6 +122,7 @@ export function OfficeWordText({
   runChanges = []
 }: {
   block: DocxBlock;
+  label: string;
   value: string;
   className: string;
   style: CSSProperties;
@@ -206,7 +217,7 @@ export function OfficeWordText({
       ref={ref}
       role="textbox"
       aria-multiline="true"
-      aria-label={`编辑段落 ${block.blockId}`}
+      aria-label={`编辑${label}`}
       aria-disabled={disabled}
       contentEditable={disabled ? false : 'plaintext-only'}
       suppressContentEditableWarning

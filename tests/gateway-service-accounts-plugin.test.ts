@@ -1,4 +1,4 @@
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {

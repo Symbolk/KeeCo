@@ -1,8 +1,8 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { AgentRunService, RunStore } from '@keeco/agent-runtime';
 import type { A2AAuthorizationPort } from './authz.js';
 import type { A2ACardSource } from './card.js';
-import { A2AInboundService, type A2AInboundConfig } from './server.js';
+import { A2AInboundService, type A2AInboundConfig, type A2ASessionProjection } from './server.js';
 import {
   A2AOutboundService,
   type A2AOutboundConfig,
@@ -99,6 +99,23 @@ export interface A2AProtocolPluginDeps {
   readonly authorization: A2AAuthorizationPort;
   /** REQUIRED: the real run ledger service (submission, cancel). */
   readonly runService: AgentRunService;
+  /**
+   * B08 single-loop routing (I-12 either/or) after a durable inbound accept:
+   * forwarded to the inbound service. 'bridge' → the orchestrator's DSH loop,
+   * 'legacy' → the ledger loop, 'unrouted' → refused or awaiting a matching
+   * execution owner (R09.2). (Present in the app deps for a while but never
+   * forwarded past this boundary — the gap closed with this field.)
+   */
+  readonly routeRun?: (run: {
+    readonly id: string;
+    readonly tenantId: string;
+  }) => Promise<'bridge' | 'legacy' | 'unrouted'>;
+  /**
+   * US11 unified-Session projection for accepted peer tasks (child Run +
+   * participant facts); forwarded to the inbound service. Absent keeps
+   * legacy behavior.
+   */
+  readonly sessionProjection?: A2ASessionProjection | null;
   /** REQUIRED: run store for reads/events. */
   readonly runStore: RunStore;
   /** REQUIRED: protocol fact store (InMemoryA2AProtocolStore or PgA2AProtocolStore). */
@@ -139,6 +156,8 @@ export class A2AProtocolService extends Service {
       agents: deps.agents,
       authorization: deps.authorization,
       runService: deps.runService,
+      ...(deps.routeRun ? { routeRun: deps.routeRun } : {}),
+      ...(deps.sessionProjection ? { sessionProjection: deps.sessionProjection } : {}),
       runStore: deps.runStore,
       protocolStore: deps.protocolStore,
       config: inboundConfig
@@ -211,7 +230,7 @@ export class A2AProtocolService extends Service {
   }
 }
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     a2aProtocol: A2AProtocolService;
   }

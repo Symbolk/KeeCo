@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-export type DesktopStyle = 'windows' | 'macos';
+export type DesktopStyle = 'web' | 'windows' | 'macos';
 export type MobileStyle = 'android' | 'ios';
 export type OsStyle = DesktopStyle | MobileStyle;
 export interface DesktopPreferences {
@@ -17,11 +17,17 @@ export function parseDesktopPreferences(value: string | null): DesktopPreference
     const parsed: unknown = JSON.parse(value ?? '{}');
     const input = parsed && typeof parsed === 'object' ? (parsed as Record<string, unknown>) : {};
     return {
-      desktop: input.desktop === 'windows' || input.desktop === 'macos' ? input.desktop : 'system',
+      desktop:
+        input.desktop === 'web' ||
+        input.desktop === 'windows' ||
+        input.desktop === 'macos' ||
+        input.desktop === 'system'
+          ? input.desktop
+          : 'web',
       mobile: input.mobile === 'android' || input.mobile === 'ios' ? input.mobile : 'system'
     };
   } catch {
-    return { desktop: 'system', mobile: 'system' };
+    return { desktop: 'web', mobile: 'system' };
   }
 }
 
@@ -33,11 +39,15 @@ export function detectSystemStyle(userAgent: string, platform: string, touchPoin
   return 'windows';
 }
 
-export function resolveDesktopStyle(preferences: DesktopPreferences, system: OsStyle): OsStyle {
-  const mobile = system === 'ios' || system === 'android';
+export function resolveDesktopStyle(
+  preferences: DesktopPreferences,
+  system: OsStyle,
+  compact = false
+): OsStyle {
+  const mobile = compact || system === 'ios' || system === 'android';
   if (mobile)
     return preferences.mobile === 'system'
-      ? system === 'ios'
+      ? system === 'ios' || system === 'macos'
         ? 'ios'
         : 'android'
       : preferences.mobile;
@@ -108,16 +118,20 @@ export function useDesktopStyle() {
     preferences,
     system,
     compact,
-    style: resolveDesktopStyle(preferences, system),
+    style: resolveDesktopStyle(preferences, system, compact),
     setPreferences: setDesktopPreferences
   };
 }
 
-/** Preserve every existing collaboration deep link and navigation payload. */
+/**
+ * Preserve every existing collaboration deep link and navigation payload.
+ * Both / and its /desktop alias render the small-window desktop when bare.
+ */
 export function isDesktopHome(location: {
   pathname: string;
   search: string;
   state?: unknown;
 }): boolean {
-  return location.pathname === '/' && !location.search && !location.state;
+  if (location.search || location.state) return false;
+  return location.pathname === '/desktop' || location.pathname === '/';
 }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { compileGraphPlan } from '@keeco/agent-runtime/graph';
+import type { ModelParameters } from '@keeco/contracts/graph-definition';
+import { compileGraphPlan, graphSequenceCallKey } from '@keeco/agent-runtime/graph';
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -22,8 +23,8 @@ import {
   graphPrincipal
 } from './helpers/graph-bound-fixture.js';
 
-function fixture() {
-  const plan = twoModelPlan();
+function fixture(parameters?: ModelParameters) {
+  const plan = twoModelPlan(parameters);
   const models: ResolvedModelView[] = ['first', 'second'].map((id) => ({
     modelCatalogId: `catalog-${id}`,
     routeId: `route-${id}`,
@@ -90,6 +91,58 @@ function fixture() {
 }
 
 describe('graph execution binding authority', () => {
+  it('pins node parameters and ignores forged selections in tool input', async () => {
+    const parameters = { temperatureMilli: 0, maxOutputTokens: 128, frequencyPenaltyMilli: -250 };
+    const f = fixture(parameters);
+    const submitted = await f
+      .service()
+      .submit(
+        { idempotencyKey: 'parameter-pin', prompt: '"hello"' },
+        { principal: graphPrincipal, agent: graphAgent }
+      );
+    if (submitted.outcome !== 'created') throw new Error('Run refused');
+    const binding = submitted.run.binding!;
+    expect(binding.graph?.nodes[0]?.parameters).toEqual(parameters);
+    expect(binding.graph?.nodes[1]).not.toHaveProperty('parameters');
+    const claim = await f.store.claimDispatch({
+      workerId: 'worker',
+      leaseTtlMs: 1000,
+      now: new Date()
+    });
+    if (!claim) throw new Error('No claim');
+    claim.call.input.modelGenerationParameters = { temperatureMilli: 1900 };
+    expect(invocationOf(claim, claim.attempt).modelGenerationParameters).toEqual(parameters);
+    const tampered = structuredClone(binding);
+    tampered.graph!.nodes[0]!.parameters!.temperatureMilli = 1900;
+    expect(isBindingIntact(tampered)).toBe(false);
+    expect(
+      await f.authority.revalidateForDispatch({
+        ...claim,
+        run: { ...claim.run, binding: tampered }
+      })
+    ).toMatchObject({ ok: false });
+    const resigned = buildExecutionBinding(tampered);
+    expect(isBindingIntact(resigned)).toBe(true);
+    expect(
+      await f.authority.revalidateForDispatch({
+        ...claim,
+        run: { ...claim.run, binding: resigned }
+      })
+    ).toMatchObject({ ok: false, reason: 'agent_pin_drift' });
+  });
+
+  it('refuses unsupported protocol options before creating a run', async () => {
+    const f = fixture({ topK: 20 });
+    expect(await f.resolve()).toMatchObject({ ok: false, reason: 'model_parameters_invalid' });
+    expect(
+      await f
+        .service()
+        .submit(
+          { idempotencyKey: 'invalid-parameter', prompt: '"hello"' },
+          { principal: graphPrincipal, agent: graphAgent }
+        )
+    ).toMatchObject({ outcome: 'refused' });
+  });
   it('orders case-sensitive dependency pins by code point independently of host locale', async () => {
     const f = fixture(),
       source = structuredClone(f.plan.definition);
@@ -144,10 +197,28 @@ describe('graph execution binding authority', () => {
     });
     expect(await f.authority.revalidateForDispatch(claim!)).toEqual({ ok: true });
     expect(invocationOf(claim!, claim!.attempt).modelCatalogId).toBe('catalog-first');
+    const sequenceClaim = structuredClone(claim!);
+    const requestKey = sequenceClaim.call.idempotencyKey;
+    sequenceClaim.call.input.graphRequest = {
+      ...(sequenceClaim.call.input.graphRequest as object),
+      sequence: 2
+    };
+    sequenceClaim.call.idempotencyKey = graphSequenceCallKey(requestKey, 2);
+    expect(await f.authority.revalidateForDispatch(sequenceClaim)).toEqual({ ok: true });
+    expect(invocationOf(sequenceClaim, sequenceClaim.attempt).modelCatalogId).toBe('catalog-first');
+    for (const sequence of [-1, 1.5, '2', 100001]) {
+      const invalidSequence = structuredClone(sequenceClaim);
+      invalidSequence.call.input.graphRequest = {
+        ...(invalidSequence.call.input.graphRequest as object),
+        sequence
+      };
+      expect(() => invocationOf(invalidSequence, invalidSequence.attempt)).toThrow();
+    }
     for (const change of [
       { nodeId: 'unsealed' },
       { nodeId: 'second' },
       { attempt: 2 },
+      { sequence: 0 },
       { path: [{ nodeId: 'first', kind: 'iteration', key: '1' }] },
       { planDigest: `sha256:${'0'.repeat(64)}` }
     ]) {
@@ -217,6 +288,24 @@ describe('graph execution binding authority', () => {
     const first = await f.resolve();
     if (!first.ok) throw new Error(first.message);
     expect(await f.resolve(first.binding, 'same-name')).toMatchObject({ ok: false });
+  });
+
+  it('accepts empty composer controls but refuses actual global parameter overrides', async () => {
+    const f = fixture();
+    for (const [modelParameters, accepted] of [
+      [{}, true],
+      [{ temperature: 0.3 }, false]
+    ] as const) {
+      const result = await f.authority.resolveForSubmission({
+        submission: { idempotencyKey: 'graph-controls', prompt: 'hello', modelParameters },
+        principal: graphPrincipal,
+        scope: graphPrincipal,
+        agent: graphAgent,
+        existing: null
+      });
+      expect(result.ok).toBe(accepted);
+      if (!accepted) expect(result).toMatchObject({ reason: 'model_not_authorized' });
+    }
   });
 
   it.each(['missing', 'duplicate', 'revision', 'plan', 'dependency'] as const)(

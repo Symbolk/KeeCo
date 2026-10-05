@@ -3,6 +3,7 @@ import type {
   ExecutionPrincipal,
   ResolvedModelView
 } from '@keeco/agent-runtime';
+import type { ModelParameters } from '@keeco/contracts/graph-definition';
 import {
   encodeGraphValue,
   graphObject,
@@ -22,14 +23,19 @@ export const graphPrincipal: ExecutionPrincipal = {
 export const graphAgent = { agentId: 'agent-fixture', installationId: 'installation-fixture' };
 export const graphDigest = (digit: string) => `sha256:${digit.repeat(64)}`;
 
-export function twoModelPlan(): GraphPlan {
+export function twoModelPlan(parameters?: ModelParameters): GraphPlan {
   const source = definition(
     [
       start(),
       ...['first', 'second'].map((id) => ({
         ...baseNode(id),
         kind: 'ModelCall' as const,
-        config: { modelCall: { modelDependencyId: id } },
+        config: {
+          modelCall: {
+            modelDependencyId: id,
+            ...(id === 'first' && parameters ? { parameters } : {})
+          }
+        },
         inputs: [
           {
             name: 'input',

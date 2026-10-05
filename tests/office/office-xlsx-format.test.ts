@@ -226,7 +226,7 @@ describe('XLSX read computation', () => {
             { cell: 'B1', value: '50' },
             { cell: 'C1', value: '150', rawValue: '999', calculation: 'calculated' },
             { cell: 'D1', value: '31', calculation: 'calculated' },
-            { cell: 'E1', calculation: 'deferred' },
+            { cell: 'E1', value: '53', calculation: 'calculated' },
             { cell: 'A2', value: '4' },
             { cell: 'B2', calculation: 'deferred' },
             { cell: 'C2', calculation: 'deferred' },
@@ -244,7 +244,7 @@ describe('XLSX read computation', () => {
     );
     expect(xml).toContain('<f>A1*B1</f><v>200</v>');
     expect(xml).toContain('<f>(C1+5)/5</f><v>41</v>');
-    expect(xml).toContain('<f>SUM(A1:B1)</f><v/>');
+    expect(xml).toContain('<f>SUM(A1:B1)</f><v>54</v>');
     const cells = (
       edited.metadata['sheets'] as Array<{ cells: Array<Record<string, unknown>> }>
     )[0]!.cells;
@@ -253,6 +253,67 @@ describe('XLSX read computation', () => {
       rawValue: '200',
       calculation: 'calculated'
     });
+  });
+
+  test('sums ranges and nested numeric arguments without trusting unsupported or cyclic inputs', () => {
+    const engine = new XlsxFormatEngine();
+    const source = fixture(
+      `<worksheet xmlns="${SHEET}"><sheetData><row r="1"><c r="A1"><v>2</v></c><c r="B1" t="inlineStr"><is><t>99</t></is></c><c r="C1" t="b"><v>1</v></c><c r="D1" t="e"><v>#VALUE!</v></c></row><row r="2"><c r="A2"><v>5</v></c></row><row r="3"><c r="A3"><v>3</v></c></row></sheetData></worksheet>`
+    );
+    const formulas = [
+      ['F1', 'SUM($A$1:$A$3)', '10'],
+      ['F2', 'sum(A1:C3, SUM(1,2), A1*2)', '17'],
+      ['F3', 'SUM(B1,C1,A4)', '0'],
+      ['F4', 'SUM(D1)'],
+      ['F5', 'SUM(F5)'],
+      ['F6', 'SUM(A1:A5001)'],
+      ['F7', 'SUM(Data!A1)'],
+      ['F8', 'SUM(AVERAGE(A1:A3))'],
+      ['F9', 'SUM(A1,)'],
+      ['F10', 'SUM()'],
+      ['F11', 'SUM(A1:A3)+SUM(2,3)', '15']
+    ];
+    const saved = engine.apply(
+      source,
+      formulas.map(([cell, formula]) => ({
+        type: 'setCellFormula',
+        sheetId: 's5',
+        cell,
+        formula
+      }))
+    );
+    const cells = (saved.metadata['sheets'] as Array<{ cells: Array<Record<string, unknown>> }>)[0]!
+      .cells;
+    for (const [address, formula, value] of formulas) {
+      expect(cells.find((cell) => cell['cell'] === address)).toMatchObject({
+        formula,
+        calculation: value === undefined ? 'deferred' : 'calculated',
+        ...(value === undefined ? {} : { value, rawValue: value })
+      });
+    }
+  });
+
+  test('reports structure operations from the same constraints enforced by writes', () => {
+    const engine = new XlsxFormatEngine();
+    const created = engine.create('Session workbook').document;
+    expect(engine.inspect(created).metadata).toMatchObject({ sheetStructureEditable: true });
+    const renamed = engine.apply(created, [
+      { type: 'renameSheet', sheetId: 's1', name: '验证数据' }
+    ]);
+    expect(renamed.metadata).toMatchObject({
+      sheetStructureEditable: true,
+      sheets: [{ name: '验证数据' }]
+    });
+    const withFormula = engine.apply(renamed.document, [
+      { type: 'setCellFormula', sheetId: 's1', cell: 'B5', formula: 'SUM(B2:B4)' }
+    ]);
+    expect(withFormula.metadata).toMatchObject({
+      sheetStructureEditable: false,
+      sheetStructureConstraint: 'formula_references'
+    });
+    expect(() =>
+      engine.apply(withFormula.document, [{ type: 'renameSheet', sheetId: 's1', name: 'Other' }])
+    ).toThrow();
   });
 
   test('rejects invalid worksheet targets and keeps sparse sheets read-only', () => {

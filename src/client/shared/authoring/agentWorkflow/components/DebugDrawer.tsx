@@ -1,6 +1,9 @@
 import { App, Button, Drawer, Grid, Typography } from 'antd';
 import { Bot, Trash2, UserRound, X } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { Link } from 'react-router-dom';
 import {
   workflowDebugPlatformCopy,
   workflowDebugPlatformFailure,
@@ -9,7 +12,7 @@ import {
 import {
   ApiError,
   apiProblemCode,
-  createClientRandomId,
+  createClientCorrelationToken,
   type TriggerWorkflowDebugRuntimeExecutionRequest,
   type WorkflowAuthoringSnapshot,
   type WorkflowDebugExecutionAdmission,
@@ -55,7 +58,7 @@ interface DebugDrawerProps {
   schemas?: NamedSchema[];
   pending?: boolean;
   onClose: () => void;
-  onCreateSnapshot: () => Promise<WorkflowAuthoringSnapshot>;
+  onCreateSnapshot: () => Promise<WorkflowAuthoringSnapshot & { candidateId?: string }>;
   onRuntimeSnapshotChange?: (snapshot: WorkflowRuntimeSnapshot | undefined) => void;
 }
 
@@ -65,7 +68,7 @@ interface DebugInputContract {
 
 interface DebugConversationTurn {
   id: string;
-  role: 'user' | 'assistant';
+  role: 'user' | 'agent';
   content: string;
   status?: 'running' | 'waiting' | 'succeeded' | 'failed';
   platformStatus?: DebugPlatformStatus;
@@ -354,10 +357,10 @@ export function DebugDrawer({
       return;
     }
 
-    if (PAUSED_EXECUTION_STATUSES.has(executionStatus)) {
+    if (hasPendingRuntimeActions || PAUSED_EXECUTION_STATUSES.has(executionStatus)) {
       const platformStatus: DebugPlatformStatus = {
         method: 'runtime.executions.get',
-        status: executionStatus
+        status: hasPendingRuntimeActions ? 'waiting' : executionStatus
       };
       setConversationTurns((current) =>
         current.map((turn) =>
@@ -366,6 +369,14 @@ export function DebugDrawer({
       );
       // Keep the turn identity: a subsequent approval can resume this same
       // execution and replace the waiting message with its final answer.
+    } else {
+      setConversationTurns((current) =>
+        current.map((turn) =>
+          turn.id === turnId && turn.status === 'waiting'
+            ? { ...turn, status: 'running', platformStatus: undefined }
+            : turn
+        )
+      );
     }
   }, [
     execution,
@@ -374,6 +385,7 @@ export function DebugDrawer({
     executionResultQuery.isFetching,
     executionResultQuery.isLoading,
     executionStatus,
+    hasPendingRuntimeActions,
     runtimeExecution?.failureCode,
     executionObservation
   ]);
@@ -422,7 +434,10 @@ export function DebugDrawer({
         nextRevision = await compileRevision.mutateAsync({
           workflowId,
           workflowAuthoringSnapshotId: snapshot.id,
-          body: { environmentId: 'debug' }
+          body: {
+            environmentId: 'debug',
+            ...(snapshot.candidateId ? { candidateId: snapshot.candidateId } : {})
+          }
         });
         setRevision(nextRevision);
         setCompiledAuthoringRevision(authoringRevision);
@@ -454,7 +469,7 @@ export function DebugDrawer({
       .filter(
         (turn) =>
           turn.content.trim() &&
-          (turn.role === 'user' || (turn.role === 'assistant' && turn.status === 'succeeded'))
+          (turn.role === 'user' || (turn.role === 'agent' && turn.status === 'succeeded'))
       )
       .map(({ role, content }) => ({ role, content }));
     const payload = buildWorkflowDebugConversationPayload(
@@ -464,12 +479,12 @@ export function DebugDrawer({
       history
     );
     const userTurnId = `workflow-debug-user:${createAttemptID()}`;
-    const assistantTurnId = `workflow-debug-assistant:${createAttemptID()}`;
-    pendingConversationTurnRef.current = assistantTurnId;
+    const agentTurnId = `workflow-debug-agent:${createAttemptID()}`;
+    pendingConversationTurnRef.current = agentTurnId;
     setConversationTurns((current) => [
       ...current,
       { id: userTurnId, role: 'user', content: prompt },
-      { id: assistantTurnId, role: 'assistant', content: '', status: 'running' }
+      { id: agentTurnId, role: 'agent', content: '', status: 'running' }
     ]);
     setConversationInput('');
 
@@ -485,7 +500,7 @@ export function DebugDrawer({
       setStage('idle');
       setConversationTurns((current) =>
         current.map((turn) =>
-          turn.id === assistantTurnId
+          turn.id === agentTurnId
             ? { ...turn, content: '', platformStatus, status: 'failed' }
             : turn
         )
@@ -527,15 +542,20 @@ export function DebugDrawer({
 
   const toolbar =
     conversationTurns.length > 0 ? (
-      <Button
-        type="text"
-        size="small"
-        icon={<Trash2 size={15} aria-hidden />}
-        aria-label="清空调试对话"
-        title="清空"
-        disabled={executionActive}
-        onClick={clearConversation}
-      />
+      <>
+        {runtimeExecution?.sessionId ? (
+          <Link to={`/session/${encodeURIComponent(runtimeExecution.sessionId)}`}>查看会话</Link>
+        ) : null}
+        <Button
+          type="text"
+          size="small"
+          icon={<Trash2 size={15} aria-hidden />}
+          aria-label="清空调试对话"
+          title="清空"
+          disabled={executionActive}
+          onClick={clearConversation}
+        />
+      </>
     ) : null;
   const footer = (
     <AgentInputComposer
@@ -622,7 +642,11 @@ export function DebugDrawer({
                       {turn.role === 'user' ? <UserRound size={15} /> : <Bot size={15} />}
                     </span>
                     <div className="agent-workbench-debug-message-content">
-                      <p>{turn.content}</p>
+                      {turn.role === 'agent' ? (
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{turn.content}</ReactMarkdown>
+                      ) : (
+                        <p>{turn.content}</p>
+                      )}
                     </div>
                   </article>
                 ) : null}
@@ -647,7 +671,7 @@ export function DebugDrawer({
 }
 
 function createAttemptID() {
-  return createClientRandomId();
+  return createClientCorrelationToken();
 }
 
 function WorkflowDebugPlatformStatusRow({ status }: { status: DebugPlatformStatus }) {

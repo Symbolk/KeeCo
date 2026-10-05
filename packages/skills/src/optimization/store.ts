@@ -201,14 +201,14 @@ export class PgAkoStore implements AkoStore {
   }
   async saveUpgrade(request: SkillUpgradeRequest): Promise<SkillUpgradeRequest> {
     const result = await this.pool.query<{ body: SkillUpgradeRequest }>(
-      `INSERT INTO skill_upgrade_requests (tenant_id,id,collaboration_id,requested_by,report_id,status,promotion_lease_until,body)
+      `INSERT INTO skill_upgrade_requests (tenant_id,id,session_id,requested_by,report_id,status,promotion_lease_until,body)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb)
        ON CONFLICT (tenant_id,id) DO UPDATE SET id=EXCLUDED.id
        RETURNING body`,
       [
         request.tenantId,
         request.id,
-        request.collaborationId,
+        request.sessionId,
         request.requestedBy,
         request.reportId,
         request.status,

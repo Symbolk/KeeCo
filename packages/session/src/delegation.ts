@@ -1,0 +1,1648 @@
+import { readingPositionOf, contentVisible } from './policy.js';
+import { createHash } from 'node:crypto';
+import type { SessionActorRef, SessionAdmissionStore, SessionInputRecord } from './admission.js';
+import { effectiveRole, roleAllows, SessionError } from './domain.js';
+import { canonicalActionParams } from './surfaces.js';
+import type { PrincipalType } from './domain.js';
+import type { SessionStore, SessionTenantScope } from './ports.js';
+import type { SessionExecutionOptions, SessionExecutionPort, SessionService } from './service.js';
+import { promptOfRecord } from './service.js';
+
+/**
+ * US07 parent/child delegation + DC03 durable questions (contract §8/§10).
+ * A child Run is a subtask of the session's mainline work: it is submitted
+ * through the SAME execution port with a deterministic idempotency key
+ * (`delegation:{id}`), bound with runRole 'child' (never competing for the
+ * live root), and settled ONLY through an explicit, schema-checked
+ * `settleChild` — the parent decides how the result enters the conversation,
+ * so a child can never write main history directly (B09).
+ *
+ * Questions are session-level durable facts that OUTLIVE the asking run: the
+ * first answer binds (later divergent answers conflict, identical ones
+ * replay), and a valid answer can mint a REAL follow-up input through
+ * admission with a deterministic token — so the answer lands even when the
+ * run that asked has already ended. Questions carry no deadline and never
+ * auto-approve on timeout (审批无超时默认批准).
+ */
+
+// ---- Result contract -------------------------------------------------------------------
+
+/**
+ * Minimal structural result contract. Deliberately JSON-schema-shaped but
+ * small: undeclared object properties pass (JSON Schema default), declared
+ * ones must validate. Settlement is the enforcement point — a child exit 0
+ * with an off-contract result settles as `result_schema_invalid`, never as
+ * success (W04).
+ */
+export interface DelegationResultSchema {
+  type: 'object' | 'array' | 'string' | 'number' | 'boolean' | 'null';
+  properties?: Record<string, DelegationResultSchema>;
+  required?: string[];
+  items?: DelegationResultSchema;
+}
+
+export type DelegationResultCheck = { ok: true } | { ok: false; path: string; message: string };
+
+const isPlainObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+export function validateDelegationResult(
+  schema: DelegationResultSchema,
+  value: unknown,
+  path = '$'
+): DelegationResultCheck {
+  switch (schema.type) {
+    case 'object':
+      if (!isPlainObject(value)) return { ok: false, path, message: 'expected an object' };
+      for (const key of schema.required ?? [])
+        if (!(key in value))
+          return { ok: false, path, message: `missing required property '${key}'` };
+      for (const [key, child] of Object.entries(schema.properties ?? {}))
+        if (key in value) {
+          const nested = validateDelegationResult(child, value[key], `${path}.${key}`);
+          if (!nested.ok) return nested;
+        }
+      return { ok: true };
+    case 'array':
+      if (!Array.isArray(value)) return { ok: false, path, message: 'expected an array' };
+      for (let index = 0; index < value.length; index += 1) {
+        const nested = validateDelegationResult(
+          schema.items ?? { type: 'string' },
+          value[index],
+          `${path}[${index}]`
+        );
+        if (!nested.ok) return nested;
+      }
+      return { ok: true };
+    case 'string':
+      return typeof value === 'string'
+        ? { ok: true }
+        : { ok: false, path, message: 'expected a string' };
+    case 'number':
+      return typeof value === 'number' && Number.isFinite(value)
+        ? { ok: true }
+        : { ok: false, path, message: 'expected a number' };
+    case 'boolean':
+      return typeof value === 'boolean'
+        ? { ok: true }
+        : { ok: false, path, message: 'expected a boolean' };
+    case 'null':
+      return value === null ? { ok: true } : { ok: false, path, message: 'expected null' };
+  }
+}
+
+// ---- Records ----------------------------------------------------------------------------
+
+export type DelegationKind = 'task' | 'code';
+
+/** DC06: the author declares whether a crashed code cell may be re-driven. */
+export type DelegationRecoveryCapability = 'replay_safe' | 'unknown_writes';
+
+export type DelegationState =
+  | 'pending'
+  | 'dispatched'
+  | 'waiting_question'
+  | 'awaiting_resolution'
+  | 'settled'
+  | 'failed'
+  | 'canceled';
+
+/** Minimal context (B09): the task and its declared inputs — never history. */
+export interface DelegationContext {
+  taskPrompt: string;
+  inputs: Record<string, unknown>;
+}
+
+export interface SessionDelegationRecord {
+  id: string;
+  sessionId: string;
+  tenantId: string;
+  parentRunId: string;
+  childRunId: string | null;
+  kind: DelegationKind;
+  taskPrompt: string;
+  resultSchema: DelegationResultSchema;
+  context: DelegationContext;
+  recoveryCapability: DelegationRecoveryCapability | null;
+  depth: number;
+  resourceKeys: readonly string[];
+  waitFor: readonly string[];
+  state: DelegationState;
+  result: unknown;
+  resultDigest: string | null;
+  resultValid: boolean | null;
+  failure: { code: string; message: string } | null;
+  createdByType: PrincipalType;
+  createdById: string;
+  authorityCeiling: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export type QuestionBlocking = 'none' | 'dependencies' | 'run';
+
+export interface SessionQuestionRecord {
+  tenantId: string;
+  sessionId: string;
+  questionId: string;
+  question: string;
+  options: readonly string[] | null;
+  blocking: QuestionBlocking;
+  askedByRun: string | null;
+  sourceInputSeq?: number | null;
+  waitingDelegationIds: readonly string[];
+  status: 'asked' | 'answered';
+  answer: unknown;
+  answeredByType: PrincipalType | null;
+  answeredById: string | null;
+  answeredAt: Date | null;
+  followUpInputId: string | null;
+  /** Bound with the first answer; replays cannot change its consequences. */
+  followUpRequested?: boolean;
+  answerEffectsPending?: boolean;
+  answerRecoveryAfter?: Date | null;
+  createdAt: Date;
+}
+
+// ---- Store port ---------------------------------------------------------------------------
+
+export interface CreateDelegationInput {
+  delegationId: string;
+  parentRunId: string;
+  kind: DelegationKind;
+  taskPrompt: string;
+  resultSchema: DelegationResultSchema;
+  context: DelegationContext;
+  recoveryCapability: DelegationRecoveryCapability | null;
+  depth: number;
+  resourceKeys: readonly string[];
+  waitFor: readonly string[];
+  createdByType: PrincipalType;
+  createdById: string;
+  authorityCeiling: unknown;
+  now: Date;
+}
+
+export type CreateDelegationOutcome =
+  | { outcome: 'created' }
+  | { outcome: 'replay' }
+  | {
+      outcome: 'resource_conflict';
+      resourceKey: string;
+      heldBy: string;
+    };
+
+export function sameDelegationIntent(
+  record: SessionDelegationRecord,
+  input: CreateDelegationInput
+): boolean {
+  const fields = [
+    'parentRunId',
+    'kind',
+    'taskPrompt',
+    'resultSchema',
+    'context',
+    'recoveryCapability',
+    'depth',
+    'resourceKeys',
+    'waitFor',
+    'createdByType',
+    'createdById',
+    'authorityCeiling'
+  ] as const;
+  return fields.every(
+    (field) =>
+      canonicalActionParams(record[field] ?? null) === canonicalActionParams(input[field] ?? null)
+  );
+}
+
+export type DelegationSettlement =
+  | {
+      status: 'settled';
+      result: unknown;
+      resultDigest: string;
+      resultValid: boolean;
+      outputLength: number;
+    }
+  | { status: 'failed' | 'canceled'; failure: { code: string; message: string } };
+
+/**
+ * Durable delegation/question substrate. Both twins (PG, memory) enforce:
+ * exclusive per-session resource claims (R10 conflict serialization),
+ * idempotent creation by delegation id, single-answer binding per question,
+ * and settlement only from a non-terminal state.
+ */
+export interface SessionDelegationStore {
+  createDelegation(
+    scope: SessionTenantScope,
+    sessionId: string,
+    input: CreateDelegationInput
+  ): Promise<CreateDelegationOutcome>;
+
+  getDelegation(
+    scope: SessionTenantScope,
+    sessionId: string,
+    delegationId: string
+  ): Promise<SessionDelegationRecord | null>;
+
+  listDelegations(scope: SessionTenantScope, sessionId: string): Promise<SessionDelegationRecord[]>;
+
+  /**
+   * US11 delegation pump scan: sessions with delegations the steady pump can
+   * converge — pending joins whose waitFor targets may have settled while no
+   * process was watching, and dispatched children whose run row may be gone,
+   * live, or terminal-without-settlement. Bounded per pass; recoverPending
+   * re-derives every fact, so over-inclusion is only work, never error.
+   */
+  scanSessionsWithActiveDelegations(
+    limit: number,
+    afterSessionId?: string
+  ): Promise<readonly { sessionId: string; tenantId: string }[]>;
+
+  /** Which delegation (if any) produced this child run — the depth ladder. */
+  delegationOfChildRun(
+    scope: SessionTenantScope,
+    sessionId: string,
+    childRunId: string
+  ): Promise<SessionDelegationRecord | null>;
+
+  countActiveByParent(
+    scope: SessionTenantScope,
+    sessionId: string,
+    parentRunId: string
+  ): Promise<number>;
+
+  attachChildRun(
+    scope: SessionTenantScope,
+    sessionId: string,
+    delegationId: string,
+    childRunId: string,
+    now: Date
+  ): Promise<'attached' | 'already' | 'not_found'>;
+
+  setDelegationState(
+    scope: SessionTenantScope,
+    sessionId: string,
+    delegationId: string,
+    state: DelegationState,
+    now: Date
+  ): Promise<SessionDelegationRecord | null>;
+
+  /** Terminal transition + resource release; null when already terminal. */
+  settleDelegation(
+    scope: SessionTenantScope,
+    sessionId: string,
+    delegationId: string,
+    settlement: DelegationSettlement,
+    now: Date
+  ): Promise<SessionDelegationRecord | null>;
+
+  createQuestion(
+    scope: SessionTenantScope,
+    sessionId: string,
+    input: {
+      questionId: string;
+      question: string;
+      options: readonly string[] | null;
+      blocking: QuestionBlocking;
+      askedByRun: string | null;
+      sourceInputSeq?: number | null;
+      waitingDelegationIds: readonly string[];
+      now: Date;
+    }
+  ): Promise<
+    | { outcome: 'created'; record: SessionQuestionRecord }
+    | { outcome: 'duplicate'; record: SessionQuestionRecord }
+  >;
+
+  getQuestion(
+    scope: SessionTenantScope,
+    sessionId: string,
+    questionId: string
+  ): Promise<SessionQuestionRecord | null>;
+
+  listQuestions(
+    scope: SessionTenantScope,
+    sessionId: string,
+    options?: { status?: 'asked' | 'answered' }
+  ): Promise<SessionQuestionRecord[]>;
+
+  answerQuestion(
+    scope: SessionTenantScope,
+    sessionId: string,
+    questionId: string,
+    answer: unknown,
+    actor: { type: PrincipalType; id: string },
+    now: Date,
+    followUpRequested?: boolean
+  ): Promise<'answered' | 'replay' | 'answer_conflict' | 'not_found' | 'permission_denied'>;
+
+  setFollowUpInput(
+    scope: SessionTenantScope,
+    sessionId: string,
+    questionId: string,
+    inputId: string
+  ): Promise<void>;
+
+  scanPendingQuestionEffects(
+    limit: number,
+    now: Date
+  ): Promise<
+    readonly {
+      sessionId: string;
+      tenantId: string;
+      questionId: string;
+    }[]
+  >;
+
+  markQuestionEffects(
+    scope: SessionTenantScope,
+    sessionId: string,
+    questionId: string,
+    complete: boolean,
+    retryAfter: Date | null
+  ): Promise<void>;
+}
+
+// ---- Service --------------------------------------------------------------------------------
+
+export interface SessionDelegationLimits {
+  maxChildRuns: number;
+  maxDepth: number;
+}
+
+export interface SessionDelegationOptions {
+  store: SessionStore;
+  delegations: SessionDelegationStore;
+  sessions: SessionService;
+  execution: SessionExecutionPort;
+  /** G1 fan-out reads input records (their recorded ceilings carry the
+   *  multi-agent selection). Absent ⇒ fanoutAgentSelections is an honest
+   *  no-op in that composition (the pump/advance hooks are simply not
+   *  wired there); delegation itself never needs it. */
+  admission?: SessionAdmissionStore;
+  now?: () => Date;
+  limits?: Partial<SessionDelegationLimits>;
+}
+
+const DEFAULT_LIMITS: SessionDelegationLimits = { maxChildRuns: 8, maxDepth: 3 };
+
+const DELEGATION_ACTOR: SessionActorRef = { type: 'service', id: 'delegation' };
+const TERMINAL_DELEGATION_STATES: ReadonlySet<DelegationState> = new Set([
+  'settled',
+  'failed',
+  'canceled'
+]);
+
+export type DelegateResult =
+  | { outcome: 'created'; delegation: SessionDelegationRecord; childRunId: string | null }
+  | { outcome: 'replay'; delegation: SessionDelegationRecord }
+  | {
+      outcome: 'refused';
+      code:
+        | 'session_not_found'
+        | 'session_not_writable'
+        | 'permission_denied'
+        | 'permission_escalation'
+        | 'depth_exceeded'
+        | 'max_children'
+        | 'resource_conflict'
+        | 'invalid_request';
+      message: string;
+      resourceKey?: string;
+      heldBy?: string;
+    };
+
+export type SettleChildResult =
+  | { outcome: 'settled'; delegation: SessionDelegationRecord }
+  | { outcome: 'not_found' | 'already_terminal' | 'forbidden'; message: string };
+
+export type AskResult =
+  | { outcome: 'asked'; question: SessionQuestionRecord }
+  | { outcome: 'duplicate'; question: SessionQuestionRecord };
+
+export type AnswerResult =
+  | { outcome: 'answered'; question: SessionQuestionRecord; followUpInputId: string | null }
+  | { outcome: 'replay'; question: SessionQuestionRecord }
+  | {
+      outcome: 'not_found' | 'invalid_answer' | 'answer_conflict' | 'permission_denied';
+      message: string;
+    };
+
+export type RecoveryOutcome =
+  | { delegationId: string; outcome: 'settled'; status: string }
+  | { delegationId: string; outcome: 'resubmitted'; childRunId: string }
+  | { delegationId: string; outcome: 'ledger_holds'; status: string }
+  | { delegationId: string; outcome: 'settlement_missing'; status: string }
+  | { delegationId: string; outcome: 'awaiting_resolution' }
+  | { delegationId: string; outcome: 'run_status_unavailable' };
+
+export class SessionDelegation {
+  private readonly store: SessionStore;
+  private readonly delegations: SessionDelegationStore;
+  private readonly sessions: SessionService;
+  private readonly execution: SessionExecutionPort;
+  private readonly admission: SessionAdmissionStore | undefined;
+  private readonly now: () => Date;
+  private readonly limits: SessionDelegationLimits;
+
+  constructor(options: SessionDelegationOptions) {
+    this.store = options.store;
+    this.delegations = options.delegations;
+    this.sessions = options.sessions;
+    this.execution = options.execution;
+    this.admission = options.admission;
+    this.now = options.now ?? (() => new Date());
+    this.limits = { ...DEFAULT_LIMITS, ...options.limits };
+  }
+
+  async listForActor(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string
+  ): Promise<SessionDelegationRecord[] | null> {
+    const session = await this.store.getSession(scope, sessionId);
+    const position = session
+      ? readingPositionOf(
+          session,
+          await this.store.listMemberships(scope, sessionId),
+          actor.type,
+          actor.id
+        )
+      : null;
+    if (!position) return null;
+    return (await this.delegations.listDelegations(scope, sessionId)).filter((record) => {
+      const floor = (record.authorityCeiling as { historyFromInputSeq?: number } | null)
+        ?.historyFromInputSeq;
+      return contentVisible(position, 'members', floor ?? null);
+    });
+  }
+
+  // ---- Delegation (parent → child Run) ------------------------------------------------
+
+  /**
+   * Gate chain: session open → member may submit inputs → no authority
+   * widening → depth ladder → per-parent child cap → exclusive resource
+   * claims → create + dispatch when the join is ready. Every refusal is a
+   * typed outcome; nothing is created on a refusal path.
+   */
+  async delegate(
+    scope: SessionTenantScope & { workspaceId: string },
+    actor: SessionActorRef,
+    sessionId: string,
+    input: {
+      delegationId: string;
+      parentRunId: string;
+      kind?: DelegationKind;
+      taskPrompt: string;
+      resultSchema: DelegationResultSchema;
+      contextInputs?: Record<string, unknown>;
+      /** Authority the child should run under; null/omitted inherits the
+       * delegating actor's ceiling. Anything WIDER is refused (B09). */
+      childAuthorityCeiling?: unknown;
+      resourceKeys?: readonly string[];
+      waitFor?: readonly string[];
+      recoveryCapability?: DelegationRecoveryCapability;
+      maxChildRuns?: number;
+      /** G1 fan-out: bind this child to the named agent. Only a RECORDED
+       *  user selection authorizes it — the execution port refuses an
+       *  agentId the delegating actor's ceiling does not carry, so no lane
+       *  (and no agent actor) ever picks an agent on its own. Per-agent
+       *  execution options ride this child's own binding. */
+      agent?: { agentId: string; executionOptions?: SessionExecutionOptions };
+    }
+  ): Promise<DelegateResult> {
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session) {
+      return { outcome: 'refused', code: 'session_not_found', message: '会话不存在。' };
+    }
+    if (session.lifecycle !== 'open') {
+      return { outcome: 'refused', code: 'session_not_writable', message: '会话不可写入。' };
+    }
+    const memberships = await this.store.listMemberships(scope, sessionId);
+    const role = effectiveRole(memberships, actor.type, actor.id);
+    if (!role || !roleAllows(role, 'input.submit')) {
+      return {
+        outcome: 'refused',
+        code: 'permission_denied',
+        message: '无委托权限。'
+      };
+    }
+    const kind = input.kind ?? 'task';
+    if (kind === 'code' && !input.recoveryCapability) {
+      return {
+        outcome: 'refused',
+        code: 'invalid_request',
+        message: '代码委托必须声明恢复能力（replay_safe 或 unknown_writes）。'
+      };
+    }
+    let childCeiling = input.childAuthorityCeiling ?? actor.authorityCeiling ?? null;
+    if (
+      childCeiling !== null &&
+      JSON.stringify(childCeiling) !== JSON.stringify(actor.authorityCeiling ?? null)
+    ) {
+      return {
+        outcome: 'refused',
+        code: 'permission_escalation',
+        message: '子任务权限不能超过委托者权限。'
+      };
+    }
+    if (session.dispatchPaused)
+      return {
+        outcome: 'refused',
+        code: 'session_not_writable',
+        message: '会话已停止，继续后才能委托任务。'
+      };
+    if (JSON.stringify(input.contextInputs ?? {}).length > 60_000)
+      return { outcome: 'refused', code: 'invalid_request', message: '子任务输入超过上下文上限。' };
+    // A child inherits the parent's admitted publication, never fresh workspace
+    // defaults. Its principal must be the same current delegating principal.
+    // G1: a fan-out child instead resolves its OWN agent binding here — the
+    // recorded selection entry is the authority, and the narrowing below
+    // happens only AFTER the no-widening equality check above.
+    const parent = await this.execution.preflight({
+      idempotencyKey: `delegation-preflight:${input.delegationId}`,
+      prompt: input.taskPrompt,
+      actor,
+      plugins: [],
+      sessionId,
+      parentRunId: input.parentRunId,
+      ...(input.agent ? { agentId: input.agent.agentId } : {}),
+      ...(input.agent?.executionOptions ? { executionOptions: input.agent.executionOptions } : {})
+    });
+    if (!parent.ok)
+      return { outcome: 'refused', code: 'permission_denied', message: parent.reason };
+    childCeiling = {
+      ...(childCeiling && typeof childCeiling === 'object' ? childCeiling : {}),
+      ...(parent.executionBinding ? { executionBinding: parent.executionBinding } : {}),
+      ...(parent.historyFromInputSeq !== undefined
+        ? { historyFromInputSeq: parent.historyFromInputSeq }
+        : {}),
+      // G1 narrowing — REPLACES the full selection with exactly this child's
+      // recorded entry, and the per-agent options with the entry's own. Both
+      // come from the durable input ceiling (a user's submission), so this
+      // narrows authority; it never widens.
+      ...(input.agent ? { agentSelection: [input.agent] } : {}),
+      ...(input.agent?.executionOptions ? { executionOptions: input.agent.executionOptions } : {})
+    };
+
+    // Depth ladder: a delegation whose parent run is ITSELF a child run sits
+    // one level deeper; the cap keeps fan-out from recursing without bound.
+    const parentDelegation = await this.delegations.delegationOfChildRun(
+      scope,
+      sessionId,
+      input.parentRunId
+    );
+    const depth = (parentDelegation?.depth ?? 0) + 1;
+    if (depth > this.limits.maxDepth) {
+      return {
+        outcome: 'refused',
+        code: 'depth_exceeded',
+        message: `委托深度超过上限 ${this.limits.maxDepth}。`
+      };
+    }
+    const maxChildren = input.maxChildRuns ?? this.limits.maxChildRuns;
+    const active = await this.delegations.countActiveByParent(scope, sessionId, input.parentRunId);
+    if (
+      active >= maxChildren &&
+      !(await this.delegations.getDelegation(scope, sessionId, input.delegationId))
+    ) {
+      return {
+        outcome: 'refused',
+        code: 'max_children',
+        message: `父运行子任务数达到上限 ${maxChildren}。`
+      };
+    }
+
+    const created = await this.delegations.createDelegation(scope, sessionId, {
+      delegationId: input.delegationId,
+      parentRunId: input.parentRunId,
+      kind,
+      taskPrompt: input.taskPrompt,
+      resultSchema: input.resultSchema,
+      context: { taskPrompt: input.taskPrompt, inputs: input.contextInputs ?? {} },
+      recoveryCapability: input.recoveryCapability ?? null,
+      depth,
+      resourceKeys: [...new Set(input.resourceKeys ?? [])],
+      waitFor: [...new Set(input.waitFor ?? [])],
+      createdByType: actor.type,
+      createdById: actor.id,
+      authorityCeiling: childCeiling,
+      now: this.now()
+    });
+    if (created.outcome === 'replay') {
+      const existing = await this.delegations.getDelegation(scope, sessionId, input.delegationId);
+      return { outcome: 'replay', delegation: existing! };
+    }
+    if (created.outcome === 'resource_conflict') {
+      // R10: conflicts serialize through refusal — the caller retries (or
+      // waits); the holder's claim is never stolen.
+      return {
+        outcome: 'refused',
+        code: 'resource_conflict',
+        message: `资源 ${created.resourceKey} 已被 ${created.heldBy} 持有。`,
+        resourceKey: created.resourceKey,
+        heldBy: created.heldBy
+      };
+    }
+
+    // Main history stays clean: delegation lifecycle is a FACT (no item), the
+    // parent incorporates results itself (B09).
+    await this.store.appendEvents(scope, sessionId, [
+      {
+        eventId: `delegation:${input.delegationId}:created`,
+        type: 'delegation.created',
+        source: {
+          kind: 'delegation',
+          id: input.delegationId,
+          eventId: `delegation:${input.delegationId}:created`
+        },
+        actor: { type: actor.type, id: actor.id },
+        payload: {
+          delegationId: input.delegationId,
+          parentRunId: input.parentRunId,
+          kind,
+          depth,
+          resourceKeys: [...new Set(input.resourceKeys ?? [])]
+        },
+        occurredAt: this.now()
+      }
+    ]);
+
+    const delegation = await this.delegations.getDelegation(scope, sessionId, input.delegationId);
+    const childRunId = delegation ? await this.dispatchIfReady(scope, sessionId, delegation) : null;
+    return {
+      outcome: 'created',
+      delegation: (await this.delegations.getDelegation(scope, sessionId, input.delegationId))!,
+      childRunId
+    };
+  }
+
+  // ---- G1 multi-agent fan-out ------------------------------------------------------------
+
+  /**
+   * For every input whose RECORDED authority ceiling carries a multi-agent
+   * selection, create one delegation child per selected agent under that
+   * input's mainline run. Deterministic delegation ids
+   * (`agent:{inputId}:{agentId}`) make inline delivery, advance-pass
+   * convergence and crash replay converge onto the SAME children — never
+   * duplicates. A typed per-agent refusal (e.g. the publication vanished
+   * between accept and fan-out) becomes durable evidence
+   * (`delegation.agent_refused`), never a swallowed fact. One agent's
+   * failure never blocks its siblings.
+   */
+  async fanoutAgentSelections(
+    scope: SessionTenantScope,
+    sessionId: string,
+    hint?: { inputId?: string; mainlineRunId?: string }
+  ): Promise<void> {
+    if (!this.admission) return; // fan-out not composed in this process
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session || session.lifecycle !== 'open') return;
+    const fullScope = { ...scope, workspaceId: session.workspaceId };
+    const candidates: SessionInputRecord[] = [];
+    if (hint?.inputId) {
+      const record = await this.admission.getInput(scope, sessionId, hint.inputId);
+      if (record) candidates.push(record);
+    } else {
+      let afterSeq = 0;
+      for (;;) {
+        const page = await this.admission.listInputs(scope, sessionId, {
+          afterSeq,
+          limit: 1000
+        });
+        candidates.push(...page);
+        if (page.length < 1000) break;
+        afterSeq = page[page.length - 1]!.inputSeq;
+      }
+    }
+    for (const record of candidates) {
+      const selection = (
+        record.authorityCeiling as { agentSelection?: { agentId: string }[] } | null
+      )?.agentSelection;
+      if (!selection?.length) continue;
+      // Inline delivery runs before the input's claim evidence is written,
+      // so the hint names the just-submitted mainline; convergence passes
+      // read the durable claim instead. No mainline yet ⇒ wait for the scan.
+      const parentRunId =
+        hint?.inputId === record.id && hint.mainlineRunId
+          ? hint.mainlineRunId
+          : ((record.claim as { claimedByRun?: string } | null)?.claimedByRun ?? null);
+      if (!parentRunId) continue;
+      const actor: SessionActorRef = {
+        type: record.actorType,
+        id: record.actorId,
+        authorityCeiling: record.authorityCeiling
+      };
+      for (const entry of selection) {
+        const delegationId = `agent:${record.id}:${entry.agentId}`;
+        if (await this.delegations.getDelegation(scope, sessionId, delegationId)) continue;
+        try {
+          const result = await this.delegate(fullScope, actor, sessionId, {
+            delegationId,
+            parentRunId,
+            taskPrompt: promptOfRecord(record),
+            resultSchema: { type: 'string' },
+            agent: entry
+          });
+          if (result.outcome === 'refused') {
+            await this.store.appendEvents(scope, sessionId, [
+              {
+                eventId: `delegation:${delegationId}:agent-refused`,
+                type: 'delegation.agent_refused',
+                source: {
+                  kind: 'delegation',
+                  id: delegationId,
+                  eventId: `delegation:${delegationId}:agent-refused`
+                },
+                actor: { type: actor.type, id: actor.id },
+                payload: {
+                  delegationId,
+                  inputId: record.id,
+                  agentId: entry.agentId,
+                  code: result.code,
+                  message: result.message
+                },
+                occurredAt: this.now()
+              }
+            ]);
+          }
+        } catch {
+          // Deterministic id ⇒ the next convergence pass retries this agent.
+        }
+      }
+    }
+  }
+
+  /**
+   * Settle a child with its result. The schema check is the acceptance gate:
+   * exit 0 with an off-contract result settles as `result_schema_invalid`
+   * (W04). Settlement releases resource claims and dispatches any
+   * delegations whose join this completes.
+   */
+  async settleChild(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    delegationId: string,
+    settlement:
+      | { status: 'succeeded'; output: unknown }
+      | { status: 'failed'; failure: { code: string; message: string } }
+      | { status: 'canceled' }
+  ): Promise<SettleChildResult> {
+    const record = await this.delegations.getDelegation(scope, sessionId, delegationId);
+    if (!record) return { outcome: 'not_found', message: '委托不存在。' };
+    if (actor.type !== 'service' && actor.id !== record.createdById) {
+      return { outcome: 'forbidden', message: '只有委托创建方或运行时可以结算子任务。' };
+    }
+    if (TERMINAL_DELEGATION_STATES.has(record.state)) {
+      return { outcome: 'already_terminal', message: `委托已处于终态 ${record.state}。` };
+    }
+
+    let payload: DelegationSettlement;
+    if (settlement.status === 'succeeded') {
+      const check = validateDelegationResult(record.resultSchema, settlement.output);
+      payload = {
+        status: 'settled',
+        result: settlement.output,
+        resultDigest: digestOf(settlement.output),
+        resultValid: check.ok,
+        outputLength: lengthOf(settlement.output)
+      };
+      if (!check.ok) {
+        payload = {
+          status: 'failed',
+          failure: {
+            code: 'result_schema_invalid',
+            message: `${check.path}: ${check.message}`
+          }
+        };
+      }
+    } else if (settlement.status === 'failed') {
+      payload = { status: 'failed', failure: settlement.failure };
+    } else {
+      payload = { status: 'canceled', failure: { code: 'canceled', message: '子任务已取消。' } };
+    }
+
+    const settled = await this.delegations.settleDelegation(
+      scope,
+      sessionId,
+      delegationId,
+      payload,
+      this.now()
+    );
+    if (!settled) return { outcome: 'already_terminal', message: '委托已处于终态。' };
+    await this.store.appendEvents(scope, sessionId, [
+      {
+        eventId: `delegation:${delegationId}:settled`,
+        type: 'delegation.settled',
+        source: {
+          kind: 'delegation',
+          id: delegationId,
+          eventId: `delegation:${delegationId}:settled`
+        },
+        actor: { type: actor.type, id: actor.id },
+        payload:
+          payload.status === 'settled'
+            ? {
+                delegationId,
+                status: 'settled',
+                resultValid: payload.resultValid,
+                outputLength: payload.outputLength
+              }
+            : { delegationId, status: payload.status, failure: payload.failure },
+        occurredAt: this.now()
+      }
+    ]);
+    await this.dispatchJoinUnblocked(scope, sessionId);
+    return { outcome: 'settled', delegation: settled };
+  }
+
+  // ---- Questions (DC03) -------------------------------------------------------------------
+
+  /**
+   * Ask a durable session question. Blocking scope:
+   * - 'none': independent work continues; the answer is recorded fact.
+   * - 'dependencies': the listed delegations wait (state waiting_question).
+   * - 'run': the asking run's continuation is gated on the answer — the
+   *   question row + events are durable, so the gate survives the run.
+   * There is NO deadline field: a question never times out into an approval.
+   */
+  async ask(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    input: {
+      questionId: string;
+      question: string;
+      options?: readonly string[];
+      blocking?: QuestionBlocking;
+      askedByRun?: string;
+      waitingDelegationIds?: readonly string[];
+    }
+  ): Promise<AskResult> {
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session) throw new SessionError('session_not_found', '会话不存在。');
+    const members = await this.store.listMemberships(scope, sessionId);
+    const role = effectiveRole(members, actor.type, actor.id);
+    if (
+      !role ||
+      !roleAllows(role, 'input.submit') ||
+      session.dispatchPaused ||
+      session.lifecycle !== 'open'
+    )
+      throw new SessionError('question_authorization_required', '无权向该会话提出问题。');
+    const existingQuestion = await this.delegations.getQuestion(scope, sessionId, input.questionId);
+    let askedByRun = input.askedByRun ?? existingQuestion?.askedByRun ?? undefined;
+    // Old callers omitted the run id. Recover it only from trusted session/
+    // delegation lineage and verify the subject; never from the answerer.
+    if (!askedByRun && this.execution.runStatus) {
+      const candidates = new Set<string>();
+      for (const id of input.waitingDelegationIds ?? []) {
+        const delegation = await this.delegations.getDelegation(scope, sessionId, id);
+        if (delegation) candidates.add(delegation.parentRunId);
+      }
+      if (!candidates.size && session.mainRunId) candidates.add(session.mainRunId);
+      if (candidates.size > 1)
+        throw new SessionError(
+          'question_authorization_required',
+          '问题关联多个来源任务，需要明确来源运行。'
+        );
+      for (const candidate of candidates) {
+        const source = await this.execution.runStatus(scope.tenantId, candidate);
+        if (source?.sessionId === sessionId && source.principalId === actor.id) {
+          askedByRun = candidate;
+          break;
+        }
+      }
+    }
+    const run = askedByRun ? await this.execution.runStatus?.(scope.tenantId, askedByRun) : null;
+    if (
+      input.askedByRun &&
+      (!run ||
+        run.sessionId !== sessionId ||
+        run.principalId !== actor.id ||
+        (run.status !== 'running' && !existingQuestion))
+    )
+      throw new SessionError('question_authorization_required', '问题来源运行未获授权。');
+    const sourceInputSeq = run?.sourceInputSeq ?? Math.max(1, session.nextInputSeq - 1);
+    const blocking = input.blocking ?? 'none';
+    const waiting = blocking === 'none' ? [] : [...new Set(input.waitingDelegationIds ?? [])];
+    for (const id of waiting) {
+      const target = await this.delegations.getDelegation(scope, sessionId, id);
+      if (
+        !target ||
+        (role !== 'owner' &&
+          (target.createdByType !== actor.type || target.createdById !== actor.id)) ||
+        (input.askedByRun &&
+          target.parentRunId !== input.askedByRun &&
+          target.childRunId !== input.askedByRun)
+      )
+        throw new SessionError('question_authorization_required', '问题不能阻塞其他人的任务。');
+    }
+    const created = await this.delegations.createQuestion(scope, sessionId, {
+      questionId: input.questionId,
+      question: input.question,
+      options: input.options ? [...input.options] : null,
+      blocking,
+      askedByRun: askedByRun ?? null,
+      sourceInputSeq,
+      waitingDelegationIds: waiting,
+      now: this.now()
+    });
+    if (
+      created.record.question !== input.question ||
+      JSON.stringify(created.record.options) !== JSON.stringify(input.options ?? null) ||
+      created.record.blocking !== blocking ||
+      created.record.askedByRun !== (askedByRun ?? null) ||
+      canonicalActionParams(created.record.waitingDelegationIds) !== canonicalActionParams(waiting)
+    )
+      throw new SessionError('question_identity_conflict', '同一问题凭据不能提交不同内容。');
+    for (const delegationId of waiting) {
+      const record = await this.delegations.getDelegation(scope, sessionId, delegationId);
+      if (record && !TERMINAL_DELEGATION_STATES.has(record.state)) {
+        await this.delegations.setDelegationState(
+          scope,
+          sessionId,
+          delegationId,
+          'waiting_question',
+          this.now()
+        );
+      }
+    }
+    // A question IS timeline-visible (a notice item) — members see what is
+    // being asked while independent work continues.
+    await this.store.appendEvents(scope, sessionId, [
+      {
+        eventId: `question:${input.questionId}:asked`,
+        type: 'question.asked',
+        source: {
+          kind: 'question',
+          id: input.questionId,
+          eventId: `question:${input.questionId}:asked`
+        },
+        actor: { type: actor.type, id: actor.id },
+        itemId: `question:${input.questionId}`,
+        payload: {
+          questionId: input.questionId,
+          question: input.question,
+          options: input.options ? [...input.options] : null,
+          blocking,
+          askedByRun: created.record.askedByRun,
+          sourceInputSeq: created.record.sourceInputSeq,
+          stopEpoch: session.stopEpoch
+        },
+        occurredAt: this.now()
+      }
+    ]);
+    return {
+      outcome: created.outcome === 'duplicate' ? 'duplicate' : 'asked',
+      question: created.record
+    };
+  }
+
+  /**
+   * Answer a question. The first valid answer BINDS: a later divergent answer
+   * conflicts, an identical one replays (答案去重绑定原问题). A valid answer
+   * unblocks waiting delegations and — unless followUp is disabled — mints a
+   * REAL follow-up input through admission with the deterministic token
+   * `answer:{sessionId}:{questionId}`, so the answer reaches the session even
+   * when the run that asked has already ended (DC03).
+   */
+  async answer(
+    scope: SessionTenantScope & { workspaceId: string },
+    actor: SessionActorRef,
+    sessionId: string,
+    questionId: string,
+    input: { answer: unknown; followUp?: boolean }
+  ): Promise<AnswerResult> {
+    const memberships = await this.store.listMemberships(scope, sessionId);
+    const role = effectiveRole(memberships, actor.type, actor.id);
+    if (!role || !roleAllows(role, 'interaction.respond')) {
+      return { outcome: 'permission_denied', message: '无回答权限。' };
+    }
+    const session = await this.store.getSession(scope, sessionId);
+    const position = session ? readingPositionOf(session, memberships, actor.type, actor.id) : null;
+    const question = await this.delegations.getQuestion(scope, sessionId, questionId);
+    if (!question) return { outcome: 'not_found', message: '问题不存在。' };
+    if (!position || !contentVisible(position, 'members', question.sourceInputSeq ?? null))
+      return { outcome: 'permission_denied', message: '无权访问问题来源。' };
+    if (question.options !== null) {
+      const valid = typeof input.answer === 'string' && question.options.includes(input.answer);
+      if (!valid) {
+        // Not recorded — an off-option answer never binds the question.
+        return { outcome: 'invalid_answer', message: '回答不在候选范围内。' };
+      }
+    }
+    const outcome = await this.delegations.answerQuestion(
+      scope,
+      sessionId,
+      questionId,
+      input.answer,
+      { type: actor.type, id: actor.id },
+      this.now(),
+      input.followUp !== false
+    );
+    if (outcome === 'not_found') return { outcome: 'not_found', message: '问题不存在。' };
+    if (outcome === 'permission_denied')
+      return { outcome: 'permission_denied', message: '回答权限已变化，请刷新后重试。' };
+    if (outcome === 'answer_conflict') {
+      return { outcome: 'answer_conflict', message: '该问题已绑定不同回答。' };
+    }
+    const current = await this.delegations.getQuestion(scope, sessionId, questionId);
+    const followUpInputId = current ? await this.applyQuestionAnswer(scope, current) : null;
+    // First-answer binding: the store already recorded this exact answer —
+    // the identical re-answer replays (DC03), never rebinds.
+    const answered = await this.delegations.getQuestion(scope, sessionId, questionId);
+    return outcome === 'replay'
+      ? { outcome: 'replay', question: answered! }
+      : { outcome: 'answered', question: answered!, followUpInputId };
+  }
+
+  /** Resume only the consequences of the persisted first answer. The receipt
+   * and deterministic admission token make concurrent recovery idempotent. */
+  private async applyQuestionAnswer(
+    scope: SessionTenantScope,
+    question: SessionQuestionRecord
+  ): Promise<string | null> {
+    if (
+      question.status !== 'answered' ||
+      !question.answeredByType ||
+      !question.answeredById ||
+      !question.answeredAt
+    )
+      return question.followUpInputId;
+    const sessionId = question.sessionId;
+    const questionId = question.questionId;
+    // Back off before attempting effects, including when a process dies here.
+    await this.delegations.markQuestionEffects(
+      scope,
+      sessionId,
+      questionId,
+      false,
+      new Date(this.now().getTime() + 30_000)
+    );
+    await this.store.appendEvents(scope, sessionId, [
+      {
+        eventId: `question:${questionId}:answered`,
+        type: 'question.answered',
+        source: { kind: 'question', id: questionId, eventId: `question:${questionId}:answered` },
+        actor: { type: question.answeredByType, id: question.answeredById },
+        itemId: `question:${questionId}`,
+        payload: {
+          questionId,
+          answer: question.answer,
+          askedByRun: question.askedByRun,
+          sourceInputSeq: question.sourceInputSeq,
+          followUp: question.followUpRequested === true
+        },
+        occurredAt: question.answeredAt
+      }
+    ]);
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session || session.lifecycle !== 'open') {
+      await this.delegations.markQuestionEffects(scope, sessionId, questionId, true, null);
+      return question.followUpInputId;
+    }
+    const remainingQuestions = await this.delegations.listQuestions(scope, sessionId, {
+      status: 'asked'
+    });
+    for (const delegationId of question.waitingDelegationIds) {
+      const record = await this.delegations.getDelegation(scope, sessionId, delegationId);
+      if (
+        record?.state === 'waiting_question' &&
+        !remainingQuestions.some((open) => open.waitingDelegationIds.includes(delegationId))
+      )
+        await this.delegations.setDelegationState(
+          scope,
+          sessionId,
+          delegationId,
+          'pending',
+          this.now()
+        );
+    }
+    await this.dispatchJoinUnblocked(scope, sessionId);
+    let followUpInputId = question.followUpInputId;
+    if (question.followUpRequested === true && followUpInputId === null) {
+      // P1-03: the follow-up continues the ORIGINAL task, so it must be
+      // re-authorized by that task's sealed authority — never by the
+      // answerer (a reviewer may legitimately answer while holding no
+      // input.submit). The answerer's provenance rides the content below
+      // and the question.answered event above, not the authority ceiling.
+      const authorizer = await this.continuationAuthorizer(scope, question);
+      if (!authorizer) {
+        await this.refuseFollowUp(scope, sessionId, questionId, {
+          reason: 'continuation_authorization_unavailable',
+          message: '原任务授权已失效，回答已记录，但无法以原任务身份续行。'
+        });
+        return null;
+      }
+      const submitted = await this.sessions.submit(
+        { tenantId: scope.tenantId, workspaceId: session.workspaceId },
+        {
+          ...DELEGATION_ACTOR,
+          authorityCeiling: {
+            tenantId: scope.tenantId,
+            continuationRunId: authorizer.runId,
+            onBehalfOf: { userId: authorizer.userId, source: 'automation' }
+          }
+        },
+        {
+          submissionToken: `answer:${sessionId}:${questionId}`,
+          sessionId,
+          kind: 'advance',
+          content: {
+            text: `${question.question}\n回应：${typeof question.answer === 'string' ? question.answer : JSON.stringify(question.answer)}`,
+            questionId,
+            answer: question.answer,
+            answeredBy: { type: question.answeredByType, id: question.answeredById }
+          }
+        }
+      );
+      if (submitted.ok) {
+        followUpInputId = submitted.inputId;
+        await this.delegations.setFollowUpInput(scope, sessionId, questionId, followUpInputId);
+      } else if (submitted.code === 'model_admission_refused') {
+        // Infra-level admission trouble is transient-capable: the effect
+        // stays pending and the 30s recovery pass retries (unchanged).
+      } else {
+        // Every other code is durable (permission, conflict, session
+        // state): retrying repeats the same refusal forever. Record the
+        // honest terminal fact and stop — the answer itself stands above.
+        await this.refuseFollowUp(scope, sessionId, questionId, {
+          reason: submitted.code,
+          message: `回答已记录，但后续输入提交被拒绝（${submitted.code}），已停止续行。`
+        });
+        return null;
+      }
+    }
+    if (question.followUpRequested !== true || followUpInputId !== null)
+      await this.delegations.markQuestionEffects(scope, sessionId, questionId, true, null);
+    return followUpInputId;
+  }
+
+  /**
+   * P1-03: re-derive the human the follow-up may run as, from the ORIGINAL
+   * task's sealed facts — the source input's recorded actor first, then the
+   * waiting delegations' creators, then the asking run's sealed principal
+   * (ask() itself proved that principal held input.submit when the question
+   * was raised). Delegation-lane agent ids ARE their delegating user's id,
+   * so an agent candidate resolves to that user; a service candidate only
+   * ever resolves through its recorded onBehalfOf. Every candidate must
+   * STILL hold a live membership with input.submit against the CURRENT
+   * member set — revoked original authority stops the continuation honestly
+   * instead of replaying a stale grant.
+   */
+  private async continuationAuthorizer(
+    scope: SessionTenantScope,
+    question: SessionQuestionRecord
+  ): Promise<{ userId: string; runId: string } | null> {
+    const sourceRuns = new Set<string>();
+    if (question.askedByRun) sourceRuns.add(question.askedByRun);
+    const candidates: { type: PrincipalType; id: string; ceiling: unknown }[] = [];
+    if (this.admission && typeof question.sourceInputSeq === 'number') {
+      let afterSeq = 0;
+      for (;;) {
+        const page = await this.admission.listInputs(scope, question.sessionId, {
+          afterSeq,
+          limit: 1000
+        });
+        const record = page.find((entry) => entry.inputSeq === question.sourceInputSeq);
+        if (record) {
+          const claim = record.claim as { claimedByRun?: unknown } | null;
+          if (!question.askedByRun && typeof claim?.claimedByRun === 'string')
+            sourceRuns.add(claim.claimedByRun);
+          candidates.push({
+            type: record.actorType,
+            id: record.actorId,
+            ceiling: record.authorityCeiling
+          });
+          break;
+        }
+        if (page.length < 1000) break;
+        afterSeq = page[page.length - 1]!.inputSeq;
+      }
+    }
+    for (const delegationId of question.waitingDelegationIds) {
+      const record = await this.delegations.getDelegation(scope, question.sessionId, delegationId);
+      if (record) {
+        if (!question.askedByRun) sourceRuns.add(record.parentRunId);
+        candidates.push({
+          type: record.createdByType,
+          id: record.createdById,
+          ceiling: record.authorityCeiling
+        });
+      }
+    }
+    // Older questions recover only from their original input/delegation
+    // lineage. Ambiguous sources never fall back to the current mainline.
+    if (sourceRuns.size !== 1) return null;
+    const runId = [...sourceRuns][0]!;
+    if (this.execution.runStatus) {
+      const run = await this.execution.runStatus(scope.tenantId, runId);
+      // The ledger principal is the sealed subject the run executes as —
+      // a user subject maps to the human membership lane directly.
+      if (run?.sessionId === question.sessionId && typeof run.principalId === 'string')
+        candidates.push({ type: 'human', id: run.principalId, ceiling: null });
+    }
+    const members = await this.store.listMemberships(scope, question.sessionId);
+    for (const candidate of candidates) {
+      const ceiling = candidate.ceiling as { onBehalfOf?: { userId?: unknown } } | null;
+      const represented: string[] = [];
+      if (candidate.type === 'human') represented.push(candidate.id);
+      else if (candidate.type === 'agent') {
+        represented.push(candidate.id);
+        if (typeof ceiling?.onBehalfOf?.userId === 'string')
+          represented.push(ceiling.onBehalfOf.userId);
+      } else if (typeof ceiling?.onBehalfOf?.userId === 'string') {
+        represented.push(ceiling.onBehalfOf.userId);
+      }
+      for (const userId of represented) {
+        const role = effectiveRole(members, 'human', userId);
+        if (role && roleAllows(role, 'input.submit')) return { userId, runId };
+      }
+    }
+    return null;
+  }
+
+  /** Terminal P1-03 evidence: the answer stands, the continuation does not. */
+  private async refuseFollowUp(
+    scope: SessionTenantScope,
+    sessionId: string,
+    questionId: string,
+    failure: { reason: string; message: string }
+  ): Promise<void> {
+    await this.store.appendEvents(scope, sessionId, [
+      {
+        eventId: `question:${questionId}:follow-up-refused`,
+        type: 'question.follow_up_refused',
+        source: {
+          kind: 'question',
+          id: questionId,
+          eventId: `question:${questionId}:follow-up-refused`
+        },
+        actor: { type: 'service', id: 'delegation' },
+        itemId: `question:${questionId}`,
+        payload: { questionId, reason: failure.reason, message: failure.message },
+        occurredAt: this.now()
+      }
+    ]);
+    await this.delegations.markQuestionEffects(scope, sessionId, questionId, true, null);
+  }
+
+  /** Called by the existing API/worker pump, independently of child scans:
+   * a question without children must also recover after a lost HTTP response. */
+  async recoverQuestionAnswers(
+    limit: number,
+    onError: (sessionId: string, error: unknown) => void = () => undefined
+  ): Promise<number> {
+    const targets = await this.delegations.scanPendingQuestionEffects(limit, this.now());
+    for (const target of targets) {
+      const scope = { tenantId: target.tenantId };
+      try {
+        const question = await this.delegations.getQuestion(
+          scope,
+          target.sessionId,
+          target.questionId
+        );
+        if (question?.answerEffectsPending) await this.applyQuestionAnswer(scope, question);
+      } catch (error) {
+        onError(target.sessionId, error);
+      }
+    }
+    return targets.length;
+  }
+
+  // ---- Recovery (DC06) ----------------------------------------------------------------------
+
+  /**
+   * Converge dispatched delegations with the ledger after a crash. The ledger
+   * is the only authority:
+   * - no run row → the submit never committed → re-submit the SAME
+   *   deterministic idempotency key (converges to one run; nothing executed);
+   * - live run → the ledger holds it ('ledger_holds') — never steal;
+   * - terminal run without a settlement → the settlement must come from run
+   *   facts ('settlement_missing'); an unknown_writes CODE delegation instead
+   *   moves to 'awaiting_resolution' on ANY terminal state — succeeded
+   *   included, since a succeeded program's external writes are equally
+   *   unknown — so programs with unknown external writes are never blindly
+   *   replayed NOR auto-settled from the run row alone.
+   */
+  async recoverPending(
+    scope: SessionTenantScope & { workspaceId: string },
+    sessionId: string
+  ): Promise<readonly RecoveryOutcome[]> {
+    const results: RecoveryOutcome[] = [];
+    const delegations = await this.delegations.listDelegations(scope, sessionId);
+    for (const record of delegations) {
+      if (record.state !== 'dispatched' || record.childRunId === null) continue;
+      if (!this.execution.runStatus) {
+        results.push({ delegationId: record.id, outcome: 'run_status_unavailable' });
+        continue;
+      }
+      const run = await this.execution.runStatus(scope.tenantId, record.childRunId);
+      if (run === null) {
+        const childRunId = await this.submitChild(scope, sessionId, record);
+        if (childRunId) {
+          results.push({ delegationId: record.id, outcome: 'resubmitted', childRunId });
+        } else {
+          results.push({ delegationId: record.id, outcome: 'run_status_unavailable' });
+        }
+        continue;
+      }
+      if (run.status === 'pending' || run.status === 'running' || run.status === 'canceling') {
+        results.push({ delegationId: record.id, outcome: 'ledger_holds', status: run.status });
+        continue;
+      }
+      if (
+        record.kind === 'code' &&
+        record.recoveryCapability === 'unknown_writes' &&
+        record.state === 'dispatched'
+      ) {
+        await this.delegations.setDelegationState(
+          scope,
+          sessionId,
+          record.id,
+          'awaiting_resolution',
+          this.now()
+        );
+        results.push({ delegationId: record.id, outcome: 'awaiting_resolution' });
+        continue;
+      }
+      if (
+        run.sessionId !== sessionId ||
+        !['succeeded', 'failed', 'canceled'].includes(run.status) ||
+        (run.status === 'succeeded' && run.output === undefined)
+      ) {
+        results.push({
+          delegationId: record.id,
+          outcome: 'settlement_missing',
+          status: run.status
+        });
+        continue;
+      }
+      let output = run.output;
+      if (typeof output === 'string' && record.resultSchema.type !== 'string') {
+        try {
+          output = JSON.parse(output);
+        } catch {
+          /* settleChild records the actual contract failure. */
+        }
+      }
+      await this.settleChild(
+        scope,
+        DELEGATION_ACTOR,
+        sessionId,
+        record.id,
+        run.status === 'succeeded'
+          ? { status: 'succeeded', output }
+          : run.status === 'canceled'
+            ? { status: 'canceled' }
+            : {
+                status: 'failed',
+                failure: run.failure ?? { code: 'child_failed', message: '子任务失败。' }
+              }
+      );
+      results.push({ delegationId: record.id, outcome: 'settled', status: run.status });
+    }
+    return results;
+  }
+
+  /**
+   * US11 pump entry: re-drive every pending delegation whose join (waitFor)
+   * has since been satisfied — the crash window between a sibling settling
+   * and its dispatchJoinUnblocked wake otherwise strands the pending row
+   * forever. Idempotent: submitChild's deterministic `delegation:{id}` key
+   * converges a double dispatch onto one child run.
+   */
+  async dispatchPending(scope: SessionTenantScope, sessionId: string): Promise<void> {
+    await this.dispatchJoinUnblocked(scope, sessionId);
+  }
+
+  /**
+   * Member-facing question list (US11 HTTP surface). The same projection the
+   * timeline folds (`question:{id}` notice items) reads these rows; viewers
+   * included — a question the session asked is visible history, answering is
+   * separately gated.
+   */
+  async listQuestions(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    filter?: { status?: 'asked' | 'answered' }
+  ): Promise<SessionQuestionRecord[] | null> {
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session) return null;
+    const memberships = await this.store.listMemberships(scope, sessionId);
+    const role = effectiveRole(memberships, actor.type, actor.id);
+    if (!role || !roleAllows(role, 'session.read')) return null;
+    const position = readingPositionOf(session, memberships, actor.type, actor.id);
+    if (!position) return [];
+    return (await this.delegations.listQuestions(scope, sessionId, filter)).filter((question) =>
+      contentVisible(position, 'members', question.sourceInputSeq ?? null)
+    );
+  }
+
+  // ---- Internals ------------------------------------------------------------------------------
+
+  /** Dispatch when the join (waitFor) is satisfied; returns the child run id. */
+  private async dispatchIfReady(
+    scope: SessionTenantScope,
+    sessionId: string,
+    record: SessionDelegationRecord
+  ): Promise<string | null> {
+    if (TERMINAL_DELEGATION_STATES.has(record.state) || record.state === 'waiting_question') {
+      return record.childRunId;
+    }
+    if (
+      (await this.delegations.listQuestions(scope, sessionId, { status: 'asked' })).some(
+        (question) => question.waitingDelegationIds.includes(record.id)
+      )
+    )
+      return null;
+    if (record.waitFor.length > 0) {
+      const all = await this.delegations.listDelegations(scope, sessionId);
+      const byId = new Map(all.map((row) => [row.id, row]));
+      const unresolved = record.waitFor.filter((id) => {
+        const target = byId.get(id);
+        return !target || !TERMINAL_DELEGATION_STATES.has(target.state);
+      });
+      if (unresolved.length > 0) return null; // join not satisfied — stay pending
+    }
+    return this.submitChild(scope, sessionId, record);
+  }
+
+  private async submitChild(
+    scope: SessionTenantScope,
+    sessionId: string,
+    record: SessionDelegationRecord
+  ): Promise<string | null> {
+    const actor: SessionActorRef = {
+      type: 'agent',
+      id: record.createdById,
+      authorityCeiling: (record.authorityCeiling as SessionActorRef['authorityCeiling']) ?? null
+    };
+    // Revalidate the same parent's sealed publication and current Session
+    // grant on every dispatch/recovery. Never resolve workspace defaults for
+    // a child; only its declared task inputs cross the delegation boundary.
+    // G1: an agent fan-out child re-binds the SAME agent the user recorded —
+    // the narrowed selection in this durable ceiling is the only agent it
+    // can ever resolve (the port refuses anything else).
+    const agentSelection = (
+      record.authorityCeiling as { agentSelection?: { agentId: string }[] } | null
+    )?.agentSelection;
+    const agentId = agentSelection?.length === 1 ? agentSelection[0]!.agentId : undefined;
+    {
+      const preflight = await this.execution.preflight({
+        idempotencyKey: `delegation-preflight:${record.id}`,
+        prompt: record.taskPrompt,
+        actor,
+        plugins: [],
+        sessionId,
+        parentRunId: record.parentRunId,
+        ...(agentId ? { agentId } : {})
+      });
+      if (!preflight.ok) {
+        await this.settleChildFailed(scope, sessionId, record.id, {
+          code: 'submit_refused',
+          message: preflight.reason
+        });
+        return null;
+      }
+      actor.authorityCeiling = {
+        ...((actor.authorityCeiling as Record<string, unknown> | null) ?? {}),
+        executionBinding: preflight.executionBinding,
+        ...(preflight.historyFromInputSeq !== undefined
+          ? { historyFromInputSeq: preflight.historyFromInputSeq }
+          : {})
+      };
+    }
+    const session = await this.store.getSession(scope, sessionId);
+    if (!session || session.dispatchPaused) return null;
+    const submitted = await this.execution.submitRun({
+      idempotencyKey: `delegation:${record.id}`,
+      sessionId,
+      inputId: record.id,
+      prompt: record.taskPrompt,
+      actor,
+      kind: 'advance',
+      runRole: 'child',
+      parentRunId: record.parentRunId,
+      contextInputs: record.context.inputs,
+      stopEpoch: session.stopEpoch
+    });
+    if (submitted.outcome === 'refused') {
+      await this.settleChildFailed(scope, sessionId, record.id, {
+        code: 'submit_refused',
+        message: submitted.reason
+      });
+      return null;
+    }
+    if (submitted.outcome === 'deferred') {
+      // Honest deferral: the delivery seam owns the run; the delegation stays
+      // pending and the fact is recorded (never a fake childRunId).
+      await this.store.appendEvents(scope, sessionId, [
+        {
+          eventId: `delegation:${record.id}:deferred`,
+          type: 'delegation.deferred',
+          source: {
+            kind: 'delegation',
+            id: record.id,
+            eventId: `delegation:${record.id}:deferred`
+          },
+          actor: { type: 'service', id: 'delegation' },
+          payload: { delegationId: record.id, reason: submitted.reason },
+          occurredAt: this.now()
+        }
+      ]);
+      return null;
+    }
+    const attached = await this.delegations.attachChildRun(
+      scope,
+      sessionId,
+      record.id,
+      submitted.runId,
+      this.now()
+    );
+    if (attached === 'not_found') return null;
+    if (!submitted.sessionBound)
+      await this.store.bindRun(
+        scope,
+        {
+          sessionId,
+          runId: submitted.runId,
+          runRole: 'child',
+          parentRunId: record.parentRunId,
+          stopEpoch: null
+        },
+        this.now()
+      );
+    await this.store.appendEvents(scope, sessionId, [
+      {
+        eventId: `delegation:${record.id}:dispatched`,
+        type: 'delegation.dispatched',
+        source: {
+          kind: 'delegation',
+          id: record.id,
+          eventId: `delegation:${record.id}:dispatched`
+        },
+        actor: { type: 'service', id: 'delegation' },
+        payload: { delegationId: record.id, childRunId: submitted.runId },
+        occurredAt: this.now()
+      }
+    ]);
+    return submitted.runId;
+  }
+
+  /** Terminal failed settlement for one child that could not be submitted. */
+  private async settleChildFailed(
+    scope: SessionTenantScope,
+    sessionId: string,
+    delegationId: string,
+    failure: { code: string; message: string }
+  ): Promise<void> {
+    await this.delegations.settleDelegation(
+      scope,
+      sessionId,
+      delegationId,
+      { status: 'failed', failure },
+      this.now()
+    );
+    await this.store.appendEvents(scope, sessionId, [
+      {
+        eventId: `delegation:${delegationId}:settled`,
+        type: 'delegation.settled',
+        source: {
+          kind: 'delegation',
+          id: delegationId,
+          eventId: `delegation:${delegationId}:settled`
+        },
+        actor: { type: 'service', id: 'delegation' },
+        payload: { delegationId, status: 'failed', failure },
+        occurredAt: this.now()
+      }
+    ]);
+  }
+
+  /** After a settlement/answer, dispatch every pending delegation whose join completed. */
+  private async dispatchJoinUnblocked(scope: SessionTenantScope, sessionId: string): Promise<void> {
+    const all = await this.delegations.listDelegations(scope, sessionId);
+    for (const record of all) {
+      if (record.state !== 'pending') continue;
+      await this.dispatchIfReady(scope, sessionId, record);
+    }
+  }
+}
+
+// ---- Pure helpers ---------------------------------------------------------------------------
+
+function digestOf(value: unknown): string {
+  return `sha256:${createHash('sha256')
+    .update(JSON.stringify(value) ?? 'null')
+    .digest('hex')}`;
+}
+
+function lengthOf(value: unknown): number {
+  const text = typeof value === 'string' ? value : JSON.stringify(value);
+  return text === undefined ? 0 : text.length;
+}

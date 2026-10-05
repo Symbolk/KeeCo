@@ -82,6 +82,29 @@ export interface ResourceSources {
   verify(actor: CollaborationReadActor, source: ResourceSource): Promise<ResourceSource>;
 }
 
+/**
+ * US09 structural port: session-side resource relations stay ONE authority
+ * (packages/session SessionResources). The collaboration catalog mirrors a
+ * fact only after its own verified save/ingest succeeded; the composition
+ * root resolves the collaboration→session binding and skips when unbound.
+ * Bytes and document versions never move through this port — only the
+ * (resource, version, digest, sourceRef) relation facts.
+ */
+export interface SessionResourceMirror {
+  mirrorResource(input: {
+    collaborationId: string;
+    /** Who created the fact: the saving human, or the run for ingest. */
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    relation: 'message_reference' | 'working_set' | 'execution_read' | 'artifact_delivery';
+    resourceId: string;
+    versionRef: string;
+    digest: string;
+    sourceRef: string;
+    reason?: string;
+  }): Promise<{ outcome: 'mirrored' | 'duplicate' | 'skipped'; detail?: string }>;
+}
+
 export interface ResourceWrite {
   actor: CollaborationReadActor;
   request: SaveResourceRequest;
@@ -171,7 +194,8 @@ export function sameResourceSource(a: ResourceSource, b: ResourceSource): boolea
 export class CollaborationResourceService {
   constructor(
     private readonly store: CollaborationResourceStore,
-    private readonly sources: ResourceSources
+    private readonly sources: ResourceSources,
+    private readonly sessionResources?: SessionResourceMirror
   ) {}
 
   async save(
@@ -300,7 +324,7 @@ export class CollaborationResourceService {
     // No database transaction remains open while a source authority borrows a connection.
     const verified =
       unchanged && !automatic ? previous.source : await this.sources.verify(actor, source);
-    return this.store.save({
+    const saved = await this.store.save({
       actor,
       request: r,
       id,
@@ -309,6 +333,30 @@ export class CollaborationResourceService {
       sourceOwnerId: previous?.sourceOwnerId ?? actor.userId,
       ...(automatic ? { automatic } : {})
     });
+    if (this.sessionResources) {
+      // The catalog row is durable; the session-side relation is a mirrored
+      // fact. A mirror hiccup must not fail the verified save — the receipts
+      // projection / reconcile drains re-derive the link (same repair
+      // authority that already advances document revisions).
+      await this.sessionResources
+        .mirrorResource({
+          collaborationId: r.collaborationId,
+          actorType: automatic ? 'service' : 'human',
+          actorId: automatic ? `run:${automatic.runId}` : actor.userId,
+          // Produced versions (with a run/call or save receipt) are
+          // artifact_delivery; member-added materials join the working set.
+          relation: r.kind === 'material' && !automatic ? 'working_set' : 'artifact_delivery',
+          resourceId: `${source.kind}:${source.id}`,
+          versionRef: `v${source.version}`,
+          digest: source.digest,
+          sourceRef: automatic
+            ? `run:${automatic.runId}:activity:${automatic.activityId}`
+            : `collaboration:${r.collaborationId}:save:${digest.slice(0, 16)}`,
+          ...(automatic ? {} : { reason: 'collaboration resource saved' })
+        })
+        .catch(() => undefined);
+    }
+    return saved;
   }
 
   async list(actor: CollaborationReadActor, query: ResourceQuery) {

@@ -1,3 +1,4 @@
+import { CordisInstallationControls, CordisPackageImport } from './CordisInstallationControls';
 import {
   Alert,
   App as AntApp,
@@ -135,7 +136,9 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
           <Title id="installed-plugins-title" level={3}>
             已安装插件
           </Title>
-          <Paragraph type="secondary">管理团队使用的插件与配置。启用后即可在协作中使用。</Paragraph>
+          <Paragraph type="secondary">
+            查看团队的 Cordis 插件装配。执行工具还需智能体发布和授权。
+          </Paragraph>
         </div>
         <Button
           icon={<RefreshCw size={15} />}
@@ -160,6 +163,12 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
             action={<Button onClick={() => void installable.refetch()}>重试</Button>}
           />
         ) : null}
+        <CordisPackageImport
+          onImported={() => {
+            void installable.refetch();
+            void packages.refetch();
+          }}
+        />
         <Form form={form} layout="inline" onFinish={() => void onInstall()}>
           <Form.Item
             name="releaseHandle"
@@ -328,8 +337,15 @@ function InstalledPluginCard({
   const unavailable = plugin.activation.status === 'unavailable';
   const hasActiveLease = active || unavailable || plugin.activation.recordedState === 'active';
   const pluginSummary = pluginContractLabels(plugin);
-  const configurablePlugins = configurablePluginKeys(plugin);
+  const configurablePlugins =
+    plugin.managedBy === 'composition' ? [] : configurablePluginKeys(plugin);
 
+  if (plugin.managedBy === 'cordis-native' && plugin.native)
+    return (
+      <Card className="plugin-package-card" size="small">
+        <CordisInstallationControls plugin={plugin} tenantId={tenantId} />
+      </Card>
+    );
   return (
     <Card className="plugin-package-card" size="small">
       <div className="plugin-package-card__header">
@@ -348,7 +364,9 @@ function InstalledPluginCard({
             </PluginStatus>
           }
         />
-        {hasActiveLease ? (
+        {plugin.managedBy === 'composition' ? (
+          <Text type="secondary">由 Cordis 运行组合管理</Text>
+        ) : hasActiveLease ? (
           <Popconfirm
             title="撤销插件激活？"
             description="撤销后，新运行计划将不再装配这个插件。"
@@ -370,7 +388,7 @@ function InstalledPluginCard({
             启用
           </Button>
         )}
-        {!hasActiveLease ? (
+        {!hasActiveLease && plugin.managedBy !== 'composition' ? (
           <Popconfirm
             title="退役插件安装？"
             description="完成后将从已安装列表移除，并保留历史记录。仍有资源或实例待清理时会拒绝退役。"

@@ -14,6 +14,34 @@ export { PgSkillStore } from './pg.js';
 export { SkillImportService } from './import.js';
 export type { SkillImportRequest } from './import.js';
 export * from './publication.js';
+export * from './hub-contracts.js';
+export {
+  SkillHubClient,
+  DefaultHubRedirectGuard,
+  type HubCredentialPort,
+  type HubClientLimits,
+  type HubFetch,
+  type HubRedirectGuard,
+  type HubPackageDownload
+} from './hub-client.js';
+export type {
+  HubAcquisitionPatch,
+  HubUseFactFilter,
+  SkillHubStore
+} from './hub-store.js';
+export { PgSkillHubStore } from './hub-store-pg.js';
+export { InMemorySkillHubStore } from './hub-store-memory.js';
+export {
+  SkillHubAcquisitionService,
+  inspectHubPackage,
+  HUB_INSPECTION_VERSION,
+  HUB_SKILL_KEY_PREFIX,
+  type HubArtifactSink,
+  type HubAcquisitionPreview,
+  type HubAcquisitionPreviewInput,
+  type HubAcquisitionConfirmInput,
+  type HubUseRecordInput
+} from './hub-acquisition.js';
 export * from './optimization/types.js';
 export * from './optimization/store.js';
 export * from './optimization/service.js';

@@ -18,7 +18,7 @@ export type BrandingAssetSlot = 'logo' | 'logo_dark' | 'logo_mark' | 'favicon' |
 
 export interface BrandingAsset {
   slot: BrandingAssetSlot;
-  url: string;
+  url?: string;
   contentType: string;
   byteSize: number;
   revision: number;
@@ -171,7 +171,18 @@ export function resolveBrandingAsset(
   slot: BrandingAssetSlot,
   fallback?: string
 ): string {
-  const value = profile.assets[slot]?.url;
+  const asset = profile.assets[slot];
+  // The current API returns asset metadata; legacy profiles can also carry a
+  // URL. Include the update time as well: deleting and re-uploading an asset
+  // restarts its slot revision and must not reuse an earlier cache entry.
+  const value =
+    asset?.url ??
+    (asset
+      ? `/api/public/v1/branding/assets?${new URLSearchParams({
+          slot,
+          v: `${asset.revision}${asset.updatedAt ? `-${asset.updatedAt}` : ''}`
+        })}`
+      : undefined);
   if (!value) return fallback ?? defaultBrandingAsset(slot);
   if (/^(?:https?:|data:|blob:)/.test(value)) return value;
   return `${apiBaseUrl()}${value}`;
@@ -180,7 +191,7 @@ export function resolveBrandingAsset(
 export function defaultBrandingAsset(slot: BrandingAssetSlot): string {
   if (slot === 'logo_dark') return brandLogoDarkUrl;
   if (slot === 'logo_mark') return logoMarkUrl;
-  if (slot === 'favicon') return '/favicon.ico';
+  if (slot === 'favicon') return import.meta.env.VITE_DEFAULT_FAVICON_URL;
   if (slot === 'login_background') return '';
   return brandLogoUrl;
 }
@@ -240,18 +251,18 @@ function upsertMetaThemeColor(color: string) {
 }
 
 function upsertIcon(rel: 'icon' | 'apple-touch-icon', href: string) {
-  const existing = Array.from(document.querySelectorAll<HTMLLinkElement>(`link[rel="${rel}"]`));
-  const elements = existing.length > 0 ? existing : [document.createElement('link')];
-  for (const element of elements) {
-    element.rel = rel;
-    element.href = href;
-    // Enterprise uploads can switch between PNG, ICO and other supported
-    // raster formats. Stale static hints from index.html must not cause the
-    // browser to keep selecting the compiled fallback icon.
-    element.removeAttribute('type');
-    element.removeAttribute('sizes');
-    if (!element.isConnected) document.head.appendChild(element);
-  }
+  const [existing, ...duplicates] = document.querySelectorAll<HTMLLinkElement>(
+    `link[rel~="${rel}"]`
+  );
+  const element = existing ?? document.createElement('link');
+  for (const duplicate of duplicates) duplicate.remove();
+  element.rel = rel;
+  if (element.getAttribute('href') !== href) element.href = href;
+  // Uploaded icons can change format and dimensions. Keep a single candidate
+  // without hints inherited from a previous icon or a legacy HTML entry.
+  element.removeAttribute('type');
+  element.removeAttribute('sizes');
+  if (!element.isConnected) document.head.appendChild(element);
 }
 
 async function uploadBrandingAsset(

@@ -68,6 +68,27 @@ suite('independent file catalog over existing document and attachment identities
     expect(response.body).not.toContain('blob_key');
     expect(response.body).not.toContain('idempotency_key');
   });
+  it('opens an exact owned file without exposing another user or tenant file', async () => {
+    const owned = await server.inject({
+      method: 'GET',
+      url: '/api/v1/files/entry?kind=document&id=doc-one'
+    });
+    expect(owned.statusCode).toBe(200);
+    expect(owned.json()).toMatchObject({
+      id: 'doc-one',
+      name: 'draft.txt',
+      version: 2,
+      preview: 'text'
+    });
+    for (const headers of [{ 'x-test-user': 'user-b' }, { 'x-test-tenant': 'tenant-b' }]) {
+      const hidden = await server.inject({
+        method: 'GET',
+        url: '/api/v1/files/entry?kind=document&id=doc-one',
+        headers
+      });
+      expect(hidden.statusCode).toBe(404);
+    }
+  });
   it('persists nested directories and moves a source reference without moving its bytes or collaboration metadata', async () => {
     const parent = await server.inject({
       method: 'POST',

@@ -79,6 +79,24 @@ export class AuthorizationUnavailableError extends Error {
   }
 }
 
+/** US08: the session-side facts authorization needs — supplied structurally
+ * by the composition root so identity never imports the session package. */
+export interface SessionResourceSource {
+  /** Effective session role, or null when the principal is not a member. */
+  sessionRole(input: {
+    tenantId: string;
+    sessionId: string;
+    principalType: 'human' | 'agent' | 'service';
+    principalId: string;
+  }): Promise<'owner' | 'editor' | 'reviewer' | 'viewer' | null>;
+  /**
+   * Explicit role→permission-code grants for THIS decision's session (e.g.
+   * from bound resource declarations). The operator/composition root owns
+   * the taxonomy; identity never guesses code semantics.
+   */
+  grantedCodes(input: { tenantId: string; sessionId: string }): Promise<ReadonlySet<string>>;
+}
+
 export type RoleAdministrationKind =
   'unauthenticated' | 'forbidden' | 'invalid' | 'unavailable' | 'not_found';
 
@@ -105,6 +123,15 @@ export interface IdentityAuthorizationDeps {
   /** The role/permission directory authority. Null wiring is unavailable. */
   directory: RoleDirectoryStore | null;
   /**
+   * US08 session-scoped resource authorization (契约 §6 — tool params and
+   * artifact previews share the session audience). The composition root
+   * wires the session membership source (over SessionParticipants /
+   * readingPositionOf — the ONE derivation) plus the explicit role→code
+   * grants. Absent = no session grants exist and authorizeWithSession is a
+   * pure passthrough to authorize(): today's behavior, unchanged.
+   */
+  sessionResources?: SessionResourceSource | null;
+  /**
    * Service-account facts for `subjectKind: 'service'` queries. Optional:
    * null/absent wiring makes a SERVICE-subject authorize throw
    * AuthorizationUnavailableError (fail-closed), while user-subject queries
@@ -126,6 +153,7 @@ export interface IdentityAuthorizationDeps {
 export class IdentityAuthorizationService {
   private readonly users: IdentityStore | null;
   private readonly directory: RoleDirectoryStore | null;
+  private readonly sessionResources: SessionResourceSource | null;
   private readonly serviceAccounts: ServiceAccountAuthority | null;
   private readonly transactor: IdentityTransactor | null;
   private readonly audit: IdentityAuditWriter | null;
@@ -138,6 +166,7 @@ export class IdentityAuthorizationService {
   constructor(deps: IdentityAuthorizationDeps) {
     this.users = deps.users;
     this.directory = deps.directory;
+    this.sessionResources = deps.sessionResources ?? null;
     this.serviceAccounts = deps.serviceAccounts ?? null;
     this.transactor = deps.transactor;
     this.audit = deps.audit;
@@ -285,6 +314,37 @@ export class IdentityAuthorizationService {
         ? { allowed: true, reason: 'allow' }
         : deny('not_granted');
     });
+  }
+
+  /**
+   * US08 session-scoped resource decision (契约 §6): directory grants OR
+   * session-role grants allow. The session side never widens identity
+   * verdicts beyond the codes the composition root declared for the
+   * session, subject status/tenant gates still apply (they run inside
+   * authorize), and with no session source wired this is a pure
+   * passthrough — identity behavior is unchanged for every existing caller.
+   */
+  async authorizeWithSession(
+    query: AuthorizationQuery & { sessionId: string }
+  ): Promise<AuthorizationDecision> {
+    if (!this.sessionResources) return this.authorize(query);
+    const base = await this.authorize(query);
+    if (base.allowed) return base;
+    const role = await this.sessionResources.sessionRole({
+      tenantId:
+        query.scope.kind === 'tenant'
+          ? query.scope.tenantId
+          : /* platform scope has no session anchor */ '',
+      sessionId: query.sessionId,
+      principalType: query.subjectKind === 'service' ? 'service' : 'human',
+      principalId: query.subjectId
+    });
+    if (!role) return base;
+    const codes = await this.sessionResources.grantedCodes({
+      tenantId: query.scope.kind === 'tenant' ? query.scope.tenantId : '',
+      sessionId: query.sessionId
+    });
+    return codes.has(query.permission) ? { allowed: true, reason: 'allow' } : base;
   }
 
   /**

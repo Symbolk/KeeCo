@@ -7,9 +7,14 @@
   },
   "include": ["src/**/*.ts"],
   "references": [
-    { "path": "../config" },
+    {
+      "path": "../config"
+    },
     {
       "path": "../agent-runtime"
+    },
+    {
+      "path": "../cordis"
     }
   ]
 }

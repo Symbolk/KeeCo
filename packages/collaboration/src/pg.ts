@@ -46,6 +46,7 @@ import type {
   CreateOuterRunInput,
   CreateOuterRunResult,
   AddParticipantResult,
+  BindSessionResult,
   CollaborationStore,
   CollabScope,
   CreateCollaborationInput,
@@ -63,6 +64,7 @@ interface CollabRow extends QueryResultRow {
   purpose: CollaborationRecord['purpose'];
   title: string;
   version: string;
+  session_id: string | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -170,6 +172,7 @@ const toCollab = (row: CollabRow): CollaborationRecord => ({
   kind: row.kind,
   purpose: row.purpose,
   title: row.title,
+  sessionId: row.session_id ?? null,
   version: Number(row.version),
   createdAt: row.created_at,
   updatedAt: row.updated_at
@@ -454,8 +457,8 @@ export class PgCollaborationStore implements CollaborationStore {
     input: CreateCollaborationInput
   ): Promise<CollaborationRecord> {
     const inserted = await client.query<CollabRow>(
-      `INSERT INTO collaborations (id, tenant_id, workspace_id, kind, purpose, title, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $7) RETURNING *`,
+      `INSERT INTO collaborations (id, tenant_id, workspace_id, kind, purpose, title, session_id, created_at, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $8) RETURNING *`,
       [
         input.collaborationId,
         input.tenantId,
@@ -463,6 +466,7 @@ export class PgCollaborationStore implements CollaborationStore {
         input.kind,
         input.purpose,
         input.title,
+        input.sessionId ?? null,
         input.now
       ]
     );
@@ -496,6 +500,41 @@ export class PgCollaborationStore implements CollaborationStore {
 
   async createCollaboration(input: CreateCollaborationInput): Promise<CollaborationRecord> {
     return this.transaction((client) => this.insertCollaboration(client, input));
+  }
+
+  async bindSession(input: {
+    collaborationId: string;
+    sessionId: string;
+    actorType: 'human' | 'agent' | 'service';
+    actorId: string;
+    now: Date;
+  }): Promise<BindSessionResult> {
+    return this.transaction(async (client) => {
+      // Row lock orders concurrent binds of the same collaboration; the
+      // NULL check below is the actual one-way gate.
+      const current = await client.query<CollabRow>(
+        'SELECT * FROM collaborations WHERE id = $1 FOR UPDATE',
+        [input.collaborationId]
+      );
+      const row = current.rows[0];
+      if (!row) return { outcome: 'not_found' } as const;
+      if (row.session_id === input.sessionId)
+        return { outcome: 'already_bound', record: toCollab(row) } as const;
+      if (row.session_id !== null)
+        return { outcome: 'bound_elsewhere', record: toCollab(row) } as const;
+      const updated = await client.query<CollabRow>(
+        'UPDATE collaborations SET session_id = $2, updated_at = $3 WHERE id = $1 RETURNING *',
+        [input.collaborationId, input.sessionId, input.now]
+      );
+      await this.emit(
+        client,
+        input.collaborationId,
+        'collaboration.session_bound',
+        { sessionId: input.sessionId, actorType: input.actorType, actorId: input.actorId },
+        input.now
+      );
+      return { outcome: 'bound', record: toCollab(updated.rows[0]!) } as const;
+    });
   }
 
   async claimImplicitCollaboration(
@@ -623,8 +662,13 @@ export class PgCollaborationStore implements CollaborationStore {
       values.push(options.memberId);
       clause += ` AND EXISTS (SELECT 1 FROM collaboration_participants p WHERE p.collaboration_id = collaborations.id AND p.principal_type = 'human' AND p.principal_id = $${values.length} AND p.status = 'active')`;
     }
+    // Session unification (U1): plain-form sessions (the assistant runtime
+    // inside collaboration mode) exist as kind='conversation' rows. They list
+    // through the session surface only — the legacy collaboration list never
+    // shows them (its UI cannot render the plain form).
     const result = await this.pool.query<CollabRow>(
-      `SELECT * FROM collaborations WHERE tenant_id = $1 AND workspace_id = $2 ${clause}
+      `SELECT * FROM collaborations
+        WHERE tenant_id = $1 AND workspace_id = $2 AND kind <> 'conversation' ${clause}
        ORDER BY created_at, id LIMIT $3`,
       values
     );

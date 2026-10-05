@@ -46,6 +46,25 @@
   box-sizing: border-box;
 }
 
+.market-catalog-intro {
+  margin: 0 0 24px;
+}
+
+.market-catalog-intro h1 {
+  margin: 0 0 6px;
+  color: var(--color-text-primary, #181c23);
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.market-catalog-intro p {
+  margin: 0;
+  color: var(--color-text-secondary, #69717d);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
 .market-catalog-content .maas-page-embedded {
   padding: 0 !important;
 }
@@ -619,5 +638,131 @@
   .aaas-page .catalog-item.aaas-plugin-card,
   .aaas-page .catalog-item.market-product-card {
     grid-template-columns: 40px minmax(0, 1fr);
+  }
+}
+/* Both desktop styles share the same market navigation and catalog layout. */
+@media (min-width: 768px) {
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page.ant-pro-page-container
+    .ant-pro-page-container-children-container:has(> .aaas-market-header) {
+    display: grid;
+    grid-template-columns: 216px minmax(0, 1fr);
+    align-items: start;
+    min-height: 100%;
+    padding: 0;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .aaas-market-header {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 18px;
+    min-height: 100%;
+    padding: 24px 12px;
+    background: var(--app-surface-soft, #f5f7fb);
+    border-right: 1px solid var(--app-border-soft, #e5e9f0);
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos']) .aaas-page .aaas-market-tabs {
+    flex: none;
+    width: 100%;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .aaas-market-tabs
+    .ant-tabs-nav {
+    margin: 0;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .aaas-market-tabs
+    .ant-tabs-nav::before,
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .aaas-market-tabs
+    .ant-tabs-ink-bar {
+    display: none;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .aaas-market-tabs
+    .ant-tabs-nav-wrap,
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .aaas-market-tabs
+    .ant-tabs-nav-list {
+    width: 100%;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .aaas-market-tabs
+    .ant-tabs-nav-list {
+    display: flex;
+    flex-direction: column;
+    transform: none !important;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .aaas-market-tabs
+    .ant-tabs-tab {
+    width: 100%;
+    margin: 0 !important;
+    padding: 0;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .aaas-market-tabs
+    .ant-tabs-tab-btn {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 7px;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .aaas-market-tabs
+    .ant-tabs-tab-active
+    .ant-tabs-tab-btn {
+    background: color-mix(in srgb, var(--app-primary, #3467bb) 9%, var(--app-surface, #fff));
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .aaas-create-button {
+    width: 100%;
+    margin: 0;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .aaas-page
+    .market-catalog-content {
+    min-width: 0;
+    padding: 26px 30px;
+  }
+}
+
+@media (min-width: 768px) {
+  html[data-system-style='macos'] .aaas-page .aaas-market-header {
+    background: color-mix(in srgb, var(--app-surface-soft, #f3f5f9) 86%, transparent);
+    backdrop-filter: blur(20px) saturate(1.2);
+    border-right-color: color-mix(in srgb, var(--app-border-soft, #e5e9f0) 68%, transparent);
+  }
+
+  html[data-system-style='macos'] .aaas-page .aaas-market-tabs .ant-tabs-tab-btn {
+    border-radius: 9px;
+  }
+
+  html[data-system-style='macos'] .aaas-page .market-catalog-content {
+    background: var(--app-surface, #fff);
   }
 }

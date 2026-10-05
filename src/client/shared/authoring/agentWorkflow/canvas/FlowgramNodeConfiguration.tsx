@@ -519,7 +519,7 @@ export interface WorkflowArtifactResource {
 export interface FlowgramNodeResources {
   models: readonly AuthorizedModelAuthoringView[];
   workflowOutputSchemaRef?: string;
-  members?: readonly MemberGovernanceItem[];
+  members?: readonly Pick<MemberGovernanceItem, 'id' | 'email' | 'displayName' | 'status'>[];
   agentRevisions?: readonly WorkflowAgentRevisionResource[];
   workflowRevisions?: readonly WorkflowWorkflowRevisionResource[];
   plugins?: readonly WorkflowPluginResource[];
@@ -559,6 +559,7 @@ export interface FlowgramNodeResources {
   onSelectWorkflow?: (nodeId: string, revisionId: string) => void;
   onSelectWorkflowCompensation?: (nodeId: string, revisionId: string) => void;
   onSelectPlugin?: (nodeId: string, bindingId: string, operation: string) => void;
+  onChangeExtensionInputSchema?: (nodeId: string, schema: ValueSchema) => string | undefined;
   onPairStructuredJoin?: (sourceNodeId: string, joinNodeId: string) => void;
   onChangeParallelBranches?: (parallelNodeId: string, branches: readonly string[]) => void;
   onChangeDecisionBranches?: (
@@ -1125,7 +1126,7 @@ export function ModelParametersControl({
       <NumberControl
         label="最大输出 token 数"
         hint="留空跟随模型默认"
-        min={0}
+        min={1}
         max={1_000_000}
         step={128}
         value={value?.maxOutputTokens}
@@ -1688,11 +1689,15 @@ const EMPTY_JSON_SCHEMA: ValueSchema = {
 function SchemaJsonControl({
   value,
   onChange,
-  validationError
+  validationError,
+  label = '解析后的数据结构',
+  hint = '声明期望的字段与类型，解析结果不符合时节点失败'
 }: {
   value: ValueSchema;
   onChange: FieldChange<ValueSchema>;
   validationError?: string;
+  label?: string;
+  hint?: string;
 }) {
   const [draft, setDraft] = useState(() => JSON.stringify(value, null, 2));
   const [parseError, setParseError] = useState<string>();
@@ -1717,13 +1722,14 @@ function SchemaJsonControl({
   }
   return (
     <FormControl
-      label="解析后的数据结构"
-      hint="声明期望的字段与类型，解析结果不符合时节点失败"
+      label={label}
+      hint={hint}
       validationReason={error ? 'json_schema_invalid' : undefined}
       error={error}
     >
       <Input.TextArea
         className="agent-flow-node-json-schema"
+        aria-label={label}
         value={draft}
         rows={8}
         spellCheck={false}
@@ -2630,8 +2636,8 @@ function EnterpriseActionConfiguration({
                   ...(nextMode === 'direct'
                     ? { endpoint: value.endpoint ?? '', method: value.method ?? 'POST' }
                     : {}),
-                  ...(nextMode === 'extension' && value.pluginBindingId
-                    ? { pluginBindingId: value.pluginBindingId }
+                  ...(nextMode === 'extension'
+                    ? { pluginBindingId: value.pluginBindingId ?? 'plugin-unresolved' }
                     : {})
                 });
               }}
@@ -2692,7 +2698,7 @@ function EnterpriseActionConfiguration({
                 validationError={configurationRequired ? '选择一个可用的扩展插件。' : undefined}
                 unresolvedValues={['plugin-unresolved', '']}
                 unavailableLabel="原扩展插件已不可用"
-                options={pluginResourceOptions(resources.plugins, value.operation)}
+                options={pluginResourceOptions(resources.plugins)}
                 onChange={(pluginBindingId) => {
                   const resource = resources.plugins?.find(
                     ({ bindingId }) => bindingId === pluginBindingId
@@ -2996,6 +3002,23 @@ function ApprovalPolicySummary({
   const resources = useContext(FlowgramNodeResourcesContext);
   const validationReasons = useContext(FlowgramNodeValidationContext);
   const approverRequired = validationReasons.has('approval_approver_required');
+  const approverOptions = (resources.members ?? [])
+    .filter(({ status }) => status === 'active')
+    .map((member) => ({
+      value: member.id,
+      label: member.displayName ? `${member.displayName} · ${member.email}` : member.email,
+      disabled: false
+    }));
+  // Select otherwise renders the saved user ID while the directory is unavailable.
+  for (const id of value.approverUserIds ?? []) {
+    if (!approverOptions.some((option) => option.value === id)) {
+      approverOptions.push({
+        value: id,
+        label: resources.membersLoading ? '正在读取审批人…' : '审批人信息不可用',
+        disabled: true
+      });
+    }
+  }
   const unresolved = value.policyRef === 'policy://approval/unresolved' || !value.policyRef.trim();
   useEffect(() => {
     if (!unresolved) return;
@@ -3018,12 +3041,7 @@ function ApprovalPolicySummary({
           loading={resources.membersLoading}
           status={resources.membersError || approverRequired ? 'error' : undefined}
           placeholder={resources.membersLoading ? '正在加载通讯录…' : '@ 选择审批人'}
-          options={(resources.members ?? [])
-            .filter(({ status }) => status === 'active')
-            .map((member) => ({
-              value: member.id,
-              label: `${member.displayName || member.email} · ${member.email}`
-            }))}
+          options={approverOptions}
           onChange={(approverUserIds) => onChange({ ...value, approverUserIds })}
         />
         {resources.membersError ? (
@@ -4666,6 +4684,45 @@ const ENTERPRISE_REQUEST_CONTRACTS: Record<
     hint: '按操作填写表格标识、范围和行数据'
   }
 };
+
+export function ExtensionRequestInputField({ nodeId }: { nodeId: string }) {
+  const resources = useContext(FlowgramNodeResourcesContext);
+  return (
+    <Field<InputBinding[]>
+      name="inputs"
+      render={({ field }: FieldRenderProps<InputBinding[]>) => {
+        const current = field.value?.[0];
+        if (!current) return <></>;
+        const schema = resources.schemas?.find(
+          ({ name }) => `#/schemas/${name}` === current.schemaRef
+        )?.schema;
+        return (
+          <div className="agent-flow-node-fixed-contract">
+            <ExpressionControl
+              label="插件请求"
+              value={current.expression}
+              expectedSchemaRef={current.schemaRef}
+              onChange={(expression) => field.onChange([{ ...current, expression }])}
+            />
+            {schema && resources.onChangeExtensionInputSchema ? (
+              <MoreSettings label="请求数据结构">
+                <SchemaJsonControl
+                  value={schema}
+                  label="插件请求数据结构"
+                  hint="按插件真实参数声明字段与类型；这里只保存输入结构，不授予工具权限。"
+                  onChange={(value) => {
+                    const schemaRef = resources.onChangeExtensionInputSchema?.(nodeId, value);
+                    if (schemaRef) field.onChange([{ ...current, schemaRef }]);
+                  }}
+                />
+              </MoreSettings>
+            ) : null}
+          </div>
+        );
+      }}
+    />
+  );
+}
 
 export function EnterpriseRequestInputField({ kind }: { kind: EnterpriseNodeKind }) {
   const validationReasons = useContext(FlowgramNodeValidationContext);

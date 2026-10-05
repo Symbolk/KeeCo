@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { parseDisplay } from '@linkeedeck/plugin-contracts';
 import { apiProfile, platformProfile } from '../packages/plugins/src/profile.js';
+import { cordisHost, lockProfile, resolveProfile } from '@keeco/plugins';
 import { bundledPluginCatalog } from '../apps/api/src/bundled-plugin-catalog.js';
 
 describe('bundled Cordis plugin market projection', () => {
@@ -21,5 +23,57 @@ describe('bundled Cordis plugin market projection', () => {
     expect(documents.find((item) => item.product.packageKey === 'document')?.context.health).toBe(
       'unavailable'
     );
+  });
+
+  it('shows exact retained code only for an active API entry in a verified release', () => {
+    const entries = [
+      { id: 'keeco-monitor', name: '@keeco/monitor' },
+      { id: 'keeco-office', name: '@keeco/office', disabled: true }
+    ];
+    const resolved = resolveProfile(
+      [{ id: 'test-bundle', version: '1.0.0', entries, peers: cordisHost }],
+      cordisHost
+    );
+    const profile = lockProfile(
+      {
+        ...resolved,
+        deployment: { apiEntryIds: ['keeco-monitor'], workerEntryIds: ['keeco-monitor'] }
+      },
+      [
+        {
+          name: '@keeco/monitor',
+          version: '1.0.0',
+          digest: `sha256:${'a'.repeat(64)}`,
+          tenantId: 'tenant-1',
+          artifactId: 'retained-monitor'
+        }
+      ]
+    );
+    const documents = bundledPluginCatalog(
+      entries.map((entry) => ({ ...entry, active: !entry.disabled })),
+      new Set(),
+      { profile, createdAt: '2026-09-27T00:00:00.000Z', ready: true }
+    );
+    expect(documents.find((item) => item.product.packageKey === 'monitor')?.release).toEqual({
+      sourceNamespace: 'bundled',
+      releaseId: profile.publicationId,
+      releaseDigest: `sha256:${'a'.repeat(64)}`,
+      version: '1.0.0',
+      protocol: 'builtin',
+      delivery: 'builtin-static',
+      compatibility: {},
+      permissionSummary: [],
+      publishedAt: '2026-09-27T00:00:00.000Z',
+      catalogOnly: true
+    });
+    expect(documents.find((item) => item.product.packageKey === 'office')?.release).toBeNull();
+    for (const document of documents) expect(parseDisplay(document)).toEqual(document);
+    expect(
+      bundledPluginCatalog(
+        [{ id: 'keeco-monitor', name: '@keeco/monitor', active: true }],
+        new Set(),
+        { profile, createdAt: '2026-09-27T00:00:00.000Z', ready: false }
+      )[0]?.context.health
+    ).toBe('unavailable');
   });
 });

@@ -494,6 +494,21 @@ export interface MeResponse {
   passwordChangeRequired?: boolean;
 }
 
+/** Account-owned identities; authority is resolved separately by the backend. */
+export interface AccountWorkContext {
+  id: string;
+  tenantId: string;
+  name: string;
+  kind: 'personal' | 'organization' | 'team' | 'platform';
+  state: 'active' | 'invited' | 'suspended' | 'left';
+  requiresEnterpriseAuthentication: boolean;
+}
+
+export interface AccountContextsResponse {
+  accountId: string;
+  contexts: AccountWorkContext[];
+}
+
 export type GatewayAPIKeyPurpose = 'general' | 'coding_agent';
 export type GatewayAPIKeyAppKind = 'api_key' | 'coding_agent';
 export type GatewayAPIKeyStatus = 'active' | 'revoked';
@@ -2775,9 +2790,11 @@ export interface PluginCombinationView {
   agentOverrides: AgentPluginOverrideView[];
 }
 
-export interface CollaborationPluginCatalogView {
+export interface SessionPluginCatalogView {
   items: ExecutionPluginCatalogItemView[];
 }
+/** Historical import compatibility; there is only one Session catalog. */
+export type CollaborationPluginCatalogView = SessionPluginCatalogView;
 
 export interface UpdateRuntimeModelPreferenceRequest {
   modelScope: 'tenant' | 'personal';
@@ -4023,10 +4040,12 @@ export interface TriggerWorkflowExecutionRequest {
   triggerId: string;
   kind: 'manual' | 'http' | 'schedule' | 'event' | 'queue' | 'webhook' | 'agent_call';
   deliveryKey: string;
-  payload: PlatformJsonObject;
+  payload: PlatformJsonValue;
 }
 
 export interface SignalWorkflowExecutionRequest {
+  /** Optional inline signal value; digest must match its canonical JSON. */
+  payload?: PlatformJsonObject;
   waitSubscriptionId: string;
   signalKey: string;
   signalDigest: string;
@@ -4048,6 +4067,8 @@ export interface DecideWorkflowHumanTaskRequest {
 
 export interface WorkflowExecutionView {
   id: string;
+  /** The actual runtime Session, when readable by the current actor. */
+  sessionId?: string;
   tenantId: string;
   deliveryId: string;
   runtimeRevisionId: string;
@@ -4506,7 +4527,8 @@ export interface AgentAttachmentTextWindow {
   sourceTruncated: boolean;
   offset: number;
   nextOffset: number;
-  hasMore: boolean;
+  /** Not produced by the server — the wire signals the end via nextOffset 0. */
+  hasMore?: boolean;
   content: string;
 }
 
@@ -4850,6 +4872,9 @@ export interface ExecutionPluginAbilityView {
 }
 
 export interface ExecutionPluginCatalogItemView {
+  installationControlVersion?: number;
+  configurationScope?: 'tenant';
+  cordisIdentity?: string;
   id: string;
   /** Exact installed configuration target; absent for deployment-level packages. */
   installationHandle?: string;
@@ -4897,6 +4922,7 @@ export interface ReviseExecutionPluginsRequest {
 }
 
 export interface CollaborationExecutionPluginCatalogView extends ExecutionPluginCatalogView {
+  revisionPolicy?: 'sealed';
   /** True only while the private child execution is at a durable revision boundary. */
   canRevise: boolean;
 }
@@ -4909,6 +4935,8 @@ export interface CollaborationPluginGroupView {
 }
 
 export interface CollaborationRuntimePluginsView {
+  /** Current Cordis inventory; not a claim about the historical Run closure. */
+  currentPlugins?: ExecutionPluginCatalogItemView[];
   collaborationId: string;
   runId: string;
   /** True before the private orchestration Run has been durably published. */
@@ -5148,6 +5176,9 @@ export interface WorkflowWaitSubscriptionView {
   deadline: string;
   hasSignalDigest?: boolean;
   requiresAnswer?: boolean;
+  question?: string;
+  options?: string[];
+  answer?: string;
   version: number;
   createdAt: string;
   updatedAt: string;
@@ -5159,6 +5190,7 @@ export type WorkflowHumanTaskStatus =
 
 export interface WorkflowHumanTaskView {
   id: string;
+  displayName?: string;
   executionId: string;
   nodeRunId: string;
   pathId: string;
@@ -5205,6 +5237,8 @@ export interface UnknownWorkflowEffectResolutionCandidate {
 }
 
 export interface ResolveUnknownWorkflowEffectRequest {
+  /** Required for confirmed_applied: exact receipt value matching receiptDigest. */
+  result?: PlatformJsonObject;
   effectKey: string;
   resolutionKey: string;
   outcome: 'confirmed_applied' | 'confirmed_not_applied';

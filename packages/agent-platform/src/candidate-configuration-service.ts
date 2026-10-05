@@ -76,8 +76,10 @@ function exactPluginDependencyPin(
 ): CandidateConfigurationDependency | null {
   for (const plugin of plugins) {
     if (
-      plugin.dependencyId === dependency.id &&
-      plugin.definitionRevisionDigest === dependency.revisionDigest
+      (plugin.dependencyId === dependency.id &&
+        plugin.definitionRevisionDigest === dependency.revisionDigest) ||
+      (plugin.sourceId === dependency.id &&
+        plugin.sourceRevisionDigest === dependency.revisionDigest)
     )
       return {
         id: dependency.id,

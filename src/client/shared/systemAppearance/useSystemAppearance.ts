@@ -1,11 +1,13 @@
 import { useEffect } from 'react';
 import { useDesktopStyle } from './preferences';
 import { systemAppearanceTokens } from './tokens';
+import { useMobileViewport } from './useMobileViewport';
 import './systemAppearance.css';
 
 /** Document scope includes portalled menus/dialogs as well as every routed surface. */
 export function useSystemAppearance() {
   const appearance = useDesktopStyle();
+  useMobileViewport(appearance.style === 'ios' || appearance.style === 'android');
   useEffect(() => {
     const root = document.documentElement;
     const previous = root.getAttribute('data-system-style');

@@ -1,0 +1,28 @@
+digraph detail_L { graph [rankdir=TB, bgcolor="transparent", pad="0.22", nodesep="0.34", ranksep="0.57", splines=polyline, outputorder=edgesfirst, fontname="sans-serif"];
+node [shape=box, style="rounded,filled", color="#8da5bc", fillcolor="#f1f6fb", fontcolor="#182f43", fontname="sans-serif", fontsize=19, margin="0.2,0.15", penwidth=1.25];
+edge [fontname="sans-serif", fontsize=15, color="#687d8f", fontcolor="#42586a", arrowsize=0.75, penwidth=1.3];
+graph [pack=true, packmode="array_u2"];
+L01 [label="L01  模型 / 工具事实落账", URL="#node-L01", fillcolor="#f1f6fb", color="#8da5bc", width=3.91];
+L02 [label="L02  投影为 Session 事件", URL="#node-L02", fillcolor="#f1f6fb", color="#8da5bc", width=4.05];
+L03 [label="L03  权限过滤与可重建 Item", URL="#node-L03", fillcolor="#f1f6fb", color="#8da5bc", width=4.22];
+L04 [label="L04  SSE 耐久事件与 previ\new", URL="#node-L04", fillcolor="#f1f6fb", color="#8da5bc", width=4.21];
+L05 [label="L05  前端去重与版本归并", URL="#node-L05", fillcolor="#f1f6fb", color="#8da5bc", width=3.71];
+L06 [label="L06  真实字流与阅读锚点", URL="#node-L06", fillcolor="#f1f6fb", color="#8da5bc", width=3.71];
+L07 [label="L07  调用 / 等待 / 产物呈\n现", URL="#node-L07", fillcolor="#f1f6fb", color="#8da5bc", width=4.12];
+L08 [label="L08  完整追踪与公开摘要\n待完整验收", URL="#node-L08", fillcolor="#fff4df", color="#c98326", width=3.71];
+L09 [label="L09  断线与刷新恢复", URL="#node-L09", fillcolor="#f1f6fb", color="#8da5bc", width=3.18];
+L10 [label="L10  Run 结算与当前状态", URL="#node-L10", fillcolor="#f1f6fb", color="#8da5bc", width=3.80];
+L11 [label="L11  下一轮 / 唤醒 / 回收", URL="#node-L11", fillcolor="#f1f6fb", color="#8da5bc", width=4.12];
+L12 [label="L12  当前版本完整签收\n待完整验收", URL="#node-L12", fillcolor="#fff4df", color="#c98326", width=3.45];
+L01 -> L02 [label="继续"];
+L02 -> L03 [label="继续"];
+L03 -> L04 [label="继续"];
+L04 -> L05 [label="继续"];
+L05 -> L06 [label="继续"];
+L06 -> L07 [label="继续"];
+L07 -> L08 [label="展开证据"];
+L09 -> L03 [label="重读快照"];
+L04 -> L09 [label="断线 / 刷新"];
+L10 -> L02 [label="run.settled", style=dashed];
+L10 -> L11 [label="继续"];
+}

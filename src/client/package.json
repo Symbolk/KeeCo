@@ -19,6 +19,8 @@
     "docs:build": "npm run docs:verify && docusaurus build ../../docs/site"
   },
   "dependencies": {
+    "@a2ui/lit": "0.12.0",
+    "@a2ui/web_core": "0.12.0",
     "@ant-design/icons": "6.3.2",
     "@ant-design/pro-components": "3.1.14-6",
     "@flowgram.ai/form-materials": "^1.0.12",
@@ -29,6 +31,7 @@
     "@linkeedeck/plugin-contracts": "file:../../vendor/linkeedeck-plugin-contracts-0.1.2.tgz",
     "@linkeedeck/plugin-ui": "file:../../vendor/linkeedeck-plugin-ui-0.1.4.tgz",
     "@monaco-editor/react": "^4.7.0",
+    "@noble/hashes": "2.4.0",
     "@tailwindcss/vite": "4.3.1",
     "@tanstack/react-query": "5.101.0",
     "@tiptap/react": "^3.29.2",
@@ -41,6 +44,7 @@
     "echarts": "^6.1.0",
     "html-to-image": "^1.11.13",
     "i18next": "26.3.1",
+    "lit": "3.3.3",
     "lucide-react": "1.20.0",
     "mermaid": "^11.17.0",
     "monaco-editor": "0.54.0",

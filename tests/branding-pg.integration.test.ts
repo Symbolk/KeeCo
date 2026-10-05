@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { afterEach, expect, it } from 'vitest';
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import {
   PgBrandingAuditWriter,
   PgBrandingHostResolver,

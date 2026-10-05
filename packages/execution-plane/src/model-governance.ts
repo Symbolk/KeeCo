@@ -1,5 +1,9 @@
 import { newEntityId } from '@keeco/ids';
-import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
+import {
+  isProviderHttpError,
+  type ModelClient,
+  type ModelGenerateRequest
+} from '@keeco/agent-runtime';
 import {
   createDispatchModelClient,
   createAdHocModelCall,
@@ -9,14 +13,187 @@ import {
   type ModelPrincipal,
   type TraceSink
 } from '@keeco/model-gateway';
-import type { QuotaGuard } from '@keeco/quota';
-import type { UsageMeter } from '@keeco/usage';
+import { QuotaExceededError, type QuotaGuard } from '@keeco/quota';
+import type { UsageMeter, UsageRecorder } from '@keeco/usage';
 
 /** The durable attempt key cannot change until historical usage rows are remapped. */
 export function governedModelRequestId(request: ModelGenerateRequest): string {
   const attemptId = request.invocation?.attemptId;
   if (!attemptId) return newEntityId();
   return `attempt:${attemptId}`;
+}
+
+const TPM_WINDOW_MS = 60_000;
+const tpmSubject = (providerId: string): string => `provider:${providerId}:tpm`;
+/** Mirrors the rpm rule: null or < 1 means "do not enforce". */
+const tpmLimitOf = (binding: AuthorizedModelBinding): number | null => {
+  const limit = binding.provider.tpmLimit;
+  return limit !== null && limit >= 1 ? limit : null;
+};
+
+/**
+ * Provider tpm pre-call gate (P12/B04): refuse BEFORE the provider call when
+ * the tenant's provider token window is already over — a read-only peek, so
+ * the gate never fabricates a consumed unit. When the backend cannot report
+ * status the gate is skipped with a diagnosis (fail-visible, never silently
+ * treated as admitted).
+ */
+export async function enforceTpmGate(
+  quotaGuard: QuotaGuard,
+  binding: AuthorizedModelBinding,
+  onError?: (message: string) => void
+): Promise<void> {
+  const limit = tpmLimitOf(binding);
+  if (limit === null) return;
+  const peek = await quotaGuard.peekRequest({
+    tenantId: binding.model.tenantId,
+    subject: tpmSubject(binding.provider.id),
+    limit,
+    windowMs: TPM_WINDOW_MS
+  });
+  if (peek === null) {
+    onError?.(
+      `provider tpm pre-check unavailable for ${binding.provider.id}; the quota backend does not expose window status`
+    );
+    return;
+  }
+  if (!peek.allowed)
+    throw new QuotaExceededError(tpmSubject(binding.provider.id), peek.retryAfterMs);
+}
+
+const SPEND_WINDOW_MS = 86_400_000;
+const spendSubject = (providerId: string): string => `provider:${providerId}:spend`;
+/** Same rule as rpm/tpm: null or < 1 means "do not enforce". */
+const spendLimitOf = (binding: AuthorizedModelBinding): number | null => {
+  const limit = binding.provider.spendLimitMicros;
+  return limit !== null && limit !== undefined && limit >= 1 ? limit : null;
+};
+
+/**
+ * Provider spend pre-call gate (P12/B04): the same read-only peek shape as
+ * the tpm gate, over the tenant's provider spend window (micro-units, daily
+ * sliding window). Already over the cap → refuse before the provider call; a
+ * statusless backend → diagnosed skip, never a silent admission.
+ */
+export async function enforceSpendGate(
+  quotaGuard: QuotaGuard,
+  binding: AuthorizedModelBinding,
+  onError?: (message: string) => void
+): Promise<void> {
+  const limit = spendLimitOf(binding);
+  if (limit === null) return;
+  const peek = await quotaGuard.peekRequest({
+    tenantId: binding.model.tenantId,
+    subject: spendSubject(binding.provider.id),
+    limit,
+    windowMs: SPEND_WINDOW_MS
+  });
+  if (peek === null) {
+    onError?.(
+      `provider spend pre-check unavailable for ${binding.provider.id}; the quota backend does not expose window status`
+    );
+    return;
+  }
+  if (!peek.allowed)
+    throw new QuotaExceededError(spendSubject(binding.provider.id), peek.retryAfterMs);
+}
+
+/**
+ * Provider spend post-call accounting (P12/B04): charge the call's METERED
+ * cost (never a client claim) into the tenant's provider spend window, but
+ * ONLY on a 'recorded' ledger outcome — a replayed requestId settles as
+ * 'duplicate' and never re-charges the cap, so spend enforcement obeys the
+ * same receipt idempotency as billing (V47). No pricing on record → null
+ * cost → nothing to charge; an over-limit outcome refuses the NEXT call and
+ * never falsifies the settled one. A cap-less provider gets the shared meter
+ * back unwrapped.
+ */
+export function createSpendCappedRecorder(
+  meter: UsageMeter,
+  quotaGuard: QuotaGuard,
+  binding: AuthorizedModelBinding,
+  onError?: (message: string) => void
+): UsageRecorder {
+  const limit = spendLimitOf(binding);
+  if (limit === null) return meter;
+  const charge = async (costMicros: number | null): Promise<void> => {
+    if (costMicros === null || !Number.isSafeInteger(costMicros) || costMicros < 1) return;
+    try {
+      const decision = await quotaGuard.checkRequest({
+        tenantId: binding.model.tenantId,
+        subject: spendSubject(binding.provider.id),
+        limit,
+        windowMs: SPEND_WINDOW_MS,
+        amount: costMicros
+      });
+      if (!decision.allowed)
+        onError?.(
+          `provider ${binding.provider.id} daily spend window is over (resets in ${decision.retryAfterMs}ms); the completed call stays billed, the next call is refused`
+        );
+    } catch (error) {
+      onError?.(
+        `provider ${binding.provider.id} spend accounting write failed (${String(error)}); cost not charged to the cap`
+      );
+    }
+  };
+  return {
+    record: async (input) => {
+      const settled = await meter.record(input);
+      // Only a fresh receipt charges the window — a duplicate is the same
+      // bill already counted.
+      if (settled.outcome === 'recorded') await charge(settled.costMicros);
+      return settled;
+    }
+  };
+}
+
+/**
+ * Provider tpm post-call accounting (P12/B04): charge the call's real token
+ * total into the tenant's provider window in one atomic weighted consume.
+ * The settled result is ALWAYS propagated unchanged — the provider effect
+ * already happened, so an over-limit outcome refuses the NEXT call, never
+ * fabricates a failure for this one (receipt truth, V47). A cancelled or
+ * failed call keeps the tokens it already burned, exactly like metering.
+ */
+export function createTpmAccountingClient(
+  inner: ModelClient,
+  quotaGuard: QuotaGuard,
+  binding: AuthorizedModelBinding,
+  onError?: (message: string) => void
+): ModelClient {
+  const limit = tpmLimitOf(binding);
+  const account = async (tokens: number | undefined): Promise<void> => {
+    if (limit === null) return;
+    if (!Number.isSafeInteger(tokens) || tokens === undefined || tokens < 1) return;
+    try {
+      const decision = await quotaGuard.checkRequest({
+        tenantId: binding.model.tenantId,
+        subject: tpmSubject(binding.provider.id),
+        limit,
+        windowMs: TPM_WINDOW_MS,
+        amount: tokens
+      });
+      if (!decision.allowed)
+        onError?.(
+          `provider ${binding.provider.id} tpm window is over (resets in ${decision.retryAfterMs}ms); the completed call is recorded, the next call is refused`
+        );
+    } catch (error) {
+      onError?.(`provider tpm accounting write failed (${String(error)}); tokens not recorded`);
+    }
+  };
+  return {
+    id: `tpm:${inner.id}`,
+    async generate(request: ModelGenerateRequest) {
+      try {
+        const response = await inner.generate(request);
+        await account(response.usage?.totalTokens);
+        return response;
+      } catch (error) {
+        await account(isProviderHttpError(error) ? error.usage?.totalTokens : undefined);
+        throw error;
+      }
+    }
+  };
 }
 
 /** Shared API/worker execution policy: authorize, limit, meter and trace each call. */
@@ -32,8 +209,9 @@ export function createGovernedDispatchModelClient(
   return createDispatchModelClient({
     ...options,
     // Provider rpm quota (P09): consumed from the SAME single verified
-    // resolution, before the upstream call; tpm needs post-call token
-    // accounting — registered as a gap.
+    // resolution, before the upstream call. Provider tpm (P12/B04): the
+    // pre-call gate peeks the token window; post-call accounting charges the
+    // real token total (see createTpmAccountingClient).
     onQuota: async (binding) => {
       // The migrated legacy catalog uses 0 for "no rpm limit"; keeco's
       // schema reserves null for that. Both mean "do not enforce" —
@@ -45,60 +223,69 @@ export function createGovernedDispatchModelClient(
         limit: binding.provider.rpmLimit,
         windowMs: 60_000
       });
+      await enforceTpmGate(quotaGuard, binding, options.onError);
+      // P12/B04: the same pre-call refusal shape over the provider's daily
+      // spend window (micro-units of the pricing currency).
+      await enforceSpendGate(quotaGuard, binding, options.onError);
     },
     // Metering and request tracing (追踪板块) compose per generate():
     // one requestId shared by the usage ledger event and the trace row
     // so a billed call correlates with its trace; tracing stays
     // independent of metering so traces exist even when the usage
-    // ledger is unavailable.
-    ...(usageMeter || traceSink
-      ? {
-          wrap: (
-            inner: ModelClient,
-            binding: AuthorizedModelBinding,
-            principal: ModelPrincipal,
-            request: ModelGenerateRequest
-          ) => {
-            const requestId = governedModelRequestId(request);
-            let client: ModelClient = inner;
-            if (usageMeter) {
-              client = createMeteredModelClient(client, usageMeter, {
-                tenantId: principal.tenantId,
-                // Metered as the run principal (the billable subject),
-                // never as the worker.
-                subjectUserId: principal.userId,
-                requestId,
-                modelCatalogId: binding.model.id,
-                modelId: binding.model.modelId,
-                routeId: binding.route.id,
-                providerId: binding.provider.id,
-                protocol: binding.route.protocol
-              });
-            }
-            if (traceSink) {
-              client = createTracedModelClient(
-                client,
-                {
-                  tenantId: principal.tenantId,
-                  userId: principal.userId,
-                  requestId,
-                  modelCatalogId: binding.model.id,
-                  modelId: binding.model.modelId,
-                  upstreamModel: binding.route.upstreamModelId,
-                  providerId: binding.provider.id,
-                  providerName: binding.provider.name,
-                  protocol: binding.route.protocol
-                },
-                {
-                  sink: traceSink,
-                  onError: (message) => options.onError?.(message)
-                }
-              );
-            }
-            return client;
+    // ledger is unavailable. The wrap is ALWAYS present: provider tpm
+    // post-call accounting (P12/B04) rides it even without meter/trace.
+    wrap: (
+      inner: ModelClient,
+      binding: AuthorizedModelBinding,
+      principal: ModelPrincipal,
+      request: ModelGenerateRequest
+    ) => {
+      const requestId = governedModelRequestId(request);
+      let client: ModelClient = inner;
+      if (usageMeter) {
+        client = createMeteredModelClient(
+          client,
+          // P12/B04: spend charges ride the meter receipt — only a
+          // 'recorded' outcome charges the cap (receipt idempotency).
+          createSpendCappedRecorder(usageMeter, quotaGuard, binding, options.onError),
+          {
+            tenantId: principal.tenantId,
+            // Metered as the run principal (the billable subject),
+            // never as the worker.
+            subjectUserId: principal.userId,
+            requestId,
+            modelCatalogId: binding.model.id,
+            modelId: binding.model.modelId,
+            routeId: binding.route.id,
+            providerId: binding.provider.id,
+            protocol: binding.route.protocol
           }
-        }
-      : {})
+        );
+      }
+      if (traceSink) {
+        client = createTracedModelClient(
+          client,
+          {
+            tenantId: principal.tenantId,
+            userId: principal.userId,
+            requestId,
+            modelCatalogId: binding.model.id,
+            modelId: binding.model.modelId,
+            upstreamModel: binding.route.upstreamModelId,
+            providerId: binding.provider.id,
+            providerName: binding.provider.name,
+            protocol: binding.route.protocol
+          },
+          {
+            sink: traceSink,
+            onError: (message) => options.onError?.(message)
+          }
+        );
+      }
+      // Outermost: tpm accounting sees the settled response (or the
+      // burned usage on a provider error) after meter/trace.
+      return createTpmAccountingClient(client, quotaGuard, binding, options.onError);
+    }
   });
 }
 
@@ -121,21 +308,34 @@ export function createGovernedAdHocModelCall(
         limit: binding.provider.rpmLimit,
         windowMs: 60_000
       });
+      await enforceTpmGate(options.quotaGuard, binding, options.onError);
+      // P12/B04: the same pre-call spend refusal the dispatch path applies.
+      await enforceSpendGate(options.quotaGuard, binding, options.onError);
     },
     wrap: (inner, binding, principal, request) => {
       const requestId = governedModelRequestId(request);
       let client: ModelClient = inner;
       if (options.usageMeter)
-        client = createMeteredModelClient(client, options.usageMeter, {
-          tenantId: principal.tenantId,
-          subjectUserId: principal.userId,
-          requestId,
-          modelCatalogId: binding.model.id,
-          modelId: binding.model.modelId,
-          routeId: binding.route.id,
-          providerId: binding.provider.id,
-          protocol: binding.route.protocol
-        });
+        client = createMeteredModelClient(
+          client,
+          // P12/B04: spend charges ride the meter receipt here too.
+          createSpendCappedRecorder(
+            options.usageMeter,
+            options.quotaGuard,
+            binding,
+            options.onError
+          ),
+          {
+            tenantId: principal.tenantId,
+            subjectUserId: principal.userId,
+            requestId,
+            modelCatalogId: binding.model.id,
+            modelId: binding.model.modelId,
+            routeId: binding.route.id,
+            providerId: binding.provider.id,
+            protocol: binding.route.protocol
+          }
+        );
       if (options.traceSink)
         client = createTracedModelClient(
           client,
@@ -152,7 +352,74 @@ export function createGovernedAdHocModelCall(
           },
           { sink: options.traceSink, onError: (message) => options.onError?.(message) }
         );
-      return client;
+      // Outermost: the same provider tpm accounting the dispatch path uses.
+      return createTpmAccountingClient(client, options.quotaGuard, binding, options.onError);
     }
   });
+}
+
+/** B01 convergence: the shared model-client cascade tail (provider → echo). */
+export interface ModelClientCascadeInput {
+  /** The governed dispatch client when the catalog authority exists; null otherwise. */
+  readonly governed: ModelClient | null;
+  /** The YAML models.default block; null disables the direct-provider fallback. */
+  readonly configuredProvider: {
+    readonly protocol: string;
+    readonly baseUrl: string;
+    readonly model: string;
+    readonly apiKey: string;
+    readonly timeoutMs: number;
+    readonly maxTokens: number;
+  } | null;
+}
+
+/**
+ * B01: the ONE model-client cascade shared by the API and Worker — governed
+ * dispatch first, the explicit dev/provider override second, echo (the
+ * labeled development stand-in) last. Both process roles previously built
+ * this cascade independently; they now call the same construction.
+ */
+export function assembleModelClient(
+  input: ModelClientCascadeInput,
+  adapters: {
+    readonly anthropic: new (options: {
+      baseUrl: string;
+      model: string;
+      apiKey: string;
+      timeoutMs: number;
+      maxTokens: number;
+      id: string;
+    }) => ModelClient;
+    readonly openai: new (options: {
+      baseUrl: string;
+      model: string;
+      apiKey: string;
+      timeoutMs: number;
+      maxTokens: number;
+      id: string;
+    }) => ModelClient;
+    readonly echo: new () => ModelClient;
+  }
+): ModelClient {
+  if (input.governed) return input.governed;
+  const provider = input.configuredProvider;
+  if (provider)
+    return provider.protocol === 'anthropic.messages'
+      ? new adapters.anthropic({
+          baseUrl: provider.baseUrl,
+          model: provider.model,
+          apiKey: provider.apiKey,
+          timeoutMs: provider.timeoutMs,
+          maxTokens: provider.maxTokens,
+          id: `provider:${provider.protocol}`
+        })
+      : new adapters.openai({
+          baseUrl: provider.baseUrl,
+          model: provider.model,
+          apiKey: provider.apiKey,
+          timeoutMs: provider.timeoutMs,
+          maxTokens: provider.maxTokens,
+          id: `provider:${provider.protocol}`
+        });
+  return new adapters.echo();
 }

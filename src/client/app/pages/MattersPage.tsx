@@ -1,3 +1,5 @@
+import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
+import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
 import { Alert, Button, Input, Select, Skeleton } from 'antd';
 import { ArrowDown, ArrowUpRight, ListTodo, Search, SquarePen, UserRound } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -21,6 +23,7 @@ const relationships = [
 ] as const;
 
 export default function MattersPage() {
+  const embedded = useDesktopWindow()?.embedded;
   const { status, user } = useAuth();
   const [search, setSearch] = useSearchParams();
   const location = useLocation();
@@ -58,20 +61,22 @@ export default function MattersPage() {
 
   return (
     <main className="matters-page" aria-label="事项">
-      <header className="matters-page-heading">
+      <WindowToolbar as="header" className="matters-page-heading">
         <div>
-          <span className="matters-page-eyebrow">
-            <ListTodo size={16} aria-hidden />
-            持续工作
-          </span>
+          {!embedded && (
+            <span className="matters-page-eyebrow">
+              <ListTodo size={16} aria-hidden />
+              持续工作
+            </span>
+          )}
           <h1>事项</h1>
-          <p>找到正在推进的工作，把目标、成果与下一步留在一起。</p>
+          {!embedded && <p>找到正在推进的工作，把目标、成果与下一步留在一起。</p>}
         </div>
         <Link className="matters-start-link" to="/agent">
           <SquarePen size={15} aria-hidden />
           发起协作
         </Link>
-      </header>
+      </WindowToolbar>
 
       {!signedIn ? (
         <GuestAccessEmpty description="登录后查看你负责和参与的事项" />

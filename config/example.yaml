@@ -6,10 +6,24 @@ logging:
   level: info
 monitor:
   capacity: 300
+# Optional ordered Cordis startup overlays. Restart API/worker after editing.
+# Only already trusted rows can be configured, disabled, or isolated here;
+# executable plugins are added through verified publication, not YAML names.
+# API and worker are separate profiles; Office call scopes use `office`.
+# composition:
+#   api:
+#     - id: keeco-monitor
+#       config:
+#         capacity: 300
+#   worker: []
+#   office: []
 runtime:
   # Invocation authority identity for the ledger; also the dispatch worker id.
   authority: keeco-local
   workerId: gateway-local
+  # single-process-trial: API only, database + local artifacts required.
+  # Set maxConcurrentAttempts to 1; stop all old writers before migration.
+  deploymentMode: standard
   leaseTtlMs: 120000
   # Bounded dispatch concurrency (O05): attempts this process executes at once.
   maxConcurrentAttempts: 4

@@ -1,3 +1,5 @@
+import { WindowToolbar } from '../workspace/WindowToolbar';
+import { useDesktopWindow } from '../workspace/DesktopWindowContext';
 import { useEffect, useId, useMemo, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import './AdvancedSettings.css';
@@ -5,6 +7,7 @@ import './AdvancedSettings.css';
 export interface AdvancedSettingsSection {
   id: string;
   label: string;
+  description?: string;
   icon?: ReactNode;
   keywords?: string[];
   content: ReactNode;
@@ -12,6 +15,8 @@ export interface AdvancedSettingsSection {
 
 export interface AdvancedSettingsProps {
   title?: string;
+  navTitle?: string;
+  navDescription?: string;
   sections: AdvancedSettingsSection[];
   activeSection?: string;
   defaultSection?: string;
@@ -30,6 +35,8 @@ export interface AdvancedSettingsProps {
 
 export function AdvancedSettings({
   title = '设置',
+  navTitle,
+  navDescription,
   sections,
   activeSection,
   defaultSection,
@@ -45,6 +52,7 @@ export function AdvancedSettings({
   className = '',
   navHost
 }: AdvancedSettingsProps) {
+  const embedded = useDesktopWindow()?.embedded && variant === 'page';
   const searchId = useId();
   const [query, setQuery] = useState('');
   const [uncontrolledSection, setUncontrolledSection] = useState(
@@ -98,6 +106,12 @@ export function AdvancedSettings({
           <CloseIcon />
         </button>
       ) : null}
+      {navTitle ? (
+        <div className="tlaic-advanced-settings-nav-intro">
+          <strong>{navTitle}</strong>
+          {navDescription ? <span>{navDescription}</span> : null}
+        </div>
+      ) : null}
       <label className="tlaic-advanced-settings-search" htmlFor={searchId}>
         <SearchIcon />
         <input
@@ -136,9 +150,21 @@ export function AdvancedSettings({
         {active ? (
           <>
             {showSectionTitle ? (
-              <header>
-                <h2>{active.label}</h2>
-              </header>
+              <WindowToolbar
+                as="header"
+                disabled={variant !== 'page'}
+                className="settings-window-toolbar"
+              >
+                {active.icon ? (
+                  <span className="tlaic-advanced-settings-panel-icon" aria-hidden="true">
+                    {active.icon}
+                  </span>
+                ) : null}
+                <div>
+                  <h2>{active.label}</h2>
+                  {!embedded && active.description ? <p>{active.description}</p> : null}
+                </div>
+              </WindowToolbar>
             ) : null}
             {active.content}
           </>

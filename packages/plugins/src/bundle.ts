@@ -34,6 +34,11 @@ export interface CompositionBundle {
 export interface ResolvedProfile {
   readonly id: string;
   readonly entries: readonly CompositionEntry[];
+  /** Which process roles actually mount each enabled entry in this release. */
+  readonly deployment?: {
+    readonly apiEntryIds: readonly string[];
+    readonly workerEntryIds: readonly string[];
+  };
   readonly bundles: readonly {
     id: string;
     version: string;
@@ -58,6 +63,51 @@ export interface LockedProfile extends ResolvedProfile {
   readonly artifacts: readonly CompositionArtifactPin[];
 }
 
+export type PublishedCompositionRole = 'api' | 'worker';
+
+/** Legacy records describe Worker code only; they cannot prepare an API owner. */
+export function publishedEntriesForRole(
+  profile: ResolvedProfile,
+  role: PublishedCompositionRole
+): readonly CompositionEntry[] {
+  if (!profile.deployment) return role === 'worker' ? profile.entries : [];
+  const selected = new Set(
+    role === 'api' ? profile.deployment.apiEntryIds : profile.deployment.workerEntryIds
+  );
+  return profile.entries.filter((entry) => selected.has(entry.id));
+}
+
+function validateDeployment(profile: ResolvedProfile): void {
+  if (!profile.deployment) return;
+  const enabled = new Set(
+    profile.entries.filter((entry) => !entry.disabled).map((entry) => entry.id)
+  );
+  const { apiEntryIds, workerEntryIds } = profile.deployment;
+  if (
+    !Array.isArray(apiEntryIds) ||
+    !Array.isArray(workerEntryIds) ||
+    !apiEntryIds.length ||
+    !workerEntryIds.length
+  )
+    throw new Error('Published deployment requires API and Worker entries');
+  const assigned = new Set<string>();
+  for (const [role, ids] of [
+    ['API', apiEntryIds],
+    ['Worker', workerEntryIds]
+  ] as const) {
+    const unique = new Set(ids);
+    if (unique.size !== ids.length)
+      throw new Error(`Published deployment has duplicate ${role} entry IDs`);
+    for (const id of ids) {
+      if (!enabled.has(id))
+        throw new Error(`Published deployment ${role} entry ${id} is not enabled`);
+      assigned.add(id);
+    }
+  }
+  if (assigned.size !== enabled.size)
+    throw new Error('Published deployment leaves an enabled entry without a process owner');
+}
+
 const digestPattern = /^sha256:[0-9a-f]{64}$/;
 
 /**
@@ -70,12 +120,23 @@ export function lockProfile(
   profile: ResolvedProfile,
   artifacts: readonly CompositionArtifactPin[]
 ): LockedProfile {
+  validateDeployment(profile);
+  const deployment = profile.deployment
+    ? Object.freeze({
+        apiEntryIds: Object.freeze([...profile.deployment.apiEntryIds]),
+        workerEntryIds: Object.freeze([...profile.deployment.workerEntryIds])
+      })
+    : undefined;
   const required = new Set(
     profile.entries.filter((entry) => !entry.disabled).map((entry) => entry.name)
   );
   const byName = new Map<string, CompositionArtifactPin>();
   for (const pin of artifacts) {
-    if (!required.has(pin.name))
+    // R07.4: a pin either backs an enabled entry or is a first-party closure
+    // pin — a transitive `@keeco/*` dependency of a pinned package, retained
+    // so archive recovery never resolves a first-party edge against the
+    // current deployment. Anything else is not part of this composition.
+    if (!required.has(pin.name) && !/^@keeco\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/.test(pin.name))
       throw new Error(`Artifact ${pin.name} is not enabled in this profile`);
     if (byName.has(pin.name)) throw new Error(`Duplicate artifact pin ${pin.name}`);
     if (
@@ -95,12 +156,18 @@ export function lockProfile(
     id: profile.id,
     entries: profile.entries,
     bundles: profile.bundles,
-    host: profile.host
+    host: profile.host,
+    ...(deployment ? { deployment } : {})
   };
   const publicationId = `sha256:${createHash('sha256')
     .update(JSON.stringify(canonical({ configuration, artifacts: ordered })))
     .digest('hex')}`;
-  return Object.freeze({ ...profile, publicationId, artifacts: ordered });
+  return Object.freeze({
+    ...profile,
+    ...(deployment ? { deployment } : {}),
+    publicationId,
+    artifacts: ordered
+  });
 }
 
 /**

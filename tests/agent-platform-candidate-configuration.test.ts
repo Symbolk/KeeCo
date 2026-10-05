@@ -194,13 +194,12 @@ async function seeded(h: Harness, spec: unknown) {
 }
 
 /** Seeds agent + candidate + artifact binding + resolved plugin. */
-async function seededFull(h: Harness) {
+async function seededFull(h: Harness, packagePin?: { id: string; revisionDigest: string }) {
   const def = definition();
   const artifact = makeArtifact('pending');
-  const { agent, candidate } = await seeded(
-    h,
-    fullSpec(def.revisionDigest, artifact.revisionDigest)
-  );
+  const spec = fullSpec(def.revisionDigest, artifact.revisionDigest);
+  if (packagePin) spec.dependencyRequirements.push({ ...packagePin, kind: 'plugin' });
+  const { agent, candidate } = await seeded(h, spec);
   const bound = { ...artifact, agentId: agent.id };
   await h.store.createOrGetArtifactRevision(bound);
   await h.store.insertCandidateArtifactBinding(newCandidateArtifactBinding(candidate, bound, NOW));
@@ -230,6 +229,31 @@ const withResolvers = { models: stubModels, dependencies: stubDependencies };
 
 function contractSuite(label: string, make: () => Promise<Harness>): void {
   describe(`candidate configuration resolution (${label})`, () => {
+    it.each([
+      { id: 'platform', revisionDigest: dg('3'), accepted: true },
+      { id: 'platform', revisionDigest: dg('9'), accepted: false },
+      { id: 'another-installation', revisionDigest: dg('3'), accepted: false }
+    ])(
+      'resolves an installation pin only against its verified component source: $id / $accepted',
+      async ({ id, revisionDigest, accepted }) => {
+        const h = await make();
+        const { agent, candidate, resolution } = await seededFull(h, { id, revisionDigest });
+        const result = h
+          .makeConfigurations(withResolvers)
+          .resolveCandidateConfiguration(ACTOR, { agentId: agent.id, candidateId: candidate.id });
+        if (accepted) {
+          expect((await result).dependencies).toContainEqual({
+            id,
+            kind: 'plugin',
+            revisionDigest,
+            revisionId: resolution.id
+          });
+        } else {
+          await expect(result).rejects.toMatchObject({ code: 'deployment_dependency_unresolved' });
+        }
+      }
+    );
+
     it('fails bounded when the resolver ports are absent; detail reads the durable row', async () => {
       const h = await make();
       const { agent, candidate } = await seededFull(h);
@@ -783,7 +807,7 @@ describePg('candidate configuration resolution (PostgreSQL)', () => {
     cleanup.push(() => pool.end());
     await migrate(pool, resolve('migrations'), fileConfig.database.schema);
     await pool.query(
-      `TRUNCATE agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
+      `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
        agent_candidate_artifacts, agent_construction_artifacts,
        agent_artifact_revisions, agent_candidate_sources,
        agent_construction_step_evidence, agent_construction_resolution_items,

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { Context, type Plugin } from 'cordis';
+import { Context, type Plugin } from '@keeco/cordis';
 import { describe, expect, it } from 'vitest';
 import {
   assertUnpublishedComposition,
@@ -11,6 +11,7 @@ import {
   executionCompositionScope,
   platformBundle,
   preparePublishedComposition,
+  verifyMountedPublishedComposition,
   resolveProfile,
   workerBundle
 } from '@keeco/plugins';
@@ -46,11 +47,11 @@ describe('versioned Cordis bundles', () => {
           {
             id: 'published-example',
             version: '1.0.0',
-            peers: { cordis: '5.0.0' },
+            peers: { '@keeco/cordis': '0.2.0' },
             entries: [{ id: 'example', name: '@example/plugin' }]
           }
         ],
-        { ...cordisHost, cordis: '5.0.0' }
+        { ...cordisHost, '@keeco/cordis': '0.2.0' }
       ),
       [pin]
     );
@@ -89,7 +90,7 @@ describe('versioned Cordis bundles', () => {
     };
     await expect(
       preparePublishedComposition(root, incompatibleHost, [firstModule], async () => undefined)
-    ).rejects.toThrow('requires cordis@5.0.0');
+    ).rejects.toThrow('requires @keeco/cordis@0.2.0');
     await expect(
       preparePublishedComposition(root, first, [secondModule], async () => undefined)
     ).rejects.toThrow('does not match the published code pin');
@@ -129,7 +130,7 @@ describe('versioned Cordis bundles', () => {
         ],
         async () => undefined
       )
-    ).rejects.toThrow('candidate activation failed');
+    ).rejects.toThrow(/is not active|candidate activation failed/);
     expect(active).toBe(1);
     const candidate = await preparePublishedComposition(
       root,
@@ -144,6 +145,201 @@ describe('versioned Cordis bundles', () => {
     expect(active).toBe(1);
     await old.composition.dispose();
     expect(active).toBe(0);
+  });
+
+  it('prepares only the modules assigned to each process role', async () => {
+    const apiBytes = Buffer.from('api package');
+    const workerBytes = Buffer.from('worker package');
+    const digest = (bytes: Uint8Array) =>
+      `sha256:${createHash('sha256').update(bytes).digest('hex')}`;
+    const base = resolveProfile(
+      [
+        {
+          id: 'split-deployment',
+          version: '1.0.0',
+          peers: cordisHost,
+          entries: [
+            { id: 'api-entry', name: '@example/api' },
+            { id: 'worker-entry', name: '@example/worker' }
+          ]
+        }
+      ],
+      cordisHost
+    );
+    const pins = [
+      {
+        name: '@example/api',
+        version: '1.0.0',
+        digest: digest(apiBytes),
+        tenantId: 'tenant',
+        artifactId: 'api-artifact'
+      },
+      {
+        name: '@example/worker',
+        version: '1.0.0',
+        digest: digest(workerBytes),
+        tenantId: 'tenant',
+        artifactId: 'worker-artifact'
+      }
+    ];
+    const deployment = { apiEntryIds: ['api-entry'], workerEntryIds: ['worker-entry'] };
+    expect(() =>
+      lockProfile({ ...base, deployment: { ...deployment, workerEntryIds: [] } }, pins)
+    ).toThrow('requires API and Worker entries');
+    expect(() =>
+      lockProfile({ ...base, deployment: { ...deployment, apiEntryIds: ['missing'] } }, pins)
+    ).toThrow('is not enabled');
+    expect(() =>
+      lockProfile(
+        {
+          ...base,
+          deployment: { apiEntryIds: ['api-entry'], workerEntryIds: ['api-entry'] }
+        },
+        pins
+      )
+    ).toThrow('without a process owner');
+    const locked = lockProfile({ ...base, deployment }, pins);
+    const shared = lockProfile(
+      {
+        ...base,
+        deployment: {
+          apiEntryIds: ['api-entry', 'worker-entry'],
+          workerEntryIds: ['worker-entry']
+        }
+      },
+      pins
+    );
+    expect(shared.publicationId).not.toBe(locked.publicationId);
+    deployment.apiEntryIds.push('worker-entry');
+    expect(locked.deployment?.apiEntryIds).toEqual(['api-entry']);
+    let apiActive = 0;
+    let workerActive = 0;
+    const apiModule = {
+      name: '@example/api',
+      version: '1.0.0',
+      digest: digest(apiBytes),
+      plugin: {
+        apply(ctx: Context) {
+          ctx.effect(() => {
+            apiActive += 1;
+            return () => {
+              apiActive -= 1;
+            };
+          });
+        }
+      },
+      openCode: async function* () {
+        yield apiBytes;
+      }
+    };
+    const workerModule = {
+      name: '@example/worker',
+      version: '1.0.0',
+      digest: digest(workerBytes),
+      plugin: {
+        apply(ctx: Context) {
+          ctx.effect(() => {
+            workerActive += 1;
+            return () => {
+              workerActive -= 1;
+            };
+          });
+        }
+      },
+      openCode: async function* () {
+        yield workerBytes;
+      }
+    };
+    const verified: string[] = [];
+    const verify = async (pin: { name: string }) => {
+      verified.push(pin.name);
+    };
+    const root = new Context();
+    await expect(
+      preparePublishedComposition(root, locked, [workerModule], verify, 'api')
+    ).rejects.toThrow('Trusted module @example/api is unavailable');
+    const api = await preparePublishedComposition(root, locked, [apiModule], verify, 'api');
+    expect([apiActive, workerActive]).toEqual([1, 0]);
+    expect(verified).toEqual(['@example/api']);
+    const worker = await preparePublishedComposition(
+      root,
+      locked,
+      [workerModule],
+      verify,
+      'worker'
+    );
+    expect([apiActive, workerActive]).toEqual([1, 1]);
+    expect(verified).toEqual(['@example/api', '@example/worker']);
+    verified.length = 0;
+    await verifyMountedPublishedComposition(
+      locked,
+      [base.entries[0]!],
+      api.composition,
+      [apiModule],
+      verify,
+      'api'
+    );
+    expect([apiActive, workerActive]).toEqual([1, 1]);
+    expect(verified).toEqual(['@example/api']);
+    await expect(
+      verifyMountedPublishedComposition(
+        locked,
+        [{ ...base.entries[0]!, config: { drifted: true } }],
+        api.composition,
+        [apiModule],
+        verify,
+        'api'
+      )
+    ).rejects.toThrow('does not match the published entries');
+    await worker.composition.dispose();
+    await api.composition.dispose();
+    expect([apiActive, workerActive]).toEqual([0, 0]);
+    await expect(
+      verifyMountedPublishedComposition(
+        locked,
+        [base.entries[0]!],
+        api.composition,
+        [apiModule],
+        verify,
+        'api'
+      )
+    ).rejects.toThrow('inactive or unexpected Fibers');
+  });
+
+  it('refuses to publish a legacy Worker-only profile even with claimed owners', async () => {
+    const base = resolveProfile(
+      [
+        {
+          id: 'legacy-release',
+          version: '1.0.0',
+          peers: cordisHost,
+          entries: [{ id: 'worker-entry', name: '@example/worker' }]
+        }
+      ],
+      cordisHost
+    );
+    const legacy = lockProfile(base, [
+      {
+        name: '@example/worker',
+        version: '1.0.0',
+        digest: `sha256:${'a'.repeat(64)}`,
+        tenantId: 'tenant',
+        artifactId: 'legacy-artifact'
+      }
+    ]);
+    await expect(
+      preparePublishedComposition(new Context(), legacy, [], async () => undefined, 'api')
+    ).rejects.toThrow('no api entries');
+    const store = new InMemoryCompositionPublicationStore();
+    await store.save(legacy);
+    const worker = await store.claim('scope', legacy.publicationId, 'worker', new Date(), 60_000);
+    const api = await store.claim('scope', legacy.publicationId, 'api', new Date(), 60_000, 'api');
+    expect(await store.ready(worker, new Date())).toBe(true);
+    expect(await store.ready(api, new Date())).toBe(true);
+    await expect(
+      store.publish('scope', 0, legacy.publicationId, async () => undefined, api)
+    ).rejects.toThrow('requires API and Worker deployment entries');
+    expect((await store.head('scope')).generation).toBe(0);
   });
 
   it('verifies retained executable bytes and length before accepting a pin', async () => {
@@ -196,17 +392,40 @@ describe('versioned Cordis bundles', () => {
       ],
       cordisHost
     );
-    const locked = lockProfile(profile, [
+    const locked = lockProfile(
       {
-        name: '@example/plugin',
-        version: '1.0.0',
-        digest: `sha256:${'a'.repeat(64)}`,
-        tenantId: 'tenant',
-        artifactId: 'artifact'
-      }
-    ]);
+        ...profile,
+        deployment: {
+          apiEntryIds: ['plugin'],
+          workerEntryIds: ['plugin']
+        }
+      },
+      [
+        {
+          name: '@example/plugin',
+          version: '1.0.0',
+          digest: `sha256:${'a'.repeat(64)}`,
+          tenantId: 'tenant',
+          artifactId: 'artifact'
+        }
+      ]
+    );
     await store.save(locked);
-    await store.publish(scope, 0, locked.publicationId, async () => undefined);
+    const apiOwner = await store.claim(
+      scope,
+      locked.publicationId,
+      'api-node',
+      new Date(),
+      60_000,
+      'api'
+    );
+    expect(await store.ready(apiOwner, new Date())).toBe(true);
+    await expect(
+      store.publish(scope, 0, locked.publicationId, async () => undefined, apiOwner)
+    ).rejects.toThrow('no ready execution owner');
+    const owner = await store.claim(scope, locked.publicationId, 'test-node', new Date(), 60_000);
+    expect(await store.ready(owner, new Date())).toBe(true);
+    await store.publish(scope, 0, locked.publicationId, async () => undefined, apiOwner);
     await expect(assertUnpublishedComposition(store, scope)).rejects.toThrow(
       'not prepared on this execution node'
     );
@@ -216,6 +435,82 @@ describe('versioned Cordis bundles', () => {
         scope
       )
     ).rejects.toThrow('database down');
+  });
+
+  it('fences expired and released publication owners before admitting a revision', async () => {
+    const store = new InMemoryCompositionPublicationStore();
+    const scope = executionCompositionScope('tenant', 'workspace');
+    const profile = lockProfile(
+      {
+        ...resolveProfile(
+          [
+            {
+              id: 'owner-test',
+              version: '1.0.0',
+              peers: cordisHost,
+              entries: [{ id: 'plugin', name: '@example/plugin' }]
+            }
+          ],
+          cordisHost
+        ),
+        deployment: { apiEntryIds: ['plugin'], workerEntryIds: ['plugin'] }
+      },
+      [
+        {
+          name: '@example/plugin',
+          version: '1.0.0',
+          digest: `sha256:${'a'.repeat(64)}`,
+          tenantId: 'tenant',
+          artifactId: 'artifact'
+        }
+      ]
+    );
+    await store.save(profile);
+    const apiOwner = await store.claim(
+      scope,
+      profile.publicationId,
+      'api-node',
+      new Date(),
+      60_000,
+      'api'
+    );
+    expect(await store.ready(apiOwner, new Date())).toBe(true);
+    const expired = await store.claim(
+      scope,
+      profile.publicationId,
+      'node',
+      new Date(Date.now() - 5_000),
+      1_000
+    );
+    expect(await store.ready(expired, new Date())).toBe(false);
+    expect(await store.renew(expired, new Date(), 60_000)).toBe(false);
+    expect(await store.unconfirmed(scope, new Date())).toEqual([
+      expect.objectContaining({ ownerId: 'node', fence: expired.fence, state: 'preparing' })
+    ]);
+    expect(await store.released(expired, new Date())).toBe(false);
+    expect(await store.beginRelease(expired, new Date())).toBe(true);
+    expect(await store.released(expired, new Date())).toBe(true);
+    expect(await store.unconfirmed(scope, new Date())).toEqual([]);
+    const active = await store.claim(scope, profile.publicationId, 'node', new Date(), 60_000);
+    expect(active.fence).toBe(expired.fence + 1);
+    expect(await store.ready(expired, new Date())).toBe(false);
+    expect(await store.ready(active, new Date())).toBe(true);
+    expect(await store.isReady(active, new Date())).toBe(true);
+    expect(await store.released(expired, new Date())).toBe(false);
+    expect(await store.drain(active, new Date())).toBe(true);
+    expect(await store.isReady(active, new Date())).toBe(false);
+    expect(await store.renew(active, new Date(), 60_000)).toBe(true);
+    expect(await store.releaseFailed(active)).toBe(true);
+    expect(await store.isReady(active, new Date())).toBe(false);
+    expect(await store.unconfirmed(scope, new Date())).toEqual([
+      expect.objectContaining({ ownerId: 'node', fence: active.fence, state: 'release_failed' })
+    ]);
+    await expect(
+      store.publish(scope, 0, profile.publicationId, async () => undefined, apiOwner)
+    ).rejects.toThrow('no ready execution owner');
+    expect(await store.beginRelease(active, new Date())).toBe(true);
+    expect(await store.renew(active, new Date(), 60_000)).toBe(false);
+    expect(await store.released(active, new Date())).toBe(true);
   });
 
   it('resolves an ordered profile to one stable configuration revision', () => {
@@ -233,8 +528,8 @@ describe('versioned Cordis bundles', () => {
   });
 
   it('blocks peer drift, duplicate bundles, and duplicate plugin instances before loading', () => {
-    expect(() => resolveProfile([apiBundle], { ...cordisHost, cordis: '4.0.0-rc.9' })).toThrow(
-      'requires cordis@4.0.0-rc.10'
+    expect(() => resolveProfile([apiBundle], { ...cordisHost, '@keeco/cordis': '0.0.9' })).toThrow(
+      'requires @keeco/cordis@0.1.0'
     );
     expect(() => resolveProfile([platformBundle, platformBundle], cordisHost)).toThrow(
       'Duplicate composition bundle'
@@ -310,8 +605,12 @@ describe('versioned Cordis bundles', () => {
     expect(() => lockProfile(profile, [])).toThrow('no artifact pin');
     expect(() => lockProfile(profile, [{ ...pin, digest: 'latest' }])).toThrow('invalid digest');
     expect(() => lockProfile(profile, [pin, pin])).toThrow('Duplicate artifact pin');
-    const first = lockProfile(profile, [pin]);
-    const upgraded = lockProfile(profile, [
+    const deployable = {
+      ...profile,
+      deployment: { apiEntryIds: ['one'], workerEntryIds: ['one'] }
+    };
+    const first = lockProfile(deployable, [pin]);
+    const upgraded = lockProfile(deployable, [
       { ...pin, version: '1.0.1', digest: `sha256:${'b'.repeat(64)}`, artifactId: 'artifact-2' }
     ]);
     expect(first.id).toBe(upgraded.id);
@@ -322,14 +621,48 @@ describe('versioned Cordis bundles', () => {
     await store.save(first);
     await store.save(upgraded);
     const altered = structuredClone(first);
-    (altered.entries[0] as { id: string }).id = 'different-instance';
+    (altered.entries[0] as { config?: unknown }).config = { tampered: true };
     await expect(store.save(altered)).rejects.toThrow('integrity validation');
-    expect(await store.publish('api', 0, first.publicationId, verified)).toMatchObject({
+    const firstOwner = await store.claim('api', first.publicationId, 'node-a', new Date(), 60_000);
+    expect(await store.ready(firstOwner, new Date())).toBe(true);
+    const firstApiOwner = await store.claim(
+      'api',
+      first.publicationId,
+      'api-a',
+      new Date(),
+      60_000,
+      'api'
+    );
+    expect(await store.ready(firstApiOwner, new Date())).toBe(true);
+    const nextOwner = await store.claim(
+      'api',
+      upgraded.publicationId,
+      'node-b',
+      new Date(),
+      60_000
+    );
+    expect(await store.ready(nextOwner, new Date())).toBe(true);
+    const nextApiOwner = await store.claim(
+      'api',
+      upgraded.publicationId,
+      'api-b',
+      new Date(),
+      60_000,
+      'api'
+    );
+    expect(await store.ready(nextApiOwner, new Date())).toBe(true);
+    expect(
+      await store.publish('api', 0, first.publicationId, verified, firstApiOwner)
+    ).toMatchObject({
       generation: 1,
       publicationId: first.publicationId
     });
-    expect(await store.publish('api', 0, upgraded.publicationId, verified)).toBeNull();
-    expect(await store.publish('api', 1, upgraded.publicationId, verified)).toMatchObject({
+    expect(
+      await store.publish('api', 0, upgraded.publicationId, verified, nextApiOwner)
+    ).toBeNull();
+    expect(
+      await store.publish('api', 1, upgraded.publicationId, verified, nextApiOwner)
+    ).toMatchObject({
       generation: 2,
       publicationId: upgraded.publicationId
     });

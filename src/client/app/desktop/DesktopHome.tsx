@@ -1,4 +1,20 @@
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { applicationCatalog } from '../../shared/applications/catalog';
+import { ApplicationGlyph as SharedApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ReactNode
+} from 'react';
+import { createPortal } from 'react-dom';
+import { useQuery } from '@tanstack/react-query';
+import { apiGet } from '@tlaic/shared/api/client';
+import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api/types';
+import { listSessions } from '../session/sessionApi';
+import { resolveModelParameterProfile } from '../../shared/modelParameters';
 import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
@@ -6,97 +22,74 @@ import {
   BookOpen,
   Bot,
   Brain,
-  Check,
-  CheckCircle2,
   ChevronRight,
   Clock3,
   FileText,
   Folder,
-  House,
   LayoutGrid,
-  ListTodo,
   Maximize2,
+  Plug,
   RotateCcw,
   Search,
   Settings2,
   Sparkles,
   Store,
-  Users,
   type LucideIcon
 } from 'lucide-react';
 import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
 import {
   useAaasAgents,
-  useCollaborationRuns,
-  useKnowledgeBases,
   useMatters,
-  useMemoryItems
+  useRuntimeModes,
+  useSelfExecutionModels
 } from '@tlaic/shared/hooks';
-import { AgentInputComposer, type AgentInputComposerParticipant } from '@tlaic/shared/ui';
+import {
+  AgentInputComposer,
+  removeComposerModeTags,
+  type AgentInputComposerParticipant
+} from '@tlaic/shared/ui';
+import {
+  type ModelParameterValue,
+  type PluginCombinationView,
+  type RuntimeModeView
+} from '@tlaic/shared/api';
+import { useCollaborationDefaults } from '../pages/collaborationDefaults';
+import SubmissionRecovery from '../session/SubmissionRecovery';
+import { submitSessionOneShot } from '../session/handoff';
+import type { ComposerLaunchOptions } from '../pages/composerLaunchOptions';
+import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
+import { PluginCombinationModal } from '../pages/PluginCombinationModal';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
 import { SystemCard } from '../../shared/ui/SystemCard';
 import { WindowControls } from '../../shared/ui/WindowControls';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import './DesktopHome.css';
-import { ApplicationIcon, desktopApplications } from '../workspace/applications';
+import { SystemOverview } from './SystemOverview';
+import { ApplicationIcon } from '../workspace/applications';
+import {
+  CompactKnowledgePanel,
+  CompactMemoryPanel,
+  CompactAutomationPanel
+} from '../workspace/ResourcePanels';
+import { WorkspaceSearch } from './WorkspaceSearch';
+import {
+  FilesPanel,
+  MarketPanel,
+  type FilesSection,
+  type MarketSection,
+  filesPanelHref,
+  marketPanelHref
+} from '../workspace/WorkspaceAppPanels';
+import { QueryMessage, WidgetResourceList } from '../workspace/WorkspacePanelPrimitives';
 
-const apps: {
-  name: string;
-  short: string;
-  description: string;
-  to: string;
-  icon: LucideIcon;
-  tone: string;
-}[] = [
-  {
-    name: '文件与资料',
-    short: '文件',
-    description: '知识文档 · 协作成果',
-    to: '/knowledge?scope=self',
-    icon: Folder,
-    tone: 'blue'
-  },
-  {
-    name: '知识库',
-    short: '知识库',
-    description: '沉淀 · 检索 · 应用',
-    to: '/knowledge',
-    icon: BookOpen,
-    tone: 'violet'
-  },
-  {
-    name: '记忆',
-    short: '记忆',
-    description: '让 AI 记住你',
-    to: '/memory',
-    icon: Brain,
-    tone: 'pink'
-  },
-  {
-    name: '智能体中心',
-    short: '智能体',
-    description: '发现 · 创建 · 使用',
-    to: '/market/agents',
-    icon: Bot,
-    tone: 'cyan'
-  },
-  {
-    name: '任务',
-    short: '任务',
-    description: '计划 · 执行 · 跟进',
-    to: '/matters',
-    icon: Check,
-    tone: 'green'
-  },
-  {
-    name: '应用商店',
-    short: '应用',
-    description: '扩展 · 插件 · 生产力',
-    to: '/market/plugins',
-    icon: Store,
-    tone: 'purple'
-  }
-];
+const apps = (['files', 'knowledge', 'memory', 'agents', 'automation', 'market'] as const).map(
+  (id) => ({
+    ...applicationCatalog[id],
+    short: applicationCatalog[id].name,
+    to: applicationCatalog[id].href,
+    tone: 'neutral'
+  })
+);
 const suggestions = [
   '帮我分析这个行业的最新趋势',
   '制定一个产品上线计划',
@@ -104,36 +97,6 @@ const suggestions = [
   '生成一份研究报告',
   '对比几个竞品的优缺点',
   '帮我安排下周的任务'
-];
-const catalogSections = [
-  {
-    title: '智能体',
-    description: '找到与你并肩工作的伙伴',
-    icon: Bot,
-    tone: 'cyan',
-    to: '/market/agents'
-  },
-  {
-    title: '插件',
-    description: '连接工具，扩展工作能力',
-    icon: Store,
-    tone: 'violet',
-    to: '/market/plugins'
-  },
-  {
-    title: '技能',
-    description: '把专业经验带入每次协作',
-    icon: Sparkles,
-    tone: 'blue',
-    to: '/market/skills'
-  },
-  {
-    title: '工作流',
-    description: '将重复工作变为有序流程',
-    icon: LayoutGrid,
-    tone: 'green',
-    to: '/market/workflows'
-  }
 ];
 const capabilities = [
   {
@@ -166,31 +129,19 @@ const capabilities = [
   }
 ];
 
-function AppIcon({ icon: Icon, tone = 'violet' }: { icon: LucideIcon; tone?: string }) {
-  const index =
-    Icon === Folder
-      ? 0
-      : Icon === BookOpen
-        ? 1
-        : Icon === Brain
-          ? 2
-          : Icon === Bot
-            ? 3
-            : Icon === Check || Icon === CheckCircle2 || Icon === ListTodo
-              ? 4
-              : Icon === Store
-                ? 5
-                : Icon === Settings2
-                  ? 6
-                  : Icon === Sparkles
-                    ? 7
-                    : 8;
-  return <ApplicationIcon index={index} className={`os-app-icon os-tone-${tone}`} />;
+function AppIcon({ icon, tone: _tone }: { icon: LucideIcon; tone?: string }) {
+  return <ApplicationIcon index={0} icon={icon} className="os-app-icon" />;
 }
 
-const DesktopWidgets = createContext<{ dismissed: string[]; dismiss: (title: string) => void }>({
+const DesktopWidgets = createContext<{
+  dismissed: string[];
+  dismiss: (title: string) => void;
+  foreground?: string;
+  activate: (title: string) => void;
+}>({
   dismissed: [],
-  dismiss: () => undefined
+  dismiss: () => undefined,
+  activate: () => undefined
 });
 
 function WindowCard({
@@ -223,19 +174,34 @@ function WindowCard({
       collapsed={collapsed}
       onClose={() => widgets.dismiss(title)}
       onMinimize={() => setCollapsed(!collapsed)}
-      onMaximize={() => navigate(to)}
+      onMaximize={() => navigate(to, { state: { desktopWindowMaximized: true } })}
     />
   );
   return (
     <SystemCard
       title={title}
-      icon={<Icon size={17} aria-hidden="true" />}
+      icon={<AppIcon icon={Icon} />}
       className={`os-card ${className}${window ? ' os-window' : ''}${collapsed ? ' is-collapsed' : ''}`}
       headerStart={style === 'macos' ? controls : undefined}
       headingClassName="os-card-heading"
       bodyClassName="os-card-content"
+      data-foreground={widgets.foreground === title || undefined}
+      onPointerDownCapture={() => widgets.activate(title)}
+      onFocusCapture={() => widgets.activate(title)}
       action={
-        style === 'windows' ? (
+        style === 'web' ? (
+          <>
+            <Link
+              to={to}
+              state={{ desktopWindowMaximized: true }}
+              aria-label={`查看更多${title}`}
+              className="os-card-open"
+            >
+              查看更多 <ChevronRight size={14} />
+            </Link>
+            {controls}
+          </>
+        ) : style === 'windows' ? (
           controls
         ) : !desktop ? (
           <Link to={to} aria-label={`打开${title}`} className="os-card-open">
@@ -247,59 +213,6 @@ function WindowCard({
       {children}
     </SystemCard>
   );
-}
-
-function QueryMessage({
-  signedIn,
-  loading,
-  error,
-  empty,
-  children,
-  count,
-  retry
-}: {
-  signedIn: boolean;
-  loading: boolean;
-  error: unknown;
-  empty: string;
-  children: ReactNode;
-  count: number;
-  retry: () => unknown;
-}) {
-  const { requestLogin } = useAuthChallenge();
-  if (!signedIn)
-    return (
-      <div className="os-empty">
-        <span>登录后，工作在这里接续</span>
-        <button onClick={() => requestLogin('manual')}>
-          登录 KeeCo <ArrowRight size={14} />
-        </button>
-      </div>
-    );
-  if (loading)
-    return (
-      <div className="os-loading" role="status">
-        正在加载…
-        <i />
-        <i />
-        <i />
-      </div>
-    );
-  if (error)
-    return (
-      <div className="os-empty" role="status">
-        <span>暂时无法加载</span>
-        <button onClick={() => void retry()}>重新加载</button>
-      </div>
-    );
-  if (!count)
-    return (
-      <div className="os-empty">
-        <span>{empty}</span>
-        <small>从一次协作开始，积累你的工作空间。</small>
-      </div>
-    );
-  return children;
 }
 
 function ClockWidget({ now }: { now: Date }) {
@@ -333,9 +246,9 @@ function Launcher({ className = '', onMore }: { className?: string; onMore?: () 
       ))}
       {onMore && (
         <button className="os-launcher-more" onClick={onMore}>
-          <ApplicationIcon index={8} className="os-app-icon" />
+          <AppIcon icon={applicationCatalog.applications.icon} />
           <span>
-            <strong>更多</strong>
+            <strong>{applicationCatalog.applications.name}</strong>
             <small>全部应用与资源</small>
           </span>
         </button>
@@ -344,37 +257,131 @@ function Launcher({ className = '', onMore }: { className?: string; onMore?: () 
   );
 }
 
-export default function DesktopHome() {
+export default function DesktopHome({
+  background = false,
+  docked = false,
+  composerHidden = false,
+  minimizedApplicationIds = [],
+  windowCards
+}: {
+  background?: boolean;
+  docked?: boolean;
+  composerHidden?: boolean;
+  minimizedApplicationIds?: string[];
+  windowCards?: ReactNode;
+}) {
   const { style } = useDesktopStyle();
   const { user, status } = useAuth();
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
   const queryOptions = { enabled: signedIn, retry: false };
+  const [filesSection, setFilesSection] = useState<FilesSection>('self');
+  const [filesLocation, setFilesLocation] = useState(filesPanelHref('self'));
+  const filesTarget = filesSection === 'self' ? filesLocation : filesPanelHref(filesSection);
+  const [marketSection, setMarketSection] = useState<MarketSection>('explore');
+  const marketTarget = marketPanelHref(marketSection);
+  const [knowledgeLocation, setKnowledgeLocation] = useState('/knowledge?scope=self');
+  const [memoryLocation, setMemoryLocation] = useState('/memory/personal');
+  const [automationLocation, setAutomationLocation] = useState('/automations');
   const tasks = useMatters({ limit: 5, relationship: 'all', state: 'active' }, queryOptions);
-  const knowledge = useKnowledgeBases('self', queryOptions);
+
   const agents = useAaasAgents(undefined, queryOptions);
-  const memory = useMemoryItems({}, queryOptions);
-  const recent = useCollaborationRuns(4, undefined, queryOptions);
+  const recent = useQuery({
+    queryKey: ['sessions', user?.tenantId, user?.id, 'desktop'],
+    queryFn: () => listSessions({ limit: 4 }),
+    ...queryOptions
+  });
+  const models = useSelfExecutionModels({ enabled: signedIn, includePersonalProviders: true });
+  const runtimeModes = useRuntimeModes(signedIn);
+  const [defaults] = useCollaborationDefaults();
+  const [composerOptions, setComposerOptions] = useState<Partial<ComposerLaunchOptions>>({});
+  const permission = composerOptions.permission ?? defaults.permission;
+  const modelId = composerOptions.modelId ?? defaults.modelId;
+  const thinking = composerOptions.thinking ?? defaults.thinking;
+  const speed = composerOptions.speed ?? defaults.speed;
+  const [modelParameters, setModelParameters] = useState<Record<string, ModelParameterValue>>({});
+  const [runtimeMode, setRuntimeMode] = useState<RuntimeModeView>();
+  const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
+  const [knowledgeOpen, setKnowledgeOpen] = useState(false);
+  const [pluginsOpen, setPluginsOpen] = useState(false);
+  const [pluginSelection, setPluginSelection] = useState<PluginCombinationView>();
+  const pluginCombination = pluginSelection ?? {
+    collaborationPluginIds: defaults.pluginIds,
+    agentOverrides: []
+  };
+  const [capabilityMode, setCapabilityMode] = useState<'auto' | 'manual'>('auto');
   const navigate = useNavigate();
   const [now, setNow] = useState(() => new Date());
   const [prompt, setPrompt] = useState('');
+  const [sendError, setSendError] = useState<string>();
+  const sendingRef = useRef(false);
+  const [sending, setSending] = useState(false);
   const [files, setFiles] = useState<{ id: string; file: File }[]>([]);
   const [participants, setParticipants] = useState<AgentInputComposerParticipant[]>([]);
-  const [startOpen, setStartOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [dismissed, setDismissed] = useState<string[]>([]);
-  const startRef = useRef<HTMLDivElement>(null);
-  const startButton = useRef<HTMLButtonElement>(null);
+  const [foreground, setForeground] = useState<string>();
+  const [dockHost, setDockHost] = useState<HTMLElement | null>(null);
+  const [dockAccountHost, setDockAccountHost] = useState<HTMLElement | null>(null);
+  const [dockOverlayHost, setDockOverlayHost] = useState<HTMLElement | null>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const composerDock = useRef<HTMLDivElement>(null);
+  const composerScope = useId();
+  const composerSequence = useRef(0);
   const mobile = style === 'ios' || style === 'android';
+  useEffect(() => {
+    if (mobile) {
+      setDockHost(null);
+      setDockAccountHost(null);
+      setDockOverlayHost(null);
+      return;
+    }
+    const connectDock = () => {
+      setDockHost(document.getElementById('keeco-desktop-dock-actions'));
+      setDockAccountHost(document.getElementById('keeco-desktop-dock-account'));
+      setDockOverlayHost(document.getElementById('keeco-desktop-dock-overlays'));
+    };
+    connectDock();
+    // The parent subscribes to the viewport too. Reconnect after its dock has
+    // mounted when resizing from a phone layout back to a desktop layout.
+    const frame = requestAnimationFrame(connectDock);
+    return () => cancelAnimationFrame(frame);
+  }, [mobile]);
+  useEffect(() => {
+    if (mobile) return;
+    const dock = composerDock.current;
+    const workspace = dock?.closest<HTMLElement>('.desktop-workspace');
+    if (!dock || !workspace) return;
+    const updateReservedSpace = () => {
+      const dockRect = dock.getBoundingClientRect();
+      if (!dockRect.height) return;
+      const reserved = workspace.getBoundingClientRect().bottom - dockRect.top + 16;
+      workspace.style.setProperty('--desktop-composer-reserved', `${Math.ceil(reserved)}px`);
+    };
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(updateReservedSpace);
+    observer?.observe(dock);
+    observer?.observe(workspace);
+    window.addEventListener('resize', updateReservedSpace);
+    updateReservedSpace();
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', updateReservedSpace);
+      workspace.style.removeProperty('--desktop-composer-reserved');
+    };
+  }, [mobile, composerHidden]);
   const taskItems = tasks.data?.data ?? [];
-  const bases = knowledge.data ?? [];
   const agentItems = agents.data ?? [];
-  const memoryItems = memory.data?.items ?? [];
-  const recentItems = recent.data?.data ?? [];
+  const recentItems = recent.data?.sessions ?? [];
+  const recentRows = recentItems.map((item) => ({
+    id: item.id,
+    title: item.title || '未命名会话',
+    to: `/session/${encodeURIComponent(item.id)}`
+  }));
+  const workTarget = recentRows[0]?.to ?? '/session';
   const hasContent = (count: number, query: { isLoading: boolean; error: unknown }) =>
     signedIn && (count > 0 || query.isLoading || Boolean(query.error));
-  const showKnowledge = hasContent(bases.length, knowledge);
-  const showMemory = hasContent(memoryItems.length, memory);
   const showTasks = hasContent(taskItems.length, tasks);
   const showAgents = hasContent(agentItems.length, agents);
   const showRecent = hasContent(recentItems.length, recent);
@@ -384,40 +391,123 @@ export default function DesktopHome() {
     return () => window.clearInterval(timer);
   }, []);
   useEffect(() => {
-    if (!startOpen) return;
-    const close = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setStartOpen(false);
-        startButton.current?.focus();
+    const shortcut = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSearchOpen(true);
       }
     };
-    const outside = (event: PointerEvent) => {
-      if (
-        event.target instanceof Node &&
-        !startRef.current?.contains(event.target) &&
-        !startButton.current?.contains(event.target)
-      )
-        setStartOpen(false);
-    };
-    document.addEventListener('keydown', close);
-    document.addEventListener('pointerdown', outside);
-    return () => {
-      document.removeEventListener('keydown', close);
-      document.removeEventListener('pointerdown', outside);
-    };
-  }, [startOpen]);
+    document.addEventListener('keydown', shortcut);
+    return () => document.removeEventListener('keydown', shortcut);
+  }, []);
 
-  function startConversation(text: string) {
+  function closeSearch() {
+    setSearchOpen(false);
+    searchButton.current?.focus();
+  }
+
+  function nextComposerKey(kind: 'launch' | 'file') {
+    return `local:desktop:${composerScope}:${kind}:${++composerSequence.current}`;
+  }
+
+  async function startConversation(text: string) {
     const trimmed = text.trim();
     if (!trimmed) return;
     if (!signedIn) {
       requestLogin('manual');
       return;
     }
-    navigate(`/agent?prompt=${encodeURIComponent(trimmed)}`, {
-      state: { files: files.map((item) => item.file), participants, sendOnArrival: true }
-    });
+    if (sendingRef.current) return;
+    if (pluginCombination.agentOverrides.length) {
+      // Structural, not pending work: an installed agent's publication owns
+      // its plugin set, so per-agent plugin overrides cannot apply — the
+      // server refuses them for agent-bound runs by design. Session-level
+      // plugins still ride the mainline. Never silently dropped.
+      setSendError(
+        '所选智能体的插件集由其发布自带，暂不支持逐智能体插件调整；会话级插件仍会生效。草稿和选项会保留。'
+      );
+      return;
+    }
+    sendingRef.current = true;
+    setSending(true);
+    setSendError(undefined);
+    try {
+      const selected = pluginCombination.collaborationPluginIds;
+      const catalog = selected.length
+        ? await apiGet<{ items: ExecutionPluginCatalogItemView[] }>('/api/v1/session-plugins')
+        : { items: [] };
+      const plugins = selected.map((id) => {
+        const item = catalog.items.find((entry) => entry.id === id);
+        if (!item?.selectable || !item.installationHandle || !item.installationControlVersion)
+          throw new Error('所选插件已变更或不可用，请重新选择。');
+        return {
+          installationId: item.installationHandle,
+          controlVersion: item.installationControlVersion,
+          operations: item.abilities.map((ability) => ability.id)
+        };
+      });
+      const selectedModel = models.data?.find(
+        (model) => (model.modelCatalogId || model.modelId) === modelId
+      );
+      const controls = new Set(
+        resolveModelParameterProfile(
+          selectedModel?.protocolCapabilities,
+          selectedModel?.nativeProtocols
+        )?.controls.map((control) => control.id) ?? []
+      );
+      // Match the Session composer: UI defaults are not valid for every provider.
+      // Automatic selection leaves provider-specific parameters to the server.
+      const handoff = await submitSessionOneShot(trimmed, {
+        ...(user?.id ? { userId: user.id } : {}),
+        ...(modelId !== 'auto' ? { modelId } : {}),
+        files: files.map((item) => item.file),
+        plugins,
+        // G1: one agent = the direct mainline binding; several = one
+        // delegation child per agent under this input's mainline run.
+        ...(participants.length === 1 ? { agentId: participants[0]!.id } : {}),
+        ...(participants.length > 1
+          ? { agents: participants.map(({ id }) => ({ agentId: id })) }
+          : {}),
+        ...(knowledgeIds.length ? { knowledgeBaseIds: knowledgeIds } : {}),
+        ...(runtimeMode
+          ? { runtimeMode: { id: runtimeMode.id, revision: runtimeMode.revision } }
+          : {}),
+        executionOptions: {
+          approvalMode: permission,
+          ...(participants.length === 1
+            ? {}
+            : {
+                ...(controls.has('reasoning.effort') ? { thinkingEffort: thinking } : {}),
+                ...(controls.has('execution.speed') ? { speedPreference: speed } : {}),
+                modelParameters: Object.fromEntries(
+                  Object.entries(modelParameters).filter(([id]) => controls.has(id))
+                )
+              })
+        }
+      });
+      if (!handoff.ok || !handoff.sessionId) {
+        setSendError(
+          handoff.recoverySessionId ? undefined : (handoff.error ?? '发送失败，请重试。')
+        );
+        return;
+      }
+      setPrompt((current) => (current.trim() === trimmed ? '' : current));
+      const sent = new Set(files.map((item) => item.file));
+      setFiles((current) => current.filter((item) => !sent.has(item.file)));
+      setPluginSelection(undefined);
+      setParticipants([]);
+      setKnowledgeIds([]);
+      setRuntimeMode(undefined);
+      navigate(`/session/${handoff.sessionId}`);
+      void recent.refetch();
+    } catch (error) {
+      setSendError(error instanceof Error ? error.message : '发送失败，请稍后重试。');
+    } finally {
+      sendingRef.current = false;
+      setSending(false);
+    }
   }
+
   function preparePrompt(text: string) {
     setPrompt(text);
     composer.current?.focus();
@@ -431,97 +521,99 @@ export default function DesktopHome() {
       {signedIn ? user?.name?.slice(0, 2) || '我' : '登录'}
     </button>
   );
+  const desktopActions = (
+    <div className="os-topbar-actions">
+      {dismissed.length > 0 && (
+        <button aria-label="恢复桌面卡片" title="恢复桌面卡片" onClick={() => setDismissed([])}>
+          <RotateCcw size={18} />
+        </button>
+      )}
+      <button
+        ref={searchButton}
+        aria-label="搜索工作空间"
+        aria-expanded={searchOpen}
+        onClick={() => {
+          setSearchOpen(true);
+        }}
+      >
+        <Search size={19} />
+      </button>
+      <Link to="/notifications" aria-label="通知中心">
+        <Bell size={19} />
+      </Link>
+      <Link to="/settings?section=appearance" aria-label="系统设置">
+        <Settings2 size={19} />
+      </Link>
+      <button
+        aria-label={applicationCatalog.applications.name}
+        title={applicationCatalog.applications.name}
+        onClick={() => navigate('/applications')}
+      >
+        <SharedApplicationGlyph icon={applicationCatalog.applications.icon} size={19} />
+      </button>
+      {account}
+    </div>
+  );
+  const dockActions = (
+    <div className="os-topbar-actions">
+      <button
+        ref={searchButton}
+        aria-label="搜索工作空间"
+        aria-expanded={searchOpen}
+        onClick={() => {
+          setSearchOpen(true);
+        }}
+      >
+        <ApplicationIcon index={6} icon={Search} tone="slate" />
+        <span>搜索</span>
+      </button>
+      <Link to="/notifications" aria-label="通知中心">
+        <ApplicationIcon index={6} icon={Bell} tone="slate" />
+        <span>{applicationCatalog.notifications.name}</span>
+      </Link>
+    </div>
+  );
+  const dockAccount = (
+    <button
+      aria-label={signedIn ? '我的账户' : '登录 KeeCo'}
+      onClick={() => (signedIn ? navigate('/settings?section=account') : requestLogin('manual'))}
+    >
+      <SharedApplicationGlyph icon={applicationCatalog.profile.icon} size={24} />
+      <span>{applicationCatalog.profile.name}</span>
+    </button>
+  );
 
   const taskCard = (
-    <WindowCard title="进行中的任务" icon={ListTodo} to="/matters" className="os-tasks">
-      <QueryMessage
-        signedIn={signedIn}
-        loading={tasks.isLoading}
-        error={tasks.error}
-        empty="还没有进行中的任务"
-        count={taskItems.length}
-        retry={tasks.refetch}
-      >
-        <ul className="os-row-list">
-          {taskItems.map((task) => (
-            <li key={task.matterId}>
-              <Link to={`/matter?matterId=${encodeURIComponent(task.matterId)}`}>
-                <span className="os-task-ring" />
-                <span>{task.title}</span>
-                <ChevronRight size={14} />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </QueryMessage>
-      <Link className="os-card-footer" to="/agent">
-        <span>开启新的工作</span>
-        <ArrowRight size={14} />
-      </Link>
+    <WindowCard
+      title={applicationCatalog.automation.name}
+      icon={applicationCatalog.automation.icon}
+      to={automationLocation}
+      className="os-tasks os-resource-card"
+      window
+    >
+      <CompactAutomationPanel onLocationChange={setAutomationLocation} />
     </WindowCard>
   );
   const knowledgeCard = (
     <WindowCard
-      title="知识库"
+      title={applicationCatalog.knowledge.name}
       icon={BookOpen}
-      to="/knowledge?scope=self"
-      className="os-knowledge"
+      to={knowledgeLocation}
+      className="os-knowledge os-resource-card"
       window
     >
-      <div className="os-card-tabs">
-        <span>我的知识库</span>
-        <Link to="/knowledge?scope=tenant">团队知识库</Link>
-      </div>
-      <QueryMessage
-        signedIn={signedIn}
-        loading={knowledge.isLoading}
-        error={knowledge.error}
-        empty="让知识成为下一次灵感"
-        count={bases.length}
-        retry={knowledge.refetch}
-      >
-        <ul className="os-row-list">
-          {bases.slice(0, 4).map((base) => (
-            <li key={base.id}>
-              <Link to={`/knowledge?scope=self&id=${encodeURIComponent(base.id)}`}>
-                <AppIcon icon={BookOpen} tone="blue" />
-                <span>
-                  <strong>{base.name}</strong>
-                  <small>{base.itemCount} 篇文档</small>
-                </span>
-                <ChevronRight size={14} />
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </QueryMessage>
+      <CompactKnowledgePanel onLocationChange={setKnowledgeLocation} />
     </WindowCard>
   );
   const memoryCard = (
-    <WindowCard title="记忆" icon={Brain} to="/memory" className="os-memory">
-      <div className="os-card-tabs">
-        <span>近期记忆</span>
-        <Link to="/memory">我的记忆库</Link>
-      </div>
-      <QueryMessage
-        signedIn={signedIn}
-        loading={memory.isLoading}
-        error={memory.error}
-        empty="值得记住的事，留在这里"
-        count={memoryItems.length}
-        retry={memory.refetch}
-      >
-        <ul className="os-row-list">
-          {memoryItems.slice(0, 3).map((item) => (
-            <li key={item.id}>
-              <Link to="/memory">
-                <FileText size={16} />
-                <span>{item.title}</span>
-              </Link>
-            </li>
-          ))}
-        </ul>
-      </QueryMessage>
+    <WindowCard
+      title={applicationCatalog.memory.name}
+      icon={Brain}
+      to={memoryLocation}
+      className="os-memory os-resource-card"
+      window
+    >
+      <CompactMemoryPanel onLocationChange={setMemoryLocation} />
     </WindowCard>
   );
   const recentCard = (
@@ -530,18 +622,18 @@ export default function DesktopHome() {
         signedIn={signedIn}
         loading={recent.isLoading}
         error={recent.error}
-        empty="每次协作，都从这里继续"
+        empty="在这里继续之前的会话"
         count={recentItems.length}
         retry={recent.refetch}
       >
         <ul className="os-row-list">
           {recentItems.map((item) => (
-            <li key={item.collaborationId}>
-              <Link to={`/?cid=${encodeURIComponent(item.collaborationId)}`}>
+            <li key={item.id}>
+              <Link to={`/session/${encodeURIComponent(item.id)}`}>
                 <AppIcon icon={FileText} tone="blue" />
                 <span>
-                  <strong>{item.title || '未命名协作'}</strong>
-                  <small>继续协作</small>
+                  <strong>{item.title || '未命名会话'}</strong>
+                  <small>继续会话</small>
                 </span>
                 <ChevronRight size={14} />
               </Link>
@@ -552,8 +644,14 @@ export default function DesktopHome() {
     </WindowCard>
   );
   const agentsCard = (
-    <WindowCard title="智能体中心" icon={Bot} to="/market/agents" className="os-agents" window>
-      <div className="os-card-tabs">
+    <WindowCard
+      title={applicationCatalog.agents.name}
+      icon={Bot}
+      to="/market/agents"
+      className="os-agents"
+      window
+    >
+      <div className="os-card-tabs tm-option-switch">
         <span>我的智能体</span>
         <Link to="/market/agents">发现更多</Link>
       </div>
@@ -567,7 +665,7 @@ export default function DesktopHome() {
       >
         <div className="os-agent-grid">
           {agentItems.slice(0, 6).map((agent, index) => (
-            <Link key={agent.id} to="/agent" state={agentMentionNavigationState(agent)}>
+            <Link key={agent.id} to="/session" state={agentMentionNavigationState(agent)}>
               <AppIcon icon={Bot} tone={index % 2 ? 'violet' : 'cyan'} />
               <span>
                 <strong>{agent.name}</strong>
@@ -584,151 +682,76 @@ export default function DesktopHome() {
     </WindowCard>
   );
   const marketCard = (
-    <WindowCard title="应用商店" icon={Store} to="/market/plugins" className="os-market">
-      <div className="os-card-tabs">
-        <span>探索能力</span>
-        <Link to="/market/plugins">插件</Link>
-        <Link to="/market/skills">技能</Link>
-      </div>
-      <div className="os-market-list">
-        {catalogSections.map((item) => (
-          <Link key={item.title} to={item.to}>
-            <AppIcon icon={item.icon} tone={item.tone} />
-            <span>
-              <strong>{item.title}</strong>
-              <small>{item.description}</small>
-            </span>
-            <ChevronRight size={15} />
-          </Link>
-        ))}
-      </div>
-      <Link to="/market/plugins" className="os-card-footer">
-        <span>发现适合你的工具</span>
-        <ArrowRight size={14} />
-      </Link>
+    <WindowCard
+      title={applicationCatalog.market.name}
+      icon={Store}
+      to={marketTarget}
+      className="os-market"
+    >
+      <MarketPanel section={marketSection} onChange={setMarketSection} />
     </WindowCard>
   );
   const filesCard = (
     <WindowCard
-      title="文件与资料"
+      title={applicationCatalog.files.name}
       icon={Folder}
-      to="/knowledge?scope=self"
+      to={filesTarget}
       className="os-files"
       window
     >
-      <div className="os-files-toolbar">
-        <Folder size={15} />
-        <span>我的工作空间</span>
-        <Link to="/knowledge?scope=self" aria-label="查找文档">
-          <Search size={16} />
-        </Link>
-      </div>
-      <div className="os-files-body">
-        <nav aria-label="资料范围">
-          <Link to="/knowledge?scope=self" className="is-active">
-            <Folder size={15} />
-            个人空间
-          </Link>
-          <Link to="/knowledge?scope=tenant">
-            <Users size={15} />
-            团队空间
-          </Link>
-          <Link to="/matters">
-            <Clock3 size={15} />
-            工作成果
-          </Link>
-        </nav>
-        <div className="os-folder-grid">
-          {[
-            { title: '个人知识文档', to: '/knowledge?scope=self', hint: '整理你的资料' },
-            { title: '团队知识文档', to: '/knowledge?scope=tenant', hint: '共享团队知识' },
-            { title: '协作与成果', to: '/matters', hint: '接续正在做的事' },
-            { title: '记忆档案', to: '/memory', hint: '找回重要的细节' }
-          ].map((folder) => (
-            <Link key={folder.title} to={folder.to}>
-              <ApplicationIcon index={0} className="os-folder-artwork" />
-              <strong>{folder.title}</strong>
-              <small>{folder.hint}</small>
-            </Link>
-          ))}
-        </div>
-      </div>
+      <FilesPanel
+        section={filesSection}
+        onChange={setFilesSection}
+        onLocationChange={setFilesLocation}
+      />
     </WindowCard>
   );
-  const overviewCard = (
-    <WindowCard title="系统概览" icon={LayoutGrid} to="/settings" className="os-overview">
-      <div className="os-overview-grid">
-        {[
-          {
-            title: '知识库',
-            value: knowledge.isSuccess && signedIn ? `${bases.length} 个` : '—',
-            icon: BookOpen,
-            tone: 'blue',
-            to: '/knowledge?scope=self'
-          },
-          {
-            title: '我的智能体',
-            value: agents.isSuccess && signedIn ? `${agentItems.length} 个` : '—',
-            icon: Bot,
-            tone: 'violet',
-            to: '/market/agents'
-          },
-          {
-            title: '记忆',
-            value: memory.isSuccess && signedIn ? `${memoryItems.length} 条` : '—',
-            icon: Brain,
-            tone: 'pink',
-            to: '/memory'
-          },
-          {
-            title: '进行中任务',
-            value:
-              tasks.isSuccess && signedIn
-                ? `${taskItems.length}${taskItems.length === 5 ? '+' : ''} 项`
-                : '—',
-            icon: CheckCircle2,
-            tone: 'green',
-            to: '/matters'
-          }
-        ]
-          .filter((item) => Number.parseInt(item.value, 10) > 0)
-          .map((item) => (
-            <Link key={item.title} to={item.to}>
-              <AppIcon icon={item.icon} tone={item.tone} />
-              <span>
-                <small>{item.title}</small>
-                <strong>{item.value}</strong>
-              </span>
-            </Link>
-          ))}
-      </div>
-    </WindowCard>
-  );
-
-  const assistantCard = (
-    <section className="os-card os-assistant" aria-label="与 KeeCo 协作">
-      <header className="os-assistant-heading">
+  const sessionComposeCard = (
+    <section className="os-card os-session-compose" aria-label="向 KeeCo 发消息">
+      <header className="os-session-compose-heading">
         <ApplicationIcon index={7} className="os-orb" />
         <div>
           <h1>
-            和 KeeCo 一起，
-            <br />
-            让想法变成成果<span className="os-caret"> |</span>
+            {mobile ? (
+              '今天，想做点什么？'
+            ) : (
+              <>
+                和 KeeCo 一起，
+                <br />
+                让想法变成成果<span className="os-caret"> |</span>
+              </>
+            )}
           </h1>
-          <p>搜索、分析、创作、规划，让工作向前一步。</p>
+          <p>{mobile ? '一个想法，就是新的开始。' : '搜索、分析、创作、规划，让工作向前一步。'}</p>
         </div>
       </header>
+      <SubmissionRecovery
+        submissionKey={signedIn && user?.id ? `${user.id}:new` : null}
+        busy={sending}
+        onAccepted={(_sessionId, originalText) => {
+          setPrompt((current) => (current.trim() === originalText.trim() ? '' : current));
+          setSendError(undefined);
+          void recent.refetch();
+        }}
+      />
       <AgentInputComposer
         className="os-home-composer"
         actionLayout="single"
         inputRef={composer}
         inputAriaLabel="桌面消息输入"
+        headerActions={
+          sendError ? (
+            <p role="alert" style={{ margin: 0, fontSize: 12, color: '#b33b46' }}>
+              {sendError}
+            </p>
+          ) : undefined
+        }
         value={prompt}
         onValueChange={setPrompt}
         onSubmit={() => startConversation(prompt)}
         placeholder={
-          style === 'android'
-            ? '有什么想法？和 KeeCo 一起，让想法变成成果'
+          mobile
+            ? '告诉 KeeCo，你想做什么…'
             : style === 'macos'
               ? '告诉 KeeCo 你想做什么…'
               : '有什么想法？尽管问我…'
@@ -736,11 +759,97 @@ export default function DesktopHome() {
         features={{
           files: true,
           agents: true,
-          quickCommands: false,
-          permission: false,
-          model: false,
           voice: signedIn
         }}
+        permission={permission}
+        onPermissionChange={(value) =>
+          setComposerOptions((current) => ({ ...current, permission: value }))
+        }
+        onOpenPermissionDocs={() => window.open('/docs/', '_blank', 'noopener,noreferrer')}
+        models={models.data ?? []}
+        modelProviders={models.providers}
+        modelProvidersError={models.providersError}
+        onModelProvidersReload={models.reloadProviders}
+        onModelProviderSelect={models.loadProviderModels}
+        modelsLoading={models.isLoading}
+        modelsError={signedIn && models.error ? '模型列表加载失败，请重试。' : undefined}
+        onModelsReload={() => {
+          if (signedIn) void models.refetch();
+          else requestLogin('manual');
+        }}
+        modelId={signedIn ? modelId : 'auto'}
+        onModelChange={(value) => {
+          setComposerOptions((current) => ({ ...current, modelId: value }));
+          setModelParameters({});
+        }}
+        thinking={thinking}
+        onThinkingChange={(value) =>
+          setComposerOptions((current) => ({ ...current, thinking: value }))
+        }
+        speed={speed}
+        onSpeedChange={(value) => setComposerOptions((current) => ({ ...current, speed: value }))}
+        modelParameters={modelParameters}
+        onModelParameterChange={(id, value) =>
+          setModelParameters((current) => ({ ...current, [id]: value }))
+        }
+        runtimeModes={{
+          catalog: runtimeModes.data,
+          selected: runtimeMode,
+          loading: runtimeModes.isLoading,
+          error: !signedIn
+            ? '登录后可选择执行机制'
+            : runtimeModes.error
+              ? '执行机制加载失败，请重试'
+              : undefined,
+          onSelect: setRuntimeMode,
+          onReset: () => {
+            setRuntimeMode(undefined);
+            setPrompt(removeComposerModeTags);
+          },
+          onReload: () => void runtimeModes.refetch()
+        }}
+        leadingChrome={
+          knowledgeOpen || knowledgeIds.length > 0 ? (
+            <KnowledgeSourcePicker
+              value={knowledgeIds}
+              onChange={setKnowledgeIds}
+              open={knowledgeOpen}
+              onOpenChange={setKnowledgeOpen}
+              disabled={!signedIn}
+            />
+          ) : undefined
+        }
+        extensionActions={[
+          ...(mobile
+            ? [
+                {
+                  id: 'plugins',
+                  label: '工具',
+                  description: '选择本次会话使用的插件',
+                  icon: Plug,
+                  onSelect: () => (signedIn ? setPluginsOpen(true) : requestLogin('manual'))
+                }
+              ]
+            : []),
+          {
+            id: 'knowledge',
+            label: '知识库',
+            description: '指定知识来源，未选择时由 AI 按需检索',
+            icon: BookOpen,
+            onSelect: () => (signedIn ? setKnowledgeOpen(true) : requestLogin('manual'))
+          }
+        ]}
+        pluginControl={
+          mobile
+            ? undefined
+            : {
+                count: pluginCombination.collaborationPluginIds.length,
+                label: capabilityMode === 'auto' ? '按需调用' : '插件',
+                detail: '选择本次会话使用的插件',
+                onOpen: () => (signedIn ? setPluginsOpen(true) : requestLogin('manual'))
+              }
+        }
+        agentsLoading={agents.isLoading}
         agents={agentItems}
         selectedParticipants={participants}
         onSelectedParticipantsChange={setParticipants}
@@ -754,19 +863,27 @@ export default function DesktopHome() {
         onFilesSelected={(selected) =>
           setFiles((current) => [
             ...current,
-            ...selected.map((file) => ({ id: crypto.randomUUID(), file }))
+            ...selected.map((file) => ({ id: nextComposerKey('file'), file }))
           ])
         }
         onAttachmentRemove={(id) => setFiles((current) => current.filter((item) => item.id !== id))}
-        submitLabel="开始协作"
-        submitDisabled={!prompt.trim()}
-        headerActions={
-          <Link className="os-composer-settings" to="/settings?section=collaboration">
-            <Settings2 size={14} />
-            协作设置
-          </Link>
-        }
+        submitLabel="发送"
+        submitPending={sending}
+        submitDisabled={!prompt.trim() || sending}
       />
+      {pluginsOpen && (
+        <PluginCombinationModal
+          title="本次会话的插件"
+          open
+          directCollaboration={!participants.length}
+          capabilityMode={capabilityMode}
+          onCapabilityModeChange={setCapabilityMode}
+          combination={pluginCombination}
+          agents={participants.map(({ id, name }) => ({ id, name }))}
+          onChange={setPluginSelection}
+          onClose={() => setPluginsOpen(false)}
+        />
+      )}
       <div className="os-capabilities">
         {capabilities.map((item) => (
           <button key={item.title} onClick={() => preparePrompt(item.prompt)}>
@@ -795,117 +912,81 @@ export default function DesktopHome() {
     <WindowCard
       title="最近工作"
       icon={Sparkles}
-      to={recentItems[0] ? `/?cid=${encodeURIComponent(recentItems[0].collaborationId)}` : '/agent'}
+      to={workTarget}
       className="os-workspace-preview"
       window
     >
-      <nav className="os-workspace-tools" aria-label="工作空间工具">
-        <Link to="/agent">
-          <Sparkles size={14} />
-          AI 协作
-        </Link>
-        <Link to="/knowledge">
-          <BookOpen size={14} />
-          知识
-        </Link>
-        <Link to="/matters">
-          <ListTodo size={14} />
-          任务
-        </Link>
-      </nav>
       <div className="os-workspace-preview-body">
-        <div>
-          <h1>继续上次的工作</h1>
-          <p>把资料、知识与智能体连接起来，让工作持续向前。</p>
-          <h2>接续你的工作</h2>
-          <QueryMessage
+        <div className="os-workspace-collaborations" role="region" aria-label="最近会话">
+          <WidgetResourceList
             signedIn={signedIn}
-            loading={recent.isLoading}
-            error={recent.error}
-            count={recentItems.length}
+            query={recent}
+            items={recentRows}
             empty="从一个目标开始，成果会在这里积累"
-            retry={recent.refetch}
-          >
-            <ul className="os-row-list">
-              {recentItems.slice(0, 3).map((item) => (
-                <li key={item.collaborationId}>
-                  <Link to={`/?cid=${encodeURIComponent(item.collaborationId)}`}>
-                    <FileText size={16} />
-                    <span>{item.title || '未命名协作'}</span>
-                    <ChevronRight size={14} />
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </QueryMessage>
-          <Link className="os-workspace-start" to="/agent">
-            开启新的协作
-            <ArrowRight size={16} />
-          </Link>
+          />
         </div>
-        <figure>
-          <img src="/desktop/alpine-workspace.png" alt="雪山与湖泊" />
-          <figcaption>
-            A More Open World
-            <br />
-            With AI.
-          </figcaption>
-        </figure>
+        <Link className="os-workspace-start" to="/session">
+          新建会话
+          <ArrowRight size={16} />
+        </Link>
       </div>
     </WindowCard>
   );
 
+  const searchPanel = (
+    <WorkspaceSearch
+      open={searchOpen}
+      signedIn={signedIn}
+      onClose={closeSearch}
+      onLogin={() => {
+        closeSearch();
+        requestLogin('manual');
+      }}
+      onAsk={(text) => {
+        closeSearch();
+        preparePrompt(text);
+      }}
+    />
+  );
+
   return (
     <DesktopWidgets.Provider
-      value={{ dismissed, dismiss: (title) => setDismissed((items) => [...items, title]) }}
+      value={{
+        dismissed,
+        dismiss: (title) => setDismissed((items) => [...items, title]),
+        foreground,
+        activate: setForeground
+      }}
     >
       <main className={`os-desktop os-${style}`} data-os-style={style} aria-label={`${style} 桌面`}>
-        <header className="os-topbar">
+        <header className="os-topbar" inert={background && mobile}>
           <Link to="/" className="os-brand" aria-label="KeeCo 首页">
             <img src="/logo.svg" alt="KeeCo" />
           </Link>
-          <div className="os-topbar-actions">
-            {dismissed.length > 0 && (
-              <button
-                aria-label="恢复桌面卡片"
-                title="恢复桌面卡片"
-                onClick={() => setDismissed([])}
-              >
-                <RotateCcw size={18} />
-              </button>
-            )}
-            <button
-              ref={startButton}
-              onClick={() => setStartOpen(!startOpen)}
-              aria-label="全部应用"
-              aria-expanded={startOpen}
-            >
-              <LayoutGrid size={19} />
-            </button>
-            <button aria-label="开始新的协作" onClick={() => composer.current?.focus()}>
-              <Search size={19} />
-            </button>
-            <Link to="/notifications" aria-label="通知中心">
-              <Bell size={19} />
-            </Link>
-            <Link to="/settings?section=appearance" aria-label="系统设置">
-              <Settings2 size={19} />
-            </Link>
-            {account}
-          </div>
+          {!mobile && (
+            <div className="os-desktop-header-widgets" inert={background} aria-hidden={background}>
+              <div className="os-header-runtime">
+                <SystemOverview signedIn={signedIn} />
+                <ClockWidget now={now} />
+              </div>
+            </div>
+          )}
+          {dockHost ? createPortal(dockActions, dockHost) : (mobile || !docked) && desktopActions}
+          {dockAccountHost && createPortal(dockAccount, dockAccountHost)}
         </header>
         <div className="os-desktop-content">
-          <div className="os-greeting">
-            <div>
-              <p>一起，共赴山海</p>
-              <span>
-                A More Open World
-                <br />
-                With AI.
-              </span>
+          {!mobile && (
+            <div className="os-greeting">
+              <div>
+                <p>一起，共赴山海</p>
+                <span>
+                  A More Open World
+                  <br />
+                  With AI.
+                </span>
+              </div>
             </div>
-            {mobile && <ClockWidget now={now} />}
-          </div>
+          )}
           {style === 'windows' && (
             <nav className="os-desktop-shortcuts" aria-label="桌面快捷方式">
               {apps
@@ -920,88 +1001,49 @@ export default function DesktopHome() {
                 <AppIcon icon={Settings2} tone="slate" />
                 <span>系统设置</span>
               </Link>
+              <Link to="/applications">
+                <AppIcon icon={applicationCatalog.applications.icon} />
+                <span>{applicationCatalog.applications.name}</span>
+              </Link>
             </nav>
           )}
-          <div className="os-desktop-grid">
-            {style === 'macos' ? (
+          <div className="os-desktop-grid" inert={background} aria-hidden={background}>
+            {!mobile && windowCards}
+            {!mobile ? (
               <>
-                <div className="os-desktop-column os-column-left">
-                  {signedIn &&
-                    bases.length + agentItems.length + memoryItems.length + taskItems.length > 0 &&
-                    overviewCard}
-                  {filesCard}
-                  {showKnowledge && knowledgeCard}
-                </div>
-                <div className="os-desktop-column os-column-center">
-                  {showRecent && workspacePreview}
-                  {assistantCard}
-                </div>
-                <div className="os-desktop-column os-column-right">
-                  {marketCard}
-                  {showMemory && memoryCard}
-                  {showTasks && taskCard}
-                </div>
-              </>
-            ) : style === 'windows' ? (
-              <>
-                <div className="os-windows-main">
-                  <div className="os-windows-upper">
-                    {filesCard}
-                    {showAgents && agentsCard}
-                  </div>
-                  <div className="os-windows-lower">
-                    <div className="os-pinned-apps os-card">
-                      <h2>已固定</h2>
-                      <Launcher />
-                      {showRecent && recentCard}
-                    </div>
-                    {assistantCard}
-                  </div>
-                </div>
-                <div className="os-desktop-column os-column-right">
-                  <ClockWidget now={now} />
-                  {showTasks && taskCard}
-                  {marketCard}
-                </div>
+                {!minimizedApplicationIds.includes('files') && filesCard}
+                {!minimizedApplicationIds.includes('automation') && taskCard}
+                {showRecent && !minimizedApplicationIds.includes('session') && workspacePreview}
+                {!minimizedApplicationIds.includes('knowledge') && knowledgeCard}
+                {!minimizedApplicationIds.includes('market') && marketCard}
+                {!minimizedApplicationIds.includes('memory') && memoryCard}
               </>
             ) : (
               <>
-                <Launcher onMore={style === 'android' ? () => setStartOpen(true) : undefined} />
-                {assistantCard}
-                {showTasks && taskCard}
+                {sessionComposeCard}
+                <section className="os-mobile-apps" aria-label="常用应用">
+                  <header>
+                    <h2>常用应用</h2>
+                    <Link to="/applications">
+                      查看全部 <ArrowRight size={14} />
+                    </Link>
+                  </header>
+                  <Launcher onMore={() => navigate('/applications')} />
+                </section>
+                {showTasks && !minimizedApplicationIds.includes('automation') && taskCard}
                 {showRecent && recentCard}
                 {style === 'android' && showAgents && agentsCard}
-                {marketCard}
+                {!minimizedApplicationIds.includes('market') && marketCard}
               </>
             )}
           </div>
-          {style === 'android' && (
-            <Link className="os-mobile-banner" to="/agent">
-              <span>
-                KeeCo 让每一个想法，都更进一步<small>一起，共赴山海</small>
-              </span>
-              <ArrowRight size={25} />
-            </Link>
+          {!mobile && (
+            <div ref={composerDock} className="os-desktop-compose-dock" hidden={composerHidden}>
+              {sessionComposeCard}
+            </div>
           )}
         </div>
-        {startOpen && (
-          <div className="os-start-menu os-card" ref={startRef} role="region" aria-label="全部应用">
-            <strong>你的工作空间</strong>
-            <div className="os-all-applications">
-              {desktopApplications.map((application) => (
-                <Link to={application.href} key={application.id}>
-                  <ApplicationIcon index={application.artwork} />
-                  <strong>{application.name}</strong>
-                </Link>
-              ))}
-            </div>
-            <Link to="/settings?section=appearance" className="os-start-settings">
-              <Settings2 size={20} />
-              系统设置
-              <ChevronRight size={16} />
-            </Link>
-          </div>
-        )}
+        {dockOverlayHost ? createPortal(searchPanel, dockOverlayHost) : searchPanel}
         {mobile && <MobileNavigation ios={style === 'ios'} />}
       </main>
     </DesktopWidgets.Provider>
@@ -1012,14 +1054,14 @@ function MobileNavigation({ ios }: { ios: boolean }) {
   return (
     <nav aria-label="应用底部导航" className="os-mobile-navigation">
       <Link to="/" aria-current="page">
-        <House size={22} />
-        <span>首页</span>
+        <SharedApplicationGlyph icon={applicationCatalog.desktop.icon} size={22} />
+        <span>{applicationCatalog.desktop.name}</span>
       </Link>
       {apps
         .filter((_, i) => [0, ios ? 1 : 3, 4, 5].includes(i))
         .map((app) => (
           <Link key={app.name} to={app.to}>
-            <app.icon size={22} />
+            <SharedApplicationGlyph icon={app.icon} size={22} />
             <span>{app.short}</span>
           </Link>
         ))}

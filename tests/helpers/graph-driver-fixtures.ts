@@ -1,4 +1,5 @@
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import type {
   ControlEdge,
   Expression,
@@ -214,3 +215,131 @@ export function looping(): WorkflowSpec {
     'list'
   );
 }
+
+// ---- ModelCall workflow fixtures (P14 workflow runtime composition) --------
+//
+// The client's WORKFLOW_RUNTIME_SCHEMAS model wire contracts, copied exactly
+// from src/client/shared/authoring/agentWorkflow/model/agentDraftFactory.ts —
+// the graph port's prepare/decode speak these shapes.
+const MODEL_MESSAGE_SCHEMA: ValueSchema = {
+  type: 'object',
+  enum: [],
+  properties: [
+    { name: 'role', schema: string },
+    { name: 'content', schema: string }
+  ],
+  required: ['role', 'content']
+};
+const MODEL_TOOL_CALL_SCHEMA: ValueSchema = {
+  type: 'object',
+  enum: [],
+  properties: [
+    { name: 'id', schema: string },
+    { name: 'name', schema: string },
+    { name: 'arguments', schema: string }
+  ],
+  required: ['id', 'name', 'arguments']
+};
+const MODEL_REQUEST_SCHEMA: ValueSchema = {
+  type: 'object',
+  enum: [],
+  properties: [
+    { name: 'model', schema: string },
+    {
+      name: 'messages',
+      schema: { type: 'array', enum: [], properties: [], required: [], items: MODEL_MESSAGE_SCHEMA }
+    },
+    { name: 'stream', schema: scalar('boolean') }
+  ],
+  required: ['model', 'messages', 'stream']
+};
+const MODEL_RESPONSE_SCHEMA: ValueSchema = {
+  type: 'object',
+  enum: [],
+  properties: [
+    { name: 'text', schema: string },
+    {
+      name: 'tool_calls',
+      schema: {
+        type: 'array',
+        enum: [],
+        properties: [],
+        required: [],
+        items: MODEL_TOOL_CALL_SCHEMA
+      }
+    }
+  ],
+  required: ['text']
+};
+
+/** A ModelCall node whose request materializes from the Start value. */
+export function modelCallNode(modelDependencyId: string, instructions: string): NodeSpec {
+  const request: NodeSpec['inputs'][number]['expression'] = {
+    kind: 'object',
+    object: {
+      fields: [
+        { name: 'model', value: literal('workflow-main') },
+        {
+          name: 'messages',
+          value: {
+            kind: 'array',
+            array: {
+              items: [
+                {
+                  kind: 'object',
+                  object: {
+                    fields: [
+                      { name: 'role', value: literal('user') },
+                      { name: 'content', value: ref('start.value') }
+                    ]
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          name: 'stream',
+          value: { kind: 'literal', literal: { value: { kind: 'boolean', boolean: false } } }
+        }
+      ]
+    }
+  };
+  return {
+    ...baseNode('model'),
+    kind: 'ModelCall',
+    config: { modelCall: { modelDependencyId, instructions } },
+    inputs: [{ name: 'request', schemaRef: '#/schemas/ModelRequest', expression: request }],
+    outputs: [{ name: 'response', schemaRef: '#/schemas/ModelResponse' }]
+  } as NodeSpec;
+}
+
+/**
+ * start → ModelCall → end over the client's model wire schemas, with the
+ * model dependency requirement pinned to a catalog row id. The dependency id
+ * IS the catalog model row id (workflowModelPins resolves
+ * getModel(tenantId, dep.id)); the digest is a real sha256, never the
+ * placeholder pattern assertAdmissible refuses.
+ */
+export function modelCallGraph(
+  modelCatalogId: string,
+  instructions = 'Answer in one short sentence.'
+): WorkflowSpec {
+  const spec = definition(
+    [start(), modelCallNode(modelCatalogId, instructions), end(ref('model.response.text'))],
+    [edge('start', 'model'), edge('model', 'end')]
+  );
+  spec.graph.schemas.push(
+    { name: 'ModelRequest', schema: MODEL_REQUEST_SCHEMA },
+    { name: 'ModelResponse', schema: MODEL_RESPONSE_SCHEMA }
+  );
+  spec.dependencyRequirements = [
+    { id: modelCatalogId, kind: 'model', revisionDigest: shaDigestOf(modelCatalogId) }
+  ];
+  spec.evaluationPolicy.requiredSuites = [];
+  return spec;
+}
+
+/** Real (non-placeholder) sha256 digest for a dependency requirement. */
+export const shaDigestOf = (value: string): string =>
+  `sha256:${createHash('sha256').update(value, 'utf8').digest('hex')}`;

@@ -1,9 +1,11 @@
 import type { RunSubmit } from '@keeco/contracts';
+import { createHash } from 'node:crypto';
 import { runBudgetSchema } from '@keeco/contracts';
 import { verifyGraphPlan } from '../graph/plan.js';
 import type { GraphPlan } from '../graph/plan-types.js';
 import { stableJSON } from '../graph/snapshot.js';
 import { GRAPH_BINDING_VERSION, modelForBoundCall, type BoundGraph } from './graph-binding.js';
+import { compileGenerationParameters } from './providers/generation-parameters.js';
 import type {
   DispatchRevalidation,
   DispatchRefusal,
@@ -47,8 +49,10 @@ import {
   PLUGIN_CAPABILITY_PREFIX,
   admissibleCapabilityTarget,
   pluginCapabilityId,
-  type ExecutionTarget
+  type ExecutionTarget,
+  type ToolCapability
 } from './target.js';
+import { PluginExecutionTarget } from './plugin-target.js';
 import type { DispatchClaim, RunScope } from '../store/port.js';
 
 function declaredPluginOperations(capability: {
@@ -150,10 +154,21 @@ export interface ServiceAccountLivenessAuthority {
  * structural shapes directly.
  */
 export interface ReleaseSpecView {
+  /** Server-proven published instruction bytes; never Session/user reference text. */
+  readonly instructions?: { readonly system: string };
   readonly executionRequirements: {
     readonly networkPolicy: string;
     readonly deploymentTarget?: string;
     readonly sandboxProvider?: string;
+    /**
+     * Graph definitions (P14/F06) carry their own wall-clock and node-run
+     * budgets plus an optional sandbox pin. graphPins compares this view
+     * byte-for-byte against the sealed plan's definition, so a producer over
+     * a graph spec must project them verbatim — never a filtered subset.
+     */
+    readonly maxWallTimeSeconds?: number;
+    readonly maxNodeRuns?: number;
+    readonly sandbox?: boolean;
   };
   readonly pluginBindings: readonly {
     readonly id: string;
@@ -184,6 +199,8 @@ export interface ReleaseConfigurationView {
   readonly plugins: readonly {
     readonly dependencyId: string;
     readonly pluginKey: string;
+    /** Exact candidate resolution; optional only for historical release views. */
+    readonly resolutionDigest?: string;
     readonly definitionRevisionDigest: string;
     readonly allowedOperations: readonly string[];
     /** Exact provider/source closure selected by candidate resolution. */
@@ -292,6 +309,12 @@ export interface SkillRevisionView {
   readonly skillId: string;
   readonly status: string;
   readonly revoked: boolean;
+  /**
+   * B07/V92: the owning SKILL record's lifecycle status ('active' /
+   * 'archived'), when the authority reports it. Archiving withdraws the
+   * skill from NEW seals; existing sealed pins are frozen (bytes + source).
+   */
+  readonly skillStatus?: string;
   readonly sourceDigest: string;
   readonly manifestDigest: string | null;
   readonly entryContentDigest: string | null;
@@ -323,9 +346,44 @@ export interface SkillAuthority {
   getInstruction(
     tenantId: string,
     revisionId: string,
-    /** E01 round-7: dispatch-time cancellation, relayed to the byte read. */
-    context?: { signal?: AbortSignal }
+    /**
+     * E01 round-7: dispatch-time cancellation, relayed to the byte read.
+     * B07/V92: `pinned` names a SEALED pin's digests — the read then serves
+     * the frozen bytes of a since-revoked revision (revocation is a flag
+     * flip; the digest equality is the freeze proof) instead of refusing.
+     */
+    context?: {
+      signal?: AbortSignal;
+      pinned?: { manifestDigest: string; entryContentDigest: string };
+    }
   ): Promise<SkillInstructionView>;
+}
+
+/**
+ * Best-effort skill-use telemetry backed by REAL execution evidence (§7.5 of
+ * the 2026-10-01 Skill Hub handoff). 'read' fires when verified instruction
+ * bytes are served into a run's dispatch assembly; 'applied' fires when the
+ * sealed pin is accepted into that assembly — the ledger's run row (which
+ * persists the pin) is the adoption evidence, so a fact never precedes its
+ * proof. Facts are emitted AFTER the underlying operation succeeded and are
+ * fire-and-forget: a recorder failure (including a thrown error) must never
+ * affect admission or dispatch, which is why the authority swallows it.
+ */
+/** One use fact — named so inline recorders (worker/app composition) can be
+ *  explicitly typed where no contextual type reaches them. */
+export interface SkillUseFact {
+  readonly useKind: 'read' | 'applied';
+  readonly tenantId: string;
+  readonly principal: { readonly kind: 'user' | 'service'; readonly id: string } | null;
+  readonly runId: string | null;
+  readonly skillId: string;
+  readonly revisionId: string;
+  readonly manifestDigest: string | null;
+  readonly entryContentDigest: string | null;
+}
+
+export interface SkillUseRecorder {
+  record(fact: SkillUseFact): Promise<void>;
 }
 
 export interface PluginInstallationView {
@@ -368,10 +426,28 @@ export interface ExecutionBindingAuthorityDeps {
   readonly model: ModelAuthority | null;
   /** Skill revision reads; null = pinned-skill runs refuse. */
   readonly skills: SkillAuthority | null;
+  /**
+   * Optional skill-use recorder (hub use facts). Absent = no telemetry; the
+   * authority never depends on it for admission decisions.
+   */
+  readonly skillUses?: SkillUseRecorder | null;
   /** Plugin installation reads; null = plugin-backed runs refuse. */
   readonly plugins: PluginAuthority | null;
+  /** Server-owned native selection resolver; no wire-supplied binding facts are trusted. */
+  readonly sessionPlugins?: (
+    principal: ExecutionPrincipal,
+    selections: readonly import('@keeco/contracts').SessionPluginSelection[]
+  ) => Promise<readonly BoundTool[]>;
+
   /** The SAME target instances the dispatcher executes on. */
   readonly targets: readonly ExecutionTarget[];
+  /**
+   * B03: publication identity of the harness generation backing an
+   * installation, read from the instance associations when the composition
+   * provides the mapping; absent = the publication fact is not sealed
+   * (historical shape), never guessed.
+   */
+  readonly pluginPublicationOf?: (installationId: string) => Promise<string | undefined>;
   readonly scope: RunScope;
 }
 
@@ -396,6 +472,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   constructor(private readonly deps: ExecutionBindingAuthorityDeps) {}
 
   async resolveForSubmission(input: {
+    readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
+    readonly skills?: readonly { skillId: string; revisionId: string }[];
     readonly submission: RunSubmit;
     readonly principal: ExecutionPrincipal | null;
     readonly scope: RunScope;
@@ -436,6 +514,14 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       if (inheritance) return inheritance;
       if (selected && !matchesModelSelection(existing.model, selected))
         return refuse('model_route_drift', 'a continuation cannot change its accepted model');
+      for (const selection of input.skills ?? []) {
+        const pinned = existing.skills.find((skill) => skill.skillId === selection.skillId);
+        if (!pinned || pinned.revisionId !== selection.revisionId)
+          return refuse(
+            'skill_selection_unauthorized',
+            'a continuation cannot expand or change its sealed skills'
+          );
+      }
       if (
         requestedParameters &&
         Object.entries(requestedParameters).some(
@@ -492,6 +578,14 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       releaseTools = release.tools;
     }
 
+    // Installed-agent publications own their skill pins; a submission may
+    // never add its own on top (mirrors the plugin-selection refusal).
+    if (agent && input.skills?.length)
+      return refuse(
+        'skill_selection_unauthorized',
+        'an installed agent publication controls its own skills; a request may not add skill pins'
+      );
+
     // E01 round-5: the SEALED tool facts are the run's entire tool surface —
     // for installed-agent runs exactly what the published configuration
     // authorizes (a request `tools` entry may only name a subset, never widen
@@ -514,10 +608,26 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       const tools = this.toolFacts(submission.tools ?? [], targetRequirements);
       if (!tools.ok) return tools;
       sealedTools = tools.tools;
+      if (input.plugins?.length) {
+        if (!this.deps.sessionPlugins)
+          return refuse('missing_service', 'Native session plugin resolver unavailable');
+        try {
+          const selected = await this.deps.sessionPlugins(principal, input.plugins);
+          if (new Set(selected.map((t) => t.capability)).size !== selected.length)
+            return refuse('unknown_capability', 'Duplicate plugin selections');
+          sealedTools = [...sealedTools, ...selected];
+        } catch {
+          return refuse('plugin_operation_revoked', 'Selected plugin changed or is unavailable');
+        }
+      }
     }
 
     if (graphRelease) {
-      if (selected || requestedParameters || submission.modelParameterProfileRevision)
+      if (
+        selected ||
+        Object.keys(requestedParameters ?? {}).length ||
+        submission.modelParameterProfileRevision
+      )
         return refuse(
           'model_not_authorized',
           'Graph model choices are fixed by their node dependencies; a global model override is not applicable'
@@ -591,12 +701,21 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     }
 
     try {
+      // Session input skill selection: free runs seal exactly the explicitly
+      // selected (and just-verified) revisions; installed-agent runs already
+      // refused the combination above — the publication owns their skills.
+      let sealedSkills = releaseSkills;
+      if (!agent && input.skills?.length) {
+        const selected = await this.selectedSkills(input.skills, principal);
+        if (!selected.ok) return selected;
+        sealedSkills = selected.skills;
+      }
       const binding = buildExecutionBinding({
         principal,
         agent: boundAgent,
         model: model.model,
         tools: sealedTools,
-        skills: releaseSkills,
+        skills: sealedSkills,
         // Same merge the run ledger will enforce (DEFAULT_RUN_BUDGET is the
         // shared constant) so the sealed budget equals the accepted budget.
         budget: runBudgetSchema.parse({
@@ -973,7 +1092,23 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
               : node.kind === 'IntentDetector'
                 ? node.config.intentDetector.modelDependencyId
                 : null;
-        return dependencyId ? [{ nodeId: node.id, dependencyId }] : [];
+        const parameters =
+          node.kind === 'ModelCall'
+            ? node.config.modelCall.parameters
+            : node.kind === 'AgentStep'
+              ? node.config.agentStep.parameters
+              : undefined;
+        return dependencyId
+          ? [
+              {
+                nodeId: node.id,
+                dependencyId,
+                ...(parameters && Object.keys(parameters).length
+                  ? { parameters: structuredClone(parameters) }
+                  : {})
+              }
+            ]
+          : [];
       })
       .sort((a, b) => order(a.nodeId, b.nodeId));
     return { plan, pins, nodes, artifactRevisionDigest: release.graph.artifactRevisionDigest };
@@ -1003,6 +1138,21 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         revisionDigest: pin.revisionDigest,
         model: result.model
       });
+    }
+    try {
+      for (const node of description.nodes) {
+        if (node.parameters)
+          compileGenerationParameters(
+            models.find((pin) => pin.dependencyId === node.dependencyId)!.model.routeProtocol,
+            node.parameters,
+            {}
+          );
+      }
+    } catch (error) {
+      return refuse(
+        'model_parameters_invalid',
+        error instanceof Error ? error.message : '模型生成参数无效。'
+      );
     }
     return {
       ok: true,
@@ -1121,17 +1271,71 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     return { ok: true, skills: pins };
   }
 
-  /** View-level skill refusal shared by submission and revalidation. */
+  /** View-level skill refusal for NEW seals (submission and fresh resolution). */
   private skillViewRefusal(view: SkillRevisionView): FactRefusal | null {
     if (view.revoked) return refuse('skill_revoked', 'the skill revision was revoked');
     if (view.status !== 'ready')
       return refuse('skill_bytes_missing', 'the skill revision is not resolved');
+    // B07/V92: archiving withdraws the skill from NEW seals — an archived
+    // skill contributes nothing to runs that have not sealed yet.
+    if (view.skillStatus !== undefined && view.skillStatus !== 'active')
+      return refuse('skill_revoked', 'the owning skill is archived; new pins are refused');
     if (view.entryContentDigest === null || view.manifestDigest === null)
       return refuse(
         'skill_bytes_missing',
         'the skill revision has no verifiable entry content digest; refusing instead of executing unverified bytes'
       );
     return null;
+  }
+
+  /**
+   * Session input skill selection: each explicit {skillId, revisionId} is
+   * re-verified against the skills authority — the revision must exist,
+   * belong to the named skill, be live/ready, and its entry bytes must load
+   * and digest-match before the pin is sealed (the same E01 round-5
+   * guarantee the release path enforces). An id alone grants nothing.
+   */
+  private async selectedSkills(
+    selections: readonly { skillId: string; revisionId: string }[],
+    principal: ExecutionPrincipal
+  ): Promise<FactRefusal | { readonly ok: true; readonly skills: BoundSkill[] }> {
+    if (!this.deps.skills)
+      return refuse(
+        'missing_service',
+        'skill authority unavailable; pinned-skill runs are refused'
+      );
+    const pins: BoundSkill[] = [];
+    for (const selection of selections) {
+      let view: SkillRevisionView;
+      try {
+        view = await this.deps.skills.getRevision(principal.tenantId, selection.revisionId);
+      } catch {
+        return refuse('skill_revoked', `skill revision ${selection.revisionId} no longer exists`);
+      }
+      if (view.skillId !== selection.skillId)
+        return refuse(
+          'skill_selection_unauthorized',
+          `skill revision ${selection.revisionId} does not belong to the selected skill`
+        );
+      const refusal = this.skillViewRefusal(view);
+      if (refusal) return refusal;
+      const loaded = await this.loadInstruction(
+        this.deps.skills,
+        principal.tenantId,
+        selection.revisionId,
+        view.manifestDigest,
+        view.entryContentDigest
+      );
+      if (!loaded.ok) return loaded;
+      pins.push({
+        skillId: view.skillId,
+        revisionId: selection.revisionId,
+        revisionSourceDigest: view.sourceDigest,
+        manifestDigest: view.manifestDigest,
+        entryContentDigest: view.entryContentDigest
+      });
+    }
+    return { ok: true, skills: pins };
   }
 
   /**
@@ -1147,7 +1351,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     revisionId: string,
     manifestDigest: string | null,
     entryContentDigest: string | null,
-    context?: { signal?: AbortSignal }
+    context?: {
+      signal?: AbortSignal;
+      /** B07/V92: sealed pin digests — the read serves the frozen bytes. */
+      pinned?: { manifestDigest: string; entryContentDigest: string };
+    }
   ): Promise<{ readonly ok: true; readonly instruction: SkillInstructionView } | FactRefusal> {
     let instruction: SkillInstructionView;
     try {
@@ -1288,6 +1496,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           'unknown_capability',
           `plugin ${resolution.pluginKey} requires capability ${capability} but no execution target satisfying the binding requirements declares it; run refused`
         );
+      const publication = this.deps.pluginPublicationOf
+        ? await this.deps.pluginPublicationOf(liveInstallation.id)
+        : undefined;
       const declaredOperations = declaredPluginOperations(admissible.capability);
       const unavailable = binding.operations.filter(
         (operation) => !declaredOperations?.includes(operation)
@@ -1303,12 +1514,21 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         plugin: {
           installationId: liveInstallation.id,
           installationControlVersion: liveInstallation.controlVersion,
+          ...(resolution.resolutionDigest !== undefined
+            ? { resolutionDigest: resolution.resolutionDigest }
+            : {}),
           packageKey: pkg.packageKey,
           packageVersion: pkg.version,
           packageDigest: pkg.digest,
           ...(resolution.provider ? { provider: structuredClone(resolution.provider) } : {})
         },
-        operations: [...binding.operations]
+        operations: [...binding.operations],
+        // B03 sealed executor facts: the live registry's epoch pins the exact
+        // instance dispatch resolves; the schema digest pins the accepted
+        // input shape; the publication pins the generation backing the
+        // installation (when the composition provides the mapping).
+        ...executorSealFacts(this.deps.targets, admissible.capability),
+        ...(publication ? { publicationId: publication } : {})
       });
     }
     return { ok: true, tools };
@@ -1603,6 +1823,16 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   }
 
   /** Pinned skill revisions must still be live, ready and digest-identical. */
+  /**
+   * B07/V92 freeze-the-pin: a sealed binding necessarily predates any later
+   * revocation or archive of its pinned revisions, and the pin holds FIXED
+   * bytes and source. Revalidation proves the freeze — the same revision
+   * must still exist and still carry the SEALED digests. A later `revoked`
+   * flag or archived skill does not unpin it; NEW seals (releaseSkills →
+   * skillViewRefusal) refuse those states instead. Only drift from the
+   * sealed digests, a lost revision identity, or bytes that can no longer
+   * be produced refuse here.
+   */
   private async skillsRefusal(binding: ExecutionBinding): Promise<FactRefusal | null> {
     if (binding.skills.length === 0) return null;
     if (!this.deps.skills)
@@ -1615,12 +1845,18 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       try {
         view = await this.deps.skills.getRevision(binding.principal.tenantId, pinned.revisionId);
       } catch {
-        return refuse('skill_revoked', `skill revision ${pinned.revisionId} no longer exists`);
+        // The pinned bytes can no longer even be produced — that is missing
+        // bytes, not an unpinning.
+        return refuse(
+          'skill_bytes_missing',
+          `skill revision ${pinned.revisionId} no longer exists; the pinned bytes cannot be produced`
+        );
       }
-      if (view.skillId !== pinned.skillId || view.revoked)
-        return refuse('skill_revoked', `skill revision ${pinned.revisionId} was revoked`);
-      const content = this.skillViewRefusal(view);
-      if (content) return content;
+      if (view.skillId !== pinned.skillId)
+        return refuse(
+          'skill_revoked',
+          `skill revision ${pinned.revisionId} no longer matches the sealed skill identity`
+        );
       if (
         view.sourceDigest !== pinned.revisionSourceDigest ||
         view.manifestDigest !== pinned.manifestDigest ||
@@ -1664,6 +1900,25 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     } catch {
       return refuse('missing_service', 'plugin authority failed; call refused (fail closed)');
     }
+    if (!release) {
+      if (!this.deps.sessionPlugins || pinned.some((t) => !t.plugin))
+        return refuse('plugin_operation_revoked', 'Free-run plugin authority unavailable');
+      try {
+        const live = await this.deps.sessionPlugins(
+          binding.principal,
+          pinned.map((t) => ({
+            installationId: t.plugin!.installationId,
+            controlVersion: t.plugin!.installationControlVersion,
+            operations: [...t.operations]
+          }))
+        );
+        if (stableJSON(live) !== stableJSON(pinned))
+          return refuse('plugin_operation_revoked', 'Native session plugin binding changed');
+      } catch {
+        return refuse('plugin_operation_revoked', 'Native session plugin grant revoked');
+      }
+      return null;
+    }
     for (const tool of pinned) {
       const pin = tool.plugin;
       if (pin) {
@@ -1698,14 +1953,18 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         const providerDrift =
           pin?.provider !== undefined &&
           (!grant?.provider || stableJSON(grant.provider) !== stableJSON(pin.provider));
-        if (!grant || narrowed.length > 0 || providerDrift)
+        const resolutionDrift =
+          pin?.resolutionDigest !== undefined && grant?.resolutionDigest !== pin.resolutionDigest;
+        if (!grant || narrowed.length > 0 || providerDrift || resolutionDrift)
           return refuse(
             'plugin_operation_revoked',
             !grant
               ? `plugin ${pluginKey} no longer has a resolved operation grant; call refused`
-              : providerDrift
-                ? `plugin ${pluginKey} no longer matches the sealed provider revision; call refused`
-                : `plugin ${pluginKey} operations ${narrowed.join('/')} are outside the current grant; call refused instead of executing revoked operations`
+              : resolutionDrift
+                ? `plugin ${pluginKey} no longer matches the sealed candidate resolution; call refused`
+                : providerDrift
+                  ? `plugin ${pluginKey} no longer matches the sealed provider revision; call refused`
+                  : `plugin ${pluginKey} operations ${narrowed.join('/')} are outside the current grant; call refused instead of executing revoked operations`
           );
         const admissible = admissibleCapabilityTarget(
           this.deps.targets,
@@ -1743,32 +2002,97 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
    */
   async instructionsFor(
     binding: ExecutionBinding,
-    context?: { signal?: AbortSignal }
+    context?: { signal?: AbortSignal; runId?: string }
   ): Promise<
     | { readonly ok: true; readonly instructions: readonly { revisionId: string; text: string }[] }
     | { readonly ok: false; readonly reason: SubmissionRefusal; readonly message: string }
   > {
-    if (binding.skills.length === 0) return { ok: true, instructions: [] };
+    const instructions: { revisionId: string; text: string }[] = [];
+    if (binding.agent) {
+      const checked = await this.agentPinRefusal(binding);
+      if (checked.refusal) return checked.refusal;
+      const published = checked.release?.spec.instructions;
+      if (!published)
+        return {
+          ok: false,
+          reason: 'missing_service',
+          message:
+            'Published agent instructions unavailable; pinned run cannot assemble instructions'
+        };
+      if (published.system.trim())
+        instructions.push({ revisionId: binding.agent.revisionId, text: published.system });
+    }
+    if (binding.skills.length === 0) return { ok: true, instructions };
     if (!this.deps.skills)
       return {
         ok: false,
         reason: 'missing_service',
         message: 'skill authority unavailable; skill-pinned run cannot assemble instructions'
       };
-    const instructions: { revisionId: string; text: string }[] = [];
     for (const pinned of binding.skills) {
+      // A seal without content digests cannot PROVE frozen bytes (B07/V92
+      // requires digest equality); the seal path itself verifies digests
+      // before pinning, so reaching here with null means a legacy or corrupt
+      // binding — refuse rather than assemble unprovable content.
+      if (pinned.manifestDigest === null || pinned.entryContentDigest === null)
+        return {
+          ok: false,
+          reason: 'skill_bytes_missing',
+          message: `skill revision ${pinned.revisionId} was sealed without content digests; frozen bytes cannot be proven`
+        };
+      // B07/V92 freeze: dispatch assembly reads the SEALED pin's frozen
+      // bytes — a since-revoked revision still serves exactly these digests.
       const loaded = await this.loadInstruction(
         this.deps.skills,
         binding.principal.tenantId,
         pinned.revisionId,
         pinned.manifestDigest,
         pinned.entryContentDigest,
-        context
+        {
+          ...(context?.signal ? { signal: context.signal } : {}),
+          pinned: {
+            manifestDigest: pinned.manifestDigest,
+            entryContentDigest: pinned.entryContentDigest
+          }
+        }
       );
       if (!loaded.ok) return { ok: false, reason: loaded.reason, message: loaded.message };
       instructions.push({ revisionId: pinned.revisionId, text: loaded.instruction.text });
+      // §7.5 use evidence: verified bytes were actually served for this run.
+      this.recordSkillUse('read', binding, pinned, context?.runId ?? null);
     }
+    // Assembly accepted: the ledger row persists these pins, so 'applied'
+    // now has run-backed adoption evidence for every sealed skill.
+    for (const pinned of binding.skills)
+      this.recordSkillUse('applied', binding, pinned, context?.runId ?? null);
     return { ok: true, instructions };
+  }
+
+  /** Fire-and-forget use-fact emission; recorder errors are swallowed by design. */
+  private recordSkillUse(
+    useKind: 'read' | 'applied',
+    binding: ExecutionBinding,
+    pinned: BoundSkill,
+    runId: string | null
+  ): void {
+    const recorder = this.deps.skillUses;
+    if (!recorder) return;
+    void (async () => {
+      try {
+        await recorder.record({
+          useKind,
+          tenantId: binding.principal.tenantId,
+          principal: { kind: binding.principal.subject.kind, id: binding.principal.subject.id },
+          runId,
+          skillId: pinned.skillId,
+          revisionId: pinned.revisionId,
+          manifestDigest: pinned.manifestDigest,
+          entryContentDigest: pinned.entryContentDigest
+        });
+      } catch {
+        // Telemetry must never fail admission or dispatch.
+      }
+    })();
   }
 }
 
@@ -1809,4 +2133,47 @@ function uncoveredScopeDimensions(
     if (!covered) uncovered.push(dimension);
   }
   return uncovered;
+}
+
+// ---------------------------------------------------------------------------
+// B03 sealed executor facts
+// ---------------------------------------------------------------------------
+
+/**
+ * Executor facts sealed with every plugin-backed tool (B03): the live
+ * registry's epoch (pinned dispatch) and a digest over the capability's
+ * model-facing input schema. Both are omitted — never guessed — when no
+ * target in the array exposes a registry, preserving the historical binding
+ * shape.
+ */
+export function executorSealFacts(
+  targets: readonly ExecutionTarget[],
+  capability: ToolCapability
+): { executorEpoch?: number; schemaDigest?: string } {
+  const registryTarget = targets.find(
+    (target): target is PluginExecutionTarget =>
+      target instanceof PluginExecutionTarget && target.executorRegistry !== null
+  );
+  const facts: { executorEpoch?: number; schemaDigest?: string } = {};
+  if (registryTarget) facts.executorEpoch = registryTarget.executorRegistry!.snapshotEpoch;
+  if (capability.inputSchema !== undefined)
+    facts.schemaDigest = `sha256:${createHash('sha256')
+      .update(stableSchemaText(capability.inputSchema))
+      .digest('hex')}`;
+  return facts;
+}
+
+/** Deterministic text for a capability schema: sorted keys, no key order leaks. */
+function stableSchemaText(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(stableSchemaText).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const keys = Object.keys(value as Record<string, unknown>).sort();
+    return `{${keys
+      .map(
+        (key) =>
+          `${JSON.stringify(key)}:${stableSchemaText((value as Record<string, unknown>)[key])}`
+      )
+      .join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
 }

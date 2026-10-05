@@ -4,6 +4,13 @@ import { join } from 'node:path';
 import pg from 'pg';
 import type { DatabaseConfig } from '@keeco/config';
 
+export {
+  acquireRuntimeAdmission,
+  assertTrialEntrypoint,
+  assertTrialSchema,
+  RuntimeAdmissionError
+} from './runtime-admission.js';
+
 export function createPool(config: DatabaseConfig, onError: (error?: Error) => void): pg.Pool {
   const pool = new pg.Pool({
     connectionString: config.connectionString,
@@ -74,7 +81,12 @@ export async function migrate(
   pool: pg.Pool,
   directory: string,
   schema: string = 'keeco',
-  options: { allowUuidV7DataRewrite?: boolean; throughVersion?: string } = {}
+  options: {
+    allowUuidV7DataRewrite?: boolean;
+    /** P09/0154: physical runtime-identity renames rewrite control rows and break old binaries' SQL — require the explicit cutover flag. */
+    allowRuntimeIdentityRename?: boolean;
+    throughVersion?: string;
+  } = {}
 ): Promise<string[]> {
   const names = (await readdir(directory))
     .filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name))
@@ -141,6 +153,20 @@ export async function migrate(
     ) {
       throw new Error(
         'UUID v7 data rewrite requires an explicit, verified all-domain cutover; ordinary db migrate is blocked'
+      );
+    }
+    // P09/0154 renames the runtime identity columns and rewrites bridged
+    // control rows: every still-running old binary fails closed on the missing
+    // old names, so the same cutover rule applies — stopped writers, verified
+    // backup, explicit flag. Fresh schemas (existing.size === 0) apply freely,
+    // which is what every test harness and new deployment does.
+    if (
+      existing.size > 0 &&
+      !options.allowRuntimeIdentityRename &&
+      selected.some(({ name }) => name.startsWith('0154_') && !existing.has(name))
+    ) {
+      throw new Error(
+        'Runtime identity rename (0154) requires an explicit cutover with stopped writers and a verified backup; ordinary db migrate is blocked (db migrate --through 0153 applies the safe prefix)'
       );
     }
     const executed: string[] = [];

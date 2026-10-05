@@ -21,7 +21,12 @@ import { canonicalizeSpec, type AgentSpec } from './spec.js';
 import type { AgentPlatformStore } from './store.js';
 import { AgentPlatformError, type AgentDraftRecord, type AgentRevisionRecord } from './types.js';
 import { newRevisionId } from './authoring.js';
-import { NATIVE_ARTIFACT_DEPENDENCY, verifyNativeCandidate } from './native-build.js';
+import {
+  NATIVE_ARTIFACT_DEPENDENCY,
+  readNativeGraphPlan,
+  verifyNativeCandidate
+} from './native-build.js';
+import { isGraphAgentSpec } from './graph-definition/index.js';
 import { verifyAdmissionProof } from './admission-proof.js';
 
 /**
@@ -395,11 +400,15 @@ export class AgentLifecycleService {
    * approving decision (alive, not superseded by any revocation — a newer
    * approval of the same candidate cannot revive a revoked one's revision).
    *
-   * Graph-semantic specs are rejected explicitly here: a non-empty graph
-   * means this runtime cannot honor the spec's execution semantics, and
-   * silently running the generic loop instead would be a lie, not a fallback.
+   * Loop-only callers reject graph semantics. Graph-capable callers opt in
+   * after retaining the same publication proof; their runtime must compile
+   * and execute the sealed graph rather than falling back to the agent loop.
    */
-  async resolveInstalledConfig(input: { tenantId: string; agentId: string }): Promise<{
+  async resolveInstalledConfig(input: {
+    tenantId: string;
+    agentId: string;
+    allowGraph?: boolean;
+  }): Promise<{
     installation: AgentInstallationRecord;
     release: AgentReleaseRecord;
     revision: AgentRevisionRecord;
@@ -462,9 +471,13 @@ export class AgentLifecycleService {
     ) {
       if (!artifact)
         throw new AgentPlatformError('native_artifact_invalid', 'native artifact is missing');
-      verifyNativeCandidate(candidate, artifact, true);
+      if (input.allowGraph && isGraphAgentSpec(candidate.canonicalSpec)) {
+        readNativeGraphPlan(candidate, artifact);
+      } else {
+        verifyNativeCandidate(candidate, artifact, true);
+      }
     }
-    if (candidate.canonicalSpec.graph.nodes.length > 0)
+    if (candidate.canonicalSpec.graph.nodes.length > 0 && !input.allowGraph)
       throw new AgentPlatformError(
         'agent_graph_unsupported',
         'this spec declares graph execution semantics the runtime does not implement yet; refusing instead of ignoring the graph'

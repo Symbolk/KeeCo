@@ -519,7 +519,7 @@ describePg('installation configuration (PostgreSQL)', () => {
     cleanup.push(() => pool.end());
     await migrate(pool, resolve('migrations'), fileConfig.database.schema);
     await pool.query(
-      `TRUNCATE agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions,
+      `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions,
        plugin_resolutions, plugin_provider_revisions, plugin_definitions,
        agent_candidate_artifacts, agent_construction_artifacts,
        agent_artifact_revisions, agent_candidate_sources,

@@ -1,0 +1,27 @@
+digraph detail_D { graph [rankdir=TB, bgcolor="transparent", pad="0.22", nodesep="0.34", ranksep="0.57", splines=polyline, outputorder=edgesfirst, fontname="sans-serif"];
+node [shape=box, style="rounded,filled", color="#8da5bc", fillcolor="#f1f6fb", fontcolor="#182f43", fontname="sans-serif", fontsize=19, margin="0.2,0.15", penwidth=1.25];
+edge [fontname="sans-serif", fontsize=15, color="#687d8f", fontcolor="#42586a", arrowsize=0.75, penwidth=1.3];
+graph [pack=true, packmode="array_u2"];
+D01 [label="D01  本地 Cordis 装配", URL="#node-D01", fillcolor="#f1f6fb", color="#8da5bc", width=3.64];
+D02 [label="D02  运行账本接纳", URL="#node-D02", fillcolor="#f1f6fb", color="#8da5bc", width=2.92];
+D03 [label="D03  API / worker 派发泵", URL="#node-D03", fillcolor="#f1f6fb", color="#8da5bc", width=4.15];
+D04 [label="D04  哪种执行形态？", URL="#node-D04", shape=diamond, style=filled, margin="0.14,0.08", fillcolor="#f1f6fb", color="#8da5bc", width=4.89];
+D05 [label="D05  原子认领与围栏", URL="#node-D05", fillcolor="#f1f6fb", color="#8da5bc", width=3.18];
+D06 [label="D06  创建 / 恢复 agent sc\nope", URL="#node-D06", fillcolor="#f1f6fb", color="#8da5bc", width=4.26];
+D07 [label="D07  旧 loop 与 Graph 推\n进", URL="#node-D07", fillcolor="#f1f6fb", color="#8da5bc", width=4.15];
+D08 [label="D08  崩溃恢复与接管", URL="#node-D08", fillcolor="#f1f6fb", color="#8da5bc", width=3.18];
+D09 [label="D09  默认入口统一运行形态\n明确缺口", URL="#node-D09", fillcolor="#fff4df", color="#c98326", penwidth=2, width=3.97];
+D10 [label="D10  多主机 / 数据库 HA\n待完整验收", URL="#node-D10", fillcolor="#fff4df", color="#c98326", width=3.85];
+D02 -> D03 [label="继续"];
+D03 -> D04 [label="继续"];
+D01 -> D06 [label="提供 generation"];
+D04 -> D05 [label="harness"];
+D05 -> D06 [label="writer fence"];
+D04 -> D07 [label="ledger loop / graph"];
+D03 -> D08 [label="恢复扫描"];
+D08 -> D05 [label="合法接管"];
+D09 -> D04 [label="待统一入口"];
+D10 -> D08 [label="部署级验证"];
+out_E01 [label="E01 消费输入到边界", shape=invhouse, style="filled,dashed", fillcolor="#ffffff", color="#8da5bc", URL="#node-E01", width=3.03];
+D06 -> out_E01 [label="开始 / 恢复", style=dashed];
+}

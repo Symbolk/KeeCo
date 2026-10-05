@@ -9,25 +9,15 @@
   gap: 10px;
 }
 
-.catalog-view-controls select,
-.catalog-view-controls button {
-  min-height: 36px;
-  padding: 6px 10px;
+.catalog-view-controls select {
+  min-height: 40px;
+  padding: 6px 11px;
   color: var(--app-heading, #202024);
   font: inherit;
   font-size: 13px;
   background: var(--app-surface, #fff);
   border: 1px solid var(--app-border-soft, #e9e9ed);
   border-radius: 8px;
-}
-
-.catalog-view-controls button {
-  cursor: pointer;
-}
-
-.catalog-view-controls button[aria-pressed='true'] {
-  color: var(--app-primary, #5145c9);
-  border-color: var(--app-primary, #5145c9);
 }
 
 .catalog-view-controls button:focus-visible,

@@ -16,6 +16,7 @@ import { sheetCellPosition } from './officeSheetWindow';
 import {
   OfficeWordText,
   wordFontFamily,
+  wordParagraphLabel,
   wordSelectionFormat,
   type WordTextRange
 } from './OfficeWordText';
@@ -208,7 +209,7 @@ export function OfficeTextEditor({
     const references = selectedReferenceBlocks.flatMap((block) => {
       const reference = selectionForTarget?.({
         blockId: block.blockId,
-        label: `段落 ${block.blockId} · ${(block.text || '空段落').slice(0, 36)}`
+        label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
       });
       return reference ? [reference] : [];
     });
@@ -303,7 +304,7 @@ export function OfficeTextEditor({
     };
     const target = selectionForTarget?.({
       blockId: block.blockId,
-      label: `段落 ${block.blockId} · ${(block.text || '空段落').slice(0, 36)}`
+      label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
     });
     return (
       <div
@@ -326,7 +327,7 @@ export function OfficeTextEditor({
             <button
               type="button"
               className="office-word-reference-select"
-              aria-label={`选中段落 ${block.blockId} 以引用`}
+              aria-label={`选中${wordParagraphLabel(block.blockId, blocks)}以引用`}
               aria-pressed={referenceBlockIds.includes(block.blockId)}
               title="选择段落；Shift 连选，Cmd/Ctrl 增减选"
               onClick={(event) => chooseReferenceBlock(block.blockId, event)}
@@ -349,6 +350,7 @@ export function OfficeTextEditor({
         </div>
         <OfficeWordText
           block={block}
+          label={wordParagraphLabel(block.blockId, blocks)}
           runChanges={runChanges(block.blockId)}
           onRange={setTextRange}
           onNavigate={(direction) => navigateParagraph(block.blockId, direction)}
@@ -405,7 +407,7 @@ export function OfficeTextEditor({
             setSelection({ version: session.document?.version, blockId: block.blockId });
             onSelection({
               blockId: block.blockId,
-              label: `段落 ${block.blockId} · ${(block.text || '空段落').slice(0, 36)}`
+              label: `${wordParagraphLabel(block.blockId, blocks)} · ${(block.text || '空段落').slice(0, 36)}`
             });
           }}
           onChange={(value) =>
@@ -1007,12 +1009,12 @@ export function OfficeSheetEditor({
     session.values[`cell:${sheet.sheetId}:${cell}`] ??
     (cells.get(cell)?.formula
       ? `=${cells.get(cell)!.formula}`
-      : (cells.get(cell)?.rawValue ?? cells.get(cell)?.value ?? ''));
+      : cells.get(cell)?.rawValue || cells.get(cell)?.value || '');
   const change = (cell: string, value: string) => {
     const original = cells.get(cell);
     const before = original?.formula
       ? `=${original.formula}`
-      : (original?.rawValue ?? original?.value ?? '');
+      : original?.rawValue || original?.value || '';
     const command: OfficeCommand = value.startsWith('=')
       ? { type: 'setCellFormula', sheetId: sheet.sheetId, cell, formula: value.slice(1) }
       : {

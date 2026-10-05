@@ -14,7 +14,7 @@
 
 .collaboration-experience-active .collaboration-run-stream > div,
 .collaboration-experience-active.agent-home-page-with-status
-  .agent-home-assistant-message.collaboration-run-stream
+  .agent-home-agent-message.collaboration-run-stream
   > div {
   display: grid;
   min-width: 0;
@@ -480,7 +480,7 @@ details.collaboration-task-process > .collaboration-task-process-body {
   transform: rotate(90deg);
 }
 
-.collaboration-experience-active .collaboration-process-note > .agent-home-assistant-reply {
+.collaboration-experience-active .collaboration-process-note > .agent-home-agent-reply {
   margin: 10px 0 0;
 }
 
@@ -716,19 +716,19 @@ details.collaboration-task-process > .collaboration-task-process-body {
   line-height: 1.8;
 }
 
-.collaboration-experience-active .agent-home-assistant-reply {
+.collaboration-experience-active .agent-home-agent-reply {
   color: var(--coll-text);
   line-height: 1.85;
   font-size: var(--coll-message-font-size);
 }
 
-.collaboration-experience-active .agent-home-assistant-message .agent-home-assistant-reply {
+.collaboration-experience-active .agent-home-agent-message .agent-home-agent-reply {
   margin-left: 0;
 }
-.collaboration-experience-active .collaboration-agent-span-body .agent-home-assistant-reply {
+.collaboration-experience-active .collaboration-agent-span-body .agent-home-agent-reply {
   margin-left: 0;
 }
-.collaboration-experience-active .collaboration-task-process .agent-home-assistant-reply {
+.collaboration-experience-active .collaboration-task-process .agent-home-agent-reply {
   margin-left: 0;
 }
 .collaboration-experience-active .agent-message-content {
@@ -1197,7 +1197,7 @@ details.collaboration-task-process > .collaboration-task-process-body {
   outline-offset: 2px;
 }
 
-/* Process text uses the same size as the assistant reply at every viewport width. */
+/* Process text uses the same size as the agent reply at every viewport width. */
 .collaboration-experience-active
   :is(
     .collaboration-inline-think,

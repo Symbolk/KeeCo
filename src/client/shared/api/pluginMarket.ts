@@ -7,6 +7,7 @@ export type PluginAssemblyClass = 'structural' | 'execution_extension';
 export type PluginSelectionMode = 'inherit' | 'explicit' | 'disabled';
 export type PluginSubjectKind = 'agent' | 'workflow';
 export type PluginOfferContract =
+  | 'cordis.service'
   | 'harness.model.v1'
   | 'harness.planner.v1'
   | 'harness.agent.v1'
@@ -256,7 +257,7 @@ export interface PluginOfferRevision {
   schemaVersion: string;
   ref: ExactOfferRef;
   source: PluginOfferSource;
-  visibility: { scope: 'global' | 'tenant'; tenantId?: string };
+  visibility: { scope: 'global' | 'tenant' | 'user'; tenantId?: string; userId?: string };
   contract: PluginOfferContract;
   assemblyClass: PluginAssemblyClass;
   display: PluginOfferDisplay;
@@ -265,7 +266,7 @@ export interface PluginOfferRevision {
     interfaceSchemaDigest: string;
     allowedOperations: string[];
   };
-  binding: {
+  binding?: {
     bindingId: string;
     authority: { kind: string; scopeId: string; grantId: string };
     resourceRef: string;
@@ -276,12 +277,20 @@ export interface PluginOfferRevision {
     pluginInstallationRef?: string;
     pluginProjectionDigest?: string;
   };
-  provider: {
+  provider?: {
     authorityKind: string;
     scopeId: string;
     id: string;
     revisionId: string;
     revisionDigest: string;
+  };
+  runtimeProvider?: {
+    installationHandle: string;
+    projectionDigest: string;
+    componentKey: string;
+    definitionRevisionDigest: string;
+    policyReceiptDigest: string;
+    pluginKey: string;
   };
   contributions: PluginContribution[];
   dependencies: ExactOfferRef[];
@@ -408,12 +417,9 @@ export interface PluginCompositionPreview {
   policy: ExactPolicyRef;
   sourceSnapshot: SourceSnapshotRef;
   compositionDigest: string;
-  structuralRevisionId: string;
-  structuralRevisionDigest: string;
-  executionPlanId: string;
-  executionPlanRevision: number;
-  executionPlanDigest: string;
-  violations: PluginViolation[];
+  runtime:
+    | { state: 'not_prepared'; publicationId: null; reason: string }
+    | { state: 'ready'; publicationId: string; reason?: never };
 }
 
 export interface PluginCatalogFilters {
@@ -465,6 +471,15 @@ export interface PluginActivationView {
 }
 
 export interface InstalledPluginPackage {
+  managedBy?: 'composition' | 'cordis-native';
+  native?: {
+    installationId: string;
+    packageId: string;
+    controlVersion: number;
+    desiredState: string;
+    entryId: string;
+  };
+  cordisDocument?: import('../pluginMarket/display').PluginDisplayDocument;
   installationHandle: string;
   operationHandle: string;
   scope: PluginInstallationScope;
@@ -600,6 +615,8 @@ export interface EffectivePluginConfiguration {
 }
 
 export interface PluginConfigurationView {
+  configurationScope?: 'tenant';
+  applyOutcome?: 'applied' | 'pending' | 'restart-required';
   valuesAvailable?: boolean;
   installationHandle: string;
   packageKey: string;

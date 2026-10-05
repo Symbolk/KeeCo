@@ -501,6 +501,64 @@ describe('gemini generateContent adapter', () => {
 });
 
 describe('provider failure behavior', () => {
+  it('reports an explicit invalid subscription without copying upstream account details or retrying', async () => {
+    const mock = await mockServer((_request, response) =>
+      respondJson(
+        response,
+        {
+          error: {
+            code: 'InvalidSubscription',
+            message: 'account-PRIVATE: expired key sk-private',
+            param: 'private-param'
+          }
+        },
+        400
+      )
+    );
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'sk-private'
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+      () => {
+        throw new Error('expected failure');
+      },
+      (error: unknown) => {
+        expectPublicFailure(error, 'provider_subscription_invalid', [
+          'account-PRIVATE',
+          'sk-private',
+          'private-param'
+        ]);
+        expect((error as Error).message).toContain('订阅无效或已过期');
+        expect((error as ProviderHttpError).status).toBe(400);
+      }
+    );
+    expect(mock.requests).toHaveLength(1);
+  });
+
+  it.each([
+    { error: { code: 'unknown', message: 'InvalidSubscription sk-private' } },
+    { error: { code: 'InvalidSubscription sk-private' } },
+    { error: { code: 'InvalidSubscription', message: 'x'.repeat(9000) } }
+  ])('retains generic status for unknown or oversized errors', async (body) => {
+    const mock = await mockServer((_request, response) => respondJson(response, body, 400));
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'sk-private'
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+      () => {
+        throw new Error('expected HTTP failure');
+      },
+      (error: unknown) => {
+        expectPublicFailure(error, 'provider_http_error', ['sk-private', 'InvalidSubscription']);
+        expect((error as ProviderHttpError).status).toBe(400);
+      }
+    );
+  });
+
   it('reports HTTP errors without leaking the api key or upstream body', async () => {
     const apiKey = 'sk-super-secret-value';
     const mock = await mockServer((_request, response) =>
@@ -708,6 +766,44 @@ describe('streaming SSE', () => {
       finishReason: 'stop',
       usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 }
     });
+  });
+
+  it('lets a long stream finish while it keeps producing, and times out only on silence', async () => {
+    const steady = await mockServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      let sent = 0;
+      const timer = setInterval(() => {
+        sent += 1;
+        if (sent <= 8) {
+          response.write(`data: {"choices":[{"delta":{"content":"${sent}"}}]}\n\n`);
+          return;
+        }
+        clearInterval(timer);
+        response.end('data: {"choices":[{"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+      }, 100);
+    });
+    // 8 chunks over ~900ms, each gap well under the 300ms window.
+    const result = await new OpenAIChatModelAdapter({
+      baseUrl: steady.baseUrl,
+      model: 'm',
+      apiKey: 'k',
+      timeoutMs: 300
+    }).generate({ transcript: [{ role: 'user', content: 'hi' }], tools: [], stream: true });
+    expect(result.content).toBe('12345678');
+
+    const stalled = await mockServer((_request, response) => {
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      response.write('data: {"choices":[{"delta":{"content":"partial"}}]}\n\n');
+      // Then nothing: the provider went silent.
+    });
+    await expect(
+      new OpenAIChatModelAdapter({
+        baseUrl: stalled.baseUrl,
+        model: 'm',
+        apiKey: 'k',
+        timeoutMs: 300
+      }).generate({ transcript: [{ role: 'user', content: 'hi' }], tools: [], stream: true })
+    ).rejects.toMatchObject({ status: 0, code: 'provider_timeout' });
   });
 
   it('keeps usage on stream cancel instead of treating it as zero-cost', async () => {

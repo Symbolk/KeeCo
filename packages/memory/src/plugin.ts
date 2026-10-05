@@ -1,10 +1,10 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import { CoreMemoryService, type CoreMemoryServiceOptions } from './core-memory-service.js';
 import { MemoryService } from './service.js';
 import type { MemoryStoreRepository } from './store.js';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     memory: MemoryServiceHost;
   }

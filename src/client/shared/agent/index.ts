@@ -1,4 +1,5 @@
 export * from './AgentWorkspaceContext';
+export * from './messageRole';
 export { default, default as AgentPage } from './AgentPage';
 export * from './AgentPage';
 export * from './AgentMessageContent';

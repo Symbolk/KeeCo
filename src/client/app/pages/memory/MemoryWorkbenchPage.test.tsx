@@ -63,10 +63,10 @@ vi.mock('./MemoryGraph', () => ({ default: () => <div>记忆图谱</div> }));
 vi.mock('./MemorySessionsPanel', () => ({ default: () => <div>会话轨迹</div> }));
 vi.mock('./MemoryPluginPanel', () => ({ default: () => <div>插件数据</div> }));
 
-function renderPage() {
+function renderPage(path = '/memory/personal') {
   return render(
     <AntdApp>
-      <MemoryRouter initialEntries={['/memory/personal']}>
+      <MemoryRouter initialEntries={[path]}>
         <MemoryWorkbenchPage />
       </MemoryRouter>
     </AntdApp>
@@ -169,6 +169,15 @@ describe('MemoryWorkbenchPage', () => {
     vi.clearAllMocks();
   });
 
+  it('opens the memory section carried from the desktop and retains its sidebar', async () => {
+    renderPage('/memory/personal?section=private');
+    expect(screen.getByRole('heading', { name: '隐私记忆' })).toBeTruthy();
+    expect(await screen.findByText('我不喜欢香菜。')).toBeTruthy();
+    const sidebar = screen.getByRole('navigation', { name: '记忆分类' });
+    fireEvent.click(screen.getByRole('button', { name: '所属团队记忆' }));
+    expect(screen.getByRole('navigation', { name: '记忆分类' })).toBe(sidebar);
+    expect(screen.getByRole('heading', { name: '所属团队记忆' })).toBeTruthy();
+  });
   it('shows the account name without exposing internal user or tenant identifiers', () => {
     const { container } = renderPage();
 
@@ -185,17 +194,19 @@ describe('MemoryWorkbenchPage', () => {
     renderPage();
 
     expect(screen.getByRole('heading', { name: '个人公开记忆' })).toBeTruthy();
-    expect(screen.getAllByRole('tab')).toHaveLength(4);
+    expect(
+      screen.getByRole('navigation', { name: '记忆分类' }).querySelectorAll('button')
+    ).toHaveLength(5);
     expect(await screen.findByText('回答保持简洁。')).toBeTruthy();
     expect(screen.queryByText('我不喜欢香菜。')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: '隐私记忆' }));
+    fireEvent.click(screen.getByRole('button', { name: '隐私记忆' }));
     expect(await screen.findByText('我不喜欢香菜。')).toBeTruthy();
     expect(screen.getAllByRole('textbox')).toHaveLength(1);
-    fireEvent.click(screen.getByRole('tab', { name: '所属团队记忆' }));
+    fireEvent.click(screen.getByRole('button', { name: '所属团队记忆' }));
     expect(await screen.findByText('代码变更必须通过评审。')).toBeTruthy();
     expect(screen.getByText('只读')).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
-    fireEvent.click(screen.getByRole('tab', { name: '全局记忆' }));
+    fireEvent.click(screen.getByRole('button', { name: '全局记忆' }));
     expect(await screen.findByText('遵循安全与合规要求。')).toBeTruthy();
     expect(screen.getByText('只读')).toBeTruthy();
     expect(screen.queryByRole('textbox')).toBeNull();
@@ -230,7 +241,7 @@ describe('MemoryWorkbenchPage', () => {
     });
     hooks.useUpdateSelfCoreMemory.mockReturnValue({ mutateAsync, isPending: false });
     renderPage();
-    fireEvent.click(screen.getByRole('tab', { name: '隐私记忆' }));
+    fireEvent.click(screen.getByRole('button', { name: '隐私记忆' }));
 
     const editor = await screen.findByRole('textbox', { name: '隐私记忆正文' });
     fireEvent.click(editor);

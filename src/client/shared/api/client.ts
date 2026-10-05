@@ -33,7 +33,7 @@ export interface RequestOptions extends Omit<RequestInit, 'body' | 'method'> {
   /** Override the SPA identity for a single request without changing app state. */
   clientApp?: ClientApp;
   /** HTTP method. Control-plane commands default to POST; semantic reads use GET. */
-  method?: 'GET' | 'POST';
+  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
 }
 
 /** Requests stay on the current origin; Edge and the development proxy own routing. */

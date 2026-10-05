@@ -1,4 +1,4 @@
-import { Context, type Plugin } from 'cordis';
+import { Context, type Plugin } from '@keeco/cordis';
 import { expect, it } from 'vitest';
 import type { PluginInstallationRecord, PluginPackageRecord } from '@keeco/plugin-platform';
 import { CordisPluginActivator } from '../apps/api/src/plugin-activator.js';

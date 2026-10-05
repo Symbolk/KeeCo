@@ -1,3 +1,5 @@
+import type { LockedProfile } from '@keeco/plugins';
+
 /** Process-owned Cordis capabilities visible in the market. These entries are
  * informational: installation and rollback remain owned by application
  * composition, so a tenant cannot unload identity, budgets or the run loop. */
@@ -15,7 +17,18 @@ export interface BundledPluginDocument {
     sceneTags: string[];
     contracts: string[];
   };
-  release: null;
+  release: null | {
+    sourceNamespace: 'bundled';
+    releaseId: string;
+    releaseDigest: string;
+    version: string;
+    protocol: 'builtin';
+    delivery: 'builtin-static';
+    compatibility: Record<string, never>;
+    permissionSummary: string[];
+    publishedAt: string;
+    catalogOnly: true;
+  };
   context: {
     kind: 'enterprise';
     installation: 'installed' | 'not-installed';
@@ -25,6 +38,14 @@ export interface BundledPluginDocument {
 }
 
 const definitions: readonly [key: string, name: string, summary: string, tags: string[]][] = [
+  ['foundation', 'Cordis 基础装配', '观察 Cordis 基础作用域的激活与释放。', ['运行', '装配']],
+  ['skills', '技能运行', 'Cordis 插件，装配技能发布、读取及授权服务。', ['技能', '智能体']],
+  [
+    'workflow-runs',
+    '工作流运行',
+    'Cordis 插件，在既有持久账本上驱动工作流图。',
+    ['工作流', '运行']
+  ],
   ['monitor', '运行监测', '记录有界诊断事件并提供运行状态观察。', ['诊断', '运行']],
   ['agent-context', '智能体上下文', '为智能体装配协作、记忆与执行上下文。', ['智能体', '上下文']],
   ['identity', '账户身份', '维护登录账户与会话身份。', ['身份', '账户']],
@@ -43,8 +64,6 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   ['execution-binding', '执行绑定', '解析执行时的资源与插件绑定。', ['智能体', '执行']],
   ['agent-driver', '智能体驱动', '提供受信的模型调用与执行驱动。', ['智能体', '执行']],
   ['agent-loop', 'Agent Loop', '驱动持久 Run、调用与失败恢复。', ['智能体', '执行']],
-  ['orchestration', '协作编排', '协调分支、审批、输入和状态收敛。', ['协作', '编排']],
-  ['collaboration-work', '协作工作', '维护协作事项和成果的工作投影。', ['协作', '事项']],
   ['memory', 'KeeCoMem', '为协作与智能体提供持久记忆。', ['记忆', '协作']],
   ['memory-workbench', '记忆工作台', '管理记忆内容与记忆扩展。', ['记忆', '工作台']],
   ['automation', '自动任务', '安排定时任务并从持久账本恢复执行。', ['自动化', '定时']],
@@ -74,12 +93,15 @@ const keyByEntryId: Readonly<Record<string, string>> = {
 /** Every row comes from the running Loader profile; metadata cannot invent installation state. */
 export function bundledPluginCatalog(
   rows: readonly { id: string; name: string; active: boolean }[],
-  unavailableKeys: ReadonlySet<string> = new Set()
+  unavailableKeys: ReadonlySet<string> = new Set(),
+  published: { profile: LockedProfile; createdAt: string; ready: boolean } | null = null
 ): BundledPluginDocument[] {
   const metadata = new Map(
     definitions.map(([key, name, summary, tags]) => [key, { name, summary, tags }])
   );
   const seen = new Set<string>();
+  const apiEntries = new Set(published?.profile.deployment?.apiEntryIds ?? []);
+  const pins = new Map(published?.profile.artifacts.map((pin) => [pin.name, pin]) ?? []);
   return rows.map((row) => {
     const key = keyByEntryId[row.id] ?? row.id.replace(/^keeco-/, '');
     if (seen.has(key)) throw new Error(`Duplicate market projection for ${key}`);
@@ -89,6 +111,7 @@ export function bundledPluginCatalog(
       summary: 'KeeCo 内置 Cordis 能力。',
       tags: ['内置', '能力']
     };
+    const pin = row.active && apiEntries.has(row.id) ? pins.get(row.name) : undefined;
     return {
       schemaVersion: 'tlaic.plugin.display/v1',
       product: {
@@ -103,11 +126,28 @@ export function bundledPluginCatalog(
         sceneTags: display.tags,
         contracts: ['cordis.service']
       },
-      release: null,
+      release:
+        pin && published
+          ? {
+              sourceNamespace: 'bundled',
+              releaseId: published.profile.publicationId,
+              releaseDigest: pin.digest,
+              version: pin.version,
+              protocol: 'builtin',
+              delivery: 'builtin-static',
+              compatibility: {},
+              permissionSummary: [],
+              publishedAt: published.createdAt,
+              catalogOnly: true
+            }
+          : null,
       context: {
         kind: 'enterprise',
         installation: row.active ? 'installed' : 'not-installed',
-        health: row.active && !unavailableKeys.has(key) ? 'available' : 'unavailable'
+        health:
+          row.active && !unavailableKeys.has(key) && (published?.ready ?? true)
+            ? 'available'
+            : 'unavailable'
       },
       actions: []
     };

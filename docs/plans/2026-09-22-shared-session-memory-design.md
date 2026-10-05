@@ -1,6 +1,13 @@
 # 多端共享会话与记忆：产品主线修订
 
 > **统一入口：** 产品流程、自动配置补齐、持续同步、共享及协作、工程交付与验收以[多端统一产品及实施规格](2026-09-22-multi-device-product-spec.md)为准。本篇保留为专题依据；此前分轮追加的优先级或阶段描述与统一规格冲突时不再生效。
+>
+> **2026-10-01 已被取代的条目（正文保留为历史依据，实施时不得照做）：**
+> - 1.1 节“优先复用现有 collaboration 的成员、消息、运行和共享上下文”、第 4 节“适配 Agent conversation/协作会话”和源码依据中的 `packages/collaboration`、`collaboration-ws.ts`：改为统一 Session（participants / admission / events / delegation），见 [Harness Session 总设计](2026-09-29-harness-session-system-design.md)。
+> - “官方 Cordis 受信插件”：改为仓库本地内核与 `packages/plugins` 预注册装配。
+> - “原 `src/client` 保持不变”：统一 Session 范围内允许按 `CLAUDE.md` 调整数据流。
+> - “完整 Node 服务继续复用既有 PG”：个人电脑默认为 SQLite 轻量节点，见[本地存储分层](2026-10-01-local-storage-tiers-design.md)。
+> - SS0—SS3 / EX1：按[产品规格第 10 节对照表](2026-09-22-multi-device-product-spec.md#10-可执行交付清单)归入 D0—D4。
 
 状态：**已按用户方向修订，待实现与验收**。本稿优先于此前个人设备网络、接入体验和 N0—N5 计划中“首期跨设备委派”的安排。核心目标是同一协作/会话与授权记忆连续可用，用户可按任务选择手机、电脑或企业云端负责执行。共享接入是基础交付；受控执行位置选择是下一项明确产品能力，不能将手机永久限定为查看端，也不要求所有设备同时分工。运行中热迁移、多主记忆与自动全网调度继续不作为前置。
 

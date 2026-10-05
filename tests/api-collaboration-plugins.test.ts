@@ -2,6 +2,7 @@ import type { AgentPluginView, PluginAudience } from '@keeco/agent-platform';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { registerCollaborationPluginRoutes } from '../apps/api/src/collaboration-plugins.js';
+import type { CordisPluginDocument } from '../apps/api/src/cordis-plugin-catalog.js';
 import { configSchema } from '@keeco/config';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -24,15 +25,51 @@ const VIEW: AgentPluginView = {
   definitionRevisionDigest: `sha256:${'c'.repeat(64)}`,
   interfaceSchemaDigest: `sha256:${'d'.repeat(64)}`,
   operations: ['document.read', 'document.write'],
-  protocol: 'mcp'
+  protocol: 'builtin'
 };
 
-async function server(catalog: Parameters<typeof registerCollaborationPluginRoutes>[1]['catalog']) {
+/** One live bundled-Office Cordis document backing VIEW's execution entry. */
+const OFFICE_DOCUMENT: CordisPluginDocument = {
+  schemaVersion: 'tlaic.plugin.display/v1' as const,
+  product: {
+    sourceNamespace: 'bundled',
+    packageKey: 'office',
+    name: 'Office',
+    summary: '在 Document 中创建、检查和修改 Office 文件。',
+    publisher: 'KeeCo',
+    publisherOrigin: 'first-party' as const,
+    distributionSource: 'bundled' as const,
+    delivery: 'builtin-static' as const,
+    sceneTags: ['文档', 'Office'],
+    contracts: []
+  },
+  release: null,
+  context: {
+    kind: 'enterprise' as const,
+    installation: 'installed' as const,
+    health: 'available' as const,
+    configuration: 'optional' as const
+  },
+  native: {
+    installationId: 'inst-1',
+    packageId: 'office',
+    controlVersion: 1,
+    desiredState: 'enabled',
+    entryId: 'office'
+  },
+  actions: []
+};
+
+async function server(
+  catalog: Parameters<typeof registerCollaborationPluginRoutes>[1]['catalog'],
+  cordis?: Parameters<typeof registerCollaborationPluginRoutes>[1]['cordis']
+) {
   const { default: Fastify } = await import('fastify');
   const app: FastifyInstance = Fastify({ logger: false });
   cleanup.push(() => app.close());
   registerCollaborationPluginRoutes(app, {
     catalog,
+    ...(cordis !== undefined ? { cordis } : {}),
     workspaceId: 'workspace-1',
     resolveActor: () => ({ tenantId: 'tenant-1', userId: 'user-1' })
   });
@@ -51,13 +88,16 @@ describe('collaboration plugin catalog route', () => {
 
   it('projects live plugin facts to the unchanged frontend contract on both paths', async () => {
     const audiences: PluginAudience[] = [];
-    const app = await server({
-      async listPlugins(audience, limit) {
-        audiences.push(audience);
-        expect(limit).toBe(200);
-        return [VIEW];
-      }
-    });
+    const app = await server(
+      {
+        async listPlugins(audience, limit) {
+          audiences.push(audience);
+          expect(limit).toBe(200);
+          return [VIEW];
+        }
+      },
+      async () => [OFFICE_DOCUMENT]
+    );
     for (const url of ['/api/v1/collaboration-plugins', '/api/runtime/v1/collaboration-plugins']) {
       const response = await app.inject({ url });
       expect(response.statusCode).toBe(200);
@@ -65,19 +105,22 @@ describe('collaboration plugin catalog route', () => {
         items: [
           expect.objectContaining({
             id: 'plugin-office',
+            cordisIdentity: 'cordis:bundled:office:inst-1',
             installationHandle: 'inst-1',
-            packageKey: 'keeco.office',
+            installationControlVersion: 1,
+            configurationScope: 'tenant',
+            packageKey: 'office',
             pluginKey: 'plugin-office',
-            contract: 'plugin.invoke',
+            contract: 'harness.tool.v1',
             category: 'tool',
             name: 'Office',
             availability: 'ready',
-            configurationStatus: 'not_required',
+            configurationStatus: 'active',
             configurationRevision: VIEW.projectionDigest,
             selectable: true,
             abilities: [
-              { id: 'document.read', kind: 'tool', effect: 'external' },
-              { id: 'document.write', kind: 'tool', effect: 'external' }
+              { id: 'document.read', kind: 'tool', effect: 'execute' },
+              { id: 'document.write', kind: 'tool', effect: 'execute' }
             ]
           })
         ]
@@ -104,21 +147,24 @@ describe('collaboration plugin catalog route', () => {
     const response = await app.inject({ url: '/api/v1/collaboration-plugins' });
     expect(response.statusCode).toBe(503);
     expect(response.json()).toMatchObject({
-      error: { code: 'collaboration_plugin_catalog_unavailable' }
+      error: { code: 'session_plugin_catalog_unavailable' }
     });
   });
 
   it('reports a failed live projection as unavailable instead of an empty plugin list', async () => {
-    const app = await server({
-      async listPlugins() {
-        throw new Error('private provider failure');
-      }
-    });
+    const app = await server(
+      {
+        async listPlugins() {
+          throw new Error('private provider failure');
+        }
+      },
+      async () => [OFFICE_DOCUMENT]
+    );
     for (const url of ['/api/v1/collaboration-plugins', '/api/runtime/v1/collaboration-plugins']) {
       const response = await app.inject({ url });
       expect(response.statusCode).toBe(503);
       expect(response.json()).toMatchObject({
-        error: { code: 'collaboration_plugin_catalog_unavailable' }
+        error: { code: 'session_plugin_catalog_unavailable' }
       });
       expect(response.body).not.toContain('private provider failure');
       expect(response.body).not.toContain('"items"');

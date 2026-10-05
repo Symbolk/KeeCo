@@ -10,7 +10,7 @@ import {
   createInitialAgentSpec,
   createInitialWorkflowSpec,
   createRunnableWorkflowSpec,
-  createRunnableAssistantSpec
+  createRunnableAgentSpec
 } from '@tlaic/shared/authoring/agentWorkflow/model/agentDraftFactory';
 import AgentWorkbenchPage, {
   resolveAgentWorkbenchKind,
@@ -19,7 +19,7 @@ import AgentWorkbenchPage, {
 
 const renderSharedAgentPage = vi.hoisted(() => vi.fn());
 
-const conversationalSpec = createRunnableAssistantSpec({
+const conversationalSpec = createRunnableAgentSpec({
   key: 'support-agent',
   name: '支持智能体',
   goal: '回答支持问题',
@@ -246,6 +246,12 @@ const membersGovernanceFixture = {
 vi.mock('@tlaic/shared/hooks', () => ({
   useAgent: () => projectQueryResult,
   useWorkflow: () => projectQueryResult,
+  useWorkflowApprovers: () => ({
+    data: membersGovernanceFixture,
+    isLoading: false,
+    error: null,
+    refetch: vi.fn()
+  }),
   useAgents: () => ({
     data: agentsFixture,
     isLoading: false,
@@ -903,7 +909,7 @@ describe('AgentWorkbenchPage', () => {
         pluginProjectsQueryOptions.mock.calls.some(([options]) => options?.enabled === true)
       ).toBe(true)
     );
-    expect(await screen.findByText('记忆（KeeCoMem） · memory')).toBeTruthy();
+    expect(await screen.findByText('记忆（KeeCoMem）')).toBeTruthy();
     expect(screen.queryByText(/^memory$/)).toBeNull();
   });
 
@@ -1542,7 +1548,7 @@ describe('AgentWorkbenchPage', () => {
     renderWorkbench('/tenant/workflow?tid=tenant-1&id=project-1');
 
     expect(await screen.findByRole('button', { name: '自动整理节点' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'AI 草稿助手' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '生成草稿建议' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '更多画布操作' })).toBeNull();
   });
 

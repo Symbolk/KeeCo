@@ -1,3 +1,4 @@
+import { cordisAgentItems, type CordisCatalogReader } from './cordis-plugin-views.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AgentPlatformError,
@@ -20,6 +21,7 @@ import {
 
 export interface AgentPluginRouteOptions {
   catalog: PluginCatalog | null;
+  cordis?: CordisCatalogReader;
   authorize: (
     actor: { tenantId: string; userId: string },
     permission: 'workspace.access' | 'usage.view_self'
@@ -69,7 +71,7 @@ export function registerAgentPluginRoutes(
   const listPlugins = async (request: FastifyRequest, reply: FastifyReply, aliasScope?: 'own') => {
     const who = await resolveActor(request);
     // Legacy order: the nil-port 503 fires before query parsing.
-    if (!catalog) {
+    if (!catalog && !options.cordis) {
       return fail(
         reply,
         request,
@@ -106,19 +108,33 @@ export function registerAgentPluginRoutes(
       }
       limit = Number.parseInt(raw, 10);
     }
+    if (options.cordis && (!Number.isSafeInteger(limit) || limit < 0))
+      return fail(
+        reply,
+        request,
+        400,
+        'plugin_catalog_query_invalid',
+        'Plugin catalog query is invalid.'
+      );
     try {
       // The identity model has no workspace scopes yet; the audience carries
       // an empty scope list (documented deviation from the legacy principal
       // WorkspaceScope wiring).
-      const views = await catalog.listPlugins(
-        {
-          tenantId: who.tenantId,
-          userId: who.userId,
-          workspaceIds: [],
-          includeAllScopes: scope === 'all'
-        },
-        limit
-      );
+      const views = catalog
+        ? await catalog.listPlugins(
+            {
+              tenantId: who.tenantId,
+              userId: who.userId,
+              workspaceIds: [],
+              includeAllScopes: scope === 'all'
+            },
+            options.cordis ? 0 : limit
+          )
+        : [];
+      if (options.cordis) {
+        const items = cordisAgentItems(await options.cordis(who), views);
+        return reply.send({ data: limit > 0 ? items.slice(0, limit) : items });
+      }
       return reply.send({ data: views.map(toPluginView) });
     } catch (error) {
       if (error instanceof AgentPlatformError && error.code === 'plugin_catalog_query_invalid') {
@@ -127,6 +143,14 @@ export function registerAgentPluginRoutes(
       if (error instanceof AgentPlatformError && error.code === 'plugin_catalog_unavailable') {
         return fail(reply, request, 503, error.code, error.message);
       }
+      if (options.cordis)
+        return fail(
+          reply,
+          request,
+          503,
+          'plugin_catalog_unavailable',
+          'Cordis plugin catalog is unavailable.'
+        );
       throw error;
     }
   };

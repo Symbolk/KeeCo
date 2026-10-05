@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import Fastify from 'fastify';
-import { Context } from 'cordis';
+import { Context } from '@keeco/cordis';
 import { configSchema } from '@keeco/config';
 import { IdentityService, InMemoryIdentityStore, LoginThrottle } from '@keeco/identity';
 import {
@@ -26,7 +26,7 @@ const identity = () =>
     throttle: new LoginThrottle({ maxAttempts: 10, lockoutMs: 60000 })
   });
 
-it('registers personal collaborations in their tenant and isolates every native read', async () => {
+it('keeps the retired collaboration surface tenant-uniform on the boundary (no leak, no lane)', async () => {
   const auth = identity();
   const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }), {
     identity: auth
@@ -45,33 +45,41 @@ it('registers personal collaborations in their tenant and isolates every native 
   const a = await register('isolation-a@example.test');
   const b = await register('isolation-b@example.test');
   const cookie = (token: string) => `${configSchema.parse({}).identity.cookieName}=${token}`;
-  const created = await built.app.inject({
-    method: 'POST',
-    url: '/api/v1/collaborations',
-    headers: { cookie: cookie(a.sessionToken) },
-    payload: { kind: 'group', purpose: 'general', title: 'private', ownerId: a.user.id }
-  });
-  expect(created.statusCode).toBe(201);
-  const record = created.json().collaboration;
-  expect(record.tenantId).toBe(a.user.tenantId);
-  const base = `/api/v1/collaborations/${record.collaborationId}`;
-  for (const suffix of ['', '/messages', '/participants', '/events', '/events/stream']) {
-    const denied = await built.app.inject({
-      url: base + suffix,
-      headers: { cookie: cookie(b.sessionToken) }
+  // US11 slice (a): the v1 collaboration family resolves through the
+  // session-backed compat layer, which needs the database. Cross-tenant
+  // isolation of the LIVE surface (tenant-scoped resolve + membership gates)
+  // is pinned by tests/api-collaborations.pg.test.ts; what this no-database
+  // regression keeps proving is the boundary itself: neither tenant's cookie
+  // extracts a different answer — the uniform refusal carries no per-tenant
+  // existence information, and no lane answers as if it had data.
+  // With identity wired the global guard owns the boundary first: an
+  // anonymous caller gets the honest 401 before any route (auth precedes
+  // availability on a protected prefix), never a peek at the 503 beneath.
+  const anonymous = await built.app.inject({ url: '/api/v1/collaborations' });
+  expect(anonymous.statusCode).toBe(401);
+  expect(anonymous.json().error.code).toBe('E100002'); // the guard's auth-required envelope
+  for (const token of [a.sessionToken, b.sessionToken]) {
+    const list = await built.app.inject({
+      url: '/api/v1/collaborations',
+      headers: { cookie: cookie(token) }
     });
-    expect(denied.statusCode, suffix).toBe(404);
+    expect(list.statusCode).toBe(503);
+    expect(list.json().error.code).toBe('COLLABORATION_SURFACE_UNAVAILABLE');
+    const detail = await built.app.inject({
+      url: '/api/v1/collaborations/colb_missing00',
+      headers: { cookie: cookie(token) }
+    });
+    expect(detail.statusCode).toBe(503);
+    expect(detail.json().error.code).toBe('COLLABORATION_SURFACE_UNAVAILABLE');
+    const create = await built.app.inject({
+      method: 'POST',
+      url: '/api/v1/collaborations',
+      headers: { cookie: cookie(token) },
+      payload: { kind: 'group', purpose: 'general', title: 'private', ownerId: 'whoever' }
+    });
+    expect(create.statusCode).toBe(503);
+    expect(create.json().error.code).toBe('COLLABORATION_SURFACE_UNAVAILABLE');
   }
-  const otherList = await built.app.inject({
-    url: '/api/v1/collaborations',
-    headers: { cookie: cookie(b.sessionToken) }
-  });
-  expect(otherList.json().collaborations).toEqual([]);
-  const ownList = await built.app.inject({
-    url: '/api/v1/collaborations',
-    headers: { cookie: cookie(a.sessionToken) }
-  });
-  expect(ownList.json().collaborations).toHaveLength(1);
 });
 
 it('does not shadow a personal password with an organization account of the same email', async () => {

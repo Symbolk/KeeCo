@@ -108,7 +108,7 @@ export class InMemorySkillStore implements SkillStore {
       revisionNumber: number
     ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
     skipIfLatestDigest?: string;
-    expectedLatestRevisionId?: string;
+    expectedLatestRevisionId?: string | null;
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     const skill = this.mustSkill(input.tenantId, input.skillId);
     if (skill.status !== 'active') {

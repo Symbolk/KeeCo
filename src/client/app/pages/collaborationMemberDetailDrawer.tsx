@@ -1,7 +1,7 @@
 import { CollaborationDetailPanel as Drawer } from './CollaborationDetailPanel';
 import { Dropdown, Empty, Skeleton, Tabs } from 'antd';
 import type { MatterView, UserDTO } from '@tlaic/shared/api';
-import { NameAvatar, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+import { CatalogItem, NameAvatar, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
 import { useCollaborationMemory } from '@tlaic/shared/hooks';
 import {
   Bot,
@@ -21,6 +21,7 @@ import {
   mattersLedByCollaborationMember,
   type CollaborationMemberDisplay
 } from './collaborationMemberModel';
+import './collaborationCatalogList.css';
 
 const MATTER_STATE_LABELS: Record<MatterView['state'], string> = {
   draft: '草稿',
@@ -162,7 +163,7 @@ export function CollaborationMemberDetailDrawer({
         ) : null}
 
         <Tabs
-          className="collaboration-member-drawer-tabs"
+          className="collaboration-member-drawer-tabs app-page-tabs"
           defaultActiveKey="overview"
           items={[
             {
@@ -328,22 +329,21 @@ export function CollaborationMemberDetailDrawer({
               label: '参与的事项',
               children:
                 ledMatters.length > 0 ? (
-                  <ul className="collaboration-member-item-list">
+                  <div className="collaboration-catalog-list" data-layout="list">
                     {ledMatters.map((matter) => (
-                      <li key={matter.matterId}>
-                        <span className="collaboration-member-item-icon" aria-hidden>
-                          <ListTodo size={15} />
-                        </span>
-                        <div className="collaboration-member-item-copy">
-                          <strong>{matter.title}</strong>
-                          <small>{matter.description || MATTER_STATE_LABELS[matter.state]}</small>
-                        </div>
-                        <span className="collaboration-member-item-meta">
-                          {MATTER_STATE_LABELS[matter.state]}
-                        </span>
-                      </li>
+                      <CatalogItem
+                        key={matter.matterId}
+                        item={{
+                          title: matter.title,
+                          description: matter.description || '暂无事项说明',
+                          icon: <ListTodo size={20} aria-hidden />,
+                          source: member.name,
+                          status: MATTER_STATE_LABELS[matter.state],
+                          tags: ['事项']
+                        }}
+                      />
                     ))}
-                  </ul>
+                  </div>
                 ) : (
                   <Empty description="暂无由该成员负责的事项" />
                 )
@@ -357,31 +357,33 @@ export function CollaborationMemberDetailDrawer({
                     <p className="collaboration-member-drawer-note">
                       本协作内与该成员相关的近期成果。
                     </p>
-                    <ul className="collaboration-member-item-list">
+                    <div className="collaboration-catalog-list" data-layout="list">
                       {references.slice(0, 12).map((item) => (
-                        <li key={item.id}>
-                          <span className="collaboration-member-item-icon" aria-hidden>
-                            <FileText size={15} />
-                          </span>
-                          <div className="collaboration-member-item-copy">
-                            <strong>{item.title}</strong>
-                            <small>
-                              {REFERENCE_KIND_LABELS[item.kind]}
-                              {item.summary ? ` · ${item.summary}` : ''}
-                            </small>
-                          </div>
-                          {onPreviewReference ? (
-                            <button
-                              type="button"
-                              className="collaboration-member-item-open"
-                              onClick={() => onPreviewReference(item)}
-                            >
-                              查看
-                            </button>
-                          ) : null}
-                        </li>
+                        <CatalogItem
+                          key={item.id}
+                          item={{
+                            title: item.title,
+                            description: item.summary || '暂无成果摘要',
+                            icon: <FileText size={20} aria-hidden />,
+                            source: REFERENCE_KIND_LABELS[item.kind],
+                            tags: ['成果']
+                          }}
+                          ariaLabel={`查看成果 ${item.title}`}
+                          onOpen={onPreviewReference ? () => onPreviewReference(item) : undefined}
+                          actions={
+                            onPreviewReference ? (
+                              <button
+                                type="button"
+                                className="collaboration-member-item-open"
+                                onClick={() => onPreviewReference(item)}
+                              >
+                                查看
+                              </button>
+                            ) : undefined
+                          }
+                        />
                       ))}
-                    </ul>
+                    </div>
                   </>
                 ) : (
                   <Empty description="本协作暂无相关成果" />

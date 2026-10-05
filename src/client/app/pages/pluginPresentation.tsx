@@ -1,4 +1,5 @@
 import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api';
+import type { CatalogItemData } from '@tlaic/shared/ui';
 import {
   PluginAvatar,
   PluginContractTag,
@@ -30,6 +31,38 @@ export function PluginGlyph({
   size?: number;
 }) {
   return <PluginAvatar plugin={plugin} size={size} className="plugin-icon" />;
+}
+
+/** One catalog projection for the market selector and every collaboration plugin list. */
+export function executionPluginCatalogItemData(
+  plugin: ExecutionPluginCatalogItemView,
+  state?: string
+): CatalogItemData {
+  const configuration = pluginConfigurationLabel(plugin);
+  const availability = pluginAvailabilityLabel(plugin);
+  const needsAttention = pluginConfigurationNeedsAttention(plugin);
+  const platformManaged =
+    plugin.availability === 'ready' &&
+    !plugin.selectable &&
+    plugin.statusDetail === 'plugin_managed_by_platform';
+  const status =
+    (needsAttention ? configuration : null) ||
+    availability ||
+    state ||
+    (plugin.availability === 'ready' ? '可用' : '暂不可用');
+  return {
+    title: plugin.name,
+    description: plugin.summary || '为协作提供工具与能力。',
+    icon: <PluginGlyph plugin={plugin} size={22} />,
+    source: plugin.providerName || '协作能力',
+    status,
+    tags: [
+      pluginCategoryLabel(plugin),
+      ...(state && state !== status ? [state] : []),
+      ...(configuration && !needsAttention && configuration !== status ? [configuration] : []),
+      ...(platformManaged ? ['平台管理'] : [])
+    ]
+  };
 }
 
 export function ExecutionPluginFacts({

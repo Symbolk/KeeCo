@@ -51,7 +51,7 @@ async function createViaApi(app: FastifyInstance, title = '季度复盘'): Promi
     url: '/api/self/v1/matters',
     payload: { title }
   });
-  expect(response.statusCode).toBe(201);
+  expect(response.statusCode, response.body).toBe(201);
   return response.json().matterId as string;
 }
 
@@ -63,7 +63,7 @@ describe('matter REST wiring (in-memory store)', () => {
       url: '/api/self/v1/matters',
       payload: { title: '季度复盘', description: '  Q3  ' }
     });
-    expect(response.statusCode).toBe(201);
+    expect(response.statusCode, response.body).toBe(201);
     const body = response.json();
     expect(body).toMatchObject({
       kind: 'general',
@@ -593,13 +593,34 @@ describe('matter REST wiring (in-memory store)', () => {
 const databaseConfig = resolve('.local/test-database.yaml');
 const describePg = existsSync(databaseConfig) ? describe : describe.skip;
 
+async function isolatedMatterConfig() {
+  const config = await loadConfig(databaseConfig);
+  if (!config.database) throw new Error('Integration database is not configured');
+  const schema = `matter_api_${randomBytes(8).toString('hex')}`;
+  const database = { ...config.database, schema };
+  cleanup.push(async () => {
+    const pool = createPool(database, () => {});
+    try {
+      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    } finally {
+      await pool.end();
+    }
+  });
+  return { ...config, database };
+}
+
 describePg('matter wiring (PostgreSQL + session identity)', () => {
   it('serves the full board lifecycle behind the session guard', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
+    const fileConfig = await isolatedMatterConfig();
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const setup = createPool(fileConfig.database, () => {});
     try {
       await migrate(setup, resolve('migrations'), fileConfig.database.schema);
+      // Legacy identities still require a live work context. Seed it here,
+      // rather than depending on another test creating the shared tenant.
+      await setup.query(
+        "INSERT INTO identity_tenants (id, name, status, kind) VALUES ('local', 'Matter test', 'active', 'organization') ON CONFLICT DO NOTHING"
+      );
     } finally {
       await setup.end();
     }
@@ -663,7 +684,7 @@ describePg('matter wiring (PostgreSQL + session identity)', () => {
       headers: { cookie },
       payload: { title: `迁移验证 ${runId}`, description: 'PG 全链路' }
     });
-    expect(created.statusCode).toBe(201);
+    expect(created.statusCode, created.body).toBe(201);
     const matterId = created.json().matterId as string;
     const board = await built.app.inject({ url: '/api/self/v1/matters', headers: { cookie } });
     expect(board.statusCode).toBe(200);
@@ -837,11 +858,16 @@ describePg('matter wiring (PostgreSQL + session identity)', () => {
   });
 
   it('serves structured facts and evidence replay end to end', async () => {
-    const fileConfig = await loadConfig(databaseConfig);
+    const fileConfig = await isolatedMatterConfig();
     if (!fileConfig.database) throw new Error('Integration database is not configured');
     const setup = createPool(fileConfig.database, () => {});
     try {
       await migrate(setup, resolve('migrations'), fileConfig.database.schema);
+      // Legacy identities still require a live work context. Seed it here,
+      // rather than depending on another test creating the shared tenant.
+      await setup.query(
+        "INSERT INTO identity_tenants (id, name, status, kind) VALUES ('local', 'Matter test', 'active', 'organization') ON CONFLICT DO NOTHING"
+      );
     } finally {
       await setup.end();
     }
@@ -894,7 +920,7 @@ describePg('matter wiring (PostgreSQL + session identity)', () => {
         headers: { cookie },
         payload: { title }
       });
-      expect(response.statusCode).toBe(201);
+      expect(response.statusCode, response.body).toBe(201);
       return response.json().matterId as string;
     };
     const sourceId = await createMatter(`来源 ${runId}`);

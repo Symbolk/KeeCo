@@ -1,0 +1,119 @@
+{
+  "reviewDate": "2026-09-29",
+  "method": "static code review and reading existing P16 evidence; no project checks executed",
+  "files": {
+    "packages/execution-plane/src/harness/runs.ts": {
+      "sha256": "3de7f5a4fb3ac77b0b6128e3ce602d182c9a46c01291be58dbef230c3bb90fb7",
+      "matchesP16Snapshot": true
+    },
+    "packages/plugin-platform/src/harness-port.ts": {
+      "sha256": "6a9d9f3284b30fbcbdb59b18c563414d77f7218cd1575312c01898bf4e72df1f",
+      "matchesP16Snapshot": true
+    },
+    "packages/harness/src/lifecycle.ts": {
+      "sha256": "f4e42655f04061c30cdbe748fe429752030b154bade1d169f0fd8cef725a7cf0",
+      "matchesP16Snapshot": true
+    },
+    "packages/harness/src/host.ts": {
+      "sha256": "208e5d9e83d2371de1ec2601d318a100315579b9c3212743383ecc2729e8e625",
+      "matchesP16Snapshot": true
+    },
+    "packages/harness/src/runtime/agent-loop.ts": {
+      "sha256": "94c9784d0c0667a3a89ee709c4255c4b7e8bbb2d8a9f4f62b49dd90897ef6a6d",
+      "matchesP16Snapshot": true
+    },
+    "packages/plugin-platform/src/run-ledger.ts": {
+      "sha256": "9755260971eac07112d9deae9f7d86fb914f71b8eed9f2040f711bbf4aa92d3b",
+      "matchesP16Snapshot": true
+    },
+    "packages/execution-plane/src/harness/workflow-runtime.ts": {
+      "sha256": "d9981f7cd0119f8e213eca865e71c01bb89772c33c85e3d9e9d820fc56dfc6a3",
+      "matchesP16Snapshot": true
+    },
+    "apps/api/src/runtime-executions.ts": {
+      "sha256": "26d65fd5bf545c97e8b14d053aab72a68a6355e9f05fe5e4eca38874412ad915",
+      "matchesP16Snapshot": true
+    },
+    "migrations/0153_runtime_input_confirmation.sql": {
+      "sha256": "abbbd48677accecde6c47cfb6134768916ac7f7a22d8af137b1684ffd7cfab47",
+      "matchesP16Snapshot": true
+    },
+    "tests/runtime-independence.pg.test.ts": {
+      "sha256": "16ac1cf793a92ab845ad5dc02d87449fa951519c46c384baa95413867c0cd343",
+      "matchesP16Snapshot": true
+    },
+    "package-lock.json": {
+      "sha256": "c8b99ab2209cc2dcf97eda52bface7b8c6d1ee15dec90baeb4a179636aa1c9aa",
+      "matchesP16Snapshot": true
+    }
+  },
+  "recordedP16Results": {
+    "numTotalTests": 4267,
+    "numPassedTests": 4186,
+    "numFailedTests": 6,
+    "numPendingTests": 75,
+    "success": false
+  },
+  "reportedLockSha256": "6791adb78d40b47fe7ce3a06f67547a3f2277eec759acf03533f7bf4fcd7ca0b",
+  "repair": {
+    "date": "2026-09-29",
+    "report": "KEECO-RUNTIME-REPAIR-20260929.md",
+    "audit": ".local/verification-cr-20260929/latest-evidence-audit.json",
+    "targetedLatest": {
+      "suiteCount": 13,
+      "counts": {
+        "passed": 63
+      },
+      "reports": ["targeted-clean.json", "profile-final-02.json"]
+    },
+    "latestBackendCounts": {
+      "passed": 4215,
+      "skipped": 75,
+      "failed": 7
+    },
+    "fullRun": {
+      "numTotalTests": 4296,
+      "numPassedTests": 4202,
+      "numFailedTests": 19,
+      "numPendingTests": 75,
+      "success": false
+    },
+    "status": {
+      "CR01": "fixed-and-targeted-verified",
+      "CR02": "fixed-and-targeted-verified",
+      "CR03": "fixed-and-targeted-verified",
+      "CR04": "fixed-and-targeted-verified",
+      "CR05": "fixed-and-upgrade-verified",
+      "CR06": "required-interaction-paths-verified-full-business-adaptation-partial",
+      "CR07": "file-level-coverage-claim-withdrawn-scenario-audit-incomplete"
+    },
+    "deployed": false,
+    "currentSourceHashes": {
+      "packages/execution-plane/src/harness/runs.ts": "f74c40c8fe1d4103e875195e82c3bb019a1d02b9536b966a350cfa4cdfe51d21",
+      "packages/plugin-platform/src/harness-port.ts": "12d8ca02387cb6297adba65f60efc5b532ab20bd1ab6136b06d9f792f5e3132a",
+      "packages/harness/src/lifecycle.ts": "3405cfbea3408d6c16763afe5bcb4229b8f85f9185f6278a3d99a515f6349272",
+      "packages/harness/src/host.ts": "208e5d9e83d2371de1ec2601d318a100315579b9c3212743383ecc2729e8e625",
+      "packages/harness/src/runtime/agent-loop.ts": "4c1e4331e2047657091c35272ba34154edfcf8a7d2b582f172dde8ac12ad45e9",
+      "packages/plugin-platform/src/run-ledger.ts": "df8f4477840cc29f99d081f0df0ea122e95c3102db3448e580e83fad4fa7d0d8",
+      "packages/execution-plane/src/harness/workflow-runtime.ts": "95e6a6b7210b9274392260f52c1b6046baf503e64ffdcf09979fea097264bc47",
+      "apps/api/src/runtime-executions.ts": "5c585650291668c26a86026b763b1aac5f3a7dfe8344884410ae03941b0bd3a4",
+      "migrations/0153_runtime_input_confirmation.sql": "abbbd48677accecde6c47cfb6134768916ac7f7a22d8af137b1684ffd7cfab47",
+      "tests/runtime-independence.pg.test.ts": "7945ed6aef56bb473806a1315a0369a81f1770a8f578239b8541305c7ffdbc69",
+      "package-lock.json": "c8b99ab2209cc2dcf97eda52bface7b8c6d1ee15dec90baeb4a179636aa1c9aa",
+      "packages/execution-plane/src/harness/workflow-interactions.ts": "6ae8a008955c416dfec993ba0cf477654a7d7c084eb0ca98423ab83f84efa6f5",
+      "packages/agent-runtime/src/graph/run.ts": "0ccfc2368f5c0b0d98643ecf8a71bbaba4dc8e63d36fa7e2d1ae3a25206ec5a6",
+      "packages/agent-runtime/src/store/pg.ts": "99d6ae1c2d50fe9274a083b37e2a66821c7e730367ca64bcddba07ac731344a5",
+      "packages/agent-runtime/src/store/memory.ts": "b0f0e6557d5ca3220b68d0788d753fd2c1b752e3c58c0cd11c564c20b113b9eb",
+      "migrations/0161_runtime_input_processing_evidence.sql": "41d6355f45ea42da8dfa4e490fc9638db1f882fc2351f0ded8365dc05660d8b1",
+      "migrations/0162_workflow_runtime_interactions.sql": "76adc716daf4c7cae6d636fe92e02e0ba1df3829c0abf8217277ab97224c35d5"
+    },
+    "finalRepairRun": {
+      "source": "repair-final-single-run.json",
+      "suiteCount": 17,
+      "passed": 80,
+      "failed": 0,
+      "skipped": 0
+    }
+  },
+  "verifiedCurrentLockSha256": "c8b99ab2209cc2dcf97eda52bface7b8c6d1ee15dec90baeb4a179636aa1c9aa"
+}

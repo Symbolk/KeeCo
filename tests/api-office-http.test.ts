@@ -8,8 +8,13 @@ import {
   type DocumentAttachment,
   type DocumentAttachments
 } from '@keeco/document';
-import { ComputeHost, OfficeService } from '@keeco/office';
-import { registerAgentAttachmentRoutes } from '../apps/api/src/agent-attachments.js';
+import { ComputeHost, OfficeService, createOfficePlugin } from '@keeco/office';
+import { Context } from '@keeco/cordis';
+import { DocxFormatEngine } from '../packages/office/src/docx-format.js';
+import {
+  registerAgentAttachmentRoutes,
+  type AgentAttachmentRouteOptions
+} from '../apps/api/src/agent-attachments.js';
 import {
   OFFICE_HTTP_INSTALLATION,
   createOfficePluginToolInvoker,
@@ -61,7 +66,8 @@ async function officeApp(
   callbacks?: {
     revision: Parameters<typeof createOfficePluginToolInvoker>[1];
     failure: () => void;
-  }
+  },
+  extractAttachmentText?: NonNullable<AgentAttachmentRouteOptions['extractAttachmentText']>
 ): Promise<FastifyInstance> {
   const computeHost = new ComputeHost();
   const service =
@@ -71,7 +77,9 @@ async function officeApp(
           store: new InMemoryDocumentStore(),
           attachments: officeAttachmentsFromDocumentHost(attachments),
           compute: (job, signal) => computeHost.run(job, signal),
-          installationAuthorizer: firstPartyOfficeAuthorizer()
+          installationAuthorizer: firstPartyOfficeAuthorizer({
+            installations: [OFFICE_HTTP_INSTALLATION]
+          })
         });
   const app = Fastify({ logger: false, maxParamLength: 256 });
   app.decorateRequest('sessionPrincipal', null);
@@ -85,7 +93,10 @@ async function officeApp(
       ? createOfficePluginToolInvoker(service, callbacks?.revision, callbacks?.failure)
       : null
   });
-  registerAgentAttachmentRoutes(app, { attachments });
+  registerAgentAttachmentRoutes(app, {
+    attachments,
+    ...(extractAttachmentText ? { extractAttachmentText } : {})
+  });
   await app.ready();
   cleanup.push(async () => {
     await app.close();
@@ -409,5 +420,209 @@ describe('office HTTP plugin-tool invoker', () => {
     });
     expect(none.statusCode).toBe(503);
     expect(none.json()).toMatchObject({ error: { code: 'agent_attachment_unavailable' } });
+  });
+});
+
+describe('agent attachment text window (G5 pinned reads)', () => {
+  // G5 recovery contract: a refresh resumes the read on the SAME content
+  // digest and parse version. The server half is enforcement — a pinned read
+  // whose version changed fails honestly (409, typed code) instead of
+  // splicing a different version into the same paged stream.
+  const ACTOR: DocumentActor = { tenantId: 'tenant-1', userId: 'user-1' };
+  const TEXT_URL = '/api/self/v1/agent-attachments/text';
+  const sha = (value: string | Buffer): string =>
+    `sha256:${createHash('sha256').update(value).digest('hex')}`;
+
+  async function seed(
+    files: DocumentAttachments,
+    id: string,
+    mediaType: string,
+    content: Buffer
+  ): Promise<void> {
+    await files.publish(ACTOR, { id, name: `${id}.bin`, mediaType, content });
+  }
+
+  function windowUrl(
+    attachmentId: string,
+    pins: { contentDigest?: string; parseDigest?: string },
+    offset: number,
+    limit: number
+  ): string {
+    const params = new URLSearchParams({
+      attachmentId,
+      offset: String(offset),
+      limit: String(limit)
+    });
+    if (pins.contentDigest) params.set('contentDigest', pins.contentDigest);
+    if (pins.parseDigest) params.set('parseDigest', pins.parseDigest);
+    return `${TEXT_URL}?${params.toString()}`;
+  }
+
+  it('pages an unpinned read and echoes the digests the caller may pin', async () => {
+    const files = memoryDocumentAttachments();
+    const app = await officeApp(files);
+    const text = '0123456789abcdefghij';
+    await seed(files, 'atch-window-1', 'text/plain', Buffer.from(text, 'utf8'));
+
+    const first = await app.inject({
+      method: 'GET',
+      url: windowUrl('atch-window-1', {}, 0, 10),
+      headers: AUTHED
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    const w1 = first.json() as {
+      contentDigest: string;
+      parseDigest: string;
+      offset: number;
+      nextOffset: number;
+      content: string;
+      sourceTruncated: boolean;
+    };
+    expect(w1).toMatchObject({ offset: 0, nextOffset: 10, content: '0123456789' });
+    expect(w1.contentDigest).toBe(sha(text));
+    expect(w1.parseDigest).toBe(sha(text));
+
+    const second = await app.inject({
+      method: 'GET',
+      url: windowUrl('atch-window-1', w1, 10, 10),
+      headers: AUTHED
+    });
+    expect(second.statusCode, second.body).toBe(200);
+    expect(second.json()).toMatchObject({ offset: 10, nextOffset: 0, content: 'abcdefghij' });
+  });
+
+  it('refuses a pinned read whose content changed; an unpinned read stays open', async () => {
+    const files = memoryDocumentAttachments();
+    const app = await officeApp(files);
+    const original = 'original attachment body';
+    await seed(files, 'atch-window-2', 'text/plain', Buffer.from(original, 'utf8'));
+    const pinned = await app.inject({
+      method: 'GET',
+      url: windowUrl('atch-window-2', {}, 0, 20000),
+      headers: AUTHED
+    });
+    expect(pinned.statusCode, pinned.body).toBe(200);
+    const pins = pinned.json() as { contentDigest: string; parseDigest: string };
+
+    // Republishing the same id simulates changed content underneath the pin.
+    await seed(files, 'atch-window-2', 'text/plain', Buffer.from('replaced body', 'utf8'));
+    const stale = await app.inject({
+      method: 'GET',
+      url: windowUrl('atch-window-2', pins, 0, 20000),
+      headers: AUTHED
+    });
+    expect(stale.statusCode, stale.body).toBe(409);
+    expect(stale.json()).toMatchObject({ error: { code: 'attachment_content_changed' } });
+    expect(typeof (stale.json() as { error: { requestId?: unknown } }).error.requestId).toBe(
+      'string'
+    );
+
+    // The honest affordance: drop the pin, read the current version.
+    const fresh = await app.inject({
+      method: 'GET',
+      url: windowUrl('atch-window-2', {}, 0, 20000),
+      headers: AUTHED
+    });
+    expect(fresh.statusCode, fresh.body).toBe(200);
+    expect((fresh.json() as { contentDigest: string }).contentDigest).toBe(sha('replaced body'));
+  });
+
+  it('refuses a pinned read whose parse version changed while bytes stayed identical', async () => {
+    let parsedText = '第一版解析';
+    const files = memoryDocumentAttachments();
+    const app = await officeApp(files, undefined, async () => ({
+      text: parsedText,
+      truncated: false,
+      parserVersion: 'office-inspect-v1' as const,
+      contentDigest: 'sha256:computed-by-route',
+      parseDigest: 'sha256:computed-by-route'
+    }));
+    const bytes = Buffer.from('%PDF-1.4 stable bytes');
+    await seed(files, 'atch-window-3', 'application/pdf', bytes);
+
+    const first = await app.inject({
+      method: 'GET',
+      url: windowUrl('atch-window-3', {}, 0, 20000),
+      headers: AUTHED
+    });
+    expect(first.statusCode, first.body).toBe(200);
+    const pins = first.json() as { contentDigest: string; parseDigest: string };
+    expect(pins.contentDigest).toBe(sha(bytes));
+    expect(pins.parseDigest).toBe(sha(parsedText));
+
+    // Same bytes, new extraction — only the parse digest moves.
+    parsedText = '第二版解析';
+    const stale = await app.inject({
+      method: 'GET',
+      url: windowUrl('atch-window-3', { parseDigest: pins.parseDigest }, 0, 20000),
+      headers: AUTHED
+    });
+    expect(stale.statusCode, stale.body).toBe(409);
+    expect(stale.json()).toMatchObject({ error: { code: 'attachment_parse_changed' } });
+
+    const fresh = await app.inject({
+      method: 'GET',
+      url: windowUrl('atch-window-3', {}, 0, 20000),
+      headers: AUTHED
+    });
+    expect(fresh.statusCode, fresh.body).toBe(200);
+    expect((fresh.json() as { parseDigest: string }).parseDigest).toBe(sha(parsedText));
+  });
+});
+
+describe('binary attachment parsing through the Office host', () => {
+  it('settles real Office bytes through detail and returns the same digest-bound text', async () => {
+    const files = memoryDocumentAttachments();
+    const actor = { tenantId: 'tenant-1', userId: 'user-1' };
+    const bytes = Buffer.from(new DocxFormatEngine().create('Attachment source', '').document);
+    await files.publish(actor, {
+      id: 'binary-source',
+      name: 'source.docx',
+      mediaType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      content: bytes
+    });
+    const root = new Context();
+    const fiber = root.plugin(
+      createOfficePlugin({
+        store: new InMemoryDocumentStore(),
+        attachments: officeAttachmentsFromDocumentHost(files),
+        installationAuthorizer: { authorize: async () => true }
+      })
+    );
+    await fiber;
+    cleanup.push(() => fiber.dispose());
+    const app = await officeApp(files, undefined, (owner, id) =>
+      root.office.extractAttachmentText(owner, id)
+    );
+    const detail = await app.inject({
+      url: '/api/self/v1/agent-attachments/detail?attachmentId=binary-source',
+      headers: AUTHED
+    });
+    expect(detail.statusCode).toBe(200);
+    expect(detail.json()).toMatchObject({
+      status: 'ready',
+      preview: 'Attachment source',
+      parserVersion: 'office-inspect-v1'
+    });
+    const text = await app.inject({
+      url: '/api/self/v1/agent-attachments/text?attachmentId=binary-source&offset=0&limit=1000',
+      headers: AUTHED
+    });
+    expect(text.json()).toMatchObject({
+      parseStatus: 'ready',
+      content: 'Attachment source',
+      parseDigest: detail.json().parseDigest,
+      contentDigest: detail.json().contentDigest
+    });
+    expect(
+      (
+        await app.inject({
+          url: '/api/self/v1/agent-attachments/detail?attachmentId=binary-source'
+        })
+      ).statusCode
+    ).toBe(401);
+    await expect(
+      root.office.extractAttachmentText({ ...actor, userId: 'other' }, 'binary-source')
+    ).rejects.toMatchObject({ code: 'document_not_found' });
   });
 });

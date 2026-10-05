@@ -510,9 +510,7 @@ describe('collectCollaborationSideItems', () => {
           ]
         })
       ],
-      messageReferences: [
-        { id: 'msg-live', role: 'assistant', author: '助手', content: '刚才的答复' }
-      ]
+      messageReferences: [{ id: 'msg-live', role: 'agent', author: '助手', content: '刚才的答复' }]
     });
 
     expect(items.memories).toEqual([

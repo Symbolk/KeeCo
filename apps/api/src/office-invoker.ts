@@ -1,14 +1,20 @@
 import { documentDigest } from '@keeco/document';
 import { OfficeServiceError, isMutation, type OfficeErrorCode } from '@keeco/office';
-import { isOfficeOperation, type OfficeInvocationPort } from '@keeco/execution-plane';
+import {
+  isOfficeOperation,
+  OFFICE_DEPLOYMENT_INSTALLATION,
+  type OfficeInvocationPort
+} from '@keeco/execution-plane';
 import { PluginToolFailure, type PluginToolInvoker } from './plugin-tools.js';
 export {
   createOfficePluginExecutor,
   createOfficePluginExecutorForHost,
   firstPartyOfficeAuthorizer,
   officeAttachmentsFromDocumentHost,
+  officePluginGrantVerifier,
   isOfficeOperation,
-  OFFICE_PLUGIN_KEY
+  OFFICE_PLUGIN_KEY,
+  OFFICE_DEPLOYMENT_INSTALLATION
 } from '@keeco/execution-plane';
 export type {
   OfficeExecutorOptions,
@@ -17,8 +23,11 @@ export type {
   OfficeInvocationPort
 } from '@keeco/execution-plane';
 
-/** Frontend `invokeOffice` installation id (src/client/shared/api/office.ts). */
-export const OFFICE_HTTP_INSTALLATION = 'deployment:keeco.office.office';
+/**
+ * Frontend `invokeOffice` installation id (src/client/shared/api/office.ts) —
+ * the same deployment identity the first-party authorizer pins (B03/V86).
+ */
+export const OFFICE_HTTP_INSTALLATION = OFFICE_DEPLOYMENT_INSTALLATION;
 
 export interface OfficeDocumentRevisionNotice {
   tenantId: string;

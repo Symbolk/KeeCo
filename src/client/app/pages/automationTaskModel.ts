@@ -45,6 +45,7 @@ export interface AutomationTask {
   source: AutomationSource;
   createdAt: string;
   updatedAt: string;
+  nextDueAt?: string;
   /** Monotonic row version; echoed back as the update/enable CAS guard. */
   version?: number;
   patchFields?: string[];
@@ -162,6 +163,7 @@ export function fromAutomationTaskWire(
     source: sourceFromWire[wire.source] ?? 'manual',
     createdAt: wire.createdAt,
     updatedAt: wire.updatedAt,
+    nextDueAt: wire.nextDueAt,
     version: wire.version,
     definitionDigest: wire.definitionDigest
   };

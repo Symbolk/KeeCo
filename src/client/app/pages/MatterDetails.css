@@ -160,11 +160,27 @@
   flex-wrap: nowrap;
   overflow-x: auto;
   scrollbar-width: thin;
+  gap: 16px;
+  border-bottom: 1px solid var(--app-border-soft);
 }
 .matter-details-tabs button {
-  flex: 1 0 auto;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
   gap: 5px;
-  padding: 8px 6px;
+  padding: 10px 0;
+  color: var(--app-muted);
+  font-size: 13px;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+}
+
+.matter-details-tabs button[aria-pressed='true'] {
+  color: var(--app-heading);
+  font-weight: 600;
+  border-bottom-color: var(--app-primary);
 }
 
 .matter-details-tabs button:focus-visible,

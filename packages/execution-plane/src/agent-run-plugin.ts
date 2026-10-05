@@ -1,4 +1,4 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import {
   AgentRunService,
   defaultAgentDriver,
@@ -8,7 +8,7 @@ import {
 import './budget-plugin.js';
 import '@keeco/agent-context';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     agentRuns: AgentRunHost;
     agentDriver: AgentDriverHost;

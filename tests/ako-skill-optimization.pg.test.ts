@@ -97,10 +97,11 @@ describe.runIf(existsSync(configPath))('AKO PostgreSQL evidence', () => {
     expect((await ako.getReport(actor, report.id)).reportDigest).toBe(report.reportDigest);
     expect(await ako.listReports(actor, candidate.id)).toHaveLength(1);
     for (const id of ['ako-collaboration-reject', 'ako-collaboration-approve']) {
+      // 0177 binds upgrades to the unified Session, not the legacy row.
       await pool.query(
-        `INSERT INTO collaborations (id,tenant_id,workspace_id,kind,purpose,title,created_at,updated_at)
-         VALUES ($1,$2,'default','general','evaluation','Skill evaluation',now(),now())`,
-        [id, actor.tenantId]
+        `INSERT INTO sessions (id,tenant_id,workspace_id,owner_id,title,created_at,updated_at)
+         VALUES ($1,$2,'default',$3,'Skill evaluation',now(),now())`,
+        [id, actor.tenantId, actor.userId]
       );
     }
     const rejection = await ako.requestUpgrade(actor, 'ako-collaboration-reject', report.id);

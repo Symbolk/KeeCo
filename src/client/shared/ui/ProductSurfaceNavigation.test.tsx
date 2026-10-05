@@ -9,7 +9,7 @@ describe('ProductSurfaceNavigation', () => {
     render(<ProductSurfaceNavigation current="profile" locale="zh-CN" />);
 
     const navigation = screen.getByRole('navigation', { name: '网站功能导航' });
-    expect(within(navigation).getByRole('link', { name: '用户主页' }).getAttribute('href')).toBe(
+    expect(within(navigation).getByRole('link', { name: '桌面' }).getAttribute('href')).toBe(
       '/'
     );
     expect(within(navigation).getByRole('link', { name: '个人中心' }).getAttribute('href')).toBe(
@@ -24,7 +24,7 @@ describe('ProductSurfaceNavigation', () => {
     expect(within(navigation).getByRole('link', { name: '文档中心' }).getAttribute('href')).toBe(
       '/docs/'
     );
-    expect(within(navigation).getByRole('link', { name: '设置' }).getAttribute('href')).toBe(
+    expect(within(navigation).getByRole('link', { name: '系统设置' }).getAttribute('href')).toBe(
       '/settings?section=appearance'
     );
     expect(

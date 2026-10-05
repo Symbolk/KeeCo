@@ -90,10 +90,7 @@ html[data-system-style='android']
   background: var(--system-surface-tonal);
   border-color: transparent;
 }
-html[data-system-style='android'] .tm-option-switch {
-  border-radius: 24px;
-  background: var(--system-surface-tonal);
-}
+
 html[data-system-style='ios'] :is(.tlaic-appearance-row-panel, .knowledge-base-card) {
   border-color: color-mix(in srgb, var(--system-outline) 55%, transparent);
 }

@@ -16,6 +16,7 @@ import {
   AutomationAdmissionRefused,
   digest,
   type AutomationExecutionPort,
+  type AutomationRun,
   type AutomationWork,
   type TaskDefinition
 } from '@keeco/automation';
@@ -42,6 +43,19 @@ const preparationSchema = z.strictObject({
   })
 });
 const keyOf = (work: AutomationWork) => `automation:${work.run.id}`;
+/**
+ * B08: the execution's trigger provenance derives from the task definition's
+ * `source`, never a hardcoded constant — user-authored tasks keep the legacy
+ * 'schedule' (existing rows unchanged), while conversation- and agent-authored
+ * schedules record who authored them. agent_executions.trigger_kind carries no
+ * CHECK constraint (0063), so no migration widens anything.
+ */
+export const automationTriggerKind = (source: TaskDefinition['source']): string =>
+  source === 'agent_authored'
+    ? 'agent_schedule'
+    : source === 'conversation'
+      ? 'conversation_schedule'
+      : 'schedule';
 const occurrenceDigest = (work: AutomationWork) =>
   digest({
     id: work.run.id,
@@ -62,6 +76,26 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       lifecycle: AgentLifecycleService;
       workspaceId: string;
       onAdmitted?: () => void;
+      /**
+       * Second pump kick once routing and the execution record have
+       * committed. The submit-time onAdmitted kick races routeRun's run row
+       * lock — a claim pass landing inside that window SKIP LOCKEDs the row
+       * and finds nothing, deferring dispatch to the lease tick. Kicking
+       * again with no lock outstanding closes that window; single-flight
+       * idempotent.
+       */
+      onProjected?: () => void;
+      /**
+       * B08 single-loop routing: called after a successful ledger submit.
+       * 'bridge' → the orchestrator's DSH loop advances this run (the
+       * ledger dispatch loop must exclude it via canServeRun); 'legacy' →
+       * the ledger loop advances it as before; 'unrouted' → refused or
+       * awaiting a matching execution owner (R09.2). Absent = always legacy.
+       */
+      routeRun?: (run: {
+        readonly id: string;
+        readonly tenantId: string;
+      }) => Promise<'bridge' | 'legacy' | 'unrouted'>;
     }
   ) {}
 
@@ -87,7 +121,10 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     const parsed = runSubmitSchema.safeParse({
       idempotencyKey: keyOf(work),
       prompt: system ? `${system}\n\n${work.input.prompt}` : work.input.prompt,
-      approvalMode: automationApprovalMode(work.input.permission)
+      approvalMode: automationApprovalMode(work.input.permission),
+      // B08: a task-declared budget rides the submission itself — the ledger
+      // merges it over its default and the idempotency digest freezes it.
+      ...(work.input.budget ? { budget: work.input.budget } : {})
     });
     if (!parsed.success) throw new AutomationAdmissionRefused('automation_submission_invalid');
     const submission = parsed.data;
@@ -174,7 +211,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
        (id,tenant_id,agent_id,runtime_revision_id,runtime_revision_digest,agent_plan_digest,
         trigger_id,trigger_kind,created_by,native_run_id,automation_run_id,workspace_id,
         created_at,updated_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,'schedule',$8,$9,$10,$11,$12,$12)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$13,$8,$9,$10,$11,$12,$12)
        ON CONFLICT (automation_run_id) WHERE automation_run_id IS NOT NULL DO NOTHING`,
       [
         id,
@@ -188,7 +225,8 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
         run.id,
         work.run.id,
         run.workspaceId,
-        run.createdAt
+        run.createdAt,
+        automationTriggerKind(work.input.source)
       ]
     );
     const found = await this.options.pool.query<{
@@ -243,7 +281,16 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     }
     if (result.outcome === 'conflict') throw new Error('Automation native idempotency conflict');
     this.options.onAdmitted?.();
-    return this.record(durableWork, result.run);
+    // B08: after the durable ledger row exists, hand advancement to ONE
+    // loop — the orchestrator's bridge when it holds this run, otherwise
+    // the ledger dispatch loop that has served it all along (I-12).
+    if (this.options.routeRun)
+      await this.options.routeRun({ id: result.run.id, tenantId: result.run.tenantId });
+    const executionId = await this.record(durableWork, result.run);
+    // Close the submit-kick race: routing and the execution record have
+    // committed, so this claim pass sees the run row unlocked and claimable.
+    this.options.onProjected?.();
+    return executionId;
   }
 
   async outcome(work: AutomationWork) {
@@ -265,5 +312,30 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     if (run.status === 'failed' || run.status === 'canceled')
       return { status: 'failed' as const, reason: run.failure?.code ?? 'execution_canceled' };
     return { status: 'running' as const };
+  }
+
+  /**
+   * B08 (pause/delete propagation): cancel the admitted native Run of one
+   * in-flight occurrence through the execution authority — never a fake
+   * local flag. No expectedVersion is passed, so an accepted stop intent is
+   * idempotent and the ledger converges the run to canceled even if this
+   * process dies right after. 'missing' = no native Run to cancel; 'terminal'
+   * = it finished on its own (leave the occurrence to convergence).
+   */
+  async cancel(run: AutomationRun): Promise<'canceling' | 'canceled' | 'missing' | 'terminal'> {
+    const execution = await this.options.pool.query<{ native_run_id: string | null }>(
+      'SELECT native_run_id FROM agent_executions WHERE automation_run_id=$1 AND tenant_id=$2',
+      [run.id, run.tenantId]
+    );
+    const nativeRunId = execution.rows[0]?.native_run_id ?? null;
+    if (execution.rowCount !== 1 || !nativeRunId) return 'missing';
+    const result = await this.options.runs.cancel(nativeRunId);
+    if (result.outcome === 'rejected') {
+      // run-missing → nothing to cancel; terminal → already finished. A
+      // version conflict cannot occur without expectedVersion; if one ever
+      // does, leave the occurrence to convergence instead of settling it.
+      return result.reason === 'run-missing' ? 'missing' : 'terminal';
+    }
+    return result.outcome;
   }
 }

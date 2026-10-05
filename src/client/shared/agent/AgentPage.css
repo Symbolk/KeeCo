@@ -845,7 +845,7 @@
     transform 0.16s ease;
 }
 
-.agent-chat-message-assistant:hover .agent-message-actions,
+.agent-chat-message-agent:hover .agent-message-actions,
 .agent-message-actions:focus-within {
   opacity: 1;
   transform: translateY(0);

@@ -21,7 +21,7 @@ import {
   PgAgentPlatformStore,
   type AgentPlatformStore
 } from '@keeco/agent-platform';
-import { publishedAgentResolverOf } from '../apps/api/src/collaboration-agents.js';
+import { publishedAgentResolverOf } from './helpers/collaboration-agents.js';
 
 /**
  * O04 end-to-end evidence on the real database: two distinctly published

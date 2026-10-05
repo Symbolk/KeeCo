@@ -1,52 +1,52 @@
-import { createHash } from 'node:crypto';
-import { newEntityId } from '@keeco/ids';
-import { OFFICE_PLUGIN_KEY } from '@keeco/execution-plane';
-import { parseSkillUpgradeDecision } from '@keeco/skills';
-import { grantFromWire, validGrant, type DocumentStore } from '@keeco/document';
-import { reviewScopeValid } from '@keeco/office';
-import { runSubmitSchema } from '@keeco/contracts';
-const modelParameterRequestSchema = runSubmitSchema.pick({
-  thinkingEffort: true,
-  speedPreference: true,
-  modelParameters: true,
-  modelParameterProfileRevision: true
-});
 import type { FastifyInstance } from 'fastify';
 import '@fastify/websocket';
 import type { WebSocket } from 'ws';
 import type { MonitorService } from '@keeco/monitor';
-import type {
-  CollaborationEventRow,
-  CollaborationRunObservation,
-  CollaborationService,
-  EntryPlanRef,
-  OuterRunRecord,
-  OuterRuntimeModeBinding,
-  OfficeRunReview,
-  OuterStatus
-} from '@keeco/collaboration';
+import { newEntityId } from '@keeco/ids';
+import type { CollaborationCompat } from './collaboration-compat.js';
 import {
-  approvalDecisionDigest,
-  roleAllowed,
-  type CollaborationAction
-} from '@keeco/collaboration';
+  legacyRoleAllowed,
+  type LegacyCollaborationAction,
+  type LegacyCollaborationEvent,
+  type LegacyCollaborationHandle
+} from './collaboration-compat.js';
+// The pure legacy run-view projection moved to its own module so the compat
+// translation can share it without importing the WS module. Re-exported here
+// for existing consumers (collaboration-legacy.ts, suites).
+
+export { toLegacyRunView } from './collaboration-legacy-view.js';
+export type { LegacyOutputDelta } from './collaboration-legacy-view.js';
 
 /**
- * Compatibility layer for the legacy frontend's two collaboration WebSockets.
- * Protocol inventory: docs/migration/collaboration-ws-protocol.md; the frame
- * validation rules implemented here were read out of the legacy client
- * transports (src/client/shared/api/collaborationChannel.ts and
- * collaborationRuntime.ts), which silently drop anything malformed — so every
- * frame we emit must satisfy them exactly.
+ * Compatibility layer for the legacy frontend's two collaboration WebSockets
+ * — US11 slice (b), the session-backed TRANSLATOR. Protocol inventory:
+ * docs/migration/collaboration-ws-protocol.md; the frame validation rules
+ * implemented here were read out of the legacy client transports
+ * (src/client/shared/api/collaborationChannel.ts and collaborationRuntime.ts),
+ * which silently drop anything malformed — so every frame we emit must satisfy
+ * them exactly.
+ *
+ * Every collaborationId on the wire is an OPAQUE handle resolved through the
+ * compat layer (`CollaborationCompat.resolve`): historical rows read through
+ * their legacy tables (read-only — outer-run writes refuse honestly with the
+ * retirement notice), translated handles project the unified Session and its
+ * run ledger. The retired outer aggregate contributes no authority here: no
+ * implicit-collaboration writer (the first turn mints a session under the
+ * deterministic legacy dedup alias), no outer run ladder (run.start and
+ * message.send become unified admission inputs; commands converge on the
+ * session control surface), no entry-plan/plugin/office/waiting-input
+ * negotiation (those branches refuse with retired codes). The legacy event
+ * TYPE vocabulary passes through untranslated — translated handles emit
+ * session event types, and legacy renderers show generic activity for
+ * unknown types (residual fidelity note, KEECO-RUNTIME-STATUS.md).
  *
  * Authentication (S2): when identity is active, the app's upgrade arbiter
  * requires a valid session cookie and a same-origin Origin header before any
  * frame reaches this router, and hands the verified principal plus the raw
  * session token down on the raw request — runtime commands then act as the
- * session user (message.send answers carry its user id as author). Without a
- * database the endpoints share the foundation's trusted-local scope and use
- * the legacy placeholder author. Tenant binding is by construction — the
- * single-tenant profile resolves every session to the configured tenant.
+ * session user. Without a database these endpoints are not registered (the
+ * unified session surface is pool-gated); the trusted-local placeholder
+ * author applies only when identity is inactive but the pool exists.
  *
  * Connection-lifetime revocation (P01/P06): a session that was valid at
  * upgrade can be revoked at any moment (logout, password change, TTL expiry,
@@ -55,8 +55,8 @@ import {
  * budget, worst case 10s to close an idle revoked socket) and every runtime
  * command is gated by a check that started after the command arrived; a
  * revoked session is closed 1008 and an unhealthy or hung check closes 1011
- * (fail closed). Without the hook — the trusted-local profile — connections
- * keep the legacy ungated semantics and no timers exist.
+ * (fail closed). Without the hook connections keep the legacy ungated
+ * semantics and no timers exist.
  */
 
 const CHANNEL_PATH = '/api/self/v1/collaboration-channel';
@@ -91,6 +91,15 @@ export const SESSION_REVALIDATION_TIMEOUT_MS = 5_000;
  * outlive their connection are dropped without executing.
  */
 const MAX_PENDING_COMMANDS = 32;
+/**
+ * run.start keeps the legacy run-snapshot contract where a ledger run is
+ * already claimable: after the admission input lands, the translator polls
+ * the session's runs for at most this long before falling back to the honest
+ * input receipt (the pump creates the run asynchronously; live pages take the
+ * message.send receipt path immediately and never wait).
+ */
+const RUN_ACK_WAIT_ROUNDS = 15;
+const RUN_ACK_WAIT_STEP_MS = 100;
 
 const RUN_COMMANDS: Record<
   string,
@@ -119,42 +128,25 @@ export interface SessionRevalidation {
 }
 
 export interface CollaborationWebSocketOptions {
-  service: CollaborationService;
+  /** The session-backed translation layer — the ONE authority on handles. */
+  compat: CollaborationCompat;
   monitor: MonitorService;
-  /** Owner-scoped revision authority for browser-selected Office grants. */
-  documentStore?: DocumentStore | null;
   /**
-   * Non-blocking execution kick (R09): run submissions and commands kick the
-   * app's single-flight pump instead of dispatching inline, so a slow model
-   * never stalls this connection's serialized command pipeline.
+   * Non-blocking execution kick (R09): admitted inputs kick the app's
+   * single-flight pump instead of dispatching inline, so a slow model never
+   * stalls this connection's serialized command pipeline.
    */
   kickExecution: () => void;
-  /** An exact human reply is checked by the Skills domain; models cannot decide it. */
-  decideSkillUpgrade?: (input: {
-    tenantId: string;
-    userId: string;
-    collaborationId: string;
-    content: string;
-  }) => Promise<void>;
-  /** Resolve a user-scoped wire selection to an executable semantic binding. */
-  resolveRuntimeMode?: (input: {
-    tenantId: string | null;
-    userId: string | null;
-    selection: { id: string; revision?: string };
-  }) => Promise<OuterRuntimeModeBinding | null> | OuterRuntimeModeBinding | null;
-  /** Installed, executable Agent names visible to this authenticated user. */
-  resolveComposerAgents?: (input: {
-    tenantId: string;
-    userId: string;
-  }) => Promise<readonly { id: string; name: string }[]>;
+  /** Deployment tenant for trusted-local (identity-inactive) connections. */
+  tenantId: string;
   /** Deployment workspace fact paired with the authenticated tenant. */
   workspaceId?: string;
   /** Concurrent websocket connections across both endpoints; excess closed. */
   maxConnections?: number;
   /**
-   * Present only when identity is active (wired by app.ts). Absent — the
-   * trusted-local profile — means no session watches, no pre-command checks,
-   * exactly the legacy ungated behavior.
+   * Present only when identity is active (wired by app.ts). Absent means no
+   * session watches, no pre-command checks, exactly the legacy ungated
+   * behavior.
    */
   sessionRevalidation?: SessionRevalidation;
 }
@@ -180,78 +172,8 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
-const LEGACY_OFFICE_PLUGIN_KEY = 'keeco.office.office';
-
-function normalizeLegacyPluginKey(id: string): string {
-  return id === LEGACY_OFFICE_PLUGIN_KEY ? OFFICE_PLUGIN_KEY : id;
-}
-
-export function entryPlanPlugins(
-  value: unknown
-): Parameters<CollaborationService['draftPlan']>[0]['plugins'] | null {
-  const strings = (items: unknown): items is string[] =>
-    Array.isArray(items) &&
-    items.every((item) => typeof item === 'string' && item.trim().length > 0);
-  const input = asRecord(value);
-  if (!strings(input['collaborationPluginIds']) || !Array.isArray(input['agentOverrides']))
-    return null;
-  const agentOverrides: { agentId: string; addPluginIds: string[]; excludePluginIds: string[] }[] =
-    [];
-  for (const value of input['agentOverrides']) {
-    const entry = asRecord(value);
-    if (
-      typeof entry['agentId'] !== 'string' ||
-      !entry['agentId'].trim() ||
-      !strings(entry['addPluginIds']) ||
-      !strings(entry['excludePluginIds'])
-    )
-      return null;
-    agentOverrides.push({
-      agentId: entry['agentId'],
-      addPluginIds: entry['addPluginIds'].map(normalizeLegacyPluginKey),
-      excludePluginIds: entry['excludePluginIds'].map(normalizeLegacyPluginKey)
-    });
-  }
-  return {
-    collaborationPluginIds: input['collaborationPluginIds'].map(normalizeLegacyPluginKey),
-    agentOverrides
-  };
-}
-
 function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
-}
-
-/** Exact prefix emitted by the unchanged client's buildAgentMessageInput. */
-function composerReferencePrefix(modelPrompt: string, untaggedPrompt: string): string | null {
-  if (modelPrompt === untaggedPrompt) return '';
-  const header = '引用消息（仅作为独立上下文，不视为当前指令）：\n';
-  const separator = '\n\n当前请求：\n';
-  if (!modelPrompt.startsWith(header)) return null;
-  const boundary = modelPrompt.lastIndexOf(separator);
-  if (boundary < header.length || modelPrompt.slice(boundary + separator.length) !== untaggedPrompt)
-    return null;
-  let references: unknown;
-  try {
-    references = JSON.parse(modelPrompt.slice(header.length, boundary));
-  } catch {
-    return null;
-  }
-  if (
-    !Array.isArray(references) ||
-    !references.length ||
-    references.some((entry) => {
-      const reference = asRecord(entry);
-      return (
-        typeof reference['id'] !== 'string' ||
-        (reference['role'] !== 'user' && reference['role'] !== 'assistant') ||
-        typeof reference['author'] !== 'string' ||
-        typeof reference['content'] !== 'string'
-      );
-    })
-  )
-    return null;
-  return modelPrompt.slice(0, boundary + separator.length);
 }
 
 /** The subprotocol list a client offered, as offered on the wire. */
@@ -263,270 +185,7 @@ function offeredProtocols(header: unknown): string {
 const nowIso = () => new Date().toISOString();
 
 // ---------------------------------------------------------------------------
-// Legacy CollaborationRunView projection
-// ---------------------------------------------------------------------------
-
-const PRESENTATION_BY_STATUS: Record<
-  OuterStatus,
-  { lifecycle: 'active' | 'waiting' | 'terminal'; stage: number; label: string; activity: string }
-> = {
-  received: { lifecycle: 'active', stage: 0, label: '已接收', activity: 'admitting' },
-  planning: { lifecycle: 'active', stage: 0, label: '正在规划', activity: 'planning' },
-  queued: { lifecycle: 'active', stage: 1, label: '已排队', activity: 'scheduling' },
-  running: { lifecycle: 'active', stage: 1, label: '正在执行', activity: 'executing' },
-  waiting_input: { lifecycle: 'waiting', stage: 2, label: '等待输入', activity: 'waiting' },
-  paused: { lifecycle: 'waiting', stage: 2, label: '已暂停', activity: 'paused' },
-  interrupted: { lifecycle: 'waiting', stage: 2, label: '已中断', activity: 'interrupted' },
-  cancelling: { lifecycle: 'waiting', stage: 2, label: '正在取消', activity: 'cancelling' },
-  succeeded: { lifecycle: 'terminal', stage: 3, label: '已完成', activity: 'settled' },
-  partial: { lifecycle: 'terminal', stage: 3, label: '部分完成', activity: 'settled' },
-  failed: { lifecycle: 'terminal', stage: 3, label: '失败', activity: 'settled' },
-  cancelled: { lifecycle: 'terminal', stage: 3, label: '已取消', activity: 'settled' }
-};
-
-/** Which legacy presentation actions each status admits. */
-function allowedActions(status: OuterStatus): string[] {
-  switch (status) {
-    case 'received':
-    case 'planning':
-    case 'queued':
-    case 'running':
-      return ['pause', 'cancel'];
-    case 'waiting_input':
-    case 'cancelling':
-      return ['cancel'];
-    case 'paused':
-      return ['continue', 'cancel'];
-    case 'interrupted':
-      return ['resume', 'cancel'];
-    case 'failed':
-      return ['retry'];
-    default:
-      return [];
-  }
-}
-
-/**
- * Projects an outer run into the run-view shape the legacy client's
- * runFromValue() accepts: status, presentation, goal, steps, usage and
- * timestamps are all mandatory there, anything else passes through. Shared by
- * the WS envelopes and the /api/self/v1 REST read models.
- *
- * P06: a pending wait is also projected as the legacy interaction views —
- * approvalRequest for approval waits, inputRequests for input waits — carrying
- * the durable interactionId, the run version as expectedVersion and the
- * server-issued decision digests the client echoes on approval.decide.
- */
-interface LegacyOutputDelta {
-  sequence: number;
-  kind: 'answer' | 'reasoning' | 'message';
-  turn: number;
-  text: string;
-  createdAt: string;
-}
-
-/** Rebuild the message-surface stream from durable events after a page reload. */
-export async function projectedLegacyRunOutputDeltas(
-  service: CollaborationService,
-  collaborationId: string,
-  runIds: readonly string[]
-): Promise<Map<string, Map<string, LegacyOutputDelta[]>>> {
-  const requested = new Set(runIds);
-  const byRun = new Map<string, Map<string, LegacyOutputDelta[]>>();
-  if (!requested.size) return byRun;
-  let cursor = 0;
-  let head: number | undefined;
-  for (;;) {
-    const page = await service.listEvents(collaborationId, cursor, 500);
-    head ??= page.head;
-    for (const event of page.events) {
-      if (event.type !== 'output.delta') continue;
-      const payload = event.payload;
-      const runId = payload['runId'];
-      const stepId = payload['stepId'];
-      const kind = payload['channel'];
-      const turn = payload['turn'];
-      const text = payload['delta'];
-      if (
-        typeof runId !== 'string' ||
-        !requested.has(runId) ||
-        typeof stepId !== 'string' ||
-        !stepId ||
-        !['answer', 'reasoning', 'message'].includes(String(kind)) ||
-        typeof turn !== 'number' ||
-        !Number.isSafeInteger(turn) ||
-        turn < 1 ||
-        typeof text !== 'string' ||
-        !text
-      )
-        continue;
-      const steps = byRun.get(runId) ?? new Map<string, LegacyOutputDelta[]>();
-      const deltas = steps.get(stepId) ?? [];
-      deltas.push({
-        sequence: event.seq,
-        kind: kind as LegacyOutputDelta['kind'],
-        turn,
-        text,
-        createdAt: event.occurredAt.toISOString()
-      });
-      steps.set(stepId, deltas);
-      byRun.set(runId, steps);
-    }
-    if (!page.events.length || page.cursor >= head) return byRun;
-    cursor = page.cursor;
-  }
-}
-
-export function toLegacyRunView(
-  run: OuterRunRecord,
-  observation?: CollaborationRunObservation | null,
-  answer?: string,
-  outputDeltas?: Map<string, LegacyOutputDelta[]>
-): Record<string, unknown> {
-  const presentation = PRESENTATION_BY_STATUS[run.status];
-  const waiting = run.waiting;
-  const approval =
-    run.status === 'waiting_input' && waiting?.kind === 'approval' && waiting.interactionId
-      ? {
-          type: 'approval_request',
-          status: 'pending',
-          interactionId: waiting.interactionId,
-          title: waiting.question,
-          description: waiting.question,
-          details: waiting.nativeCall
-            ? [
-                { label: '工具', value: waiting.nativeCall.capabilityId },
-                { label: '调用', value: waiting.nativeCall.callId }
-              ]
-            : [],
-          ...(waiting.nativeCall
-            ? {
-                scope: 'operation',
-                stepId: waiting.nativeCall.callId,
-                review: {
-                  operation: waiting.nativeCall.capabilityId,
-                  preview: waiting.nativeCall.preview,
-                  previewTruncated: waiting.nativeCall.previewTruncated
-                }
-              }
-            : {}),
-          expectedVersion: run.version,
-          approve: {
-            label: '批准',
-            decisionKey: 'approve',
-            decisionDigest: approvalDecisionDigest({
-              runId: run.id,
-              interactionId: waiting.interactionId,
-              expectedVersion: run.version,
-              decisionKey: 'approve'
-            })
-          },
-          reject: {
-            label: '拒绝',
-            decisionKey: 'reject',
-            decisionDigest: approvalDecisionDigest({
-              runId: run.id,
-              interactionId: waiting.interactionId,
-              expectedVersion: run.version,
-              decisionKey: 'reject'
-            })
-          }
-        }
-      : null;
-  const inputRequests =
-    waiting && waiting.kind !== 'approval' && waiting.interactionId
-      ? [
-          {
-            type: 'input_request',
-            status: 'pending',
-            interactionId: waiting.interactionId,
-            stepId: '',
-            agentName: '',
-            prompt: waiting.question,
-            options: [],
-            expectedVersion: run.version,
-            requestedAt: waiting.askedAt,
-            deadline: ''
-          }
-        ]
-      : null;
-  return {
-    collaborationId: run.collaborationId,
-    runId: run.id,
-    message: run.prompt,
-    status: approval ? 'waiting_approval' : run.status,
-    collaborationMode: 'adaptive',
-    presentation: {
-      lifecycle: presentation.lifecycle,
-      stage: presentation.stage,
-      label: approval ? '等待审批' : presentation.label,
-      detail: run.failure ? run.failure.message : '',
-      activity: presentation.activity,
-      tone: 'neutral',
-      allowedActions: allowedActions(run.status)
-    },
-    ...(run.model ? { modelPreference: run.model.identifier } : {}),
-    ...(run.model?.thinkingEffort ? { thinkingEffort: run.model.thinkingEffort } : {}),
-    ...(run.model?.speedPreference ? { speedPreference: run.model.speedPreference } : {}),
-    ...(run.model?.parameters ? { modelParameters: run.model.parameters } : {}),
-    ...(run.model?.parameterProfileRevision
-      ? { modelParameterProfileRevision: run.model.parameterProfileRevision }
-      : {}),
-    goal: { id: run.id, title: run.prompt, outcome: '', successCriteria: [] },
-    steps: [],
-    usage: { modelCalls: 0, toolCalls: 0, attempts: run.attemptCount },
-    ...(observation ?? {}),
-    ...(outputDeltas
-      ? {
-          steps: (observation?.steps ?? []).map((step) => ({
-            ...step,
-            ...(outputDeltas.get(step.id)?.length
-              ? { outputDeltas: outputDeltas.get(step.id) }
-              : {})
-          })),
-          ...(outputDeltas.get('planning')?.length
-            ? { planningOutputDeltas: outputDeltas.get('planning') }
-            : {})
-        }
-      : {}),
-    ...(run.branches ? { agents: run.branches.map((branch) => branch.agentId) } : {}),
-    ...(run.failure ? { failure: run.failure } : {}),
-    ...(answer ? { result: { answer } } : {}),
-    ...(waiting ? { waitingInput: waiting } : {}),
-    ...(approval ? { approvalRequest: approval } : {}),
-    ...(inputRequests ? { inputRequests } : {}),
-    createdAt: run.createdAt.toISOString(),
-    updatedAt: run.updatedAt.toISOString()
-  };
-}
-
-/** Read the durable inner-run answer for both live and history projections. */
-export async function projectedLegacyRunView(
-  service: CollaborationService,
-  run: OuterRunRecord,
-  outputDeltas?: Map<string, LegacyOutputDelta[]>
-): Promise<Record<string, unknown>> {
-  const [observation, outcome, pluginAdmission] = await Promise.all([
-    service.runObservations(run.id),
-    run.status === 'succeeded' || run.status === 'partial'
-      ? service.projectChannelOutcome(run.id)
-      : Promise.resolve(null),
-    service.confirmedPluginAdmission(run)
-  ]);
-  return {
-    ...toLegacyRunView(run, observation, outcome?.answer, outputDeltas),
-    ...(pluginAdmission
-      ? {
-          plugins: pluginAdmission.selection,
-          requestedPlugins: pluginAdmission.selection,
-          capabilityMode: pluginAdmission.capabilityMode
-        }
-      : {})
-  };
-}
-
-// ---------------------------------------------------------------------------
-// Connection plumbing shared by both endpoints
+// Connection plumbing (unchanged from the pre-translation layer)
 // ---------------------------------------------------------------------------
 
 /** One live socket with heartbeat, bounded sends and ordered async emission. */
@@ -817,7 +476,7 @@ class SubscriptionSet {
     try {
       unsubscribe();
     } catch {
-      /* store unsubscribe is best-effort */
+      /* tail detach is best-effort */
     }
   }
 
@@ -828,33 +487,27 @@ class SubscriptionSet {
 }
 
 /**
- * Tails one collaboration's event log from `afterSequence`.
- *
- * Order of operations mirrors the SSE endpoint: subscribe at the current head
- * (so the PostgreSQL poller never re-delivers the backlog), replay rows after
- * the requester's cursor, buffer live rows that land mid-replay and flush them
- * (deduplicated by seq) once the replay drains. Without this the PG store's
- * first poll would resend the entire log on top of the replay.
- *
- * Cancellation is part of the contract: `unsubscribe` may be called at any
- * point, including while the head query or a replay page is still awaited.
- * A cancelled tail never attaches a subscription that outlives the call —
- * a cancellation that lands before `subscribeEvents` skips attaching, and
- * one that lands during the await releases the just-attached subscription
- * immediately — so a closed connection can never leak a store-level tail.
+ * Tails one resolved handle's event log from `afterSequence` through the
+ * compat translation — the poll-based twin of the retired store tail. The
+ * cursor and the emitted `seq`s are WIRE-space (compat renumbers translated
+ * session events +1 and widens a fresh 0 cursor); the cursor the client sends
+ * back is already on that ruler. The
+ * backlog drains first, in order; the live tail attaches at the drained
+ * cursor so its own first poll can never overtake the replay. Cancellation
+ * is part of the contract: `unsubscribe` may be called at any point,
+ * including while a replay page is still awaited, and a cancelled tail never
+ * leaves a timer behind — a closed connection cannot leak a poll.
  */
 function tailEvents(
-  service: CollaborationService,
-  collaborationId: string,
+  compat: CollaborationCompat,
+  resolved: LegacyCollaborationHandle,
   afterSequence: number,
-  emit: (row: CollaborationEventRow, replay: boolean) => void
+  emit: (event: LegacyCollaborationEvent, replay: boolean) => void
 ): { unsubscribe: () => void; started: Promise<boolean> } {
   let cursor = afterSequence;
-  let live = false;
   let cancelled = false;
   let detach: (() => void) | null = null;
-  const buffered: CollaborationEventRow[] = [];
-  const deliver = (event: CollaborationEventRow, replay: boolean): void => {
+  const deliver = (event: LegacyCollaborationEvent, replay: boolean): void => {
     if (!cancelled && event.seq > cursor) {
       emit(event, replay);
       cursor = event.seq;
@@ -864,36 +517,27 @@ function tailEvents(
     cancelled = true;
     const release = detach;
     detach = null;
-    buffered.length = 0;
     release?.();
   };
   const started = (async () => {
-    const head = (await service.listEvents(collaborationId, 0, 1)).head;
-    if (cancelled) return false;
-    detach = service.subscribeEvents(collaborationId, head, (events) => {
-      if (cancelled) return;
-      if (!live) buffered.push(...events);
-      else for (const event of events) deliver(event, false);
-    });
-    if (cancelled) {
-      // Cancelled while the head query was in flight: release the tail this
-      // call just created instead of leaking it past the dead connection.
-      detach();
-      detach = null;
-      return false;
-    }
     for (;;) {
       if (cancelled) return false;
-      const page = await service.listEvents(collaborationId, cursor, REPLAY_PAGE);
+      const page = await compat.events(resolved, { after: cursor, limit: REPLAY_PAGE });
       if (cancelled) return false;
       for (const event of page.events) deliver(event, true);
       if (page.events.length < REPLAY_PAGE) break;
     }
     if (cancelled) return false;
-    buffered.sort((a, b) => a.seq - b.seq);
-    for (const event of buffered) deliver(event, false);
-    buffered.length = 0;
-    live = true;
+    detach = compat.subscribe(resolved, cursor, (events) => {
+      for (const event of events) deliver(event, false);
+    });
+    if (cancelled) {
+      // Cancelled while the last replay page was in flight: release the tail
+      // this call just created instead of leaking it past the dead socket.
+      detach();
+      detach = null;
+      return false;
+    }
     return true;
   })().catch(() => false);
   return { unsubscribe, started };
@@ -903,66 +547,62 @@ export function registerCollaborationWebSockets(
   app: FastifyInstance,
   options: CollaborationWebSocketOptions
 ): void {
-  const {
-    service,
-    monitor,
-    documentStore,
-    kickExecution,
-    resolveRuntimeMode,
-    resolveComposerAgents,
-    sessionRevalidation,
-    workspaceId = 'default'
-  } = options;
-  const sealOfficeReviews = async (
-    raw: unknown,
-    actor: { tenantId: string; userId: string } | null
-  ): Promise<OfficeRunReview[] | null> => {
-    if (raw === undefined) return [];
-    if (!Array.isArray(raw) || raw.length > 17) return null;
-    const reviews: OfficeRunReview[] = [];
-    const seen = new Set<string>();
-    for (const item of raw) {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
-      const entry = item as Record<string, unknown>;
-      if (entry['contract'] === 'harness.knowledge.v1') continue;
-      const grant = grantFromWire(item);
-      if (!grant || !validGrant(grant) || !reviewScopeValid(grant)) return null;
-      const identity = JSON.stringify(grant);
-      if (seen.has(identity)) return null;
-      seen.add(identity);
-      reviews.push(grant);
-    }
-    if (reviews.length > 16 || (reviews.length > 0 && (!actor || !documentStore))) return null;
-    for (const review of reviews) {
-      try {
-        const current = await documentStore!.readDocument(actor!, review.documentId, 0);
-        if (
-          current.version !== review.version ||
-          current.digest !== review.digest ||
-          current.format !== review.format
-        )
-          return null;
-      } catch {
-        return null;
-      }
-    }
-    return reviews;
+  const { compat, monitor, kickExecution, tenantId, workspaceId = 'default' } = options;
+  /**
+   * Resolve a wire handle under THIS connection's tenant — the principal's
+   * tenant when identity verified, the deployment tenant for the
+   * trusted-local profile. Null is the honest unknown handle.
+   */
+  const resolveHandle = async (
+    principalTenantId: string | null,
+    handle: string
+  ): Promise<LegacyCollaborationHandle | null> => {
+    const tenant = principalTenantId ?? tenantId;
+    if (!tenant) return null;
+    return compat.resolve(tenant, handle);
   };
   const canRead = async (
     request: import('node:http').IncomingMessage,
-    collaborationId: string
+    collaborationId: string,
+    resolved?: LegacyCollaborationHandle
   ): Promise<boolean> => {
     const principal = request.sessionPrincipal;
-    if (!principal) return sessionRevalidation === undefined;
-    const [record, membership] = await Promise.all([
-      service.getCollaboration(collaborationId),
-      service.membership(collaborationId, 'human', principal.user.id)
-    ]);
-    return (
-      record?.tenantId === principal.user.tenantId &&
-      record.workspaceId === workspaceId &&
-      membership?.status === 'active'
-    );
+    if (!principal) return options.sessionRevalidation === undefined;
+    const found = resolved ?? (await resolveHandle(principal.user.tenantId, collaborationId));
+    if (!found) return false;
+    const workspace =
+      found.disposition === 'translated' ? found.session.workspaceId : found.historical.workspaceId;
+    if (workspace !== workspaceId) return false;
+    const membership = await compat.membershipOf(found, 'human', principal.user.id);
+    return membership?.status === 'active';
+  };
+  /**
+   * US08 policy narrowing on top of the boolean gate: a membership that is
+   * still active but CHANGED (role downgrade, policy revision bump) must
+   * force the client to re-sync instead of silently keeping the old view.
+   * Null = no principal (trusted local) or not a member; callers treat a
+   * stamp CHANGE as "membership changed" and close, matching E02's
+   * no-silent-re-scoping rule. Readonly rosters are frozen by retirement,
+   * so their stamps never change.
+   */
+  const membershipStamp = async (
+    request: import('node:http').IncomingMessage,
+    collaborationId: string,
+    resolved?: LegacyCollaborationHandle
+  ): Promise<string | null> => {
+    const principal = request.sessionPrincipal;
+    if (!principal) return null;
+    const found = resolved ?? (await resolveHandle(principal.user.tenantId, collaborationId));
+    if (!found) return null;
+    const membership = await compat.membershipOf(found, 'human', principal.user.id);
+    if (!membership) return null;
+    return [
+      membership.status,
+      membership.role,
+      membership.membershipId,
+      membership.policyRevision,
+      membership.updatedAt
+    ].join(':');
   };
   const maxConnections = options.maxConnections ?? 64;
   const live = new Set<SocketChannel>();
@@ -993,7 +633,7 @@ export function registerCollaborationWebSockets(
     token: string | undefined,
     contextId?: string
   ): SessionWatch | null => {
-    if (!sessionRevalidation) return null;
+    if (!options.sessionRevalidation) return null;
     if (!token) {
       channel.close(1011, 'session token missing');
       try {
@@ -1012,8 +652,8 @@ export function registerCollaborationWebSockets(
     const watch = new SessionWatch(
       token,
       {
-        ...sessionRevalidation,
-        validate: (value) => sessionRevalidation.validate(value, contextId)
+        ...options.sessionRevalidation,
+        validate: (value) => options.sessionRevalidation!.validate(value, contextId)
       },
       (code, reason) => channel.close(code, reason),
       (name, message) =>
@@ -1031,7 +671,7 @@ export function registerCollaborationWebSockets(
     watch.start();
     return watch;
   };
-  const identityActive = sessionRevalidation !== undefined;
+  const identityActive = options.sessionRevalidation !== undefined;
 
   app.addHook('preClose', async () => {
     for (const channel of live) channel.close(1001, 'server shutdown');
@@ -1042,6 +682,12 @@ export function registerCollaborationWebSockets(
     if (!/^\d{1,10}$/.test(raw)) return null;
     return Number(raw);
   };
+
+  // Event cursors are WIRE-space (the frozen legacy line numbers from 1;
+  // compat.events renumbers translated session events +1 onto it and widens a
+  // fresh cursor of 0 to "from the beginning"), so the client's afterSequence
+  // passes straight through to the translation — whichever disposition minted
+  // the frames, the cursor the client sends back is on the same ruler.
 
   // --- Collaboration Channel: server-push-only event frames ---------------
 
@@ -1068,8 +714,11 @@ export function registerCollaborationWebSockets(
     )
       return;
     void (async () => {
-      const record = await service.getCollaboration(collaborationId);
-      if (!record || !(await canRead(request.raw, collaborationId))) {
+      const resolved = await resolveHandle(
+        request.raw.sessionPrincipal?.user.tenantId ?? null,
+        collaborationId
+      );
+      if (!resolved || !(await canRead(request.raw, collaborationId, resolved))) {
         channel.close(1008, 'collaboration not found');
         return;
       }
@@ -1078,10 +727,18 @@ export function registerCollaborationWebSockets(
       // mid-setup seals the set, so the continuation below cannot leave a
       // late tail subscribed after the connection is already gone.
       channel.onClose(() => subscriptions.clear());
-      const tail = tailEvents(service, collaborationId, afterSequence, (event) => {
+      // US08: the admission-time membership stamp; a later frame seeing a
+      // different stamp closes with 'membership changed' so the client
+      // re-syncs under the new policy instead of trusting the old view.
+      const admittedStamp = await membershipStamp(request.raw, collaborationId, resolved);
+      const tail = tailEvents(compat, resolved, afterSequence, (event) => {
         channel.serialize(async () => {
           if (!(await canRead(request.raw, collaborationId))) {
             channel.close(1008, 'membership revoked');
+            return;
+          }
+          if ((await membershipStamp(request.raw, collaborationId)) !== admittedStamp) {
+            channel.close(1008, 'membership changed');
             return;
           }
           // The legacy client drops any frame whose actor is absent.
@@ -1091,7 +748,7 @@ export function registerCollaborationWebSockets(
               collaborationId: event.collaborationId,
               sequence: event.seq,
               type: event.type,
-              actor: { type: 'service', id: 'keeco' },
+              actor: event.actor,
               payload: event.payload,
               occurredAt: event.occurredAt.toISOString()
             })
@@ -1099,8 +756,8 @@ export function registerCollaborationWebSockets(
         });
       });
       if (!subscriptions.add(collaborationId, tail.unsubscribe)) {
-        // The socket died while getCollaboration was in flight; unwind the
-        // tail this handler created instead of leaking it.
+        // The socket died while the handle was resolving; unwind the tail
+        // this handler created instead of leaking it.
         tail.unsubscribe();
         return;
       }
@@ -1120,9 +777,10 @@ export function registerCollaborationWebSockets(
       return;
     }
     // Verified at upgrade by the arbiter when identity is active; the trusted
-    // local profile (no database) falls back to the legacy placeholder author.
+    // local profile falls back to the legacy placeholder author.
     const principal = request.raw.sessionPrincipal;
     const actorId = principal?.user.id ?? 'legacy-web';
+    const connectionTenantId = principal?.user.tenantId ?? null;
     // Connection-lifetime revocation: null on trusted-local connections, which
     // keep the legacy ungated semantics with no timers and no checks. With
     // identity active, null means the connection was rejected (closed 1011).
@@ -1143,19 +801,25 @@ export function registerCollaborationWebSockets(
       return fresh && channel.isOpen;
     };
     /**
-     * Role gate (S2), same matrix as the REST collaboration routes. With a
-     * verified session the command actor must be a member whose role admits
-     * the action; trusted-local connections (no identity) stay ungated.
+     * Role gate (S2), same matrix as the compat REST routes. With a
+     * verified session the command actor must be an active member whose
+     * role admits the action; trusted-local connections (no identity) stay
+     * ungated.
      */
     const gateAction = async (
-      collaborationId: string,
-      action: CollaborationAction
+      resolved: LegacyCollaborationHandle,
+      action: LegacyCollaborationAction
     ): Promise<string | null> => {
       if (!principal) return null;
-      const member = await service.membership(collaborationId, 'human', actorId);
-      if (!member || !(await canRead(request.raw, collaborationId)))
-        return 'not a participant of this collaboration';
-      if (!roleAllowed(member.role, action)) return `role ${member.role} may not perform ${action}`;
+      const workspace =
+        resolved.disposition === 'translated'
+          ? resolved.session.workspaceId
+          : resolved.historical.workspaceId;
+      if (workspace !== workspaceId) return 'not a participant of this collaboration';
+      const member = await compat.membershipOf(resolved, 'human', actorId);
+      if (!member || member.status !== 'active') return 'not a participant of this collaboration';
+      if (!legacyRoleAllowed(member.role, action))
+        return `role ${member.role} may not perform ${action}`;
       return null;
     };
 
@@ -1229,9 +893,10 @@ export function registerCollaborationWebSockets(
       });
     };
 
-    /** Emits one durable event as a legacy envelope, run view embedded. */
+    /** Emits one translated event as a legacy envelope, run view embedded. */
     const forwardEvent = async (
-      event: CollaborationEventRow,
+      resolved: LegacyCollaborationHandle,
+      event: LegacyCollaborationEvent,
       replayRunViews?: Map<string, Promise<Record<string, unknown> | null>>
     ): Promise<void> => {
       const payload: Record<string, unknown> = { ...event.payload };
@@ -1239,12 +904,7 @@ export function registerCollaborationWebSockets(
       if (runId) {
         let projected = replayRunViews?.get(runId);
         if (!projected) {
-          projected = (async () => {
-            const run = await service.getOuterRun(runId);
-            return run && run.collaborationId === event.collaborationId
-              ? projectedLegacyRunView(service, run)
-              : null;
-          })();
+          projected = compat.runView(resolved, runId);
           replayRunViews?.set(runId, projected);
         }
         const runView = await projected;
@@ -1286,22 +946,22 @@ export function registerCollaborationWebSockets(
       collaborationId: string,
       afterSequence: number
     ): Promise<'ok' | 'missing' | 'limit'> => {
-      const record = await service.getCollaboration(collaborationId);
-      if (!record || !(await canRead(request.raw, collaborationId))) return 'missing';
+      const resolved = await resolveHandle(connectionTenantId, collaborationId);
+      if (!resolved || !(await canRead(request.raw, collaborationId, resolved))) return 'missing';
       // A historical replay projects the current durable run view, not an
       // event-time snapshot. Reuse that view for repeated events of one run;
       // live events bypass the cache so subsequent state transitions stay fresh.
       const replayRunViews = new Map<string, Promise<Record<string, unknown> | null>>();
-      const emit = (row: CollaborationEventRow, replay: boolean): void =>
+      const emit = (event: LegacyCollaborationEvent, replay: boolean): void =>
         channel.serialize(async () => {
           if (!(await canRead(request.raw, collaborationId))) {
             subscriptions.remove(collaborationId);
             return;
           }
-          await forwardEvent(row, replay ? replayRunViews : undefined);
+          await forwardEvent(resolved, event, replay ? replayRunViews : undefined);
         });
       if (!subscriptions.has(collaborationId)) {
-        const tail = tailEvents(service, collaborationId, afterSequence, emit);
+        const tail = tailEvents(compat, resolved, afterSequence, emit);
         if (!subscriptions.add(collaborationId, tail.unsubscribe)) {
           tail.unsubscribe();
           return 'limit';
@@ -1314,7 +974,7 @@ export function registerCollaborationWebSockets(
       // the client drops rows at or below its own cursor.
       let cursor = afterSequence;
       for (;;) {
-        const page = await service.listEvents(collaborationId, cursor, REPLAY_PAGE);
+        const page = await compat.events(resolved, { after: cursor, limit: REPLAY_PAGE });
         for (const event of page.events) {
           if (event.seq > cursor) {
             emit(event, true);
@@ -1335,6 +995,57 @@ export function registerCollaborationWebSockets(
      * dispatch/convergence pass, so overlapping kicks never stack (R09).
      */
     const kick = (): void => kickExecution();
+
+    /**
+     * The unified admission receipt in the legacy input-receipt shape the
+     * unchanged client accepts for message.send (`collaborationInputReceipt`:
+     * accepted/collaborationId/inputId/messageId/requestedMode∈{steer,queue,
+     * auto}/delivery∈{next_step,next_turn}/status∈{pending,applied,promoted}/
+     * sourceRunId all mandatory). The retired outer-run ladder contributed
+     * the source run fact; at admission time the input is its own source of
+     * record (residual fidelity note).
+     */
+    const admissionReceipt = (
+      collaborationId: string,
+      inputId: string,
+      created: boolean,
+      requestedMode: 'queue' | 'auto',
+      clientMessageId?: string
+    ): Record<string, unknown> => ({
+      accepted: true,
+      created,
+      collaborationId,
+      inputId,
+      messageId: inputId,
+      ...(clientMessageId ? { clientMessageId } : {}),
+      requestedMode,
+      delivery: 'next_turn',
+      status: 'applied',
+      sourceRunId: inputId,
+      createdAt: nowIso()
+    });
+
+    /**
+     * run.start keeps the legacy run-snapshot ack where the ledger already
+     * holds the run the admission input created (the pump claims it within
+     * the bounded window); otherwise the caller falls back to the receipt.
+     * The session's latest run is the honest candidate — the input was just
+     * admitted, and runs list in created_at order.
+     */
+    const awaitAdmittedRun = async (
+      resolved: LegacyCollaborationHandle
+    ): Promise<{ id: string; view: Record<string, unknown> } | null> => {
+      for (let round = 0; round < RUN_ACK_WAIT_ROUNDS; round += 1) {
+        const records = await compat.runRecords(resolved);
+        const latest = records.at(-1);
+        if (latest) {
+          const view = await compat.runView(resolved, latest.id);
+          if (view) return { id: latest.id, view };
+        }
+        await new Promise((resolve) => setTimeout(resolve, RUN_ACK_WAIT_STEP_MS));
+      }
+      return null;
+    };
 
     async function handleCommand(raw: string): Promise<void> {
       let parsed: unknown;
@@ -1406,141 +1117,6 @@ export function registerCollaborationWebSockets(
       if (sessionWatch && !(await gateSession(sessionWatch))) return;
 
       const payload = asRecord(command.payload);
-      let runtimeMode: OuterRuntimeModeBinding | undefined;
-      if (
-        ['run.start', 'message.send', 'input.append', 'plan.draft'].includes(type) &&
-        payload['runtimeMode'] !== undefined &&
-        payload['runtimeMode'] !== null
-      ) {
-        const selected = asRecord(payload['runtimeMode']);
-        const selectedId = selected['id'];
-        const selectedRevision = selected['revision'];
-        if (
-          typeof selectedId !== 'string' ||
-          selectedId.trim() === '' ||
-          (selectedRevision !== undefined &&
-            (typeof selectedRevision !== 'string' || selectedRevision.trim() === ''))
-        ) {
-          rejectCommand(command, 'command_invalid', 'runtimeMode selection is invalid');
-          return;
-        }
-        runtimeMode =
-          resolveRuntimeMode === undefined
-            ? undefined
-            : ((await resolveRuntimeMode({
-                tenantId: principal?.user.tenantId ?? null,
-                userId: principal?.user.id ?? null,
-                selection: {
-                  id: selectedId.trim(),
-                  ...(typeof selectedRevision === 'string'
-                    ? { revision: selectedRevision.trim() }
-                    : {})
-                }
-              })) ?? undefined);
-        if (runtimeMode === undefined) {
-          rejectCommand(
-            command,
-            'runtime_mode_unavailable',
-            'The selected runtime mode has no composed executor'
-          );
-          return;
-        }
-      }
-      if (
-        ['run.start', 'message.send', 'input.append'].includes(type) &&
-        payload['planRef'] !== undefined
-      ) {
-        rejectCommand(
-          command,
-          'command_invalid',
-          'planRef requires plan.confirm; it cannot authorize a direct run'
-        );
-        return;
-      }
-      let selectedAgents: string[] | undefined;
-      if (['run.start', 'message.send', 'input.append'].includes(type)) {
-        const single = payload['agentId'];
-        const many = payload['agentIds'];
-        if (
-          (single !== undefined && (typeof single !== 'string' || !single.trim())) ||
-          (many !== undefined &&
-            (!Array.isArray(many) ||
-              many.some((value) => typeof value !== 'string' || !value.trim())))
-        ) {
-          rejectCommand(command, 'command_invalid', 'invalid Agent selection');
-          return;
-        }
-        const listed = Array.isArray(many) ? many.map((value: string) => value.trim()) : [];
-        // The original contract unions the direct Agent with explicit selections.
-        if (typeof single === 'string') listed.push(single.trim());
-        if (listed.length) selectedAgents = [...new Set(listed)];
-      }
-      const requestedContextPolicy = payload['contextPolicy'];
-      if (
-        ['run.start', 'message.send', 'input.append', 'plan.draft'].includes(type) &&
-        requestedContextPolicy !== undefined &&
-        requestedContextPolicy !== 'smart' &&
-        requestedContextPolicy !== 'isolated' &&
-        requestedContextPolicy !== 'explicit'
-      ) {
-        rejectCommand(command, 'command_invalid', 'contextPolicy is invalid');
-        return;
-      }
-      const contextPolicy =
-        requestedContextPolicy === 'smart' ||
-        requestedContextPolicy === 'isolated' ||
-        requestedContextPolicy === 'explicit'
-          ? requestedContextPolicy
-          : undefined;
-      const requestedModel = payload['modelPreference'];
-      if (
-        ['run.start', 'message.send', 'input.append', 'plan.draft'].includes(type) &&
-        requestedModel !== undefined &&
-        (typeof requestedModel !== 'string' || requestedModel.length > 256)
-      ) {
-        rejectCommand(command, 'command_invalid', 'modelPreference must be a model identifier');
-        return;
-      }
-      // The unchanged composer submits "auto" as a UI sentinel. It is not a
-      // catalog identifier: leaving it on the wire makes default resolution
-      // search for a literal model named auto and fail despite a usable model.
-      const requestedModelId = typeof requestedModel === 'string' ? requestedModel.trim() : '';
-      const modelPreference = requestedModelId === 'auto' ? '' : requestedModelId;
-      const parameterOptions = modelParameterRequestSchema.safeParse({
-        ...(payload['thinkingEffort'] !== undefined
-          ? { thinkingEffort: payload['thinkingEffort'] }
-          : {}),
-        ...(payload['speedPreference'] !== undefined
-          ? { speedPreference: payload['speedPreference'] }
-          : {}),
-        ...(payload['modelParameters'] !== undefined
-          ? { modelParameters: payload['modelParameters'] }
-          : {}),
-        ...(payload['modelParameterProfileRevision'] !== undefined
-          ? { modelParameterProfileRevision: payload['modelParameterProfileRevision'] }
-          : {})
-      });
-      if (!parameterOptions.success) {
-        rejectCommand(command, 'command_invalid', 'model parameters are invalid');
-        return;
-      }
-      const permissionMode = payload['permissionMode'];
-      if (
-        ['run.start', 'message.send', 'input.append', 'plan.draft'].includes(type) &&
-        permissionMode !== undefined &&
-        permissionMode !== 'always_ask' &&
-        permissionMode !== 'on_demand' &&
-        permissionMode !== 'full_access'
-      ) {
-        rejectCommand(command, 'command_invalid', 'permissionMode is invalid');
-        return;
-      }
-      const approvalMode =
-        permissionMode === 'always_ask' ||
-        permissionMode === 'on_demand' ||
-        permissionMode === 'full_access'
-          ? permissionMode
-          : undefined;
 
       if (type === 'connection.resume') {
         const subsRaw = payload['subscriptions'];
@@ -1596,8 +1172,7 @@ export function registerCollaborationWebSockets(
 
       if (type === 'run.start' || type === 'message.send') {
         const input = asRecord(payload['input']);
-        const submittedIntoExistingCollaboration = Boolean(collaborationId);
-        let prompt = text(input['text']).trim();
+        const prompt = text(input['text']).trim();
         if (!prompt || Array.from(prompt).length > PROMPT_MAX_CHARS) {
           rejectCommand(
             command,
@@ -1606,430 +1181,113 @@ export function registerCollaborationWebSockets(
           );
           return;
         }
-        const officeReviews = await sealOfficeReviews(
-          input['grants'] ?? payload['grants'],
-          principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null
-        );
-        if (officeReviews === null) {
+        // Retired outer-face negotiation refuses honestly when PRESENT —
+        // silently dropping a Document grant or plugin selection would ack a
+        // submission that does not do what the client selected.
+        if (input['grants'] !== undefined || payload['grants'] !== undefined) {
           rejectCommand(
             command,
-            'office_grant_invalid',
-            'selected Document revision is invalid or stale'
+            'office_grant_retired',
+            'Document grants retired with the collaboration aggregate; the unified execution surface binds documents'
           );
           return;
         }
-        // The unchanged composer inserts `@Agent Name` but its tag parser
-        // removes only `@Agent`, then omits the structured ID. Recover only
-        // that provable truncation against the live installed-Agent catalog.
-        // Existing message.send may answer waiting_input: recover only after
-        // that path has had first claim on the message.
-        const recoverComposerAgent = async (): Promise<boolean> => {
-          const userText = text(input['userText']).trim();
-          const firstTag = /^@[^\s/#]+(?=\s|$)/u.exec(userText)?.[0];
-          if (
-            selectedAgents?.length ||
-            !principal ||
-            !resolveComposerAgents ||
-            !firstTag ||
-            Array.from(userText).length > PROMPT_MAX_CHARS
-          )
-            return true;
-          const visible = await resolveComposerAgents({
-            tenantId: principal.user.tenantId,
-            userId: principal.user.id
-          });
-          const matches = visible
-            .filter(({ name }) => {
-              const token = `@${name.trim()}`;
-              return (
-                name.includes(' ') &&
-                userText.startsWith(token) &&
-                /^\s/u.test(userText.slice(token.length))
-              );
-            })
-            .sort((left, right) => right.name.length - left.name.length);
-          const matched = matches[0];
-          if (matched && matches[1]?.name.length === matched.name.length) {
-            rejectCommand(command, 'agent_selection_ambiguous', 'Agent mention is ambiguous');
-            return false;
-          }
-          if (matched) {
-            const prefix = composerReferencePrefix(prompt, userText.slice(firstTag.length).trim());
-            if (prefix === null) {
-              rejectCommand(
-                command,
-                'agent_selection_unresolved',
-                'Agent mention cannot be matched to the submitted prompt'
-              );
-              return false;
-            }
-            const recoveredPrompt = userText.slice(matched.name.trim().length + 1).trim();
-            if (!recoveredPrompt) {
-              rejectCommand(command, 'command_invalid', 'Agent request has no prompt');
-              return false;
-            }
-            selectedAgents = [matched.id];
-            prompt = `${prefix}${recoveredPrompt}`;
-          }
-          return true;
-        };
-        if (!submittedIntoExistingCollaboration && !(await recoverComposerAgent())) return;
-        const selectedPlugins =
-          payload['plugins'] === undefined ? undefined : entryPlanPlugins(payload['plugins']);
-        const capabilityMode = payload['capabilityMode'];
-        if (
-          selectedPlugins === null ||
-          (capabilityMode !== undefined && capabilityMode !== 'auto' && capabilityMode !== 'manual')
-        ) {
-          rejectCommand(command, 'command_invalid', 'invalid capability mode or plugins');
-          return;
-        }
-        const pluginsRequested = Boolean(
-          selectedPlugins?.collaborationPluginIds.length ||
-          selectedPlugins?.agentOverrides.some(
-            (entry) => entry.addPluginIds.length || entry.excludePluginIds.length
-          )
-        );
-        if (pluginsRequested && !capabilityMode) {
+        if (payload['plugins'] !== undefined || payload['capabilityMode'] !== undefined) {
           rejectCommand(
             command,
-            'plugin_selection_requires_capability_mode',
-            'explicit plugin selection requires a capability mode'
+            'plugin_selection_retired',
+            'plugin selection retired with the collaboration aggregate; capabilities bind through the unified execution surface'
           );
           return;
         }
-        // Explicit plugin choices require an immutable, pin-proven Agent plan
-        // in either mode. Auto mode additionally seals every available pin.
-        if (!collaborationId && pluginsRequested && !selectedAgents?.length) {
+        if (payload['planRef'] !== undefined) {
           rejectCommand(
             command,
-            'plugin_selection_requires_agent',
-            'selected plugins require a published Agent'
+            'plan_surface_retired',
+            'entry plans retired with the collaboration aggregate'
           );
           return;
         }
+        // Agent selections and model/permission/context/runtime preferences
+        // retire with the outer face: schema-accepted then dropped (the v1
+        // REST face's recorded precedent — residual fidelity note).
+        const requestKey = text(payload['requestKey']).trim() || id;
         if (!collaborationId) {
           // The unchanged frontend opens a new workspace with message.send;
-          // run.start and message.send share the same session-bound, idempotent
-          // first-turn admission. Existing scoped message.send still answers a
-          // waiting_input run below.
-          const requestedPurpose = text(payload['purpose']).trim();
-          if (
-            requestedPurpose &&
-            !['general', 'conversion', 'automation'].includes(requestedPurpose)
-          ) {
-            rejectCommand(command, 'command_invalid', 'collaboration purpose is invalid');
-            return;
-          }
+          // run.start and message.send share the same session-bound,
+          // idempotent first-turn admission. The deterministic legacy dedup
+          // alias makes a retried first turn converge on ONE session.
           const identity = principal
             ? `${principal.user.tenantId}:${principal.user.id}`
             : `trusted-local:${actorId}`;
-          const requestDigest = createHash('sha256')
-            .update(`${identity}:${text(payload['requestKey']).trim() || id}`)
-            .digest('hex');
-          const legacyId = `colb_${requestDigest.slice(0, 24)}`;
           const characters = Array.from(prompt);
           const title = characters.length > 42 ? `${characters.slice(0, 42).join('')}…` : prompt;
-          const ensured = await service.ensureImplicitCollaboration(
-            {
-              collaborationId: newEntityId(),
-              kind: 'group',
-              purpose:
-                requestedPurpose === 'conversion' || requestedPurpose === 'automation'
-                  ? requestedPurpose
-                  : 'general',
-              title,
-              ownerId: actorId
-            },
-            requestDigest,
-            legacyId,
-            principal ? { tenantId: principal.user.tenantId, workspaceId } : undefined
-          );
-          collaborationId = ensured.record.id;
+          const minted = await compat.mintImplicit({
+            tenantId: principal?.user.tenantId ?? tenantId,
+            workspaceId,
+            ownerId: actorId,
+            identityKey: identity,
+            requestKey,
+            title
+          });
+          collaborationId = minted.handle;
           command.collaborationId = collaborationId;
         }
-        const deniedSubmit = await gateAction(collaborationId, 'run.submit');
+        const resolved = await resolveHandle(connectionTenantId, collaborationId);
+        if (!resolved) {
+          rejectCommand(command, 'collaboration_not_found', 'no such collaboration');
+          return;
+        }
+        const deniedSubmit = await gateAction(resolved, 'run.submit');
         if (deniedSubmit) {
           rejectCommand(command, 'forbidden', deniedSubmit);
           return;
         }
-        if (
-          type === 'message.send' &&
-          principal &&
-          options.decideSkillUpgrade &&
-          parseSkillUpgradeDecision(prompt)
-        ) {
-          try {
-            const sourceRun = (await service.listOuterRuns(collaborationId, 1))[0];
-            if (!sourceRun) throw new Error('Skill upgrade collaboration run is missing');
-            const posted = await service.postMessage({
-              collaborationId,
-              type: 'decision',
-              authorType: 'human',
-              authorId: actorId,
-              content: prompt
-            });
-            if (posted.outcome !== 'posted') throw new Error(posted.reason);
-            await options.decideSkillUpgrade({
-              tenantId: principal.user.tenantId,
-              userId: principal.user.id,
-              collaborationId,
-              content: prompt
-            });
-            ack(command, {
-              accepted: true,
-              created: true,
-              collaborationId,
-              inputId: posted.message.id,
-              messageId: posted.message.id,
-              requestedMode: 'queue',
-              delivery: 'next_turn',
-              status: 'applied',
-              sourceRunId: sourceRun.id,
-              targetRunId: sourceRun.id,
-              createdAt: nowIso()
-            });
-          } catch (error) {
-            rejectCommand(
-              command,
-              'skill_upgrade_refused',
-              error instanceof Error ? error.message : 'Skill upgrade decision failed'
-            );
-          }
-          return;
-        }
-        // message.send during a waiting_input run answers it instead of
-        // opening a second task — that is the only steering our model defines.
-        if (type === 'message.send') {
-          const active = await service.listOuterRuns(collaborationId, 32);
-          const waiting = active.find((run) => run.status === 'waiting_input');
-          if (waiting) {
-            if (officeReviews.length > 0) {
-              rejectCommand(
-                command,
-                'office_grant_immutable',
-                'selected Document cannot change a waiting run'
-              );
-              return;
-            }
-            if (selectedPlugins) {
-              const admitted = await service.confirmedPluginAdmission(waiting);
-              if (
-                (admitted &&
-                  (JSON.stringify(selectedPlugins) !== JSON.stringify(admitted.selection) ||
-                    capabilityMode !== admitted.capabilityMode)) ||
-                (!admitted && pluginsRequested)
-              ) {
-                rejectCommand(
-                  command,
-                  'plugin_selection_immutable',
-                  'a waiting run cannot change its admitted plugin selection'
-                );
-                return;
-              }
-            }
-            const answered = await service.submitInput(waiting.id, {
-              authorId: actorId,
-              ...(modelPreference ? { modelPreference } : {}),
-              ...(parameterOptions.data.thinkingEffort
-                ? { thinkingEffort: parameterOptions.data.thinkingEffort }
-                : {}),
-              ...(parameterOptions.data.speedPreference
-                ? { speedPreference: parameterOptions.data.speedPreference }
-                : {}),
-              ...(parameterOptions.data.modelParameters
-                ? { modelParameters: parameterOptions.data.modelParameters }
-                : {}),
-              ...(parameterOptions.data.modelParameterProfileRevision
-                ? {
-                    modelParameterProfileRevision:
-                      parameterOptions.data.modelParameterProfileRevision
-                  }
-                : {}),
-              answer: prompt
-            });
-            if (answered.outcome === 'rejected' && answered.reason === 'model-selection-mismatch') {
-              rejectCommand(command, 'model_selection_refused', answered.reason);
-              return;
-            }
-            if (answered.outcome === 'accepted') {
-              kick();
-              const inputId = `in_${answered.run.id}:a${answered.run.attemptCount}`;
-              ack(command, {
-                accepted: true,
-                created: true,
-                collaborationId,
-                inputId,
-                messageId: inputId,
-                requestedMode: 'queue',
-                delivery: 'next_turn',
-                status: 'applied',
-                sourceRunId: answered.run.id
-              });
-              return;
-            }
-          }
-        }
-        if (submittedIntoExistingCollaboration && !(await recoverComposerAgent())) return;
-        if (pluginsRequested && !selectedAgents?.length) {
-          rejectCommand(
-            command,
-            'plugin_selection_requires_agent',
-            'selected plugins require a published Agent'
-          );
-          return;
-        }
-        const requestKey = text(payload['requestKey']).trim() || id;
-        if (officeReviews.length > 0 && selectedAgents?.length && capabilityMode) {
-          rejectCommand(
-            command,
-            'office_grant_plan_unsupported',
-            'selected Document requires a direct collaboration run'
-          );
-          return;
-        }
-        if (selectedAgents?.length && (capabilityMode === 'manual' || capabilityMode === 'auto')) {
-          const drafted = await service.draftPlan({
-            collaborationId,
-            requestKey,
-            goal: prompt,
-            agentIds: selectedAgents,
-            plugins: selectedPlugins ?? { collaborationPluginIds: [], agentOverrides: [] },
-            capabilityMode,
-            ...(contextPolicy ? { contextPolicy } : {}),
-            ...(runtimeMode ? { runtimeMode } : {}),
-            ...(approvalMode ? { permissionMode: approvalMode } : {}),
-            ...(modelPreference ? { modelPreference } : {}),
-            ...(parameterOptions.data.thinkingEffort
-              ? { thinkingEffort: parameterOptions.data.thinkingEffort }
-              : {}),
-            ...(parameterOptions.data.speedPreference
-              ? { speedPreference: parameterOptions.data.speedPreference }
-              : {}),
-            ...(parameterOptions.data.modelParameters
-              ? { modelParameters: parameterOptions.data.modelParameters }
-              : {}),
-            ...(parameterOptions.data.modelParameterProfileRevision
-              ? {
-                  modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision
-                }
-              : {}),
-            ...(principal
-              ? {
-                  principal: {
-                    subjectKind: 'user' as const,
-                    subjectId: principal.user.id,
-                    source: 'ws-session'
-                  }
-                }
-              : {})
-          });
-          if (drafted.outcome !== 'drafted') {
-            rejectCommand(
-              command,
-              'plan_draft_rejected',
-              `plugin plan rejected: ${drafted.reason}`
-            );
-            return;
-          }
-          const confirmed = await service.confirmPlan(
-            collaborationId,
-            {
-              planId: drafted.plan.planId,
-              planRevision: drafted.plan.planRevision,
-              digest: drafted.plan.digest
-            },
-            principal
-              ? { subjectKind: 'user', subjectId: principal.user.id, source: 'ws-session' }
-              : null
-          );
-          if (confirmed.outcome !== 'confirmed') {
-            rejectCommand(
-              command,
-              'confirmation_invalid',
-              `plugin plan confirmation rejected: ${confirmed.reason}`
-            );
-            return;
-          }
-          kick();
-          ack(command, {
-            collaborationId,
-            runId: confirmed.run.id,
-            run: await projectedLegacyRunView(service, confirmed.run)
-          });
-          return;
-        }
-        // E01: WS run.start derives the outer principal from the
-        // upgrade-arbitrated session on the socket — a claimed identity in
-        // the command payload is never consulted.
-        const submitted = await service.submitRun({
-          collaborationId,
+        // Unified admission represents the submitting user: an authenticated
+        // principal (already membership-gated by gateAction above) by their
+        // own id, the trusted-local placeholder by the session OWNER — the
+        // S03 membership gate admits roster principals only, and 'legacy-web'
+        // is never on one. Readonly handles retire inside submitRun before
+        // any admission, so their actor stays the untranslated id.
+        const submitted = await compat.submitRun(resolved, {
           requestKey,
           prompt,
-          ...(officeReviews.length ? { officeReviews } : {}),
-          ...(modelPreference ? { modelPreference } : {}),
-          ...(parameterOptions.data.thinkingEffort
-            ? { thinkingEffort: parameterOptions.data.thinkingEffort }
-            : {}),
-          ...(parameterOptions.data.speedPreference
-            ? { speedPreference: parameterOptions.data.speedPreference }
-            : {}),
-          ...(parameterOptions.data.modelParameters
-            ? { modelParameters: parameterOptions.data.modelParameters }
-            : {}),
-          ...(parameterOptions.data.modelParameterProfileRevision
-            ? { modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision }
-            : {}),
-          ...(approvalMode ? { approvalMode } : {}),
-          ...(contextPolicy ? { contextPolicy } : {}),
-          ...(runtimeMode ? { runtimeMode } : {}),
-          ...(selectedAgents ? { agents: selectedAgents } : {}),
-          ...(principal
-            ? {
-                principal: {
-                  subjectKind: 'user' as const,
-                  subjectId: principal.user.id,
-                  source: 'ws-session'
-                }
-              }
-            : {})
+          actorId:
+            principal || resolved.disposition !== 'translated' ? actorId : resolved.session.ownerId
         });
-        if (submitted.outcome === 'conflict') {
+        if (submitted.outcome === 'retired') {
           rejectCommand(
             command,
-            'request_conflict',
-            'request key already used with a different prompt'
+            'collaboration_retired',
+            'the historical collaboration is read-only; the outer run ladder retired'
           );
           return;
         }
-        if (submitted.outcome === 'rejected-model') {
-          rejectCommand(command, 'model_selection_refused', submitted.reason);
-          return;
-        }
-        if (submitted.outcome === 'rejected-agents') {
-          rejectCommand(
-            command,
-            'command_invalid',
-            'agentIds must list 2–8 unique agent ids when present'
-          );
-          return;
-        }
-        if (submitted.outcome === 'rejected-plugin-plan') {
-          rejectCommand(
-            command,
-            'plugin_plan_required',
-            'published Agent plugins require a confirmed entry plan'
-          );
+        if (submitted.outcome === 'refused') {
+          rejectCommand(command, submitted.code, 'admission refused');
           return;
         }
         kick();
-        // The run snapshot in the ack primes the legacy client immediately;
-        // durable events carry further transitions.
-        ack(command, {
-          collaborationId,
-          runId: submitted.run.id,
-          run: await projectedLegacyRunView(service, submitted.run)
-        });
+        // The legacy run.start ack primes the client's run snapshot; when the
+        // ledger run is claimable within the bounded window, project it,
+        // otherwise the honest admission receipt (live pages take the
+        // message.send path, which accepts the receipt directly).
+        if (type === 'run.start') {
+          const admitted = await awaitAdmittedRun(resolved);
+          if (admitted) {
+            ack(command, { collaborationId, runId: admitted.id, run: admitted.view }, admitted.id);
+            return;
+          }
+        }
+        ack(
+          command,
+          admissionReceipt(
+            collaborationId,
+            submitted.inputId,
+            submitted.outcome === 'submitted',
+            'queue'
+          )
+        );
         return;
       }
 
@@ -2040,120 +1298,82 @@ export function registerCollaborationWebSockets(
           rejectCommand(command, 'command_invalid', 'collaboration and run scope required');
           return;
         }
-        const deniedCommand = await gateAction(collaborationId, 'run.command');
+        const resolved = await resolveHandle(connectionTenantId, collaborationId);
+        if (!resolved) {
+          rejectCommand(command, 'collaboration_not_found', 'no such collaboration');
+          return;
+        }
+        const deniedCommand = await gateAction(resolved, 'run.command');
         if (deniedCommand) {
           rejectCommand(command, 'forbidden', deniedCommand);
           return;
         }
-        const existing = await service.getOuterRun(runId);
-        if (!existing || existing.collaborationId !== collaborationId) {
+        const existing = await compat.runRecord(resolved, runId);
+        if (!existing) {
           rejectCommand(command, 'run_not_found', 'no such run in this collaboration');
           return;
         }
-        const outcome = await service.command(runId, runCommand);
+        // cancel/interrupt/pause converge on the unified STOP semantics;
+        // resume/continue map 1:1; retry refuses (a fresh advance is the
+        // unified equivalent).
+        const outcome = await compat.command(resolved, { runId, command: runCommand, actorId });
+        if (outcome.outcome === 'retired') {
+          rejectCommand(
+            command,
+            'collaboration_retired',
+            'the historical collaboration is read-only; the outer run ladder retired'
+          );
+          return;
+        }
         if (outcome.outcome !== 'accepted') {
-          rejectCommand(command, outcome.reason, `run command ${runCommand} rejected`);
+          rejectCommand(command, outcome.code, `run command ${runCommand} rejected`);
           return;
         }
         kick();
-        const view = await projectedLegacyRunView(service, outcome.run);
-        ack(command, {
-          collaborationId,
-          runId,
-          state: outcome.run.status,
-          presentation: view['presentation'],
-          run: view,
-          updatedAt: outcome.run.updatedAt.toISOString()
-        });
+        const [after, view] = await Promise.all([
+          compat.runRecord(resolved, runId),
+          compat.runView(resolved, runId)
+        ]);
+        ack(
+          command,
+          {
+            collaborationId,
+            runId,
+            state: after?.status ?? existing.status,
+            presentation: view?.['presentation'],
+            run: view,
+            updatedAt: after?.updatedAt.toISOString() ?? nowIso()
+          },
+          runId
+        );
         return;
       }
 
       if (type === 'input.provide' || type === 'approval.decide') {
-        const runId = text(envelope['runId']).trim();
-        if (!collaborationId || !runId) {
+        if (!collaborationId || !text(envelope['runId']).trim()) {
           rejectCommand(command, 'command_invalid', 'collaboration and run scope required');
           return;
         }
-        const deniedInput = await gateAction(collaborationId, 'run.input');
+        const resolved = await resolveHandle(connectionTenantId, collaborationId);
+        if (!resolved) {
+          rejectCommand(command, 'collaboration_not_found', 'no such collaboration');
+          return;
+        }
+        const deniedInput = await gateAction(resolved, 'run.input');
         if (deniedInput) {
           rejectCommand(command, 'forbidden', deniedInput);
           return;
         }
-        const interactionId = text(payload['interactionId']).trim();
-        const expectedVersion = payload['expectedVersion'];
-        if (
-          !interactionId ||
-          interactionId.length > 64 ||
-          !Number.isSafeInteger(expectedVersion) ||
-          (expectedVersion as number) < 0
-        ) {
-          rejectCommand(
-            command,
-            'command_invalid',
-            'interactionId and a valid expectedVersion are required'
-          );
-          return;
-        }
-        const target = await service.getOuterRun(runId);
-        if (!target || target.collaborationId !== collaborationId) {
-          rejectCommand(command, 'run_not_found', 'no such run in this collaboration');
-          return;
-        }
-        if (type === 'input.provide') {
-          const answer = text(payload['answer']);
-          if (!answer.trim() || Array.from(answer).length > PROMPT_MAX_CHARS) {
-            rejectCommand(
-              command,
-              'command_invalid',
-              `answer must be 1–${PROMPT_MAX_CHARS} characters`
-            );
-            return;
-          }
-          const provided = await service.submitInput(runId, {
-            authorId: actorId,
-            answer,
-            interactionId,
-            expectedVersion: expectedVersion as number
-          });
-          if (provided.outcome !== 'accepted') {
-            rejectCommand(
-              command,
-              provided.reason === 'input-mismatch'
-                ? 'input_expected_run_mismatch'
-                : 'input_not_expected',
-              `input.provide rejected: ${provided.reason}`
-            );
-            return;
-          }
-          kick();
-          ack(command, { accepted: true, collaborationId, runId }, runId);
-          return;
-        }
-        const approved = payload['approved'];
-        if (typeof approved !== 'boolean') {
-          rejectCommand(command, 'command_invalid', 'approved must be a boolean');
-          return;
-        }
-        const decided = await service.decideApproval(runId, {
-          authorId: actorId,
-          approved,
-          interactionId,
-          expectedVersion: expectedVersion as number,
-          decisionKey: text(payload['decisionKey']),
-          decisionDigest: text(payload['decisionDigest'])
-        });
-        if (decided.outcome !== 'accepted') {
-          rejectCommand(
-            command,
-            decided.reason === 'approval-mismatch'
-              ? 'approval_decision_mismatch'
-              : 'approval_not_expected',
-            `approval.decide rejected: ${decided.reason}`
-          );
-          return;
-        }
-        kick();
-        ack(command, { accepted: true, collaborationId, runId }, runId);
+        // Retired: waiting-input/approval negotiation lived on the outer run
+        // ladder. Translated handles surface waits through the unified
+        // session interaction surface (their run views never project
+        // waiting); readonly rows are frozen — there is no run this command
+        // could answer.
+        rejectCommand(
+          command,
+          'interaction_surface_retired',
+          'waiting-input answers live on the unified session surface; the outer interaction ladder retired'
+        );
         return;
       }
 
@@ -2162,7 +1382,12 @@ export function registerCollaborationWebSockets(
           rejectCommand(command, 'command_invalid', 'collaboration scope required');
           return;
         }
-        const deniedAppend = await gateAction(collaborationId, 'run.input');
+        const resolved = await resolveHandle(connectionTenantId, collaborationId);
+        if (!resolved) {
+          rejectCommand(command, 'collaboration_not_found', 'no such collaboration');
+          return;
+        }
+        const deniedAppend = await gateAction(resolved, 'run.input');
         if (deniedAppend) {
           rejectCommand(command, 'forbidden', deniedAppend);
           return;
@@ -2172,330 +1397,86 @@ export function registerCollaborationWebSockets(
         const clientMessageId = text(payload['clientMessageId']);
         const appendInput = asRecord(payload['input']);
         const appendText = text(appendInput['text']).trim();
-        const officeReviews = await sealOfficeReviews(
-          appendInput['grants'],
-          principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null
-        );
-        if (officeReviews === null) {
-          rejectCommand(
-            command,
-            'office_grant_invalid',
-            'selected Document revision is invalid or stale'
-          );
-          return;
-        }
-        const expectedRunId = text(envelope['runId']).trim();
         if (
           !['steer', 'queue', 'auto'].includes(mode) ||
           !['composer', 'form', 'meeting_transcript', 'meeting_end'].includes(source) ||
           !appendText ||
           Array.from(appendText).length > PROMPT_MAX_CHARS ||
-          clientMessageId.length > 256 ||
-          (mode === 'steer' && !expectedRunId)
+          clientMessageId.length > 256
         ) {
           rejectCommand(command, 'collaboration_input_invalid', 'invalid input.append payload');
           return;
         }
-        const selectedPlugins =
-          payload['plugins'] === undefined ? undefined : entryPlanPlugins(payload['plugins']);
-        const capabilityMode = payload['capabilityMode'];
-        if (
-          selectedPlugins === null ||
-          (capabilityMode !== undefined && capabilityMode !== 'auto' && capabilityMode !== 'manual')
-        ) {
-          rejectCommand(command, 'command_invalid', 'invalid capability mode or plugins');
-          return;
-        }
-        const pluginsRequested = Boolean(
-          selectedPlugins?.collaborationPluginIds.length ||
-          selectedPlugins?.agentOverrides.some(
-            (entry) => entry.addPluginIds.length || entry.excludePluginIds.length
-          )
-        );
-        if (pluginsRequested && !capabilityMode) {
+        if (appendInput['grants'] !== undefined || payload['grants'] !== undefined) {
           rejectCommand(
             command,
-            'plugin_selection_requires_capability_mode',
-            'explicit plugin selection requires a capability mode'
+            'office_grant_retired',
+            'Document grants retired with the collaboration aggregate; the unified execution surface binds documents'
           );
           return;
         }
-        const receipt = (
-          run: OuterRunRecord,
-          requestedMode: string,
-          delivery: string,
-          status: string,
-          messageId: string,
-          created: boolean
-        ): Record<string, unknown> => ({
-          accepted: true,
-          created,
-          collaborationId,
-          inputId: messageId,
-          messageId,
-          ...(clientMessageId ? { clientMessageId } : {}),
-          requestedMode,
-          delivery,
-          status,
-          sourceRunId: run.id,
-          targetRunId: run.id,
-          createdAt: nowIso()
-        });
-        // Steering is defined exactly for a durably waiting run; anything
-        // mid-flight is honestly refused instead of pretending to interject.
-        const waitingTarget = async (): Promise<OuterRunRecord | null> => {
-          if (mode === 'steer') {
-            const target = await service.getOuterRun(expectedRunId);
-            return target && target.collaborationId === collaborationId ? target : null;
-          }
-          const active = await service.listOuterRuns(collaborationId, 32);
-          return (
-            active.find(
-              (run) => run.status === 'waiting_input' && run.waiting?.kind !== 'approval'
-            ) ?? null
+        if (payload['plugins'] !== undefined || payload['capabilityMode'] !== undefined) {
+          rejectCommand(
+            command,
+            'plugin_selection_retired',
+            'plugin selection retired with the collaboration aggregate; capabilities bind through the unified execution surface'
           );
-        };
-        const target = await waitingTarget();
-        if (target && target.status === 'waiting_input' && target.waiting?.kind !== 'approval') {
-          if (officeReviews.length > 0) {
-            rejectCommand(
-              command,
-              'office_grant_immutable',
-              'selected Document cannot change a waiting run'
-            );
-            return;
-          }
-          if (selectedPlugins || capabilityMode) {
-            const admitted = await service.confirmedPluginAdmission(target);
-            if (
-              !admitted ||
-              (selectedPlugins &&
-                JSON.stringify(selectedPlugins) !== JSON.stringify(admitted.selection)) ||
-              (capabilityMode && capabilityMode !== admitted.capabilityMode)
-            ) {
-              rejectCommand(
-                command,
-                'plugin_selection_immutable',
-                'a waiting run cannot change its admitted plugin selection'
-              );
-              return;
-            }
-          }
-          const answered = await service.submitInput(target.id, {
-            authorId: actorId,
-            ...(modelPreference ? { modelPreference } : {}),
-            ...(parameterOptions.data.thinkingEffort
-              ? { thinkingEffort: parameterOptions.data.thinkingEffort }
-              : {}),
-            ...(parameterOptions.data.speedPreference
-              ? { speedPreference: parameterOptions.data.speedPreference }
-              : {}),
-            ...(parameterOptions.data.modelParameters
-              ? { modelParameters: parameterOptions.data.modelParameters }
-              : {}),
-            ...(parameterOptions.data.modelParameterProfileRevision
-              ? {
-                  modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision
-                }
-              : {}),
-            answer: appendText
-          });
-          if (answered.outcome === 'rejected' && answered.reason === 'model-selection-mismatch') {
-            rejectCommand(command, 'model_selection_refused', answered.reason);
-            return;
-          }
-          if (answered.outcome === 'accepted') {
-            kick();
-            const messageId =
-              answered.messageId ?? `in_${answered.run.id}:a${answered.run.attemptCount}`;
-            ack(
-              command,
-              receipt(
-                answered.run,
-                mode,
-                mode === 'steer' ? 'next_step' : 'next_turn',
-                'applied',
-                messageId,
-                true
-              ),
-              answered.run.id
-            );
-            return;
-          }
+          return;
         }
         if (mode === 'steer') {
+          // Steering is defined exactly for a durably waiting outer run; the
+          // waiting ladder retired and the unified admission surface owns
+          // steering decisions now.
           rejectCommand(
             command,
-            'input_not_steerable',
-            'target run is not waiting for input; mid-flight steering is not defined'
+            'steer_retired',
+            'mid-flight steering is owned by the unified admission surface; the outer waiting ladder retired'
           );
           return;
         }
-        // queue/auto with no waiting run promotes the input into a new run —
-        // the same admission path as message.send.
-        const deniedSubmit = await gateAction(collaborationId, 'run.submit');
+        // queue/auto with the waiting ladder retired promotes the input
+        // through admission — the same honest path as message.send.
+        const deniedSubmit = await gateAction(resolved, 'run.submit');
         if (deniedSubmit) {
           rejectCommand(command, 'forbidden', deniedSubmit);
           return;
         }
-        if (pluginsRequested && !selectedAgents?.length) {
-          rejectCommand(
-            command,
-            'plugin_selection_requires_agent',
-            'selected plugins require a published Agent'
-          );
-          return;
-        }
         const requestKey = clientMessageId || id;
-        if (officeReviews.length > 0 && selectedAgents?.length && capabilityMode) {
-          rejectCommand(
-            command,
-            'office_grant_plan_unsupported',
-            'selected Document requires a direct collaboration run'
-          );
-          return;
-        }
-        if (selectedAgents?.length && (capabilityMode === 'manual' || capabilityMode === 'auto')) {
-          const drafted = await service.draftPlan({
-            collaborationId,
-            requestKey,
-            goal: appendText,
-            agentIds: selectedAgents,
-            plugins: selectedPlugins ?? { collaborationPluginIds: [], agentOverrides: [] },
-            capabilityMode,
-            ...(contextPolicy ? { contextPolicy } : {}),
-            ...(runtimeMode ? { runtimeMode } : {}),
-            ...(approvalMode ? { permissionMode: approvalMode } : {}),
-            ...(modelPreference ? { modelPreference } : {}),
-            ...(parameterOptions.data.thinkingEffort
-              ? { thinkingEffort: parameterOptions.data.thinkingEffort }
-              : {}),
-            ...(parameterOptions.data.speedPreference
-              ? { speedPreference: parameterOptions.data.speedPreference }
-              : {}),
-            ...(parameterOptions.data.modelParameters
-              ? { modelParameters: parameterOptions.data.modelParameters }
-              : {}),
-            ...(parameterOptions.data.modelParameterProfileRevision
-              ? {
-                  modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision
-                }
-              : {}),
-            ...(principal
-              ? {
-                  principal: {
-                    subjectKind: 'user' as const,
-                    subjectId: principal.user.id,
-                    source: 'ws-session'
-                  }
-                }
-              : {})
-          });
-          if (drafted.outcome !== 'drafted') {
-            rejectCommand(
-              command,
-              'plan_draft_rejected',
-              `plugin plan rejected: ${drafted.reason}`
-            );
-            return;
-          }
-          const confirmed = await service.confirmPlan(
-            collaborationId,
-            {
-              planId: drafted.plan.planId,
-              planRevision: drafted.plan.planRevision,
-              digest: drafted.plan.digest
-            },
-            principal
-              ? { subjectKind: 'user', subjectId: principal.user.id, source: 'ws-session' }
-              : null
-          );
-          if (confirmed.outcome !== 'confirmed') {
-            rejectCommand(
-              command,
-              'confirmation_invalid',
-              `plugin plan confirmation rejected: ${confirmed.reason}`
-            );
-            return;
-          }
-          kick();
-          const messageId = `in_${confirmed.run.id}:a${confirmed.run.attemptCount}`;
-          ack(
-            command,
-            receipt(confirmed.run, mode, 'next_turn', 'promoted', messageId, true),
-            confirmed.run.id
-          );
-          return;
-        }
-        const submitted = await service.submitRun({
-          collaborationId,
+        const submitted = await compat.submitRun(resolved, {
           requestKey,
           prompt: appendText,
-          ...(officeReviews.length ? { officeReviews } : {}),
-          ...(selectedAgents ? { agents: selectedAgents } : {}),
-          ...(modelPreference ? { modelPreference } : {}),
-          ...(parameterOptions.data.thinkingEffort
-            ? { thinkingEffort: parameterOptions.data.thinkingEffort }
-            : {}),
-          ...(parameterOptions.data.speedPreference
-            ? { speedPreference: parameterOptions.data.speedPreference }
-            : {}),
-          ...(parameterOptions.data.modelParameters
-            ? { modelParameters: parameterOptions.data.modelParameters }
-            : {}),
-          ...(parameterOptions.data.modelParameterProfileRevision
-            ? { modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision }
-            : {}),
-          ...(approvalMode ? { approvalMode } : {}),
-          ...(contextPolicy ? { contextPolicy } : {}),
-          ...(runtimeMode ? { runtimeMode } : {}),
-          ...(principal
-            ? {
-                principal: {
-                  subjectKind: 'user' as const,
-                  subjectId: principal.user.id,
-                  source: 'ws-session'
-                }
-              }
-            : {})
+          // Same representation rule as run.start: authenticated principals by
+          // id, trusted-local by the session owner (S03 roster gate); readonly
+          // handles retire inside submitRun before any admission.
+          actorId:
+            principal || resolved.disposition !== 'translated' ? actorId : resolved.session.ownerId,
+          // Mode-faithful semantics: auto keeps the mainline-advance meaning
+          // (idle → scheduled, busy → queued); an explicit queue append stays
+          // queued for the scheduler, never an eager run intent.
+          kind: mode === 'auto' ? 'advance' : 'queue'
         });
-        if (submitted.outcome === 'conflict') {
+        if (submitted.outcome === 'retired') {
           rejectCommand(
             command,
-            'request_conflict',
-            'request key already used with a different prompt'
+            'collaboration_retired',
+            'the historical collaboration is read-only; the outer run ladder retired'
           );
           return;
         }
-        if (submitted.outcome === 'rejected-model') {
-          rejectCommand(command, 'model_selection_refused', submitted.reason);
-          return;
-        }
-        if (submitted.outcome === 'rejected-agents') {
-          rejectCommand(command, 'command_invalid', 'invalid agent set');
-          return;
-        }
-        if (submitted.outcome === 'rejected-plugin-plan') {
-          rejectCommand(
-            command,
-            'plugin_plan_required',
-            'published Agent plugins require a confirmed entry plan'
-          );
+        if (submitted.outcome === 'refused') {
+          rejectCommand(command, submitted.code, 'admission refused');
           return;
         }
         kick();
-        const messageId = `in_${submitted.run.id}:a${submitted.run.attemptCount}`;
         ack(
           command,
-          receipt(
-            submitted.run,
-            mode,
-            'next_turn',
-            'promoted',
-            messageId,
-            submitted.outcome === 'created'
-          ),
-          submitted.run.id
+          admissionReceipt(
+            collaborationId,
+            submitted.inputId,
+            submitted.outcome === 'submitted',
+            mode === 'auto' ? 'auto' : 'queue',
+            clientMessageId || undefined
+          )
         );
         return;
       }
@@ -2505,211 +1486,12 @@ export function registerCollaborationWebSockets(
           rejectCommand(command, 'command_invalid', 'collaboration scope required');
           return;
         }
-        const refOf = (value: unknown): EntryPlanRef | null => {
-          const record = asRecord(value);
-          const planId = text(record['planId']).trim();
-          const planRevision = record['planRevision'];
-          const digest = text(record['digest']);
-          if (
-            !planId ||
-            planId.length > 64 ||
-            !Number.isSafeInteger(planRevision) ||
-            (planRevision as number) < 1 ||
-            (planRevision as number) > 1_000_000 ||
-            !/^sha256:[0-9a-f]{64}$/.test(digest)
-          )
-            return null;
-          return { planId, planRevision: planRevision as number, digest };
-        };
-        const planView = (plan: {
-          planId: string;
-          planRevision: number;
-          digest: string;
-          supersedes: EntryPlanRef | null;
-          createdAt: Date;
-          content: Record<string, unknown>;
-        }): Record<string, unknown> => ({
-          ref: { planId: plan.planId, planRevision: plan.planRevision, digest: plan.digest },
-          supersedes: plan.supersedes,
-          createdAt: plan.createdAt.toISOString(),
-          content: plan.content
-        });
-        if (type === 'plan.get') {
-          const ref = refOf(payload['ref']);
-          if (!ref) {
-            rejectCommand(command, 'command_invalid', 'invalid plan ref');
-            return;
-          }
-          const found = await service.getPlan(collaborationId, ref);
-          if (found.outcome !== 'found') {
-            rejectCommand(command, 'plan_not_found', `plan.get rejected: ${found.reason}`);
-            return;
-          }
-          ack(command, { plan: planView(found.plan) });
-          return;
-        }
-        const deniedPlan = await gateAction(collaborationId, 'run.submit');
-        if (deniedPlan) {
-          rejectCommand(command, 'forbidden', deniedPlan);
-          return;
-        }
-        if (type === 'plan.draft') {
-          const selectedPlugins =
-            payload['plugins'] === undefined ? undefined : entryPlanPlugins(payload['plugins']);
-          if (
-            selectedPlugins === null ||
-            (payload['capabilityMode'] !== undefined &&
-              payload['capabilityMode'] !== 'auto' &&
-              payload['capabilityMode'] !== 'manual') ||
-            (payload['thinkingEffort'] !== undefined &&
-              !['low', 'standard', 'high'].includes(String(payload['thinkingEffort']))) ||
-            (payload['speedPreference'] !== undefined &&
-              !['fast', 'balanced', 'stable'].includes(String(payload['speedPreference'])))
-          ) {
-            rejectCommand(command, 'command_invalid', 'invalid plan preferences or plugins');
-            return;
-          }
-          const requestKey = text(payload['requestKey']).trim() || id;
-          const goal = text(payload['goal']).trim();
-          if (!goal || Array.from(goal).length > PROMPT_MAX_CHARS) {
-            rejectCommand(
-              command,
-              'command_invalid',
-              `goal must be 1–${PROMPT_MAX_CHARS} characters`
-            );
-            return;
-          }
-          const expectedRaw = payload['expected'];
-          const expected = expectedRaw === undefined ? undefined : refOf(expectedRaw);
-          if (expectedRaw !== undefined && !expected) {
-            rejectCommand(command, 'command_invalid', 'invalid expected plan ref');
-            return;
-          }
-          const permissionMode = text(payload['permissionMode']);
-          const agentIdsRaw = payload['agentIds'];
-          const knowledgeGrantsRaw = payload['knowledgeGrants'];
-          const attachmentIdsRaw = payload['attachmentIds'];
-          const validIds = (value: unknown): boolean =>
-            value === undefined ||
-            (Array.isArray(value) &&
-              value.every((item) => typeof item === 'string' && item.trim().length > 0) &&
-              new Set(value).size === value.length);
-          if (
-            !validIds(agentIdsRaw) ||
-            !validIds(attachmentIdsRaw) ||
-            (knowledgeGrantsRaw !== undefined &&
-              (!Array.isArray(knowledgeGrantsRaw) ||
-                knowledgeGrantsRaw.some(
-                  (item) => !item || typeof item !== 'object' || Array.isArray(item)
-                )))
-          ) {
-            rejectCommand(command, 'command_invalid', 'invalid plan resource selections');
-            return;
-          }
-          const drafted = await service.draftPlan({
-            collaborationId,
-            ...(principal
-              ? {
-                  principal: {
-                    subjectKind: 'user' as const,
-                    subjectId: principal.user.id,
-                    source: 'ws-session'
-                  }
-                }
-              : {}),
-            ...(selectedPlugins ? { plugins: selectedPlugins } : {}),
-            ...(payload['capabilityMode'] === 'auto' || payload['capabilityMode'] === 'manual'
-              ? { capabilityMode: payload['capabilityMode'] }
-              : {}),
-            requestKey,
-            goal,
-            ...(expected ? { expected } : {}),
-            ...(contextPolicy ? { contextPolicy } : {}),
-            ...(runtimeMode ? { runtimeMode } : {}),
-            ...(Array.isArray(agentIdsRaw)
-              ? {
-                  agentIds: agentIdsRaw.map((value) => text(value).trim()).filter(Boolean)
-                }
-              : {}),
-            ...(permissionMode &&
-            ['always_ask', 'on_demand', 'full_access'].includes(permissionMode)
-              ? { permissionMode: permissionMode as 'always_ask' | 'on_demand' | 'full_access' }
-              : {}),
-            ...(modelPreference ? { modelPreference } : {}),
-            ...(parameterOptions.data.thinkingEffort
-              ? { thinkingEffort: parameterOptions.data.thinkingEffort }
-              : {}),
-            ...(parameterOptions.data.speedPreference
-              ? { speedPreference: parameterOptions.data.speedPreference }
-              : {}),
-            ...(parameterOptions.data.modelParameters
-              ? { modelParameters: parameterOptions.data.modelParameters }
-              : {}),
-            ...(parameterOptions.data.modelParameterProfileRevision
-              ? {
-                  modelParameterProfileRevision: parameterOptions.data.modelParameterProfileRevision
-                }
-              : {}),
-            ...(Array.isArray(knowledgeGrantsRaw)
-              ? { knowledgeGrants: knowledgeGrantsRaw.map(asRecord) }
-              : {}),
-            ...(Array.isArray(attachmentIdsRaw)
-              ? {
-                  attachmentIds: attachmentIdsRaw.map((value) => text(value).trim()).filter(Boolean)
-                }
-              : {})
-          });
-          if (drafted.outcome !== 'drafted') {
-            rejectCommand(command, 'plan_draft_rejected', `plan.draft rejected: ${drafted.reason}`);
-            return;
-          }
-          ack(command, { plan: planView(drafted.plan), created: drafted.created });
-          return;
-        }
-        // plan.confirm: binds the revision to exactly one run (idempotent).
-        const ref = refOf(payload['ref']);
-        if (!ref) {
-          rejectCommand(command, 'command_invalid', 'invalid plan ref');
-          return;
-        }
-        const confirmed = await service.confirmPlan(
-          collaborationId,
-          ref,
-          principal
-            ? {
-                subjectKind: 'user' as const,
-                subjectId: principal.user.id,
-                source: 'ws-session'
-              }
-            : null
-        );
-        if (confirmed.outcome !== 'confirmed') {
-          rejectCommand(
-            command,
-            ['plan-not-found', 'plan-run-missing'].includes(confirmed.reason)
-              ? 'plan_not_found'
-              : 'confirmation_invalid',
-            `plan.confirm rejected: ${confirmed.reason}`
-          );
-          return;
-        }
-        kick();
-        ack(
+        // Entry plans retired with the outer aggregate: capability binding is
+        // sealed by the unified execution surface, not negotiated per run.
+        rejectCommand(
           command,
-          {
-            accepted: true,
-            created: confirmed.created,
-            ref: {
-              planId: confirmed.plan.planId,
-              planRevision: confirmed.plan.planRevision,
-              digest: confirmed.plan.digest
-            },
-            collaborationId,
-            runId: confirmed.run.id,
-            mainThreadId: `${collaborationId}:main`,
-            state: confirmed.run.status
-          },
-          confirmed.run.id
+          'plan_surface_retired',
+          'entry plans retired with the collaboration aggregate; capabilities bind through the unified execution surface'
         );
         return;
       }
@@ -2719,29 +1501,22 @@ export function registerCollaborationWebSockets(
           rejectCommand(command, 'command_invalid', 'collaboration scope required');
           return;
         }
-        const deniedCompact = await gateAction(collaborationId, 'run.command');
+        const resolved = await resolveHandle(connectionTenantId, collaborationId);
+        if (!resolved) {
+          rejectCommand(command, 'collaboration_not_found', 'no such collaboration');
+          return;
+        }
+        const deniedCompact = await gateAction(resolved, 'run.command');
         if (deniedCompact) {
           rejectCommand(command, 'forbidden', deniedCompact);
           return;
         }
-        const compacted = await service.compactContext(collaborationId);
-        if (compacted.outcome !== 'compacted') {
-          rejectCommand(
-            command,
-            compacted.reason === 'collaboration-missing'
-              ? 'collaboration_not_found'
-              : 'context_unavailable',
-            compacted.reason
-          );
-          return;
-        }
-        ack(command, {
-          accepted: true,
-          collaborationId,
-          cycleId: compacted.cycleId,
-          created: compacted.created,
-          memoryStatus: compacted.memoryStatus
-        });
+        // Context compaction is owned by the unified session memory surface.
+        rejectCommand(
+          command,
+          'context_compact_retired',
+          'context compaction is owned by the unified session memory surface'
+        );
         return;
       }
 

@@ -1,6 +1,8 @@
+import { ApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
+import { menuApplications } from '../../shared/menu/registry';
 import { Menu } from 'antd';
 import type { MenuProps } from 'antd';
-import { Bot, Boxes, Building2, ServerCog, WalletCards } from 'lucide-react';
+import { Bot, Boxes, Building2, WalletCards, Gauge, Activity } from 'lucide-react';
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
@@ -33,8 +35,12 @@ export interface SubMenuNode {
 export type MenuNode = DirectMenuNode | SubMenuNode;
 
 const centerMenuLayout: MenuNode[] = [
-  { itemKey: 'overview', label: '总览' },
-  { itemKey: 'risks' },
+  {
+    key: 'overview',
+    label: '平台总览',
+    icon: Gauge,
+    children: [{ itemKey: 'overview' }, { itemKey: 'risks' }]
+  },
   { itemKey: 'tenants' },
   {
     key: 'ai-resources',
@@ -45,14 +51,10 @@ const centerMenuLayout: MenuNode[] = [
   {
     key: 'operations',
     label: '运行与运维',
-    icon: ServerCog,
-    children: [
-      { itemKey: 'instances' },
-      { itemKey: 'sandboxes' },
-      { itemKey: 'capacity' },
-      { itemKey: 'observability' },
-      { itemKey: 'runtime-events' }
-    ]
+    icon: Activity,
+    children: ['instances', 'sandboxes', 'capacity', 'observability', 'runtime-events'].map(
+      (itemKey) => ({ itemKey })
+    )
   },
   { itemKey: 'usage' },
   { itemKey: 'audit' },
@@ -61,8 +63,12 @@ const centerMenuLayout: MenuNode[] = [
 ];
 
 const tenantMenuLayout: MenuNode[] = [
-  { itemKey: 'overview', label: '总览' },
-  { itemKey: 'risks' },
+  {
+    key: 'overview',
+    label: '工作区总览',
+    icon: Gauge,
+    children: [{ itemKey: 'overview', label: '总览' }, { itemKey: 'risks' }]
+  },
   {
     key: 'models-and-providers',
     label: '模型与供应商',
@@ -96,21 +102,9 @@ const tenantMenuLayout: MenuNode[] = [
     children: [
       { itemKey: 'users' },
       { itemKey: 'login-events' },
+      { itemKey: 'default-password' },
       { itemKey: 'teams' },
-      { itemKey: 'enterprise-integration' },
-      { itemKey: 'default-password' }
-    ]
-  },
-  {
-    key: 'operations',
-    label: '运行与运维',
-    icon: ServerCog,
-    children: [
-      { itemKey: 'instances' },
-      { itemKey: 'sandboxes' },
-      { itemKey: 'capacity' },
-      { itemKey: 'observability' },
-      { itemKey: 'runtime-events' }
+      { itemKey: 'enterprise-integration' }
     ]
   },
   {
@@ -118,6 +112,14 @@ const tenantMenuLayout: MenuNode[] = [
     label: '成本与治理',
     icon: WalletCards,
     children: [{ itemKey: 'usage' }, { itemKey: 'exchange-rates' }, { itemKey: 'quotas' }]
+  },
+  {
+    key: 'operations',
+    label: '运行与运维',
+    icon: Activity,
+    children: ['instances', 'sandboxes', 'capacity', 'observability', 'runtime-events'].map(
+      (itemKey) => ({ itemKey })
+    )
   },
   { itemKey: 'audit' }
 ];
@@ -191,7 +193,7 @@ function buildMenuNode(
   const Icon = node.icon;
   return {
     key: node.key,
-    icon: <Icon size={18} aria-hidden="true" />,
+    icon: <ApplicationGlyph icon={Icon} size={18} />,
     label: node.label,
     popupClassName: 'admin-console-submenu-popup',
     children
@@ -209,14 +211,19 @@ function buildDirectItem(
   const label = node.label ?? tFallback(t, item.i18nKey, item.fallbackLabel);
   return {
     key: item.key,
-    icon: <Icon size={18} aria-hidden="true" />,
+    icon: <ApplicationGlyph icon={Icon} size={18} />,
     label,
     title: label
   };
 }
 
 export function getAdminMenuLayout(view: AdminNavigationView) {
-  return view === 'center' ? centerMenuLayout : tenantMenuLayout;
+  const scope = view === 'center' ? 'platform' : 'tenant';
+  return (view === 'center' ? centerMenuLayout : tenantMenuLayout).map((node) => {
+    if ('itemKey' in node) return node;
+    const application = menuApplications.find((item) => item.id === `${scope}.${node.key}`);
+    return application ? { ...node, label: application.name, icon: application.icon.glyph } : node;
+  });
 }
 
 export function findAdminMenuParent(layout: MenuNode[], itemKey: string) {

@@ -129,6 +129,7 @@ describe('nativeAgentRuntime', () => {
     const steps = onProcess.mock.calls[0]![0];
     const skillStep = steps.find((step: { kind: string }) => step.kind === 'skill_call');
     expect(skillStep.detail).toContain('tl-claw.weekly-digest');
+    expect(skillStep.detail).toContain('references/format.md');
     // The transcript projects attribution only; the path never leaks the body.
     expect(skillStep.detail).not.toContain('SKILL.md 正文');
     expect(result.content).toBe('周报已生成。');

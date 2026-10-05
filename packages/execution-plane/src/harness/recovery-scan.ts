@@ -1,0 +1,73 @@
+/**
+ * Startup adoption scan (handoff §28.2 F01.5): the durable set of bridged
+ * runs THIS process can legitimately adopt after a restart or crash.
+ *
+ * A run is adoptable when its code and session history are recoverable from
+ * the database alone, per its ORIGINAL publication (waiting for new user
+ * requests does not count as work done):
+ *
+ * - `pending` + sealed `harness` + (no sealed publication, or the one this
+ *   process's active generation serves): never started, or claimed but never
+ *   fed — its inputs, if any, sit durably undelivered and reconcile at claim
+ *   time (F02.4).
+ * - `running` + sealed `harness` + a session mapping whose writer lease is
+ *   dead or released: the previous holder is gone; claimQueuedRun legitimizes
+ *   the takeover (dead-fence adoption), demotes the dead holder's unsettled
+ *   intents to external-unknown, and the stored session log replays from the
+ *   database (F01).
+ *
+ * A running run with a LIVE mapping lease is somebody's active hold — the
+ * scan excludes it, and even a race between scan and route collapses into
+ * claimQueuedRun's atomic writer-conflict refusal. Legacy (and unknown-kind)
+ * runs are
+ * the legacy loop's forever. The scan never starts anything itself: each
+ * entry feeds the ids to its OWN routing callback, which re-loads every
+ * durable fact and re-validates the claim atomically before any side effect.
+ */
+
+import type { Pool } from 'pg';
+
+/** One adoptable run as durable facts present it (the router re-loads all). */
+export interface BridgeRecoverableRun {
+  readonly runId: string;
+  readonly tenantId: string;
+}
+
+export interface BridgeRecoveryScanOptions {
+  /** Upper bound on adopted runs per scan; default 100. */
+  readonly limit?: number;
+}
+
+/**
+ * The scan over the shared ledger tables (migrations 0146/0147/0151).
+ * `publicationId` is the ACTIVE generation's publication — a run sealed to a
+ * different publication stays pending for a process that can serve its seal.
+ */
+export async function scanBridgeRecoverableRuns(
+  pool: Pool,
+  publicationId: string,
+  options: BridgeRecoveryScanOptions = {}
+): Promise<readonly BridgeRecoverableRun[]> {
+  const limit = options.limit ?? 100;
+  const result = await pool.query<{ id: string; tenant_id: string }>(
+    `SELECT r.id, r.tenant_id
+     FROM agent_runs r
+     WHERE r.execution_kind = 'harness'
+       AND (r.composition_publication_id IS NULL OR r.composition_publication_id = $1)
+       AND (
+         r.status = 'pending'
+         OR (
+           r.status = 'running'
+           AND EXISTS (SELECT 1 FROM agent_session_mappings m WHERE m.run_id = r.id)
+           AND NOT EXISTS (
+             SELECT 1 FROM agent_session_mappings live
+             WHERE live.run_id = r.id AND live.released_at IS NULL AND live.lease_expires_at > now()
+           )
+         )
+       )
+     ORDER BY r.created_at
+     LIMIT $2`,
+    [publicationId, limit]
+  );
+  return result.rows.map((row) => ({ runId: row.id, tenantId: row.tenant_id }));
+}

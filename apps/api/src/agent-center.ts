@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   AgentPlatformError,
   type AgentAuthoringService,
+  type AgentSpec,
   type AgentLifecycleService
 } from '@keeco/agent-platform';
 
@@ -21,18 +22,26 @@ import {
 interface AgentCenterRouteOptions {
   service: AgentAuthoringService;
   lifecycle: AgentLifecycleService;
+  checkGraph?: (spec: AgentSpec) => void;
 }
 
 export async function executableAgentIds(
   lifecycle: AgentLifecycleService,
-  tenantId: string
+  tenantId: string,
+  checkGraph?: (spec: AgentSpec) => void
 ): Promise<Set<string>> {
   const installations = await lifecycle.listInstallations(tenantId);
   const ids = new Set<string>();
   for (const installation of installations) {
     if (installation.status !== 'installed') continue;
     try {
-      await lifecycle.resolveInstalledConfig({ tenantId, agentId: installation.agentId });
+      const resolved = await lifecycle.resolveInstalledConfig({
+        tenantId,
+        agentId: installation.agentId,
+        ...(checkGraph ? { allowGraph: true } : {})
+      });
+      if (checkGraph && resolved.candidate.canonicalSpec.graph.nodes.length)
+        checkGraph(resolved.candidate.canonicalSpec);
       ids.add(installation.agentId);
     } catch (error) {
       if (!(error instanceof AgentPlatformError)) throw error;
@@ -110,7 +119,7 @@ export function registerAgentCenterRoutes(
     const principal = request.sessionPrincipal;
     if (!principal) return unauthorized(reply, request);
     const tenantId = principal.user.tenantId;
-    const executableIds = await executableAgentIds(options.lifecycle, tenantId);
+    const executableIds = await executableAgentIds(options.lifecycle, tenantId, options.checkGraph);
     const agents = (await options.service.listAgents(tenantId)).filter((agent) =>
       executableIds.has(agent.id)
     );

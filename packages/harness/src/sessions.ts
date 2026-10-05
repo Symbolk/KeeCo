@@ -1,0 +1,727 @@
+/**
+ * Agent/Session ownership junction (handoff C10, §3.3 sessions.ts; §27 R04).
+ *
+ * KeeCo Run/attempt/lease/authorization/receipt stay the durable authority;
+ * DSH Agent/Session objects are the in-process runtime world owned by one
+ * generation. This module defines the persisted mapping contract and the
+ * bridge seam the execution plane implements — one Run has exactly one
+ * inner decision loop and one writer owner at a time (I-12).
+ *
+ * R04 identity vocabulary (fixed here, consumed everywhere):
+ * - Run — the KeeCo ledger key (`agent_runs.id`). Never a DSH session id.
+ * - DSH session — runtime identity mapped to its Run by
+ *   `agent_session_mappings` (reverse lookup unique).
+ * - call — one logical dispatch (`call_id`), stable across retries.
+ * - attempt — one dispatch try of that call (`attempt_id`).
+ * - writer fence — one hold of a session's write right. Every actual hold
+ *   mints a fresh unique fence; a fence is never a static run-derived string.
+ */
+
+import { randomUUID } from 'node:crypto';
+
+import type { SessionEvent } from './runtime/session.js';
+
+/** Durable mapping between KeeCo identities and a DSH session (C10.3). */
+export interface SessionOwnershipRecord {
+  readonly tenantId: string;
+  readonly workspaceId?: string;
+  readonly conversationId: string;
+  readonly runId: string;
+  /** The DSH session id inside its generation; branded string upstream. */
+  readonly runtimeSessionId: string;
+  readonly parentSessionId?: string;
+  /** The publication this session's loop runs on — recovery requires it (C10.14). */
+  readonly publicationId: string;
+  readonly generationId: string;
+  /** The fence of the single writer allowed to advance this session. */
+  readonly writerFence: string;
+  readonly createdAt: string;
+}
+
+/**
+ * Input for claiming a session: identity facts only. The fence is minted by
+ * the ledger port per actual hold (R04.5) — callers never supply one.
+ */
+export type SessionClaimInput = Omit<SessionOwnershipRecord, 'writerFence'>;
+
+/**
+ * Mint a fresh writer fence for one actual hold of a session (R04.5). Every
+ * claim — first acquisition, restart, or expiry takeover — gets its own
+ * unique fence, so a stale process's late writes are distinguishable from
+ * the new holder's writes.
+ */
+export function mintWriterFence(role: string): string {
+  return `fence:${role}:${randomUUID()}`;
+}
+
+/**
+ * Durable state of one logical dispatch (R04.2).
+ *
+ * - `in-flight` — a live writer holds the intent; nobody else dispatches.
+ * - `completed` — a replayable receipt exists; consume it, never re-call.
+ * - `external-unknown` — a prior dispatch crashed before settling; the
+ *   external effect is unknown and blind retry is blocked.
+ * - `refused` — policy refused the dispatch; no external effect happened.
+ */
+export type DispatchState = 'in-flight' | 'completed' | 'external-unknown' | 'refused';
+
+/**
+ * One replayable assembled block of a model stream receipt (F04.4). The same
+ * values the live consumer saw in its `block-end` chunks — replay re-emits
+ * these exactly, so a stream that settled as two text blocks replays as two,
+ * never as one concatenated block.
+ */
+export type ReceiptBlock =
+  | { readonly type: 'reasoning'; readonly text: string }
+  | { readonly type: 'text'; readonly text: string }
+  | {
+      readonly type: 'tool-call';
+      readonly id: string;
+      readonly name: string;
+      readonly arguments: string;
+    };
+
+/** Replayable settled outcome of one dispatch (R04.3). */
+export interface DispatchReceipt {
+  readonly outcome: 'succeeded' | 'failed' | 'cancelled' | 'external-unknown';
+  /**
+   * The full replayable result: for a model call the assembled text,
+   * reasoning, tool calls, and usage; for a tool call its output document.
+   * Recovery reconstructs consumption from this payload without re-calling.
+   */
+  readonly result?: unknown;
+  /**
+   * The per-block view of a model stream receipt, in the same canonical order
+   * the aggregates use (reasoning blocks, text blocks, then tool calls).
+   * Present only for receipts recorded by the block-indexed assembler;
+   * older receipts (and tool receipts) replay from `result` alone.
+   */
+  readonly blocks?: readonly ReceiptBlock[];
+  readonly usage?: {
+    readonly promptTokens: number;
+    readonly completionTokens: number;
+    readonly totalTokens: number;
+  };
+  /** Failure/cancel reason (sanitized upstream of the ledger). */
+  readonly reason?: string;
+}
+
+/** Result of atomically beginning (or replaying) one dispatch (R04.2). */
+export type BeginDispatchResult =
+  | { readonly state: 'new'; readonly fence: string }
+  | { readonly state: 'completed'; readonly receipt: DispatchReceipt }
+  | { readonly state: 'in-flight'; readonly holderFence: string }
+  | { readonly state: 'external-unknown'; readonly intentRecordedAt: string }
+  | { readonly state: 'refused'; readonly reason: string };
+
+/** Immutable evidence of the exact native tool invocation admitted to dispatch. */
+export interface ToolDispatchIntent {
+  readonly executionPin?: { readonly capability: string; readonly operation?: string };
+  readonly schemaDigest: string;
+  readonly arguments: Record<string, unknown>;
+  readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
+}
+
+/** A call correlation row preventing duplicate dispatch and recursion (C10.7). */
+export interface CallCorrelationRecord {
+  readonly runId: string;
+  readonly callId: string;
+  readonly attemptId: string;
+  /** The DSH-side call identity, when the loop assigned one. */
+  readonly runtimeCallId?: string;
+  readonly providerOrTool: string;
+  readonly intent?: ToolDispatchIntent;
+  /** `model` or `tool` — the durable dispatch protocol covers both (R04.9). */
+  readonly kind?: 'model' | 'tool';
+  readonly dispatchState?: DispatchState;
+  readonly writerFence?: string;
+  /** Recoverable intent written before external dispatch (C10.5). */
+  readonly intentRecordedAt?: string;
+  readonly receiptRecordedAt?: string;
+  /** The replayable receipt payload, when settled (R04.3). */
+  readonly receipt?: DispatchReceipt;
+}
+
+/** Writer claim outcome: the lease facts the holder must keep live (R04.5). */
+export interface WriterClaim {
+  readonly claimed: boolean;
+  readonly fence: string;
+  /** DB-clock lease deadline; renew before it passes or lose the write right. */
+  readonly leaseExpiresAt: string;
+  /** When refused: the live holder's fence. */
+  readonly currentFence?: string;
+}
+
+/** Thrown when a late or fenced-out writer tries to persist a receipt (R04.6). */
+export class LateWriteError extends Error {
+  constructor(
+    readonly detail: {
+      readonly runId: string;
+      readonly callId?: string;
+      readonly expectedFence: string;
+      readonly currentFence?: string;
+      readonly cause?: 'fence-mismatch' | 'lease-expired' | 'released' | 'row-missing';
+    }
+  ) {
+    super(
+      `late write refused: run ${detail.runId}${
+        detail.callId ? ` call ${detail.callId}` : ''
+      } expected fence ${detail.expectedFence} (${detail.cause ?? 'fence-mismatch'}, current ${
+        detail.currentFence ?? '(none)'
+      })`
+    );
+    this.name = 'LateWriteError';
+  }
+}
+
+/**
+ * Why {@link RunLedgerPort.recordRunInput} refused a same-inputId replay
+ * (P05): the durable facts under that identity differ from the replayed ones.
+ */
+export type RunInputConflict =
+  /** The recorded row carries a different role. */
+  | 'role'
+  /** The recorded row carries different normalized content. */
+  | 'content';
+
+/**
+ * A same-inputId input replay whose role or normalized content differs from
+ * the durable record (P05). Input identity is durable: an inputId names ONE
+ * (role, content) pair forever, so a divergent replay is a caller defect, not
+ * an update — it refuses instead of silently re-delivering different text
+ * under a consumed identity. The stored row IS the normalized form (the
+ * caller normalizes before recording); comparison is exact on both fields.
+ */
+export class RunInputConflictError extends Error {
+  constructor(
+    readonly detail: {
+      readonly runId: string;
+      readonly inputId: string;
+      readonly conflict: RunInputConflict;
+      readonly recorded: { readonly role: string; readonly content: string };
+      readonly replayed: { readonly role: string; readonly content: string };
+    }
+  ) {
+    super(
+      `run input ${detail.inputId} on run ${detail.runId} is durably recorded with a different ${detail.conflict}` +
+        ` (recorded ${JSON.stringify(detail.recorded[detail.conflict])}, replayed ${JSON.stringify(detail.replayed[detail.conflict])})`
+    );
+    this.name = 'RunInputConflictError';
+  }
+}
+
+/** What one recorded run input returns (R01.3; P05 sequencing). */
+export interface RunInputResult {
+  /** true — this call created the input; deliver it to the agent once. */
+  readonly created: boolean;
+  /**
+   * Monotonic per-run input order (P05), assigned while the run row lock is
+   * held — the real arrival order, never `created_at` + random id sorting.
+   * Legacy rows are backfilled by migration in `(created_at, input_id)` order.
+   */
+  readonly inputSeq: number;
+  readonly role: string;
+  readonly content: string;
+  /**
+   * Session receipt (P05): set when {@link RunLedgerPort.acceptRunInput}
+   * committed this input's user event into the session log.
+   */
+  readonly sessionEventSeq?: number;
+  /**
+   * Business-processing receipt (P05): set when the driver consumed the input
+   * ({@link RunLedgerPort.acknowledgeInputProcessed}), proven by a durable
+   * turn completion. Legacy delivery alone is not processing evidence.
+   */
+  readonly processedAt?: string;
+  readonly recoveryRequired?: boolean;
+}
+
+/** One persisted run input, as recovery reads it back (F02.4; P05 states). */
+export interface RunInputRecord {
+  readonly inputId: string;
+  /** Monotonic per-run order (P05); recovery reads inputs in this order. */
+  readonly inputSeq: number;
+  readonly role: string;
+  readonly content: string;
+  /**
+   * Session receipt (P05): the stored seq of the `user/message` event this
+   * input became. Absent on legacy rows recorded before the accept
+   * transaction existed — such rows have NO reliable session-event
+   * association and reconcile explicitly instead of replaying blindly.
+   */
+  readonly sessionEventSeq?: number;
+  /** When the accept transaction committed the session event (P05). */
+  readonly acceptedAt?: string;
+  /** When durable turn completion proved processing. */
+  readonly processedAt?: string;
+  readonly recoveryRequired?: boolean;
+  /**
+   * Pre-P05 `delivered_at` mark, surfaced read-only for migration
+   * compatibility; new code tests processing through {@link isRunInputProcessed}.
+   */
+  readonly deliveredAt?: string;
+  readonly createdAt: string;
+}
+
+/** Whether the driver already consumed one persisted input (any era) (P05). */
+export function isRunInputProcessed(record: RunInputRecord): boolean {
+  return record.processedAt !== undefined;
+}
+
+/** Fold durable inbox claims into per-input turn completion evidence.
+ * A splice that removes pending messages is a claim only without canceled.
+ * Synthetic interrupted/forked endings do not prove execution completed. */
+export function foldInputProcessing(events: readonly SessionEvent[]): {
+  completed: ReadonlyMap<string, number>;
+  unresolved: ReadonlySet<string>;
+} {
+  const queues: Record<string, { source?: { kind?: string; inputId?: string } }[]> = {
+    'next-turn': [],
+    'next-step': []
+  };
+  const claims = new Map<number, Set<string>>();
+  const completed = new Map<string, number>();
+  const unresolved = new Set<string>();
+  let turn: number | undefined;
+  for (const event of events) {
+    if (event.type === 'turn/start') turn = event.data.turn;
+    if (event.type === 'agent/inbox/spliced') {
+      const data = event.data;
+      const queue = queues[data.target]!;
+      const removed = queue.splice(data.start, data.removedCount ?? 0, ...data.inserted);
+      if (data.outcome !== 'canceled' && turn !== undefined) {
+        const ids = claims.get(turn) ?? new Set<string>();
+        for (const message of removed) {
+          if (message.source?.kind === 'user' && message.source.inputId) {
+            ids.add(message.source.inputId);
+            unresolved.add(message.source.inputId);
+          }
+        }
+        claims.set(turn, ids);
+      }
+    }
+    if (event.type === 'turn/end') {
+      const reason = event.data.reason;
+      if (reason.kind !== 'interrupted' && reason.kind !== 'forked' && reason.kind !== 'blocked') {
+        for (const id of claims.get(event.data.turn) ?? []) {
+          completed.set(id, event.seq);
+          unresolved.delete(id);
+        }
+      }
+      turn = undefined;
+    }
+  }
+  return { completed, unresolved };
+}
+
+/** Whether one persisted input was confirmed into the session log (P05). */
+export function isRunInputAccepted(record: RunInputRecord): boolean {
+  return record.sessionEventSeq !== undefined;
+}
+
+/**
+ * The claim-time reconcile candidate (P05): persisted, never session-confirmed
+ * and never processed — the explicit legacy/unconfirmed branch. Inputs with a
+ * session receipt recover from the session log itself; processed inputs never
+ * re-deliver.
+ */
+export function runInputNeedsDelivery(record: RunInputRecord): boolean {
+  return !record.recoveryRequired && !isRunInputAccepted(record) && !isRunInputProcessed(record);
+}
+
+/**
+ * Why {@link RunLedgerPort.acceptRunInput} refused (P05). Programmatic —
+ * entries branch on `reason` instead of parsing message text.
+ */
+export type AcceptRunInputRefusal =
+  /** The input identity was never recorded — record before accepting. */
+  | 'run-input-missing'
+  /** The caller's tenant differs from the mapping's (cross-tenant refused). */
+  | 'tenant-mismatch'
+  /** No stored session log — the session was never created. */
+  | 'session-log-missing'
+  /**
+   * The caller's expected session event count is stale — a concurrent
+   * accept/append committed first. Retry with `actualEventCount`.
+   */
+  | 'session-seq-stale'
+  /** The target seq slot already holds a different event (log integrity). */
+  | 'session-event-conflict';
+
+/** Typed refusal from the input-confirmation transaction (P05). */
+export class AcceptRunInputRefusalError extends Error {
+  constructor(
+    readonly detail: {
+      readonly runId: string;
+      readonly runtimeSessionId: string;
+      readonly inputId: string;
+      readonly reason: AcceptRunInputRefusal;
+      /** With `session-seq-stale`: the stored event count to retry with. */
+      readonly actualEventCount?: number;
+      /** With `tenant-mismatch`: the mapping's tenant versus the caller's. */
+      readonly mappingTenantId?: string;
+    }
+  ) {
+    super(
+      `accept input ${detail.inputId} on run ${detail.runId} refused: ${detail.reason}` +
+        (detail.actualEventCount !== undefined
+          ? ` (stored event count ${String(detail.actualEventCount)})`
+          : detail.mappingTenantId !== undefined
+            ? ` (mapping tenant ${detail.mappingTenantId})`
+            : '')
+    );
+    this.name = 'AcceptRunInputRefusalError';
+  }
+}
+
+/** Input to the input-confirmation core transaction (P05; S01–S03). */
+export interface AcceptRunInputInput {
+  readonly runId: string;
+  readonly runtimeSessionId: string;
+  readonly inputId: string;
+  /** The tenant this caller serves; must equal the mapping's tenant. */
+  readonly tenantId: string;
+  /** The holder's claim-time fence — the expected fence of the mapping. */
+  readonly writerFence: string;
+  /**
+   * The caller's view of the stored log's next event seq (its stored event
+   * count). The transaction CAS-checks it: a mismatch refuses with
+   * `session-seq-stale` and the fresh count, so two writers can never both
+   * append at one seq.
+   */
+  readonly expectedSessionEventCount: number;
+  /**
+   * The complete `user/message` SessionEvent to append, with
+   * `seq === expectedSessionEventCount` and the durable `inputId` on the
+   * message source. The ledger validates this envelope before writing.
+   */
+  readonly event: SessionEvent;
+}
+
+/** Result of the input-confirmation transaction (P05). */
+export interface AcceptRunInputResult {
+  /** The input's durable identity order. */
+  readonly inputSeq: number;
+  /** Stored seq of the appended `user/message` event. */
+  readonly sessionEventSeq: number;
+  /** false — this call appended the event; true — an earlier accept already had. */
+  readonly replay: boolean;
+  /**
+   * The stored event count AFTER this transaction — the caller syncs its
+   * cached seq from this value instead of re-reading (memory syncs after the
+   * commit, never around it).
+   */
+  readonly nextSessionEventCount: number;
+}
+
+/** Why a queued-run claim refused (F02.1). Programmatic — entries branch on it. */
+export type QueuedRunClaimRefusal =
+  /** The run row does not exist. */
+  | 'not-found'
+  /** Already succeeded/failed/canceled — no loop may advance it. */
+  | 'terminal'
+  /** The run is sealed to a different publication than this claim serves. */
+  | 'wrong-publication'
+  /** A mapping-less advancing run belongs to the legacy loop (I-12). */
+  | 'already-advancing'
+  /** A live writer fence holds the session; its holder settles the run. */
+  | 'writer-conflict';
+
+/**
+ * Result of atomically claiming one queued run (F02.1): the pending→running
+ * transition and the session writer claim commit together or not at all, so
+ * submission, the legacy dispatch loop, and the bridge agree on ONE durable
+ * execution authority.
+ */
+export type QueuedRunClaim =
+  | {
+      readonly claimed: true;
+      readonly fence: string;
+      readonly leaseExpiresAt: string;
+      /**
+       * true when THIS claim performed the run's legal `pending → running`
+       * transition (with its `run.started` event). false when the claim took
+       * over an already-running bridged run whose holder died.
+       */
+      readonly transitioned: boolean;
+    }
+  | {
+      readonly claimed: false;
+      readonly reason: QueuedRunClaimRefusal;
+      /** The live holder's fence, when a conflict refused the claim. */
+      readonly currentFence?: string;
+      /** The run's sealed publication, when it differs from the claim's. */
+      readonly sealedPublicationId?: string;
+    };
+
+/**
+ * The persistence seam the agent bridge calls (C10.5—C10.7; R04.2—R04.6).
+ * Every external model/tool dispatch writes intent and takes the execution
+ * right BEFORE the call, records the replayable receipt BEFORE the loop
+ * consumes the final result, and every write verifies the current fence.
+ */
+export interface RunLedgerPort {
+  /**
+   * Atomically begin one dispatch under the session's live writer fence
+   * (R04.2). `new` — this caller owns it and may dispatch; `completed` —
+   * replay the recorded receipt instead of dispatching; `in-flight` — a
+   * live writer holds it, refuse or wait; `external-unknown` — a prior
+   * attempt crashed unsettled, block blind retry; `refused` — no effect.
+   *
+   * Run-liveness (P11/V94): the run row must be `running` for a FRESH
+   * dispatch intent — a terminal row (a user cancel settles it directly)
+   * refuses with reason `run-not-running` so the holder's loop converges
+   * at this boundary wherever it runs. Replays of already-settled
+   * dispatches still return their receipts.
+   */
+  beginDispatch(input: {
+    readonly ownership: SessionOwnershipRecord;
+    readonly callId: string;
+    readonly attemptId: string;
+    readonly providerOrTool: string;
+    readonly kind: 'model' | 'tool';
+    readonly intent?: ToolDispatchIntent;
+  }): Promise<BeginDispatchResult>;
+  /**
+   * Persist the settled, replayable receipt (R04.3, R04.6). Verifies the
+   * writer still holds the live fence; a late or fenced-out write throws
+   * {@link LateWriteError} and persists nothing.
+   */
+  recordReceipt(
+    record: CallCorrelationRecord & { readonly writerFence: string },
+    receipt: DispatchReceipt
+  ): Promise<void>;
+  /** Read intents/receipts (with payload) for recovery (C10.6, R04.3). */
+  loadCorrelations(runId: string): Promise<readonly CallCorrelationRecord[]>;
+  /**
+   * Atomically claim the writer right for one session (R04.5): a fresh
+   * unique fence is minted per hold; a row with a live lease refuses; an
+   * absent, released, or expired lease adopts the new fence. Evaluated with
+   * the database clock in one statement — two racing processes cannot both
+   * claim.
+   */
+  claimWriter(
+    record: SessionClaimInput,
+    options?: { readonly leaseMs?: number }
+  ): Promise<WriterClaim>;
+  /**
+   * Atomically claim one queued run AND its session writer (F02.1): under one
+   * row lock on the run, the legal `pending → running` transition (with its
+   * `run.started` event), the conversion of stale foreign in-flight intents
+   * to `external-unknown`, and the per-hold writer fence commit together.
+   * The legacy dispatch loop excludes every run this ever succeeds on (live
+   * OR released mapping) and every run sealed `execution_kind = 'harness'`
+   * (P09/0154 vocabulary; formerly 'dsh'), so the two claimants can never
+   * both advance one run (I-12).
+   */
+  claimQueuedRun(
+    record: SessionClaimInput,
+    options?: { readonly leaseMs?: number }
+  ): Promise<QueuedRunClaim>;
+  /** Extend the current holder's lease; false when the hold was lost (R04.6). */
+  renewWriter(
+    record: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId'> & {
+      readonly writerFence: string;
+    },
+    leaseMs?: number
+  ): Promise<boolean>;
+  /** Voluntarily release the writer claim; a later claim may adopt (R04.6). */
+  releaseWriter(
+    record: Pick<SessionOwnershipRecord, 'runId' | 'runtimeSessionId'> & {
+      readonly writerFence: string;
+    }
+  ): Promise<void>;
+  /**
+   * Resolve the KeeCo run that owns one DSH session (R04.1): the trusted
+   * session→Run direction the dispatch path uses; never derive run identity
+   * from the session string.
+   */
+  resolveRunForSession(runtimeSessionId: string): Promise<SessionOwnershipRecord | null>;
+  /**
+   * Persist one run input under a durable identity before delivery (R01.3;
+   * P05 conflict + sequencing). The row is written under the run row lock:
+   * `inputSeq` is `COALESCE(MAX(input_seq), 0) + 1`, so it is the REAL
+   * arrival order, not `created_at` + random-id ordering. A same-inputId
+   * replay with identical role and content returns the ORIGINAL record
+   * (created false, never re-delivers); a replay whose role or content
+   * differs throws {@link RunInputConflictError} — one inputId names one
+   * (role, content) pair forever.
+   */
+  recordRunInput(input: {
+    readonly runId: string;
+    readonly inputId: string;
+    readonly content: string;
+    readonly role?: string;
+  }): Promise<RunInputResult>;
+  /**
+   * The input-confirmation core transaction (P05; S01–S03): in ONE PG
+   * transaction, under `FOR UPDATE` locks on the run-input row, the mapping
+   * row, and the session log row —
+   * 1. verify the mapping's tenant matches `tenantId`;
+   * 2. verify the mapping's writer fence equals `writerFence` and its lease
+   *    is live (a stale holder throws {@link LateWriteError});
+   * 3. CAS-check `expectedSessionEventCount` against the log's stored
+   *    `event_count` (mismatch refuses `session-seq-stale` with the fresh
+   *    count — two writers can never both append at one seq);
+   * 4. append the `user/message` event (carrying the durable `inputId`) at
+   *    `seq = expectedSessionEventCount`, bump `event_count`/`revision`;
+   * 5. record the acceptance receipt on the input row
+   *    (`session_event_seq`, `accepted_at`).
+   * A crashed replay of the SAME accept re-derives the same verdict: the
+   * unique key `(runtime_session_id, seq)` blocks a second event insert, and the
+   * input row's `session_event_seq` marks the input session-received. The
+   * caller hands the input to the driver loop only AFTER this commit, then
+   * syncs its cached seq from `nextSessionEventCount`.
+   */
+  acceptRunInput(input: AcceptRunInputInput): Promise<AcceptRunInputResult>;
+  /**
+   * Business-processing receipt (P05): the driver consumed the input. Fenced
+   * through the mapping — a stale or fenced-out holder's acknowledgment
+   * throws {@link LateWriteError} and persists nothing; a replay for an
+   * already-processed input is a no-op returning false. This REPLACES the
+   * unfenced `markInputDelivered`: delivery confirmation is never written
+   * without proving the write right.
+   */
+  acknowledgeInputProcessed(input: {
+    readonly runId: string;
+    readonly runtimeSessionId: string;
+    readonly inputId: string;
+    readonly writerFence: string;
+  }): Promise<boolean>;
+  /**
+   * Read one run's persisted inputs in `inputSeq` order (F02.3/F02.4; P05):
+   * claim-time recovery explicitly reconciles inputs that are neither
+   * session-confirmed nor processed ({@link runInputNeedsDelivery}), inputs
+   * with a session receipt recover from the session log itself, and
+   * settlement waits until no unprocessed input remains — an agent may never
+   * reach a terminal projection while a persisted input it never consumed is
+   * still in flight.
+   */
+  loadRunInputs(runId: string): Promise<readonly RunInputRecord[]>;
+}
+
+/**
+ * Durable bridged tool approvals (P11/V94 审批继续): the bridge loop's
+ * `ask` decisions persist as FIRST-CLASS ledger rows, separate from the
+ * legacy run_calls approval column — a human decision must survive the
+ * holder's crash (the next holder's re-execution replays the decided row
+ * instead of re-asking), and the approval deadline (`expiresAt`) is the
+ * durable upper bound carried across restarts. The port is OPTIONAL: a
+ * bridge without it keeps the historical degrade-to-deny on `ask`.
+ */
+export interface RunToolApprovalPort {
+  /**
+   * Idempotently record one pending ask (R-style intent row): an existing
+   * PENDING row for (runId, callId) with the SAME digest returns it
+   * (resumed ask); a DIFFERENT digest refuses (the call's arguments
+   * changed — one callId names one ask); an already-DECIDED row returns
+   * its decision (replay: the crash-window human decision applies to the
+   * re-execution). The fence is recorded for audit; liveness is the
+   * caller's (the bridge's live hold) responsibility.
+   */
+  recordPendingApproval(input: {
+    readonly runId: string;
+    readonly runtimeSessionId: string;
+    readonly callId: string;
+    readonly toolName: string;
+    readonly argumentsDigest: string;
+    readonly argumentsJson: string | null;
+    readonly reason: string | null;
+    readonly writerFence: string;
+    readonly expiresAt: Date;
+  }): Promise<BridgedApprovalRecordOutcome>;
+  /**
+   * Wait for the decision from inside the tool dispatch. Resolves when the
+   * row is decided, expires (the durable upper bound), or the signal
+   * aborts (turn cancel → 'cancelled'). Polling is bounded by the port
+   * implementation; the caller never trusts quiescence for a decision.
+   */
+  awaitApproval(
+    runId: string,
+    callId: string,
+    signal: AbortSignal
+  ): Promise<'approved' | 'rejected' | 'cancelled' | 'expired'>;
+  /**
+   * The decision entry point (the API approvals surface). A 64-hex
+   * `requestDigest` matches the row's argumentsDigest — deciding a call
+   * whose arguments changed is refused, mirroring the legacy surface's
+   * stale-digest guard. Returns the refusal reason when not applicable.
+   */
+  decideApproval(input: {
+    readonly runId: string;
+    readonly callId: string;
+    readonly decision: 'approved' | 'rejected';
+    readonly requestDigest: string;
+    readonly decidedBy: string;
+    readonly now: Date;
+  }): Promise<
+    | { outcome: 'decided'; record: BridgedToolApprovalRecord }
+    | { outcome: 'refused'; reason: 'not-found' | 'not-pending' | 'expired' | 'digest-mismatch' }
+  >;
+  /** Read-side projection for the approvals surface (pending + decided). */
+  listApprovals(runId: string): Promise<readonly BridgedToolApprovalRecord[]>;
+  /**
+   * Terminal-run convergence: flip every still-pending row of the run to
+   * `cancelled` (the loop that asked is gone or the run is terminal — no
+   * decision can apply anymore). Called on cancel and settlement paths.
+   */
+  cancelPendingApprovals(runId: string): Promise<number>;
+}
+
+/** One durable bridged approval row (P11), as persisted. */
+export interface BridgedToolApprovalRecord {
+  readonly runId: string;
+  readonly runtimeSessionId: string;
+  readonly callId: string;
+  readonly toolName: string;
+  readonly argumentsDigest: string;
+  /**
+   * The canonical arguments JSON the ask froze (null for a no-arguments ask)
+   * — the read-side projection the approvals surface renders beside the ask
+   * (legacy parity: the approver sees what they are approving).
+   */
+  readonly argumentsJson: string | null;
+  readonly status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  readonly writerFence: string;
+  readonly requestedAt: string;
+  readonly expiresAt: string;
+  readonly decidedAt: string | null;
+  readonly decidedBy: string | null;
+}
+
+/** What recordPendingApproval found (the resume/replay/refusal verdict). */
+export type BridgedApprovalRecordOutcome =
+  | { readonly outcome: 'recorded'; readonly record: BridgedToolApprovalRecord }
+  | { readonly outcome: 'resumed'; readonly record: BridgedToolApprovalRecord }
+  | { readonly outcome: 'replay'; readonly record: BridgedToolApprovalRecord }
+  | { readonly outcome: 'refused'; readonly reason: 'digest-mismatch' };
+
+/**
+ * Disposition of one session when its owner goes away or the process
+ * restarts (C10.13, C10.14), decided from durable facts at bridge start:
+ * persisted history is kept per retention policy; an unrecoverable
+ * publication yields an explicit state, never a silent re-route to the
+ * newest code.
+ *
+ * - 'create' — no durable mapping exists: the session was never bridged, so
+ *   a fresh create is the honest first bridge.
+ * - 'writer-conflict' — the claimWriter CAS refused: a live fence holds the
+ *   session. The record is the prior mapping when one exists (a ledger can
+ *   refuse before any row is readable) and currentFence is the surviving
+ *   holder's fence from the CAS verdict.
+ * - 'resumable' — the durable mapping (which survives releaseWriter in the
+ *   database ledger) says the session was bridged before: the persisted log
+ *   replays through the real persistence protocol.
+ * - 'publication-missing' / 'history-retired' — explicit unrecoverable
+ *   states (wrong publication seal; retired history per retention policy).
+ */
+export type SessionRecoveryDisposition =
+  | { readonly kind: 'create'; readonly reason: string }
+  | { readonly kind: 'resumable'; readonly record: SessionOwnershipRecord }
+  | {
+      readonly kind: 'writer-conflict';
+      readonly record: SessionOwnershipRecord | null;
+      readonly currentFence: string;
+    }
+  | { readonly kind: 'publication-missing'; readonly record: SessionOwnershipRecord }
+  | { readonly kind: 'history-retired'; readonly record: SessionOwnershipRecord };

@@ -1,8 +1,9 @@
-import { Button, Empty, Input, Skeleton, Tabs, Tag } from 'antd';
+import { Button, Empty, Input, Skeleton, Tabs } from 'antd';
 import { EditorContent, type Editor, useEditor, useEditorState } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import {
   Bold,
+  Brain,
   Heading2,
   Italic,
   List,
@@ -20,10 +21,12 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import ReactMarkdown from 'react-markdown';
 import type { CollaborationMemoryDocumentView, CoreMemoryEntityType } from '@tlaic/shared/api';
 import { useCollaborationMemory, useUpdateCollaborationMemory } from '@tlaic/shared/hooks';
+import { CatalogBrowseControls, CatalogItem, CatalogViewControls } from '@tlaic/shared/ui';
 import type { CollaborationMemoryItem } from './collaborationSideItems';
 import './collaborationMemberWorkspace.css';
 import './collaborationKnowledgeWorkspaces.css';
 import './collaborationMemoryWorkspace.css';
+import './collaborationCatalogList.css';
 
 const MEMORY_LAYER_LABELS: Record<CoreMemoryEntityType, string> = {
   collaboration: '协作记忆',
@@ -46,6 +49,9 @@ export function CollaborationMemoryWorkspace({
   const [layer, setLayer] = useState<CoreMemoryEntityType>('collaboration');
   const [showTraces, setShowTraces] = useState(false);
   const [query, setQuery] = useState('');
+  const [traceSource, setTraceSource] = useState<'all' | CollaborationMemoryItem['source']>('all');
+  const [traceSort, setTraceSort] = useState<'recent' | 'oldest'>('recent');
+  const [traceLayout, setTraceLayout] = useState<'list' | 'grid'>('list');
   const [editRequest, setEditRequest] = useState(0);
   const documents = memory.data?.documents ?? [];
   const keyword = query.trim().toLowerCase();
@@ -54,14 +60,25 @@ export function CollaborationMemoryWorkspace({
       document.entityType === layer &&
       (!keyword || `${document.label} ${document.text}`.toLowerCase().includes(keyword))
   );
-  const visibleTraces = traces.filter(
-    (trace) => !keyword || trace.summary.toLowerCase().includes(keyword)
-  );
+  const visibleTraces = traces
+    .filter(
+      (trace) =>
+        (traceSource === 'all' || trace.source === traceSource) &&
+        (!keyword || trace.summary.toLowerCase().includes(keyword))
+    )
+    .sort((left, right) =>
+      traceSort === 'recent'
+        ? (right.occurredAt ?? '').localeCompare(left.occurredAt ?? '')
+        : (left.occurredAt ?? '').localeCompare(right.occurredAt ?? '')
+    );
 
   useEffect(() => {
     setLayer('collaboration');
     setShowTraces(false);
     setQuery('');
+    setTraceSource('all');
+    setTraceSort('recent');
+    setTraceLayout('list');
     setEditRequest(0);
   }, [collaborationId]);
 
@@ -107,7 +124,7 @@ export function CollaborationMemoryWorkspace({
         <header className="collaboration-memory-page-heading">
           <h2>{showTraces ? '使用记录' : MEMORY_LAYER_LABELS[layer]}</h2>
           <div className="collaboration-memory-page-actions">
-            {showTraces || layer !== 'collaboration' ? (
+            {!showTraces && layer !== 'collaboration' ? (
               <Input
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
@@ -127,6 +144,36 @@ export function CollaborationMemoryWorkspace({
             ) : null}
           </div>
         </header>
+        {showTraces ? (
+          <CatalogBrowseControls
+            searchLabel="搜索使用记录"
+            searchPlaceholder="搜索记忆使用记录"
+            searchValue={query}
+            onSearchChange={setQuery}
+            filterLabel="使用记录类型"
+            options={[
+              { value: 'all', label: '全部' },
+              { value: 'recall', label: '已召回' },
+              { value: 'write', label: '已写入' },
+              { value: 'append', label: '已追加' }
+            ]}
+            value={traceSource}
+            onFilterChange={setTraceSource}
+            searchActions={
+              <CatalogViewControls
+                label="使用记录"
+                sort={traceSort}
+                sortOptions={[
+                  { value: 'recent', label: '最近使用' },
+                  { value: 'oldest', label: '最早使用' }
+                ]}
+                onSortChange={setTraceSort}
+                layout={traceLayout}
+                onLayoutChange={setTraceLayout}
+              />
+            }
+          />
+        ) : null}
         {memory.isLoading && !memory.data ? (
           <Skeleton active paragraph={{ rows: 4 }} />
         ) : memory.error ? (
@@ -136,15 +183,22 @@ export function CollaborationMemoryWorkspace({
           </div>
         ) : showTraces ? (
           visibleTraces.length ? (
-            <div className="collaboration-memory-traces">
+            <div
+              className="collaboration-memory-traces collaboration-catalog-list"
+              data-layout={traceLayout}
+            >
               {visibleTraces.map((trace) => (
-                <article key={trace.id}>
-                  <header>
-                    <Tag>{memorySourceLabel(trace.source)}</Tag>
-                    <time>{formatMemoryTime(trace.occurredAt)}</time>
-                  </header>
-                  <ReactMarkdown>{trace.summary}</ReactMarkdown>
-                </article>
+                <CatalogItem
+                  key={trace.id}
+                  item={{
+                    title: trace.summary,
+                    description: trace.runId ? `关联执行 ${trace.runId}` : '协作中的记忆使用记录',
+                    icon: <Brain size={22} aria-hidden />,
+                    source: memorySourceLabel(trace.source),
+                    tags: trace.layer ? [trace.layer] : [],
+                    meta: formatMemoryTime(trace.occurredAt)
+                  }}
+                />
               ))}
             </div>
           ) : (
@@ -522,6 +576,7 @@ function memorySourceLabel(source: CollaborationMemoryItem['source']): string {
     case 'recall':
       return '已召回';
     case 'append':
+      return '已追加';
     case 'write':
       return '已写入';
     default:

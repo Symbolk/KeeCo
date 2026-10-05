@@ -13,6 +13,7 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock('@tlaic/shared/hooks', () => ({
+  useSessionPluginCatalog: () => ({ data: { items: state.items }, isLoading: false }),
   useCollaborationPluginCatalog: () => ({ data: { items: state.items }, isLoading: false }),
   useCollaborationPlugins: () => ({
     data: {

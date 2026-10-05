@@ -9,7 +9,8 @@ import {
 import { standardMcpPluginKey } from '../apps/api/src/standard-mcp-catalog.js';
 import {
   registerTrustedPluginExecutor,
-  trustedPluginExecutors
+  trustedPluginExecutors,
+  unregisterTrustedPluginExecutorInstance
 } from '../apps/api/src/plugin-execution.js';
 import type { McpCallOutcome } from '@keeco/protocol-mcp';
 import {
@@ -342,14 +343,25 @@ describe('MCP plugin executor: PluginExecutionTarget → InstalledMcpOwner → l
   });
 
   it('registers with the production registry exactly once and refuses to shadow itself', () => {
-    const registered = trustedPluginExecutors.length;
-    registerTrustedPluginExecutor(runtime.executor);
-    expect(trustedPluginExecutors).toHaveLength(registered + 1);
-    expect(trustedPluginExecutors.at(-1)).toBe(runtime.executor);
-    expect(() => registerTrustedPluginExecutor(runtime.executor)).toThrow(/already registered/);
-    expect(() => createMcpPluginExecutor({ owner: null as never, pluginKey: PACKAGE_KEY })).toThrow(
-      /real InstalledMcpOwner/
-    );
+    const registered = trustedPluginExecutors().length;
+    try {
+      registerTrustedPluginExecutor(runtime.executor);
+      expect(trustedPluginExecutors()).toHaveLength(registered + 1);
+      expect(trustedPluginExecutors().at(-1)).toBe(runtime.executor);
+      // B03 registry semantics: re-registering the SAME instance is a no-op
+      // (the registry keeps one live owner per key); a DIFFERENT executor at
+      // the same key is the shadow refusal.
+      expect(() => registerTrustedPluginExecutor(runtime.executor)).not.toThrow();
+      expect(() =>
+        registerTrustedPluginExecutor({ ...runtime.executor, version: '2.0.0' })
+      ).toThrow(/already registered/);
+      expect(() =>
+        createMcpPluginExecutor({ owner: null as never, pluginKey: PACKAGE_KEY })
+      ).toThrow(/real InstalledMcpOwner/);
+    } finally {
+      unregisterTrustedPluginExecutorInstance(runtime.executor);
+    }
+    expect(trustedPluginExecutors()).toHaveLength(registered);
   });
 
   it('mapMcpOutcome: only observed terminal states are records; refused throws; everything else is declared unknown', () => {

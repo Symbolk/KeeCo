@@ -238,6 +238,40 @@ export class PgAutomationStore {
       [taskId, now, reason]
     );
   }
+  /**
+   * B08: in-flight admitted occurrences of one task (running and already
+   * handed to the execution authority). Pause/delete propagates cancellation
+   * to exactly these; pending unclaimed work is skipped separately inside the
+   * write transaction.
+   */
+  async inFlight(actor: AutomationActor, taskId: string): Promise<AutomationRun[]> {
+    actor = actorSchema.parse(actor);
+    const result = await this.pool.query<RunRow>(
+      `SELECT * FROM automation_runs WHERE tenant_id=$1 AND owner_user_id=$2 AND task_id=$3 AND status='running' AND agent_execution_id IS NOT NULL ORDER BY scheduled_at,id`,
+      [actor.tenantId, actor.userId, taskId]
+    );
+    return result.rows.map(runOf);
+  }
+
+  /**
+   * B08: settle a cancel-propagated occurrence WITHOUT taking over a lease. A
+   * live lease-holding worker keeps ownership and settles through its own
+   * outcome()→finish() after the ledger cancel converges; this maintenance
+   * settle lands only when the run is unleased or its lease expired, so it
+   * never steals an active worker's fence. The status CAS keeps it
+   * exactly-once against a concurrent finish.
+   */
+  async settleCanceling(runId: string, reason: string): Promise<boolean> {
+    if (reason && reason.length > 500) throw new Error('Automation reason exceeds 500 characters');
+    const now = this.now();
+    const result = await this.pool.query(
+      `UPDATE automation_runs SET status='failed',reason=$2,finished_at=$3,lease_until=NULL
+       WHERE id=$1 AND status='running' AND (lease_until IS NULL OR lease_until<=$3)`,
+      [runId, reason, now]
+    );
+    return result.rowCount === 1;
+  }
+
   async setEnabled(
     actor: AutomationActor,
     taskId: string,

@@ -1,8 +1,8 @@
-import { Service, type Context, type Plugin } from 'cordis';
+import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { Pool } from 'pg';
 import { TeamSpaceService } from './team-spaces.js';
 
-declare module 'cordis' {
+declare module '@keeco/cordis' {
   interface Context {
     teamSpaces: TeamSpaceHost;
   }

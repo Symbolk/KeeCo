@@ -27,6 +27,12 @@ export interface ProviderRecord {
   readonly credentialRef: string;
   readonly rpmLimit: number | null;
   readonly tpmLimit: number | null;
+  /**
+   * P12/B04: daily spend ceiling in micro-units of the pricing currency;
+   * null = no cap. Enforced by the governed dispatch path against the
+   * metered cost (never a client claim), receipt-idempotently.
+   */
+  readonly spendLimitMicros: number | null;
   readonly status: ProviderStatus;
   /** null = platform/tenant provider; set = user-private (MaaS) provider. */
   readonly ownerUserId: string | null;

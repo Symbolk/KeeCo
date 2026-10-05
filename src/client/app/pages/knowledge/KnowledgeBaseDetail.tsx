@@ -71,19 +71,29 @@ function retrievalScorePercent(score: number): number {
 function DocumentsTab({
   scope,
   base,
-  canManage
+  canManage,
+  documentId
 }: {
   scope: KnowledgeScope;
   base: KnowledgeBase;
   canManage: boolean;
+  documentId?: string;
 }) {
   const { message } = AntdApp.useApp();
   const upload = useUploadKnowledgeDocument(scope);
   const remove = useDeleteKnowledgeDocument(scope);
   const refresh = useRefreshKnowledgeDocument(scope);
   const [chunksDoc, setChunksDoc] = useState<KnowledgeDocument | null>(null);
+  const openedSearchDocument = useRef<string | undefined>(undefined);
 
   const documentsQuery = useKnowledgeDocuments(scope, base.id);
+  useEffect(() => {
+    if (!documentId || openedSearchDocument.current === documentId) return;
+    const document = documentsQuery.data?.find((item) => item.id === documentId);
+    if (!document) return;
+    openedSearchDocument.current = documentId;
+    setChunksDoc(document);
+  }, [documentId, documentsQuery.data]);
 
   const hasParsing = useMemo(
     () =>
@@ -570,11 +580,13 @@ export function KnowledgeBaseDetail({
   scope,
   base,
   canManage,
+  documentId,
   onBack
 }: {
   scope: KnowledgeScope;
   base: KnowledgeBase;
   canManage: boolean;
+  documentId?: string;
   onBack: () => void;
 }) {
   const { message, modal } = AntdApp.useApp();
@@ -637,7 +649,14 @@ export function KnowledgeBaseDetail({
           {
             key: 'documents',
             label: `文档（${base.itemCount}）`,
-            children: <DocumentsTab scope={scope} base={base} canManage={canManage} />
+            children: (
+              <DocumentsTab
+                scope={scope}
+                base={base}
+                canManage={canManage}
+                documentId={documentId}
+              />
+            )
           },
           {
             key: 'retrieval',

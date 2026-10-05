@@ -8,7 +8,7 @@ import {
   type ResolvedExperienceSurface
 } from '@tlaic/shared/agent';
 import type { AaaSAvailableGrant, PlatformJsonValue } from '@tlaic/shared/api';
-import { createClientRandomId, getActiveTenantScope } from '@tlaic/shared/api';
+import { createClientCorrelationToken, getActiveTenantScope } from '@tlaic/shared/api';
 import {
   useAgentExecution,
   useAgentExecutionResult,
@@ -139,7 +139,7 @@ export function SandboxRuntimeWorkspacePanel({
       triggerKind === 'conversation' || triggerKind === 'http' || triggerKind === 'manual'
         ? triggerKind
         : 'manual';
-    const nonce = createClientRandomId();
+    const nonce = createClientCorrelationToken();
     const admitted = await trigger.mutateAsync({
       runtimeSessionId,
       triggerId,

@@ -49,6 +49,8 @@ export interface DriverState {
   pendingTools: DriverPendingTool[];
   phase: 'model' | 'tools' | 'done';
   finalOutput: string | null;
+  /** Durable adoption receipts, committed with the transcript under its version CAS. */
+  adoptedSteers?: { inputId: string; text: string }[];
 }
 
 export const DRIVER_STATE_VERSION = 2;

@@ -62,6 +62,9 @@
       "path": "../../packages/secrets"
     },
     {
+      "path": "../../packages/session"
+    },
+    {
       "path": "../../packages/skills"
     },
     {
@@ -120,6 +123,9 @@
     },
     {
       "path": "../../packages/automation"
+    },
+    {
+      "path": "../../packages/cordis"
     }
   ]
 }

@@ -1,5 +1,6 @@
 import { apiErrorFromResponse, apiRequest, apiResponse } from './client';
 import { downloadAgentAttachment } from './agentAttachments';
+import { sha256Hex } from '../crypto/sha256';
 
 export type DocumentFormat = 'pptx' | 'docx' | 'xlsx' | 'pdf' | 'markdown' | 'text' | 'code';
 
@@ -432,7 +433,7 @@ export type OfficeReviewScope = Pick<
   | 'page'
   | 'region'
   | 'annotationId'
->;
+> & { reviewAnnotations?: { id: string; updatedAt: string }[] };
 
 /** A user-authored collaboration instruction bound to one immutable Office
  * selection. It is review metadata, never document content or authorization. */
@@ -532,9 +533,7 @@ export async function invokeOffice(
     if (bytes.length !== preview.sizeBytes) {
       throw new Error('文档预览数据不完整');
     }
-    const actualDigest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))]
-      .map((byte) => byte.toString(16).padStart(2, '0'))
-      .join('');
+    const actualDigest = await sha256Hex(bytes);
     if (actualDigest !== preview.digest) throw new Error('文档预览校验失败');
     return {
       ...view,

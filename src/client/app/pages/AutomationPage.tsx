@@ -1,4 +1,4 @@
-import { App, Button, Dropdown, Empty, Modal, Switch, Tabs, Tag, Typography } from 'antd';
+import { App, Button, Dropdown, Empty, Input, Modal, Switch, Tag, Typography } from 'antd';
 import {
   BellRing,
   CalendarClock,
@@ -23,12 +23,7 @@ import {
   useSetAutomationTaskEnabled,
   useUpdateAutomationTask
 } from '@tlaic/shared/hooks';
-import {
-  CatalogBrowseControls,
-  CatalogItem,
-  CatalogViewControls,
-  ProPageContainer
-} from '@tlaic/shared/ui';
+import { CatalogItem, CatalogViewControls, QueryState } from '@tlaic/shared/ui';
 import { AutomationEditorModal } from './AutomationEditorModal';
 import {
   automationConversationPath,
@@ -44,6 +39,8 @@ import {
   type AutomationRunRecord,
   type AutomationTask
 } from './automationTaskModel';
+import { ResourceExplorer } from '../workspace/ResourceExplorer';
+import { automationSections, type AutomationSection } from '../workspace/ResourcePanels';
 import './AutomationPage.css';
 
 const { Text, Title } = Typography;
@@ -125,10 +122,13 @@ export default function AutomationPage() {
   const updateTask = useUpdateAutomationTask();
   const setTaskEnabled = useSetAutomationTaskEnabled();
   const deleteTask = useDeleteAutomationTask();
-  const [view, setView] = useState<AutomationView>(
-    searchParams.get('tab') === 'runs' ? 'runs' : 'tasks'
-  );
-  const [filter, setFilter] = useState<TaskFilter>('all');
+  const view: AutomationView = searchParams.get('tab') === 'runs' ? 'runs' : 'tasks';
+  const filter: TaskFilter =
+    searchParams.get('filter') === 'enabled'
+      ? 'enabled'
+      : searchParams.get('filter') === 'paused'
+        ? 'paused'
+        : 'all';
   const [searchValue, setSearchValue] = useState('');
   const [catalogSort, setCatalogSort] = useState<'default' | 'recent' | 'name'>('default');
   const [catalogLayout, setCatalogLayout] = useState<'list' | 'grid'>('list');
@@ -158,9 +158,14 @@ export default function AutomationPage() {
     [catalogSort, filter, normalizedSearch, tasks]
   );
 
-  function openView(nextView: AutomationView) {
-    setView(nextView);
-    setSearchParams(nextView === 'runs' ? { tab: 'runs' } : {});
+  function openSection(section: AutomationSection) {
+    const next = new URLSearchParams(searchParams);
+    next.delete('id');
+    next.delete('tab');
+    next.delete('filter');
+    if (section === 'runs') next.set('tab', 'runs');
+    else if (section !== 'all') next.set('filter', section);
+    setSearchParams(next, { replace: true });
   }
 
   function removeTask(task: AutomationTask) {
@@ -212,110 +217,129 @@ export default function AutomationPage() {
   };
 
   return (
-    <ProPageContainer className="automation-page" scrollable>
-      <main className="automation-shell">
-        <Tabs
-          className="app-page-tabs"
-          activeKey={view}
-          onChange={(key) => openView(key as AutomationView)}
-          items={[
-            { key: 'tasks', label: '任务' },
-            { key: 'runs', label: '运行记录' }
-          ]}
-        />
-        <header className="automation-page-header">
-          <div className="automation-heading-copy">
-            <Title level={1}>{view === 'runs' ? '运行记录' : '已安排的任务'}</Title>
-          </div>
-          <div className="automation-header-actions">
-            {view === 'tasks' ? (
-              <Dropdown
-                menu={createMenu}
-                placement="bottomRight"
-                trigger={['click']}
-                overlayClassName="automation-create-dropdown"
-                open={createMenuOpen}
-                onOpenChange={setCreateMenuOpen}
+    <ResourceExplorer
+      title="自动化任务"
+      className="automation-page automation-explorer"
+      section={view === 'runs' ? 'runs' : filter}
+      sections={automationSections.map((item) => ({
+        ...item,
+        count:
+          item.value === 'all'
+            ? tasks.length
+            : item.value === 'enabled'
+              ? enabledCount
+              : item.value === 'paused'
+                ? pausedCount
+                : runs.length
+      }))}
+      onChange={openSection}
+      actions={
+        <div className="automation-header-actions">
+          {view === 'tasks' ? (
+            <Dropdown
+              menu={createMenu}
+              placement="bottomRight"
+              trigger={['click']}
+              overlayClassName="automation-create-dropdown"
+              open={createMenuOpen}
+              onOpenChange={setCreateMenuOpen}
+            >
+              <Button
+                className="automation-create-button"
+                type="primary"
+                autoInsertSpace={false}
+                icon={<Plus size={16} aria-hidden />}
+                aria-haspopup="menu"
+                aria-expanded={createMenuOpen}
               >
-                <Button
-                  className="automation-create-button"
-                  type="primary"
-                  autoInsertSpace={false}
-                  icon={<Plus size={16} aria-hidden />}
-                  aria-haspopup="menu"
-                  aria-expanded={createMenuOpen}
-                >
-                  创建
-                </Button>
-              </Dropdown>
-            ) : null}
-          </div>
-        </header>
-
+                创建
+              </Button>
+            </Dropdown>
+          ) : null}
+        </div>
+      }
+      footer={
+        <span>{view === 'runs' ? runs.length + ' 次运行' : visibleTasks.length + ' 个任务'}</span>
+      }
+    >
+      <main className="automation-shell">
         {view === 'runs' ? (
-          <RunList runs={runs} />
+          <QueryState
+            isLoading={runsQuery.isLoading}
+            error={runsQuery.error}
+            data={runs}
+            isEmpty={() => false}
+            onRetry={() => runsQuery.refetch()}
+          >
+            {(data) => <RunList runs={data} />}
+          </QueryState>
         ) : (
           <>
-            <CatalogBrowseControls
-              searchLabel="搜索已安排任务"
-              searchPlaceholder="搜索已安排任务"
-              searchValue={searchValue}
-              onSearchChange={setSearchValue}
-              filterLabel="任务状态筛选"
-              options={[
-                { label: `全部 ${tasks.length}`, value: 'all' },
-                { label: `已开启 ${enabledCount}`, value: 'enabled' },
-                { label: `已暂停 ${pausedCount}`, value: 'paused' }
-              ]}
-              value={filter}
-              onFilterChange={setFilter}
-              searchActions={
-                <CatalogViewControls
-                  label="定时任务目录"
-                  sort={catalogSort}
-                  sortOptions={[
-                    { value: 'default', label: '默认排序' },
-                    { value: 'recent', label: '最近更新' },
-                    { value: 'name', label: '名称排序' }
-                  ]}
-                  onSortChange={setCatalogSort}
-                  layout={catalogLayout}
-                  onLayoutChange={setCatalogLayout}
-                />
-              }
-            />
+            <div className="automation-explorer-tools">
+              <Input
+                prefix={<Search size={15} />}
+                type="search"
+                aria-label="搜索已安排任务"
+                placeholder="搜索已安排任务"
+                value={searchValue}
+                onChange={(event) => setSearchValue(event.target.value)}
+                allowClear
+              />
+              <CatalogViewControls
+                label="定时任务目录"
+                sort={catalogSort}
+                sortOptions={[
+                  { value: 'default', label: '默认排序' },
+                  { value: 'recent', label: '最近更新' },
+                  { value: 'name', label: '名称排序' }
+                ]}
+                onSortChange={setCatalogSort}
+                layout={catalogLayout}
+                onLayoutChange={setCatalogLayout}
+              />
+            </div>
             <Text className="automation-visible-count" type="secondary">
               显示 {visibleTasks.length} 个任务
             </Text>
 
-            <TaskList
-              tasks={visibleTasks}
-              layout={catalogLayout}
-              hasTasks={tasks.length > 0}
-              onEdit={(task) => navigate(`/automations/edit?id=${encodeURIComponent(task.id)}`)}
-              onRemove={removeTask}
-              onEnabledChange={(task, enabled) => {
-                if (enabled && !task.agentId?.trim()) {
-                  void message.info('启用前请选择执行智能体');
-                  navigate(`/automations/edit?id=${encodeURIComponent(task.id)}`);
-                  return;
-                }
-                // The toggle echoes the row version and definition digest it
-                // was rendered from, so a stale view can never flip an
-                // edited definition.
-                void setTaskEnabled
-                  .mutateAsync({
-                    id: task.id,
-                    enabled,
-                    expectedVersion: task.version,
-                    expectedDefinitionDigest: task.definitionDigest
-                  })
-                  .catch((error: unknown) => {
-                    void message.error(enablementErrorText(error));
-                    void tasksQuery.refetch();
-                  });
-              }}
-            />
+            <QueryState
+              isLoading={tasksQuery.isLoading}
+              error={tasksQuery.error}
+              data={visibleTasks}
+              isEmpty={() => false}
+              onRetry={() => tasksQuery.refetch()}
+            >
+              {() => (
+                <TaskList
+                  tasks={visibleTasks}
+                  layout={catalogLayout}
+                  hasTasks={tasks.length > 0}
+                  onEdit={(task) => navigate(`/automations/edit?id=${encodeURIComponent(task.id)}`)}
+                  onRemove={removeTask}
+                  onEnabledChange={(task, enabled) => {
+                    if (enabled && !task.agentId?.trim()) {
+                      void message.info('启用前请选择执行智能体');
+                      navigate(`/automations/edit?id=${encodeURIComponent(task.id)}`);
+                      return;
+                    }
+                    // The toggle echoes the row version and definition digest it
+                    // was rendered from, so a stale view can never flip an
+                    // edited definition.
+                    void setTaskEnabled
+                      .mutateAsync({
+                        id: task.id,
+                        enabled,
+                        expectedVersion: task.version,
+                        expectedDefinitionDigest: task.definitionDigest
+                      })
+                      .catch((error: unknown) => {
+                        void message.error(enablementErrorText(error));
+                        void tasksQuery.refetch();
+                      });
+                  }}
+                />
+              )}
+            </QueryState>
 
             <SuggestionList
               onSelect={(template) =>
@@ -372,7 +396,7 @@ export default function AutomationPage() {
       {editorMode === 'edit' && !activeTask ? (
         <AppMissingTaskModal onClose={() => navigate('/automations')} />
       ) : null}
-    </ProPageContainer>
+    </ResourceExplorer>
   );
 }
 
@@ -423,7 +447,11 @@ function TaskList({
               formatFrequency(task.frequency),
               task.modelId === 'auto' ? '自动模型' : task.modelId
             ],
-            status: task.enabled ? '已开启' : '已暂停'
+            status: task.enabled ? '已开启' : '已暂停',
+            meta:
+              task.enabled && task.nextDueAt
+                ? '下次执行 ' + dayjs(task.nextDueAt).format('MM-DD HH:mm')
+                : undefined
           }}
           onOpen={() => onEdit(task)}
           actions={

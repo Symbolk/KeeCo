@@ -74,7 +74,7 @@ export class WorkspaceTerminalService {
     options: { allowedEnvKeys?: readonly string[] } = {}
   ) {
     this.allowedEnvKeys = new Set(options.allowedEnvKeys ?? []);
-    this.maxOutputBytes = access.grant.maxOutputBytes ?? 64 * 1024;
+    this.maxOutputBytes = access.grant.maxOutputBytes ?? Number.POSITIVE_INFINITY;
   }
 
   async create(input: TerminalCreateInput): Promise<TerminalHandle> {
@@ -153,6 +153,11 @@ export class WorkspaceTerminalService {
 
   output(handle: TerminalHandle): TerminalOutput {
     const live = this.lookup(handle, 'use');
+    if (live.truncated)
+      throw new WorkspaceAccessError(
+        'output_limit_exceeded',
+        'Terminal output exceeded its explicit grant; partial output was not delivered.'
+      );
     return {
       stdout: live.stdout,
       stderr: live.stderr,
@@ -256,7 +261,10 @@ function captureBudgeted(
       live.truncated = true;
       return;
     }
-    const prefix = utf8BytePrefix(chunk, remaining);
+    const prefix =
+      remaining === Infinity
+        ? { text: chunk, bytes: Buffer.byteLength(chunk, 'utf8'), truncated: false }
+        : utf8BytePrefix(chunk, remaining);
     live.bytes += prefix.bytes;
     if (which === 'stdout') live.stdout += prefix.text;
     else live.stderr += redactDiagnostic(prefix.text);

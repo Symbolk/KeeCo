@@ -411,7 +411,7 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     expect(snapshot.digest).toMatch(/^[0-9a-f]{64}$/);
   });
 
-  it('budgets keep the NEWEST turns and account every drop', async () => {
+  it('retains all inputs even when an old caller supplies a character budget', async () => {
     const c = ctx();
     const first = await submit(c, 'a'.repeat(100));
     if (!first.ok) return;
@@ -424,9 +424,11 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
       budgets: { inputChars: 140 }
     });
     const inputs = snapshot.sections.filter((section) => section.role === 'input');
-    // Oldest dropped first: the 100-char 'a' input gives way to 'b'+'c'.
-    expect(inputs.map((section) => section.text).join('')).toBe('b'.repeat(100) + 'c'.repeat(30));
-    expect(snapshot.accounting.inputs).toEqual({ included: 2, droppedByBudget: 1 });
+    // Budget configuration must no longer remove accepted conversation history.
+    expect(inputs.map((section) => section.text).join('')).toBe(
+      'a'.repeat(100) + 'b'.repeat(100) + 'c'.repeat(30)
+    );
+    expect(snapshot.accounting.inputs).toEqual({ included: 3, droppedByBudget: 0 });
   });
 
   it('honors the history grant: earlier inputs are invisible to the snapshot', async () => {

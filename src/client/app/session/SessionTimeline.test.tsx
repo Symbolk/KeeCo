@@ -69,6 +69,73 @@ function stateWith(items: SessionItemView[], overrides: Partial<SessionDetail> =
 }
 
 describe('SessionTimeline', () => {
+  it('distinguishes manual scrolling and history loading from incoming content', () => {
+    const current = item('current', 'agent_message', { text: '当前内容' });
+    const initial = stateWith([current]);
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={initial} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 400, configurable: true }
+    });
+    scroll.scrollTop = 100;
+    fireEvent.scroll(scroll);
+    expect(screen.getByRole('button', { name: '滚动到底部' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '有新内容' })).toBeNull();
+    const older = item('older', 'user_message', {
+      text: '历史内容',
+      historical: true,
+      historicalAt: '2020-01-01'
+    });
+    const history = sessionViewReducer(initial, { type: 'olderItemsLoaded', items: [older] });
+    view.rerender(<SessionTimeline {...props} state={history} />);
+    expect(screen.getByRole('button', { name: '滚动到底部' })).toBeTruthy();
+    view.rerender(
+      <SessionTimeline
+        {...props}
+        state={{
+          ...history,
+          items: {
+            ...history.items,
+            current: { ...current, revision: 2, payload: { text: '真实的新内容' } }
+          }
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '有新内容' }));
+    expect(scroll.scrollTop).toBe(1000);
+    expect(screen.queryByRole('button', { name: '有新内容' })).toBeNull();
+  });
+  it('only treats received preview text as new content, not preview bookkeeping', () => {
+    const initial = stateWith([item('current', 'agent_message', { text: '当前内容' })]);
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={initial} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 400, configurable: true }
+    });
+    scroll.scrollTop = 100;
+    fireEvent.scroll(scroll);
+    const waiting = {
+      ...initial,
+      previews: { next: { streamEpoch: 'epoch', attemptId: 'attempt', chunks: {} } }
+    };
+    view.rerender(<SessionTimeline {...props} state={waiting} />);
+    expect(screen.getByRole('button', { name: '滚动到底部' })).toBeTruthy();
+    view.rerender(
+      <SessionTimeline
+        {...props}
+        state={{
+          ...waiting,
+          previews: { next: { ...waiting.previews.next, chunks: { 0: '新消息' } } }
+        }}
+      />
+    );
+    expect(screen.getByRole('button', { name: '有新内容' })).toBeTruthy();
+  });
+
   it('keeps an actual timeout visible after a partial model reply without altering the reply', () => {
     const partial = item('message:r1:c1', 'agent_message', {
       runId: 'r1',
@@ -89,7 +156,8 @@ describe('SessionTimeline', () => {
     render(
       <SessionTimeline
         state={stateWith([partial, settlement])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     expect(screen.getByText('已返回的正文')).toBeTruthy();
@@ -114,9 +182,7 @@ describe('SessionTimeline', () => {
         lastEventType: 'run.settled'
       })
     ]);
-    render(
-      <SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />
-    );
+    render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.getByText('实际文件读取被拒绝')).toBeTruthy();
     expect(screen.getByText('原有部分内容')).toBeTruthy();
     expect(screen.getByText('停止前正文')).toBeTruthy();
@@ -132,7 +198,8 @@ describe('SessionTimeline', () => {
             reason: 'steer_not_supported'
           })
         ])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     expect(screen.getByText('补充来源')).toBeTruthy();
@@ -161,7 +228,8 @@ describe('SessionTimeline', () => {
           item('link-private', 'resource_notice', payload),
           item('artifact-private', 'artifact_version', payload)
         ])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
         onOpenArtifact={onOpenArtifact}
       />
     );
@@ -184,13 +252,22 @@ describe('SessionTimeline', () => {
       <SessionTimeline
         state={stateWith([
           item('u1', 'user_message', { text: '写方案', sourceInputSeq: 1 }),
-          item('f1', 'artifact_version', { sourceInputSeq: 1, resourceId: 'plan', versionRef: 'v1' }),
+          item('f1', 'artifact_version', {
+            sourceInputSeq: 1,
+            resourceId: 'plan',
+            versionRef: 'v1'
+          }),
           item('m1', 'agent_message', { runId: 'r1', sourceInputSeq: 1, text: '初稿好了。' }),
           item('u2', 'user_message', { text: '再改改', sourceInputSeq: 2 }),
-          item('f2', 'artifact_version', { sourceInputSeq: 2, resourceId: 'plan', versionRef: 'v3' }),
+          item('f2', 'artifact_version', {
+            sourceInputSeq: 2,
+            resourceId: 'plan',
+            versionRef: 'v3'
+          }),
           item('m2', 'agent_message', { runId: 'r2', sourceInputSeq: 2, text: '改好了。' })
         ])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
         onOpenArtifact={vi.fn()}
       />
     );
@@ -221,7 +298,8 @@ describe('SessionTimeline', () => {
             modelMessageProjection: true
           })
         ])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
         onOpenArtifact={vi.fn()}
       />
     );
@@ -249,7 +327,8 @@ describe('SessionTimeline', () => {
             ]
           })
         ])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     const plan = screen.getByRole('region', { name: '计划' });
@@ -263,7 +342,8 @@ describe('SessionTimeline', () => {
         state={stateWith([item('u', 'user_message', { text: '开始' })], {
           liveRun: { id: 'run-live' }
         })}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
@@ -301,7 +381,8 @@ describe('SessionTimeline', () => {
           ],
           { liveRun: { id: 'r1' } }
         )}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
@@ -359,10 +440,7 @@ describe('SessionTimeline', () => {
       }
     });
     const { rerender } = render(
-      <SessionTimeline
-        state={state}
-        draft={false}        onSurfaceApplied={vi.fn()}
-      />
+      <SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />
     );
     const card = screen.getByRole('region', { name: /正在写入/ });
     expect(card.querySelector('code')?.textContent).toContain('<h1>上海三日游');
@@ -381,19 +459,15 @@ describe('SessionTimeline', () => {
         })
       ]
     });
-    rerender(
-      <SessionTimeline
-        state={recorded}
-        draft={false}        onSurfaceApplied={vi.fn()}
-      />
-    );
+    rerender(<SessionTimeline state={recorded} draft={false} onSurfaceApplied={vi.fn()} />);
     expect(screen.queryByRole('region', { name: /正在写入/ })).toBeNull();
   });
   it('never manufactures activity, reasoning or artifacts from assistant prose', () => {
     render(
       <SessionTimeline
         state={stateWith([item('message', 'agent_message', { text: '我将搜索网页并创建报告。' })])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     expect(screen.getByText('我将搜索网页并创建报告。')).toBeTruthy();
@@ -420,7 +494,8 @@ describe('SessionTimeline', () => {
           }),
           item('tool', 'call', { runId: 'r', tool: 'files.read', status: 'running' })
         ])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     expect(screen.getByText('思考过程')).toBeTruthy();
@@ -443,7 +518,8 @@ describe('SessionTimeline', () => {
           }),
           item('c4', 'call', { tool: 'model.generate', status: 'succeeded' })
         ])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     expect(screen.getAllByRole('region', { name: '处理过程' })).toHaveLength(2);
@@ -464,7 +540,8 @@ describe('SessionTimeline', () => {
           item('call:c1', 'call', { tool: 'files.scan', status: 'succeeded' }),
           item('run:r1', 'agent_message', { summary: '已完成整理，共 3 个文件。' })
         ])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     expect(screen.getByText('整理这份资料')).toBeTruthy();
@@ -493,12 +570,7 @@ describe('SessionTimeline', () => {
         }
       }
     });
-    render(
-      <SessionTimeline
-        state={streaming}
-        draft={false}        onSurfaceApplied={vi.fn()}
-      />
-    );
+    render(<SessionTimeline state={streaming} draft={false} onSurfaceApplied={vi.fn()} />);
     // The reveal hook animates fragments in over frames; the full text is
     // visible once the stream settles.
     expect(await screen.findByText('正在生成第一段…')).toBeTruthy();
@@ -527,9 +599,7 @@ describe('SessionTimeline', () => {
   });
 
   it('draft route shows the empty state without inventing history', () => {
-    render(
-      <SessionTimeline state={stateWith([])} draft onSurfaceApplied={vi.fn()} />
-    );
+    render(<SessionTimeline state={stateWith([])} draft onSurfaceApplied={vi.fn()} />);
     expect(screen.getByRole('heading', { name: '从这里开始' })).toBeTruthy();
     expect(screen.getByText('输入消息或任务。')).toBeTruthy();
     expect(screen.queryByText('已连接')).toBeNull();
@@ -554,7 +624,8 @@ describe('SessionTimeline', () => {
             summary: '部分回执'
           })
         ])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     const row = screen.getByLabelText('交付');
@@ -580,7 +651,8 @@ describe('SessionTimeline', () => {
             summary: '交付已确认'
           })
         ])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     expect(screen.getByText('交付 · 已确认，待发送 · 1 项内容 · 1 个目标')).toBeTruthy();
@@ -613,7 +685,8 @@ describe('SessionTimeline', () => {
             lastEventType: 'resource.unlinked'
           })
         ])}
-        draft={false}        onSurfaceApplied={vi.fn()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
       />
     );
     expect(screen.getByText('文件已更新。 依赖旧版本的验证需要重新检查。')).toBeTruthy();

@@ -313,6 +313,11 @@ export default function SessionTimeline({
   const contentRef = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(true);
   const [newContent, setNewContent] = useState(false);
+  const previousContent = useRef<{
+    items: SessionItemView[];
+    previews: Record<string, string>;
+    ready: boolean;
+  }>(undefined);
   const followThreshold = 96;
 
   const items = useMemo(() => orderedItems(state), [state]);
@@ -346,6 +351,19 @@ export default function SessionTimeline({
     Object.keys(state.previews).map((id) => previewText(state, id, 'tool').length),
     state.inputs.length
   ]);
+  // Incoming data, not reveal animation, scrolling, or an expanded disclosure.
+  const receivedPreviews = useMemo(
+    () =>
+      Object.fromEntries(
+        Object.keys(state.previews).flatMap((id) =>
+          (['text', 'reasoning', 'tool'] as const).map((kind) => [
+            `${id}:${kind}`,
+            previewText(state, id, kind)
+          ])
+        )
+      ),
+    [state.previews]
+  );
 
   useEffect(() => {
     const node = scrollRef.current;
@@ -363,8 +381,35 @@ export default function SessionTimeline({
   useLayoutEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
-    if (pinned) node.scrollTop = node.scrollHeight;
-    else setNewContent(true);
+    const previous = previousContent.current;
+    if (previous?.ready && !pinned) {
+      const known = new Map(previous.items.map((item) => [item.itemId, item.revision]));
+      const lastKnownIndex = items.findLastIndex((item) => known.has(item.itemId));
+      const changed = items.some(
+        (item) => known.has(item.itemId) && known.get(item.itemId) !== item.revision
+      );
+      const appended = items.some(
+        (item, index) => !known.has(item.itemId) && index > lastKnownIndex
+      );
+      if (
+        changed ||
+        appended ||
+        Object.entries(receivedPreviews).some(
+          ([key, text]) => text.length > 0 && text !== previous.previews[key]
+        )
+      )
+        setNewContent(true);
+    }
+    previousContent.current = {
+      items,
+      previews: receivedPreviews,
+      ready: state.status === 'ready'
+    };
+  }, [items, receivedPreviews, state.status, state.previews, pinned]);
+
+  useLayoutEffect(() => {
+    const node = scrollRef.current;
+    if (node && pinned) node.scrollTop = node.scrollHeight;
   }, [contentSignature, pinned]);
 
   // File names/previews can resolve after the timeline item itself. Preserve
@@ -696,7 +741,7 @@ export default function SessionTimeline({
 
         {children}
       </div>
-      {newContent && !pinned ? (
+      {!pinned ? (
         <button
           type="button"
           className="sess-new-content"
@@ -707,7 +752,7 @@ export default function SessionTimeline({
             setNewContent(false);
           }}
         >
-          <ChevronDown size={12} aria-hidden /> 有新内容
+          <ChevronDown size={12} aria-hidden /> {newContent ? '有新内容' : '滚动到底部'}
         </button>
       ) : null}
     </div>

@@ -30,7 +30,7 @@ export const aclInputSchema = z.strictObject({
   internalWhitelist: hostList.optional()
 });
 export const policyInputSchema = aclInputSchema.extend({
-  providerKind: z.enum(['duckduckgo', 'serpapi']).optional(),
+  providerKind: z.enum(['duckduckgo', 'serpapi', 'bing']).optional(),
   providerEnabled: z.boolean().optional(),
   providerApiKey: z.string().max(8192).optional(),
   clearProviderApiKey: z.boolean().optional(),
@@ -44,11 +44,7 @@ export const searchInputSchema = z.strictObject({
 });
 export const fetchInputSchema = z.strictObject({
   url: z.string().trim().min(1).max(8192),
-  maxBytes: z
-    .number()
-    .int()
-    .max(2 * 1024 * 1024)
-    .optional()
+  maxBytes: z.number().int().optional()
 });
 
 export interface WebSearchOptions {
@@ -276,7 +272,7 @@ export class WebSearchService {
         record.internalWhitelist = normalizeHosts(update.internalWhitelist ?? []);
         if (!aclOnly) {
           const kind = update.providerKind ?? 'duckduckgo';
-          if (kind !== 'duckduckgo' && kind !== 'serpapi')
+          if (kind !== 'duckduckgo' && kind !== 'serpapi' && kind !== 'bing')
             throw new WebSearchError('invalid_request');
           const provider = await this.store().provider(kind);
           if (!provider) throw new WebSearchError('unavailable');
@@ -380,6 +376,8 @@ export class WebSearchService {
           url.searchParams.set('api_key', secret);
           url.searchParams.set('engine', 'google');
           url.searchParams.set('num', String(max));
+        } else if (provider.kind === 'bing') {
+          url.searchParams.set('format', 'rss');
         } else {
           url.searchParams.set('format', 'json');
           url.searchParams.set('no_html', '1');
@@ -405,7 +403,7 @@ export class WebSearchService {
           signal: active,
           purpose: 'provider',
           observation,
-          limit: provider.kind === 'duckduckgo' ? 1024 * 1024 : 2 * 1024 * 1024,
+          limit: Infinity,
           allowTruncation: false
         });
         await response.revalidate();
@@ -439,7 +437,7 @@ export class WebSearchService {
     if (!parsed.success) return Promise.reject(new WebSearchError('invalid_request'));
     const url = parsed.data.url;
     const limit =
-      parsed.data.maxBytes && parsed.data.maxBytes > 0 ? parsed.data.maxBytes : 2 * 1024 * 1024;
+      parsed.data.maxBytes && parsed.data.maxBytes > 0 ? parsed.data.maxBytes : Infinity;
     return this.execute(
       actor,
       'fetch',

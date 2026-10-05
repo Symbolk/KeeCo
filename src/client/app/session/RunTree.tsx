@@ -124,13 +124,7 @@ export default function RunTree({
               </dl>
             </section>
           ) : null}
-          {view.documentText ? (
-            <section aria-label="文档内容">
-              <pre style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', font: 'inherit' }}>
-                {view.documentText}
-              </pre>
-            </section>
-          ) : null}
+          {view.documentText ? <ToolResult text={view.documentText} label="文档内容" /> : null}
           {outputText !== undefined ? (
             <ToolResult text={outputText} />
           ) : !view.documentFacts && errorText === undefined ? (

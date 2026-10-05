@@ -1080,9 +1080,13 @@ export class PgRunStore implements RunStore {
         if (
           callRow.approval?.status === 'pending' ||
           (callRow.approval &&
+            runRow.budget.runDeadlineMs !== null &&
             input.now.getTime() - runRow.created_at.getTime() > runRow.budget.runDeadlineMs)
         ) {
-          if (input.now.getTime() - runRow.created_at.getTime() > runRow.budget.runDeadlineMs) {
+          if (
+            runRow.budget.runDeadlineMs !== null &&
+            input.now.getTime() - runRow.created_at.getTime() > runRow.budget.runDeadlineMs
+          ) {
             const active = await client.query(
               "SELECT 1 FROM agent_attempts WHERE run_id = $1 AND status = 'in-flight' LIMIT 1",
               [entry.run_id]
@@ -1617,6 +1621,7 @@ export class PgRunStore implements RunStore {
           };
         }
         const deadlineExceeded =
+          runRecord.budget.runDeadlineMs !== null &&
           runRecord.createdAt.getTime() + runRecord.budget.runDeadlineMs <= input.now.getTime();
         const decision =
           deadlineExceeded && callRow.side_effect === 'none'

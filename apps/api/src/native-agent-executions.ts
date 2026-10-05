@@ -126,7 +126,10 @@ export function registerAgentExecutionRoutes(
           nativeRunId: run.id,
           status: statusOf(run, calls),
           failureCode: run.failure?.code ?? '',
-          deadline: new Date(run.createdAt.getTime() + run.budget.runDeadlineMs).toISOString(),
+          deadline:
+            run.budget.runDeadlineMs === null
+              ? null
+              : new Date(run.createdAt.getTime() + run.budget.runDeadlineMs).toISOString(),
           attemptCount: run.usage.attemptsCreated,
           maxAttempts: run.budget.maxAttemptsPerCall,
           version: run.driverVersion + 1,

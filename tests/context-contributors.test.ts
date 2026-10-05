@@ -44,6 +44,24 @@ describe('Cordis context contributors', () => {
     await fiber.dispose();
   });
 
+  it('preserves reference material beyond the former default character ceiling', async () => {
+    const ctx = new Context();
+    const fiber = ctx.plugin(agentContextPlugin, {});
+    await fiber;
+    const content = 'reference'.repeat(20_000) + 'END';
+    ctx.agentContext.addContributor({
+      id: 'large',
+      version: '1',
+      async contribute() {
+        return content;
+      }
+    });
+    const result = await ctx.agentContext.assemble(request);
+    expect(JSON.parse(result.transcript[0]!.content).content).toBe(content);
+    expect(result.compactedEntryCount).toBe(0);
+    await fiber.dispose();
+  });
+
   it('bounds stuck contributions and propagates cancellation', async () => {
     const ctx = new Context();
     const fiber = ctx.plugin(agentContextPlugin, { contributorTimeoutMs: 10 });

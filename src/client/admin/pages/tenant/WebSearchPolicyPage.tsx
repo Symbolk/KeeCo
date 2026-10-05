@@ -214,6 +214,7 @@ export default function WebSearchPolicyPage() {
                               style={{ width: 220 }}
                               options={[
                                 { label: 'DuckDuckGo（免密钥）', value: 'duckduckgo' },
+                                { label: 'Bing（免密钥）', value: 'bing' },
                                 { label: 'SerpAPI（Google）', value: 'serpapi' }
                               ]}
                             />

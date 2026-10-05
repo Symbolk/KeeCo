@@ -264,10 +264,10 @@ function paragraphView(
   return {
     blockId: id,
     type,
-    text: [...text].length > 65_536 ? `${[...text].slice(0, 65_536).join('')}…` : text,
+    text,
     style: style ? attribute(style, 'val') : '',
     editable,
-    truncated: [...text].length > 65_536,
+    truncated: false,
     format,
     ...(format['outlineLevel'] === undefined ? {} : { outlineLevel: format['outlineLevel'] }),
     ...(pageBreak

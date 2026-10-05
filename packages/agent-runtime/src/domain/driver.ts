@@ -53,6 +53,13 @@ export interface DriverState {
   adoptedSteers?: { inputId: string; text: string }[];
   /** Accepted supplements awaiting an actual tool dispatch, without waking the loop. */
   pendingSteers?: { inputId: string; text: string }[];
+  /** Only successful plan receipts from this run; never inferred from prose. */
+  plan?: { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
+  completionRetries?: number;
+  completionFailure?: string;
+  requireCompletion?: boolean;
+  modelRetryCount?: number;
+  modelRetryNotBefore?: string;
 }
 
 export const DRIVER_STATE_VERSION = 2;
@@ -86,9 +93,9 @@ export type DriverAction =
   | { action: 'complete'; output: string }
   | { action: 'fail'; code: string; message: string };
 
-export const MAX_DRIVER_ITERATIONS = 12;
-
 export function nextDriverAction(state: DriverState): DriverAction {
+  if (state.completionFailure)
+    return { action: 'fail', code: 'task_blocked', message: state.completionFailure };
   if (state.phase === 'done' && state.finalOutput !== null)
     return { action: 'complete', output: state.finalOutput };
   if (state.phase === 'tools') {
@@ -100,12 +107,6 @@ export function nextDriverAction(state: DriverState): DriverAction {
       iteration: state.iteration + 1
     };
   }
-  if (state.iteration >= MAX_DRIVER_ITERATIONS)
-    return {
-      action: 'fail',
-      code: 'budget_exhausted',
-      message: 'Driver iteration budget exhausted'
-    };
   return {
     action: 'create-model-call',
     transcript: state.transcript,
@@ -145,6 +146,7 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
       version: DRIVER_STATE_VERSION,
       iteration: state.iteration + 1,
       phase: 'tools',
+      completionRetries: 0,
       pendingTools: response.toolCalls.map((call) => ({
         toolCallId: call.id,
         name: call.name,
@@ -165,6 +167,28 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
       ]
     };
   }
+  if (state.requireCompletion || state.plan?.some((step) => step.status !== 'completed')) {
+    const retries = state.completionRetries ?? 0;
+    return {
+      ...state,
+      version: DRIVER_STATE_VERSION,
+      phase: 'model',
+      // The model following a tool round already used iteration+1. Its
+      // receipt must not be replayed under the continuation's idempotency key.
+      iteration: state.iteration + (state.phase === 'tools' ? 2 : 1),
+      completionRetries: retries + 1,
+      finalOutput: null,
+      transcript: [
+        ...state.transcript,
+        { role: 'assistant', content: response.content ?? '' },
+        {
+          role: 'user',
+          content:
+            'Execution checkpoint: this task has not been finalized. Continue the authorized work with the available tools, and update agent.plan as steps are actually completed. A progress announcement does not finish the task. Do not mark unperformed work completed. When agent.finish is available, call it with the verified final answer and status completed, or status blocked with the concrete unresolved blocker. Otherwise finish the recorded plan before answering.'
+        }
+      ]
+    };
+  }
   return {
     ...state,
     version: DRIVER_STATE_VERSION,
@@ -176,8 +200,30 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
 export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcome[]): DriverState {
   const byCall = new Map(settled.map((outcome) => [outcome.toolCallId, outcome]));
   const transcript = [...state.transcript];
+  let plan = state.plan;
   for (const pending of state.pendingTools) {
     const outcome = byCall.get(pending.toolCallId);
+    if (pending.name === 'agent.plan' && outcome?.succeeded) {
+      try {
+        const value: unknown = JSON.parse(outcome.output);
+        const steps = (value as { steps?: unknown } | null)?.steps;
+        if (
+          Array.isArray(steps) &&
+          steps.length > 0 &&
+          steps.every((step: unknown) => {
+            if (!step || typeof step !== 'object') return false;
+            const item = step as Record<string, unknown>;
+            return (
+              typeof item['text'] === 'string' &&
+              ['pending', 'in_progress', 'completed'].includes(String(item['status']))
+            );
+          })
+        )
+          plan = steps as NonNullable<DriverState['plan']>;
+      } catch {
+        // Failed/unparseable receipts cannot clear a previously accepted plan.
+      }
+    }
     transcript.push({
       role: 'tool',
       content: outcome ? outcome.output : 'tool result unavailable',
@@ -185,7 +231,26 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
       toolName: pending.name
     });
   }
-  return { ...state, pendingTools: [], transcript };
+  const next = { ...state, ...(plan ? { plan } : {}), pendingTools: [], transcript };
+  // Finalization must be the only call in its round: parallel operations have
+  // not yet been observed by the model and cannot be claimed as verified.
+  const finish =
+    state.pendingTools.length === 1 && state.pendingTools[0]?.name === 'agent.finish'
+      ? byCall.get(state.pendingTools[0].toolCallId)
+      : undefined;
+  if (state.requireCompletion && finish?.succeeded) {
+    try {
+      const result = JSON.parse(finish.output) as { status?: string; summary?: string };
+      if (typeof result.summary === 'string' && result.summary.trim()) {
+        if (result.status === 'blocked') return { ...next, completionFailure: result.summary };
+        if (result.status === 'completed' && !plan?.some((step) => step.status !== 'completed'))
+          return { ...next, phase: 'done', finalOutput: result.summary };
+      }
+    } catch {
+      /* An invalid receipt never authorizes completion. */
+    }
+  }
+  return next;
 }
 
 export function isDriverState(value: unknown): value is DriverState {

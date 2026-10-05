@@ -424,18 +424,6 @@ function SessionPageContent() {
               </SessionTimeline>
             )}
             <div className="sess-composer-context">
-              {user && state.connection !== 'revoked' ? (
-                <InteractionDock
-                  questions={questions}
-                  approvals={approvals}
-                  onAnswer={(item, text) =>
-                    answer((item.payload as { questionId?: string } | null)?.questionId, text)
-                  }
-                  onDecideApproval={(request, decision) =>
-                    decideApproval(request.runId, request.callId, request.requestDigest, decision)
-                  }
-                />
-              ) : null}
               <InputQueue
                 queued={queue}
                 onWithdraw={session.withdraw}
@@ -464,6 +452,20 @@ function SessionPageContent() {
                       : undefined
               }
               locked={state.session?.lifecycle === 'archived' || state.connection === 'revoked'}
+              attachedTop={
+                user && state.connection !== 'revoked' && (questions.length || approvals.length) ? (
+                  <InteractionDock
+                    questions={questions}
+                    approvals={approvals}
+                    onAnswer={(item, text) =>
+                      answer((item.payload as { questionId?: string } | null)?.questionId, text)
+                    }
+                    onDecideApproval={(request, decision) =>
+                      decideApproval(request.runId, request.callId, request.requestDigest, decision)
+                    }
+                  />
+                ) : null
+              }
             />
           </div>
           {panel ? (

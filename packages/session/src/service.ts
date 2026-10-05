@@ -891,14 +891,14 @@ function cursorOf(eventSeq: number): string {
 }
 
 function promptOf(body: SubmitBody): string {
-  if (typeof body.text === 'string' && body.text.length > 0) return body.text.slice(0, 20_000);
-  return JSON.stringify(body.content ?? '').slice(0, 20_000);
+  if (typeof body.text === 'string' && body.text.length > 0) return body.text;
+  return JSON.stringify(body.content ?? '');
 }
 
 /** G1: the task prompt a fan-out delegation child receives — the input's own
  *  recorded content, never derived history (B09: the task, not the log). */
 export function promptOfRecord(record: SessionInputRecord): string {
   const content = record.content as { text?: string } | string | null;
-  if (typeof content === 'string') return content.slice(0, 20_000);
-  return JSON.stringify(content ?? '').slice(0, 20_000);
+  if (typeof content === 'string') return content;
+  return JSON.stringify(content ?? '');
 }

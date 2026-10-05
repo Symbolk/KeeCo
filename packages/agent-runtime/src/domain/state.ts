@@ -14,6 +14,7 @@ export type RunFailureCode =
   | 'budget_exhausted'
   | 'unknown_side_effect'
   | 'model_unavailable'
+  | 'task_blocked'
   | 'internal_error'
   /** E01 H1: the run's accepted history could not be loaded/revalidated — never degraded to empty history. */
   | 'history_unavailable';
@@ -191,8 +192,12 @@ export interface BudgetCheck {
 }
 
 export function checkCallBudget(run: RunRecord, now: Date): BudgetCheck {
-  if (run.usage.callsCreated >= run.budget.maxCalls) return { ok: false, reason: 'calls' };
-  if (now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs)
+  if (run.budget.maxCalls !== null && run.usage.callsCreated >= run.budget.maxCalls)
+    return { ok: false, reason: 'calls' };
+  if (
+    run.budget.runDeadlineMs !== null &&
+    now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs
+  )
     return { ok: false, reason: 'deadline' };
   return { ok: true };
 }
@@ -211,10 +216,13 @@ export function checkAttemptBudget(run: RunRecord, call: CallRecord, now: Date):
     Number.isInteger(nodeLimit) &&
     nodeLimit >= 1 &&
     nodeLimit <= 100
-      ? Math.min(nodeLimit, run.budget.maxAttemptsPerCall)
-      : run.budget.maxAttemptsPerCall;
+      ? Math.min(nodeLimit, run.budget.maxAttemptsPerCall ?? Infinity)
+      : (run.budget.maxAttemptsPerCall ?? Infinity);
   if (call.attemptCount >= maximum) return { ok: false, reason: 'attempts' };
-  if (now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs)
+  if (
+    run.budget.runDeadlineMs !== null &&
+    now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs
+  )
     return { ok: false, reason: 'deadline' };
   return { ok: true };
 }

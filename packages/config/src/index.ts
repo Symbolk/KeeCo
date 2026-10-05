@@ -183,7 +183,7 @@ export const configSchema = z.strictObject({
        *  untrusted tools on platforms with a verified adapter (macOS). */
       isolation: z.enum(['process', 'os']).default('process'),
       readyTimeoutMs: z.number().int().min(500).max(60_000).default(10_000),
-      maxOutputBytes: z.number().int().min(1_024).max(16_777_216).default(262_144),
+      maxOutputBytes: z.number().int().positive().optional(),
       /** Extra read-denied paths under OS isolation (config dir, key stores);
        *  container/database socket defaults always apply. Trailing * = prefix. */
       denyReadPaths: z.array(z.string().min(1).max(1_024)).max(64).default([])
@@ -253,7 +253,10 @@ export const configSchema = z.strictObject({
       sources: z
         .array(
           z.strictObject({
-            key: z.string().trim().regex(/^[a-z][a-z0-9-]{0,23}$/),
+            key: z
+              .string()
+              .trim()
+              .regex(/^[a-z][a-z0-9-]{0,23}$/),
             origin: z.string().trim().url().max(2048),
             timeoutMs: z.number().int().min(1_000).max(120_000).default(15_000),
             searchRows: z.number().int().min(1).max(1_000).default(24),
@@ -614,7 +617,7 @@ export const configSchema = z.strictObject({
         model: z.string().min(1).max(200),
         apiKey: z.string().min(1),
         timeoutMs: z.number().int().min(1_000).max(600_000).default(120_000),
-        maxTokens: z.number().int().min(1).max(200_000).default(8192)
+        maxTokens: z.number().int().positive().optional()
       })
     })
     .nullable()

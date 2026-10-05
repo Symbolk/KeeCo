@@ -75,8 +75,50 @@
   color: #55585e;
 }
 .sess-zcode-result {
-  max-height: 288px;
+  overflow: hidden;
+}
+.sess-result-preview {
+  position: relative;
+}
+.sess-zcode-result .sess-result-preview pre {
+  max-height: 156px;
+  overflow: hidden;
+}
+.sess-result-preview[data-overflow]::after {
+  content: '';
+  position: absolute;
+  pointer-events: none;
+  inset: auto 0 0;
+  height: 64px;
+  background: linear-gradient(180deg, transparent, var(--sess-surface, white) 95%);
+}
+.sess-result-fulltext {
+  display: block;
+  margin: 0;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  background: var(--sess-surface, white);
+  color: var(--sess-accent, #7153c6);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sess-result-dialog pre {
+  max-height: 70dvh;
   overflow: auto;
+  margin: 0;
+  padding: 12px;
+  font:
+    13px/1.7 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
+  white-space: pre;
+}
+.sess-result-dialog pre[data-wrap='true'] {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .sess-zcode-compact {
   padding: 8px 12px;

@@ -59,7 +59,7 @@ export function formatRunDetail(
   lines.push(`  barrier ${barrier}`);
   lines.push(
     `  usage calls ${run.usage.callsCreated} / attempts ${run.usage.attemptsCreated}` +
-      ` (budget maxCalls ${run.budget.maxCalls}, deadline ${Math.round(run.budget.runDeadlineMs / 1000)}s)`
+      ` (budget maxCalls ${run.budget.maxCalls ?? 'unlimited'}, deadline ${run.budget.runDeadlineMs === null ? 'unlimited' : `${Math.round(run.budget.runDeadlineMs / 1000)}s`})`
   );
   lines.push(`  prompt: ${clip(run.input.prompt, 160)}`);
   if (run.input.tools.length) lines.push(`  tools: ${run.input.tools.join(', ')}`);

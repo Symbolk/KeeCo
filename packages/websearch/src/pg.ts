@@ -16,7 +16,7 @@ function schemaName(schema: string): string {
   if (!/^[a-zA-Z_][a-zA-Z0-9_]{0,62}$/.test(schema)) throw new Error('invalid database schema');
   return `"${schema}"`;
 }
-const providerKindSchema = z.enum(['duckduckgo', 'serpapi']);
+const providerKindSchema = z.enum(['duckduckgo', 'serpapi', 'bing']);
 const policyRecordSchema = z.strictObject({
   tenantId: z.string().min(1),
   internetBlacklist: z.array(z.string().min(1).max(253)).max(256),

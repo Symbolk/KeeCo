@@ -4,7 +4,6 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { parsePdfInspectTarget, type PdfInspectTarget } from './review-scope.js';
 
 const MAX_PAGES = 1_000;
-const MAX_TEXT_CHARACTERS = 200_000;
 const MAX_ANNOTATIONS_PER_PAGE = 2_000;
 const MAX_ANNOTATIONS_TOTAL = 10_000;
 
@@ -26,26 +25,12 @@ function finitePositive(value: number): boolean {
 }
 
 function annotationText(value: unknown): string {
-  if (typeof value === 'string') return limitedCharacters(value, 8_000).value;
+  if (typeof value === 'string') return value;
   if (typeof value === 'object' && value !== null && 'str' in value) {
     const text = (value as { str?: unknown }).str;
-    if (typeof text === 'string') return limitedCharacters(text, 8_000).value;
+    if (typeof text === 'string') return text;
   }
   return '';
-}
-
-function limitedCharacters(
-  value: string,
-  limit: number
-): { value: string; count: number; truncated: boolean } {
-  let result = '';
-  let count = 0;
-  for (const character of value) {
-    if (count === limit) return { value: result, count, truncated: true };
-    result += character;
-    count += 1;
-  }
-  return { value: result, count, truncated: false };
 }
 
 /** Only expose a whole PDF.js text item when its glyph box is wholly inside
@@ -185,8 +170,7 @@ export class PdfFormatEngine {
     return withPdf(content, async (pdf) => {
       const pages: Array<Record<string, unknown>> = [];
       const text: string[] = [];
-      let textCharacters = 0;
-      let textTruncated = false;
+      const textTruncated = false;
       let annotationCount = 0;
       let regionPositionStatus: 'available' | 'partial' | 'unavailable' = 'unavailable';
       for (let number = 1; number <= pdf.numPages; number += 1) {
@@ -260,22 +244,8 @@ export class PdfFormatEngine {
               else positioned += 1;
               if (location !== 'inside') continue;
             }
-            if (text.length > 0 && textCharacters < MAX_TEXT_CHARACTERS) {
-              text.push(' ');
-              textCharacters += 1;
-            }
-            const remaining = MAX_TEXT_CHARACTERS - textCharacters;
-            if (remaining <= 0) {
-              textTruncated = true;
-              break;
-            }
-            const limited = limitedCharacters(item.str, remaining);
-            text.push(limited.value);
-            textCharacters += limited.count;
-            if (limited.truncated) {
-              textTruncated = true;
-              break;
-            }
+            if (text.length > 0) text.push(' ');
+            text.push(item.str);
           }
           if (region) {
             regionPositionStatus =

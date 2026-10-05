@@ -238,7 +238,7 @@ for (const backend of ['memory', 'pg'] as const) {
       });
       expect(f.bodies[1]).not.toHaveProperty('temperature');
       expect(f.bodies[1]).not.toHaveProperty('response_format');
-      expect(f.bodies[1]?.max_tokens).toBe(8192);
+      expect(f.bodies[1]?.max_tokens).toBeUndefined();
       expect(await f.resumed.getRun(run.id)).toMatchObject({ status: 'succeeded' });
     });
 

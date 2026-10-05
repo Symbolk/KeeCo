@@ -60,8 +60,8 @@ export interface ProviderModelOptions {
   model: string;
   apiKey: string;
   timeoutMs?: number;
-  maxTokens?: number;
-  /** Hard cap on the upstream response body. Defaults to 8 MiB. */
+  maxTokens?: number | undefined;
+  /** Optional explicit cap on the upstream response body; absent means unbounded. */
   maxResponseBytes?: number;
   id?: string;
 }
@@ -85,13 +85,14 @@ export interface ResolvedProviderOptions {
   model: string;
   apiKey: string;
   timeoutMs: number;
-  maxTokens: number;
+  maxTokens?: number | undefined;
   maxResponseBytes: number;
 }
 
 export const DEFAULT_TIMEOUT_MS = 120_000;
-export const DEFAULT_MAX_TOKENS = 8192;
-export const DEFAULT_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+/** No application-selected output ceiling. */
+export const DEFAULT_MAX_TOKENS = undefined;
+export const DEFAULT_MAX_RESPONSE_BYTES = Infinity;
 
 export function resolveProviderOptions(options: ProviderModelOptions): ResolvedProviderOptions {
   return {
@@ -101,7 +102,7 @@ export function resolveProviderOptions(options: ProviderModelOptions): ResolvedP
     model: options.model,
     apiKey: options.apiKey,
     timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    maxTokens: options.maxTokens ?? DEFAULT_MAX_TOKENS,
+    ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
     maxResponseBytes: options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES
   };
 }

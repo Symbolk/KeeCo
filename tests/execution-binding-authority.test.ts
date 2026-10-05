@@ -2037,7 +2037,10 @@ describe('execution-binding authority: dispatch revalidation (shared fact core)'
       ...claim,
       run: {
         ...claim.run,
-        binding: { ...intact, budget: { ...intact.budget, maxCalls: intact.budget.maxCalls + 1 } }
+        binding: {
+          ...intact,
+          budget: { ...intact.budget, maxCalls: (intact.budget.maxCalls ?? 0) + 1 }
+        }
       }
     };
     expect(await fixture.authority.revalidateForDispatch(tampered)).toMatchObject({

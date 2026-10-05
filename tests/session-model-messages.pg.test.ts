@@ -96,7 +96,7 @@ it.skipIf(!existsSync(configPath))(
         version: 4,
         format: 'pptx',
         digest: 'a'.repeat(64),
-        metadata: { text: '实际文档正文'.repeat(1000) }
+        metadata: { text: '实际文档正文'.repeat(10_000) + '完整结尾' }
       };
       for (const status of ['succeeded', 'failed', 'canceled', 'dispatched', 'unknown']) {
         await pool.query(
@@ -174,7 +174,7 @@ it.skipIf(!existsSync(configPath))(
         (section) => section.sourceItemId === 'call:office-succeeded'
       );
       expect(JSON.parse(trace!.text)).toMatchObject({
-        truncated: true,
+        truncated: false,
         documentReference: {
           documentId: savedDocument.documentId,
           sourceName: savedDocument.sourceName,
@@ -182,7 +182,7 @@ it.skipIf(!existsSync(configPath))(
           digest: savedDocument.digest
         }
       });
-      expect(trace!.text.length).toBeLessThan(2200);
+      expect(JSON.parse(JSON.parse(trace!.text).trace).result).toEqual(savedDocument);
       const restricted = await context.buildSnapshot(scope, 'session', { historyFromInputSeq: 2 });
       expect(
         restricted.sections.some((section) => section.sourceItemId === 'call:office-succeeded')

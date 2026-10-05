@@ -105,6 +105,7 @@ vi.mock('@tlaic/shared/ui', () => ({
     onValueChange,
     onSubmit,
     extensionActions,
+    capabilities = [],
     runtimeModes: runtimeModeControl,
     attachments,
     onFilesSelected,
@@ -116,6 +117,14 @@ vi.mock('@tlaic/shared/ui', () => ({
     onValueChange: (value: string) => void;
     onSubmit: () => void;
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
+    capabilities?: readonly {
+      id: string;
+      label: string;
+      disabledReason?: string;
+      onOpen?: () => void;
+      onToggle: (item: { id: string; selected: boolean }, selected: boolean) => void;
+      items: readonly { id: string; name: string; selected: boolean; warning?: string }[];
+    }[];
     runtimeModes?: {
       selected?: { name?: string };
       catalog?: { items?: { id: string; revision: string; name?: string }[] };
@@ -151,6 +160,36 @@ vi.mock('@tlaic/shared/ui', () => ({
         <button key={action.id} type="button" onClick={action.onSelect}>
           {action.label}
         </button>
+      ))}
+      <button type="button" onClick={() => capabilities.forEach((group) => group.onOpen?.())}>
+        browse-capabilities
+      </button>
+      {capabilities.map((group) => (
+        <div key={group.id} role="listbox" aria-label={group.label}>
+          {group.disabledReason ? <p>{group.disabledReason}</p> : null}
+          {group.items.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              role="option"
+              aria-selected={item.selected}
+              onClick={() => group.onToggle(item, !item.selected)}
+            >
+              {item.name}
+            </button>
+          ))}
+          {group.items
+            .filter((item) => item.selected)
+            .map((item) => (
+              <button
+                key={`chip-${item.id}`}
+                type="button"
+                aria-label={`移除${group.label} ${item.name}`}
+                title={item.warning}
+                onClick={() => group.onToggle(item, false)}
+              />
+            ))}
+        </div>
       ))}
       {runtimeModeControl ? (
         <>
@@ -332,9 +371,9 @@ const unsealableSkills = [
 ];
 
 async function selectFirstSkill() {
-  fireEvent.click(screen.getByRole('button', { name: '技能' }));
-  fireEvent.mouseDown(await screen.findByRole('combobox', { name: '选择本轮技能' }));
-  fireEvent.click(await screen.findByText('Word processor'));
+  fireEvent.click(screen.getByRole('button', { name: 'browse-capabilities' }));
+  fireEvent.click(await screen.findByRole('option', { name: 'Word processor' }));
+  await screen.findByRole('button', { name: '移除技能 Word processor' });
 }
 
 function runtimeModeItem(overrides: Record<string, unknown> = {}) {
@@ -421,12 +460,13 @@ describe('unified session composer', () => {
     get.mockResolvedValue({ items: [plugin] });
     const submit = vi.fn().mockResolvedValue({ ok: true, sessionId: 's1' });
     const client = renderComposer(hookWith(submit));
-    // The catalog is fetched on demand: opening the round-tools modal starts it.
-    fireEvent.click(screen.getByRole('button', { name: '工具' }));
+    // The catalog is fetched on demand: browsing `+` or `/` starts it.
+    expect(get).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'browse-capabilities' }));
     await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
-    fireEvent.mouseDown(await screen.findByRole('combobox', { name: '选择本轮工具' }));
-    fireEvent.click(await screen.findByText('Text tools · 转换为大写'));
-    expect(screen.queryByText('Text tools · uppercase')).toBeNull();
+    fireEvent.click(await screen.findByRole('option', { name: '转换为大写' }));
+    expect(screen.queryByRole('option', { name: 'uppercase' })).toBeNull();
+    expect(screen.getByRole('button', { name: '移除工具 转换为大写' })).toBeTruthy();
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '转换内容' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() =>
@@ -442,6 +482,9 @@ describe('unified session composer', () => {
     await client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     expect(await screen.findByText('所选工具已变更，请重新选择')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '移除工具 转换为大写' }).title).toBe(
+      '工具配置已变更，请移除后重新选择'
+    );
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '下一次转换' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() =>
@@ -530,7 +573,7 @@ describe('unified session composer', () => {
       ])
     );
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(screen.getByRole('button', { name: '移除所选技能 Word processor' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '移除技能 Word processor' })).toBeTruthy();
     expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe(
       '使用该技能整理这份文档'
     );
@@ -559,8 +602,8 @@ describe('unified session composer', () => {
     expect(submit.mock.calls[1]![0]).toMatchObject({
       skills: [{ skillId: 'skl_hub01', revisionId: 'srev_b' }]
     });
-    fireEvent.click(screen.getByRole('button', { name: '移除所选技能 Word processor' }));
-    expect(screen.queryByLabelText('本轮选择的技能')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '移除技能 Word processor' }));
+    expect(screen.queryByRole('button', { name: '移除技能 Word processor' })).toBeNull();
     await waitFor(() => expect(localStorage.getItem('keeco.session.skills.user.new')).toBeNull());
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '移除技能后再发' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
@@ -609,8 +652,8 @@ describe('unified session composer', () => {
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '处理' } });
     // The same session view switches to an installed-agent publication.
     view.rerenderWith({ agentId: 'ag-installed1' });
-    fireEvent.click(screen.getByRole('button', { name: '技能' }));
-    // The refusal appears (modal copy and/or the composer notice).
+    // The skill group explains the refusal; the selected skill stays removable.
+    expect(screen.getByRole('button', { name: '移除技能 Word processor' })).toBeTruthy();
     await waitFor(() =>
       expect(screen.getAllByText('智能体发布自带技能，不能追加技能选择。').length).toBeGreaterThan(
         0
@@ -643,7 +686,6 @@ describe('unified session composer', () => {
       attachments: [],
       kind: 'steer'
     });
-    // Successful steering returns to next-turn composition without clearing preferences.
     // The persistent mode also applies to the next append.
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '再补充一次' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));

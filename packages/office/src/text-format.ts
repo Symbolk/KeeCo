@@ -212,7 +212,7 @@ function exactPatches(
     find === replacement ||
     !validText(find) ||
     !validText(replacement) ||
-    scalarLength(find) > 256 ||
+    Buffer.byteLength(find, 'utf8') > MAX_DOCUMENT_BYTES ||
     scalarLength(replacement) > 65_536 ||
     !Number.isInteger(expected) ||
     expected < 1 ||
@@ -356,9 +356,18 @@ export class TextFormatEngine {
     const source = decodeTextSource(content);
     let patches: PatchCommand[];
     let replacementShortcut = false;
-    if (commands.length === 1 && commands[0]!.type === 'replaceSourceText') {
-      const command = commands[0] as ReplaceCommand;
-      patches = exactPatches(source, command.find, command.replacement, command.expectedMatches);
+    if (commands.every((command) => command.type === 'replaceSourceText')) {
+      // Resolve every replacement against the same inspected revision. Applying
+      // one replacement must not change the meaning of a later find string.
+      patches = commands.flatMap((command) => {
+        const replacement = command as ReplaceCommand;
+        return exactPatches(
+          source,
+          replacement.find,
+          replacement.replacement,
+          replacement.expectedMatches
+        );
+      });
       replacementShortcut = true;
     } else {
       if (commands.some((command) => command.type !== 'patchSourceRange')) invalid();
@@ -366,7 +375,10 @@ export class TextFormatEngine {
     }
     const ordered = [...patches].sort((a, b) => b.startCharacter - a.startCharacter);
     for (let index = 1; index < ordered.length; index += 1) {
-      if (ordered[index]!.endCharacter >= ordered[index - 1]!.startCharacter)
+      if (
+        ordered[index]!.endCharacter > ordered[index - 1]!.startCharacter ||
+        ordered[index]!.startCharacter === ordered[index - 1]!.startCharacter
+      )
         stale('source patches overlap');
     }
     let updated = content;

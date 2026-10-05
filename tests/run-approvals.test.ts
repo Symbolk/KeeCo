@@ -104,7 +104,8 @@ for (const backend of ['memory', 'pg'] as const) {
 
     async function waiting(
       mode: ToolApprovalMode = 'always_ask',
-      effect: SideEffect = 'idempotent'
+      effect: SideEffect = 'idempotent',
+      runDeadlineMs?: number
     ) {
       const api = service(effect);
       const submitted = await api.submit(
@@ -112,7 +113,8 @@ for (const backend of ['memory', 'pg'] as const) {
           idempotencyKey: randomBytes(12).toString('hex'),
           prompt: '[use-tool] write exact value',
           tools: ['approval.write'],
-          approvalMode: mode
+          approvalMode: mode,
+          ...(runDeadlineMs === undefined ? {} : { budget: { runDeadlineMs } })
         },
         { principal }
       );
@@ -275,11 +277,20 @@ for (const backend of ['memory', 'pg'] as const) {
       );
     });
 
-    it('does not dispatch an approved call whose run expired before a worker received it', async () => {
+    it('keeps unbounded approvals actionable after the old default deadline', async () => {
       const { call, runId } = await waiting();
+      currentTime = new Date(currentTime.getTime() + 3_600_000);
+      expect(await store.decideApproval(decision(call))).toMatchObject({ outcome: 'decided' });
+      await service().drain();
+      expect(effects).toBe(1);
+      expect((await store.getRun(runId))?.status).toBe('succeeded');
+    });
+
+    it('does not dispatch an approved call whose run expired before a worker received it', async () => {
+      const { call, runId } = await waiting('always_ask', 'idempotent', 60_000);
       await store.decideApproval(decision(call));
       const run = (await store.getRun(runId))!;
-      currentTime = new Date(currentTime.getTime() + run.budget.runDeadlineMs + 1);
+      currentTime = new Date(currentTime.getTime() + run.budget.runDeadlineMs! + 1);
       await service().drain();
       expect(effects).toBe(0);
       expect((await store.getRun(runId))?.failure?.code).toBe('budget_exhausted');
@@ -468,6 +479,7 @@ for (const backend of ['memory', 'pg'] as const) {
       const api = service();
       const input = {
         idempotencyKey: 'policy-replay-key',
+        budget: { runDeadlineMs: 60_000 },
         prompt: '[use-tool]',
         tools: ['approval.write'],
         approvalMode: 'full_access' as const
@@ -488,7 +500,7 @@ for (const backend of ['memory', 'pg'] as const) {
       expect(approvalDigest(run, { ...call, capabilityVersion: '2.0.0' })).not.toBe(
         call.approval?.requestDigest
       );
-      currentTime = new Date(currentTime.getTime() + run.budget.runDeadlineMs + 1);
+      currentTime = new Date(currentTime.getTime() + run.budget.runDeadlineMs! + 1);
       expect(await store.decideApproval(decision(call))).toEqual({
         outcome: 'rejected',
         reason: 'stale'

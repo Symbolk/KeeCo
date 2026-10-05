@@ -2159,7 +2159,7 @@ export class XlsxFormatEngine {
     let rows = 0;
     let protectedWorkbook = safety.protected;
     let formula = false;
-    for (const [index, entry] of catalog.entries()) {
+    for (const entry of catalog) {
       const parsed = sheetData(archive, entry, strings);
       rows += parsed.rowCount;
       protectedWorkbook ||= parsed.protected;
@@ -2184,23 +2184,23 @@ export class XlsxFormatEngine {
           : safety.protected
             ? 'protected_workbook'
             : 'structured_workbook';
-      if (entry.id === (target?.sheetId ?? catalog[0]!.id) || (!target && index < 5)) {
-        if (!expansionSafe(parsed, window)) {
-          if (target)
-            throw new OfficeError(
-              'unsupportedFeature',
-              'Sparse worksheet exceeds the safe window.'
-            );
-          view['editable'] = false;
-          view['readOnlyCode'] = 'sparse_range_exceeded';
+      if (!target || entry.id === target.sheetId) {
+        if (!target && !expansionSafe(parsed, window)) {
+          view.editable = false;
+          view.readOnlyCode = 'sparse_range_exceeded';
+        }
+        if (target && !expansionSafe(parsed, window)) {
+          throw new OfficeError('unsupportedFeature', 'Sparse worksheet exceeds the safe window.');
         } else {
-          const visibleCells = parsed.cells.filter(
-            (cell) =>
-              cell.row >= window.rowStart &&
-              cell.row < window.rowStart + window.rowCount &&
-              cell.column >= window.columnStart &&
-              cell.column < window.columnStart + window.columnCount
-          );
+          const visibleCells = target
+            ? parsed.cells.filter(
+                (cell) =>
+                  cell.row >= window.rowStart &&
+                  cell.row < window.rowStart + window.rowCount &&
+                  cell.column >= window.columnStart &&
+                  cell.column < window.columnStart + window.columnCount
+              )
+            : parsed.cells;
           const calculated = calculatedSheetValues(parsed, visibleCells);
           view['cells'] = visibleCells.map((cell) => ({
             cell: cell.cell,
@@ -2214,16 +2214,24 @@ export class XlsxFormatEngine {
               : '',
             format: styles[cell.style] ?? {}
           }));
-          view['window'] = window;
+          view['window'] = target
+            ? window
+            : {
+                rowStart: 1,
+                columnStart: 1,
+                rowCount: parsed.rowCount,
+                columnCount: parsed.columnCount
+              };
           Object.assign(view, dimensionView(archive.part(entry.part), window));
           view['mergedCells'] = parsed.mergedCells;
           view['frozenRows'] = parsed.frozenRows;
           view['frozenColumns'] = parsed.frozenColumns;
           view['truncated'] =
-            window.rowStart > 1 ||
-            window.columnStart > 1 ||
-            parsed.rowCount > window.rowCount ||
-            parsed.columnCount > window.columnCount;
+            target !== null &&
+            (window.rowStart > 1 ||
+              window.columnStart > 1 ||
+              parsed.rowCount > window.rowCount ||
+              parsed.columnCount > window.columnCount);
         }
       }
       sheets.push(view);

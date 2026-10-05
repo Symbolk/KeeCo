@@ -4,9 +4,8 @@
  * §6/§7.2). Inputs come from the admission ledger with their adoption
  * evidence; agent turns come from COMMITTED items whose text is read from
  * the run ledger (events record outputLength, never the payload — the ledger
- * stays the only execution authority). Per-section budgets make the cost
- * accounting explicit, and compression RECORDS summaries instead of deleting
- * facts: a compacted range is substituted inside the snapshot only, while the
+ * stays the only execution authority). History is retained in full; explicitly
+ * requested compaction records summaries instead of deleting facts: a compacted range is substituted inside the snapshot only, while the
  * event log and items stay complete for replay and audit.
  */
 
@@ -98,6 +97,7 @@ export interface BuildContextOptions {
   readonly beforeInputSeq?: number;
   /** History visibility of the requesting reader (default: full). */
   readonly historyFromInputSeq?: number;
+  /** @deprecated Accepted for stored callers; full context is always preserved. */
   readonly budgets?: Partial<ContextBudgets>;
   /**
    * Record the snapshot as a durable `context.snapshot` fact for one run.
@@ -171,7 +171,6 @@ export class SessionContextService {
     sessionId: string,
     options: BuildContextOptions = {}
   ): Promise<ContextSnapshot> {
-    const budgets: ContextBudgets = { ...DEFAULT_CONTEXT_BUDGETS, ...options.budgets };
     const historyFrom = options.historyFromInputSeq ?? 0;
     const inputs: SessionInputRecord[] = [];
     const allItems: SessionItemView[] = [];
@@ -267,8 +266,7 @@ export class SessionContextService {
     const itemSeq = new Map<string, number>();
     for (const item of items) itemSeq.set(item.itemId, this.seqOfItem(item));
 
-    // Inputs: conversation order, grant-filtered, budget keeps the NEWEST
-    // (oldest dropped first — recent questions outrank old ones). Steers enter
+    // Inputs: conversation order, grant-filtered, every entry is retained in full. Steers enter
     // only when a run demonstrably adopted them — claim evidence, not intent.
     const visibleInputs = inputs.filter(
       (input) =>
@@ -287,14 +285,10 @@ export class SessionContextService {
       .filter((entry) => entry.seq > compactedThroughSeq)
       .sort((a, b) => a.seq - b.seq);
     const keptEntries: { input: SessionInputRecord; seq: number }[] = [];
-    let inputChars = 0;
     for (let index = eligibleInputs.length - 1; index >= 0; index--) {
       const entry = eligibleInputs[index];
       if (entry === undefined) continue;
-      const cost = textOf(entry.input.content).length;
-      if (keptEntries.length > 0 && inputChars + cost > budgets.inputChars) continue;
       keptEntries.push(entry);
-      inputChars += cost;
     }
     keptEntries.reverse();
     const inputSections: ContextSection[] = keptEntries.map(({ input, seq }) => {
@@ -319,16 +313,11 @@ export class SessionContextService {
           this.seqOfItem(item) > compactedThroughSeq
       )
       .sort(conversationOrder);
-    let historicalInputsDropped = 0;
     for (let index = historicalInputs.length - 1; index >= 0; index--) {
       const item = historicalInputs[index]!;
       const payload = this.payloadOf(item);
       const text = typeof payload.text === 'string' ? payload.text : '';
       if (!text) continue;
-      if (inputChars + text.length > budgets.inputChars) {
-        historicalInputsDropped += 1;
-        continue;
-      }
       inputSections.unshift({
         role: 'input',
         sourceItemId: item.itemId,
@@ -338,11 +327,9 @@ export class SessionContextService {
         text,
         seq: this.seqOfItem(item)
       });
-      inputChars += text.length;
     }
 
-    // Agent turns: committed items only, text from the ledger, budget
-    // keeps the NEWEST turns (old conclusions compact away first).
+    // Agent turns: committed items only, with complete text from the ledger.
     const agentRunHasMessages = new Set(
       items
         .filter(
@@ -362,8 +349,6 @@ export class SessionContextService {
       .filter((item) => this.seqOfItem(item) > compactedThroughSeq)
       .sort(conversationOrder);
     const agentSections: ContextSection[] = [];
-    let agentDropped = 0;
-    let agentChars = 0;
     for (let index = agentItems.length - 1; index >= 0; index--) {
       const item = agentItems[index];
       if (item === undefined) continue;
@@ -383,10 +368,6 @@ export class SessionContextService {
             ? payload.text
             : (run?.output ?? '');
       if (!text) continue;
-      if (agentSections.length > 0 && agentChars + text.length > budgets.agentChars) {
-        agentDropped += 1;
-        continue;
-      }
       agentSections.unshift({
         role: 'agent' as const,
         sourceItemId: item.itemId,
@@ -396,44 +377,38 @@ export class SessionContextService {
         text,
         seq: this.seqOfItem(item)
       });
-      agentChars += text.length;
     }
 
-    // Notices: latest first, bounded count, summaries excluded (they are
+    // Notices: latest first, complete content, summaries excluded (they are
     // already first-class sections above).
     const noticeItems = items
       .filter((item) => item.kind === 'notice' && this.payloadOf(item).compacted !== true)
-      .sort((a, b) => this.throughOf(b) - this.throughOf(a))
-      .slice(0, budgets.noticeCount);
+      .sort((a, b) => this.throughOf(b) - this.throughOf(a));
     const noticeSections: ContextSection[] = noticeItems.map((item) => ({
       role: 'notice' as const,
       sourceItemId: item.itemId,
       inputId: null,
       runId: null,
       adoptedByRequest: null,
-      text: canonical(this.payloadOf(item)).slice(0, 2000),
+      text: canonical(this.payloadOf(item)),
       seq: this.throughOf(item)
     }));
     // A question yields its Run. The next Run still needs the completed tool
     // evidence from before that question, rather than starting from messages
-    // alone. These bounded excerpts remain explicitly trace data, not new
+    // alone. These complete receipts remain explicitly trace data, not new
     // instructions or new execution grants.
-    const callItems =
-      budgets.noticeCount > 0
-        ? items
-            .filter(
-              (item) =>
-                item.kind === 'call' &&
-                !item.parentItemId &&
-                this.payloadOf(item).kind !== 'model' &&
-                // Plans and result paging belong to the run that wrote them;
-                // replaying an old plan makes the next request continue it.
-                !String(this.payloadOf(item).tool).startsWith('agent.') &&
-                this.seqOfItem(item) > compactedThroughSeq
-            )
-            .sort(conversationOrder)
-            .slice(-budgets.noticeCount)
-        : [];
+    const callItems = items
+      .filter(
+        (item) =>
+          item.kind === 'call' &&
+          !item.parentItemId &&
+          this.payloadOf(item).kind !== 'model' &&
+          // Plans and result paging belong to the run that wrote them;
+          // replaying an old plan makes the next request continue it.
+          !String(this.payloadOf(item).tool).startsWith('agent.') &&
+          this.seqOfItem(item) > compactedThroughSeq
+      )
+      .sort(conversationOrder);
     for (const item of callItems) {
       const payload = this.payloadOf(item);
       if (typeof payload.runId !== 'string' || typeof payload.callId !== 'string') continue;
@@ -446,7 +421,7 @@ export class SessionContextService {
       if (trace == null) continue;
       const text = canonical(trace);
       // Preserve the actual saved file locator and filename together even
-      // when a large inspect body exhausts the bounded trace excerpt. This
+      // alongside the complete tool receipt. This
       // is tool receipt data, never an assistant claim or an access grant.
       const facts = trace as { tool?: unknown; outcome?: unknown; result?: unknown };
       const result =
@@ -474,10 +449,6 @@ export class SessionContextService {
                 : {})
             }
           : undefined;
-      const excerptBudget = Math.max(
-        0,
-        1800 - (documentReference ? canonical(documentReference).length : 0)
-      );
       noticeSections.push({
         role: 'notice',
         sourceItemId: item.itemId,
@@ -488,18 +459,16 @@ export class SessionContextService {
         text: canonical({
           traceReference: item.itemId,
           ...(documentReference ? { documentReference } : {}),
-          trace: text.slice(0, excerptBudget),
-          truncated: text.length > excerptBudget
+          trace: text,
+          truncated: false
         })
       });
     }
     noticeSections.sort((a, b) => a.seq - b.seq);
-    if (noticeSections.length > budgets.noticeCount)
-      noticeSections.splice(0, noticeSections.length - Math.max(0, budgets.noticeCount));
 
     // A fork owns an explicit snapshot at its origin (event 0 / input floor
     // 1). Restricted later members never inherit it; compaction substitutes
-    // it just like any other old fact. Keep newest whole sections in budget.
+    // it just like any other old fact. Keep all inherited sections.
     const inherited =
       compactedThroughSeq < 0 && contentVisible(position, 'members', 1)
         ? ((await this.store.getSession(scope, sessionId))?.forkOrigin?.context ?? [])
@@ -508,7 +477,6 @@ export class SessionContextService {
     let inheritedChars = 0;
     for (let index = inherited.length - 1; index >= 0; index--) {
       const section = inherited[index]!;
-      if (inheritedChars + section.text.length > budgets.inputChars) continue;
       inheritedSections.unshift({
         ...section,
         sourceItemId: null,
@@ -547,11 +515,11 @@ export class SessionContextService {
         },
         inputs: {
           included: inputSections.length,
-          droppedByBudget: eligibleInputs.length - keptEntries.length + historicalInputsDropped
+          droppedByBudget: 0
         },
         agent: {
           included: agentSections.length,
-          droppedByBudget: agentDropped
+          droppedByBudget: 0
         },
         notices: noticeSections.length,
         summaries: summarySections.length,

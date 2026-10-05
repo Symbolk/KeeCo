@@ -86,6 +86,14 @@ describe('Session Cordis Office dispatch gate', () => {
     });
     expect(JSON.stringify(unknown)).not.toContain('privateCredential');
     expect(JSON.stringify(unknown)).not.toContain('do-not-echo');
+    invalid.input['arguments'] = { documentId: 'doc', commands: '[{"type":' };
+    expect(await target.execute(invalid)).toMatchObject({
+      outcome: 'failed',
+      error: {
+        code: 'invalid_request',
+        message: expect.stringContaining('Pass the array directly')
+      }
+    });
   });
   it('describes the exact create and write contract to the collaboration model', () => {
     const target = createCollaborationOfficeTarget({
@@ -102,7 +110,7 @@ describe('Session Cordis Office dispatch gate', () => {
     }
     expect(capability?.sideEffectForInput?.({ operation: 'inspect' })).toBe('idempotent');
     expect(capability?.description).toContain('Do not pass filename, name or slides');
-    expect(capability?.description).toContain('JSON-encoded string');
+    expect(capability?.description).toContain('native JSON array');
     expect(capability?.description).toContain('code titles must be portable filenames');
     expect(capability?.description).toContain(
       'replaceSourceText accepts only type, find, replacement, expectedMatches'

@@ -119,7 +119,7 @@ export class WorkflowInteractions {
     const deadline = new Date(
       Math.min(
         now.getTime() + config.timeoutSeconds * 1000,
-        run.createdAt.getTime() + run.budget.runDeadlineMs,
+        run.createdAt.getTime() + (run.budget.runDeadlineMs ?? Infinity),
         context?.deadlineAt.getTime() ?? Infinity
       )
     );

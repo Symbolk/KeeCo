@@ -421,7 +421,9 @@ export function driverCommitRefusal(
 export function driverCommitBudgetExceeded(run: RunRecord, input: CommitDriverInput): boolean {
   return (
     input.calls.length > 0 &&
-    (run.usage.callsCreated + input.calls.length > run.budget.maxCalls ||
-      input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs)
+    ((run.budget.maxCalls !== null &&
+      run.usage.callsCreated + input.calls.length > run.budget.maxCalls) ||
+      (run.budget.runDeadlineMs !== null &&
+        input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs))
   );
 }

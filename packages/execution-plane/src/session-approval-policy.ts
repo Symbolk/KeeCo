@@ -7,6 +7,7 @@ import { isOfficeOperation } from './office.js';
 const SESSION_INTERNAL_TOOLS: ReadonlySet<string> = new Set([
   'agent.capabilities',
   'agent.plan',
+  'agent.finish',
   'agent.result',
   'session.question',
   'session.delegate',

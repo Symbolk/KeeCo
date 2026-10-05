@@ -389,8 +389,8 @@ export class SessionAdvance {
               resourceKeys: delegation.resourceKeys,
               resultValid: delegation.resultValid,
               failure: delegation.failure,
-              result: JSON.stringify(delegation.result ?? null).slice(0, 16_384),
-              truncated: JSON.stringify(delegation.result ?? null).length > 16_384
+              result: JSON.stringify(delegation.result ?? null),
+              truncated: false
             })
           },
           occurredAt: delegation.updatedAt
@@ -560,11 +560,9 @@ export class SessionAdvance {
               kind: call.kind,
               attempts: call.attemptCount,
               effect: call.sideEffect,
-              parameters: JSON.stringify(call.input).slice(0, 16_384),
-              output: JSON.stringify(call.result).slice(0, 16_384),
-              truncated:
-                JSON.stringify(call.input).length > 16_384 ||
-                JSON.stringify(call.result).length > 16_384,
+              parameters: JSON.stringify(call.input),
+              output: JSON.stringify(call.result),
+              truncated: false,
               error: call.error?.message ?? null
             })
           },
@@ -616,13 +614,13 @@ export class SessionAdvance {
               kind: call.kind,
               schemaDigest: call.intent?.schemaDigest,
               effect: call.intent?.sideEffect,
-              parameters: parameters.slice(0, 16_384),
+              parameters: parameters,
               capability: call.intent?.executionPin,
               plugin:
                 run.tools?.find((tool) => tool.capability === call.intent?.executionPin?.capability)
                   ?.plugin ?? null,
-              output: output.slice(0, 16_384),
-              truncated: output.length > 16_384 || parameters.length > 16_384,
+              output: output,
+              truncated: false,
               reason: call.receipt?.reason,
               usage: call.receipt?.usage
             })

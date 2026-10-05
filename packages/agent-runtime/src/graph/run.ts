@@ -220,7 +220,7 @@ export class GraphRunDriver {
       const calls = await store.listCalls(runId);
       const graphWallTime = loaded.plan.definition.graph.limits.maxWallTimeSeconds;
       const deadline = Math.min(
-        run.budget.runDeadlineMs,
+        run.budget.runDeadlineMs ?? Infinity,
         graphWallTime > 0 ? graphWallTime * 1000 : Infinity
       );
       if (now().getTime() - run.createdAt.getTime() >= deadline) {
@@ -360,7 +360,7 @@ export class GraphRunDriver {
               message: call.error?.message ?? 'Graph call failed',
               retryable:
                 (call.sideEffect === 'none' || call.sideEffect === 'idempotent') &&
-                request.attempt + call.attemptCount <= run.budget.maxAttemptsPerCall,
+                request.attempt + call.attemptCount <= (run.budget.maxAttemptsPerCall ?? Infinity),
               attempts: Math.max(1, call.attemptCount)
             };
           const accepted = driver.accept(state, receipt);
@@ -470,7 +470,7 @@ export class GraphRunDriver {
               maxAttempts: Math.max(
                 1,
                 Math.min(
-                  run.budget.maxAttemptsPerCall - request.attempt + 1,
+                  (run.budget.maxAttemptsPerCall ?? Infinity) - request.attempt + 1,
                   Math.max(1, request.node.failurePolicy.maxAttempts ?? 1) - request.attempt + 1
                 )
               ),

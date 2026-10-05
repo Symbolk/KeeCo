@@ -1,16 +1,17 @@
 /**
- * 统一 Session — InteractionDock: everything waiting on the user, as cards
- * docked above the composer (US10/US11; UX §4). Tool approvals and open
- * questions wait independently — deciding one never blocks the others.
- * Answers carry the durable questionId through the DC03 answer route and
- * decisions carry the payload's own run/call/digest facts, so the timeline's
- * SSE tail — not a local echo — shows the result.
+ * 统一 Session — InteractionDock: everything waiting on the user, attached to
+ * the top of the composer as one panel (US10/US11; UX §4). Tool approvals and
+ * open questions are pages of the same panel — deciding one never blocks the
+ * others, and the next one takes its place. Answers carry the durable
+ * questionId through the DC03 answer route and decisions carry the payload's
+ * own run/call/digest facts, so the timeline's SSE tail — not a local echo —
+ * shows the result.
  */
 
 import type { JSX } from 'react';
 
-import { useRef, useState } from 'react';
-import { MessageCircleQuestion } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, MessageCircleQuestion } from 'lucide-react';
 import type { SessionItemView } from './types';
 import { approvalModeLabels, type ApprovalRequest } from './approvalPresentation';
 import { toolIcon } from './zcode/ToolSummaryRow';
@@ -24,6 +25,10 @@ interface InteractionDockProps {
     decision: 'approved' | 'rejected'
   ) => void | Promise<void>;
 }
+
+type DockEntry =
+  | { kind: 'approval'; key: string; request: ApprovalRequest }
+  | { kind: 'question'; key: string; item: SessionItemView };
 
 function useOnce() {
   const inFlight = useRef(new Set<string>());
@@ -49,20 +54,57 @@ function useOnce() {
   return { pending, errors, run };
 }
 
-function ApprovalCard({
+function Pager({
+  index,
+  total,
+  onMove
+}: {
+  index: number;
+  total: number;
+  onMove: (delta: -1 | 1) => void;
+}): JSX.Element | null {
+  if (total < 2) return null;
+  return (
+    <nav className="sess-dock-pager" aria-label="切换待处理事项">
+      <button
+        type="button"
+        aria-label="上一项"
+        disabled={index === 0}
+        onClick={() => onMove(-1)}
+      >
+        <ChevronLeft size={15} aria-hidden />
+      </button>
+      <span aria-live="polite">
+        {index + 1} / {total}
+      </span>
+      <button
+        type="button"
+        aria-label="下一项"
+        disabled={index === total - 1}
+        onClick={() => onMove(1)}
+      >
+        <ChevronRight size={15} aria-hidden />
+      </button>
+    </nav>
+  );
+}
+
+function ApprovalPage({
   request,
+  pager,
   busy,
   error,
   onDecide
 }: {
   request: ApprovalRequest;
+  pager: JSX.Element | null;
   busy: boolean;
   error?: string;
   onDecide: (decision: 'approved' | 'rejected') => void;
 }): JSX.Element {
   const Icon = toolIcon(request.category);
   return (
-    <article className="sess-dock-card" data-kind="approval" aria-label={`需要确认：${request.action}`}>
+    <article className="sess-dock-page" data-kind="approval" aria-label={`需要确认：${request.action}`}>
       <header className="sess-dock-head">
         <span className="sess-dock-icon" aria-hidden>
           <Icon size={15} />
@@ -79,6 +121,7 @@ function ApprovalCard({
             {request.target ? <span className="sess-dock-target"> · {request.target}</span> : null}
           </strong>
         </div>
+        {pager}
       </header>
       <p className="sess-dock-reason">{request.reason}</p>
       {request.changes.length ? (
@@ -117,24 +160,30 @@ function ApprovalCard({
   );
 }
 
-function QuestionCard({
+function QuestionPage({
   question,
+  pager,
   busy,
   error,
+  draft,
+  onDraftChange,
   onRespond
 }: {
   question: SessionItemView;
+  pager: JSX.Element | null;
   busy: boolean;
   error?: string;
+  draft: string;
+  onDraftChange: (draft: string) => void;
   onRespond: (answer: string) => void;
 }): JSX.Element {
-  const [draft, setDraft] = useState('');
   const payload = (
     question.payload && typeof question.payload === 'object' ? question.payload : {}
   ) as { question?: string; reason?: string; options?: string[] | null };
   const text = draft.trim();
+  const options = payload.options ?? [];
   return (
-    <article className="sess-dock-card" data-kind="question" aria-label="待回应问题">
+    <article className="sess-dock-page" data-kind="question" aria-label="待回应问题">
       <header className="sess-dock-head">
         <span className="sess-dock-icon" aria-hidden>
           <MessageCircleQuestion size={15} />
@@ -143,16 +192,12 @@ function QuestionCard({
           <span className="sess-dock-kicker">需要你的补充</span>
           <strong>{payload.question ?? '需要你的补充'}</strong>
         </div>
+        {pager}
       </header>
       {payload.reason ? <p className="sess-dock-reason">{payload.reason}</p> : null}
-      {error ? (
-        <p className="sess-dock-error" role="alert">
-          {error}
-        </p>
-      ) : null}
-      {payload.options?.length ? (
-        <div className="sess-dock-options">
-          {payload.options.map((option) => (
+      {options.length ? (
+        <div className="sess-dock-options" role="group" aria-label="可选回答">
+          {options.map((option, index) => (
             <button
               key={option}
               type="button"
@@ -160,33 +205,41 @@ function QuestionCard({
               disabled={busy}
               onClick={() => onRespond(option)}
             >
+              <span className="sess-dock-option-index" aria-hidden>
+                {index + 1}
+              </span>
               {option}
             </button>
           ))}
         </div>
-      ) : (
-        <div className="sess-dock-reply">
-          <input
-            type="text"
-            aria-label="回答"
-            placeholder="输入回答"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && !event.nativeEvent.isComposing && text) onRespond(text);
-            }}
-          />
-          <button
-            type="button"
-            className="sess-dock-button"
-            data-variant="primary"
-            disabled={busy || !text}
-            onClick={() => onRespond(text)}
-          >
-            回答
-          </button>
-        </div>
-      )}
+      ) : null}
+      <div className="sess-dock-reply">
+        <input
+          type="text"
+          aria-label={options.length ? '其他回答' : '回答'}
+          placeholder={options.length ? '其他，请输入…' : '输入回答'}
+          value={draft}
+          disabled={busy}
+          onChange={(event) => onDraftChange(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && text) onRespond(text);
+          }}
+        />
+        <button
+          type="button"
+          className="sess-dock-button"
+          data-variant="primary"
+          disabled={busy || !text}
+          onClick={() => onRespond(text)}
+        >
+          回答
+        </button>
+      </div>
+      {error ? (
+        <p className="sess-dock-error" role="alert">
+          {error}
+        </p>
+      ) : null}
     </article>
   );
 }
@@ -198,35 +251,61 @@ export default function InteractionDock({
   onDecideApproval
 }: InteractionDockProps): JSX.Element | null {
   const { pending, errors, run } = useOnce();
-  if (!questions.length && !approvals.length) return null;
+  const entries: DockEntry[] = [
+    ...approvals.map((request) => ({ kind: 'approval' as const, key: request.itemId, request })),
+    ...questions.map((item) => ({ kind: 'question' as const, key: item.itemId, item }))
+  ];
+  const [focusKey, setFocusKey] = useState<string>();
+  // Typed answers survive paging to another item and back.
+  const [drafts, setDrafts] = useState<Record<string, string>>({});
+  const [direction, setDirection] = useState<'next' | 'prev'>('next');
+  // A resolved entry leaves; keep the reader on the entry that took its place.
+  const lastIndex = useRef(0);
+  const found = entries.findIndex((entry) => entry.key === focusKey);
+  const index = found >= 0 ? found : Math.min(lastIndex.current, Math.max(0, entries.length - 1));
+  useEffect(() => {
+    lastIndex.current = index;
+  }, [index]);
+  if (!entries.length) return null;
+  const current = entries[index]!;
+  const move = (delta: -1 | 1) => {
+    const next = entries[index + delta];
+    if (!next) return;
+    setDirection(delta > 0 ? 'next' : 'prev');
+    setFocusKey(next.key);
+  };
+  const pager = <Pager index={index} total={entries.length} onMove={move} />;
   return (
-    <section className="sess-dock" aria-label="待你处理">
-      {approvals.map((request) => (
-        <ApprovalCard
-          key={request.itemId}
-          request={request}
-          busy={!!pending[request.itemId]}
-          error={errors[request.itemId]}
+    <section className="sess-dock" aria-label="待你处理" data-direction={direction}>
+      {current.kind === 'approval' ? (
+        <ApprovalPage
+          key={current.key}
+          request={current.request}
+          pager={pager}
+          busy={!!pending[current.key]}
+          error={errors[current.key]}
           onDecide={(decision) =>
             void run(
-              request.itemId,
-              () => onDecideApproval(request, decision),
+              current.key,
+              () => onDecideApproval(current.request, decision),
               '确认未送达，请重试。'
             )
           }
         />
-      ))}
-      {questions.map((question) => (
-        <QuestionCard
-          key={question.itemId}
-          question={question}
-          busy={!!pending[question.itemId]}
-          error={errors[question.itemId]}
+      ) : (
+        <QuestionPage
+          key={current.key}
+          question={current.item}
+          pager={pager}
+          busy={!!pending[current.key]}
+          error={errors[current.key]}
+          draft={drafts[current.key] ?? ''}
+          onDraftChange={(draft) => setDrafts((prior) => ({ ...prior, [current.key]: draft }))}
           onRespond={(answer) =>
-            void run(question.itemId, () => onAnswer(question, answer), '回应未发送，请重试。')
+            void run(current.key, () => onAnswer(current.item, answer), '回应未发送，请重试。')
           }
         />
-      ))}
+      )}
     </section>
   );
 }

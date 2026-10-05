@@ -371,13 +371,41 @@ export class NativeAgentTools implements ExecutionTarget {
         }
       },
       {
+        id: 'agent.finish',
+        description:
+          'Finalize this request only after performing and verifying the authorized work. Call this tool alone, after all other tool results. Supply the full final answer in summary. Use completed for finished work (including ordinary answers), or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. Unfinished recorded plans cannot be marked completed.',
+        schema: z.strictObject({
+          status: z.enum(['completed', 'blocked']),
+          summary: z.string().min(1)
+        }),
+        async run(input, run) {
+          const state = run.driverState as {
+            plan?: { status: string }[];
+            pendingTools?: { name: string }[];
+          } | null;
+          if (
+            state?.pendingTools &&
+            (state.pendingTools.length !== 1 || state.pendingTools[0]?.name !== 'agent.finish')
+          )
+            throw new Error('Finalize in a separate tool round after observing all other results.');
+          if (
+            input['status'] === 'completed' &&
+            state?.plan?.some((step) => step.status !== 'completed')
+          )
+            throw new Error(
+              'Complete and verify the remaining plan steps before finalizing. Use blocked for unresolved work.'
+            );
+          return { status: input['status'], summary: input['summary'] };
+        }
+      },
+      {
         id: 'agent.result',
         description:
-          'Read a bounded slice of an earlier tool result in this run. Use this for results too large for the context window.',
+          'Read a complete earlier tool result in this run. Optional offset and maxCharacters select an explicitly requested range.',
         schema: z.strictObject({
           callId: z.string().min(1),
           offset: z.number().int().nonnegative().default(0),
-          maxCharacters: z.number().int().min(1).max(16000).default(8000)
+          maxCharacters: z.number().int().positive().optional()
         }),
         async run(input, run) {
           const native = ((await store.listNativeToolResults?.(run.id)) ?? []).find(
@@ -394,7 +422,8 @@ export class NativeAgentTools implements ExecutionTarget {
               ? (call!.result!['text'] as string)
               : JSON.stringify(call!.result ?? {});
           const offset = input['offset'] as number;
-          const content = text.slice(offset, offset + (input['maxCharacters'] as number));
+          const maximum = input['maxCharacters'] as number | undefined;
+          const content = text.slice(offset, maximum === undefined ? undefined : offset + maximum);
           return {
             callId: native?.callId ?? call!.id,
             content,
@@ -464,12 +493,7 @@ export class NativeAgentTools implements ExecutionTarget {
                 'Read a web page through the workspace network policy. Private-network access remains policy-controlled.',
               schema: z.strictObject({
                 url: z.string().url().max(8000),
-                maxBytes: z
-                  .number()
-                  .int()
-                  .min(1)
-                  .max(2 * 1024 * 1024)
-                  .optional()
+                maxBytes: z.number().int().min(1).optional()
               }),
               async run(input: Record<string, unknown>, run: RunRecord, signal?: AbortSignal) {
                 const web = options.web?.();

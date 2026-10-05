@@ -322,7 +322,14 @@ describe('XLSX read computation', () => {
       `<worksheet xmlns="${SHEET}"><sheetData><row r="100001"><c r="A100001"><v>7</v></c></row></sheetData></worksheet>`
     );
     expect(engine.inspect(content).metadata).toMatchObject({
-      sheets: [{ readOnlyCode: 'sparse_range_exceeded', editable: false }]
+      sheets: [
+        {
+          readOnlyCode: 'sparse_range_exceeded',
+          editable: false,
+          truncated: false,
+          cells: [expect.objectContaining({ cell: 'A100001' })]
+        }
+      ]
     });
     expect(() => engine.inspect(content, { sheetId: 's5', cell: 'A100001' })).toThrow(
       /Sparse worksheet/

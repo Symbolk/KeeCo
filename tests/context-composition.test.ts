@@ -9,6 +9,7 @@ import {
   type ModelGenerateRequest
 } from '@keeco/agent-runtime';
 import { agentContextPlugin } from '@keeco/agent-context';
+import { runSubmitSchema } from '@keeco/contracts';
 import { monitorPlugin } from '@keeco/monitor';
 
 /**
@@ -23,7 +24,7 @@ const runOf = (submitted: Awaited<ReturnType<AgentRunService['submit']>>) => {
 };
 
 describe('Agent execution context integration', () => {
-  it('persists the original transcript while sending the plugin-derived view to the model', async () => {
+  it('persists and sends the complete transcript despite legacy compaction settings', async () => {
     const cordis = new Context();
     const monitorFiber = cordis.plugin(monitorPlugin, { capacity: 16 });
     await monitorFiber;
@@ -49,25 +50,25 @@ describe('Agent execution context integration', () => {
       scope: { tenantId: 'tenant-a', workspaceId: 'workspace-a' },
       context: cordis.agentContext
     });
-    const prompt = `retain in ledger ${'x'.repeat(1_200)}`;
-    const submitted = await service.submit({
-      idempotencyKey: 'context-execution-0001',
-      prompt,
-      tools: []
-    });
+    const prompt = `retain in ledger ${'x'.repeat(120_000)}`;
+    const submitted = await service.submit(
+      runSubmitSchema.parse({
+        idempotencyKey: 'context-execution-0001',
+        prompt,
+        tools: []
+      })
+    );
     await service.dispatchAll();
 
     expect(received).toHaveLength(1);
-    expect(JSON.stringify(received[0]).length).toBeLessThanOrEqual(512);
-    expect(received[0]?.[0]?.content).toContain('compacted_context');
-    expect(received[0]?.[0]?.content).toContain('retain in ledger');
+    expect(received[0]?.[0]?.content).toBe(prompt);
     const run = await store.getRun(runOf(submitted).id);
     expect(run?.driverState).toMatchObject({ transcript: [{ role: 'user', content: prompt }] });
     const calls = await store.listCalls(runOf(submitted).id);
     expect(calls[0]?.input.context).toMatchObject({
-      strategyVersion: 'bounded-transcript-v1',
+      strategyVersion: 'complete-transcript-v2',
       sourceEntryCount: 1,
-      compactedEntryCount: 1
+      compactedEntryCount: 0
     });
 
     await contextFiber.dispose();

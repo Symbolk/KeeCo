@@ -13,7 +13,7 @@ export const PPTX_INSERT_SLIDE_GUIDANCE =
   '. Use layout "bullets" with a title and bullets array for a page of text items; omit layout to use the default. Do not guess another layout name. Use capabilities to read the current command and template guides.';
 
 export const SOURCE_EDIT_GUIDANCE =
-  'For code, Markdown and text, a transact command batch may contain exactly one replaceSourceText command, or one to one hundred patchSourceRange commands. Multiple replaceSourceText commands in a batch are not supported. For several exact replacements, use separate transactions with the version and digest from each latest successful receipt, or non-overlapping patchSourceRange commands based on the same inspected source. Do not mix replacement and range commands. Source character positions are Unicode scalar indexes.';
+  'For code, Markdown and text, a transact command batch may contain one to one hundred replaceSourceText commands, or one to one hundred patchSourceRange commands. All commands refer to the same inspected source revision and must not overlap. Prefer batched exact replacements for multiple edits; find must match the inspected text exactly, including whitespace. Do not guess source offsets: inspect with sourceSearch to obtain Unicode scalar indexes. Do not mix replacement and range commands. Use the version and digest from the latest successful receipt.';
 
 export interface OfficeTool {
   name: (typeof OPERATIONS)[number];

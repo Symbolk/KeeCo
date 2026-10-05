@@ -213,6 +213,10 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
   };
   const commandTypes = new Set<string>();
   const rawCommands = commandList(args.commands);
+  if (Object.prototype.hasOwnProperty.call(parsed, 'commands') && rawCommands === null)
+    throw new OfficeArgumentError(
+      'office: commands must be a JSON array of command objects. Pass the array directly to avoid double escaping; a legacy string must decode to a valid JSON array.'
+    );
   if (rawCommands !== null) {
     for (const item of rawCommands) {
       if (!isPlainObject(item) || typeof item['type'] !== 'string') throw invalidRequest();

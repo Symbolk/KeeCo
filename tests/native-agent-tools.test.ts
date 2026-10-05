@@ -149,10 +149,24 @@ describe('native Agent tools through the execution ledger', () => {
             content: null,
             toolCalls: [{ id: 'plan-read', name: 'agent.plan', arguments: '{}' }]
           };
-        const result = request.transcript.filter((entry) => entry.role === 'tool').at(-1);
-        expect(JSON.parse(result!.content)).toEqual({
-          steps: [{ text: 'Inspect sources', status: 'in_progress' }]
-        });
+        if (step === 3) {
+          const result = request.transcript.filter((entry) => entry.role === 'tool').at(-1);
+          expect(JSON.parse(result!.content)).toEqual({
+            steps: [{ text: 'Inspect sources', status: 'in_progress' }]
+          });
+          return {
+            content: null,
+            toolCalls: [
+              {
+                id: 'plan-finish',
+                name: 'agent.plan',
+                arguments: JSON.stringify({
+                  steps: [{ text: 'Inspect sources', status: 'completed' }]
+                })
+              }
+            ]
+          };
+        }
         return { content: 'finished', toolCalls: [] };
       }
     };
@@ -170,7 +184,7 @@ describe('native Agent tools through the execution ledger', () => {
     expect((await store.getRun(submitted.run.id))?.status).toBe('succeeded');
     expect(
       (await store.listCalls(submitted.run.id)).filter((call) => call.capabilityId === 'agent.plan')
-    ).toHaveLength(2);
+    ).toHaveLength(3);
   });
 
   it('rejects model-supplied identity instead of accepting another actor', async () => {
@@ -220,7 +234,7 @@ describe('native Agent tools through the execution ledger', () => {
         if (step++ === 0) {
           const steps = Array.from({ length: 25 }, (_, n) => ({
             text: `${n}:` + 'x'.repeat(900),
-            status: 'pending'
+            status: 'completed'
           }));
           expected = JSON.stringify({ steps });
           return {
@@ -232,11 +246,11 @@ describe('native Agent tools through the execution ledger', () => {
         }
         const text = request.transcript.filter((entry) => entry.role === 'tool').at(-1)!.content;
         if (step === 2) {
-          const excerpt = JSON.parse(text);
-          expect(excerpt.kind).toBe('tool-result-excerpt');
-          expect(excerpt.totalCharacters).toBe(expected.length);
-          expect(excerpt.content).toBe(expected.slice(0, 12000));
-          sourceId = excerpt.callId;
+          expect(text).toBe(expected);
+          if (submitted.outcome !== 'created') throw new Error('submission failed');
+          sourceId = (await store.listCalls(submitted.run.id)).find(
+            (call) => call.capabilityId === 'agent.plan'
+          )!.id;
           return {
             content: null,
             toolCalls: [
@@ -245,7 +259,7 @@ describe('native Agent tools through the execution ledger', () => {
                 name: 'agent.result',
                 arguments: JSON.stringify({
                   callId: sourceId,
-                  offset: excerpt.nextOffset,
+                  offset: 12000,
                   maxCharacters: 1000
                 })
               }
@@ -268,6 +282,7 @@ describe('native Agent tools through the execution ledger', () => {
     await service.dispatchAll();
     const calls = await store.listCalls(submitted.run.id);
     expect(JSON.stringify(calls.find((call) => call.id === sourceId)?.result)).toBe(expected);
+    expect((await store.getRun(submitted.run.id))?.failure).toBeNull();
     expect((await store.getRun(submitted.run.id))?.status).toBe('succeeded');
   });
 
@@ -285,7 +300,7 @@ describe('native Agent tools through the execution ledger', () => {
                   {
                     id: 'write',
                     name: 'agent.plan',
-                    arguments: '{"steps":[{"text":"private task fact","status":"pending"}]}'
+                    arguments: '{"steps":[{"text":"private task fact","status":"completed"}]}'
                   }
                 ]
               }
@@ -332,5 +347,101 @@ describe('native Agent tools through the execution ledger', () => {
     expect(attempted.status).toBe('failed');
     expect(attempted.error?.message).toContain('tool_result_not_found');
     expect(attempted.result).toBeNull();
+  });
+});
+
+describe('native finalization contract', () => {
+  it('requires a committed finish even when the model stops without making a plan', async () => {
+    let turn = 0;
+    const { store, service } = setup({
+      id: 'finish-test',
+      async generate() {
+        if (turn++ === 0) return { content: 'I will now do the work.', toolCalls: [] };
+        return {
+          content: null,
+          toolCalls: [
+            {
+              id: 'finish',
+              name: 'agent.finish',
+              arguments: '{"status":"completed","summary":"Verified result"}'
+            }
+          ]
+        };
+      }
+    });
+    const submitted = await service.submit(
+      { idempotencyKey: 'finish-without-plan', prompt: 'answer', tools: ['agent.finish'] },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    await service.dispatchAll();
+    expect(await store.getRun(submitted.run.id)).toMatchObject({
+      status: 'succeeded',
+      output: 'Verified result'
+    });
+    expect(turn).toBe(2);
+  });
+  it('refuses false completion of an unfinished plan and records an explicit blocker as failure', async () => {
+    let turn = 0;
+    const { store, service } = setup({
+      id: 'finish-blocked',
+      async generate() {
+        const responses = [
+          {
+            content: null,
+            toolCalls: [
+              {
+                id: 'plan',
+                name: 'agent.plan',
+                arguments: '{"steps":[{"text":"Write file","status":"pending"}]}'
+              }
+            ]
+          },
+          {
+            content: null,
+            toolCalls: [
+              {
+                id: 'finish1',
+                name: 'agent.finish',
+                arguments: '{"status":"completed","summary":"Done"}'
+              }
+            ]
+          },
+          {
+            content: null,
+            toolCalls: [
+              {
+                id: 'finish2',
+                name: 'agent.finish',
+                arguments:
+                  '{"status":"blocked","summary":"Required write capability is unavailable"}'
+              }
+            ]
+          }
+        ];
+        const response = responses[turn++];
+        if (!response) throw new Error('unexpected extra model call');
+        return response;
+      }
+    });
+    const submitted = await service.submit(
+      {
+        idempotencyKey: 'finish-blocked-plan',
+        prompt: 'write',
+        tools: ['agent.plan', 'agent.finish']
+      },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    await service.dispatchAll();
+    expect(await store.getRun(submitted.run.id)).toMatchObject({
+      status: 'failed',
+      failure: { code: 'task_blocked', message: 'Required write capability is unavailable' }
+    });
+    expect(
+      (await store.listCalls(submitted.run.id))
+        .filter((c) => c.capabilityId === 'agent.finish')
+        .map((c) => c.status)
+    ).toEqual(['failed', 'succeeded']);
   });
 });

@@ -1,9 +1,11 @@
 import { App as AntdApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Plug, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   AgentInputComposer,
+  type AgentInputComposerCapabilityGroup,
   type AgentInputComposerCommand,
   type AgentInputComposerContentReference,
   type AgentInputComposerCollaborationMode,
@@ -1312,4 +1314,141 @@ it('restores a selected personal model label and its provider after page reload'
   );
   expect(loadProvider).toHaveBeenCalledTimes(1);
   cleanup();
+});
+
+function CapabilityHarness({ onOpen }: { onOpen: () => void }) {
+  const [value, setValue] = useState('');
+  const [selected, setSelected] = useState<string[]>([]);
+  const group = (
+    id: string,
+    label: string,
+    icon: AgentInputComposerCapabilityGroup['icon'],
+    items: { id: string; name: string; description?: string; group?: string }[],
+    limit?: number
+  ): AgentInputComposerCapabilityGroup => ({
+    id,
+    label,
+    description: `${label}说明`,
+    icon,
+    limit,
+    onOpen,
+    items: items.map((item) => ({ ...item, selected: selected.includes(item.id) })),
+    onToggle: (item, next) =>
+      setSelected((prior) =>
+        next ? [...prior, item.id] : prior.filter((entry) => entry !== item.id)
+      )
+  });
+  return (
+    <AntdApp>
+      <AgentInputComposer
+        value={value}
+        onValueChange={setValue}
+        onSubmit={vi.fn()}
+        features={{ quickCommands: false }}
+        capabilities={[
+          group(
+            'skill',
+            '技能',
+            Sparkles,
+            [
+              { id: 'word', name: 'Word processor', description: '处理文档' },
+              { id: 'sheet', name: '表格整理' },
+              { id: 'slides', name: '演示文稿' }
+            ],
+            2
+          ),
+          group('tool', '工具', Plug, [
+            { id: 'text|upper', name: '转换为大写', group: 'Text tools' },
+            { id: 'web|search', name: '网页搜索', group: 'Web' }
+          ])
+        ]}
+      />
+    </AntdApp>
+  );
+}
+
+describe('AgentInputComposer capabilities', () => {
+  afterEach(cleanup);
+
+  it('picks skills and tools from +, finds them with /, and shows them as removable chips', () => {
+    const onOpen = vi.fn();
+    render(<CapabilityHarness onOpen={onOpen} />);
+
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    expect(onOpen).toHaveBeenCalled();
+    const panel = screen.getByRole('menu', { name: '添加内容' });
+    expect(within(panel).getByRole('menuitem', { name: '技能' })).toBeTruthy();
+    expect(within(panel).getByRole('menuitem', { name: '工具' })).toBeTruthy();
+
+    // Multi-select: the menu stays open and the category counts selections.
+    fireEvent.mouseEnter(within(panel).getByRole('menuitem', { name: '技能' }));
+    const skills = screen.getByRole('listbox', { name: '技能' });
+    expect(skills.getAttribute('aria-multiselectable')).toBe('true');
+    fireEvent.click(within(skills).getByRole('option', { name: /Word processor/ }));
+    fireEvent.click(within(skills).getByRole('option', { name: /表格整理/ }));
+    expect(screen.getByRole('menu', { name: '添加内容' })).toBeTruthy();
+    expect(
+      within(skills).getByRole('option', { name: /Word processor/ }).getAttribute('aria-selected')
+    ).toBe('true');
+    // The limit disables further picks but never blocks removal.
+    expect(
+      (within(skills).getByRole('option', { name: /演示文稿/ }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(within(panel).getByRole('menuitem', { name: /^技能/ }).textContent).toContain('2');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
+    expect(screen.getByRole('button', { name: '移除技能 Word processor' })).toBeTruthy();
+
+    // `/` searches every group by name; Enter picks the first match.
+    const input = screen.getByRole('textbox', { name: '消息输入' });
+    fireEvent.change(input, { target: { value: '/大写' } });
+    const palette = screen.getByRole('listbox', { name: '选择快捷指令' });
+    expect(within(palette).getByRole('region', { name: '工具' })).toBeTruthy();
+    expect(within(palette).queryByRole('region', { name: '技能' })).toBeNull();
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.queryByRole('listbox', { name: '选择快捷指令' })).toBeNull();
+    expect((input as HTMLTextAreaElement).value).toBe('');
+    expect(screen.getByRole('button', { name: '移除工具 转换为大写' })).toBeTruthy();
+
+    // Chips remove exactly their own selection.
+    fireEvent.click(screen.getByRole('button', { name: '移除技能 Word processor' }));
+    expect(screen.queryByRole('button', { name: '移除技能 Word processor' })).toBeNull();
+    expect(screen.getByRole('button', { name: '移除技能 表格整理' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '移除工具 转换为大写' })).toBeTruthy();
+  });
+
+  it('explains an unavailable group while keeping its selections removable', () => {
+    const onToggle = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="/"
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          features={{ quickCommands: false }}
+          capabilities={[
+            {
+              id: 'skill',
+              label: '技能',
+              description: '技能说明',
+              icon: Sparkles,
+              disabledReason: '智能体发布自带技能，不能追加技能选择。',
+              onToggle,
+              items: [
+                { id: 'word', name: 'Word processor', selected: true },
+                { id: 'sheet', name: '表格整理', selected: false }
+              ]
+            }
+          ]}
+        />
+      </AntdApp>
+    );
+    const palette = screen.getByRole('listbox', { name: '选择快捷指令' });
+    expect(within(palette).getByText('智能体发布自带技能，不能追加技能选择。')).toBeTruthy();
+    expect(
+      (within(palette).getByRole('option', { name: /表格整理/ }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    fireEvent.click(within(palette).getByRole('option', { name: /Word processor/ }));
+    expect(onToggle).toHaveBeenCalledWith(expect.objectContaining({ id: 'word' }), false);
+  });
 });

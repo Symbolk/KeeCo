@@ -1,6 +1,6 @@
 import type { PoolClient } from 'pg';
 
-export type ProviderKind = 'duckduckgo' | 'serpapi';
+export type ProviderKind = 'duckduckgo' | 'serpapi' | 'bing';
 export interface WebSearchActor {
   readonly tenantId: string;
   readonly subject: { readonly kind: 'user' | 'service'; readonly id: string };

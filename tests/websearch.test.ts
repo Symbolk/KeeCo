@@ -11,6 +11,7 @@ import {
   WebSearchError,
   createWebSearchPlugin,
   decodedViews,
+  parseSearchResults,
   nonPublicAddress,
   normalizeHosts,
   type WebSearchActor,
@@ -135,18 +136,18 @@ describe('P21b native service and original contracts', () => {
     expect((await service.fetch(actor, { url: `${net.origin}/json` })).result.body).toBe(
       '{"answer":42}'
     );
-    expect(
-      (await service.fetch(actor, { url: `${net.origin}/utf8`, maxBytes: 5 })).result
-    ).toMatchObject({ body: '中', truncated: true });
-    const compressed = await service.fetch(actor, { url: `${net.origin}/gzip`, maxBytes: 31 });
-    expect(Buffer.byteLength(compressed.result.body)).toBeLessThanOrEqual(31);
-    expect(compressed.result.truncated).toBe(true);
+    await expect(
+      service.fetch(actor, { url: `${net.origin}/utf8`, maxBytes: 5 })
+    ).rejects.toMatchObject({ code: 'upstream_error', reason: 'response_too_large' });
+    await expect(
+      service.fetch(actor, { url: `${net.origin}/gzip`, maxBytes: 31 })
+    ).rejects.toMatchObject({ code: 'upstream_error', reason: 'response_too_large' });
     await expect(service.fetch(actor, { url: `${net.origin}/bad-gzip` })).rejects.toMatchObject({
       code: 'upstream_error'
     });
-    await expect(
-      service.fetch(actor, { url: net.origin, maxBytes: 2 * 1024 * 1024 + 1 })
-    ).rejects.toMatchObject({ code: 'invalid_request' });
+    await expect(service.fetch(actor, { url: net.origin, maxBytes: 1.5 })).rejects.toMatchObject({
+      code: 'invalid_request'
+    });
     await eventually(() => net.sockets.size === 0);
   });
   it('refuses missing authorities, invalid configuration, unknown tenants and unauthorized scope', async () => {
@@ -1088,7 +1089,7 @@ describe('P21b independent review regressions and network accounting', () => {
       })
     ]);
   });
-  it('truncation accounts for the entire decoded chunk, not just retained text', async () => {
+  it('oversized responses fail without partial content and account for all decoded bytes', async () => {
     const net = await fixture((_request, response) => {
       response.setHeader('content-type', 'text/plain');
       response.end('abcdefghi');
@@ -1097,15 +1098,15 @@ describe('P21b independent review regressions and network accounting', () => {
     cleanup.push(() => net.close());
     const { service, usage } = stack(net.origin);
     await service.putACL(actor, { internalWhitelist: ['fixture.test'] });
-    expect((await service.fetch(actor, { url: net.origin, maxBytes: 3 })).result).toMatchObject({
-      body: 'abc',
-      truncated: true
+    await expect(service.fetch(actor, { url: net.origin, maxBytes: 3 })).rejects.toMatchObject({
+      code: 'upstream_error',
+      reason: 'response_too_large'
     });
     expect(usage).toEqual([
       expect.objectContaining({
-        status: 'truncated',
-        success: true,
-        errorCode: null,
+        status: 'failed',
+        success: false,
+        errorCode: 'upstream_error',
         requestCount: 1,
         bytes: 9
       })
@@ -1233,4 +1234,43 @@ it('oversized provider rejection keeps received decoded bytes instead of resetti
   expect(fact.status).toBe('failed');
   expect(fact.requestCount).toBe(1);
   expect(fact.bytes).toBeGreaterThan(1024 * 1024);
+});
+
+describe('Bing RSS provider', () => {
+  it('parses real search entries, XML escapes and CDATA while rejecting unsafe links', () => {
+    const xml =
+      '<rss><channel><item><title>Research &amp; evidence</title><link>https://example.org/paper</link><description><![CDATA[A real result]]></description></item><item><title>unsafe</title><link>javascript:alert(1)</link></item></channel></rss>';
+    expect(parseSearchResults('bing', Buffer.from(xml), 'research', 5)).toEqual([
+      { title: 'Research & evidence', url: 'https://example.org/paper', snippet: 'A real result' }
+    ]);
+    for (const invalid of [
+      '<html>blocked</html>',
+      '<rss><channel>',
+      '<!DOCTYPE rss [<!ENTITY a "bad">]><rss/>'
+    ])
+      expect(() => parseSearchResults('bing', Buffer.from(invalid), 'research', 5)).toThrow(
+        WebSearchError
+      );
+  });
+  it('dispatches and audits Bing through the existing safe transport and tenant policy', async () => {
+    const net = await fixture((req, res) => {
+      if (!req.url?.startsWith('/bing?')) return false;
+      res.setHeader('content-type', 'application/rss+xml');
+      res.end(
+        '<rss><channel><item><title>Result</title><link>https://example.org/result</link><description>Evidence</description></item></channel></rss>'
+      );
+      return true;
+    });
+    cleanup.push(() => net.close());
+    const { service, store, usage } = stack(net.origin);
+    store.setProvider({ kind: 'bing', enabled: true, endpoint: `${net.origin}/bing` });
+    await service.putPolicy(actor, { providerKind: 'bing', internalWhitelist: ['fixture.test'] });
+    const result = await service.search(actor, { query: 'test query' });
+    expect(result).toMatchObject({
+      results: [{ title: 'Result', url: 'https://example.org/result' }]
+    });
+    expect(net.seen[0]?.path).toContain('format=rss');
+    expect(net.seen[0]?.path).toContain('q=test+query');
+    expect(usage).toHaveLength(1);
+  });
 });

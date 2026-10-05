@@ -343,6 +343,78 @@
   gap: 6px;
   margin-bottom: 8px;
 }
+/* Same token shape as the in-box capability chips, so every "this turn uses…"
+   marker reads alike. */
+.sess-reference-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: min(260px, 100%);
+  min-height: 26px;
+  padding: 3px 4px 3px 9px;
+  border: 1px solid #e4def5;
+  border-radius: 8px;
+  background: #f7f5fd;
+  color: var(--sess-accent);
+  font-size: 12px;
+  font-weight: 600;
+}
+.sess-reference-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-reference-chip > button {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.sess-reference-chip > button:hover:not(:disabled) {
+  background: #ebe6fa;
+}
+.sess-reference-chip > button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.sess-composer-notices {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.sess-composer-notices > .sess-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 7px 12px;
+  border: 1px solid var(--sess-border);
+  border-radius: 10px;
+  background: var(--sess-subtle);
+  animation: sess-dock-in 200ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.sess-composer-notices > .sess-notice[role='alert'] {
+  border-color: #f3d9db;
+  background: #fdf5f5;
+}
+.sess-composer-notices > .sess-notice[data-tone='info'] {
+  border-color: #e4def5;
+  background: #f9f8fe;
+  color: #5b5470;
+}
+.sess-composer-notices .sess-text-button {
+  margin-left: auto;
+  padding: 0;
+}
 .sess-selected-agent {
   display: flex;
   align-items: center;
@@ -830,34 +902,68 @@
   border-color: #c9bff0;
   box-shadow: 0 0 0 3px #5e4bc81a;
 }
-/* Approvals and questions wait above the composer, same width, one family. */
+/* Approvals and questions are pages of one panel attached to the composer:
+   the panel owns the top and sides, the composer's top border is the seam. */
 .sess-dock {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
   max-height: min(46vh, 440px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 4px 2px 0;
-}
-.sess-dock-card {
-  flex: none;
-  border: 1px solid var(--sess-border);
-  border-radius: 16px;
-  background: linear-gradient(180deg, #fff 0%, #fbfbfd 100%);
-  box-shadow:
-    0 1px 2px rgba(17, 24, 39, 0.04),
-    0 10px 28px -16px rgba(17, 24, 39, 0.18);
-  padding: 14px 16px 12px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--composer-attached-line, var(--sess-border));
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  background: linear-gradient(180deg, #fff 0%, #fcfcfd 100%);
+  box-shadow: 0 -12px 28px -24px rgba(17, 24, 39, 0.28);
+  transition: border-color 0.16s ease;
   animation: sess-dock-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-.sess-dock-card[data-kind='approval'] {
-  border-color: #e4def5;
+.sess-dock-page {
+  animation: sess-dock-next 220ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.sess-dock[data-direction='prev'] .sess-dock-page {
+  animation-name: sess-dock-prev;
 }
 .sess-dock-head {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+}
+.sess-dock-pager {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 2px;
+  margin: -2px -6px 0 auto;
+  color: var(--sess-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.sess-dock-pager span {
+  min-width: 34px;
+  text-align: center;
+}
+.sess-dock-pager button {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.sess-dock-pager button:hover:not(:disabled) {
+  background: var(--sess-subtle);
+  color: var(--sess-text);
+}
+.sess-dock-pager button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 .sess-dock-icon {
   flex: none;
@@ -869,12 +975,13 @@
   background: #f3f0fb;
   color: var(--sess-accent);
 }
-.sess-dock-card[data-kind='question'] .sess-dock-icon {
+.sess-dock-page[data-kind='question'] .sess-dock-icon {
   background: #fdf6e7;
   color: #a07a2c;
 }
 .sess-dock-title {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
   min-width: 0;
@@ -1006,8 +1113,29 @@
   gap: 6px;
 }
 .sess-dock-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   border-radius: 999px;
-  padding: 4px 12px;
+  padding: 4px 12px 4px 5px;
+}
+.sess-dock-option-index {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--sess-subtle);
+  color: var(--sess-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.sess-dock-option:hover:not(:disabled) .sess-dock-option-index {
+  background: #ebe6fa;
+  color: var(--sess-accent);
 }
 .sess-dock-option:hover:not(:disabled) {
   border-color: #cfc6ef;
@@ -1038,7 +1166,27 @@
 @keyframes sess-dock-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.99);
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes sess-dock-next {
+  from {
+    opacity: 0;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes sess-dock-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
   }
   to {
     opacity: 1;
@@ -2029,6 +2177,9 @@ button.sess-file-card:hover .sess-file-chevron {
   .sess-composer-context {
     padding: 0 18px;
   }
+  .sess-dock {
+    padding: 12px 12px 14px;
+  }
   .sess-dock-reason,
   .sess-dock-changes,
   .sess-dock-error,
@@ -2080,14 +2231,39 @@ button.sess-file-card:hover .sess-file-chevron {
   text-decoration: underline;
 }
 .sess-document-references {
-  padding: 8px 0;
+  display: grid;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--sess-border);
+  border-radius: 12px;
+  background: var(--sess-subtle);
   font-size: 12px;
 }
 .sess-document-references p {
-  margin: 4px 0;
+  margin: 0;
+  color: var(--sess-muted);
 }
 .sess-document-references > div {
-  padding: 4px 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+.sess-document-references > div > p {
+  flex-basis: 100%;
+  padding-left: 10px;
+  border-left: 2px solid #e4def5;
+  color: var(--sess-text);
+}
+.sess-document-references > div > button:not(.sess-chip-button),
+.sess-document-references > button {
+  border: 0;
+  background: transparent;
+  color: var(--sess-accent);
+  cursor: pointer;
+  padding: 2px 4px;
+  justify-self: start;
 }
 .sess-composer-wrap > .office-conversation-review {
   margin: 8px 16px;

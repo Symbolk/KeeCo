@@ -88,6 +88,7 @@ export const runStatusSchema = z.enum([
 export type RunStatus = z.infer<typeof runStatusSchema>;
 
 export const runFailureCodeSchema = z.enum([
+  'task_blocked',
   'budget_exhausted',
   'unknown_side_effect',
   'model_unavailable',
@@ -97,10 +98,11 @@ export const runFailureCodeSchema = z.enum([
   'history_unavailable'
 ]);
 
+/** Null means no configured limit; persisted numeric budgets remain explicit limits. */
 export const runBudgetSchema = z.strictObject({
-  maxCalls: z.number().int().min(1).max(1000),
-  maxAttemptsPerCall: z.number().int().min(1).max(10),
-  runDeadlineMs: z.number().int().min(1000).max(86_400_000)
+  maxCalls: z.number().int().min(1).max(1000).nullable(),
+  maxAttemptsPerCall: z.number().int().min(1).max(10).nullable(),
+  runDeadlineMs: z.number().int().min(1000).max(86_400_000).nullable()
 });
 export type RunBudget = z.infer<typeof runBudgetSchema>;
 
@@ -120,7 +122,7 @@ export type CollaborationDefaults = z.infer<typeof collaborationDefaultsSchema>;
 
 export const runSubmitSchema = z.strictObject({
   idempotencyKey: z.string().min(8).max(200),
-  prompt: z.string().min(1).max(20_000),
+  prompt: z.string().min(1),
   modelPreference: z.string().trim().min(1).max(256).optional(),
   modelParameters: modelParameterSelectionsSchema.optional(),
   modelParameterProfileRevision: z.string().trim().min(1).max(128).optional(),
@@ -383,7 +385,7 @@ export type MessagePublic = z.infer<typeof messagePublicSchema>;
 
 export const outerRunSubmitSchema = z.strictObject({
   requestKey: z.string().min(8).max(200),
-  prompt: z.string().min(1).max(20_000),
+  prompt: z.string().min(1),
   modelPreference: z.string().trim().min(1).max(256).optional(),
   modelParameters: modelParameterSelectionsSchema.optional(),
   modelParameterProfileRevision: z.string().trim().min(1).max(128).optional(),

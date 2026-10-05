@@ -72,9 +72,9 @@ describe('domain rules', () => {
     expect(isDriverState(state)).toBe(true);
     expect(isDriverState({ nope: true })).toBe(false);
   });
-  it('bounds driver iterations', () => {
-    const state: DriverState = { ...initialDriverState('x'), iteration: 12, phase: 'model' };
-    expect(nextDriverAction(state)).toMatchObject({ action: 'fail', code: 'budget_exhausted' });
+  it('does not impose an implicit driver iteration limit', () => {
+    const state: DriverState = { ...initialDriverState('x'), iteration: 1200, phase: 'model' };
+    expect(nextDriverAction(state)).toMatchObject({ action: 'create-model-call', iteration: 1200 });
   });
   it('persists model-emitted tool calls verbatim on assistant transcript entries (replay contract)', () => {
     const state = applyModelResponse(initialDriverState('p'), {
@@ -650,7 +650,7 @@ function runStoreContract(
       const run = await seedRun(store, { id: 'run_deadline' });
       await openCall(store, run.id);
       const recovery = await store.recoverExpired({
-        now: later(BUDGET.runDeadlineMs + 120_000),
+        now: later(BUDGET.runDeadlineMs! + 120_000),
         limit: 10
       });
       expect(recovery).toContainEqual({

@@ -14,6 +14,7 @@ export class InMemoryPolicyStore implements PolicyStore {
   private readonly policies = new Map<string, PolicyRecord>();
   private readonly providers = new Map<ProviderKind, ProviderRecord>([
     ['duckduckgo', { kind: 'duckduckgo', endpoint: 'https://api.duckduckgo.com/', enabled: true }],
+    ['bing', { kind: 'bing', endpoint: 'https://cn.bing.com/search', enabled: true }],
     ['serpapi', { kind: 'serpapi', endpoint: 'https://serpapi.com/search.json', enabled: true }]
   ]);
   private readonly locks = new Map<string, Promise<void>>();

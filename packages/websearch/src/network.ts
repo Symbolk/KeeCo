@@ -93,7 +93,7 @@ export class SafeWebTransport {
 
   request(input: NetworkRequest): Promise<NetworkResponse> {
     if (this.closed) return Promise.reject(new WebSearchError('unavailable'));
-    if (!Number.isInteger(input.limit) || input.limit < 1 || input.limit > 2 * 1024 * 1024)
+    if (input.limit !== Infinity && (!Number.isSafeInteger(input.limit) || input.limit < 1))
       return Promise.reject(new WebSearchError('invalid_request'));
     const controller = new AbortController();
     this.controllers.add(controller);
@@ -271,14 +271,6 @@ export class SafeWebTransport {
             : encoding === 'br'
               ? createBrotliDecompress()
               : undefined;
-      let wireBytes = 0;
-      response.on('data', (chunk: Buffer) => {
-        wireBytes += chunk.length;
-        if (wireBytes > 2 * 1024 * 1024 + 65536) {
-          decoder?.destroy(new WebSearchError('upstream_error'));
-          response?.destroy(new WebSearchError('upstream_error'));
-        }
-      });
       response.on('error', () => decoder?.destroy(new WebSearchError('upstream_error')));
       const stream = decoder ? response.pipe(decoder) : response;
       stream.on('data', (chunk: Buffer) => {
@@ -286,19 +278,12 @@ export class SafeWebTransport {
       });
       const chunks: Buffer[] = [];
       let total = 0;
-      let truncated = false;
       for await (const value of stream) {
         input.signal.throwIfAborted();
         const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value as Uint8Array);
-        const take = Math.min(chunk.length, Math.max(0, input.limit - total));
-        if (take > 0) chunks.push(chunk.subarray(0, take));
         total += chunk.length;
-        if (total > input.limit) {
-          if (!input.allowTruncation)
-            throw new WebSearchError('upstream_error', 'response_too_large');
-          truncated = true;
-          break;
-        }
+        if (total > input.limit) throw new WebSearchError('upstream_error', 'response_too_large');
+        chunks.push(chunk);
       }
       input.signal.throwIfAborted();
       return {
@@ -306,7 +291,7 @@ export class SafeWebTransport {
         contentType: (response.headers['content-type'] ?? '').split(';')[0]!.trim(),
         body: Buffer.concat(chunks),
         finalUrl: url.href,
-        truncated,
+        truncated: false,
         location: null
       };
     } catch (error) {

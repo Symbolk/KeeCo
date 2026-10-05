@@ -7,6 +7,11 @@
   - 实现：`ToolApprovalPolicy` 端口（`agent-runtime` `domain/approval.ts`），服务在记录工具调用前询问策略；豁免的调用记录为“由策略批准”（`decidedBy: 'policy:session-owned'`），不发 `call.approval_requested`，派发时摘要校验不变；策略异常时按原规则询问（失败即询问）。`sideEffect` 语义不变，无数据库迁移。会话策略 `createPgSessionApprovalPolicy`（`execution-plane/session-approval-policy.ts`）已接入 API 与 worker 的两类 run 服务。审批记录新增 `mode`（发起询问时的权限模式），随调用条目投影到前端。Harness 原生路径当前没有询问闸门，不受影响。
   - 前端：待批准与待回答问题统一成输入框上方的卡片（`InteractionDock`，与输入框同宽，进入时淡入上移）。审批卡显示动作与目标文件、具体修改（Office 命令译为“替换文字：“旧” → “新””等，最多 4 条并计数其余）、按触发模式解释的原因及模式标签，按钮为拒绝/批准；时间线调用行只显示“等待确认”，不再内嵌按钮、不再强制展开原始参数，策略豁免的调用不显示“已批准”。
   - 用例：`tests/run-approvals.test.ts`（豁免、策略拒绝/异常仍询问、完全访问不查询策略、记录模式），新增 `tests/session-approval-policy.test.ts`、`approvalPresentation.test.ts`、`InteractionDock.test.tsx`，改写 `RunTree.test.tsx`、`SessionTimeline.test.tsx`。会话策略的 PostgreSQL 查询尚无实库用例。需重新构建并重启服务后生效。
+- 2026-10-05 输入区细化与技能/工具统一入口——已改代码、补测试用例，均未运行，待统一 K07/F08 验证：
+  - 审批与问题面板与输入框合为一体：共享 `AgentInputComposer` 新增 `attachedTop`，面板占顶边与两侧，输入框上边框成为唯一分隔线，聚焦时外框颜色同步；手机端圆角同步。审批与问题为同一面板的分页（`n / 总数`，左右切换，处理完自动显示接替的一项）；问题卡与审批卡同结构，带选项时也可填写“其他”回答，翻页不丢已输入内容。`session.question` 仍只有 `question/options` 字段，没有多字段表单。
+  - 同类样式：排队消息改为编号列表（编辑/删除图标按钮、附件计数），输入区提示统一为分级横幅（错误/提示），产物引用与文档选区引用改为与能力标签一致的样式。
+  - `+` / `/`：共享输入框新增 `capabilities` 能力组（技能、工具同一接口）。`+` 分为“附件、知识库 | 技能、工具 | 执行机制、智能体”，技能/工具二级菜单可多选（勾选不关闭、显示已选计数与上限）；`/` 按名称同时搜索技能、工具、指令与执行机制，回车选择第一项；所选技能、工具与执行机制统一显示为输入框内可移除的标签，不可用或版本变更的标签显示为警示色。会话页去掉“本轮工具/本轮技能”两个弹窗及框外技能标签；技能上限 8、智能体发布不可追加技能、漂移提示与按需加载目录的规则不变（目录在打开 `+`/`/` 时加载）。
+  - 用例：改写 `SessionComposerAdapter.test.tsx`（目录按需加载、能力组选择与移除、漂移警示）、`InteractionDock.test.tsx`（分页、其他回答），`AgentInputComposer.test.tsx` 新增能力组用例。
 - 2026-10-04 用户反馈“正在回复”长时间无增量——排查结论与改动（未运行，待统一验证）：
   - 本机 4310 端口的 API（11:48 启动）运行的是旧的 `dist`（`apps/api/dist/app.js` 为 00:44、`execution-plane/dist/harness/runs.js` 为 10-03 构建），不含工具参数流式预览；旧代码只在内存中拼接 `tool-call-delta`，不推送。前端经 Vite 直接运行源码，已是新状态行，所以只能看到“正在回复”。需要重新构建并重启服务后才生效。
   - 上一轮“模型响应超时”的原因：供应商请求的超时（默认 `DEFAULT_TIMEOUT_MS` 120 s）是包含读流在内的总时长，模型一次性把整页 HTML 写进工具参数时，即使仍在持续输出也会在 120 s 被切断。现改为流式响应按“静默时长”计时：每收到一块数据就重新计时，非流式响应仍为单一截止时间（`providers/http.ts` `combineSignals`/`postProvider`，`sse.ts` `onChunk`，`complete.ts` 结束时清理计时）。另：默认输出上限 `DEFAULT_MAX_TOKENS` 8192 仍可能截断超长文件，未改动。

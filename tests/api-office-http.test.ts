@@ -533,7 +533,7 @@ describe('agent attachment text window (G5 pinned reads)', () => {
     const app = await officeApp(files, undefined, async () => ({
       text: parsedText,
       truncated: false,
-      parserVersion: 'office-inspect-v1' as const,
+      parserVersion: 'office-inspect-v2' as const,
       contentDigest: 'sha256:computed-by-route',
       parseDigest: 'sha256:computed-by-route'
     }));
@@ -602,7 +602,7 @@ describe('binary attachment parsing through the Office host', () => {
     expect(detail.json()).toMatchObject({
       status: 'ready',
       preview: 'Attachment source',
-      parserVersion: 'office-inspect-v1'
+      parserVersion: 'office-inspect-v2'
     });
     const text = await app.inject({
       url: '/api/self/v1/agent-attachments/text?attachmentId=binary-source&offset=0&limit=1000',

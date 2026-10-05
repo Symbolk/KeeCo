@@ -55,6 +55,83 @@ type Response = {
 };
 
 describe('source documents through the Office and Document authority', () => {
+  test('validates malformed command JSON before compute and commits native replacement arrays atomically', async () => {
+    const { service, store } = setup();
+    const created = (await service.invoke(
+      actor,
+      'create',
+      JSON.stringify({ title: 'batch.html', format: 'code' }),
+      'batch-create'
+    )) as Response;
+    await expect(
+      service.invoke(
+        actor,
+        'transact',
+        JSON.stringify({
+          documentId: created.documentId,
+          baseVersion: 1,
+          baseDigest: created.digest,
+          commands: '[{"type":"replaceSourceText"}'
+        }),
+        'bad-json'
+      )
+    ).rejects.toMatchObject({ code: 'invalid_request', name: 'OfficeArgumentError' });
+    const initialized = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: 1,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'replaceSourceText',
+            find: '\n',
+            replacement: '<title>Day1</title><p>Day2</p>',
+            expectedMatches: 1
+          }
+        ]
+      }),
+      'batch-init'
+    )) as Response;
+    const edited = (await service.invoke(
+      actor,
+      'transact',
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: initialized.version,
+        baseDigest: initialized.digest,
+        commands: [
+          { type: 'replaceSourceText', find: 'Day1', replacement: 'Day2', expectedMatches: 1 },
+          { type: 'replaceSourceText', find: 'Day2', replacement: 'Day3', expectedMatches: 1 }
+        ]
+      }),
+      'batch-edit'
+    )) as Response;
+    expect(edited.version).toBe(3);
+    expect(
+      Buffer.from((await store.readDocument(actor, created.documentId, 3)).content).toString()
+    ).toBe('<title>Day2</title><p>Day3</p>');
+    await expect(
+      service.invoke(
+        actor,
+        'transact',
+        JSON.stringify({
+          documentId: created.documentId,
+          baseVersion: edited.version,
+          baseDigest: edited.digest,
+          commands: [
+            { type: 'replaceSourceText', find: 'Day2', replacement: 'wrong', expectedMatches: 1 },
+            { type: 'replaceSourceText', find: 'missing', replacement: 'wrong', expectedMatches: 1 }
+          ]
+        }),
+        'batch-conflict'
+      )
+    ).rejects.toMatchObject({ code: 'version_conflict' });
+    expect(
+      Buffer.from((await store.readDocument(actor, created.documentId, 3)).content).toString()
+    ).toBe('<title>Day2</title><p>Day3</p>');
+  });
   test('saves standalone HTML with Canvas as exact versioned source and exports the same bytes', async () => {
     const { service, store, files } = setup();
     const created = (await service.invoke(

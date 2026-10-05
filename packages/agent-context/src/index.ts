@@ -15,7 +15,7 @@ declare module '@keeco/cordis' {
   }
 }
 
-export const AGENT_CONTEXT_STRATEGY_VERSION = 'bounded-transcript-v1';
+export const AGENT_CONTEXT_STRATEGY_VERSION = 'complete-transcript-v2';
 
 export const agentContextConfigSchema = agentContextSettingsSchema;
 
@@ -49,130 +49,20 @@ function transcriptCharacters(entries: readonly DriverTranscriptEntry[]): number
   return JSON.stringify(entries).length;
 }
 
-/** Keep an assistant tool request and its following tool receipts in one replay unit. */
-function replayGroups(entries: readonly DriverTranscriptEntry[]): DriverTranscriptEntry[][] {
-  const groups: DriverTranscriptEntry[][] = [];
-  for (const source of entries) {
-    const entry = cloneEntry(source);
-    const previous = groups.at(-1);
-    const head = previous?.[0];
-    const isToolContinuation =
-      entry.role === 'tool' &&
-      head?.role === 'assistant' &&
-      (Boolean(head.toolCalls?.length) || Boolean(head.toolName));
-    if (isToolContinuation) previous!.push(entry);
-    else groups.push([entry]);
-  }
-  return groups;
-}
-
-function isReplaySafe(group: readonly DriverTranscriptEntry[]): boolean {
-  const head = group[0];
-  if (!head || head.role === 'tool') return false;
-  const receipts = group.slice(1);
-  if (receipts.some((entry) => entry.role !== 'tool')) return false;
-  if (head.role !== 'assistant') return receipts.length === 0;
-  if (head.toolCalls?.length) {
-    if (receipts.length !== head.toolCalls.length) return false;
-    const expected = new Set(head.toolCalls.map((call) => call.id));
-    return receipts.every(
-      (entry) => entry.toolCallId !== undefined && expected.delete(entry.toolCallId)
-    );
-  }
-  return receipts.length === 0 || Boolean(head.toolName);
-}
-
-function summaryHeader(count: number): string {
-  return `<compacted_context strategy="${AGENT_CONTEXT_STRATEGY_VERSION}" source_entries="${count}">`;
-}
-
-function entrySummary(entry: DriverTranscriptEntry, index: number): string {
-  const text = entry.content.replace(/\s+/g, ' ').trim();
-  const tools = entry.toolCalls?.map((call) => call.name).join(',') ?? entry.toolName;
-  const label = tools ? `${entry.role}[${tools}]` : entry.role;
-  return `${index + 1}. ${label}: ${JSON.stringify(text.slice(0, 320))}`;
-}
-
-function buildSummary(entries: readonly DriverTranscriptEntry[], limit: number): string {
-  const header = summaryHeader(entries.length);
-  const footer = '</compacted_context>';
-  let content = `${header}\n`;
-  for (let index = 0; index < entries.length; index++) {
-    const line = `${entrySummary(entries[index]!, index)}\n`;
-    const available = limit - content.length - footer.length;
-    if (available <= 0) break;
-    if (line.length > available) {
-      content += `${line.slice(0, Math.max(0, available - 1))}…`;
-      break;
-    }
-    content += line;
-  }
-  if (content.length + footer.length > limit)
-    return `${header.slice(0, Math.max(0, limit - footer.length))}${footer}`;
-  return `${content}${footer}`;
-}
-
-function fitSummary(
-  omitted: readonly DriverTranscriptEntry[],
-  retained: readonly DriverTranscriptEntry[],
-  config: AgentContextConfig
-): DriverTranscriptEntry {
-  const header = summaryHeader(omitted.length);
-  let content = buildSummary(omitted, config.summaryCharacters);
-  const size = () => transcriptCharacters([{ role: 'user', content }, ...retained]);
-  while (size() > config.maxCharacters && content.length > header.length) {
-    const overflow = size() - config.maxCharacters;
-    content = content.slice(0, Math.max(header.length, content.length - Math.max(1, overflow)));
-  }
-  return { role: 'user', content };
-}
-
+/** Preserve every authorized entry; this compatibility export no longer compacts. */
 export function compactAgentContext(
   request: AgentContextAssemblyRequest,
-  config: AgentContextConfig
+  _config: AgentContextConfig
 ): AgentContextAssembly {
-  const source = request.transcript.map(cloneEntry);
-  const sourceCharacterCount = transcriptCharacters(source);
-  // Sealed skill instructions pass through VERBATIM (E01 round-5): compaction
-  // bounds the transcript, never the verified instruction content.
-  const instructions = (request.skills ?? []).map((skill) => skill.text);
-  if (sourceCharacterCount <= config.maxCharacters)
-    return {
-      transcript: source,
-      instructions,
-      sourceEntryCount: source.length,
-      compactedEntryCount: 0,
-      sourceCharacterCount,
-      assembledCharacterCount: sourceCharacterCount,
-      strategyVersion: AGENT_CONTEXT_STRATEGY_VERSION
-    };
-
-  const groups = replayGroups(source);
-  let retained: DriverTranscriptEntry[] = [];
-  for (let index = groups.length - 1; index >= 0; index--) {
-    const group = groups[index]!;
-    if (!isReplaySafe(group)) break;
-    const candidate = [...group, ...retained];
-    const omittedCount = source.length - candidate.length;
-    const placeholder: DriverTranscriptEntry = {
-      role: 'user',
-      content: summaryHeader(omittedCount)
-    };
-    if (transcriptCharacters([placeholder, ...candidate]) > config.maxCharacters) break;
-    retained = candidate;
-  }
-
-  const compactedEntryCount = source.length - retained.length;
-  const omitted = source.slice(0, compactedEntryCount);
-  const summary = fitSummary(omitted, retained, config);
-  const transcript = [summary, ...retained];
+  const transcript = request.transcript.map(cloneEntry);
+  const characters = transcriptCharacters(transcript);
   return {
     transcript,
-    instructions,
-    sourceEntryCount: source.length,
-    compactedEntryCount,
-    sourceCharacterCount,
-    assembledCharacterCount: transcriptCharacters(transcript),
+    instructions: (request.skills ?? []).map((skill) => skill.text),
+    sourceEntryCount: transcript.length,
+    compactedEntryCount: 0,
+    sourceCharacterCount: characters,
+    assembledCharacterCount: characters,
     strategyVersion: AGENT_CONTEXT_STRATEGY_VERSION
   };
 }
@@ -215,8 +105,6 @@ export class AgentContextService extends Service implements AgentContextComposer
           signal: controller.signal
         });
         if (!material) continue;
-        if (material.length > this.config.maxCharacters)
-          throw new Error(`Context contribution exceeds budget: ${contributor.id}`);
         const digest = `sha256:${createHash('sha256').update(material).digest('hex')}`;
         contributions.push({
           id: contributor.id,
@@ -237,7 +125,7 @@ export class AgentContextService extends Service implements AgentContextComposer
       }
       controller.signal.throwIfAborted();
       const extended = { ...request, transcript: [...entries, ...request.transcript] };
-      let result = compactAgentContext(extended, this.config);
+      const result = compactAgentContext(extended, this.config);
       const count = () =>
         estimateContextTokens({
           transcript: result.transcript,
@@ -247,17 +135,10 @@ export class AgentContextService extends Service implements AgentContextComposer
       const maximum = this.config.maxInputTokens;
       if (maximum !== undefined) {
         const available = maximum - this.config.reservedOutputTokens;
-        let budget = this.config.maxCharacters;
-        while (count() > available && budget > 256) {
-          budget = Math.max(256, Math.floor(budget * 0.7));
-          result = compactAgentContext(extended, {
-            ...this.config,
-            maxCharacters: budget,
-            summaryCharacters: Math.min(this.config.summaryCharacters, Math.floor(budget / 2))
-          });
-        }
         if (count() > available)
-          throw new Error('Context instructions/tools exceed the input token budget');
+          throw new Error(
+            'Complete context exceeds the input token budget; no content was truncated'
+          );
       }
       return { ...result, contributions, estimatedInputTokens: count() };
     } finally {

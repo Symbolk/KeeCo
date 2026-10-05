@@ -89,7 +89,7 @@ describe('authorized artifact references in later Session turns', () => {
     ).toBeNull();
     expect(describeVersion).not.toHaveBeenCalled();
   });
-  it('omits inaccessible versions, accounts for budget omissions and refuses revoked session access', async () => {
+  it('omits inaccessible versions, preserves long references and refuses revoked session access', async () => {
     const resources = {
       list: vi.fn(async () => [link('inaccessible', 'v1'), link('large', 'v1')]),
       describe: vi.fn(async (_scope, _actor, _session, resourceId) =>
@@ -107,7 +107,10 @@ describe('authorized artifact references in later Session turns', () => {
       beforeInputSeq: 5,
       maxCharacters: 100
     });
-    expect(JSON.parse(text!)).toEqual({ artifactReferences: [], omittedReferenceCount: 1 });
+    expect(JSON.parse(text!)).toMatchObject({
+      artifactReferences: [{ resourceId: 'large', name: 'actual-name'.repeat(100) }],
+      omittedReferenceCount: 0
+    });
     resources.list.mockImplementation(async () => {
       throw new Error('revoked');
     });

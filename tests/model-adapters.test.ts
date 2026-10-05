@@ -50,9 +50,11 @@ function respondJson(response: ServerResponse, body: unknown, status = 200): voi
 }
 
 async function mockServer(
-  handler: (request: CapturedRequest, response: ServerResponse) => void
-): Promise<{ baseUrl: string; requests: CapturedRequest[] }> {
+  handler: (request: CapturedRequest, response: ServerResponse) => void,
+  modelMetadata: unknown = { max_tokens: 200_000 }
+): Promise<{ baseUrl: string; requests: CapturedRequest[]; modelRequests: CapturedRequest[] }> {
   const requests: CapturedRequest[] = [];
+  const modelRequests: CapturedRequest[] = [];
   const server = createServer((request, response) => {
     const chunks: Buffer[] = [];
     request.on('data', (chunk: Buffer) => chunks.push(chunk));
@@ -64,6 +66,11 @@ async function mockServer(
         headers: { ...request.headers },
         body: raw ? (JSON.parse(raw) as Record<string, unknown>) : null
       };
+      if (captured.method === 'GET' && captured.url.startsWith('/v1/models/')) {
+        modelRequests.push(captured);
+        respondJson(response, modelMetadata);
+        return;
+      }
       requests.push(captured);
       handler(captured, response);
     });
@@ -71,7 +78,7 @@ async function mockServer(
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address() as AddressInfo;
-  return { baseUrl: `http://127.0.0.1:${address.port}`, requests };
+  return { baseUrl: `http://127.0.0.1:${address.port}`, requests, modelRequests };
 }
 
 afterEach(async () => {
@@ -163,7 +170,8 @@ describe('openai chat adapter', () => {
     expect(request.method).toBe('POST');
     expect(request.url).toBe('/v1/chat/completions');
     expect(request.headers['authorization']).toBe('Bearer sk-test-key');
-    expect(request.body).toMatchObject({ model: 'test-model', stream: false, max_tokens: 8192 });
+    expect(request.body).toMatchObject({ model: 'test-model', stream: false });
+    expect(request.body).not.toHaveProperty('max_tokens');
     expect(request.body?.['messages']).toEqual([{ role: 'user', content: 'hello' }]);
     expect(result).toMatchObject({
       content: 'hi there',
@@ -319,6 +327,22 @@ describe('openai chat adapter', () => {
 });
 
 describe('anthropic messages adapter', () => {
+  it('fails explicitly if model capacity is unavailable and honors an explicit setting', async () => {
+    const mock = await mockServer(
+      (_request, response) => respondJson(response, ANTHROPIC_BODY),
+      {}
+    );
+    const options = { baseUrl: mock.baseUrl, model: 'claude-test', apiKey: 'key' };
+    const request = { transcript: [{ role: 'user' as const, content: 'hello' }], tools: [] };
+    await expect(
+      new AnthropicMessagesModelAdapter(options).generate(request)
+    ).rejects.toMatchObject({ code: 'provider_invalid_response' });
+    expect(mock.requests).toHaveLength(0);
+    await new AnthropicMessagesModelAdapter({ ...options, maxTokens: 20_000 }).generate(request);
+    expect(mock.requests[0]?.body?.max_tokens).toBe(20_000);
+    expect(mock.modelRequests).toHaveLength(1);
+  });
+
   it('posts to {base}/v1/messages with x-api-key and version headers', async () => {
     const mock = await mockServer((request, response) => respondJson(response, ANTHROPIC_BODY));
     const adapter = new AnthropicMessagesModelAdapter({
@@ -336,7 +360,9 @@ describe('anthropic messages adapter', () => {
     expect(request.headers['x-api-key']).toBe('ant-key');
     expect(request.headers['anthropic-version']).toBe('2023-06-01');
     expect(request.headers['authorization']).toBeUndefined();
-    expect(request.body).toMatchObject({ model: 'claude-test', max_tokens: 8192 });
+    expect(request.body).toMatchObject({ model: 'claude-test', max_tokens: 200_000 });
+    expect(mock.modelRequests).toHaveLength(1);
+    expect(mock.modelRequests[0]?.headers['x-api-key']).toBe('ant-key');
     expect(result).toMatchObject({
       content: 'answer text',
       toolCalls: [{ id: 'tu_1', name: 'test.echo', arguments: '{"text":"x"}' }],

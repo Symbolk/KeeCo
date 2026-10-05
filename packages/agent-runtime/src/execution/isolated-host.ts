@@ -18,7 +18,6 @@ import { pathToFileURL } from 'node:url';
 type ToolRun = (input: Record<string, unknown>) => Promise<unknown> | unknown;
 
 /** Hard child-side cap: the parent enforces the negotiated, tighter budget. */
-const MAX_LINE_BYTES = 2 * 1024 * 1024;
 
 interface HostInit {
   tools?: { id?: unknown; entry?: unknown }[];
@@ -34,7 +33,7 @@ interface HostMessage {
 
 const modules = new Map<string, ToolRun>();
 const entries = new Map<string, string>();
-let maxOutputBytes = 256 * 1024;
+let maxOutputBytes = Infinity;
 
 function reply(message: unknown): boolean {
   try {
@@ -139,11 +138,7 @@ let buffer = '';
 process.stdin.setEncoding('utf8');
 process.stdin.on('data', (chunk: string) => {
   buffer += chunk;
-  if (Buffer.byteLength(buffer) > MAX_LINE_BYTES) {
-    // A caller (or tool) flooding stdin must not grow this process without
-    // bound; the parent treats the exit as a crash and reports accordingly.
-    process.exit(1);
-  }
+
   let newline = buffer.indexOf('\n');
   while (newline >= 0) {
     const line = buffer.slice(0, newline).trim();

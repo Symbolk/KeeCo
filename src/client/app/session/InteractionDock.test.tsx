@@ -5,7 +5,8 @@
  * What is asserted: an approval card shows the mode that asked, the target
  * and the concrete changes, and hands its own request to the decision
  * handler exactly once while in flight; a failed decision stays on the card;
- * questions answer by option or free text; nothing pending renders nothing.
+ * questions answer by option or free text; several pending items page left
+ * and right in one panel; nothing pending renders nothing.
  */
 
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -64,7 +65,7 @@ describe('InteractionDock', () => {
     );
     const card = screen.getByRole('article', { name: '需要确认：编辑文档' });
     expect(within(card).getByText('帮我批准')).toBeTruthy();
-    expect(within(card).getByText(/季度报告\.docx/)).toBeTruthy();
+    expect(within(card).getByText('· 季度报告.docx', { exact: false })).toBeTruthy();
     expect(within(card).getByText('替换文字：“旧标题” → “新标题”')).toBeTruthy();
     expect(within(card).getByText('另有 2 处修改')).toBeTruthy();
     expect(card.textContent).not.toMatch(/run-1|aaaa/);
@@ -120,5 +121,69 @@ describe('InteractionDock', () => {
     fireEvent.change(screen.getByLabelText('回答'), { target: { value: '上午九点' } });
     fireEvent.keyDown(screen.getByLabelText('回答'), { key: 'Enter' });
     expect(onAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ itemId: 'q:2' }), '上午九点');
+  });
+
+  it('accepts a free-text answer beside the offered options', () => {
+    const onAnswer = vi.fn();
+    render(
+      <InteractionDock
+        questions={[question({ question: '使用哪个数据源？', options: ['旧的', '新的'] })]}
+        approvals={[]}
+        onAnswer={onAnswer}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    const other = screen.getByLabelText('其他回答');
+    fireEvent.change(other, { target: { value: '两个都用' } });
+    fireEvent.click(screen.getByRole('button', { name: '回答' }));
+    expect(onAnswer).toHaveBeenCalledWith(expect.objectContaining({ itemId: 'q:1' }), '两个都用');
+  });
+
+  it('pages through everything that waits, one item at a time', () => {
+    const second: ApprovalRequest = {
+      ...request,
+      itemId: 'call:run',
+      callId: 'run',
+      action: '运行命令'
+    };
+    const pending = question({ question: '使用哪个数据源？', options: ['旧的', '新的'] });
+    const { rerender } = render(
+      <InteractionDock
+        questions={[pending]}
+        approvals={[request, second]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    expect(screen.getAllByRole('article')).toHaveLength(1);
+    expect(screen.getByText('1 / 3')).toBeTruthy();
+    expect((screen.getByRole('button', { name: '上一项' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '下一项' }));
+    expect(screen.getByRole('article', { name: '需要确认：运行命令' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '下一项' }));
+    expect(screen.getByRole('article', { name: '待回应问题' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: '下一项' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '上一项' }));
+    // The shown approval resolves: the entry that took its place is shown.
+    rerender(
+      <InteractionDock
+        questions={[pending]}
+        approvals={[request]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('article', { name: '待回应问题' })).toBeTruthy();
+    expect(screen.getByText('2 / 2')).toBeTruthy();
+    rerender(
+      <InteractionDock
+        questions={[]}
+        approvals={[request]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('article', { name: '需要确认：编辑文档' })).toBeTruthy();
+    expect(screen.queryByRole('navigation', { name: '切换待处理事项' })).toBeNull();
   });
 });

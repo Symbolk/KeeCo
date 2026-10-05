@@ -8,6 +8,7 @@ import { createPool, migrate } from '@keeco/storage';
 import {
   AgentRunService,
   EchoModelAdapter,
+  ProviderHttpError,
   InMemoryRunStore,
   LocalTrustedTarget,
   PgRunStore,
@@ -187,6 +188,69 @@ function serviceContract(
       ).toContain('additional requirement');
     });
 
+    it('persists transient model backoff and obeys an explicit retry limit', async () => {
+      const handle = await make();
+      let count = 0;
+      const model: ModelClient = {
+        id: 'temporary-outage',
+        async generate() {
+          count++;
+          throw new ProviderHttpError('provider_timeout', 0, 'model provider timed out');
+        }
+      };
+      const { service, clock } = await makeService(handle, model);
+      const submitted = await service.submit({
+        idempotencyKey: 'bounded-transient-model',
+        prompt: 'answer',
+        budget: { maxAttemptsPerCall: 2 }
+      });
+      const runId = runOf(submitted).id;
+      await service.dispatchAll();
+      expect(await handle.store.getRun(runId)).toMatchObject({
+        status: 'running',
+        driverState: { modelRetryCount: 1 }
+      });
+      await service.recover();
+      await service.dispatchAll();
+      expect(count).toBe(1);
+      clock.advance(1001);
+      await service.recover();
+      await service.dispatchAll();
+      expect(await handle.store.getRun(runId)).toMatchObject({
+        status: 'failed',
+        failure: { code: 'model_unavailable' }
+      });
+      expect(count).toBe(2);
+      expect((await handle.store.listCalls(runId)).map((c) => c.status)).toEqual([
+        'failed',
+        'failed'
+      ]);
+    });
+
+    it('cancels a pending model retry without dispatching it later', async () => {
+      const handle = await make();
+      let count = 0;
+      const { service, clock } = await makeService(handle, {
+        id: 'outage',
+        async generate() {
+          count++;
+          throw new ProviderHttpError('provider_unreachable', 0, 'model provider unreachable');
+        }
+      });
+      const submitted = await service.submit({
+        idempotencyKey: 'cancel-transient-model',
+        prompt: 'answer'
+      });
+      const runId = runOf(submitted).id;
+      await service.dispatchAll();
+      await service.cancel(runId);
+      clock.advance(60000);
+      await service.recover();
+      await service.dispatchAll();
+      expect((await handle.store.getRun(runId))?.status).toBe('canceled');
+      expect(count).toBe(1);
+    });
+
     it('runs the deterministic echo model end to end (no provider involved)', async () => {
       const handle = await make();
       const { service } = await makeService(handle, new EchoModelAdapter());
@@ -333,6 +397,28 @@ function serviceContract(
       const run = await handle.store.getRun(runOf(submitted).id);
       expect(run?.status).toBe('failed');
       expect(run?.failure?.code).toBe('model_unavailable');
+    });
+
+    it('runs beyond 24 calls and 30 minutes when no budget was configured', async () => {
+      const handle = await make();
+      const responses: ModelResponse[] = Array.from({ length: 30 }, (_, index) => ({
+        content: null,
+        toolCalls: [{ id: `tc${index}`, name: 'test.echo', arguments: '{}' }]
+      }));
+      responses.push({ content: 'complete', toolCalls: [] });
+      const { service, clock } = await makeService(handle, new ScriptedModelAdapter(responses));
+      const submitted = await service.submit({
+        idempotencyKey: 'unlimited-budget-0001',
+        prompt: 'finish all steps',
+        tools: ['test.echo']
+      });
+      expect(runOf(submitted).budget).toMatchObject({ maxCalls: null, runDeadlineMs: null });
+      clock.advance(3_600_000);
+      await service.drain();
+      const run = await handle.store.getRun(runOf(submitted).id);
+      expect(run?.status).toBe('succeeded');
+      expect(run?.output).toBe('complete');
+      expect(run?.usage.callsCreated).toBe(61);
     });
 
     it('enforces the call budget across the loop and fails with budget_exhausted', async () => {

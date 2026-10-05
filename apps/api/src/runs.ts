@@ -342,7 +342,8 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
               run.status === 'running' &&
               !run.barrier.active &&
               call.generation === run.leaseGeneration &&
-              Date.now() - run.createdAt.getTime() <= run.budget.runDeadlineMs &&
+              (run.budget.runDeadlineMs === null ||
+                Date.now() - run.createdAt.getTime() <= run.budget.runDeadlineMs) &&
               call.approval.requestDigest === approvalDigest(run, call)
           })),
         ...bridged.map((record) => ({

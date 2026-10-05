@@ -91,7 +91,7 @@ export class OfficeHost extends Service {
             actor.userId,
             attachmentId,
             contentDigest,
-            'office-inspect-v1'
+            'office-inspect-v2'
           ])
         )
         .digest('hex')}`;
@@ -106,7 +106,7 @@ export class OfficeHost extends Service {
           'truncated' in parsed &&
           typeof parsed.truncated === 'boolean' &&
           'parserVersion' in parsed &&
-          parsed.parserVersion === 'office-inspect-v1' &&
+          parsed.parserVersion === 'office-inspect-v2' &&
           'contentDigest' in parsed &&
           parsed.contentDigest === contentDigest &&
           'parseDigest' in parsed &&
@@ -130,7 +130,7 @@ export class OfficeHost extends Service {
       const parsed = attachmentTextFromInspection(format, result.metadata);
       const extracted: AttachmentTextExtraction = {
         ...parsed,
-        parserVersion: 'office-inspect-v1',
+        parserVersion: 'office-inspect-v2',
         contentDigest,
         parseDigest: `sha256:${createHash('sha256').update(parsed.text).digest('hex')}`
       };

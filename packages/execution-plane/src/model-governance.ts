@@ -369,7 +369,7 @@ export interface ModelClientCascadeInput {
     readonly model: string;
     readonly apiKey: string;
     readonly timeoutMs: number;
-    readonly maxTokens: number;
+    readonly maxTokens?: number | undefined;
   } | null;
 }
 
@@ -387,7 +387,7 @@ export function assembleModelClient(
       model: string;
       apiKey: string;
       timeoutMs: number;
-      maxTokens: number;
+      maxTokens?: number | undefined;
       id: string;
     }) => ModelClient;
     readonly openai: new (options: {
@@ -395,7 +395,7 @@ export function assembleModelClient(
       model: string;
       apiKey: string;
       timeoutMs: number;
-      maxTokens: number;
+      maxTokens?: number | undefined;
       id: string;
     }) => ModelClient;
     readonly echo: new () => ModelClient;
@@ -410,7 +410,7 @@ export function assembleModelClient(
           model: provider.model,
           apiKey: provider.apiKey,
           timeoutMs: provider.timeoutMs,
-          maxTokens: provider.maxTokens,
+          ...(provider.maxTokens === undefined ? {} : { maxTokens: provider.maxTokens }),
           id: `provider:${provider.protocol}`
         })
       : new adapters.openai({
@@ -418,7 +418,7 @@ export function assembleModelClient(
           model: provider.model,
           apiKey: provider.apiKey,
           timeoutMs: provider.timeoutMs,
-          maxTokens: provider.maxTokens,
+          ...(provider.maxTokens === undefined ? {} : { maxTokens: provider.maxTokens }),
           id: `provider:${provider.protocol}`
         });
   return new adapters.echo();

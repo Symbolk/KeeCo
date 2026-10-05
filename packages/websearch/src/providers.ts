@@ -1,6 +1,48 @@
 import type { ProviderKind, SearchResult } from './types.js';
 import { WebSearchError } from './types.js';
 import { redact } from './security.js';
+import { SaxesParser } from 'saxes';
+
+function rssResults(body: Buffer): Record<string, unknown> {
+  const results: Record<string, string>[] = [];
+  const parser = new SaxesParser();
+  const path: string[] = [];
+  let item: Record<string, string> | null = null;
+  let rss = false;
+  parser.on('doctype', () => {
+    throw new WebSearchError('upstream_error');
+  });
+  parser.on('opentag', (tag) => {
+    path.push(tag.name);
+    if (path.length === 1) rss = tag.name === 'rss';
+    if (path.join('/') === 'rss/channel/item') item = {};
+  });
+  const text = (value: string) => {
+    const field = path.at(-1);
+    if (item && path.length === 4 && field && ['title', 'link', 'description'].includes(field))
+      item[field] = (item[field] ?? '') + value;
+  };
+  parser.on('text', text);
+  parser.on('cdata', text);
+  parser.on('closetag', () => {
+    if (path.join('/') === 'rss/channel/item' && item) {
+      results.push({
+        title: item['title'] ?? '',
+        link: item['link'] ?? '',
+        snippet: item['description'] ?? ''
+      });
+      item = null;
+    }
+    path.pop();
+  });
+  try {
+    parser.write(body.toString('utf8')).close();
+  } catch {
+    throw new WebSearchError('upstream_error');
+  }
+  if (!rss) throw new WebSearchError('upstream_error');
+  return { organic_results: results };
+}
 function object(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -76,7 +118,7 @@ export function parseSearchResults(
 ): SearchResult[] {
   let payload: Record<string, unknown> | null;
   try {
-    payload = object(JSON.parse(body.toString('utf8')));
+    payload = kind === 'bing' ? rssResults(body) : object(JSON.parse(body.toString('utf8')));
   } catch {
     throw new WebSearchError('upstream_error');
   }
@@ -124,10 +166,10 @@ export function parseSearchResults(
     results.push({
       title: redact(heading || link).slice(0, 8192),
       url: link,
-      ...(text(snippet) ? { snippet: redact(conceal(text(snippet))).slice(0, 16384) } : {})
+      ...(text(snippet) ? { snippet: redact(conceal(text(snippet))) } : {})
     });
   };
-  if (kind === 'serpapi') {
+  if (kind === 'serpapi' || kind === 'bing') {
     if (payload['organic_results'] !== undefined && !Array.isArray(payload['organic_results']))
       throw new WebSearchError('upstream_error');
     for (const item of (payload['organic_results'] ?? []) as unknown[]) {

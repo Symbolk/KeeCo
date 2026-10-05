@@ -10,6 +10,10 @@ import {
 import { DocxFormatEngine } from '../../packages/office/src/docx-format.js';
 
 describe('attachment extraction using the existing Office host', () => {
+  it('preserves attachment text beyond the former 200,000 character limit', () => {
+    const text = '资料'.repeat(110_000) + '完整结尾';
+    expect(attachmentTextFromInspection('pdf', { text })).toEqual({ text, truncated: false });
+  });
   it('parses a real DOCX, persists the digest-bound cache and keeps it owner-scoped', async () => {
     const created = new DocxFormatEngine().create('项目资料', '');
     const files = new Map<string, { name: string; content: Uint8Array }>([

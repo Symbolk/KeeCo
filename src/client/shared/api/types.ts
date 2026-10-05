@@ -3862,7 +3862,7 @@ export interface AuditQueryParams {
 // ---- WebSearch gateway ----
 // ---- WebSearch ----
 
-export type WebSearchProviderKind = 'duckduckgo' | 'serpapi';
+export type WebSearchProviderKind = 'duckduckgo' | 'serpapi' | 'bing' ;
 
 export interface WebSearchACLPolicy {
   internetBlacklist: string[];
@@ -4847,10 +4847,10 @@ export interface AgentExecutionView {
   conversationId: string;
   status: AgentExecutionStatus;
   failureCode: string;
-  deadline: string;
+  deadline: string | null;
   cancelRequestedAt?: string | null;
   attemptCount: number;
-  maxAttempts: number;
+  maxAttempts: number | null;
   version: number;
   createdAt: string;
   updatedAt: string;

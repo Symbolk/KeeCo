@@ -3,7 +3,7 @@ import type { OfficeFormat } from './formats.js';
 export interface AttachmentTextExtraction {
   text: string;
   truncated: boolean;
-  parserVersion: 'office-inspect-v1';
+  parserVersion: 'office-inspect-v2';
   contentDigest: string;
   parseDigest: string;
 }
@@ -49,5 +49,5 @@ export function attachmentTextFromInspection(
   } else if (typeof view['text'] === 'string') lines.push(view['text']);
   const text = lines.filter(Boolean).join('\n');
   if (!text.trim()) throw new Error('文件没有可提取的文本，图片或扫描件需要先完成 OCR。');
-  return { text: text.slice(0, 200_000), truncated: truncated || text.length > 200_000 };
+  return { text, truncated };
 }

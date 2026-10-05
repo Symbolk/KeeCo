@@ -13,20 +13,22 @@ import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
  * invents ids or completion state.
  */
 
-import type { JSX } from 'react';
+import type { JSX, ReactNode } from 'react';
 import type { SessionExecutionOptions } from '@keeco/contracts';
-import { BookOpen, Plug, Sparkles } from 'lucide-react';
+import { BookOpen, FileText, Plug, Sparkles, X } from 'lucide-react';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
 import { SessionResourceName } from './SessionResourceName';
 import { SessionAttachmentPreview } from './SessionAttachment';
 import type { AgentAttachmentView } from '../../shared/api/types';
-import { Select, Modal } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { apiGet } from '@tlaic/shared/api/client';
 import { queryKeys } from '@tlaic/shared/hooks/queryKeys';
-import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api/types';
+import type {
+  ExecutionPluginCatalogItemView,
+  ExecutionPluginEffect
+} from '@tlaic/shared/api/types';
 import {
   loadSessionDocumentReferences,
   saveSessionDocumentReferences,
@@ -58,7 +60,8 @@ import { getAgentAttachment, uploadAgentAttachment, selectedRuntimeMode } from '
 import {
   AgentInputComposer,
   type AgentInputComposerAgent,
-  type AgentInputComposerAttachment
+  type AgentInputComposerAttachment,
+  type AgentInputComposerCapabilityGroup
 } from '@tlaic/shared/ui';
 import type { SessionAttachmentRef, SessionPluginSelection } from './types';
 import type { UseSessionViewResult } from './useSessionView';
@@ -83,9 +86,19 @@ interface SessionComposerAdapterProps {
     /** Skill Hub「使用」: selects the installed skill for the next turn. */
     skillReference?: { skillId: string; revisionId: string; name: string };
   };
+  /** Waiting approvals/questions, joined to the top edge of the input box. */
+  attachedTop?: ReactNode;
 }
 
 let localSequence = 0;
+
+const toolEffectLabels: Record<ExecutionPluginEffect, string> = {
+  read: '只读',
+  write: '写入',
+  delete: '删除',
+  execute: '执行',
+  external: '访问外部服务'
+};
 
 export default function SessionComposerAdapter({
   scope,
@@ -94,7 +107,8 @@ export default function SessionComposerAdapter({
   agentId,
   agentName,
   onAgentChange,
-  prefill
+  prefill,
+  attachedTop
 }: SessionComposerAdapterProps): JSX.Element {
   const {
     officeAgentRequest,
@@ -209,8 +223,9 @@ export default function SessionComposerAdapter({
     composerInput.current?.focus();
   }, [officeAgentRequest, clearOfficeAgentRequest, userId, scope]);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [pluginsOpen, setPluginsOpen] = useState(false);
-  const [skillsOpen, setSkillsOpen] = useState(false);
+  // Skill and tool catalogs load once the user browses `+` or `/`, or a
+  // restored selection needs checking — never on every page view.
+  const [catalogsWanted, setCatalogsWanted] = useState(false);
   const [skillsSelectionDraft, setSkillsSelectionDraft] = useState(() => ({
     key: operationScope,
     values: loadSessionSkillSelections(userId, scope)
@@ -272,8 +287,6 @@ export default function SessionComposerAdapter({
     setSelectedSkills(loadSessionSkillSelections(userId, scope));
     setResourceReferences(loadSessionReferences(userId, scope));
     setNotice(undefined);
-    setPluginsOpen(false);
-    setSkillsOpen(false);
   }, [scope, userId, setResourceReferences, setSelectedSkills]);
   // Each adapter is keyed by Session; a scope change cannot overwrite another draft.
   useEffect(() => {
@@ -319,7 +332,6 @@ export default function SessionComposerAdapter({
           { skillId: skill.skillId, revisionId: skill.revisionId }
         ].slice(-8)
       );
-      setSkillsOpen(false);
     }
     if (!prefill.text.trim()) {
       composerInput.current?.focus();
@@ -434,36 +446,50 @@ export default function SessionComposerAdapter({
   );
   const pluginCatalog = useQuery({
     queryKey: [...queryKeys.sessionPluginCatalog.current, user?.tenantId, userId],
-    enabled: signedIn && (pluginsOpen || selectedPlugins.length > 0),
+    enabled: signedIn && (catalogsWanted || selectedPlugins.length > 0),
     queryFn: () => apiGet<{ items: ExecutionPluginCatalogItemView[] }>('/api/v1/session-plugins')
   });
   const choices = (pluginCatalog.data?.items ?? []).filter(
     (p) => p.selectable && p.installationHandle && p.installationControlVersion
   );
-  const selectedOperations = selectedPlugins.flatMap((p) =>
-    p.operations.map((op) => `${p.installationId}|${op}`)
-  );
-  const selectOperations = (values: string[]) => {
-    const groups = new Map<string, SessionPluginSelection>();
-    for (const value of values) {
-      const [id, ...parts] = value.split('|');
-      if (!id) continue;
-      const item = choices.find((p) => p.installationHandle === id);
-      if (!item) continue;
-      const old = selectedPlugins.find((p) => p.installationId === id);
-      const group = groups.get(id) ?? {
-        installationId: id,
-        controlVersion: old?.controlVersion ?? item.installationControlVersion!,
-        operations: []
-      };
-      group.operations.push(parts.join('|'));
-      groups.set(id, group);
+  // A selection keeps the control version it was made against while any of
+  // that plugin's operations stays selected; drift is surfaced, never healed.
+  const toggleOperation = (operationId: string, selected: boolean) => {
+    const [installationId, ...parts] = operationId.split('|');
+    const operation = parts.join('|');
+    if (!installationId) return;
+    if (!selected) {
+      setSelectedPlugins((prior) =>
+        prior.flatMap((entry) => {
+          if (entry.installationId !== installationId) return [entry];
+          const operations = entry.operations.filter((candidate) => candidate !== operation);
+          return operations.length ? [{ ...entry, operations }] : [];
+        })
+      );
+      return;
     }
-    setSelectedPlugins([...groups.values()]);
+    const item = choices.find((p) => p.installationHandle === installationId);
+    if (!item) return;
+    setSelectedPlugins((prior) =>
+      prior.some((entry) => entry.installationId === installationId)
+        ? prior.map((entry) =>
+            entry.installationId === installationId && !entry.operations.includes(operation)
+              ? { ...entry, operations: [...entry.operations, operation] }
+              : entry
+          )
+        : [
+            ...prior,
+            {
+              installationId,
+              controlVersion: item.installationControlVersion!,
+              operations: [operation]
+            }
+          ]
+    );
   };
 
   const skillsCatalog = useSelfSkills({
-    enabled: signedIn && (skillsOpen || selectedSkills.length > 0)
+    enabled: signedIn && (catalogsWanted || selectedSkills.length > 0)
   });
   // Only revisions admission can actually seal: active skill, ready
   // non-revoked revision. The server re-verifies regardless.
@@ -474,13 +500,17 @@ export default function SessionComposerAdapter({
       !skill.latestRevisionRevoked &&
       (skill.latestRevisionStatus ?? 'ready') === 'ready'
   );
-  const selectSkills = (skillIds: string[]) => {
-    const byId = new Map(skillChoices.map((skill) => [skill.id, skill]));
-    setSelectedSkills(
-      skillIds.flatMap((id) => {
-        const revisionId = byId.get(id)?.latestRevisionId;
-        return revisionId ? [{ skillId: id, revisionId }] : [];
-      })
+  const toggleSkill = (skillId: string, selected: boolean) => {
+    if (!selected) {
+      setSelectedSkills((prior) => prior.filter((entry) => entry.skillId !== skillId));
+      return;
+    }
+    const revisionId = skillChoices.find((skill) => skill.id === skillId)?.latestRevisionId;
+    if (!revisionId) return;
+    setSelectedSkills((prior) =>
+      prior.length >= 8
+        ? prior
+        : [...prior.filter((entry) => entry.skillId !== skillId), { skillId, revisionId }]
     );
   };
   const skillDrift =
@@ -506,6 +536,118 @@ export default function SessionComposerAdapter({
         skill.latestRevisionId !== selection.revisionId
       );
     });
+  const toolDrift =
+    !pluginCatalog.isLoading &&
+    !pluginCatalog.error &&
+    selectedPlugins.some(
+      (p) =>
+        choices.find((c) => c.installationHandle === p.installationId)
+          ?.installationControlVersion !== p.controlVersion
+    );
+
+  const openCatalogs = useCallback(() => setCatalogsWanted(true), []);
+  const selectedSkillById = new Map(selectedSkills.map((entry) => [entry.skillId, entry]));
+  const skillGroup: AgentInputComposerCapabilityGroup = {
+    id: 'skill',
+    label: '技能',
+    description: '为本轮任务启用已安装的技能',
+    icon: Sparkles,
+    limit: 8,
+    loading: skillsCatalog.isLoading,
+    error: skillsCatalog.error ? '技能目录读取失败' : undefined,
+    emptyText: '还没有可用的技能，可先在技能中心安装',
+    disabledReason: !signedIn
+      ? '登录后可选择技能'
+      : agentId
+        ? '智能体发布自带技能，不能追加技能选择。'
+        : undefined,
+    onOpen: openCatalogs,
+    onReload: () => void skillsCatalog.refetch(),
+    onToggle: (item, selected) => toggleSkill(item.id, selected),
+    items: [
+      ...skillChoices.map((skill) => {
+        const selection = selectedSkillById.get(skill.id);
+        return {
+          id: skill.id,
+          name: skill.name,
+          description:
+            selection && selection.revisionId !== skill.latestRevisionId
+              ? '有新版本；取消后重新选择即可改用'
+              : skill.description || undefined,
+          selected: Boolean(selection),
+          warning: selection && agentId ? '智能体发布自带技能，发送前请移除' : undefined
+        };
+      }),
+      ...selectedSkills
+        .filter((selection) => !skillChoices.some((skill) => skill.id === selection.skillId))
+        .map((selection) => ({
+          id: selection.skillId,
+          name:
+            skillsCatalog.data?.find((skill) => skill.id === selection.skillId)?.name ??
+            (prefill?.skillReference?.skillId === selection.skillId
+              ? prefill.skillReference.name
+              : '已选择技能'),
+          selected: true,
+          warning: skillsCatalog.data ? '该技能已不可用，请移除' : undefined
+        }))
+    ]
+  };
+  const selectedOperationIds = new Set(
+    selectedPlugins.flatMap((p) => p.operations.map((op) => `${p.installationId}|${op}`))
+  );
+  const toolCatalogReady = Boolean(pluginCatalog.data) && !pluginCatalog.error;
+  const toolGroup: AgentInputComposerCapabilityGroup = {
+    id: 'tool',
+    label: '工具',
+    description: '允许本轮调用的插件操作',
+    icon: Plug,
+    loading: pluginCatalog.isLoading,
+    error: pluginCatalog.error ? '工具目录读取失败' : undefined,
+    emptyText: '还没有可用的工具，可先在插件中心安装并配置',
+    disabledReason: !signedIn
+      ? '登录后可选择工具'
+      : documentReferences.length
+        ? '文档选区修改只生成修改提案，不调用额外工具。'
+        : undefined,
+    onOpen: openCatalogs,
+    onReload: () => void pluginCatalog.refetch(),
+    onToggle: (item, selected) => toggleOperation(item.id, selected),
+    items: [
+      ...choices.flatMap((p) =>
+        p.abilities.map((ability, index) => {
+          const id = `${p.installationHandle}|${ability.id}`;
+          const selection = selectedPlugins.find(
+            (entry) => entry.installationId === p.installationHandle
+          );
+          const selected = selectedOperationIds.has(id);
+          return {
+            id,
+            name: ability.pendingTitle || `操作 ${index + 1}`,
+            group: p.name,
+            description:
+              [ability.effect ? toolEffectLabels[ability.effect] : undefined, p.summary]
+                .filter(Boolean)
+                .join(' · ') || undefined,
+            selected,
+            warning:
+              selected && selection?.controlVersion !== p.installationControlVersion
+                ? '工具配置已变更，请移除后重新选择'
+                : undefined
+          };
+        })
+      ),
+      ...selectedPlugins
+        .filter((entry) => !choices.some((p) => p.installationHandle === entry.installationId))
+        .flatMap((entry) =>
+          entry.operations.map((operation) => ({
+            id: `${entry.installationId}|${operation}`,
+            name: operation,
+            selected: true,
+            warning: toolCatalogReady ? '该工具已不可用，请移除' : undefined
+          }))
+        )
+    ]
+  };
 
   // In-session runtime mode (2026-10-01 handoff G1): same catalog and exact
   // pin discipline as the desktop one-shot — the saved {id, revision} rides
@@ -828,185 +970,83 @@ export default function SessionComposerAdapter({
             void session.refresh();
           }}
         />
-        {notice ? (
-          <p className="sess-notice" role="alert" style={{ marginBottom: 8 }}>
-            {notice}
-          </p>
-        ) : null}
         {resourceReferences.length ? (
           <div className="sess-reference-list" aria-label="引用的产物版本">
             {resourceReferences.map((reference) => (
-              <button
-                type="button"
-                className="sess-chip-button"
+              <span
+                className="sess-reference-chip"
                 key={`${reference.resourceId}@${reference.versionRef}`}
-                disabled={session.submitting}
-                aria-label="移除产物引用"
-                onClick={() =>
-                  setResourceReferences((prior) => prior.filter((entry) => entry !== reference))
-                }
               >
-                <SessionResourceName
-                  sessionId={scope.startsWith('session:') ? scope.slice(8) : ''}
-                  resourceId={reference.resourceId}
-                  versionRef={reference.versionRef}
-                />{' '}
-                ×
-              </button>
+                <FileText size={13} aria-hidden />
+                <span>
+                  <SessionResourceName
+                    sessionId={scope.startsWith('session:') ? scope.slice(8) : ''}
+                    resourceId={reference.resourceId}
+                    versionRef={reference.versionRef}
+                  />
+                </span>
+                <button
+                  type="button"
+                  disabled={session.submitting}
+                  aria-label="移除产物引用"
+                  onClick={() =>
+                    setResourceReferences((prior) => prior.filter((entry) => entry !== reference))
+                  }
+                >
+                  <X size={12} aria-hidden />
+                </button>
+              </span>
             ))}
           </div>
         ) : null}
-        {selectedSkills.length ? (
-          <div className="sess-reference-list" aria-label="本轮选择的技能">
-            {selectedSkills.map((selection) => {
-              const name =
-                skillsCatalog.data?.find((skill) => skill.id === selection.skillId)?.name ??
-                (prefill?.skillReference?.skillId === selection.skillId
-                  ? prefill.skillReference.name
-                  : '已选择技能');
-              return (
+        {notice ||
+        (skillDrift && selectedSkills.length) ||
+        skillVersionUpdated ||
+        runtimeModeDrift ||
+        toolDrift ||
+        agents.error ? (
+          <div className="sess-composer-notices">
+            {notice ? (
+              <p className="sess-notice" role="alert">
+                {notice}
+              </p>
+            ) : null}
+            {skillDrift && selectedSkills.length ? (
+              <p className="sess-notice" role="alert">
+                所选技能已变更，请重新选择
+              </p>
+            ) : null}
+            {!skillDrift && skillVersionUpdated ? (
+              <p className="sess-notice" data-tone="info">
+                技能有新版本；本轮保留已选版本，发送时检查是否可用。
+              </p>
+            ) : null}
+            {runtimeModeDrift ? (
+              <p className="sess-notice" role="alert">
+                所选执行机制已变更，请重新选择
+              </p>
+            ) : null}
+            {toolDrift ? (
+              <p className="sess-notice" role="alert">
+                所选工具已变更，请重新选择
+              </p>
+            ) : null}
+            {agents.error ? (
+              <p className="sess-notice" role="alert">
+                智能体目录加载失败。
                 <button
                   type="button"
-                  className="sess-chip-button"
-                  key={selection.skillId}
-                  disabled={Boolean(locked) || session.submitting}
-                  aria-label={`移除所选技能 ${name}`}
-                  onClick={() =>
-                    setSelectedSkills((prior) =>
-                      prior.filter((entry) => entry.skillId !== selection.skillId)
-                    )
-                  }
+                  className="sess-text-button"
+                  onClick={() => void agents.refetch()}
                 >
-                  {name} ×
+                  重试
                 </button>
-              );
-            })}
+              </p>
+            ) : null}
           </div>
         ) : null}
-        <Modal
-          open={pluginsOpen}
-          title="本轮工具"
-          footer={null}
-          width={480}
-          onCancel={() => setPluginsOpen(false)}
-        >
-          <Select
-            mode="multiple"
-            aria-label="选择本轮工具"
-            placeholder="选择可用工具"
-            style={{ width: '100%', marginBottom: 8 }}
-            value={selectedOperations}
-            onChange={selectOperations}
-            disabled={Boolean(locked) || !signedIn || session.submitting}
-            loading={pluginCatalog.isLoading}
-            options={choices.flatMap((p) =>
-              p.abilities.map((a, index) => ({
-                value: `${p.installationHandle}|${a.id}`,
-                label: `${p.name} · ${a.pendingTitle || `操作 ${index + 1}`}`
-              }))
-            )}
-          />
-          {pluginCatalog.error ? (
-            <p role="alert">
-              工具目录读取失败
-              <button
-                type="button"
-                className="sess-text-button"
-                onClick={() => void pluginCatalog.refetch()}
-              >
-                重试
-              </button>
-            </p>
-          ) : null}
-        </Modal>
-        <Modal
-          open={skillsOpen}
-          title="本轮技能"
-          footer={null}
-          width={480}
-          onCancel={() => setSkillsOpen(false)}
-        >
-          {agentId ? (
-            <p className="sess-notice" role="alert">
-              智能体发布自带技能，不能追加技能选择。
-            </p>
-          ) : null}
-          <Select
-            mode="multiple"
-            aria-label="选择本轮技能"
-            placeholder="选择可用技能（最多 8 项）"
-            style={{ width: '100%', marginBottom: 8 }}
-            value={selectedSkills.map((selection) => selection.skillId)}
-            onChange={selectSkills}
-            disabled={Boolean(locked) || !signedIn || session.submitting || Boolean(agentId)}
-            loading={skillsCatalog.isLoading}
-            maxCount={8}
-            options={skillChoices.map((skill) => ({
-              value: skill.id,
-              label: skill.name
-            }))}
-          />
-          {skillsCatalog.error ? (
-            <p role="alert">
-              技能目录读取失败
-              <button
-                type="button"
-                className="sess-text-button"
-                onClick={() => void skillsCatalog.refetch()}
-              >
-                重试
-              </button>
-            </p>
-          ) : null}
-        </Modal>
-        {skillDrift && selectedSkills.length ? (
-          <p className="sess-notice" role="alert">
-            所选技能已变更，请重新选择
-            <button type="button" className="sess-text-button" onClick={() => setSkillsOpen(true)}>
-              查看
-            </button>
-          </p>
-        ) : null}
-        {!skillDrift && skillVersionUpdated ? (
-          <p className="sess-notice">
-            技能有新版本；本轮保留已选版本，发送时检查是否可用。
-            <button type="button" className="sess-text-button" onClick={() => setSkillsOpen(true)}>
-              查看
-            </button>
-          </p>
-        ) : null}
-        {runtimeModeDrift ? (
-          <p className="sess-notice" role="alert">
-            所选执行机制已变更，请重新选择
-          </p>
-        ) : null}
-        {!pluginCatalog.isLoading &&
-        !pluginCatalog.error &&
-        selectedPlugins.some(
-          (p) =>
-            choices.find((c) => c.installationHandle === p.installationId)
-              ?.installationControlVersion !== p.controlVersion
-        ) ? (
-          <p className="sess-notice" role="alert">
-            所选工具已变更，请重新选择
-            <button type="button" className="sess-text-button" onClick={() => setPluginsOpen(true)}>
-              查看
-            </button>
-          </p>
-        ) : null}
-        {agents.error ? (
-          <p className="sess-notice" role="alert">
-            智能体目录加载失败。
-            <button
-              type="button"
-              className="sess-text-button"
-              onClick={() => void agents.refetch()}
-            >
-              重试
-            </button>
-          </p>
-        ) : null}
         <AgentInputComposer
+          attachedTop={attachedTop}
           features={{ quickCommands: false }}
           agents={agents.data ?? []}
           agentsLoading={agents.isLoading}
@@ -1048,32 +1088,9 @@ export default function SessionComposerAdapter({
               description: '使用指定知识来源的检索结果',
               icon: BookOpen,
               onSelect: () => (signedIn ? setKnowledgeOpen(true) : requestLogin('manual'))
-            },
-            {
-              id: 'plugins',
-              label: '工具',
-              description: '选择本轮可用工具',
-              icon: Plug,
-              onSelect: () => (signedIn ? setPluginsOpen(true) : requestLogin('manual'))
-            },
-            {
-              id: 'skills',
-              label: '技能',
-              description: '为本轮任务选择已安装技能',
-              icon: Sparkles,
-              onSelect: () => {
-                if (!signedIn) {
-                  requestLogin('manual');
-                  return;
-                }
-                if (agentId) {
-                  setNotice('智能体发布自带技能，不能追加技能选择。');
-                  return;
-                }
-                setSkillsOpen(true);
-              }
             }
           ]}
+          capabilities={[skillGroup, toolGroup]}
           actionLayout="single"
           inputRef={composerInput}
           value={value}
@@ -1088,9 +1105,13 @@ export default function SessionComposerAdapter({
           onAttachmentRemove={removeAttachment}
           inputDisabled={Boolean(locked) || !signedIn}
           placeholder={
-            locked ? '当前会话不可发送' : sendMode === 'steer' ? '补充当前任务…' : '输入消息或任务…'
+            locked
+              ? '当前会话不可发送'
+              : sendMode === 'steer'
+                ? '补充当前任务…'
+                : '输入消息或任务，/ 选择技能与工具，+ 添加文件…'
           }
-          submitLabel="发送"
+          submitLabel={busy ? (sendMode === 'steer' ? '立即执行' : '排队') : '发送'}
           submitPending={session.submitting}
           submitDisabled={Boolean(locked)}
           models={models.data ?? []}

@@ -520,9 +520,11 @@ export class InMemoryRunStore implements RunStore {
         if (
           call.approval?.status === 'pending' ||
           (call.approval &&
+            run.budget.runDeadlineMs !== null &&
             input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs)
         ) {
           if (
+            run.budget.runDeadlineMs !== null &&
             input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs &&
             !this.hasInFlight(run.id)
           ) {
@@ -928,6 +930,7 @@ export class InMemoryRunStore implements RunStore {
           } as RecoveryAction;
         }
         const deadlineExceeded =
+          run.budget.runDeadlineMs !== null &&
           run.createdAt.getTime() + run.budget.runDeadlineMs <= input.now.getTime();
         const decision =
           deadlineExceeded && call.sideEffect === 'none'

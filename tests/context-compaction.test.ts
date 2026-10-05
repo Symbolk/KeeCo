@@ -10,7 +10,7 @@ function request(transcript: DriverTranscriptEntry[]): AgentContextAssemblyReque
   return { runId: 'run-context-test', iteration: 2, transcript };
 }
 
-describe('agent context compaction', () => {
+describe('complete agent context', () => {
   it('keeps the source immutable and preserves a replayable tool-call group', () => {
     const transcript: DriverTranscriptEntry[] = [
       { role: 'user', content: `old request ${'x'.repeat(1_200)}` },
@@ -30,15 +30,16 @@ describe('agent context compaction', () => {
 
     expect(transcript).toEqual(before);
     expect(result.strategyVersion).toBe(AGENT_CONTEXT_STRATEGY_VERSION);
-    expect(result.compactedEntryCount).toBe(1);
+    expect(result.compactedEntryCount).toBe(0);
+    expect(result.transcript).toEqual(transcript);
     expect(result.transcript.map((entry) => entry.role)).toEqual(['user', 'assistant', 'tool']);
     expect(result.transcript[0]?.content).toContain('old request');
     expect(result.transcript[1]?.toolCalls?.[0]?.id).toBe('tc1');
     expect(result.transcript[2]?.toolCallId).toBe('tc1');
-    expect(result.assembledCharacterCount).toBeLessThanOrEqual(600);
+    expect(result.assembledCharacterCount).toBeGreaterThan(600);
   });
 
-  it('summarizes an oversized tool exchange instead of emitting an orphan receipt', () => {
+  it('preserves an oversized tool exchange without summarizing its content', () => {
     const transcript: DriverTranscriptEntry[] = [
       { role: 'user', content: 'run the tool' },
       {
@@ -65,13 +66,13 @@ describe('agent context compaction', () => {
       agentContextConfigSchema.parse({ maxCharacters: 256, summaryCharacters: 96 })
     );
 
-    expect(result.compactedEntryCount).toBe(3);
-    expect(result.transcript).toHaveLength(1);
+    expect(result.compactedEntryCount).toBe(0);
+    expect(result.transcript).toEqual(transcript);
     expect(result.transcript[0]?.role).toBe('user');
-    expect(result.assembledCharacterCount).toBeLessThanOrEqual(256);
+    expect(result.assembledCharacterCount).toBeGreaterThan(256);
   });
 
-  it('does not retain an already-orphaned tool receipt in the derived suffix', () => {
+  it('does not silently discard a malformed tool receipt during context assembly', () => {
     const transcript: DriverTranscriptEntry[] = [
       { role: 'user', content: `old ${'x'.repeat(700)}` },
       { role: 'tool', content: 'orphan', toolCallId: 'missing', toolName: 'test.echo' }
@@ -81,9 +82,8 @@ describe('agent context compaction', () => {
       agentContextConfigSchema.parse({ maxCharacters: 256, summaryCharacters: 96 })
     );
 
-    expect(result.compactedEntryCount).toBe(2);
-    expect(result.transcript).toHaveLength(1);
-    expect(result.transcript.some((entry) => entry.role === 'tool')).toBe(false);
+    expect(result.compactedEntryCount).toBe(0);
+    expect(result.transcript).toEqual(transcript);
   });
 
   it('returns an isolated copy when no compaction is required', () => {

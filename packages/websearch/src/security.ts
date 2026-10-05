@@ -154,12 +154,6 @@ export function checkContent(text: string): void {
 export function redact(text: string): string {
   return sensitiveRules.reduce((value, rule) => value.replace(rule, '[REDACTED]'), text);
 }
-export function truncateUtf8(value: string, limit: number): { body: string; truncated: boolean } {
-  const bytes = Buffer.from(value);
-  if (bytes.length <= limit) return { body: value, truncated: false };
-  const decoder = new TextDecoder('utf-8');
-  return { body: decoder.decode(bytes.subarray(0, limit), { stream: true }), truncated: true };
-}
 export function cleanBody(
   body: string,
   contentType: string
@@ -168,7 +162,7 @@ export function cleanBody(
     /text\/html|application\/xhtml/i.test(contentType) ||
     /^\s*(?:<!doctype html|<html)/i.test(body);
   const cleaned = html ? stripHTML(body).replace(/\s+/g, ' ').trim() : body;
-  const result = truncateUtf8(redact(cleaned), 512 * 1024);
+  const result = { body: redact(cleaned), truncated: false };
   return { ...result, contentType: html ? 'text/plain; charset=utf-8' : contentType };
 }
 /** Linear scan: malformed repeated '<' or unclosed script tags cannot trigger regex backtracking. */

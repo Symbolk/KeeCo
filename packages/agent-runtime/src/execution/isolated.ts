@@ -78,7 +78,7 @@ export interface IsolatedTargetOptions {
   /** Maximum size of one protocol line, both directions (default 1 MiB). */
   maxMessageBytes?: number;
   /** Maximum size of a tool result the host may deliver (default 256 KiB). */
-  maxOutputBytes?: number;
+  maxOutputBytes?: number | undefined;
   /** Extra paths the OS sandbox denies reads for (config dir, key stores…).
    *  Paths ending in '*' become prefix rules. */
   denyReadPaths?: string[];
@@ -170,8 +170,8 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     this.defaultTimeoutMs = options.timeoutMs ?? 30_000;
     this.isolation = options.isolation ?? 'process';
     this.readyTimeoutMs = options.readyTimeoutMs ?? 10_000;
-    this.maxMessageBytes = options.maxMessageBytes ?? 1024 * 1024;
-    this.maxOutputBytes = options.maxOutputBytes ?? 256 * 1024;
+    this.maxMessageBytes = options.maxMessageBytes ?? Infinity;
+    this.maxOutputBytes = options.maxOutputBytes ?? Infinity;
     this.denyReadPaths = options.denyReadPaths ?? [];
     this.hostPath = options.hostPath ?? HOST_PATH;
     this.onEvent = options.onEvent ?? (() => undefined);

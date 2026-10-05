@@ -285,14 +285,15 @@ export function runDeclaredToolsAdmissionPolicy(): ToolAdmissionPolicy {
 }
 
 /**
- * The effective budget of a submission that omits budget fields. Exported so
+ * Unspecified budgets are unbounded. No hidden call, retry, or duration ceiling.
+ * Exported so
  * the production SubmissionResolver seals the SAME merged budget into the
  * binding that the run ledger will enforce (E01) — the two must never diverge.
  */
 export const DEFAULT_RUN_BUDGET: RunBudget = {
-  maxCalls: 24,
-  maxAttemptsPerCall: 3,
-  runDeadlineMs: 1_800_000
+  maxCalls: null,
+  maxAttemptsPerCall: null,
+  runDeadlineMs: null
 };
 const DEFAULT_BUDGET: RunBudget = DEFAULT_RUN_BUDGET;
 
@@ -824,7 +825,13 @@ export class AgentRunService {
     if (run.binding?.graph) throw new Error('A sealed graph cannot fall back to the agent loop');
     let initial: DriverState;
     try {
-      initial = this.pinDriver(this.driver.initialize(run.input.prompt));
+      initial = this.pinDriver({
+        ...this.driver.initialize(run.input.prompt),
+        ...(this.driver.id === 'keeco.agent-loop' &&
+        run.binding?.tools.some((tool) => tool.capability === 'agent.finish')
+          ? { requireCompletion: true }
+          : {})
+      });
     } catch {
       await this.failRun(run, 'internal_error', 'Agent driver initialization failed');
       return;
@@ -864,6 +871,8 @@ export class AgentRunService {
       if (!run || run.status !== 'running' || !isDriverState(run.driverState)) return;
       if (!(await this.acceptDriver(run))) return;
       const state = run.driverState;
+      if (state.modelRetryNotBefore && Date.parse(state.modelRetryNotBefore) > this.now().getTime())
+        return;
       let action: DriverAction;
       try {
         action = this.driver.next(structuredClone(state));
@@ -895,7 +904,15 @@ export class AgentRunService {
         return;
       }
       if (action.action === 'fail') {
-        await this.failRun(run, 'budget_exhausted', action.message);
+        await this.failRun(
+          run,
+          action.code === 'task_blocked'
+            ? 'task_blocked'
+            : action.code === 'model_unavailable'
+              ? 'model_unavailable'
+              : 'budget_exhausted',
+          action.message
+        );
         return;
       }
       if (action.action === 'create-model-call') {
@@ -934,8 +951,18 @@ export class AgentRunService {
                     ? { estimatedInputTokens: assembled.estimatedInputTokens }
                     : {})
                 },
-                ...(assembled.instructions.length > 0
-                  ? { instructions: [...assembled.instructions] }
+                ...(assembled.instructions.length > 0 || run.input.sessionContext
+                  ? {
+                      instructions: [
+                        ...(run.input.sessionContext
+                          ? [
+                              'Complete the current user request through actual tool execution. When work needs tools, do not end with a promise to search, edit, or continue: make the tool calls in this turn. Maintain agent.plan for multi-step work and mark steps completed only after verifying their results. Tool errors are feedback to correct arguments or inspect current state, not evidence of success. If a necessary capability is unavailable, clearly identify the blocked work. Never invent live facts or saved artifacts. If agent.finish is available, finish by calling it alone with your verified final answer; use status blocked for unresolved work. Do not finish with a progress announcement. Use session.question when a human answer is required.',
+                              `Current server time (UTC): ${this.now().toISOString()}. Use this current time rather than timestamps in older conversation messages.`
+                            ]
+                          : []),
+                        ...assembled.instructions
+                      ]
+                    }
                   : {}),
                 tools,
                 round: action.iteration
@@ -2192,6 +2219,28 @@ export class AgentRunService {
       const action = this.driver.next(structuredClone(state));
       if (action.action !== 'create-model-call' || settled.input.round !== action.iteration) return;
       if (settled.status !== 'succeeded') {
+        const retryCount = state.modelRetryCount ?? 0;
+        const transient =
+          settled.status === 'failed' &&
+          (['provider_timeout', 'provider_unreachable'].includes(settled.error?.code ?? '') ||
+            (settled.error?.code === 'provider_http_error' &&
+              /HTTP (429|5\d\d)\b/.test(settled.error.message)));
+        if (
+          transient &&
+          (run.budget.maxAttemptsPerCall === null || retryCount + 1 < run.budget.maxAttemptsPerCall)
+        ) {
+          const retryAt = new Date(
+            this.now().getTime() + Math.min(30_000, 1000 * 2 ** Math.min(retryCount, 5))
+          );
+          await this.applyDriverTransition(state, run.driverVersion, runId, (current) => ({
+            ...current,
+            phase: 'model',
+            iteration: action.iteration + 1,
+            modelRetryCount: retryCount + 1,
+            modelRetryNotBefore: retryAt.toISOString()
+          }));
+          return;
+        }
         const code: RunFailureCode =
           settled.status === 'unknown' ? 'unknown_side_effect' : 'model_unavailable';
         await this.failRun(run, code, settled.error?.message ?? 'Model call failed');
@@ -2202,9 +2251,11 @@ export class AgentRunService {
         await this.failRun(run, 'internal_error', 'Model receipt carried no parseable response');
         return;
       }
-      await this.applyDriverTransition(state, run.driverVersion, runId, (current) =>
-        this.driver.modelSettled(current, response)
-      );
+      await this.applyDriverTransition(state, run.driverVersion, runId, (current) => ({
+        ...this.driver.modelSettled(current, response),
+        modelRetryCount: 0,
+        modelRetryNotBefore: ''
+      }));
       await this.step(runId);
       return;
     }
@@ -2259,7 +2310,7 @@ export class AgentRunService {
         succeeded: call.status === 'succeeded',
         output:
           call.status === 'succeeded'
-            ? this.toolOutputText(call, run)
+            ? this.toolOutputText(call)
             : `tool failed: ${call.error?.code ?? call.status}${
                 call.error?.message && call.error.message !== call.error.code
                   ? `\n${call.error.message}`
@@ -2292,23 +2343,9 @@ export class AgentRunService {
     };
   }
 
-  private toolOutputText(call: CallRecord, run: RunRecord): string {
+  private toolOutputText(call: CallRecord): string {
     const text = call.result?.['text'];
-    const content = typeof text === 'string' ? text : JSON.stringify(call.result ?? {});
-    if (
-      content.length <= 16000 ||
-      !run.binding?.tools.some((tool) => tool.capability === 'agent.result')
-    )
-      return content;
-    return JSON.stringify({
-      kind: 'tool-result-excerpt',
-      callId: call.id,
-      totalCharacters: content.length,
-      content: content.slice(0, 12000),
-      nextOffset: 12000,
-      continuation:
-        'Read the remaining committed result with agent.result using callId and nextOffset.'
-    });
+    return typeof text === 'string' ? text : JSON.stringify(call.result ?? {});
   }
 
   /** One optimistic driver-state write; a lost race means someone else advanced. */

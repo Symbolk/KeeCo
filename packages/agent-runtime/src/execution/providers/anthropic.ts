@@ -1,6 +1,6 @@
 import type { ModelClient } from '../model.js';
 import { completeProviderTurn } from './complete.js';
-import { ProviderHttpError } from './errors.js';
+import { ProviderHttpError, classifyAbort } from './errors.js';
 import { versionedBase } from './http.js';
 import { asArray, asRecord, classifyFinishReason, settleTurn, usageFromUnknown } from './parse.js';
 import { parseJsonData } from './sse.js';
@@ -154,6 +154,7 @@ async function consumeAnthropicSse(
 export class AnthropicMessagesModelAdapter implements ModelClient {
   readonly id: string;
   private readonly options: ResolvedProviderOptions;
+  private modelMaxTokens: number | undefined;
 
   constructor(options: ProviderModelOptions) {
     this.id = options.id ?? `anthropic-messages:${options.model}`;
@@ -165,7 +166,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
     const body: Record<string, unknown> = {
       model: this.options.model,
       messages: toAnthropicMessages(request.transcript),
-      max_tokens: this.options.maxTokens,
+      max_tokens: await this.outputCapacity(request.signal),
       stream: request.stream === true
     };
     // Skill instructions ride Anthropic's top-level system channel (E01 round-5).
@@ -184,5 +185,51 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
       parseJson: parseAnthropicBody,
       consumeSse: consumeAnthropicSse
     });
+  }
+
+  /** Messages requires max_tokens. Use the provider's advertised model capacity,
+   * never an invented application default such as 8192. */
+  private async outputCapacity(signal?: AbortSignal): Promise<number> {
+    const configured = this.options.generationParameters?.maxOutputTokens ?? this.options.maxTokens;
+    if (configured !== undefined) return configured;
+    if (this.modelMaxTokens !== undefined) return this.modelMaxTokens;
+    const timeout = AbortSignal.timeout(this.options.timeoutMs);
+    const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
+    try {
+      const response = await fetch(
+        `${versionedBase(this.options.baseUrl)}/models/${encodeURIComponent(this.options.model)}`,
+        {
+          headers: { 'x-api-key': this.options.apiKey, 'anthropic-version': '2023-06-01' },
+          signal: active,
+          redirect: 'error'
+        }
+      );
+      if (!response.ok) {
+        await response.body?.cancel();
+        throw new ProviderHttpError(
+          'provider_invalid_response',
+          response.status,
+          'Cannot resolve the model output capacity; configure maxTokens for this provider.'
+        );
+      }
+      const body = asRecord(await response.json());
+      const capacity = body?.['max_tokens'];
+      if (typeof capacity !== 'number' || !Number.isSafeInteger(capacity) || capacity <= 0)
+        throw new ProviderHttpError(
+          'provider_invalid_response',
+          200,
+          'Provider did not advertise a model output capacity; configure maxTokens explicitly.'
+        );
+      this.modelMaxTokens = capacity;
+      return capacity;
+    } catch (error) {
+      if (error instanceof ProviderHttpError) throw error;
+      if (active.aborted) throw classifyAbort(active, this.options.timeoutMs);
+      throw new ProviderHttpError(
+        'provider_unreachable',
+        0,
+        'Cannot retrieve model output capacity.'
+      );
+    }
   }
 }

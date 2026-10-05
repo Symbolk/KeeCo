@@ -390,7 +390,30 @@ describe.skipIf(!SEATBELT)('workspace terminals (macOS seatbelt)', () => {
     ).rejects.toThrow(/unknown_terminal/);
   }, 30_000);
 
-  it('keeps UTF-8 byte budgets and frozen terminal identity across mutated grants', async () => {
+  it('returns full terminal output beyond 64 KiB when no output budget was set', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'p07l-unlimited-'));
+    temps.push(root);
+    const { maxOutputBytes: _omitted, ...unlimited } = grant(root);
+    const terminals = new WorkspaceTerminalService(new WorkspaceAccess(unlimited));
+    const expected = '😀'.repeat(32_000) + 'END';
+    writeFileSync(join(root, 'large.mjs'), `process.stdout.write(${JSON.stringify(expected)});`);
+    const handle = await terminals.create({
+      sessionId: 'session-1',
+      turnId: 'turn-1',
+      argv: [process.execPath, join(root, 'large.mjs')]
+    });
+    try {
+      expect(await terminals.wait(handle)).toMatchObject({
+        stdout: expected,
+        truncated: false,
+        exitCode: 0
+      });
+    } finally {
+      await terminals.release(handle);
+    }
+  }, 30_000);
+
+  it('rejects partial output under explicit byte grants and keeps frozen terminal identity', async () => {
     const root = mkdtempSync(join(tmpdir(), 'p07l-term-'));
     temps.push(root);
     const mutable = {
@@ -406,11 +429,7 @@ describe.skipIf(!SEATBELT)('workspace terminals (macOS seatbelt)', () => {
       turnId: 'turn-1',
       argv: [process.execPath, join(root, 'emoji.mjs')]
     });
-    const waited = await terminals.wait(handle);
-    expect(waited.truncated).toBe(true);
-    expect(waited.exitCode).toBe(0);
-    expect(Buffer.byteLength(waited.stdout, 'utf8')).toBeLessThanOrEqual(1);
-    expect(waited.stdout.includes('\ud83d')).toBe(false);
+    await expect(terminals.wait(handle)).rejects.toMatchObject({ code: 'output_limit_exceeded' });
     expect(Object.isFrozen(handle)).toBe(true);
     expect(() => {
       (handle as { turnId: string }).turnId = 'turn-two';
@@ -420,7 +439,7 @@ describe.skipIf(!SEATBELT)('workspace terminals (macOS seatbelt)', () => {
     expect(() =>
       terminals.output({ id: handle.id, sessionId: handle.sessionId, turnId: 'turn-two' })
     ).toThrow(/grant_mismatch/);
-    expect(terminals.output(handle).stdout).toBe(waited.stdout);
+    expect(() => terminals.output(handle)).toThrow(/output_limit_exceeded/);
     const released = await terminals.release(handle);
     expect(released.released).toBe(true);
     expect(released.remainingPids).toEqual([]);

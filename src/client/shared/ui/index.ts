@@ -65,6 +65,8 @@ export {
   AgentInputComposer,
   type AgentInputComposerAgent,
   type AgentInputComposerAttachment,
+  type AgentInputComposerCapabilityGroup,
+  type AgentInputComposerCapabilityItem,
   type AgentInputComposerCommand,
   type AgentInputComposerParticipant,
   type AgentInputComposerDraftItem,

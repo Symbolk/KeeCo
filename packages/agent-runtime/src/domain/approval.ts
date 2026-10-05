@@ -158,7 +158,8 @@ export function decideCallApproval(
   if (
     run.status !== 'running' ||
     call.status !== 'intended' ||
-    input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs
+    (run.budget.runDeadlineMs !== null &&
+      input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs)
   )
     return { outcome: 'rejected', reason: 'stale' };
   return {

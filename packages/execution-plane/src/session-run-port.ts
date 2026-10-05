@@ -245,7 +245,6 @@ export function createAgentRunSessionExecutionPort(options: {
           return { ok: false, reason: 'knowledge_selection_unavailable' };
         referenceContext = { sources: [] };
         try {
-          let remaining = 60_000;
           for (const baseId of [...new Set(input.knowledgeBaseIds)]) {
             const hits = await options.knowledge.retrieve(
               principal.tenantId,
@@ -254,15 +253,13 @@ export function createAgentRunSessionExecutionPort(options: {
               input.prompt
             );
             const bounded: KnowledgeReferenceContext['sources'][number]['hits'] = [];
-            for (const hit of hits.slice(0, 5)) {
-              if (remaining <= 0) break;
-              const text = hit.text.slice(0, Math.min(8_000, remaining));
-              remaining -= text.length;
+            for (const hit of hits) {
+              const text = hit.text;
               bounded.push({
                 text,
-                sourceRef: hit.sourceRef.slice(0, 500),
+                sourceRef: hit.sourceRef,
                 score: hit.score,
-                engineDocumentId: hit.engineDocumentId.slice(0, 500)
+                engineDocumentId: hit.engineDocumentId
               });
             }
             referenceContext.sources.push({ baseId, hits: bounded });
@@ -648,9 +645,6 @@ export function createAgentRunSessionExecutionPort(options: {
             seq: 0
           });
         }
-        const attachmentWindow = Math.floor(
-          60_000 / Math.max(1, accepted?.attachmentVersionIds.length ?? 1)
-        );
         for (const attachmentId of accepted?.attachmentVersionIds ?? []) {
           if (!options.session.attachments || principal.subject.kind !== 'user')
             return { outcome: 'refused', reason: 'attachment_reader_unavailable' };
@@ -686,6 +680,8 @@ export function createAgentRunSessionExecutionPort(options: {
               return { outcome: 'refused', reason: 'attachment_parse_failed' };
             }
           }
+          if (extracted.truncated)
+            return { outcome: 'refused', reason: 'attachment_text_incomplete' };
           if (options.session.resources && accepted) {
             const linked = await options.session.resources.link(
               scope,
@@ -709,10 +705,10 @@ export function createAgentRunSessionExecutionPort(options: {
             text: JSON.stringify({
               attachmentId,
               name: attachment.name,
-              content: extracted.text.slice(0, attachmentWindow),
+              content: extracted.text,
               contentDigest: extracted.contentDigest,
               parseDigest: extracted.parseDigest,
-              truncated: extracted.truncated || extracted.text.length > attachmentWindow
+              truncated: false
             }),
             inputId: accepted!.id,
             sourceItemId: null,

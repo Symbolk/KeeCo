@@ -4,6 +4,47 @@ import { TextFormatEngine } from '../../packages/office/src/text-format.js';
 const markdown = new TextFormatEngine('markdown');
 
 describe('source format computation', () => {
+  test('batches exact replacements against one revision, including long HTML sections', () => {
+    const hotel = '<section>' + '酒店介绍🙂'.repeat(80) + '</section>';
+    const original = Buffer.from('Day1\n' + hotel + '\nDay2');
+    const result = markdown.apply(original, [
+      { type: 'replaceSourceText', find: 'Day1', replacement: 'Day2', expectedMatches: 1 },
+      {
+        type: 'replaceSourceText',
+        find: hotel,
+        replacement: '<section>远洋宾馆</section>',
+        expectedMatches: 1
+      },
+      { type: 'replaceSourceText', find: 'Day2', replacement: 'Day3', expectedMatches: 1 }
+    ]);
+    expect(Buffer.from(result.document).toString()).toBe('Day2\n<section>远洋宾馆</section>\nDay3');
+    expect(Buffer.from(original).toString()).toBe('Day1\n' + hotel + '\nDay2');
+  });
+
+  test('rejects overlapping or mismatched batches without changing the source', () => {
+    const original = Buffer.from('abcdef');
+    expect(() =>
+      markdown.apply(original, [
+        { type: 'replaceSourceText', find: 'abc', replacement: 'A', expectedMatches: 1 },
+        { type: 'replaceSourceText', find: 'bc', replacement: 'B', expectedMatches: 1 }
+      ])
+    ).toThrow('overlap');
+    expect(() =>
+      markdown.apply(original, [
+        { type: 'replaceSourceText', find: 'abc', replacement: 'A', expectedMatches: 1 },
+        { type: 'replaceSourceText', find: 'missing', replacement: 'B', expectedMatches: 1 }
+      ])
+    ).toThrow('match count');
+    expect(original.toString()).toBe('abcdef');
+    expect(
+      Buffer.from(
+        markdown.apply(original, [
+          { type: 'replaceSourceText', find: 'abc', replacement: 'A', expectedMatches: 1 },
+          { type: 'replaceSourceText', find: 'def', replacement: 'B', expectedMatches: 1 }
+        ]).document
+      ).toString()
+    ).toBe('AB');
+  });
   test('creates a source document and preserves its format identity', () => {
     const created = markdown.create('Notes', '');
     expect(new TextDecoder().decode(created.document)).toBe('\n');

@@ -1,7 +1,6 @@
 import { contentVisible, type ReadingPosition, type SessionResources } from '@keeco/session';
 
-/** Authorized artifact locators for later turns, independent of the bounded
- * tool-history excerpt. Metadata comes from the resource owner; it is neither
+/** Authorized artifact locators for later turns, independent of tool-history presentation. Metadata comes from the resource owner; it is neither
  * a new tool result nor permission to access that resource. */
 export async function readSessionArtifactContext(input: {
   resources: Pick<SessionResources, 'list' | 'describe'>;
@@ -10,6 +9,7 @@ export async function readSessionArtifactContext(input: {
   sessionId: string;
   position: ReadingPosition;
   beforeInputSeq: number;
+  /** @deprecated References are always returned in full. */
   maxCharacters?: number;
 }): Promise<string | null> {
   const links = await input.resources.list(input.scope, input.actor, input.sessionId, {
@@ -19,8 +19,6 @@ export async function readSessionArtifactContext(input: {
   if (!Array.isArray(links)) throw new Error('Session artifact context is no longer authorized');
   const seen = new Set<string>();
   const references: Record<string, unknown>[] = [];
-  let omittedReferenceCount = 0;
-  const budget = input.maxCharacters ?? 12_000;
   for (const link of [...links].sort((a, b) => b.linkedAt.localeCompare(a.linkedAt))) {
     if (
       link.unlinkedAt !== null ||
@@ -50,18 +48,9 @@ export async function readSessionArtifactContext(input: {
       ...(version.name ? { name: version.name } : {}),
       ...(version.documentId ? { documentId: version.documentId } : {})
     };
-    if (
-      JSON.stringify({
-        artifactReferences: [...references, reference],
-        omittedReferenceCount: links.length
-      }).length > budget
-    ) {
-      omittedReferenceCount += 1;
-      continue;
-    }
     references.push(reference);
   }
-  return references.length || omittedReferenceCount
-    ? JSON.stringify({ artifactReferences: references, omittedReferenceCount })
+  return references.length
+    ? JSON.stringify({ artifactReferences: references, omittedReferenceCount: 0 })
     : null;
 }

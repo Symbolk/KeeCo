@@ -66,7 +66,7 @@ export function inputExcerptOf(content: unknown): { excerpt?: string } {
         ? (content as { text: string }).text
         : null;
   if (text === null) return {};
-  return { excerpt: text.length > 2000 ? text.slice(0, 2000) : text };
+  return { excerpt: text };
 }
 
 export type AcceptSubmissionResult =

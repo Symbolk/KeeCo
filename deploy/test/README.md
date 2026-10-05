@@ -27,6 +27,9 @@ to read the private configuration.
 
 1. Build `deploy/Dockerfile` from the committed `test` revision. Check the
    frontend and server build and record any failing test cases.
+   If the host has slow access to npm, supply a reachable registry with
+   `--build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com`; `npm ci`
+   still enforces the committed lockfile and package integrity hashes.
 2. Record the old application containers and restart policies. Back up the
    old Caddy configuration and current deployment metadata.
 3. Stop all KeeCo API/worker writers, including the local `com.keeco.api`

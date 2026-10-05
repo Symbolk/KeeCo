@@ -18,6 +18,8 @@
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 ENV NPM_CONFIG_FUND=false NPM_CONFIG_AUDIT=false
+# Optional build-only registry override; lockfile versions and integrity stay enforced.
+ARG NPM_CONFIG_REGISTRY=https://registry.npmjs.org
 COPY package.json package-lock.json .npmrc ./
 COPY tsconfig.json tsconfig.base.json ./
 COPY vendor vendor

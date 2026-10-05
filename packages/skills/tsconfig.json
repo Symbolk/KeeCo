@@ -12,6 +12,12 @@
     },
     {
       "path": "../cordis"
+    },
+    {
+      "path": "../office-kernel"
+    },
+    {
+      "path": "../imports"
     }
   ]
 }

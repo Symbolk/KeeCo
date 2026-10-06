@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Context } from '@keeco/cordis';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   InMemoryCompositionPublicationStore,
   cordisHost,
@@ -223,4 +223,45 @@ it('keeps the candidate mounted and renewing while bound Runs block release', as
   expect(await owner.dispose(stopExecution)).toBe(true);
   expect(executionStops).toBe(1);
   expect(active).toBe(0);
+});
+
+it('does not report lease loss during slow fenced owner cleanup', async () => {
+  vi.useFakeTimers();
+  try {
+    const store = new InMemoryCompositionPublicationStore();
+    await store.save(profile);
+    const lost = vi.fn();
+    const owner = await prepareOwnedPublishedComposition({
+      store,
+      context: new Context(),
+      scope,
+      publicationId: profile.publicationId,
+      ownerId: 'worker-slow-release',
+      leaseTtlMs: 1_000,
+      modules: [trustedModule(() => () => undefined)],
+      verifyArtifact: async () => undefined,
+      onLeaseLost: lost
+    });
+    expect(await owner.acknowledgeReady()).toBe(true);
+    let startedCleanup!: () => void;
+    const cleanupStarted = new Promise<void>((resolve) => {
+      startedCleanup = resolve;
+    });
+    let finishCleanup!: () => void;
+    const cleanupFinished = new Promise<void>((resolve) => {
+      finishCleanup = resolve;
+    });
+    const closing = owner.dispose(async () => {
+      startedCleanup();
+      await cleanupFinished;
+    });
+    await cleanupStarted;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(lost).not.toHaveBeenCalled();
+    expect(owner.leaseLost).toBe(false);
+    finishCleanup();
+    expect(await closing).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
 });

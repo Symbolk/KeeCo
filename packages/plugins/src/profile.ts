@@ -23,6 +23,7 @@ export const platformProfile = [
 export const apiProfile = [
   { id: 'keeco-document', name: '@keeco/document' },
   { id: 'keeco-budget', name: '@keeco/execution-plane/budget' },
+  { id: 'keeco-credentials', name: '@keeco/credentials' },
   { id: 'keeco-channel-registry', name: '@keeco/channels/registry' },
   { id: 'keeco-channels', name: '@keeco/channels' },
   ...['feishu', 'wecom', 'wechat', 'dingtalk', 'telegram'].map((provider) => ({

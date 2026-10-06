@@ -44,7 +44,7 @@
 //                         application runtime (P10). Provenance comments stay
 //                         legal; this is an AST/manifest check.
 //   manifest-closure      workspace package.json dependency graphs respect the
-//                         above (contracts → zod only; core never reaches apps;
+//                         above (contracts → reviewed Zod packages only; core never reaches apps;
 //                         client may depend on contracts + vendored plugin
 //                         packages only)
 //
@@ -112,6 +112,13 @@ const CLIENT_ALLOWED_EXTERNAL = new Set(['@linkeedeck/plugin-contracts', '@linke
 // Browser-safe public contracts: legal for the frontend to consume; the
 // contracts-browser closure check is what makes this allowance safe.
 const CLIENT_ALLOWED_WORKSPACE = new Set(['@keeco/contracts']);
+// A2UI 0.12 needs Zod 3 beside the main Zod 4 contract dependency. This exact
+// npm alias resolves to zod@3.25.76 (package-lock.json); its root ESM export
+// is index.js -> v3/external.js, with only relative JS imports, no runtime
+// dependencies, Node builtins, process/Buffer access, or I/O. Restrict the
+// allowance to that reviewed identity and root export, not arbitrary aliases
+// or the unreviewed subpaths shipped in the same package.
+const CONTRACTS_BROWSER_ALIASES = new Map([['zod-a2ui', 'npm:zod@3.25.76']]);
 const CLIENT_BROWSER_PREFIXES = ['src/client/app/', 'src/client/admin/', 'src/client/shared/'];
 const CLIENT_TEST_NOISE =
   /(?:\/|^)(?:test|tests|testdata|__tests__)(?:\/|$)|\.test\.[cm]?[jt]sx?$|\.spec\.[cm]?[jt]sx?$/;
@@ -125,6 +132,16 @@ export async function runBoundaryCheck(rootDir) {
   const violations = [];
   const push = (file, line, rule, message) => violations.push({ file, line, rule, message });
   const workspaceByPackage = await readWorkspaceMap(rootDir);
+  const contractsBrowserDependencies = new Set(['zod']);
+  const contractsWorkspace = workspaceByPackage.get('@keeco/contracts');
+  if (contractsWorkspace) {
+    const manifest = JSON.parse(
+      await readFile(resolve(rootDir, contractsWorkspace.directory, 'package.json'), 'utf8')
+    );
+    for (const [alias, reviewedIdentity] of CONTRACTS_BROWSER_ALIASES)
+      if (manifest.dependencies?.[alias] === reviewedIdentity)
+        contractsBrowserDependencies.add(alias);
+  }
   const aliasConfigs = await readTsconfigAliases(rootDir);
   const allFiles = await walkFiles(rootDir);
 
@@ -153,6 +170,26 @@ export async function runBoundaryCheck(rootDir) {
     if (!isSourceFileName(file)) continue;
     if (/^(?:apps|packages|src\/client)\//.test(rel) && !CLIENT_TEST_NOISE.test(rel)) {
       const source = await readFile(file, 'utf8');
+      // WorkItem was formally abandoned on 2026-10-06. The frozen historical
+      // package remains only for migration/regression evidence; production
+      // imports of it are independently forbidden by the graph checks.
+      if (!rel.startsWith('packages/collaboration/')) {
+        const workWriter =
+          /\b(?:INSERT\s+INTO|UPDATE)\s+(?:session_work_items|collaboration_work(?:_receipts)?)\b/i.test(
+            source
+          );
+        const workSurface =
+          /\b(?:class|function|const|interface)\s+(?:SessionWorkItem\w*|register(?:Session|Collaboration)?Work(?:Item)?Routes)\b/.test(
+            source
+          );
+        if (workWriter || workSurface)
+          push(
+            rel,
+            0,
+            'retired-work-items',
+            'Independent WorkItem tracking is retired; historical tables are not a production capability. See runtime/WORK-ITEM-RETIREMENT.md.'
+          );
+      }
       const retiredModule =
         /(?:^|\/)assistant(?:-sessions?|-session-contracts)?\.(?:tsx?|css)$/.test(rel) ||
         rel.includes('/app/assistant/');
@@ -268,6 +305,23 @@ export async function runBoundaryCheck(rootDir) {
 
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
+      const retiredWorkImport =
+        spec === '@keeco/collaboration' ||
+        spec?.startsWith('@keeco/collaboration/') ||
+        ((resolved?.type === 'file' || resolved?.type === 'unresolved-relative') &&
+          relPath(rootDir, resolved.target).startsWith('packages/collaboration/'));
+      if (
+        retiredWorkImport &&
+        /^(?:apps|packages|src\/client)\//.test(rel) &&
+        !rel.startsWith('packages/collaboration/') &&
+        !CLIENT_TEST_NOISE.test(rel)
+      )
+        push(
+          rel,
+          ref.line,
+          'retired-work-items',
+          'Production cannot import the retired Collaboration runtime, including its historical WorkItem service.'
+        );
 
       if (
         spec &&
@@ -348,7 +402,9 @@ export async function runBoundaryCheck(rootDir) {
           resolved?.name === '@deepseek-ai/cordis' ||
           resolved?.name === 'pg' ||
           (resolved?.type === 'workspace' && resolved.name !== '@keeco/contracts') ||
-          (resolved?.type === 'external' && resolved.name !== 'zod');
+          (resolved?.type === 'external' &&
+            (!contractsBrowserDependencies.has(resolved.name) ||
+              (CONTRACTS_BROWSER_ALIASES.has(resolved.name) && spec !== resolved.name)));
         if (spec && forbiddenExternal)
           push(
             rel,
@@ -432,7 +488,7 @@ export async function runBoundaryCheck(rootDir) {
     return [...new Set([...direct, ...direct.flatMap((dep) => reachable(dep, edge, seen))])];
   }
   for (const dep of reachable('@keeco/contracts', (dep) => dep !== '@keeco/contracts'))
-    if (dep !== 'zod')
+    if (!contractsBrowserDependencies.has(dep))
       push(
         'packages/contracts/package.json',
         0,

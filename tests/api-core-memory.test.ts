@@ -1,3 +1,4 @@
+import { compatPrincipal } from './helpers/compat-principal.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import {
@@ -88,6 +89,9 @@ const access: CoreMemoryCollaborationAccess = {
 
 async function makeRest(): Promise<FastifyInstance> {
   const app = Fastify({ logger: false });
+  app.addHook('onRequest', async (request) => {
+    request.sessionPrincipal = compatPrincipal(ACTOR.tenantId, ACTOR.userId);
+  });
   registerCoreMemoryRoutes(app, {
     service: new CoreMemoryService({
       collaborations: access,

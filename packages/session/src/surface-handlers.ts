@@ -208,10 +208,14 @@ export function createSessionSurfaceHandlers(options: {
     // owner, so the bound never trades correctness for latency.
     let afterSeq = -1;
     for (let page = 0; page < 20; page += 1) {
-      const result = await options.store.listEvents({ tenantId: action.tenantId }, action.sessionId, {
-        afterSeq,
-        limit: 500
-      });
+      const result = await options.store.listEvents(
+        { tenantId: action.tenantId },
+        action.sessionId,
+        {
+          afterSeq,
+          limit: 500
+        }
+      );
       if (result.events.some((event) => event.eventId === eventId)) return { inputRef: eventId };
       if (result.events.length < 500) return null;
       afterSeq = result.lastSeq;
@@ -239,7 +243,9 @@ export function createSessionSurfaceHandlers(options: {
       typeof versionRef !== 'string' ||
       !versionRef ||
       versionRef.length > 200 ||
-      Object.keys(action.params).some((key) => !['linkId', 'resourceId', 'versionRef'].includes(key))
+      Object.keys(action.params).some(
+        (key) => !['linkId', 'resourceId', 'versionRef'].includes(key)
+      )
     )
       return { error: 'invalid_input' };
     const visible = await options.resources.list(
@@ -250,6 +256,7 @@ export function createSessionSurfaceHandlers(options: {
     if (!Array.isArray(visible)) return { error: visible.code };
     const current = visible.find((link) => link.linkId === linkId);
     if (!current) return { error: 'link_not_found' };
+    if (current.unlinkedAt != null) return { error: 'link_unlinked' };
     if (current.resourceId === resourceId && current.versionRef === versionRef)
       return { inputRef: `resource:${current.linkId}:linked` };
     // Deterministic successor id from the action key: retries converge on
@@ -267,13 +274,16 @@ export function createSessionSurfaceHandlers(options: {
         versionRef,
         sourceRef: current.sourceRef,
         audience: current.audience,
-        ...(current.sourceInputSeq !== undefined
-          ? { sourceInputSeq: current.sourceInputSeq }
-          : {})
+        ...(current.sourceInputSeq !== undefined ? { sourceInputSeq: current.sourceInputSeq } : {})
       }
     );
     if (linked.outcome === 'refused') return { error: linked.code };
-    await options.resources.unlink({ tenantId: action.tenantId }, action.actor, action.sessionId, linkId);
+    await options.resources.unlink(
+      { tenantId: action.tenantId },
+      action.actor,
+      action.sessionId,
+      linkId
+    );
     return { inputRef: `resource:${linked.link.linkId}:linked` };
   };
   resourceRebind.replaySafe = true;
@@ -432,7 +442,11 @@ export function createSessionSurfaceHandlers(options: {
     const versionRef = action.params['versionRef'];
     const state = action.params['state'];
     const validatedAgainst = action.params['validatedAgainst'];
-    if (typeof resourceId !== 'string' || typeof versionRef !== 'string' || !Array.isArray(validatedAgainst))
+    if (
+      typeof resourceId !== 'string' ||
+      typeof versionRef !== 'string' ||
+      !Array.isArray(validatedAgainst)
+    )
       return null;
     const existing = await options.resources.validation(
       { tenantId: action.tenantId },

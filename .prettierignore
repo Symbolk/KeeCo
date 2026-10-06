@@ -9,6 +9,8 @@ playwright-report
 public
 vendor
 **/build
+runtime/mobile-auth-build
+.codegraph
 docs/site/content
 .vitest
 # Byte-pinned protocol fixtures: sha256-locked in sources.lock.json, never reformat

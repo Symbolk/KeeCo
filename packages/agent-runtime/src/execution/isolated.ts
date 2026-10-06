@@ -149,6 +149,10 @@ function baseReceipt(
   };
 }
 
+function finiteLimit(value: number | undefined, fallback: number): number {
+  return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : fallback;
+}
+
 export class IsolatedProcessTarget implements ExecutionTarget {
   readonly id: string;
   readonly kind = 'sandbox' as const;
@@ -170,8 +174,8 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     this.defaultTimeoutMs = options.timeoutMs ?? 30_000;
     this.isolation = options.isolation ?? 'process';
     this.readyTimeoutMs = options.readyTimeoutMs ?? 10_000;
-    this.maxMessageBytes = options.maxMessageBytes ?? Infinity;
-    this.maxOutputBytes = options.maxOutputBytes ?? Infinity;
+    this.maxMessageBytes = finiteLimit(options.maxMessageBytes, 1024 * 1024);
+    this.maxOutputBytes = finiteLimit(options.maxOutputBytes, 256 * 1024);
     this.denyReadPaths = options.denyReadPaths ?? [];
     this.hostPath = options.hostPath ?? HOST_PATH;
     this.onEvent = options.onEvent ?? (() => undefined);
@@ -565,6 +569,12 @@ export class IsolatedProcessTarget implements ExecutionTarget {
         Object.keys(record).length !== 3
       )
         return null;
+      if (Buffer.byteLength(JSON.stringify(record.output), 'utf8') > this.maxOutputBytes)
+        return {
+          id: record.id,
+          outcome: 'failed',
+          error: { code: 'output_limit_exceeded', message: 'Host refused an oversized tool result' }
+        };
       return {
         id: record.id,
         outcome: 'succeeded',

@@ -1,21 +1,17 @@
+import { useQuery } from '@tanstack/react-query';
+import { listSessions } from '../session/sessionApi';
 import { Button, Input, Modal } from 'antd';
 import type { InputRef } from 'antd';
 import { Bot, MessageSquare, Plug, Search, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useResponsiveModalWidth } from '@tlaic/shared/ui';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
-import {
-  useAaasAgents,
-  useCollaborationRuns,
-  usePluginMarketOffers,
-  useSelfSkills
-} from '@tlaic/shared/hooks';
+import { useAaasAgents, usePluginMarketOffers, useSelfSkills } from '@tlaic/shared/hooks';
 import {
   appSearchLimits,
-  appCollaborationSearchHref,
   appPluginSearchHref,
   appSkillSearchHref,
   groupAppSearchItems,
@@ -42,7 +38,6 @@ export function AppSearch({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
   const { t } = useTranslation();
   const signedIn = useSignedIn();
   const inputRef = useRef<InputRef>(null);
@@ -51,7 +46,11 @@ export function AppSearch({
   const query = keyword.trim();
   const marketplaceEnabled = signedIn && open && query.length > 0;
 
-  const collaborationsQuery = useCollaborationRuns(20, undefined, { enabled: signedIn && open });
+  const collaborationsQuery = useQuery({
+    queryKey: ['sessions', 'app-search'],
+    queryFn: () => listSessions({ limit: 100 }),
+    enabled: signedIn && open
+  });
   const agentsQuery = useAaasAgents(query, { enabled: marketplaceEnabled });
   const skillsQuery = useSelfSkills({ enabled: marketplaceEnabled });
   const pluginsQuery = usePluginMarketOffers({ pageSize: 200 }, { enabled: marketplaceEnabled });
@@ -79,14 +78,14 @@ export function AppSearch({
 
   const items = useMemo(() => {
     const collaborations = selectAppSearchItems(
-      collaborationsQuery.data?.data ?? [],
+      collaborationsQuery.data?.sessions ?? [],
       query,
-      (collaboration) => [collaboration.title, collaboration.goal?.title],
+      (collaboration) => [collaboration.title],
       (collaboration) => ({
         kind: 'collaboration',
-        id: collaboration.collaborationId,
-        title: collaboration.title || collaboration.goal?.title || '未命名协作',
-        href: appCollaborationSearchHref(collaboration.collaborationId, searchParams)
+        id: collaboration.id,
+        title: collaboration.title || '未命名会话',
+        href: `/session/${encodeURIComponent(collaboration.id)}`
       }),
       appSearchLimits.collaboration
     );
@@ -139,14 +138,7 @@ export function AppSearch({
       appSearchLimits.marketplace
     );
     return [...collaborations, ...agents, ...skills, ...plugins];
-  }, [
-    agentsQuery.data,
-    pluginsQuery.data,
-    query,
-    searchParams,
-    collaborationsQuery.data,
-    skillsQuery.data
-  ]);
+  }, [agentsQuery.data, pluginsQuery.data, query, collaborationsQuery.data, skillsQuery.data]);
 
   const sections = useMemo(() => groupAppSearchItems(items), [items]);
   const searching =
@@ -190,7 +182,7 @@ export function AppSearch({
             variant="borderless"
             value={keyword}
             placeholder="搜索..."
-            aria-label="搜索协作、智能体、技能或插件"
+            aria-label="搜索会话、智能体、技能或插件"
             onChange={(event) => setKeyword(event.target.value)}
             onPressEnter={() => {
               if (items[0]) openItem(items[0]);
@@ -212,7 +204,7 @@ export function AppSearch({
             <p className="app-app-search-empty">正在搜索…</p>
           ) : sections.length === 0 ? (
             <p className="app-app-search-empty">
-              {query ? '没有匹配的协作或集市结果' : '暂无最近协作'}
+              {query ? '没有匹配的会话或集市结果' : '暂无最近会话'}
             </p>
           ) : (
             sections.map((section) => {

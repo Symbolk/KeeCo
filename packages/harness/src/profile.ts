@@ -17,7 +17,7 @@ import {
   entryListSchema,
   type PatchOptions
 } from '@keeco/cordis-plugin-include';
-import { isJsExpr, type EntryOptions } from '@keeco/cordis-plugin-loader';
+import { cloneLoaderConfig, type EntryOptions } from '@keeco/cordis-plugin-loader';
 import * as yaml from 'js-yaml';
 
 /** Bumped whenever the compilation semantics below change; locked into digests. */
@@ -168,12 +168,12 @@ export function parsePatchDocument(
   if (!expressionsAllowed) {
     for (const patch of patches) rejectExpressions(patch, sourceLabel);
   }
-  return structuredClone(patches);
+  return cloneLoaderConfig(patches);
 }
 
 /** Recursively refuse `!!js` expression nodes outside approved layers (C02.7). */
 function rejectExpressions(value: unknown, sourceLabel: string): void {
-  if (isJsExpr(value))
+  if (value !== null && typeof value === 'object' && Object.hasOwn(value, '__jsExpr'))
     throw new Error(
       `executable config expression in ${sourceLabel}: not allowed outside approved deployment config`
     );
@@ -267,7 +267,7 @@ export async function compileNativeProfile(
     const warns: string[] = [];
     entries = applyEntryPatches(
       entries,
-      structuredClone([...layer.patches]),
+      cloneLoaderConfig([...layer.patches]),
       (message, ...args) => {
         let index = 0;
         warns.push(message.replace(/%C/g, () => JSON.stringify(args[index++])));
@@ -400,7 +400,7 @@ export function legacyCompositionToLayer(
   };
   for (const entry of base) track(entry);
   if (base.length)
-    nativePatches.push({ insert: structuredClone([...base]) } as unknown as PatchOptions);
+    nativePatches.push({ insert: cloneLoaderConfig([...base]) } as unknown as PatchOptions);
   for (const patch of patches) {
     const keys = Object.keys(patch);
     if (
@@ -414,7 +414,7 @@ export function legacyCompositionToLayer(
         );
       for (const entry of patch.insert) track(entry);
       nativePatches.push({
-        insert: structuredClone([...patch.insert]) as NonNullable<PatchOptions['insert']>
+        insert: cloneLoaderConfig([...patch.insert]) as NonNullable<PatchOptions['insert']>
       });
       continue;
     }
@@ -424,8 +424,8 @@ export function legacyCompositionToLayer(
     const next: PatchOptions = {};
     if (patch.id !== undefined) next.id = patch.id;
     if (patch.name !== undefined) next.name = patch.name;
-    if ('config' in patch) next.config = structuredClone(patch.config);
-    if (patch.isolate !== undefined) next.isolate = structuredClone(patch.isolate);
+    if ('config' in patch) next.config = cloneLoaderConfig(patch.config);
+    if (patch.isolate !== undefined) next.isolate = cloneLoaderConfig(patch.isolate);
     if (patch.disabled !== undefined) next.disabled = patch.disabled ?? false;
     nativePatches.push(next);
   }

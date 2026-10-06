@@ -124,6 +124,28 @@ export class SessionEventReader {
     this.store = deps.store;
   }
 
+  /** Legacy adapters retain row metadata while sharing the canonical visibility gate. */
+  async rows(
+    scope: SessionTenantScope,
+    sessionId: string,
+    access: SessionEventAccess,
+    input: { afterSeq?: number; limit?: number } = {}
+  ): Promise<SessionEventRow[]> {
+    const limit = Math.min(Math.max(input.limit ?? 100, 1), 1000);
+    const visible: SessionEventRow[] = [];
+    let afterSeq = input.afterSeq ?? -1;
+    while (visible.length < limit) {
+      const batch = await this.store.listEvents(scope, sessionId, { afterSeq, limit: 200 });
+      for (const row of batch.events) {
+        afterSeq = row.seq;
+        if (this.eventVisible(row, access)) visible.push(row);
+        if (visible.length === limit) return visible;
+      }
+      if (batch.events.length < 200) break;
+    }
+    return visible;
+  }
+
   async cursorAt(
     scope: SessionTenantScope,
     sessionId: string,

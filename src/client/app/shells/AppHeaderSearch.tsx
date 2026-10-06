@@ -11,6 +11,7 @@ import {
   type ReactNode,
   type RefCallback
 } from 'react';
+import { useEditableInputValue } from '../../shared/ui/useEditableInputValue';
 import './AppHeaderSearch.css';
 
 const HEADER_SEARCH_MIN_ROOM_PX = 280;
@@ -69,6 +70,7 @@ export function AppHeaderSearchSlot() {
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
   const hasConfig = Boolean(config);
+  const searchInput = useEditableInputValue(config?.value ?? '', (next) => config?.onChange(next));
 
   useEffect(() => {
     if (elevated && hasConfig) {
@@ -97,11 +99,13 @@ export function AppHeaderSearchSlot() {
       <Input
         className="app-header-search"
         allowClear
-        value={config.value}
+        value={searchInput.value}
         placeholder={config.placeholder}
         prefix={<Search size={15} strokeWidth={2} aria-hidden />}
         aria-label={config.ariaLabel}
-        onChange={(event) => config.onChange(event.target.value)}
+        onChange={searchInput.onChange}
+        onCompositionStart={searchInput.onCompositionStart}
+        onCompositionEnd={searchInput.onCompositionEnd}
         onPressEnter={(event) => config.onChange(event.currentTarget.value)}
       />
     </div>

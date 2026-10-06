@@ -78,7 +78,7 @@ secrets: null
 # exactly one backend — a confined local directory, or S3-compatible object
 # storage (RustFS / Alibaba Cloud OSS, same client as the trace archive).
 # artifacts:
-#   directory: /var/lib/keeco/artifacts   # local filesystem backend, or:
+#   directory: /var/lib/keeco/artifacts   # local packages; blob backend only without s3
 #   s3:
 #     endpoint: http://127.0.0.1:9000     # RustFS path-style; OSS uses
 #                                         # https://oss-<region>.aliyuncs.com

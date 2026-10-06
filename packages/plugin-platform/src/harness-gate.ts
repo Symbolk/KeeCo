@@ -371,6 +371,12 @@ export class PgControlGate implements ControlGate {
           reason: 'installation changed during candidate preparation',
           retryable: false
         });
+      if (outcome.kind !== 'applied')
+        throw new Error('Only applied operations may change effective installation state');
+      await client.query(
+        'UPDATE plugin_installations SET effective_version=effective_version+1 WHERE id=$1',
+        [installationId]
+      );
       if (activation.packageChange) {
         const change = activation.packageChange;
         const head = await client.query<{ package_id: string }>(
@@ -430,10 +436,10 @@ export class PgControlGate implements ControlGate {
       if (instance)
         await client.query(
           `INSERT INTO plugin_instance_associations
-        (id, installation_id, publication_id, entry_id, role, owner_id, owner_fence, scope_description, generation_id, state)
-        VALUES ($1,$2,$3,'(installation)',$4,$5,$6,$7,$8,'active')
+        (id, installation_id, publication_id, entry_id, role, owner_id, owner_fence, scope_description, generation_id, state, effective_version)
+        VALUES ($1,$2,$3,'(installation)',$4,$5,$6,$7,$8,'active',(SELECT effective_version FROM plugin_installations WHERE id=$2))
         ON CONFLICT (installation_id, publication_id, entry_id, owner_id) DO UPDATE SET
-          generation_id = $8, owner_fence = $6, state = 'active', updated_at = now()`,
+          generation_id = $8, owner_fence = $6, state = 'active', effective_version=EXCLUDED.effective_version, updated_at = now()`,
           [
             crypto.randomUUID(),
             installationId,

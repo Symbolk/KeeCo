@@ -13,6 +13,7 @@ import {
   InMemorySessionAdmission,
   InMemorySessionStore,
   SessionContextService,
+  SessionFork,
   SessionItemProjection,
   SessionRunProjection,
   SessionService,
@@ -141,7 +142,7 @@ describe('US06 item projection (semantic rows, idempotent fold, rebuild)', () =>
     const c = ctx();
     const first = await submit(c, '原始正文');
     if (!first.ok) throw new Error(first.code);
-    for (const type of ['input.delivery_deferred', 'input.delivered']) {
+    for (const type of ['input.delivery_deferred', 'input.delivered', 'input.queued']) {
       await c.store.appendEvents(scope, first.sessionId, [
         {
           eventId: `${first.inputId}:${type}`,
@@ -411,6 +412,99 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     expect(snapshot.digest).toMatch(/^[0-9a-f]{64}$/);
   });
 
+  it('retains the latest successful historical plan within visibility and fork boundaries', async () => {
+    const c = ctx();
+    const first = await submit(c, 'research');
+    if (!first.ok) throw new Error('submit failed');
+    const receipts = new Map<string, unknown>();
+    const reads: string[] = [];
+    const context = new SessionContextService({
+      store: c.store,
+      admission: c.admission,
+      runs: {
+        getRun: async () => null,
+        getCall: async (_tenant, _session, _run, callId) => {
+          reads.push(callId);
+          return receipts.get(callId) ?? null;
+        }
+      }
+    });
+    const add = async (
+      callId: string,
+      status: string,
+      options: {
+        audience?: 'owner';
+        sourceInputSeq?: number;
+        failed?: boolean;
+        native?: boolean;
+      } = {}
+    ) => {
+      const value = { steps: [{ text: '查证资料', status }] };
+      receipts.set(callId, {
+        tool: 'agent.plan',
+        outcome: options.failed ? 'failed' : 'succeeded',
+        result: options.native ? { value } : value
+      });
+      await c.store.appendEvents(scope, first.sessionId, [
+        {
+          eventId: callId,
+          itemId: callId,
+          type: 'call.updated',
+          source: { kind: 'run', id: 'run-1', eventId: callId },
+          actor: { type: 'service', id: 'run-projection' },
+          ...(options.audience ? { audience: options.audience } : {}),
+          payload: {
+            runId: 'run-1',
+            callId,
+            tool: 'agent.plan',
+            kind: 'tool',
+            sourceInputSeq: options.sourceInputSeq ?? 1
+          },
+          occurredAt: new Date()
+        }
+      ]);
+      await c.projection.advance(scope, first.sessionId);
+    };
+    await add('started', 'in_progress');
+    const boundary = await c.store.eventHead(scope, first.sessionId);
+    await add('done', 'completed', { native: true });
+    await add('failed', 'pending', { failed: true });
+    await add('private', 'pending', { audience: 'owner' });
+    await add('future', 'pending', { sourceInputSeq: 2 });
+    const plans = (snapshot: Awaited<ReturnType<typeof context.buildSnapshot>>) =>
+      snapshot.sections
+        .filter((s) => s.role === 'notice')
+        .map((s) => JSON.parse(s.text).historicalPlan)
+        .filter(Boolean);
+    expect(
+      plans(await context.buildSnapshot(scope, first.sessionId, { beforeInputSeq: 2 }))
+    ).toEqual([
+      { runId: 'run-1', callId: 'done', steps: [{ text: '查证资料', status: 'completed' }] }
+    ]);
+    expect(reads).not.toContain('private');
+    expect(reads).not.toContain('future');
+    expect(
+      plans(await context.buildSnapshot(scope, first.sessionId, { throughEventSeq: boundary }))[0]
+        .callId
+    ).toBe('started');
+    expect(
+      plans(await context.buildSnapshot(scope, first.sessionId, { historyFromInputSeq: 3 }))
+    ).toEqual([]);
+    await context.compact(scope, first.sessionId, {
+      throughSeq: await c.store.eventHead(scope, first.sessionId),
+      summaryText: 'recorded progress',
+      actor,
+      now: new Date()
+    });
+    expect(
+      plans(
+        await context.buildSnapshot(scope, first.sessionId, {
+          position: { audience: 'owner', historyFromInputSeq: 0 }
+        })
+      )
+    ).toEqual([]);
+  });
+
   it('retains all inputs even when an old caller supplies a character budget', async () => {
     const c = ctx();
     const first = await submit(c, 'a'.repeat(100));
@@ -537,6 +631,139 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     expect(owner.sections.find((section) => section.role === 'summary')?.text).toBe(
       'summary containing private detail'
     );
+  });
+
+  describe('fork context from one turn (2026-10-05)', () => {
+    const everyone = { audience: 'members' as const, historyFromInputSeq: 0 };
+    async function settle(c: Ctx, sessionId: string, runId: string, output: string, seq: number) {
+      c.core.runs.observe(runId, 'succeeded');
+      c.runOutputs.set(runId, output);
+      await c.runProjection.projectRunSettlement(
+        scope,
+        sessionId,
+        {
+          runId,
+          runRole: 'root',
+          status: 'succeeded',
+          output,
+          sourceInputSeq: 1,
+          answeringInputSeq: seq
+        },
+        new Date()
+      );
+    }
+    async function twoTurns() {
+      const c = ctx();
+      const first = await submit(c, '问题一');
+      if (!first.ok) throw new Error(first.code);
+      const sessionId = first.sessionId;
+      await settle(c, sessionId, 'run-1', '回答一', 1);
+      const second = await submit(c, '问题二', sessionId);
+      if (!second.ok) throw new Error(second.code);
+      await settle(c, sessionId, 'run-2', '回答二', 2);
+      await c.projection.advance(scope, sessionId);
+      const items = await itemsOf(c, sessionId);
+      const secondInput = items.find((item) => item.itemId === `input:${second.inputId}`)!;
+      const secondInputSeq = Number((secondInput.payload as { firstSeq: string }).firstSeq);
+      return { c, sessionId, secondInputSeq };
+    }
+    const texts = (
+      context: readonly { role: string; text: string }[] | undefined
+    ): string[] | undefined =>
+      context
+        ?.filter((section) => section.role === 'input' || section.role === 'agent')
+        .map((section) => section.text);
+
+    it('after a reply: carries that turn whole and stops before the next question', async () => {
+      const { c, sessionId, secondInputSeq } = await twoTurns();
+      const fork = await c.context.forkContext(scope, sessionId, everyone, {
+        inputSeq: 1,
+        placement: 'after'
+      });
+      expect(texts(fork?.context)).toEqual(['问题一', '回答一']);
+      expect(fork!.throughSeq).toBeLessThan(secondInputSeq);
+    });
+
+    it('keeps three complete turns when a fourth input arrived before the third settled', async () => {
+      const c = ctx();
+      let sessionId: string | undefined;
+      for (let seq = 1; seq <= 3; seq++) {
+        const accepted = await submit(c, `问题${seq}`, sessionId);
+        if (!accepted.ok) throw new Error(accepted.code);
+        sessionId = accepted.sessionId;
+        if (seq === 3) {
+          const queued = await submit(c, '排队问题4', sessionId);
+          if (!queued.ok) throw new Error(queued.code);
+        }
+        await settle(c, sessionId, `run-${seq}`, `回答${seq}`, seq);
+      }
+      await c.projection.advance(scope, sessionId!);
+      const fork = await c.context.forkContext(scope, sessionId!, everyone, {
+        inputSeq: 3,
+        placement: 'after'
+      });
+      expect(texts(fork?.context)).toEqual(['问题1', '回答1', '问题2', '回答2', '问题3', '回答3']);
+    });
+
+    it('before a question: carries everything earlier, and nothing for the first one', async () => {
+      const { c, sessionId, secondInputSeq } = await twoTurns();
+      const rewrite = await c.context.forkContext(scope, sessionId, everyone, {
+        inputSeq: 2,
+        placement: 'before'
+      });
+      expect(texts(rewrite?.context)).toEqual(['问题一', '回答一']);
+      expect(rewrite!.throughSeq).toBe(secondInputSeq - 1);
+      const fromStart = await c.context.forkContext(scope, sessionId, everyone, {
+        inputSeq: 1,
+        placement: 'before'
+      });
+      expect(texts(fromStart?.context)).toEqual([]);
+    });
+
+    it('forks at a turn with the derived boundary, and refuses a mixed or missing start', async () => {
+      const { c, sessionId, secondInputSeq } = await twoTurns();
+      const fork = new SessionFork({
+        store: c.store,
+        turnContext: (tenant, id, position, at) => c.context.forkContext(tenant, id, position, at)
+      });
+      const result = await fork.fork(scope, actor, sessionId, {
+        title: '问题一 · 分支',
+        fromTurn: { inputSeq: 1, placement: 'after' }
+      });
+      expect(result.outcome).toBe('forked');
+      if (result.outcome !== 'forked') return;
+      expect(result.boundary.throughSeq).toBeLessThan(secondInputSeq);
+      expect(result.fork.forkOrigin).toMatchObject({
+        sourceSessionId: sessionId,
+        contextRef: 'turn:after:1'
+      });
+      expect(texts(result.fork.forkOrigin?.context)).toEqual(['问题一', '回答一']);
+      await expect(
+        fork.fork(scope, actor, sessionId, {
+          throughSeq: 1,
+          fromTurn: { inputSeq: 1, placement: 'after' }
+        })
+      ).resolves.toMatchObject({ outcome: 'refused', message: '分支起点不合法。' });
+      // Never silently falls back to forking at the head.
+      await expect(
+        fork.fork(scope, actor, sessionId, { fromTurn: { inputSeq: 9, placement: 'before' } })
+      ).resolves.toMatchObject({ outcome: 'refused', message: '这条消息不能作为分支起点。' });
+    });
+
+    it('refuses a turn the reader cannot see or that does not exist', async () => {
+      const { c, sessionId } = await twoTurns();
+      await expect(
+        c.context.forkContext(
+          scope,
+          sessionId,
+          { audience: 'members', historyFromInputSeq: 2 },
+          { inputSeq: 1, placement: 'after' }
+        )
+      ).resolves.toBeNull();
+      await expect(
+        c.context.forkContext(scope, sessionId, everyone, { inputSeq: 9, placement: 'after' })
+      ).resolves.toBeNull();
+    });
   });
 
   it('rejects compaction beyond the event head', async () => {

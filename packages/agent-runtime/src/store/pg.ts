@@ -3,7 +3,13 @@ import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { revalidateSessionRun } from './session-authorization.js';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
-import { checkAttemptBudget, checkCallBudget, isTerminalRun } from '../domain/state.js';
+import {
+  checkAttemptBudget,
+  checkCallBudget,
+  planChildBudget,
+  runDeadlineExceeded,
+  isTerminalRun
+} from '../domain/state.js';
 import type {
   AttemptRecord,
   CallRecord,
@@ -225,6 +231,44 @@ const toEvent = (row: EventRow): RunEventRow => ({
  * between intent and dispatch leaves a consistent, recoverable ledger.
  */
 export class PgRunStore implements RunStore {
+  async reserveChildBudget(
+    tenantId: string,
+    parentRunId: string,
+    delegationId: string,
+    requested: RunRecord['budget'],
+    now: Date
+  ): Promise<import('../domain/state.js').ChildBudgetReservation | null> {
+    return this.transaction(async (client) => {
+      const row = await this.loadRunForUpdate(client, parentRunId);
+      if (!row || row.tenant_id !== tenantId) return null;
+      const previous = Object.hasOwn(row.usage.childBudgets ?? {}, delegationId)
+        ? row.usage.childBudgets![delegationId]
+        : undefined;
+      if (previous) return structuredClone(previous);
+      if (row.execution_kind === 'harness') {
+        const count = await client.query<{ count: string }>(
+          'SELECT count(*)::text AS count FROM agent_call_correlations WHERE run_id=$1',
+          [parentRunId]
+        );
+        row.usage.callsCreated = Math.max(
+          row.usage.callsCreated ?? 0,
+          Number(count.rows[0]!.count)
+        );
+      }
+      const reservation = planChildBudget(toRun(row), requested, now);
+      if (!reservation) return null;
+      const usage = {
+        ...row.usage,
+        childCallsReserved: (row.usage.childCallsReserved ?? 0) + reservation.budget.maxCalls!,
+        childBudgets: { ...row.usage.childBudgets, [delegationId]: reservation }
+      };
+      await client.query('UPDATE agent_runs SET usage=$2::jsonb WHERE id=$1', [
+        parentRunId,
+        JSON.stringify(usage)
+      ]);
+      return structuredClone(reservation);
+    });
+  }
   private submissionStarted = false;
 
   constructor(
@@ -1084,14 +1128,9 @@ export class PgRunStore implements RunStore {
           continue;
         if (
           callRow.approval?.status === 'pending' ||
-          (callRow.approval &&
-            runRow.budget.runDeadlineMs !== null &&
-            input.now.getTime() - runRow.created_at.getTime() > runRow.budget.runDeadlineMs)
+          (callRow.approval && runDeadlineExceeded(toRun(runRow), input.now))
         ) {
-          if (
-            runRow.budget.runDeadlineMs !== null &&
-            input.now.getTime() - runRow.created_at.getTime() > runRow.budget.runDeadlineMs
-          ) {
+          if (runDeadlineExceeded(toRun(runRow), input.now)) {
             const active = await client.query(
               "SELECT 1 FROM agent_attempts WHERE run_id = $1 AND status = 'in-flight' LIMIT 1",
               [entry.run_id]
@@ -1234,6 +1273,22 @@ export class PgRunStore implements RunStore {
 
   revalidateSessionRun(runId: string) {
     return revalidateSessionRun(this.pool, runId);
+  }
+
+  async releaseDispatchLease(input: {
+    attemptId: string;
+    generation: number;
+    now: Date;
+  }): Promise<boolean> {
+    const result = await this.pool.query(
+      `UPDATE agent_attempts a SET lease_expires_at = LEAST(a.lease_expires_at, $3)
+       FROM agent_calls c, agent_runs r
+       WHERE a.id = $1 AND a.status = 'in-flight' AND a.generation = $2
+         AND c.id = a.call_id AND c.status = 'dispatched'
+         AND r.id = a.run_id AND r.lease_generation = $2`,
+      [input.attemptId, input.generation, input.now]
+    );
+    return (result.rowCount ?? 0) === 1;
   }
 
   async applyReceipt(input: {
@@ -1625,9 +1680,7 @@ export class PgRunStore implements RunStore {
             code: error.code
           };
         }
-        const deadlineExceeded =
-          runRecord.budget.runDeadlineMs !== null &&
-          runRecord.createdAt.getTime() + runRecord.budget.runDeadlineMs <= input.now.getTime();
+        const deadlineExceeded = runDeadlineExceeded(runRecord, input.now);
         const decision =
           deadlineExceeded && callRow.side_effect === 'none'
             ? 'fail-run'

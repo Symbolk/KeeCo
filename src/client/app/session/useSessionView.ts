@@ -39,6 +39,8 @@ import {
 import type { SessionAttachmentRef, SessionPluginSelection, SessionStreamEnvelope } from './types';
 import { seedSessionPreferences } from './sessionDraft';
 
+const TIMELINE_PAGE_SIZE = 40;
+
 export interface SessionSubmitInput {
   text: string;
   attachments: SessionAttachmentRef[];
@@ -208,7 +210,7 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
       let snapshotCursor: string | undefined;
       for (;;) {
         const page = await getSessionItems(sessionId, {
-          limit: 200,
+          limit: replace ? TIMELINE_PAGE_SIZE : 200,
           ...(replace ? { before: Number.MAX_SAFE_INTEGER } : { after }),
           signal: controller.signal
         });
@@ -390,7 +392,7 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
     try {
       const page = await getSessionItems(sessionId, {
         before,
-        limit: 200,
+        limit: TIMELINE_PAGE_SIZE,
         signal: controller.signal
       });
       if (
@@ -668,7 +670,7 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
       if (!sessionId || !state.session) throw new Error('会话尚未就绪。');
       try {
         await sessionControl(sessionId, {
-          controlToken: `edit-${crypto.randomUUID()}`,
+          controlToken: `edit-${userId}-${inputId}-${state.session.controlRevision}`,
           action: 'edit_queued',
           expectedControlRevision: state.session.controlRevision,
           inputId,
@@ -678,7 +680,7 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
         void loadDetail();
       }
     },
-    [sessionId, state.session, loadDetail]
+    [sessionId, userId, state.session, loadDetail]
   );
 
   const rename = useCallback(

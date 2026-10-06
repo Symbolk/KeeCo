@@ -3,6 +3,7 @@
 > **统一入口：** 产品流程、自动配置补齐、持续同步、共享及协作、工程交付与验收以[多端统一产品及实施规格](2026-09-22-multi-device-product-spec.md)为准。本篇保留为专题依据；此前分轮追加的优先级或阶段描述与统一规格冲突时不再生效。
 >
 > **2026-10-01 已被取代的条目（正文保留为历史依据，实施时不得照做）：**
+>
 > - “官方 Cordis”“官方 Cordis 插件”：改为仓库本地内核 `@keeco/cordis` 与 `packages/plugins` 预注册装配，见 [Cordis 设备互联方案 4.2](2026-09-23-cordis-device-network-design.md#42-使用仓库本地-cordis-内核)。
 > - 文件表中 `packages/collaboration`（N3 远端子任务）与任务 3.3、`tests/peer-collaboration.pg.test.ts`：改为 `packages/session` 的 delegation 适配。
 > - 文件表中 `src/client` “只读、不修改”：统一 Session 范围内允许按 `CLAUDE.md` 调整数据流；设备入口仍在独立宿主中实现。

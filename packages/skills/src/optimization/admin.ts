@@ -13,6 +13,7 @@ export interface SkillsAdminInvocation {
   sessionId: string;
   pinnedSkills: readonly { skillId: string; revisionId: string }[];
   sourceInputSeq?: number;
+  answeringInputSeq?: number;
 }
 
 export interface SkillsAdminFeedback {
@@ -21,6 +22,7 @@ export interface SkillsAdminFeedback {
     content: string;
     actor: AkoActor;
     sourceInputSeq?: number;
+    answeringInputSeq?: number;
     upgrade?: SkillUpgradeRequest;
   }): Promise<void>;
 }
@@ -188,7 +190,8 @@ export class SkillsAdmin {
             invocation.actor,
             invocation.sessionId,
             last.id,
-            invocation.sourceInputSeq
+            invocation.sourceInputSeq,
+            invocation.answeringInputSeq
           )
         : null;
       if (last) await this.present(invocation, last, upgrade);
@@ -240,7 +243,8 @@ export class SkillsAdmin {
         invocation.actor,
         invocation.sessionId,
         reportId,
-        invocation.sourceInputSeq
+        invocation.sourceInputSeq,
+        invocation.answeringInputSeq
       );
       await this.present(invocation, report, upgrade);
       return upgrade;
@@ -264,6 +268,7 @@ export class SkillsAdmin {
       sessionId: input.sessionId,
       actor: input.actor,
       ...(result.sourceInputSeq ? { sourceInputSeq: result.sourceInputSeq } : {}),
+      ...(result.answeringInputSeq ? { answeringInputSeq: result.answeringInputSeq } : {}),
       upgrade: result,
       content:
         result.status === 'published'
@@ -287,6 +292,7 @@ export class SkillsAdmin {
       sessionId: invocation.sessionId,
       actor: invocation.actor,
       ...(invocation.sourceInputSeq ? { sourceInputSeq: invocation.sourceInputSeq } : {}),
+      ...(invocation.answeringInputSeq ? { answeringInputSeq: invocation.answeringInputSeq } : {}),
       content: [
         `技能优化评测 ${outcome}。`,
         `训练集：${percent(report.train.baseline)} → ${percent(report.train.candidate)}；留出集：${percent(report.holdout.baseline)} → ${percent(report.holdout.candidate)}。`,
@@ -301,6 +307,9 @@ export class SkillsAdmin {
         sessionId: invocation.sessionId,
         actor: invocation.actor,
         ...(invocation.sourceInputSeq ? { sourceInputSeq: invocation.sourceInputSeq } : {}),
+        ...(invocation.answeringInputSeq
+          ? { answeringInputSeq: invocation.answeringInputSeq }
+          : {}),
         content: `候选指令 ${candidate.id}（${index + 1}/${chunkCount}，摘要 ${candidate.instructionDigest}）：\n${candidate.instruction.slice(index * chunkSize, (index + 1) * chunkSize)}`
       });
     }
@@ -309,6 +318,9 @@ export class SkillsAdmin {
         sessionId: invocation.sessionId,
         actor: invocation.actor,
         ...(invocation.sourceInputSeq ? { sourceInputSeq: invocation.sourceInputSeq } : {}),
+        ...(invocation.answeringInputSeq
+          ? { answeringInputSeq: invocation.answeringInputSeq }
+          : {}),
         upgrade,
         content:
           '候选指令已完整展示。请由会话所有者在下方确认或拒绝发布；未确认不会发布，在途运行保留原修订。'

@@ -21,7 +21,12 @@
  * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
  */
 import { describe, expect, it } from 'vitest';
-import type { AgentRunService, RunRecord, RunStore } from '@keeco/agent-runtime';
+import {
+  buildExecutionBinding,
+  type AgentRunService,
+  type RunRecord,
+  type RunStore
+} from '@keeco/agent-runtime';
 import { createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
 import {
   InMemorySessionAdmission,
@@ -183,7 +188,39 @@ function recordingRuns() {
       return {
         outcome: 'resolved' as const,
         model: { identifier: 'model-x' },
-        binding: { agent: agent ? { agentId: agent.agentId } : null }
+        binding: buildExecutionBinding({
+          principal: {
+            ...scope,
+            subject: { kind: 'user', id: 'u1' },
+            source: 'http-session',
+            delegatedBy: null
+          },
+          agent: agent
+            ? {
+                agentId: agent.agentId,
+                installationId: `inst-${agent.agentId}`,
+                installationVersion: 1,
+                releaseId: 'release-1',
+                revisionId: 'revision-1',
+                candidateId: 'candidate-1',
+                decisionId: 'decision-1',
+                revisionDigest: `sha256:${'a'.repeat(64)}`,
+                candidateDigest: `sha256:${'b'.repeat(64)}`,
+                behaviorDigest: `sha256:${'c'.repeat(64)}`,
+                compilerVersion: 'test/v1'
+              }
+            : null,
+          model: null,
+          tools: [],
+          skills: [],
+          budget: { maxCalls: 4, maxAttemptsPerCall: 1, runDeadlineMs: 60000 },
+          targetRequirements: {
+            networkPolicy: null,
+            deploymentTarget: null,
+            sandboxProvider: null
+          },
+          compilerVersion: 'execution-binding-compiler/v1'
+        })
       };
     }
   } as unknown as AgentRunService;
@@ -612,5 +649,8 @@ describe('SessionDelegation multi-agent fan-out (G1, in-memory twin)', () => {
       code: 'permission_denied',
       message: 'agent_publication_removed'
     });
+    const calls = h.ledger.preflights.length;
+    await h.delegations.fanoutAgentSelections({ tenantId: TENANT }, sessionId);
+    expect(h.ledger.preflights).toHaveLength(calls);
   });
 });

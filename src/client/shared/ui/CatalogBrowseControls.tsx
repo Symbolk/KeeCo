@@ -1,5 +1,6 @@
 import { Search, type LucideIcon } from 'lucide-react';
 import type { ReactNode, Ref } from 'react';
+import { useEditableInputValue } from './useEditableInputValue';
 import './CatalogBrowseControls.css';
 
 export interface CatalogBrowseOption<Value extends string = string> {
@@ -31,6 +32,7 @@ export function CatalogBrowseControls<Value extends string>({
   searchActions?: ReactNode;
   searchInputRef?: Ref<HTMLInputElement>;
 }) {
+  const searchInput = useEditableInputValue(searchValue, onSearchChange);
   return (
     <div className="catalog-browse-controls">
       <div className="catalog-browse-controls__toolbar">
@@ -67,8 +69,10 @@ export function CatalogBrowseControls<Value extends string>({
           type="search"
           aria-label={searchLabel}
           placeholder={searchPlaceholder}
-          value={searchValue}
-          onChange={(event) => onSearchChange(event.target.value)}
+          value={searchInput.value}
+          onChange={searchInput.onChange}
+          onCompositionStart={searchInput.onCompositionStart}
+          onCompositionEnd={searchInput.onCompositionEnd}
         />
       </label>
     </div>

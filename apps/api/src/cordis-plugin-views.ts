@@ -43,7 +43,12 @@ export function cordisSessionItems(
       id: execution?.pluginKey ?? cordisIdentity(document),
       cordisIdentity: cordisIdentity(document),
       installationHandle: document.native?.installationId ?? execution?.installationHandle,
-      ...(document.native ? { installationControlVersion: document.native.controlVersion } : {}),
+      ...(document.native
+        ? {
+            installationControlVersion:
+              document.native.effectiveVersion ?? document.native.controlVersion
+          }
+        : {}),
       ...(document.native ? { configurationScope: 'tenant' as const } : {}),
       packageKey: document.product.packageKey,
       pluginKey: execution?.pluginKey ?? document.product.packageKey,

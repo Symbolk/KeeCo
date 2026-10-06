@@ -31,7 +31,11 @@ export function CatalogViewControls<Sort extends string>({
           </option>
         ))}
       </select>
-      <div role="group" aria-label={`${label}展示方式`} className="catalog-view-controls__layout tm-option-switch">
+      <div
+        role="group"
+        aria-label={`${label}展示方式`}
+        className="catalog-view-controls__layout tm-option-switch"
+      >
         {(['list', 'grid'] as const).map((value) => (
           <button
             key={value}

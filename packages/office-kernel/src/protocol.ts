@@ -317,7 +317,7 @@ export const COMMAND_REGISTRY: Record<
   replaceText: {
     edit: true,
     description:
-      'Replace exactly one occurrence of expectedText inside elementId and optional paragraphId, preserving rich formatting. Missing or ambiguous text is rejected without writing.'
+      'Replace exactly one occurrence of expectedText inside elementId and optional paragraphId, preserving rich formatting. expectedText must be the current non-empty text. An empty text box is written with setTextBody. Missing or ambiguous text is rejected without writing.'
   },
   replaceAllText: {
     edit: true,
@@ -330,13 +330,14 @@ export const COMMAND_REGISTRY: Record<
   },
   setTextBody: {
     edit: true,
-    description: 'Replace every paragraph in a text body.'
+    description:
+      'Replace every paragraph in a text body. Fields: elementId, paragraphs:[{runs:[{text}]}], optional stylePolicy. Do not include expectedText. Use this to fill an empty text box.'
   },
   setNotes: { edit: true, description: 'Set native slide notes.' },
   insertSlide: {
     edit: true,
     description:
-      'Insert a themed slide after an optional slideId. Fields: clientRef, title, afterSlideId, theme, layout, bullets. Rich layouts: cover/hero/agenda/bullets/columns/comparison/steps/timeline/metrics/matrix/dashboard/section/quote/table/end.'
+      'Insert a themed slide after an optional slideId. Fields: clientRef (required), title, afterSlideId, theme, layout, bullets. Capacities: cover 3, hero 4, agenda 6, bullets 6, columns 6, comparison 6, steps 4, timeline 5, metrics 4, matrix 4, dashboard 6, section 1, quote 1, table 5, end 1. A longer bullets list is stored as consecutive slides of that layout, in order.'
   },
   duplicateSlide: {
     edit: true,

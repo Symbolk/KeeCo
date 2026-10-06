@@ -221,6 +221,7 @@ describe('unified session view store', () => {
       item('message:r1:c2', 'agent_message', {
         runId: 'r1',
         callId: 'c2',
+        text: 'duplicate final output',
         timelineAt: '2026-10-01T00:00:03Z',
         firstSeq: '12'
       }),
@@ -671,4 +672,40 @@ it('keeps queued and withdrawn messages out of the conversation but shows steers
     ]
   });
   expect(orderedItems(state).map((entry) => entry.itemId)).toEqual(['input:q', 'input:s']);
+});
+
+it('follows a live rename without a detail reload and ignores an older one', () => {
+  const renamed = (
+    seq: number,
+    title: string,
+    revision: number
+  ): Parameters<typeof sessionViewReducer>[1] => ({
+    type: 'eventsPage',
+    page: {
+      events: [
+        {
+          eventId: `title:e${seq}`,
+          sessionId: 's1',
+          seq: String(seq),
+          schemaVersion: 1,
+          source: { kind: 'session', id: 's1', eventId: `title:e${seq}` },
+          actor: { type: 'agent', id: 'a1' },
+          type: 'session.renamed',
+          payload: { title, revision, source: 'auto' }
+        }
+      ],
+      cursor: `cur-${seq}`,
+      resyncRequired: false,
+      policyRevision: 2
+    }
+  });
+  const state = reduce([
+    { type: 'detailLoaded', detail: detail([]), items: [] },
+    renamed(5, '季度复盘', 4),
+    renamed(6, '旧标题', 2)
+  ]);
+  expect(state.session?.title).toBe('季度复盘');
+  expect(state.session?.revision).toBe(4);
+  expect(state.needsResync).toBe(false);
+  expect(state.eventHead).toBe(6);
 });

@@ -20,6 +20,8 @@ export interface HubAcquisitionPatch {
   requestedVersion?: string | null;
   actualVersion?: string | null;
   archiveDigest?: string | null;
+  declaredDigest?: string | null;
+  previewManifestDigest?: string | null;
   manifestDigest?: string | null;
   entryContentDigest?: string | null;
   sourceKind?: 'archive' | 'url' | null;
@@ -37,6 +39,7 @@ export interface HubAcquisitionPatch {
 }
 
 export interface HubUseFactFilter {
+  principalUserId?: string;
   sessionId?: string;
   runId?: string;
   skillId?: string;
@@ -64,14 +67,21 @@ export interface SkillHubStore {
     patch: HubAcquisitionPatch
   ): Promise<HubAcquisitionRecord | null>;
   /** Unconditional facts update (preview refresh on the same row). */
-  updateAcquisition(tenantId: string, id: string, patch: HubAcquisitionPatch): Promise<HubAcquisitionRecord | null>;
+  updateAcquisition(
+    tenantId: string,
+    id: string,
+    patch: HubAcquisitionPatch
+  ): Promise<HubAcquisitionRecord | null>;
   listAcquisitions(
     tenantId: string,
     filter: { status?: HubAcquisitionStatus; remoteAssetId?: string; limit?: number }
   ): Promise<HubAcquisitionRecord[]>;
   /** Latest installed acquisition whose local skill is exactly this id — the
    *  hub-ownership test use-fact recording asks about. null = not hub-sourced. */
-  findInstalledByLocalSkill(tenantId: string, localSkillId: string): Promise<HubAcquisitionRecord | null>;
+  findInstalledByLocalSkill(
+    tenantId: string,
+    localSkillId: string
+  ): Promise<HubAcquisitionRecord | null>;
   /** Dedupe on (tenant, dedupeKey): replays return 'replayed'. */
   insertUseFact(fact: HubSkillUseFacts): Promise<'created' | 'replayed'>;
   listUseFacts(tenantId: string, filter: HubUseFactFilter): Promise<HubSkillUseFacts[]>;

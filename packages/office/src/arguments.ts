@@ -42,7 +42,7 @@ export function isMutation(operation: Operation): boolean {
 /** Legacy per-operation allowed field set; unknown or authority-like fields are hard errors. */
 const ALLOWED_FIELDS: Record<Operation, string> = {
   capabilities: '',
-  create: 'title theme format',
+  create: 'title theme format plan',
   open: 'attachmentId',
   inspect:
     'documentId target baseVersion baseDigest targetVersion offset contentOffset sourceOffset sourceSearch textSearch formulaDependencies',

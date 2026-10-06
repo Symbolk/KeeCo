@@ -1,3 +1,4 @@
+import { compatPrincipal } from './helpers/compat-principal.js';
 /**
  * US11 slice (a): the legacy /api/self/v1 collaboration read models served
  * THROUGH the session-backed compat layer, against real PG twins. Pins the
@@ -56,6 +57,9 @@ async function harness(): Promise<Harness> {
   const store = new PgSessionStore(pool);
   const compat = new CollaborationCompat({ store, pool });
   const app = Fastify({ logger: false });
+  app.addHook('onRequest', async (request) => {
+    request.sessionPrincipal = compatPrincipal(TENANT, OWNER);
+  });
   registerCollaborationLegacyRoutes(app, {
     compat: () => compat,
     monitor: new MonitorService(new Context(), { capacity: 32 }),
@@ -112,6 +116,10 @@ async function seedReadonlyCollaboration(
        (id, collaboration_id, principal_type, principal_id, role, participant_scope, status, added_by, created_at, updated_at)
      VALUES ('prt-hist-owner', $1, 'human', $2, 'owner', 'collaboration', 'active', $2, now(), now())`,
     [input.id, OWNER]
+  );
+  await pool.query(
+    `INSERT INTO collaboration_events VALUES($1,1,'collaboration.created',$2::jsonb,now())`,
+    [input.id, JSON.stringify({ ownerId: OWNER })]
   );
   if (input.runId) {
     await pool.query(
@@ -269,13 +277,18 @@ describePg('legacy self/v1 read models over the compat layer', () => {
     expect(ownerAdd.statusCode).toBe(403);
     expect(ownerAdd.json().error.code).toBe('participant_refused');
 
-    // Trusted-local join has no principal to join with — honest 400.
+    // The verified owner joins its existing membership; no new identity is minted.
     const join = await h.app.inject({
       method: 'POST',
       url: '/api/self/v1/collaborators/join',
       payload: { collaborationId: minted.handle }
     });
-    expect(join.statusCode).toBe(400);
+    expect(join.statusCode).toBe(200);
+    expect(join.json().collaborator).toMatchObject({
+      principal: { type: 'human', id: OWNER },
+      role: 'owner',
+      status: 'active'
+    });
 
     const remove = await h.app.inject({
       method: 'POST',

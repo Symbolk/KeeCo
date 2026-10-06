@@ -18,17 +18,16 @@ export * from './hub-contracts.js';
 export {
   SkillHubClient,
   DefaultHubRedirectGuard,
+  sanitizeHubUrl,
+  type HubLookup,
+  type HubResolvedAddress,
   type HubCredentialPort,
   type HubClientLimits,
   type HubFetch,
   type HubRedirectGuard,
   type HubPackageDownload
 } from './hub-client.js';
-export type {
-  HubAcquisitionPatch,
-  HubUseFactFilter,
-  SkillHubStore
-} from './hub-store.js';
+export type { HubAcquisitionPatch, HubUseFactFilter, SkillHubStore } from './hub-store.js';
 export { PgSkillHubStore } from './hub-store-pg.js';
 export { InMemorySkillHubStore } from './hub-store-memory.js';
 export {

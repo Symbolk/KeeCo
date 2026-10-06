@@ -34,6 +34,7 @@ export const sessionResourceLinkSchema = z.strictObject({
   sourceRef: z.string().min(1).max(300),
   audience: z.enum(['members', 'editors', 'owner']),
   sourceInputSeq: z.number().int().positive().optional(),
+  answeringInputSeq: z.number().int().positive().optional(),
   linkedAt: z.iso.datetime(),
   unlinkedAt: z.iso.datetime().nullable()
 });
@@ -145,6 +146,7 @@ export const sessionSurfaceSchema = z.strictObject({
   /** Call that produced this surface, for provenance. */
   sourceCallId: z.string().min(1).optional(),
   sourceInputSeq: z.number().int().nonnegative().optional(),
+  answeringInputSeq: z.number().int().positive().optional(),
   audience: z.enum(['members', 'editors', 'owner']).optional(),
   /** Actions currently admitted by the server (12.4: recovery ≠ old grants). */
   actions: z
@@ -192,6 +194,7 @@ export type DeliveryTarget = z.infer<typeof deliveryTargetSchema>;
 
 export const deliveryManifestSchema = z.strictObject({
   sourceInputSeq: z.number().int().positive().nullable().optional(),
+  answeringInputSeq: z.number().int().positive().nullable().optional(),
   approvedBy: z.string().nullable().optional(),
   manifestId: z.string().min(1),
   sessionId: productSessionIdSchema,

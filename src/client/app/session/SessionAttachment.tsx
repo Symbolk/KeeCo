@@ -191,9 +191,7 @@ export function SessionAttachment({ attachmentId }: { attachmentId: string }) {
   }, [attachmentId]);
   const kind = attachment ? artifactKind(attachment.name, attachment.mediaType) : 'other';
   const thumbnail =
-    !!attachment &&
-    (kind === 'image' || kind === 'svg') &&
-    attachment.sizeBytes <= THUMBNAIL_LIMIT;
+    !!attachment && (kind === 'image' || kind === 'svg') && attachment.sizeBytes <= THUMBNAIL_LIMIT;
   const { url } = useAttachmentContent(
     thumbnail ? attachment.id : undefined,
     'url',

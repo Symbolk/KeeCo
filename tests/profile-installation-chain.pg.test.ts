@@ -18,6 +18,7 @@
  * WRITTEN, NOT RUN — the unified verification phase executes these against a
  * throwaway schema and a throwaway package-store root.
  */
+import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -236,7 +237,7 @@ async function buildChain(caseId: string): Promise<Chain> {
   const pool = await freshSchema();
   const storeRoot = await mkdtemp(join(tmpdir(), `keeco-profile-chain-${caseId}-`));
   cleanup.push(() => rm(storeRoot, { recursive: true, force: true }));
-  const packageRecord: PluginPackageRecord = {
+  let packageRecord: PluginPackageRecord = {
     id: `${caseId}-pkg`,
     tenantId: 't',
     sourceNamespace: 'keeco',
@@ -311,6 +312,14 @@ async function buildChain(caseId: string): Promise<Chain> {
       }
     ])
   );
+  // This is deployment-owned fixture code: seal the installed bytes and
+  // provision the organization/allowlist explicitly, like the runtime gate.
+  packageRecord = { ...packageRecord, contentDigest: installed.contentDigest };
+  await pool.query('UPDATE plugin_packages SET content_digest=$2 WHERE id=$1', [
+    packageRecord.id,
+    installed.contentDigest
+  ]);
+  await approvePluginFixture(pool, 't', packageRecord.id);
   return {
     pool,
     service,

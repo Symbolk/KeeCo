@@ -103,6 +103,34 @@ describe('Session Cordis Office dispatch gate', () => {
       }
     });
   });
+  it('returns command guidance for an invalid request and keeps other failures on their code', async () => {
+    const pool = { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool;
+    const guided = await createCollaborationOfficeTarget({
+      pool,
+      invoke: async () => {
+        throw new OfficeServiceError(
+          'invalid_request',
+          'insertSlide layout must be one of cover, hero, agenda.'
+        );
+      }
+    }).execute(command());
+    expect(guided).toMatchObject({
+      outcome: 'failed',
+      error: {
+        code: 'invalid_request',
+        message: expect.stringContaining('insertSlide layout must be one of')
+      }
+    });
+    const internal = await createCollaborationOfficeTarget({
+      pool,
+      invoke: async () => {
+        throw new Error('postgres://secret');
+      }
+    }).execute(command('attempt-2'));
+    expect(internal.error?.message).toBe('office_unavailable');
+    expect(JSON.stringify(internal)).not.toContain('postgres://secret');
+  });
+
   it('describes the exact create and write contract to the collaboration model', () => {
     const target = createCollaborationOfficeTarget({
       pool: {} as Pool,
@@ -135,6 +163,8 @@ describe('Session Cordis Office dispatch gate', () => {
     expect(capability?.description).toContain('setTextBody accepts elementId and paragraphs');
     expect(capability?.description).toContain('omitting slideId never creates a page');
     expect(capability?.description).toContain('To create another PPTX page use insertSlide');
+    expect(capability?.description).toContain('consecutive slides');
+    expect(capability?.description).toContain('do not include expectedText');
     expect(capability?.description).toContain(JSON.stringify(SLIDE_LAYOUTS));
     expect(capability?.description).toContain('do not repeat them in prose or report tables');
     expect(capability?.description).toContain(

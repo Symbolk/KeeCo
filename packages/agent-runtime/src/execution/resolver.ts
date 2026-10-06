@@ -162,6 +162,21 @@ export interface DispatchRevalidator {
  * that sealed the pins); the service never reads skill content itself.
  */
 export interface ExecutionInstructionProvider {
+  referenceFor?(
+    binding: ExecutionBinding,
+    revisionId: string,
+    path: string,
+    context?: { signal?: AbortSignal; runId?: string }
+  ): Promise<
+    | {
+        readonly ok: true;
+        readonly path: string;
+        readonly text: string;
+        readonly contentDigest: string;
+        readonly manifestDigest: string;
+      }
+    | { readonly ok: false; readonly reason: SubmissionRefusal; readonly message: string }
+  >;
   /**
    * E01 round-7: dispatch-time advancement passes its cancellation signal —
    * canceling the run ends an in-progress instruction read at the byte-IO
@@ -175,6 +190,7 @@ export interface ExecutionInstructionProvider {
     | {
         readonly ok: true;
         readonly instructions: readonly {
+          readonly sourceTrust?: 'hub';
           readonly revisionId: string;
           readonly text: string;
         }[];

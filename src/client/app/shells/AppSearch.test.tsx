@@ -10,7 +10,7 @@ const authMock = vi.hoisted(() => ({
 }));
 
 const sharedMock = vi.hoisted(() => ({
-  useCollaborationRuns: vi.fn(),
+  useSessions: vi.fn(),
   useAaasAgents: vi.fn(),
   useSelfSkills: vi.fn(),
   usePluginMarketOffers: vi.fn()
@@ -32,8 +32,12 @@ vi.mock('@tlaic/shared/auth', async (importOriginal) => {
   };
 });
 
+vi.mock('@tanstack/react-query', () => ({
+  useQuery: (...args: unknown[]) => sharedMock.useSessions(...args)
+}));
+vi.mock('../session/sessionApi', () => ({ listSessions: vi.fn() }));
+
 vi.mock('@tlaic/shared/hooks', () => ({
-  useCollaborationRuns: (...args: unknown[]) => sharedMock.useCollaborationRuns(...args),
   useAaasAgents: (...args: unknown[]) => sharedMock.useAaasAgents(...args),
   useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
   usePluginMarketOffers: (...args: unknown[]) => sharedMock.usePluginMarketOffers(...args)
@@ -67,13 +71,14 @@ function renderSearch(open = true) {
 
 describe('AppSearch', () => {
   beforeEach(() => {
+    vi.clearAllMocks();
     authMock.status = 'authenticated';
     authMock.requestLogin.mockReset();
-    sharedMock.useCollaborationRuns.mockReturnValue({
+    sharedMock.useSessions.mockReturnValue({
       data: {
-        data: [
+        sessions: [
           {
-            collaborationId: 'collaboration-1',
+            id: 'session-1',
             title: 'UUID格式及校验',
             goal: { title: 'UUID格式及校验' }
           }
@@ -129,16 +134,24 @@ describe('AppSearch', () => {
   it('shows recent collaborations before a keyword is entered', () => {
     renderSearch();
 
-    expect(screen.getByLabelText('搜索协作、智能体、技能或插件')).toBeTruthy();
-    expect(screen.getByText('最近协作')).toBeTruthy();
+    expect(screen.getByLabelText('搜索会话、智能体、技能或插件')).toBeTruthy();
+    expect(screen.getByText('最近会话')).toBeTruthy();
     expect(screen.getByRole('button', { name: /UUID格式及校验/ })).toBeTruthy();
     expect(screen.queryByText('智能体')).toBeNull();
+  });
+
+  it('opens the canonical Session result', async () => {
+    renderSearch();
+    fireEvent.click(screen.getByRole('button', { name: /UUID格式及校验/ }));
+    await waitFor(() =>
+      expect(screen.getByTestId('location').textContent).toBe('/session/session-1')
+    );
   });
 
   it('groups matching collaborations and marketplace items, then navigates', async () => {
     const { onClose } = renderSearch();
 
-    fireEvent.change(screen.getByLabelText('搜索协作、智能体、技能或插件'), {
+    fireEvent.change(screen.getByLabelText('搜索会话、智能体、技能或插件'), {
       target: { value: '周报' }
     });
 
@@ -161,19 +174,24 @@ describe('AppSearch', () => {
     authMock.status = 'unauthenticated';
     renderSearch();
 
-    fireEvent.change(screen.getByLabelText('搜索协作、智能体、技能或插件'), {
+    fireEvent.change(screen.getByLabelText('搜索会话、智能体、技能或插件'), {
       target: { value: '周报' }
     });
 
     expect(screen.getByText('登录后搜索协作与集市内容')).toBeTruthy();
     expect(screen.queryByText('周报助手')).toBeNull();
-    expect(sharedMock.useCollaborationRuns).toHaveBeenCalledWith(20, undefined, { enabled: false });
+    expect(sharedMock.useSessions).toHaveBeenLastCalledWith(
+      expect.objectContaining({ queryKey: ['sessions', 'app-search'], enabled: false })
+    );
+    expect(sharedMock.useSessions.mock.calls.every(([options]) => options.enabled === false)).toBe(
+      true
+    );
     expect(sharedMock.useAaasAgents).toHaveBeenCalledWith('周报', { enabled: false });
   });
 
   it('opens a plugin result in its detail page', async () => {
     renderSearch();
-    fireEvent.change(screen.getByLabelText('搜索协作、智能体、技能或插件'), {
+    fireEvent.change(screen.getByLabelText('搜索会话、智能体、技能或插件'), {
       target: { value: '飞书周报' }
     });
 

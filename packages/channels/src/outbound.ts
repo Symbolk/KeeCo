@@ -1,6 +1,13 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import {
+  channelContentText,
+  decodeChannelPayload,
+  encodeChannelPayload,
+  validateChannelContent,
+  type ChannelContent
+} from './content.js';
+import {
   ChannelError,
   stableChannelId,
   validOutboundKind,
@@ -30,11 +37,17 @@ export interface OutboundDelivery {
   readonly accountId: string;
   readonly providerConversation: string;
   readonly text: string;
+  readonly content?: ChannelContent;
 }
 
 /** Legacy OutboundSender: delivers exactly one provider message, never retries. */
 export interface OutboundSender {
-  send(delivery: OutboundDelivery): Promise<void>;
+  send(delivery: OutboundDelivery): Promise<void | OutboundReceipt>;
+  update?(delivery: OutboundDelivery & { readonly messageId: string }): Promise<void>;
+}
+
+export interface OutboundReceipt {
+  readonly messageIds: readonly string[];
 }
 
 /** Only a confirmed rejection permits an automatic resend. Transport failures
@@ -48,8 +61,19 @@ export class ConfirmedDeliveryRejection extends Error {}
 export interface OutboundStore {
   enqueue(message: OutboundMessage): Promise<boolean>;
   claimDue(now: Date, batchSize: number, staleBefore: Date): Promise<OutboundMessage[]>;
-  markSent(id: string, sentAt: Date, attemptCount?: number): Promise<void>;
-  markFailed(id: string, failureCode: string, retryAt: Date, dead: boolean, attemptCount?: number): Promise<void>;
+  markSent(
+    id: string,
+    sentAt: Date,
+    attemptCount?: number,
+    receipt?: OutboundReceipt
+  ): Promise<void>;
+  markFailed(
+    id: string,
+    failureCode: string,
+    retryAt: Date,
+    dead: boolean,
+    attemptCount?: number
+  ): Promise<void>;
 }
 
 export interface OutboundOptions {
@@ -93,6 +117,9 @@ export interface OutboundEnqueueRequest {
   readonly providerConversation: string;
   readonly kind: OutboundKind;
   readonly text: string;
+  readonly content?: ChannelContent;
+  /** Distinguish multiple cards/updates from one run; replay the same key to deduplicate. */
+  readonly messageKey?: string;
 }
 
 function sha256Hex(value: Buffer): string {
@@ -166,7 +193,8 @@ export class OutboundService {
     const runId = request.runId.trim();
     const accountId = request.accountId.trim();
     const providerConversation = request.providerConversation.trim();
-    const text = request.text.trim();
+    const content = request.content ? validateChannelContent(request.content) : undefined;
+    const text = content ? channelContentText(content) : request.text.trim();
     if (
       request.actor.tenantId === '' ||
       collaborationId === '' ||
@@ -175,6 +203,8 @@ export class OutboundService {
       accountId === '' ||
       providerConversation === '' ||
       !validOutboundKind(request.kind) ||
+      (request.messageKey !== undefined &&
+        (!request.messageKey.trim() || request.messageKey.length > 200)) ||
       text === '' ||
       text.length > 32 * 1024
     )
@@ -186,8 +216,10 @@ export class OutboundService {
       accountId,
       providerConversation,
       runId,
-      request.kind
+      request.kind,
+      ...(request.messageKey === undefined ? [] : [request.messageKey])
     ).slice('channel-outbound-'.length);
+    const payload = encodeChannelPayload(text, content);
     const now = this.options.now();
     const message: OutboundMessage = {
       id: newOutboundId(),
@@ -199,7 +231,7 @@ export class OutboundService {
       providerConversation,
       kind: request.kind,
       payloadCiphertext: '',
-      payloadDigest: sha256Hex(Buffer.from(text, 'utf8')),
+      payloadDigest: sha256Hex(payload),
       deliveryKey,
       state: 'pending',
       attemptCount: 0,
@@ -210,7 +242,7 @@ export class OutboundService {
       updatedAt: now,
       sentAt: null
     };
-    const ciphertext = await this.cipher.seal(Buffer.from(text, 'utf8'), outboundAad(message));
+    const ciphertext = await this.cipher.seal(payload, outboundAad(message));
     if (ciphertext === '')
       throw new ChannelError(
         'channel_outbound_unavailable',
@@ -269,35 +301,57 @@ export class OutboundDispatcher {
       await this.finish(message, 'payload_unreadable', true);
       return;
     }
+    let payload: { text: string; content?: ChannelContent };
+    try {
+      payload = decodeChannelPayload(plaintext);
+    } catch {
+      await this.finish(message, 'payload_unreadable', true);
+      return;
+    }
     const sender = this.senders.get(message.provider);
     if (!sender) {
       await this.finish(message, 'sender_unavailable', message.attemptCount >= message.maxAttempts);
       return;
     }
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let receipt: void | OutboundReceipt;
     try {
       const sending = sender.send({
         tenantId: message.tenantId,
         provider: message.provider,
         accountId: message.accountId,
         providerConversation: message.providerConversation,
-        text: plaintext.toString('utf8')
+        ...payload
       });
-      await Promise.race([sending, new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new Error('delivery_timeout')), Math.max(1, Math.floor(this.options.leaseMs / 2)));
-        timer.unref();
-      })]);
+      receipt = await Promise.race([
+        sending,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('delivery_timeout')),
+            Math.max(1, Math.floor(this.options.leaseMs / 2))
+          );
+          timer.unref();
+        })
+      ]);
     } catch (error) {
       await this.finish(
         message,
-        error instanceof ConfirmedDeliveryRejection ? outboundFailureCode(error) : 'delivery_outcome_unknown',
-        !(error instanceof ConfirmedDeliveryRejection) || message.attemptCount >= message.maxAttempts
+        error instanceof ConfirmedDeliveryRejection
+          ? outboundFailureCode(error)
+          : 'delivery_outcome_unknown',
+        !(error instanceof ConfirmedDeliveryRejection) ||
+          message.attemptCount >= message.maxAttempts
       );
       return;
     } finally {
       if (timer) clearTimeout(timer);
     }
-    await this.store.markSent(message.id, this.options.now(), message.attemptCount);
+    await this.store.markSent(
+      message.id,
+      this.options.now(),
+      message.attemptCount,
+      receipt ?? undefined
+    );
   }
 
   private async finish(message: OutboundMessage, code: string, dead: boolean): Promise<void> {

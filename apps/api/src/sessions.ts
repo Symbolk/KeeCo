@@ -1,7 +1,8 @@
-import type { SessionTitles } from '@keeco/session';
-import { readingPositionOf } from '@keeco/session';
-import { sessionSubmissionRequestSchema } from '@keeco/contracts';
+import { contentVisible, readingPositionOf, type ReadingPosition } from '@keeco/session';
+import { sessionSubmissionRequestSchema, sessionOfficeScenarioSchema } from '@keeco/contracts';
 import { z } from 'zod';
+import type { SkillService } from '@keeco/skills';
+import { ensureOfficeScenarioSkills } from './office-scenario-skills.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   SessionService,
@@ -14,7 +15,9 @@ import {
   type SessionActorRef,
   type SessionAdmissionStore,
   type SessionMemberRole,
-  type SessionStore
+  type SessionRecord,
+  type SessionStore,
+  type SessionTitles
 } from '@keeco/session';
 
 /**
@@ -46,8 +49,10 @@ const sessionPatchRequestSchema = z.strictObject({
 });
 
 export interface SessionRouteOptions {
-  titles?: SessionTitles;
+  scenarioSkills?: SkillService;
   context?: SessionContextService;
+  /** Title writer that announces renames to other readers; absent = silent store rename. */
+  titles?: SessionTitles;
   service: SessionService;
   store: SessionStore;
   admission: SessionAdmissionStore;
@@ -147,6 +152,40 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     return { ok: true };
   };
 
+  /**
+   * What a fork carries from its source. Later members with a restricted
+   * history window never see the inherited conversation (same rule as the
+   * model context), and the source is named only to readers of the source.
+   */
+  const forkOriginOf = async (
+    scope: { tenantId: string },
+    actor: SessionActorRef,
+    session: SessionRecord,
+    position: ReadingPosition
+  ) => {
+    const origin = session.forkOrigin;
+    if (!origin) return null;
+    const source = await store.getSession(scope, origin.sourceSessionId);
+    const sourceReadable =
+      !!source &&
+      source.lifecycle !== 'tombstoned' &&
+      !!readingPositionOf(
+        source,
+        await store.listMemberships(scope, source.id),
+        actor.type,
+        actor.id
+      );
+    const inherited = contentVisible(position, 'members', 1) ? origin.context : [];
+    return {
+      sourceSessionId: sourceReadable ? origin.sourceSessionId : null,
+      sourceTitle: sourceReadable && source ? source.title : null,
+      throughSeq: origin.throughSeq,
+      messages: inherited
+        .filter((section) => section.role === 'input' || section.role === 'agent')
+        .map((section) => ({ role: section.role, text: section.text }))
+    };
+  };
+
   // ---- T1 entry: drafts and submission recovery -----------------------------------
 
   if (options.context)
@@ -200,6 +239,40 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         throw error;
       }
     });
+
+  // Resolve the shortcut before editing/sending. Admission only receives the
+  // user's visible capability selections and never adds a hidden preset.
+  app.post('/api/v1/session-scenarios/prepare', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return;
+    const parsed = sessionOfficeScenarioSchema.safeParse(request.body);
+    if (!parsed.success)
+      return sendError(request, reply, {
+        status: 422,
+        code: 'invalid_request',
+        message: '场景配置无效。'
+      });
+    if (!options.scenarioSkills)
+      return sendError(request, reply, {
+        status: 503,
+        code: 'scenario_unavailable',
+        message: '配置暂时不可用。'
+      });
+    try {
+      const skills = await ensureOfficeScenarioSkills(
+        options.scenarioSkills,
+        tenantOf(actor),
+        parsed.data
+      );
+      return reply.send({ skills });
+    } catch {
+      return sendError(request, reply, {
+        status: 503,
+        code: 'scenario_preparation_failed',
+        message: '配置加载失败，请重试。'
+      });
+    }
+  });
 
   app.post('/api/v1/session-drafts', async (request, reply) => {
     const actor = requireActor(request, reply);
@@ -365,6 +438,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
     });
     const liveRun = await admission.liveRootRun(scope, sessionId);
+    const origin = await forkOriginOf(scope, actor, session, position);
     return reply.send({
       session: {
         id: session.id,
@@ -377,7 +451,17 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         dispatchPaused: session.dispatchPaused ?? false,
         mainRunId: session.mainRunId,
         createdAt: session.createdAt.toISOString(),
-        updatedAt: session.updatedAt.toISOString()
+        updatedAt: session.updatedAt.toISOString(),
+        ...(origin
+          ? {
+              forkOrigin: {
+                sourceSessionId: origin.sourceSessionId,
+                sourceTitle: origin.sourceTitle,
+                throughSeq: origin.throughSeq,
+                inheritedMessages: origin.messages.length
+              }
+            }
+          : {})
       },
       role: probed.role,
       liveRun,
@@ -400,6 +484,31 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       })),
       eventHead: await store.eventHead(scope, sessionId)
     });
+  });
+
+  // A fork's inherited conversation, shown read-only above its own history.
+  app.get('/api/v1/sessions/:sessionId/fork-origin', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const { sessionId } = request.params as { sessionId: string };
+    const scope = { tenantId: tenantOf(actor) };
+    const probed = await readRole(scope, actor, sessionId);
+    if (!('ok' in probed)) return sendError(request, reply, probed);
+    const session = (await store.getSession(scope, sessionId))!;
+    const position = readingPositionOf(
+      session,
+      await store.listMemberships(scope, sessionId),
+      actor.type,
+      actor.id
+    );
+    const origin = position ? await forkOriginOf(scope, actor, session, position) : null;
+    if (!origin)
+      return sendError(request, reply, {
+        status: 404,
+        code: 'fork_origin_not_found',
+        message: '该会话不是分支。'
+      });
+    return reply.send(origin);
   });
 
   // The durable event tail route lives in session-events.ts (US06): opaque
@@ -516,6 +625,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       action: parsed.data.action,
       expectedControlRevision: parsed.data.expectedControlRevision,
       inputId: parsed.data.inputId,
+      ...(parsed.data.action === 'edit_queued' ? { text: parsed.data.text } : {}),
       scope: parsed.data.scope
     });
     if (!result.ok) return sendError(request, reply, result);

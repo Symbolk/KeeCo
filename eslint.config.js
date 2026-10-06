@@ -8,6 +8,8 @@ export default tseslint.config(
       '**/node_modules/**',
       'public/**',
       '.local/**',
+      // Generated mobile-auth preview bundle (the source workspace is linted separately).
+      'runtime/mobile-auth-build/**',
       // The client workspace and docs site lint with their own pinned toolchain.
       'src/client/**',
       'docs/site/**',
@@ -54,6 +56,7 @@ export default tseslint.config(
         fetch: 'readonly',
         AbortController: 'readonly',
         TextDecoder: 'readonly',
+        structuredClone: 'readonly',
         setTimeout: 'readonly',
         clearTimeout: 'readonly'
       }

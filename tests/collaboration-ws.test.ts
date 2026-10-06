@@ -1,3 +1,4 @@
+import { compatPrincipal } from './helpers/compat-principal.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
@@ -171,6 +172,9 @@ async function makeStack(): Promise<Stack> {
     sessions
   });
   const app = Fastify({ logger: false });
+  app.addHook('onRequest', async (request) => {
+    request.raw.sessionPrincipal = compatPrincipal(SCOPE.tenantId, OWNER);
+  });
   await app.register(websocket, {
     options: {
       handleProtocols: (protocols: Set<string>) =>
@@ -430,10 +434,10 @@ describe('legacy collaboration WebSocket compatibility (session-backed translato
 
   it('maps run control commands with acks and rejection envelopes', async () => {
     const stack = await makeStack();
-    // Trusted-local connections act as the placeholder author 'legacy-web';
+    // The protocol fixture supplies a verified owner principal;
     // minting the session with that owner keeps SessionService.control's
     // effectiveRole check honest instead of special-casing the test.
-    const { handle, sessionId } = await makeCollaboration(stack, 'control lane', 'legacy-web');
+    const { handle, sessionId } = await makeCollaboration(stack, 'control lane', OWNER);
     stack.pool.runs.set('run-x', {
       id: 'run-x',
       status: 'running',
@@ -521,6 +525,11 @@ describe('legacy collaboration WebSocket compatibility (session-backed translato
     );
     const replayed = await second.until((frame) => frame['sequence'] === 2);
     expect(replayed.at(-1)).toMatchObject({ collaborationId: handle, sequence: 2 });
+    expect(
+      replayed
+        .filter((frame) => typeof frame['sequence'] === 'number')
+        .map((frame) => frame['sequence'])
+    ).toEqual([2]);
     second.close();
   });
 

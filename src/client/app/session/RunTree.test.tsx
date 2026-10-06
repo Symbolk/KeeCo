@@ -262,7 +262,9 @@ describe('RunTree approval affordance', () => {
       itemId: 'second'
     };
     const pending = { ...callItem(pendingPayload), itemId: 'pending' };
-    render(<CallActivity items={[first, second, pending]} descendants={[first, second, pending]} />);
+    render(
+      <CallActivity items={[first, second, pending]} descendants={[first, second, pending]} />
+    );
     fireEvent.click(screen.getByRole('button', { name: '检查数据 · 已完成' }));
     expect(screen.getByRole('region', { name: '结果' }).textContent).toContain('first result');
     fireEvent.click(screen.getByRole('button', { name: '整理结果 · 已完成' }));

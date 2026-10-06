@@ -119,9 +119,13 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
       outcome = await decoder.decode(
         channelRequestHostname(request),
         {
-          timestamp: headerString(request.headers['x-lark-request-timestamp']),
+          timestamp: headerString(
+            request.headers[provider === 'dingtalk' ? 'timestamp' : 'x-lark-request-timestamp']
+          ),
           nonce: headerString(request.headers['x-lark-request-nonce']),
-          signature: headerString(request.headers['x-lark-signature']),
+          signature: headerString(
+            request.headers[provider === 'dingtalk' ? 'sign' : 'x-lark-signature']
+          ),
           query: request.query as Record<string, string | string[] | undefined>
         },
         body
@@ -234,6 +238,14 @@ export function registerChannelRoutes(app: FastifyInstance, options: ChannelRout
           status: 'ignored',
           reason: 'identity_unbound'
         });
+      if (error instanceof ChannelError && error.code === 'channel_invalid')
+        return fail(
+          reply,
+          request,
+          400,
+          'invalid_channel_event',
+          'Invalid channel command or message.'
+        );
       if (error instanceof ChannelError && error.code === 'channel_rate_limited') {
         const retryAfterMs = error instanceof ChannelRateLimitError ? error.retryAfterMs : null;
         if (retryAfterMs !== null && retryAfterMs > 0)

@@ -187,23 +187,21 @@ export class LegacyCollaborationResourceService {
       // fact. A mirror hiccup must not fail the verified save — the receipts
       // projection / reconcile drains re-derive the link (same repair
       // authority that already advances document revisions).
-      await this.sessionResources
-        .mirrorResource({
-          collaborationId: r.collaborationId,
-          actorType: automatic ? 'service' : 'human',
-          actorId: automatic ? `run:${automatic.runId}` : actor.userId,
-          // Produced versions (with a run/call or save receipt) are
-          // artifact_delivery; member-added materials join the working set.
-          relation: r.kind === 'material' && !automatic ? 'working_set' : 'artifact_delivery',
-          resourceId: `${source.kind}:${source.id}`,
-          versionRef: `v${source.version}`,
-          digest: source.digest,
-          sourceRef: automatic
-            ? `run:${automatic.runId}:activity:${automatic.activityId}`
-            : `collaboration:${r.collaborationId}:save:${digest.slice(0, 16)}`,
-          ...(automatic ? {} : { reason: 'collaboration resource saved' })
-        })
-        .catch(() => undefined);
+      await this.sessionResources.mirrorResource({
+        collaborationId: r.collaborationId,
+        actorType: automatic ? 'service' : 'human',
+        actorId: automatic ? `run:${automatic.runId}` : actor.userId,
+        // Produced versions (with a run/call or save receipt) are
+        // artifact_delivery; member-added materials join the working set.
+        relation: r.kind === 'material' && !automatic ? 'working_set' : 'artifact_delivery',
+        resourceId: `${source.kind}:${source.id}`,
+        versionRef: `v${source.version}`,
+        digest: source.digest,
+        sourceRef: automatic
+          ? `run:${automatic.runId}:activity:${automatic.activityId}`
+          : `collaboration:${r.collaborationId}:save:${digest.slice(0, 16)}`,
+        ...(automatic ? {} : { reason: 'collaboration resource saved' })
+      });
     }
     return saved;
   }
@@ -219,7 +217,7 @@ export class LegacyCollaborationResourceService {
       !integer(query.limit, 100)
     )
       invalid();
-    return this.store.list({ ...actor }, { ...query, limit: query.limit || 50 });
+    return this.store.list({ ...actor }, { ...query, limit: query.limit ?? 50 });
   }
 
   async history(actor: CollaborationReadActor, collaborationId: string, id: string, before = 0) {

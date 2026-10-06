@@ -15,7 +15,10 @@ export type AgentMemorySource = Pick<CoreMemoryService, 'selfMemory' | 'recallCo
 
 export async function readAgentMemory(
   memory: AgentMemorySource,
-  request: Pick<AgentContextAssemblyRequest, 'principal' | 'scope' | 'reference' | 'signal'>,
+  request: Pick<
+    AgentContextAssemblyRequest,
+    'principal' | 'scope' | 'reference' | 'sessionId' | 'signal'
+  >,
   contexts?: AgentMemoryContexts
 ): Promise<string | null> {
   request.signal?.throwIfAborted();
@@ -29,7 +32,10 @@ export async function readAgentMemory(
     throw new Error('Memory context scope does not match the submitting principal');
   const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
   let text: string;
-  if (request.reference?.kind === 'collaboration') {
+  if (request.sessionId) {
+    // The owner rechecks current Session membership/history before returning memory.
+    text = await memory.recallCoreMemory(actor, request.sessionId);
+  } else if (request.reference?.kind === 'collaboration') {
     // A context reference identifies an outer run, not a collaboration space.
     const outer = await contexts?.getOuterRun(request.reference.id);
     if (

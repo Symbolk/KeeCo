@@ -37,6 +37,7 @@ interface InstallationRow {
   desired_state: PluginInstallationRecord['desiredState'];
   observed_state: PluginInstallationRecord['observedState'];
   control_version: number;
+  effective_version: string | number;
   idempotency_key: string;
   dependency_lock: NonNullable<PluginInstallationRecord['dependencyLock']>;
   activated_at: Date | null;
@@ -75,6 +76,7 @@ function toInstallation(row: InstallationRow): PluginInstallationRecord {
     desiredState: row.desired_state,
     observedState: row.observed_state,
     controlVersion: row.control_version,
+    effectiveVersion: Number(row.effective_version),
     idempotencyKey: row.idempotency_key,
     dependencyLock: row.dependency_lock,
     activatedAt: row.activated_at?.toISOString() ?? null,
@@ -89,7 +91,7 @@ function toInstallation(row: InstallationRow): PluginInstallationRecord {
 const PACKAGE_COLUMNS = `id, tenant_id, source_namespace, package_key, version, digest, content_digest,
   kind, trust, manifest, dependencies, status, created_at`;
 const INSTALLATION_COLUMNS = `id, tenant_id, package_id, scope_kind, scope_id, desired_state,
-  observed_state, control_version, idempotency_key, dependency_lock, activated_at, revoked_at, revoke_reason,
+  observed_state, control_version, effective_version, idempotency_key, dependency_lock, activated_at, revoked_at, revoke_reason,
   last_error, created_at, updated_at`;
 
 /**

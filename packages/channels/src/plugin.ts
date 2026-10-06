@@ -1,8 +1,10 @@
 import { Service, type Context, type Plugin } from '@keeco/cordis';
-import { ChannelError } from './types.js';
+import { ChannelError, type ChannelProvider } from './types.js';
+import { GrantChannelCredentialsReader } from './credential-grant.js';
+import type { ChannelCredentialsReader } from './credentials.js';
 import { ChannelRegistry, type ChannelAdapter, type ChannelEventVerifier } from './registry.js';
 import { InboundService, type InboundServiceOptions } from './inbound.js';
-import type { OutboundDispatcher } from './outbound.js';
+import type { OutboundDispatcher, OutboundEnqueueRequest } from './outbound.js';
 import type { RunCompletionReconciler } from './completion.js';
 
 declare module '@keeco/cordis' {
@@ -26,6 +28,27 @@ export const channelRegistryPlugin: Plugin.Object = {
   }
 };
 
+/**
+ * One channel provider, mounted only after `ctx.credentials` is up. Each
+ * receive or send loads that provider's installation record from the service.
+ */
+export function createCredentialBackedChannelPlugin(
+  provider: ChannelProvider,
+  create: (credentials: ChannelCredentialsReader) => ChannelAdapter
+): Plugin.Object {
+  return {
+    name: `keeco-channel-${provider}`,
+    inject: ['channelRegistry', 'credentials'],
+    apply(ctx) {
+      const adapter = create(new GrantChannelCredentialsReader(ctx.credentials));
+      if (adapter.provider !== provider) {
+        throw new ChannelError('channel_unavailable', 'Channel plugin provider does not match.');
+      }
+      createChannelAdapterPlugin(adapter).apply(ctx, {});
+    }
+  };
+}
+
 /** Individual providers can be unplugged without removing other providers. */
 export function createChannelAdapterPlugin(adapter: ChannelAdapter): Plugin.Object {
   return {
@@ -48,6 +71,7 @@ export function createChannelAdapterPlugin(adapter: ChannelAdapter): Plugin.Obje
       const verifier = decoder as typeof decoder & Partial<ChannelEventVerifier>;
       const guarded: ChannelAdapter = {
         provider: adapter.provider,
+        ...(adapter.capabilities ? { capabilities: adapter.capabilities } : {}),
         ...(decoder
           ? {
               decoder: {
@@ -63,7 +87,18 @@ export function createChannelAdapterPlugin(adapter: ChannelAdapter): Plugin.Obje
             }
           : {}),
         ...(adapter.sender
-          ? { sender: { send: (...args) => enter(() => adapter.sender!.send(...args)) } }
+          ? {
+              sender: {
+                send: (...args) => enter(() => adapter.sender!.send(...args)),
+                ...(adapter.sender.update
+                  ? {
+                      update: (
+                        delivery: Parameters<NonNullable<typeof adapter.sender.update>>[0]
+                      ) => enter(() => adapter.sender!.update!(delivery))
+                    }
+                  : {})
+              }
+            }
           : {})
       };
       const remove = ctx.channelRegistry.registry.register(guarded);
@@ -154,6 +189,17 @@ export class ChannelsHost extends Service {
       scan('reconcile', this.options.reconciler.scanIntervalMs, () =>
         this.options.reconciler!.reconcileOnce()
       );
+  }
+
+  /** Host/plugin callers retain their actor and run routing. All content uses
+   * the durable outbox; no provider fetch is started by this admission. */
+  send(request: OutboundEnqueueRequest): Promise<boolean> {
+    return this.enter(() => {
+      const outbound = this.options.inbound.outbound;
+      if (!outbound)
+        throw new ChannelError('channel_outbound_unavailable', 'Channel outbound is unavailable.');
+      return outbound.enqueue(request);
+    });
   }
 
   close(): Promise<void> {

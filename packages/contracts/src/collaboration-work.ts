@@ -1,3 +1,9 @@
+/**
+ * Historical WorkItem wire formats. Product WorkItem support retired on 2026-10-06.
+ * Retained for legacy data/behavior compatibility; this is not a Session
+ * WorkItem API or evidence of current product support. See
+ * runtime/WORK-ITEM-RETIREMENT.md.
+ */
 import { z } from 'zod';
 
 const id = z.string().trim().min(1).max(160);

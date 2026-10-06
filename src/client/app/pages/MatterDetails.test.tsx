@@ -287,7 +287,7 @@ it('shows the latest goal progress without inventing access to another collabora
   const view = render(page('observer'));
   fireEvent.click(screen.getByRole('button', { name: '关联' }));
   expect(screen.getByText('最新进展：进行中')).toBeTruthy();
-  expect(screen.queryByRole('link', { name: '查看最新协作' })).toBeNull();
+  expect(screen.queryByRole('link', { name: '查看最新会话' })).toBeNull();
   mocks.bindings = [
     {
       ...binding,
@@ -301,8 +301,8 @@ it('shows the latest goal progress without inventing access to another collabora
   ];
   view.rerender(page('observer'));
   expect(screen.getByText(/最新进展：目标已完成/)).toBeTruthy();
-  const link = screen.getByRole('link', { name: '查看最新协作' });
-  expect(link.getAttribute('href')).toBe('/?cid=accessible-collaboration');
+  const link = screen.getByRole('link', { name: '查看最新会话' });
+  expect(link.getAttribute('href')).toBe('/session/accessible-collaboration');
   expect(link.getAttribute('target')).toBe('_blank');
 });
 

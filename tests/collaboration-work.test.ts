@@ -1,3 +1,9 @@
+/**
+ * Historical WorkItem regression coverage. Product WorkItem support retired on 2026-10-06.
+ * Retained for legacy data/behavior compatibility; this is not a Session
+ * WorkItem API or evidence of current product support. See
+ * runtime/WORK-ITEM-RETIREMENT.md.
+ */
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';

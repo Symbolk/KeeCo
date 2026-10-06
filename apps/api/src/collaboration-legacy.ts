@@ -14,15 +14,14 @@ import {
  * the old client's collaboration queries (src/client/shared/api/endpoints.ts
  * collaborationsApi/collaborationRunsApi) translated onto the unified Session
  * surface through the compat layer — no CollaborationService anywhere in this
- * path. Historical rows without a session binding serve read-only verbatim;
+ * path. Unbound history is read-only and subject to its recorded audience;
  * translated handles project session facts into the legacy views; writes that
  * have no unified equivalent (rename on readonly rows, withdrawals) refuse
  * honestly with the retirement notice.
  *
- * Authorization keeps the WS-layer mirror: with identity active the session
- * user must be a non-removed member to read a collaboration; list endpoints
- * are filtered to ACTIVE memberships; trusted-local (no database) has no
- * surface at all and degrades honestly (bounded 503).
+ * Every request requires a verified Session principal and active membership.
+ * Anonymous reads fail 401 even without identity wiring; authenticated reads
+ * without a database return the bounded 503 storage-unavailable response.
  */
 
 const MAIN_THREAD_ID = ':main';
@@ -160,13 +159,19 @@ export function registerCollaborationLegacyRoutes(
 ): void {
   const { monitor, guard } = options;
 
-  /** Session user when identity is active; null on the trusted-local profile. */
+  /** Resolve or require an upstream verified principal; absence always fails 401. */
   const principalOf = async (
     request: FastifyRequest,
     reply: FastifyReply
   ): Promise<SessionPrincipal | null> => {
-    if (!guard) return null;
-    return guard.require(request, reply);
+    const principal = guard ? await guard.require(request, reply) : request.sessionPrincipal;
+    if (!principal) {
+      if (!reply.sent)
+        await flatError(reply, request, 401, 'AUTHENTICATION_REQUIRED', '需要登录。');
+      return null;
+    }
+    request.sessionPrincipal = principal;
+    return principal;
   };
 
   const requireCompat = (reply: FastifyReply): CollaborationCompat | null => {
@@ -206,7 +211,7 @@ export function registerCollaborationLegacyRoutes(
   };
 
   /**
-   * Membership gate for collaboration-scoped reads (any non-removed member).
+   * Membership gate for collaboration-scoped reads (active members only).
    */
   const memberOrForbidden = async (
     request: FastifyRequest,
@@ -215,11 +220,11 @@ export function registerCollaborationLegacyRoutes(
     principal: SessionPrincipal | null,
     resolved: LegacyCollaborationHandle
   ): Promise<boolean> => {
-    if (!principal) return true;
+    if (!principal) return false;
     const member = await compatibility.membershipOf(resolved, 'human', principal.user.id);
     const envelope = compatibility.envelope(resolved);
     if (
-      member &&
+      member?.status === 'active' &&
       envelope.tenantId === principal.user.tenantId &&
       envelope.workspaceId === (options.workspaceId ?? 'default')
     )
@@ -248,14 +253,15 @@ export function registerCollaborationLegacyRoutes(
   const outputDeltasOf = async (
     compatibility: CollaborationCompat,
     resolved: LegacyCollaborationHandle,
-    runIds: readonly string[]
+    runIds: readonly string[],
+    readerId: string
   ): Promise<Map<string, Map<string, LegacyOutputDelta[]>>> => {
     const requested = new Set(runIds);
     const byRun = new Map<string, Map<string, LegacyOutputDelta[]>>();
     if (!requested.size) return byRun;
     let cursor = 0;
     for (;;) {
-      const page = await compatibility.events(resolved, { after: cursor, limit: 500 });
+      const page = await compatibility.events(resolved, { after: cursor, limit: 500, readerId });
       if (!page.events.length) break;
       cursor = page.events.at(-1)!.seq;
       for (const event of page.events) {
@@ -319,26 +325,51 @@ export function registerCollaborationLegacyRoutes(
 
   const runViewsOf = async (
     compatibility: CollaborationCompat,
-    resolved: LegacyCollaborationHandle
-  ): Promise<LegacyRunRecord[]> => compatibility.runRecords(resolved);
+    resolved: LegacyCollaborationHandle,
+    readerId: string
+  ): Promise<LegacyRunRecord[]> =>
+    (await compatibility.canReadHistoricalSnapshot(resolved, readerId))
+      ? compatibility.runRecords(resolved)
+      : [];
+
+  async function* visibleEntries(
+    compat: CollaborationCompat,
+    tenantId: string,
+    options: Parameters<CollaborationCompat['list']>[1]
+  ) {
+    const pageLimit = options?.limit ?? MAX_LIST_LIMIT;
+    let cursor = { ...options, limit: pageLimit };
+    for (;;) {
+      const page = await compat.list(tenantId, cursor);
+      for (const entry of page) yield entry;
+      if (page.length < pageLimit) return;
+      const last = page.at(-1)!;
+      cursor = {
+        ...options,
+        limit: pageLimit,
+        afterUpdatedAt: new Date(last.envelope.updatedAt),
+        afterId: last.handle
+      };
+    }
+  }
 
   // GET /api/self/v1/collaborations?limit → ListResponse<CollaborationView>
   app.get('/api/self/v1/collaborations', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const query = request.query as Record<string, string | undefined>;
     const limit = listLimit(text(query['limit']));
     if (limit === null)
       return flatError(reply, request, 400, 'invalid_query', 'limit must be 1–200');
-    const entries = await compat.list(tenantOf(principal), {
+    const entries = visibleEntries(compat, tenantOf(principal), {
       limit: MAX_LIST_LIMIT,
       workspaceId: options.workspaceId ?? 'default',
       ...(principal ? { memberId: principal.user.id } : {})
     });
     const data: Record<string, unknown>[] = [];
-    for (const entry of entries) {
+    for await (const entry of entries) {
       if (data.length >= limit) break;
       const resolved = await compat.resolve(tenantOf(principal), entry.handle);
       if (!resolved) continue;
@@ -354,7 +385,7 @@ export function registerCollaborationLegacyRoutes(
   // GET /api/self/v1/collaboration?collaborationId → CollaborationView
   app.get('/api/self/v1/collaboration', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const query = request.query as Record<string, string | undefined>;
@@ -376,7 +407,7 @@ export function registerCollaborationLegacyRoutes(
    */
   app.post('/api/self/v1/collaborations/rename', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const body = (request.body ?? {}) as Record<string, unknown>;
@@ -451,7 +482,7 @@ export function registerCollaborationLegacyRoutes(
   // GET /api/self/v1/collaborators?collaborationId → ListResponse<CollaboratorView>
   app.get('/api/self/v1/collaborators', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const query = request.query as Record<string, string | undefined>;
@@ -468,7 +499,7 @@ export function registerCollaborationLegacyRoutes(
   // POST /api/self/v1/collaborators → add a collaborator (legacy wire shape)
   app.post('/api/self/v1/collaborators', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const body = (request.body ?? {}) as Record<string, string | undefined>;
@@ -498,6 +529,7 @@ export function registerCollaborationLegacyRoutes(
         return flatError(reply, request, 403, 'forbidden', 'not allowed to manage collaborators');
     }
     const added = await compat.addParticipant(resolved, {
+      actorId: principal?.user.id,
       principalType: principalType === 'agent' ? 'agent' : 'human',
       principalId,
       role: (['owner', 'coordinator', 'contributor', 'reviewer', 'observer'].includes(role)
@@ -537,7 +569,7 @@ export function registerCollaborationLegacyRoutes(
   // knowledge of a collaboration ID must not create a new membership.
   app.post('/api/self/v1/collaborators/join', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const body = (request.body ?? {}) as Record<string, string | undefined>;
@@ -579,7 +611,7 @@ export function registerCollaborationLegacyRoutes(
   // POST /api/self/v1/collaborators/remove → mark a collaborator removed
   app.post('/api/self/v1/collaborators/remove', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const body = (request.body ?? {}) as Record<string, string | undefined>;
@@ -602,9 +634,12 @@ export function registerCollaborationLegacyRoutes(
         return flatError(reply, request, 403, 'forbidden', 'not allowed to manage collaborators');
     }
     const removed = await compat.removeParticipant(resolved, {
+      actorId: principal?.user.id,
       principalType: principalType === 'agent' ? 'agent' : 'human',
       principalId
     });
+    if (removed.outcome === 'refused')
+      return flatError(reply, request, 403, removed.code, 'not allowed to manage collaborators');
     if (removed.outcome === 'retired')
       return flatError(
         reply,
@@ -637,7 +672,7 @@ export function registerCollaborationLegacyRoutes(
   // GET /api/self/v1/collaboration-threads?collaborationId → main thread view
   app.get('/api/self/v1/collaboration-threads', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const query = request.query as Record<string, string | undefined>;
@@ -673,7 +708,7 @@ export function registerCollaborationLegacyRoutes(
   // GET /api/self/v1/collaboration-messages?collaborationId&threadId&afterSequence
   app.get('/api/self/v1/collaboration-messages', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const query = request.query as Record<string, string | undefined>;
@@ -688,6 +723,7 @@ export function registerCollaborationLegacyRoutes(
     if (!resolved) return reply;
     if (!(await memberOrForbidden(request, reply, compat, principal, resolved))) return reply;
     const messages = await compat.messages(resolved, {
+      readerId: principal?.user.id,
       limit: MAX_LIST_LIMIT,
       afterSeq: afterSequence
     });
@@ -703,7 +739,7 @@ export function registerCollaborationLegacyRoutes(
   // GET /api/self/v1/collaboration-events?collaborationId&afterSequence
   app.get('/api/self/v1/collaboration-events', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const query = request.query as Record<string, string | undefined>;
@@ -716,7 +752,11 @@ export function registerCollaborationLegacyRoutes(
     const resolved = await resolveOr404(request, reply, compat, principal, collaborationId);
     if (!resolved) return reply;
     if (!(await memberOrForbidden(request, reply, compat, principal, resolved))) return reply;
-    const page = await compat.events(resolved, { after: afterSequence, limit: MAX_LIST_LIMIT });
+    const page = await compat.events(resolved, {
+      readerId: principal?.user.id,
+      after: afterSequence,
+      limit: MAX_LIST_LIMIT
+    });
     return {
       data: page.events.map((event) => ({
         eventId: `${event.collaborationId}:${event.seq}`,
@@ -733,7 +773,7 @@ export function registerCollaborationLegacyRoutes(
   // GET /api/self/v1/collaboration-runs?limit → ListResponse<CollaborationSummaryView>
   app.get('/api/self/v1/collaboration-runs', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const query = request.query as Record<string, string | undefined>;
@@ -743,14 +783,14 @@ export function registerCollaborationLegacyRoutes(
     const agentId = text(query['agentId']);
     const afterUpdatedAt = text(query['afterUpdatedAt']);
     const afterId = text(query['afterId']);
-    const entries = await compat.list(tenantOf(principal), {
+    const entries = visibleEntries(compat, tenantOf(principal), {
       limit: MAX_LIST_LIMIT,
       workspaceId: options.workspaceId ?? 'default',
       ...(principal ? { memberId: principal.user.id } : {}),
       ...(afterUpdatedAt && afterId ? { afterUpdatedAt: new Date(afterUpdatedAt), afterId } : {})
     });
     const data: Record<string, unknown>[] = [];
-    for (const entry of entries) {
+    for await (const entry of entries) {
       if (data.length >= limit) break;
       const resolved = await compat.resolve(tenantOf(principal), entry.handle);
       if (!resolved) continue;
@@ -758,7 +798,7 @@ export function registerCollaborationLegacyRoutes(
         const member = await compat.membershipOf(resolved, 'human', principal.user.id);
         if (member?.status !== 'active') continue;
       }
-      const runs = await runViewsOf(compat, resolved);
+      const runs = await runViewsOf(compat, resolved, principal.user.id);
       const latest = runs.at(-1);
       // The summary is a runs projection: handles without any run are outside
       // this endpoint's contract (translated sessions run through the ledger,
@@ -795,7 +835,7 @@ export function registerCollaborationLegacyRoutes(
   // GET /api/self/v1/collaboration-state?collaborationId(&before…&limit)
   app.get('/api/self/v1/collaboration-state', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const query = request.query as Record<string, string | undefined>;
@@ -810,7 +850,7 @@ export function registerCollaborationLegacyRoutes(
     const resolved = await resolveOr404(request, reply, compat, principal, collaborationId);
     if (!resolved) return reply;
     if (!(await memberOrForbidden(request, reply, compat, principal, resolved))) return reply;
-    let runs = await runViewsOf(compat, resolved);
+    let runs = await runViewsOf(compat, resolved, principal.user.id);
     if (beforeCreatedAt && beforeRunId) {
       const boundary = Date.parse(beforeCreatedAt);
       if (Number.isFinite(boundary))
@@ -825,7 +865,8 @@ export function registerCollaborationLegacyRoutes(
     const deltas = await outputDeltasOf(
       compat,
       resolved,
-      page.map((run) => run.id)
+      page.map((run) => run.id),
+      principal.user.id
     );
     const projectedRuns = [];
     for (const run of page)
@@ -855,7 +896,7 @@ export function registerCollaborationLegacyRoutes(
   // GET /api/self/v1/collaboration-run?collaborationId&runId → CollaborationRunView
   app.get('/api/self/v1/collaboration-run', async (request, reply) => {
     const principal = await principalOf(request, reply);
-    if (guard && !principal) return reply;
+    if (!principal) return reply;
     const compat = requireCompat(reply);
     if (!compat) return reply;
     const query = request.query as Record<string, string | undefined>;
@@ -872,7 +913,7 @@ export function registerCollaborationLegacyRoutes(
     const resolved = await resolveOr404(request, reply, compat, principal, collaborationId);
     if (!resolved) return reply;
     if (!(await memberOrForbidden(request, reply, compat, principal, resolved))) return reply;
-    const runs = await runViewsOf(compat, resolved);
+    const runs = await runViewsOf(compat, resolved, principal.user.id);
     const run = runs.find((candidate) => candidate.id === runId);
     if (!run)
       return flatError(reply, request, 404, 'run_not_found', 'no such run in this collaboration');
@@ -883,7 +924,7 @@ export function registerCollaborationLegacyRoutes(
       name: 'collaboration.legacy.run_read',
       message: `Legacy collaboration run read model served (${collaborationId})`
     });
-    const deltas = await outputDeltasOf(compat, resolved, [run.id]);
+    const deltas = await outputDeltasOf(compat, resolved, [run.id], principal.user.id);
     return runViewOf(compat, resolved, run, deltas.get(run.id));
   });
 }

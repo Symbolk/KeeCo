@@ -178,6 +178,8 @@ export const sessionInputStatusSchema = z.enum([
   'runtime_received',
   'applied',
   'processed',
+  'failed',
+  'canceled',
   'rejected',
   'withdrawn',
   'blocked'

@@ -467,11 +467,16 @@ describe('@keeco/skills optimization', () => {
     );
     await fiber;
     const feedback: string[] = [];
+    const provenance: {
+      sourceInputSeq: number | undefined;
+      answeringInputSeq: number | undefined;
+    }[] = [];
     const feedbackUpgrades: ({ id: string; status: string } | undefined)[] = [];
     const admin = new SkillsAdmin(
       root.skills,
       {
-        async send({ content, upgrade }) {
+        async send({ content, upgrade, sourceInputSeq, answeringInputSeq }) {
+          provenance.push({ sourceInputSeq, answeringInputSeq });
           feedback.push(content);
           feedbackUpgrades.push(upgrade);
         }
@@ -483,6 +488,8 @@ describe('@keeco/skills optimization', () => {
     const invocation = {
       actor,
       sessionId: 'collab-1',
+      sourceInputSeq: 1,
+      answeringInputSeq: 3,
       pinnedSkills: [{ skillId: skill.id, revisionId: revision.id }]
     };
     const suite = await admin.createSuite(invocation, {
@@ -515,6 +522,10 @@ describe('@keeco/skills optimization', () => {
     // The confirmation prompt is prose plus the structured upgrade attachment;
     // the decision command vocabulary (同意/拒绝技能升级 <id>) is unchanged.
     expect(feedback.at(-1)).toContain('请由会话所有者在下方确认或拒绝发布');
+    expect(
+      provenance.every((item) => item.sourceInputSeq === 1 && item.answeringInputSeq === 3)
+    ).toBe(true);
+    expect(result.upgrade).toMatchObject({ sourceInputSeq: 1, answeringInputSeq: 3 });
     expect(feedbackUpgrades.at(-1)).toMatchObject({
       id: result.upgrade!.id,
       status: 'pending'

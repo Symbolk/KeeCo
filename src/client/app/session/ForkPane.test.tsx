@@ -61,9 +61,7 @@ describe('ForkPane branch adoption (G3)', () => {
   it('offers no adoption gesture without the right role — the server gate is the authority', async () => {
     api.listSessionSnapshots.mockResolvedValue({ snapshots: [] });
     api.listSessionBranches.mockResolvedValue({ branches: [branch('fork-1', '重写引言')] });
-    render(
-      <ForkPane sessionId="session-1" throughSeq={6} onCreated={vi.fn()} role="viewer" />
-    );
+    render(<ForkPane sessionId="session-1" throughSeq={6} onCreated={vi.fn()} role="viewer" />);
     // Without an onOpen handler the branch title is plain text — the lineage
     // still loads for a viewer, only the adoption gesture is absent.
     await screen.findByText('重写引言');
@@ -77,9 +75,7 @@ describe('ForkPane branch adoption (G3)', () => {
     api.adoptSessionBranch
       .mockRejectedValueOnce(new Error('网络中断'))
       .mockResolvedValueOnce({ outcome: 'adopted', forkSessionId: 'fork-1' });
-    render(
-      <ForkPane sessionId="session-1" throughSeq={6} onCreated={vi.fn()} role="owner" />
-    );
+    render(<ForkPane sessionId="session-1" throughSeq={6} onCreated={vi.fn()} role="owner" />);
     fireEvent.click(await screen.findByRole('button', { name: '采纳' }));
     await screen.findByText('网络中断');
     // No adopted marker was minted client-side.
@@ -87,17 +83,13 @@ describe('ForkPane branch adoption (G3)', () => {
     fireEvent.click(screen.getByRole('button', { name: '采纳' }));
     await screen.findByText('已采纳');
     expect(api.adoptSessionBranch).toHaveBeenCalledTimes(2);
-    await waitFor(() =>
-      expect(screen.queryByRole('button', { name: '采纳' })).toBeNull()
-    );
+    await waitFor(() => expect(screen.queryByRole('button', { name: '采纳' })).toBeNull());
   });
 
   it('a lineage read failure never blocks the creation pane', async () => {
     api.listSessionSnapshots.mockResolvedValue({ snapshots: [] });
     api.listSessionBranches.mockRejectedValue(new Error('offline'));
-    render(
-      <ForkPane sessionId="session-1" throughSeq={6} onCreated={vi.fn()} role="owner" />
-    );
+    render(<ForkPane sessionId="session-1" throughSeq={6} onCreated={vi.fn()} role="owner" />);
     await screen.findByRole('button', { name: '建立分支' });
     expect(screen.queryByRole('button', { name: '采纳' })).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();

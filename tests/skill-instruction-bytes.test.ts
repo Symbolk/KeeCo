@@ -813,3 +813,83 @@ describe('skill instruction reads: bounded proof/open/close and first-cause lock
     expect(watch.failure).toContain('byte source release failed');
   });
 });
+
+describe('pinned Skill Hub references and scripts', () => {
+  it('reads exact manifest paths through tenant artifacts without executing scripts', async () => {
+    const plane = await makePlane(TENANT_A);
+    const text = '# approved skill';
+    const reference = 'r'.repeat(70_000); // assets may exceed the entry-only 64KiB cap
+    const script = 'throw new Error("MUST NOT EXECUTE");';
+    const assets = [
+      { path: 'SKILL.md', kind: 'instruction' as const, mediaType: 'text/markdown', text },
+      {
+        path: 'references/manual.txt',
+        kind: 'reference' as const,
+        mediaType: 'text/plain',
+        text: reference
+      },
+      {
+        path: 'scripts/helper.js',
+        kind: 'code' as const,
+        mediaType: 'text/javascript',
+        text: script
+      }
+    ];
+    for (const asset of assets)
+      await plane.artifacts.put({
+        tenantId: TENANT_A,
+        name: asset.path,
+        mediaType: asset.mediaType,
+        content: chunksOf(encoder.encode(asset.text)),
+        createdBy: ACTOR
+      });
+    const { revision } = await plane.skills.publishRevision({
+      tenantId: TENANT_A,
+      skillId: plane.skillId,
+      actor: ACTOR,
+      manifest: v2Manifest(text, {
+        assets: assets.map((asset) => ({
+          path: asset.path,
+          kind: asset.kind,
+          mediaType: asset.mediaType,
+          contentDigest: sha256Digest(asset.text),
+          sizeBytes: encoder.encode(asset.text).length
+        }))
+      })
+    });
+    const pinned = {
+      manifestDigest: revision.manifestDigest!,
+      entryContentDigest: sha256Digest(text)
+    };
+    expect(
+      await plane.skills.readInstruction(TENANT_A, revision.id, {
+        path: 'references/manual.txt',
+        pinned
+      })
+    ).toMatchObject({ text: reference, entry: { contentDigest: sha256Digest(reference) } });
+    expect(
+      await plane.skills.readInstruction(TENANT_A, revision.id, {
+        path: 'scripts/helper.js',
+        pinned
+      })
+    ).toMatchObject({ text: script });
+    await expect(
+      plane.skills.readInstruction(TENANT_A, revision.id, { path: '../secrets', pinned })
+    ).rejects.toMatchObject({ code: 'skill_bytes_missing' });
+    await expect(
+      plane.skills.readInstruction(TENANT_A, revision.id, {
+        path: 'references/missing.txt',
+        pinned
+      })
+    ).rejects.toMatchObject({ code: 'skill_bytes_missing' });
+    await expect(
+      plane.skills.readInstruction(TENANT_B, revision.id, { path: 'scripts/helper.js', pinned })
+    ).rejects.toMatchObject({ code: 'revision_not_found' });
+    await expect(
+      plane.skills.readInstruction(TENANT_A, revision.id, {
+        path: 'references/manual.txt',
+        pinned: { ...pinned, manifestDigest: sha256Digest('tampered') }
+      })
+    ).rejects.toMatchObject({ code: 'skill_bytes_missing' });
+  });
+});

@@ -1,3 +1,4 @@
+import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 import { randomBytes, createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -95,6 +96,7 @@ suite('generic Cordis installation business and management closure', () => {
       ])
     );
     await lifecycle.store.sealContentDigest('test', pkg.id, content.contentDigest);
+    await approvePluginFixture(pool, 'test', pkg.id);
     const options = { pool, bootstrap, lifecycle };
     const catalog = new CordisNativeCatalog(options, null);
     const management = new CordisNativeManagement(options, platform);
@@ -130,6 +132,7 @@ suite('generic Cordis installation business and management closure', () => {
           ])
         );
         await lifecycle.store.sealContentDigest('test', other.id, bytes.contentDigest);
+        await approvePluginFixture(pool, 'test', other.id);
         packageId = other.id;
       }
       const item = (
@@ -182,7 +185,7 @@ suite('generic Cordis installation business and management closure', () => {
           publicationId: owned.generation.publicationId,
           plugin: {
             installationId: id,
-            installationControlVersion: owned.installation.controlVersion,
+            installationControlVersion: owned.installation.effectiveVersion!,
             packageKey: owned.pkg.packageKey,
             packageVersion: owned.pkg.version,
             packageDigest: owned.pkg.digest,
@@ -222,6 +225,26 @@ suite('generic Cordis installation business and management closure', () => {
     return { ...options, platform, pkg, catalog, actor, management, install, target, command };
   }
 
+  it('a rejected configure consumes only the operation CAS and preserves an already bound call', async () => {
+    const s = await setup();
+    const item = await s.install('rejected-config');
+    const command = await s.command(item.id);
+    const before = (await s.lifecycle.store.findInstallation('test', item.id))!;
+    await expect(
+      s.lifecycle.service.configure({
+        tenantId: 'test',
+        installationId: item.id,
+        expectedControlVersion: before.controlVersion,
+        idempotencyKey: 'bad-config',
+        configurationAsset: '- id: math\n  config:\n    factor: invalid\n'
+      })
+    ).rejects.toMatchObject({ fact: { code: 'entry-unresolvable' } });
+    const after = (await s.lifecycle.store.findInstallation('test', item.id))!;
+    expect(after.controlVersion).toBeGreaterThan(before.controlVersion);
+    expect(after.effectiveVersion).toBe(before.effectiveVersion);
+    expect(await s.target.execute(command)).toMatchObject({ outcome: 'succeeded' });
+  });
+
   it('failed version candidates preserve package and desired/effective configuration; disabled upgrades stay disabled', async () => {
     const s = await setup();
     const item = await s.install('version-failure', '- id: math\n  config:\n    factor: 3\n');
@@ -253,6 +276,7 @@ suite('generic Cordis installation business and management closure', () => {
         ])
       );
       await s.lifecycle.store.sealContentDigest('test', pkg.id, content.contentDigest);
+      await approvePluginFixture(s.pool, 'test', pkg.id);
       return pkg;
     };
     const bad = await register(

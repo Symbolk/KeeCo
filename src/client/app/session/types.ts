@@ -46,6 +46,21 @@ export interface SessionView {
   mainRunId: string | null;
   createdAt: string;
   updatedAt: string;
+  /** Present on a fork; the source is named only to its readers. */
+  forkOrigin?: {
+    sourceSessionId: string | null;
+    sourceTitle: string | null;
+    throughSeq: number;
+    inheritedMessages: number;
+  };
+}
+
+/** GET /api/v1/sessions/:sessionId/fork-origin */
+export interface SessionForkOriginView {
+  sourceSessionId: string | null;
+  sourceTitle: string | null;
+  throughSeq: number;
+  messages: { role: 'input' | 'agent'; text: string }[];
 }
 
 export type SessionInputKind = 'advance' | 'steer' | 'queue' | 'context';
@@ -56,6 +71,8 @@ export type SessionInputStatus =
   | 'runtime_received'
   | 'applied'
   | 'processed'
+  | 'failed'
+  | 'canceled'
   | 'scheduled'
   | 'claimed'
   | 'attached'

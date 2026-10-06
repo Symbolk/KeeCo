@@ -132,6 +132,23 @@ it.skipIf(!existsSync(configPath))(
             artifacts: [pin]
           }
         });
+      const injected = await app.inject({
+        method: 'POST',
+        url: '/api/v1/plugin-market/compositions/publications',
+        headers,
+        payload: {
+          entries: [
+            {
+              id: 'published-monitor',
+              name: module.name,
+              config: { nested: [{ __jsExpr: 'process.exit(1)' }] }
+            }
+          ],
+          deployment: { apiEntryIds: ['published-monitor'], workerEntryIds: ['published-monitor'] },
+          artifacts: [pin]
+        }
+      });
+      expect(injected.statusCode).toBe(400);
       const first = await save(32);
       expect(first.statusCode).toBe(201);
       const firstId = first.json().publicationId as string;

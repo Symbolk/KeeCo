@@ -52,6 +52,12 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   ['team-spaces', '团队空间', '提供团队空间成员关系与资源范围。', ['身份', '团队']],
   ['document', 'Document', '保存文档版本、提案与可核对的修改回执。', ['文档', '协作']],
   ['office', 'Office', '在 Document 中创建、检查和修改 Office 文件。', ['文档', 'Office']],
+  [
+    'credentials',
+    '凭据',
+    '按插件与安装地址保存密封凭据。配置面只看到是否已配置。',
+    ['凭据', '渠道']
+  ],
   ['channel-registry', '渠道注册', '管理渠道适配器的注册、替换与撤销。', ['渠道', '连接']],
   ['feishu-channel', '飞书渠道', '接收并发送已授权的飞书消息。', ['渠道', '飞书']],
   ['wecom-channel', '企业微信渠道', '接收并发送已授权的企业微信消息。', ['渠道', '企业微信']],

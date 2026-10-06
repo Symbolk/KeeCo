@@ -1,3 +1,4 @@
+import { compatPrincipal } from './helpers/compat-principal.js';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { randomBytes } from 'node:crypto';
@@ -20,6 +21,12 @@ describePg('durable document review notes', () => {
     const schema = `document_collab_${randomBytes(8).toString('hex')}`;
     const pool = createPool({ ...config.database, schema }, () => {});
     const app = Fastify();
+    app.addHook('onRequest', async (request) => {
+      request.sessionPrincipal = compatPrincipal(
+        'tenant',
+        String(request.headers['x-test-user'] || 'owner')
+      );
+    });
     const actor = { tenantId: 'tenant', userId: 'owner' };
     try {
       await pool.query(`CREATE SCHEMA "${schema}"`);

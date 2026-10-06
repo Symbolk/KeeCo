@@ -334,9 +334,14 @@ describe('PublishedCodeRecovery', () => {
     // ambient edge to the host's single symlinked instance.
     expect(mod.probe).toBe('alpha/staged-beta/host-1.2.3');
 
-    // A second loader with the same pins reuses the stage marker instead of
-    // rebuilding (idempotent staging over one store root).
-    const reuse = recovery(fixture);
+    // A new process re-verifies the archive and rebuilds its own stage; it
+    // therefore needs the same explicit ambient dependency resolver.
+    const reuse = recovery(fixture, {
+      resolveHostPackage: async (name) => {
+        if (name === '@example/host-lib') return hostDir;
+        throw new Error(`unexpected host resolve: ${name}`);
+      }
+    });
     await reuse.stage();
     const again = (await reuse.importModule('@keeco/alpha')) as { probe: string };
     expect(again.probe).toBe('alpha/staged-beta/host-1.2.3');
@@ -396,6 +401,48 @@ describe('PublishedCodeRecovery', () => {
     const loader = recovery(fixture, { resolveHostPackage: async () => hostDir });
     await expect(loader.stage()).rejects.toThrow(/host instance is incompatible/i);
   });
+
+  it('imports an exact npm alias using the pinned host package identity', async () => {
+    const fixture = await recoveryFixture([
+      {
+        name: '@keeco/alpha',
+        version: '1.0.0',
+        dependencies: { 'host-alias': 'npm:@example/host-lib@1.2.3' },
+        entry: "export { tag } from 'host-alias';\n"
+      }
+    ]);
+    const hostDir = await buildHostPackage(
+      fixture.root,
+      '@example/host-lib',
+      '1.2.3',
+      "export const tag = 'aliased';\n"
+    );
+    const loader = recovery(fixture, {
+      resolveHostPackage: async (name) => {
+        expect(name).toBe('host-alias');
+        return hostDir;
+      }
+    });
+    await loader.stage();
+    expect((await loader.importModule('@keeco/alpha')).tag).toBe('aliased');
+  });
+
+  it.each([
+    ['npm:@example/host-lib@^1.2.3', '@example/host-lib', '1.2.3', /requires exact versions/],
+    ['npm:@example/host-lib@1.2.3', '@example/other', '1.2.3', /host instance is incompatible/i],
+    ['npm:@example/host-lib@1.2.3', '@example/host-lib', '1.2.4', /host instance is incompatible/i]
+  ])(
+    'refuses incompatible npm alias %s with host %s@%s',
+    async (declared, name, version, error) => {
+      const fixture = await recoveryFixture([
+        { name: '@keeco/alpha', version: '1.0.0', dependencies: { 'host-alias': declared } }
+      ]);
+      const hostDir = await buildHostPackage(fixture.root, name, version, 'export {};\n');
+      await expect(
+        recovery(fixture, { resolveHostPackage: async () => hostDir }).stage()
+      ).rejects.toThrow(error);
+    }
+  );
 
   it('refuses a non-exact dependency version at manifest-facts time', async () => {
     const fixture = await recoveryFixture([

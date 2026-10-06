@@ -34,6 +34,7 @@ interface ResourceLinkRow {
   source_ref: string;
   audience: SessionResourceLink['audience'];
   source_input_seq: string | number | null;
+  answering_input_seq: string | number | null;
   linked_at: Date;
   unlinked_at: Date | null;
 }
@@ -47,6 +48,9 @@ const toLink = (row: ResourceLinkRow): SessionResourceLink => ({
   sourceRef: row.source_ref,
   audience: row.audience,
   ...(row.source_input_seq != null ? { sourceInputSeq: Number(row.source_input_seq) } : {}),
+  ...(row.answering_input_seq != null
+    ? { answeringInputSeq: Number(row.answering_input_seq) }
+    : {}),
   linkedAt: row.linked_at.toISOString(),
   unlinkedAt: row.unlinked_at === null ? null : row.unlinked_at.toISOString()
 });
@@ -60,6 +64,7 @@ interface SurfaceRow {
   components: SessionSurface['components'];
   source_call_id: string | null;
   source_input_seq: string | number | null;
+  answering_input_seq: string | number | null;
   audience: SessionSurface['audience'];
   actions: SessionSurface['actions'];
 }
@@ -73,6 +78,9 @@ const toSurface = (row: SurfaceRow): SessionSurface => ({
   components: row.components,
   ...(row.source_call_id !== null ? { sourceCallId: row.source_call_id } : {}),
   ...(row.source_input_seq != null ? { sourceInputSeq: Number(row.source_input_seq) } : {}),
+  ...(row.answering_input_seq != null
+    ? { answeringInputSeq: Number(row.answering_input_seq) }
+    : {}),
   audience: row.audience ?? 'members',
   actions: row.actions
 });
@@ -80,6 +88,7 @@ const toSurface = (row: SurfaceRow): SessionSurface => ({
 interface ManifestRow {
   tenant_id: string;
   source_input_seq: string | number | null;
+  answering_input_seq: string | number | null;
   approved_by: string | null;
   id: string;
   session_id: string;
@@ -113,6 +122,7 @@ const toActionIntent = (row: ActionIntentRow): SurfaceActionClaim => ({
 
 const toManifest = (row: ManifestRow): DeliveryManifest => ({
   sourceInputSeq: row.source_input_seq == null ? null : Number(row.source_input_seq),
+  answeringInputSeq: row.answering_input_seq == null ? null : Number(row.answering_input_seq),
   manifestId: row.id,
   approvedBy: row.approved_by,
   sessionId: row.session_id,
@@ -135,8 +145,8 @@ export class PgSessionResourceStore
   ): Promise<{ outcome: 'linked' | 'duplicate'; link: SessionResourceLink }> {
     const inserted = await this.pool.query<ResourceLinkRow>(
       `INSERT INTO session_resource_links
-         (id, tenant_id, session_id, relation, resource_id, version_ref, source_ref, audience, linked_at, source_input_seq)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+         (id, tenant_id, session_id, relation, resource_id, version_ref, source_ref, audience, linked_at, source_input_seq, answering_input_seq)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
        ON CONFLICT (session_id, relation, resource_id, version_ref, source_ref) DO NOTHING
        RETURNING *`,
       [
@@ -149,7 +159,8 @@ export class PgSessionResourceStore
         input.sourceRef,
         input.audience,
         input.now,
-        input.sourceInputSeq ?? null
+        input.sourceInputSeq ?? null,
+        input.answeringInputSeq ?? null
       ]
     );
     if ((inserted.rowCount ?? 0) === 1) {
@@ -281,6 +292,7 @@ export class PgSessionResourceStore
     components: SessionSurface['components'];
     sourceCallId?: string;
     sourceInputSeq?: number;
+    answeringInputSeq?: number;
     audience?: SessionSurface['audience'];
     actions: SessionSurface['actions'];
     now: Date;
@@ -288,8 +300,8 @@ export class PgSessionResourceStore
     const inserted = await this.pool.query<SurfaceRow>(
       `INSERT INTO session_surfaces
          (surface_id, tenant_id, session_id, schema_version, renderer_key, data_revision,
-          components, source_call_id, actions, created_at, updated_at, source_input_seq, audience)
-       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $10, $11, $12)
+          components, source_call_id, actions, created_at, updated_at, source_input_seq, audience, answering_input_seq)
+       VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10, $10, $11, $12, $13)
        ON CONFLICT (surface_id) DO NOTHING RETURNING *`,
       [
         row.surfaceId,
@@ -303,7 +315,8 @@ export class PgSessionResourceStore
         JSON.stringify(row.actions),
         row.now,
         row.sourceInputSeq ?? null,
-        row.audience ?? 'members'
+        row.audience ?? 'members',
+        row.answeringInputSeq ?? null
       ]
     );
     if ((inserted.rowCount ?? 0) === 1) return toSurface(inserted.rows[0]!);
@@ -498,12 +511,13 @@ export class PgSessionResourceStore
     items: DeliveryManifest['items'];
     targets: DeliveryManifest['targets'];
     sourceInputSeq?: number | null;
+    answeringInputSeq?: number | null;
     now: Date;
   }): Promise<DeliveryManifest> {
     await this.pool.query(
       `INSERT INTO session_delivery_manifests
-         (id, tenant_id, session_id, items, targets, status, receipts, created_at, updated_at,source_input_seq)
-       VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, 'draft', '[]'::jsonb, $6, $6,$7)
+         (id, tenant_id, session_id, items, targets, status, receipts, created_at, updated_at,source_input_seq,answering_input_seq)
+       VALUES ($1, $2, $3, $4::jsonb, $5::jsonb, 'draft', '[]'::jsonb, $6, $6,$7,$8)
        ON CONFLICT (id) DO NOTHING`,
       [
         row.manifestId,
@@ -512,7 +526,8 @@ export class PgSessionResourceStore
         JSON.stringify(row.items),
         JSON.stringify(row.targets),
         row.now,
-        row.sourceInputSeq ?? null
+        row.sourceInputSeq ?? null,
+        row.answeringInputSeq ?? null
       ]
     );
     const existing = await this.pool.query<ManifestRow>(

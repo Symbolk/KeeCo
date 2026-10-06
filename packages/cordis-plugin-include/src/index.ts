@@ -1,4 +1,11 @@
-import { EntryGroup, EntryTree, isJsExpr, type EntryOptions } from '@keeco/cordis-plugin-loader';
+import {
+  EntryGroup,
+  EntryTree,
+  cloneLoaderConfig,
+  createJsExpr,
+  isJsExpr,
+  type EntryOptions
+} from '@keeco/cordis-plugin-loader';
 import { Context, Service } from '@keeco/cordis';
 import { extname } from 'node:path';
 import { access, constants, readFile, rename, writeFile } from 'node:fs/promises';
@@ -9,7 +16,7 @@ import * as yaml from 'js-yaml';
 const JsExpr = new yaml.Type('tag:yaml.org,2002:js', {
   kind: 'scalar',
   resolve: (data) => typeof data === 'string',
-  construct: (data) => ({ __jsExpr: data }),
+  construct: (data) => createJsExpr(String(data)),
   predicate: isJsExpr,
   represent: (data) => data['__jsExpr']
 });
@@ -60,7 +67,7 @@ export function applyEntryPatches(
   warn: (message: string, ...args: any[]) => void
 ): EntryOptions[] {
   if (!patches?.length) return [...data];
-  data = structuredClone(data);
+  data = cloneLoaderConfig(data);
 
   const entryMap = new Map<string, EntryOptions>();
   const buildMap = (entries: EntryOptions[]) => {

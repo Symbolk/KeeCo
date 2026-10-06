@@ -1,13 +1,6 @@
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { App, Button, Drawer, Grid, Layout, Modal, Popover, Tooltip } from 'antd';
-import {
-  BookOpen,
-  Database,
-  Menu,
-  PanelLeft,
-  UserRound,
-  type LucideIcon
-} from 'lucide-react';
+import { BookOpen, Database, Menu, PanelLeft, UserRound, type LucideIcon } from 'lucide-react';
 import {
   useEffect,
   useLayoutEffect,

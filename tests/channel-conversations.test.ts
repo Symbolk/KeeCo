@@ -110,6 +110,33 @@ const BASE_REQUEST = {
 };
 
 describe('channel conversation starter over unified sessions (US11)', () => {
+  it('submits /run arguments with the existing channel authority and preserves unknown commands', async () => {
+    const h = harness();
+    await h.starter.startConversation({ ...BASE_REQUEST, message: '/run inspect the repository' });
+    expect(h.port.submitted[0]).toMatchObject({
+      prompt: 'inspect the repository',
+      actorType: 'service'
+    });
+    const other = harness();
+    await other.starter.startConversation({ ...BASE_REQUEST, message: '/custom instructions' });
+    expect(other.port.submitted[0]?.prompt).toBe('/custom instructions');
+    await expect(
+      h.starter.startConversation({ ...BASE_REQUEST, message: '/run' })
+    ).rejects.toMatchObject({ code: 'channel_invalid' });
+  });
+
+  it('routes /queue through the Session queue instead of starting a second execution', async () => {
+    const h = harness();
+    await h.starter.startConversation(BASE_REQUEST);
+    await h.starter.startConversation({
+      ...BASE_REQUEST,
+      commandId: 'next',
+      requestKey: 'next',
+      message: '/queue next task'
+    });
+    expect(h.port.submitted).toHaveLength(1);
+  });
+
   it('ports the legacy title derivation', () => {
     expect(collaborationTitleFromMessage('  hello\n world \u0007  ')).toBe('hello world');
     expect(collaborationTitleFromMessage('   ')).toBe('New conversation');
@@ -257,9 +284,9 @@ describe('channel conversation starter over unified sessions (US11)', () => {
 });
 
 describe('preflight service-actor gate (US11 internal lanes)', () => {
-  it('a service actor with no plugin authority passes the gate; plugin requests stay refused', async () => {
+  it('a service actor requires a durable binding; plugin requests stay refused', async () => {
     // The REAL adapter over a bare in-memory ledger (no model resolver):
-    // refusals past the gate are honest model_unavailable, which lets the
+    // refusals past the gate require a durable execution binding, which lets the
     // test pin the GATE ordering itself rather than a fake binding.
     const runStore = new InMemoryRunStore();
     const runs = new AgentRunService({
@@ -282,14 +309,14 @@ describe('preflight service-actor gate (US11 internal lanes)', () => {
       authorityCeiling: { tenantId: SCOPE.tenantId, workspaceId: SCOPE.workspaceId }
     };
     // No plugins: the lane is admitted past the actor gate (the later
-    // model_unavailable is the honest no-resolver refusal, NOT the gate).
+    // missing_execution_binding is the durable-authority refusal).
     const admitted = await port.preflight({
       idempotencyKey: 'gate:service:no-plugins',
       prompt: 'p',
       actor: laneActor,
       plugins: []
     });
-    expect(admitted).toMatchObject({ ok: false, reason: 'model_unavailable' });
+    expect(admitted).toMatchObject({ ok: false, reason: 'missing_execution_binding' });
     // With plugins: the gate itself refuses — plugin selection is a human
     // consent surface; no lane expands it on its own.
     const refused = await port.preflight({

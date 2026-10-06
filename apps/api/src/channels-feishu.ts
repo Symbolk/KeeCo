@@ -1,12 +1,28 @@
 import { createCipheriv, createDecipheriv, createHash, timingSafeEqual } from 'node:crypto';
 import {
   ChannelError,
+  ConfirmedDeliveryRejection,
+  channelCapabilities,
+  splitChannelText,
+  validateFeishuCardV2,
+  validateChannelContent,
+  type ChannelContent,
+  type FeishuCardV2,
+  type OutboundReceipt,
   type ChannelAdapter,
   type ChannelCredentialsReader,
   type ChannelDecodeOutcome,
   type ChannelEventHeaders,
   type InboundMessage
 } from '@keeco/channels';
+import {
+  channelRequestJson,
+  deliveryText,
+  jsonPost,
+  requireZeroCode,
+  sendChannelParts,
+  type ChannelDeliveryBody
+} from './channel-delivery.js';
 
 /**
  * Feishu channel adapter (P19 batches 34/35) — a fidelity port of the legacy
@@ -339,12 +355,137 @@ export function encryptFeishuEvent(plaintext: string, encryptKey: string): strin
 
 export interface FeishuChannelAdapterOptions {
   credentials: ChannelCredentialsReader;
+  apiBase?: string;
+}
+
+/** All generated cards use the current JSON 2.0 envelope and behaviors. */
+export function renderFeishuCard(content: ChannelContent): FeishuCardV2 {
+  content = validateChannelContent(content);
+  if (content.type === 'card') return validateFeishuCardV2(content.card);
+  if (content.type === 'text') throw new Error('invalid_request');
+  return validateFeishuCardV2({
+    schema: '2.0',
+    config: { update_multi: true },
+    ...(content.type === 'genui'
+      ? { header: { title: { tag: 'plain_text', content: content.title } } }
+      : {}),
+    body: {
+      elements:
+        content.type === 'markdown'
+          ? [{ tag: 'markdown', content: content.text }]
+          : [
+              { tag: 'markdown', content: content.summary || content.title },
+              {
+                tag: 'button',
+                type: 'primary',
+                text: { tag: 'plain_text', content: '打开交互页面' },
+                behaviors: [{ type: 'open_url', default_url: content.url }]
+              }
+            ]
+    }
+  });
+}
+
+async function feishuTenantToken(
+  credentials: { appId: string; appSecret: string },
+  apiBase: string
+): Promise<string> {
+  const result = await channelRequestJson(
+    apiBase + '/open-apis/auth/v3/tenant_access_token/internal',
+    jsonPost({ app_id: credentials.appId, app_secret: credentials.appSecret }),
+    'token'
+  );
+  if (
+    result['code'] !== 0 ||
+    typeof result['tenant_access_token'] !== 'string' ||
+    !result['tenant_access_token']
+  )
+    throw new ConfirmedDeliveryRejection('delivery_failed');
+  return result['tenant_access_token'];
+}
+
+export async function sendFeishuMessage(
+  credentials: { appId: string; appSecret: string },
+  delivery: ChannelDeliveryBody,
+  apiBase = 'https://open.feishu.cn'
+): Promise<OutboundReceipt> {
+  const text = deliveryText(delivery);
+  const destination = delivery.providerConversation.trim();
+  const type = destination.startsWith('user:') ? 'open_id' : 'chat_id';
+  const receiveId = destination.replace(/^(?:user:|chat:)/, '');
+  if (!receiveId) throw new Error('invalid_request');
+  const content = delivery.content;
+  const parts =
+    content?.type === 'card' || content?.type === 'genui'
+      ? [{ msg_type: 'interactive', content: JSON.stringify(renderFeishuCard(content)) }]
+      : splitChannelText(text, 12_000).map((part) => ({
+          msg_type: content?.type === 'markdown' ? 'interactive' : 'text',
+          content: JSON.stringify(
+            content?.type === 'markdown'
+              ? renderFeishuCard({ type: 'markdown', text: part })
+              : { text: part }
+          )
+        }));
+  const token = await feishuTenantToken(credentials, apiBase);
+  const messageIds: string[] = [];
+  await sendChannelParts(parts, async (part) => {
+    const result = await channelRequestJson(
+      apiBase + '/open-apis/im/v1/messages?receive_id_type=' + type,
+      jsonPost({ receive_id: receiveId, ...part }, { authorization: 'Bearer ' + token })
+    );
+    requireZeroCode(result, 'code');
+    const data = result['data'] as { message_id?: unknown } | undefined;
+    if (typeof data?.message_id !== 'string' || !data.message_id)
+      throw new Error('delivery_failed');
+    messageIds.push(data.message_id);
+  });
+  return { messageIds };
+}
+
+export async function updateFeishuCard(
+  credentials: { appId: string; appSecret: string },
+  messageId: string,
+  content: ChannelContent,
+  apiBase = 'https://open.feishu.cn'
+): Promise<void> {
+  if (!messageId.trim()) throw new Error('invalid_request');
+  const card = renderFeishuCard(content);
+  const token = await feishuTenantToken(credentials, apiBase);
+  const result = await channelRequestJson(
+    apiBase + '/open-apis/im/v1/messages/' + encodeURIComponent(messageId),
+    {
+      ...jsonPost({ content: JSON.stringify(card) }, { authorization: 'Bearer ' + token }),
+      method: 'PATCH'
+    }
+  );
+  requireZeroCode(result, 'code');
 }
 
 export function createFeishuChannelAdapter(options: FeishuChannelAdapterOptions): ChannelAdapter {
   const { credentials } = options;
   return {
     provider: 'feishu',
+    capabilities: channelCapabilities('feishu'),
+    sender: {
+      async update(delivery) {
+        const view = await credentials.resolve('feishu');
+        if (!view || !view.appId.trim() || !view.appSecret.trim() || !delivery.content)
+          throw new ChannelError(
+            'channel_event_credentials',
+            'Feishu card update credentials or content are incomplete.'
+          );
+        await updateFeishuCard(view, delivery.messageId, delivery.content, options.apiBase);
+      },
+      async send(delivery) {
+        const view = await credentials.resolve('feishu');
+        if (!view || !view.appId.trim() || !view.appSecret.trim())
+          throw new ChannelError(
+            'channel_event_credentials',
+            'Feishu sending credentials are incomplete.'
+          );
+        return sendFeishuMessage(view, delivery, options.apiBase);
+      }
+    },
     decoder: {
       async decode(
         _hostname: string,

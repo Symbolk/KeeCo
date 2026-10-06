@@ -175,6 +175,55 @@ const eventsOf = async (c: Ctx, sessionId: string) =>
   (await c.store.listEvents(scope, sessionId, { limit: 1000 })).events;
 
 describePg('US06 goal continuation', () => {
+  it.each(['goal.woken', 'goal.stopped'])(
+    'rolls back final wake, stop fact and goal CAS when %s fails',
+    async (failedEvent) => {
+      const pool = await freshSchema('goal_atomic');
+      const c = ctx(pool);
+      const sessionId = await seedSession(c);
+      const goal = await seedGoal(c, sessionId, 'atomic', { quota: { maxWakes: 1 } });
+      await pool.query(`CREATE FUNCTION refuse_wake() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.type='${failedEvent}' THEN RAISE EXCEPTION 'injected wake failure'; END IF; RETURN NEW; END $$`);
+      await pool.query(
+        'CREATE TRIGGER refuse_wake BEFORE INSERT ON session_events FOR EACH ROW EXECUTE FUNCTION refuse_wake()'
+      );
+      expect((await c.continuation.wakeDue())[0]?.outcome).toBe('error');
+      expect((await c.store.getGoal(scope, sessionId, goal.id))?.revision).toBe(goal.revision);
+      expect(
+        (await eventsOf(c, sessionId)).filter((e) =>
+          ['goal.woken', 'goal.stopped'].includes(e.type)
+        )
+      ).toHaveLength(0);
+      await pool.query('DROP TRIGGER refuse_wake ON session_events');
+      expect((await c.continuation.wakeDue())[0]?.outcome).toBe('woken');
+      expect(
+        (await eventsOf(c, sessionId))
+          .filter((e) => ['goal.woken', 'goal.stopped'].includes(e.type))
+          .map((e) => e.type)
+      ).toEqual(['goal.woken', 'goal.stopped']);
+      expect((await c.store.getGoal(scope, sessionId, goal.id))?.status).toBe('budget_exhausted');
+    }
+  );
+
+  it('moves paused goals out of the due queue and ends a refused one-shot', async () => {
+    const pool = await freshSchema('goal_backoff');
+    const c = ctx(pool);
+    const sessionId = await seedSession(c);
+    const goal = await seedGoal(c, sessionId, 'paused');
+    await pool.query('UPDATE sessions SET dispatch_paused=true WHERE id=$1', [sessionId]);
+    expect((await c.continuation.wakeDue())[0]?.outcome).toBe('skipped_lifecycle');
+    expect((await c.store.getGoal(scope, sessionId, goal.id))!.nextWake!.getTime()).toBeGreaterThan(
+      BASE_MS
+    );
+    await pool.query('UPDATE sessions SET dispatch_paused=false WHERE id=$1', [sessionId]);
+    c.advanceClock(31_000);
+    c.port.refuseNextPreflight = true;
+    expect((await c.continuation.wakeDue())[0]?.outcome).toBe('submit_refused');
+    expect(await c.store.getGoal(scope, sessionId, goal.id)).toMatchObject({
+      status: 'stopped',
+      nextWake: null
+    });
+  });
   it('consumes a real draft credential with goal creation and replays without duplicating it', async () => {
     const c = ctx(await freshSchema('goal_draft'));
     const sessionId = await seedSession(c);

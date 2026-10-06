@@ -45,7 +45,15 @@ function dingtalkUpstream(
         return;
       }
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify(outcome ?? { code: 0 }));
+      res.end(
+        JSON.stringify(
+          outcome ?? {
+            processQueryKey: 'query-1',
+            invalidStaffIdList: [],
+            flowControlledStaffIdList: []
+          }
+        )
+      );
     });
   });
   return new Promise((resolve) => {

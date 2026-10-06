@@ -13,7 +13,9 @@ import {
   HarnessBootstrap,
   QueuedRunClaimError,
   SessionAdvance,
+  SessionTitleGeneration,
   PgSessionModelMessages,
+  PgSessionArtifacts,
   recordSessionSkillAdoption,
   describeSessionSkills,
   SessionScheduler,
@@ -31,7 +33,6 @@ import {
   isDriverState,
   LiveExecutorRegistry,
   PgRunStore,
-  type AgentRunService,
   type RunSessionContext
 } from '@keeco/agent-runtime';
 import {
@@ -49,7 +50,9 @@ import {
   createSessionSurfaceHandlers,
   createSessionCallProvenance,
   reconcileSessionDocumentVersions,
-  SessionService
+  SessionService,
+  SessionTitles,
+  firstInputTextOf
 } from '@keeco/session';
 import { catalogRouteRegistration } from '@keeco/execution-plane';
 import {
@@ -413,13 +416,14 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     repairDocuments: () => Promise<number>;
     delivery: SessionDelivery | null;
   } | null = null;
-  const afterWorkerRunPass = async (lane: {
-    service: AgentRunService;
-    graphRuns?: AgentRunService | null;
-    nativeTools: readonly string[];
-    office?: import('@keeco/office').OfficeHost;
-  }): Promise<void> => {
+  const workerTitleGeneration: { current: SessionTitleGeneration | null } = { current: null };
+  const afterWorkerRunPass = async (
+    lane: Parameters<NonNullable<ExecutionWorkerOptions['afterRunPass']>>[0]
+  ): Promise<void> => {
     if (!bootstrapPool) return;
+    // An explicitly trusted-local worker lacks installed-agent authority. Leave
+    // Session admission to a fully assembled peer instead of consuming input.
+    if (!lane.resolveAgent) return;
     if (!workerSessionLanes) {
       const store = new PgSessionStore(bootstrapPool);
       const admission = new PgSessionAdmission(bootstrapPool);
@@ -498,6 +502,8 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
         steer: steerPort,
         messages: new PgSessionModelMessages(bootstrapPool, workerRunLedger!, store),
+        resolveAgent: lane.resolveAgent,
+        graphRuns: () => lane.graphRuns ?? null,
         ...(config.knowledge
           ? {
               knowledge: createSessionKnowledgePort(
@@ -519,6 +525,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         session: {
           store,
           admission,
+          documents: lane.documents,
           resources,
           attachments: sessionArtifacts
             ? new DocumentHostAttachments(sessionArtifacts, attachmentMeta)
@@ -590,8 +597,15 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             calls,
             nativeCalls: await workerRunLedger!.loadCorrelations(runId),
             ...(run.input.sessionContext
-              ? { sourceInputSeq: run.input.sessionContext.sourceInputSeq }
+              ? {
+                  sourceInputSeq: run.input.sessionContext.sourceInputSeq,
+                  answeringInputSeq: run.input.sessionContext.answeringInputSeq
+                }
               : {}),
+            ...(run.input.principal?.subject.kind === 'user'
+              ? { principalUserId: run.input.principal.subject.id }
+              : {}),
+            ...(run.binding?.model ? { modelIdentifier: run.binding.model.identifier } : {}),
             output: run.output,
             failure: run.failure
           };
@@ -608,6 +622,38 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
           })
         );
       };
+      const sessionModelCall = lane.sessionModelCall;
+      const titles = sessionModelCall
+        ? new SessionTitleGeneration({
+            titles: new SessionTitles({ store, firstInputText: firstInputTextOf(admission) }),
+            store,
+            admission,
+            complete: async ({
+              tenantId,
+              userId,
+              modelIdentifier,
+              instruction,
+              prompt,
+              signal
+            }) => {
+              const response = await sessionModelCall({
+                tenantId,
+                userId,
+                modelIdentifier,
+                generate: {
+                  transcript: [{ role: 'user', content: prompt }],
+                  tools: [],
+                  instructions: [instruction],
+                  stream: false,
+                  signal
+                }
+              });
+              return typeof response.content === 'string' ? response.content : null;
+            },
+            onError: (sessionId, error) =>
+              observeFailure('session_title.generation_failed', sessionId, error)
+          })
+        : null;
       const delegations = new SessionDelegation({
         store,
         delegations: store,
@@ -648,6 +694,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             ])
           })
         : null;
+      workerTitleGeneration.current = titles;
       workerSessionLanes = {
         delivery,
         repairDocuments: () =>
@@ -673,11 +720,17 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             admission,
             store,
             runs: runFactsPort,
+            artifacts: new PgSessionArtifacts(
+              bootstrapPool!,
+              resources,
+              new PgSessionResourceAuthority(bootstrapPool!, sessionArtifacts)
+            ),
             delegations: store,
             ...(steerPort ? { steer: steerPort } : {}),
             // G1 convergence: re-drive multi-agent fan-outs lost to a crash
             // between run submit and delegation create (deterministic ids).
-            fanoutAgents: (scope, sessionId) => delegations.fanoutAgentSelections(scope, sessionId)
+            fanoutAgents: (scope, sessionId) => delegations.fanoutAgentSelections(scope, sessionId),
+            ...(titles ? { titles } : {})
           }),
           onError: (sessionId, error) =>
             observeFailure('session_scheduler.advance_failed', sessionId, error)
@@ -816,7 +869,13 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     // authority or refused read fails the queued run terminally with the
     // legacy loop's exact semantics (fail closed, zero model requests).
     const pinnedSkills = facts.binding?.skills ?? [];
-    let skillDocuments: readonly string[] | null = null;
+    let skillDocuments:
+      | readonly {
+          revisionId: string;
+          text: string;
+          sourceTrust?: 'hub';
+        }[]
+      | null = null;
     if (pinnedSkills.length > 0 || facts.binding?.agent) {
       const refuseSkillPinnedRun = async (message: string, name: string): Promise<void> => {
         const runStore = new PgRunStore(bootstrapPool!);
@@ -850,7 +909,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         );
         return 'unrouted';
       }
-      skillDocuments = resolved.instructions.map((instruction) => instruction.text);
+      skillDocuments = resolved.instructions;
     }
     let selection: Awaited<ReturnType<typeof workerRunOrchestrator.selectOrCreate>>;
     try {
@@ -879,7 +938,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
                     skillId: skill.skillId,
                     revisionId: skill.revisionId
                   })),
-                  load: async (): Promise<readonly string[]> => skillDocuments!,
+                  load: async () => skillDocuments!,
                   onApplied: async () =>
                     recordSessionSkillAdoption(new PgSessionStore(bootstrapPool!), {
                       tenantId: facts.tenant_id,
@@ -1022,6 +1081,17 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       );
     }
   };
+  const stopHarnessMaintenance = lifecycleSurface?.service.startMaintenance(() => {
+    console.error(
+      JSON.stringify({
+        layer: 'L4',
+        level: 'error',
+        component: 'plugin-platform',
+        name: 'harness.reconcile_failed',
+        message: 'Worker installation reconciliation failed; retrying next pass'
+      })
+    );
+  });
   let workerFailed = false;
   let workerFailure: unknown;
   let cleanupFailure: unknown;
@@ -1143,6 +1213,19 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         ownerId: `${config.runtime.workerId.slice(0, 100)}:${randomUUID()}`,
         ownerLeaseTtlMs: Math.min(config.runtime.leaseTtlMs, 300_000),
         startBeforeReady: true,
+        onLeaseLost: () => {
+          console.error(
+            JSON.stringify({
+              layer: 'L4',
+              level: 'error',
+              component: 'plugin-platform',
+              name: 'composition.lease_lost',
+              message: 'Published worker lease lost; exiting for supervisor restart'
+            })
+          );
+          process.exitCode = 1;
+          setTimeout(() => process.exit(1), 5_000).unref();
+        },
         modules,
         verifyArtifact: compositionArtifactVerifier(artifacts),
         harness,
@@ -1234,6 +1317,8 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     workerFailed = true;
     workerFailure = error;
   } finally {
+    await stopHarnessMaintenance?.();
+    await workerTitleGeneration.current?.close();
     let compositionFailure: unknown;
     try {
       await releaseWorkerCompositions({

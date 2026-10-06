@@ -583,7 +583,15 @@ export const configSchema = z.strictObject({
       archive: s3Connection('traces').nullable().default(null)
     })
     .prefault({}),
-  websearch: z.strictObject({ dnsServers: z.array(z.union([z.ipv4(), z.ipv6()])).max(8).default([]) }).prefault({}),
+  /** Dedicated web-tool DNS, useful on hosts whose system resolver returns proxy fake IPs. */
+  websearch: z
+    .strictObject({
+      dnsServers: z
+        .array(z.union([z.ipv4(), z.ipv6()]))
+        .max(8)
+        .default([])
+    })
+    .prefault({}),
   /** Development conveniences; never set in production deployments. */
   dev: z
     .strictObject({

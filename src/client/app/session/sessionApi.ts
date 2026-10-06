@@ -23,6 +23,7 @@ import type {
   SessionControlResult,
   SessionDetail,
   SessionEventsPageView,
+  SessionForkOriginView,
   SessionItemView,
   SessionMembersView,
   SessionPluginSelection,
@@ -67,11 +68,23 @@ export function decideSessionSkillUpgrade(
   );
 }
 
+/** A fork starts at an explicit boundary, or at one turn whose boundary the server derives. */
 export function forkSession(
   sessionId: string,
-  input: { creationToken: string; throughSeq: number; title?: string; contextRef?: string }
+  input: {
+    creationToken: string;
+    title?: string;
+    throughSeq?: number;
+    contextRef?: string;
+    fromTurn?: { inputSeq: number; placement: 'after' | 'before' };
+  }
 ): Promise<{ forkSessionId: string }> {
   return apiCommand(`${BASE}/sessions/${encodeURIComponent(sessionId)}/fork`, input);
+}
+export function getSessionForkOrigin(sessionId: string): Promise<SessionForkOriginView> {
+  return apiGet<SessionForkOriginView>(
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/fork-origin`
+  );
 }
 export function listSessionSnapshots(
   sessionId: string

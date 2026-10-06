@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import {
   cordisHost,
   InMemoryCompositionPublicationStore,
@@ -56,4 +56,56 @@ it('withdraws API admission when its real Fiber disappears and keeps failed clea
   expect(await store.unconfirmed('scope', new Date())).toEqual([
     expect.objectContaining({ ownerId: 'api-owner', state: 'release_failed' })
   ]);
+});
+
+it('expires a persistently unrenewable API owner and reports lease loss once', async () => {
+  vi.useFakeTimers();
+  const code = Buffer.from('published API lease fixture');
+  const digest = `sha256:${createHash('sha256').update(code).digest('hex')}`;
+  const entries = [{ id: 'api', name: '@fixture/api' }];
+  const profile = lockProfile(
+    {
+      ...resolveProfile(
+        [{ id: 'fixture', version: '1.0.0', peers: cordisHost, entries }],
+        cordisHost
+      ),
+      deployment: { apiEntryIds: ['api'], workerEntryIds: ['api'] }
+    },
+    [{ name: '@fixture/api', version: '1.0.0', digest, tenantId: 'tenant', artifactId: 'code' }]
+  );
+  const store = new InMemoryCompositionPublicationStore();
+  await store.save(profile);
+  const lost = vi.fn();
+  const admission = await prepareMountedPublishedApiAdmission({
+    store,
+    profile,
+    mountedEntries: entries,
+    composition: { snapshot: () => [{ id: 'api', name: '@fixture/api', active: true }] },
+    modules: [
+      {
+        name: '@fixture/api',
+        version: '1.0.0',
+        digest,
+        openCode: async function* () {
+          yield code;
+        }
+      }
+    ],
+    verifyArtifact: async () => {},
+    scope: 'scope',
+    ownerId: 'unrenewable',
+    leaseTtlMs: 1_000,
+    onLeaseLost: lost
+  });
+  vi.spyOn(store, 'renew').mockRejectedValue(new Error('database unavailable'));
+  try {
+    await vi.advanceTimersByTimeAsync(1_500);
+    expect(lost).toHaveBeenCalledTimes(1);
+    expect(await admission.ownerFor('scope', profile.publicationId)).toBeNull();
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(lost).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+  }
 });

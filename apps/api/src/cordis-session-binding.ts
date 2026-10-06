@@ -23,7 +23,8 @@ export async function resolveSessionPlugins(
     if (
       !owned ||
       !native ||
-      owned.installation.controlVersion !== selection.controlVersion ||
+      (owned.installation.effectiveVersion ?? owned.installation.controlVersion) !==
+        selection.controlVersion ||
       !selection.operations.length ||
       new Set(selection.operations).size !== selection.operations.length ||
       selection.operations.some((op) => !native.operations.some((v) => v.name === op))
@@ -40,7 +41,8 @@ export async function resolveSessionPlugins(
       ...executorSealFacts(targets, capability),
       plugin: {
         installationId: owned.installation.id,
-        installationControlVersion: owned.installation.controlVersion,
+        installationControlVersion:
+          owned.installation.effectiveVersion ?? owned.installation.controlVersion,
         packageKey: owned.pkg.packageKey,
         packageVersion: owned.pkg.version,
         packageDigest: owned.pkg.digest

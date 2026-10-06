@@ -19,11 +19,7 @@ export const SKILL_HUB_PUBLISH_SOURCES = [
 export type SkillHubPublishSource = (typeof SKILL_HUB_PUBLISH_SOURCES)[number];
 
 export type SkillHubAcquisitionStatus =
-  | 'previewing'
-  | 'previewed'
-  | 'confirming'
-  | 'installed'
-  | 'failed';
+  'previewing' | 'previewed' | 'confirming' | 'installed' | 'failed';
 
 export type SkillHubUseKind = 'discovered' | 'read' | 'applied';
 

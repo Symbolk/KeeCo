@@ -372,6 +372,7 @@ export function skillAuthorityOf(service: SkillService): SkillAuthority {
         status: revision.status,
         revoked: revision.revoked,
         skillStatus: skill.status,
+        ...(skill.key.startsWith('linkee.') ? { sourceTrust: 'hub' as const } : {}),
         sourceDigest: revision.sourceDigest,
         manifestDigest: revision.manifestDigest,
         entryContentDigest,
@@ -388,6 +389,15 @@ export function skillAuthorityOf(service: SkillService): SkillAuthority {
             : null
       };
     },
+    async getReference(tenantId, revisionId, path, context) {
+      const document = await service.readInstruction(tenantId, revisionId, { ...context, path });
+      return {
+        text: document.text,
+        path: document.entry.path,
+        contentDigest: document.entry.contentDigest,
+        manifestDigest: document.manifestDigest
+      };
+    },
     async getInstruction(tenantId, revisionId, context) {
       // E01 round-7: the dispatch-time cancellation signal rides the adapter
       // into the domain read — run advancement that is canceled mid-assembly
@@ -401,7 +411,10 @@ export function skillAuthorityOf(service: SkillService): SkillAuthority {
         ...(signal ? { signal } : {}),
         ...(pinned ? { pinned } : {})
       });
+      const revision = await service.getRevision(tenantId, revisionId);
+      const skill = await service.getSkill(tenantId, { id: revision.skillId });
       return {
+        ...(skill.key.startsWith('linkee.') ? { sourceTrust: 'hub' as const } : {}),
         manifestDigest: document.manifestDigest,
         entryContentDigest: document.entry.contentDigest,
         schemaVersion: document.schemaVersion,

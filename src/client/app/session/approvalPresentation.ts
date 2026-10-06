@@ -41,7 +41,17 @@ function textOf(value: unknown): string {
   return fields ? Object.values(fields).map(textOf).filter(Boolean).join(' ') : '';
 }
 
-const CONTENT_FIELDS = ['正文', '内容', '标题', '名称', '要点', '段落', '公式', '单元格', '单元格区域'];
+const CONTENT_FIELDS = [
+  '正文',
+  '内容',
+  '标题',
+  '名称',
+  '要点',
+  '段落',
+  '公式',
+  '单元格',
+  '单元格区域'
+];
 
 /** One readable line per Office command, from the labels presentCall already translated. */
 function officeChanges(input: unknown): string[] {
@@ -89,7 +99,9 @@ function toolChanges(input: unknown): string[] {
   }
   return Object.entries(fields).flatMap(([key, value]) => {
     const text = typeof value === 'object' && value !== null ? '' : textOf(value);
-    return text ? [`${FIELD_LABELS[key] ?? key}：${clip(text, key in FIELD_LABELS ? 120 : 60)}`] : [];
+    return text
+      ? [`${FIELD_LABELS[key] ?? key}：${clip(text, key in FIELD_LABELS ? 120 : 60)}`]
+      : [];
   });
 }
 

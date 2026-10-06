@@ -478,6 +478,12 @@ html:is([data-system-style='ios'], [data-system-style='android'])
   :is(.sess-history-entry, .sess-new-session) {
   min-height: 44px;
 }
+html:is([data-system-style='ios'], [data-system-style='android'])
+  .sess-history-tools
+  :is(.sess-icon-button, .sess-history-search) {
+  height: 40px;
+  min-height: 40px;
+}
 
 html:is([data-system-style='ios'], [data-system-style='android'])
   .sess-root
@@ -506,8 +512,7 @@ html.theme-dark .os-desktop:is(.os-ios, .os-android) .os-mobile-navigation {
 .os-desktop:is(.os-ios, .os-android) .os-mobile-navigation a[aria-current] {
   color: var(--os-accent);
 }
-html:is([data-system-style='ios'], [data-system-style='android'])
-  :is(.sess-new-session, .sess-side) {
+html:is([data-system-style='ios'], [data-system-style='android']) .sess-side {
   background: var(--sess-surface);
   color: var(--sess-text);
 }

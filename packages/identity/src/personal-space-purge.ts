@@ -28,6 +28,8 @@ export async function purgePersonalBusinessData(
   tenantId: string,
   accountId: string | null
 ): Promise<PersonalSpaceDeletion> {
+  // Transaction-local exception permits DELETE only; INSERT/UPDATE guards stay active.
+  await client.query("SET LOCAL keeco.purge = 'on'");
   const columns = await client.query<{ table_name: string; column_name: string }>(
     `SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = current_schema() AND table_name IN (SELECT table_name FROM information_schema.tables WHERE table_schema=current_schema() AND table_type='BASE TABLE')`
   );

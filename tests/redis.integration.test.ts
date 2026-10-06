@@ -2,6 +2,9 @@ import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createServer } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
+import { SharedSessionPreviewHub } from '../apps/api/src/shared-session-preview.js';
+import { newEntityId } from '@keeco/ids';
+import type { SessionPreviewFrame } from '@keeco/contracts';
 import {
   RedisError,
   RedisNamespace,
@@ -24,6 +27,59 @@ import {
 const REDIS_PASSWORD = 'p08-test-password';
 const hasRedisServer = spawnSync('redis-server', ['--version'], { stdio: 'ignore' }).status === 0;
 const describeRedis = hasRedisServer ? describe : describe.skip;
+
+describeRedis('session previews across API instances', () => {
+  it('shares live frames across host aliases without loops, isolates schemas, and closes cleanly', async () => {
+    const port = await freePort();
+    const server = await startRedis(port);
+    cleanup.push(() => stopRedis(server));
+    const a = await connect(port);
+    const b = await connect(port);
+    const local = new SharedSessionPreviewHub();
+    const remote = new SharedSessionPreviewHub();
+    const isolated = new SharedSessionPreviewHub();
+    const errors: string[] = [];
+    for (const [hub, connection, host, schema] of [
+      [local, a, 'private-host', 'shared'],
+      [remote, b, 'docker-host', 'shared'],
+      [isolated, b, 'docker-host', 'other']
+    ] as const) {
+      const relay = await hub.connect(
+        connection,
+        {
+          connectionString: `postgres://user:password@${host}/same_database`,
+          schema
+        },
+        () => errors.push('relay error')
+      );
+      cleanup.push(() => relay.close());
+    }
+    const frame: SessionPreviewFrame = {
+      sessionId: newEntityId(),
+      runId: newEntityId(),
+      itemId: 'reply',
+      attemptId: 'attempt',
+      streamEpoch: 'epoch',
+      chunkIndex: 0,
+      delta: 'shared'
+    };
+    const receivedLocal: SessionPreviewFrame[] = [];
+    const receivedRemote: SessionPreviewFrame[] = [];
+    const receivedIsolated: SessionPreviewFrame[] = [];
+    local.subscribe(frame.sessionId, (value) => receivedLocal.push(value));
+    remote.subscribe(frame.sessionId, (value) => receivedRemote.push(value));
+    isolated.subscribe(frame.sessionId, (value) => receivedIsolated.push(value));
+    local.publish(frame);
+    await pollUntil(() => receivedRemote.length === 1, 3000, 'remote preview');
+    remote.publish({ ...frame, chunkIndex: 1, delta: 'reply' });
+    await pollUntil(() => receivedLocal.length === 2, 3000, 'local preview');
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(receivedLocal).toEqual(receivedRemote);
+    expect(receivedLocal).toHaveLength(2);
+    expect(receivedIsolated).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+});
 
 const cleanup: (() => Promise<unknown>)[] = [];
 afterEach(async () => {

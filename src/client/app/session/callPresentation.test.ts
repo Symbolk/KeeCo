@@ -56,15 +56,13 @@ it('marks only sub-tasks that run side by side as parallel', () => {
   expect(parallelDelegations([delegation('a'), delegation('b')])).toEqual(
     new Set(['delegation:a', 'delegation:b'])
   );
-  expect(
-    parallelDelegations([delegation('a'), delegation('b', ['a']), delegation('c')])
-  ).toEqual(new Set(['delegation:a', 'delegation:b', 'delegation:c']));
-  expect(parallelDelegations([delegation('a', [], 1), delegation('b', [], 2)])).toEqual(
+  expect(parallelDelegations([delegation('a'), delegation('b', ['a']), delegation('c')])).toEqual(
+    new Set(['delegation:a', 'delegation:b', 'delegation:c'])
+  );
+  expect(parallelDelegations([delegation('a', [], 1), delegation('b', [], 2)])).toEqual(new Set());
+  expect(parallelDelegations([delegation('a'), delegation('b', [], 1, 'delegation:x')])).toEqual(
     new Set()
   );
-  expect(
-    parallelDelegations([delegation('a'), delegation('b', [], 1, 'delegation:x')])
-  ).toEqual(new Set());
 });
 
 it('translates a code-only Office failure without inventing its cause or altering the receipt', () => {

@@ -25,10 +25,12 @@ export class PgSessionArtifacts {
         operation: string;
         binding: ExecutionBinding | null;
         source_input_seq: number | null;
+        answering_input_seq: number | null;
         result: { documentId?: unknown; version?: unknown; digest?: unknown };
       }>(
         `SELECT c.id,c.run_id,c.capability_id,c.capability_version,c.input->>'operation' AS operation,r.binding,
-           r.input->'sessionContext'->'sourceInputSeq' AS source_input_seq,c.result
+           r.input->'sessionContext'->'sourceInputSeq' AS source_input_seq,
+           r.input->'sessionContext'->'answeringInputSeq' AS answering_input_seq,c.result
          FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
          WHERE r.tenant_id=$1 AND r.session_id=$2 AND r.run_role<>'child'
            AND c.id>$3 AND c.kind='tool' AND c.status='succeeded' AND c.capability_id=ANY($4::text[])
@@ -92,6 +94,9 @@ export class PgSessionArtifacts {
           audience: 'members',
           ...(Number.isSafeInteger(call.source_input_seq) && call.source_input_seq! > 0
             ? { sourceInputSeq: call.source_input_seq! }
+            : {}),
+          ...(Number.isSafeInteger(call.answering_input_seq) && call.answering_input_seq! > 0
+            ? { answeringInputSeq: call.answering_input_seq! }
             : {})
         });
       }

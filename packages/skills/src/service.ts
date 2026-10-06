@@ -188,14 +188,27 @@ export class SkillService {
     return this.mustSkill(tenantId, skill.id);
   }
 
+  async restoreSkill(tenantId: string, skillId: string): Promise<SkillRecord> {
+    const skill = await this.mustSkill(tenantId, skillId);
+    await this.store.updateSkillStatus(tenantId, skill.id, 'active', this.now());
+    return this.mustSkill(tenantId, skill.id);
+  }
+
   async getSkill(tenantId: string, key: { id?: string; key?: string }): Promise<SkillRecord> {
     const skill = await this.store.getSkill(tenantId, key);
     if (!skill) throw new SkillError('skill_not_found', 'skill not found');
     return skill;
   }
 
-  listSkills(tenantId: string, limit = 50): Promise<SkillRecord[]> {
-    return this.store.listSkills(tenantId, Math.min(Math.max(limit, 1), 200));
+  async listSkills(tenantId: string, limit?: number): Promise<SkillRecord[]> {
+    if (limit !== undefined)
+      return this.store.listSkills(tenantId, Math.min(Math.max(limit, 1), 200));
+    const result: SkillRecord[] = [];
+    for (let offset = 0; ; offset += 200) {
+      const page = await this.store.listSkills(tenantId, 200, offset);
+      result.push(...page);
+      if (page.length < 200) return result;
+    }
   }
 
   /**
@@ -429,6 +442,7 @@ export class SkillService {
     tenantId: string,
     revisionId: string,
     options: {
+      path?: string;
       signal?: AbortSignal;
       deadlineMs?: number;
       /** B07/V92: sealed pin digests — serve a since-revoked revision's frozen bytes. */
@@ -439,6 +453,7 @@ export class SkillService {
     return readInstructionDocument({
       tenantId,
       revision,
+      ...(options.path ? { path: options.path } : {}),
       ...(this.artifacts ? { artifacts: this.artifacts } : {}),
       ...(options.signal ? { signal: options.signal } : {}),
       ...(options.deadlineMs !== undefined ? { deadlineMs: options.deadlineMs } : {}),

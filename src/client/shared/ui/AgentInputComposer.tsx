@@ -319,6 +319,8 @@ export interface AgentInputComposerCapabilityItem {
   description?: string;
   /** Sub-heading the item is listed under, e.g. the plugin that provides a tool. */
   group?: string;
+  /** One compact plugin chip for related operations; each stays editable in the picker. */
+  selectionGroup?: { id: string; name: string };
   selected: boolean;
   disabled?: boolean;
   /** A selected item that can no longer be sent as-is; shown on its chip. */
@@ -903,9 +905,34 @@ export function AgentInputComposer({
   const commandSuggestions = commands.filter((command) =>
     matchesComposerQuery(normalizedTriggerQuery, command.name, command.description, '指令')
   );
-  const selectedCapabilities = capabilities.flatMap((group) =>
-    group.items.filter((item) => item.selected).map((item) => ({ group, item }))
-  );
+  const selectedCapabilities = capabilities.flatMap((group) => {
+    const chips = new Map<
+      string,
+      {
+        group: AgentInputComposerCapabilityGroup;
+        item: AgentInputComposerCapabilityItem;
+        members: AgentInputComposerCapabilityItem[];
+      }
+    >();
+    for (const item of group.items.filter((entry) => entry.selected)) {
+      const key = item.selectionGroup ? `group:${item.selectionGroup.id}` : `item:${item.id}`;
+      const existing = chips.get(key);
+      if (existing) {
+        existing.members.push(item);
+        existing.item.description = existing.members.map((member) => member.name).join('、');
+        existing.item.warning ||= item.warning;
+      } else {
+        chips.set(key, {
+          group,
+          members: [item],
+          item: item.selectionGroup
+            ? { ...item, id: key, name: item.selectionGroup.name, description: item.name }
+            : item
+        });
+      }
+    }
+    return [...chips.values()];
+  });
   const capabilitiesRef = useRef(capabilities);
   capabilitiesRef.current = capabilities;
   const browsingCapabilities = composerPaletteKind === 'slash' || composerPaletteKind === 'plus';
@@ -1470,7 +1497,7 @@ export function AgentInputComposer({
                   <>
                     {selectedCapabilities.length || visibleRuntimeMode ? (
                       <div className="agent-home-composer-context" aria-label="本轮使用的能力">
-                        {selectedCapabilities.map(({ group, item }) => {
+                        {selectedCapabilities.map(({ group, item, members }) => {
                           const GroupIcon = group.icon;
                           return (
                             <span
@@ -1487,7 +1514,9 @@ export function AgentInputComposer({
                                 className="agent-home-composer-mode-remove"
                                 aria-label={`移除${group.label} ${item.name}`}
                                 disabled={inputDisabled}
-                                onClick={() => group.onToggle(item, false)}
+                                onClick={() =>
+                                  members.forEach((member) => group.onToggle(member, false))
+                                }
                               >
                                 <X size={12} aria-hidden />
                               </button>
@@ -1866,7 +1895,9 @@ export function AgentInputComposer({
                                 key={command.id}
                                 icon={TerminalSquare}
                                 name={
-                                  command.pending ? command.pendingName || command.name : command.name
+                                  command.pending
+                                    ? command.pendingName || command.name
+                                    : command.name
                                 }
                                 description={command.description}
                                 disabled={command.disabled || command.pending}
@@ -2792,7 +2823,10 @@ function ComposerPlusCascade({
                 {group.description}
               </span>
             </header>
-            <ComposerCapabilityList group={group} onPick={(item) => onPickCapability(group, item)} />
+            <ComposerCapabilityList
+              group={group}
+              onPick={(item) => onPickCapability(group, item)}
+            />
           </ComposerPlusCategory>
         );
       })}

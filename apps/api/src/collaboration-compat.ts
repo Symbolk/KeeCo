@@ -6,6 +6,9 @@ import { toLegacyRunView } from './collaboration-legacy-view.js';
 import type { OuterRunRecord } from '@keeco/execution-plane';
 import {
   participantRoleToSessionRole,
+  SessionEventReader,
+  SessionParticipants,
+  readingPositionOf,
   type SessionMembershipRecord,
   type SessionRecord,
   type SessionService,
@@ -27,13 +30,12 @@ import {
  * - a handle is OPAQUE. Historical handles are pre-0164 collaboration row
  *   ids resolved via the `session_aliases(kind='collaboration')` backfill;
  *   compat-minted handles are server-minted ids whose alias points at the
- *   new Session (resolution order: alias first, then session-by-id for
- *   direct session ids surfaced by newer surfaces).
+ *   new Session. Direct Session ids are accepted only by Session routes.
  * - a resolved handle with a live Session is TRANSLATED: reads synthesize
  *   the legacy envelope from session facts, enriched read-only from the
  *   historical row when one exists; writes never touch legacy tables.
  * - a historical row WITHOUT a session binding is READ-ONLY: served
- *   verbatim from the legacy tables (historical data is preserved, never
+ *   from the legacy tables through the historical audience gate (data is preserved, never
  *   rewritten), and outer-run-style writes refuse honestly with the
  *   retirement notice instead of resurrecting the retired aggregate.
  *
@@ -321,7 +323,7 @@ export class CollaborationCompat {
 
   /**
    * Resolve an opaque legacy handle. Alias first (historical backfill and
-   * compat mints), then session-by-id (direct unified ids), then the legacy
+   * compat mints), then the legacy
    * row alone (read-only). Unknown handles resolve null — callers map that
    * to their honest 404, never to a fabricated envelope.
    */
@@ -340,16 +342,6 @@ export class CollaborationCompat {
       }
       // A dangling alias is a data-integrity wound, not a translation input:
       // fall through to the historical/unknown paths rather than fail-open.
-    }
-    const direct = await this.store.getSession({ tenantId }, handle);
-    if (direct) {
-      return {
-        disposition: 'translated',
-        handle,
-        sessionId: direct.id,
-        session: direct,
-        historical: await this.historicalRow(tenantId, handle)
-      };
     }
     const historical = await this.historicalRow(tenantId, handle);
     if (historical) {
@@ -505,8 +497,13 @@ export class CollaborationCompat {
       });
     }
     const boundary = options.afterUpdatedAt?.getTime();
+    const membership = await Promise.all(
+      entries.map(({ resolved }) =>
+        options.memberId ? this.isMember(resolved, options.memberId) : true
+      )
+    );
     return entries
-      .filter(({ resolved }) => !options.memberId || this.isMember(resolved, options.memberId))
+      .filter((_, index) => membership[index])
       .filter(({ entry }) => {
         if (boundary === undefined || !options.afterId) return true;
         const time = Date.parse(entry.envelope.updatedAt);
@@ -522,10 +519,10 @@ export class CollaborationCompat {
       .map(({ entry }) => entry);
   }
 
-  /** True when the human holds any non-removed membership (either surface). */
+  /** True when the human holds an active membership (either surface). */
   private async isMember(resolved: LegacyCollaborationHandle, humanId: string): Promise<boolean> {
     const member = await this.membershipOf(resolved, 'human', humanId);
-    return member !== null;
+    return member?.status === 'active';
   }
 
   /** Read-only historical lookup; never writes, never instantiates a store. */
@@ -619,15 +616,76 @@ export class CollaborationCompat {
    * for a translated handle the session IS the collaboration, so the cursor
    * contract holds); the event TYPE vocabulary differs and passes through
    * untranslated (residual fidelity note — legacy renderers show generic
-   * activity for unknown types). Readonly handles serve collaboration_events
-   * verbatim.
+   * activity for unknown types). Readonly handles filter payload.audience
+   * before pagination; missing/unknown metadata requires the creation owner.
    */
+  private async visibleEvents(
+    resolved: Extract<LegacyCollaborationHandle, { disposition: 'translated' }>,
+    readerId: string | undefined,
+    afterSeq: number,
+    limit: number
+  ) {
+    if (!readerId) return [];
+    const scope = { tenantId: resolved.session.tenantId };
+    const session = await this.store.getSession(scope, resolved.sessionId);
+    if (!session) return [];
+    const members = await this.store.listMemberships(scope, resolved.sessionId);
+    const access = readingPositionOf(session, members, 'human', readerId);
+    if (!access) return [];
+    return new SessionEventReader({ store: this.store }).rows(scope, session.id, access, {
+      afterSeq,
+      limit
+    });
+  }
+
+  /** Frozen historical ACL: missing/unknown audiences require the immutable
+   * creation event's owner identity, never a current or promoted owner role. */
+  private async historicalAccess(
+    resolved: Extract<LegacyCollaborationHandle, { disposition: 'readonly' }>,
+    readerId: string | undefined
+  ): Promise<{ rank: number; originalOwner: boolean } | null> {
+    if (!readerId) return null;
+    const member = await this.membershipOf(resolved, 'human', readerId);
+    if (member?.status !== 'active') return null;
+    const original = await this.pool.query<{ payload: { ownerId?: unknown } | null }>(
+      `SELECT payload FROM collaboration_events
+       WHERE collaboration_id=$1 AND type='collaboration.created' ORDER BY seq LIMIT 1`,
+      [resolved.historical.id]
+    );
+    const ownerId = original.rows[0]?.payload?.ownerId;
+    return {
+      rank:
+        member.role === 'owner'
+          ? 2
+          : member.role === 'coordinator' || member.role === 'contributor'
+            ? 1
+            : 0,
+      originalOwner: typeof ownerId === 'string' && ownerId.length > 0 && ownerId === readerId
+    };
+  }
+
+  /** Run snapshots have no historical audience metadata. */
+  async canReadHistoricalSnapshot(
+    resolved: LegacyCollaborationHandle,
+    readerId: string | undefined
+  ): Promise<boolean> {
+    return (
+      resolved.disposition !== 'readonly' ||
+      (await this.historicalAccess(resolved, readerId))?.originalOwner === true
+    );
+  }
+
   async events(
     resolved: LegacyCollaborationHandle,
-    options: { after?: number; limit?: number } = {}
+    options: { after?: number; limit?: number; readerId?: string | undefined } = {}
   ): Promise<{ events: LegacyCollaborationEvent[]; head: number }> {
     const limit = Math.min(Math.max(options.limit ?? 100, 1), 500);
     if (resolved.disposition === 'readonly') {
+      const access = await this.historicalAccess(resolved, options.readerId);
+      if (!access) return { events: [], head: 0 };
+      const visible = `(CASE payload->>'audience'
+        WHEN 'members' THEN true WHEN 'editors' THEN $4::int >= 1
+        WHEN 'owner' THEN $4::int >= 2 ELSE $5::boolean END)`;
       const rows = await this.pool.query<{
         seq: string;
         type: string;
@@ -635,12 +693,14 @@ export class CollaborationCompat {
         occurred_at: Date;
       }>(
         `SELECT seq, type, payload, occurred_at FROM collaboration_events
-         WHERE collaboration_id = $1 AND seq > $2 ORDER BY seq ASC LIMIT $3`,
-        [resolved.historical.id, options.after ?? 0, limit]
+         WHERE collaboration_id = $1 AND seq > $2 AND ${visible} ORDER BY seq ASC LIMIT $3`,
+        [resolved.historical.id, options.after ?? 0, limit, access.rank, access.originalOwner]
       );
       const head = await this.pool.query<{ max: string | null }>(
-        `SELECT max(seq) AS max FROM collaboration_events WHERE collaboration_id = $1`,
-        [resolved.historical.id]
+        `SELECT max(seq) AS max FROM collaboration_events WHERE collaboration_id = $1
+         AND (CASE payload->>'audience' WHEN 'members' THEN true WHEN 'editors' THEN $2::int >= 1
+           WHEN 'owner' THEN $2::int >= 2 ELSE $3::boolean END)`,
+        [resolved.historical.id, access.rank, access.originalOwner]
       );
       return {
         events: rows.rows.map((row) => ({
@@ -662,11 +722,7 @@ export class CollaborationCompat {
     // convention — and a legacy cursor maps back -1 (a fresh cursor of 0
     // widens to "from the beginning", the WS lane's tailStart rule).
     const afterSeq = (options.after ?? 0) <= 0 ? -1 : options.after! - 1;
-    const { events } = await this.store.listEvents(
-      { tenantId: resolved.session.tenantId },
-      resolved.sessionId,
-      { afterSeq, limit }
-    );
+    const events = await this.visibleEvents(resolved, options.readerId, afterSeq, limit);
     const head = await this.store.eventHead(
       { tenantId: resolved.session.tenantId },
       resolved.sessionId
@@ -742,6 +798,7 @@ export class CollaborationCompat {
       readonly principalType: 'human' | 'agent' | 'service';
       readonly principalId: string;
       readonly role: 'owner' | 'coordinator' | 'contributor' | 'reviewer' | 'observer';
+      readonly actorId?: string | undefined;
     }
   ): Promise<
     | { readonly outcome: 'added' | 'duplicate'; readonly membershipId: string }
@@ -755,36 +812,43 @@ export class CollaborationCompat {
     // US08's canonical role map (observer lands on the session's viewer —
     // 'observer' itself is not a session role).
     const legacyRole = participantRoleToSessionRole(input.role);
-    const added = await this.store.addMembership({
-      sessionId: resolved.sessionId,
-      tenantId: resolved.session.tenantId,
-      principalType: input.principalType,
-      principalId: input.principalId,
-      role: legacyRole,
-      historyGrant: false,
-      historyFromInputSeq: resolved.session.nextInputSeq,
-      now: this.now()
-    });
-    return { outcome: added.outcome, membershipId: added.membership.id };
+    if (!input.actorId || input.principalType === 'service')
+      return { outcome: 'refused', code: 'permission_denied' };
+    const added = await new SessionParticipants({ store: this.store, now: this.now }).invite(
+      { tenantId: resolved.session.tenantId },
+      { type: 'human', id: input.actorId },
+      resolved.sessionId,
+      { principalType: input.principalType, principalId: input.principalId, role: legacyRole }
+    );
+    if (added.outcome === 'refused') return { outcome: 'refused', code: added.code };
+    return {
+      outcome: added.outcome === 'invited' ? 'added' : 'duplicate',
+      membershipId: added.membership.id
+    };
   }
 
   /** The legacy participant removal, translated to membership revoke. */
   async removeParticipant(
     resolved: LegacyCollaborationHandle,
-    input: { readonly principalType: 'human' | 'agent' | 'service'; readonly principalId: string }
+    input: {
+      readonly principalType: 'human' | 'agent' | 'service';
+      readonly principalId: string;
+      readonly actorId?: string | undefined;
+    }
   ): Promise<
     | { readonly outcome: 'removed' | 'member_not_found' | 'last_owner' }
+    | { readonly outcome: 'refused'; readonly code: string }
     | { readonly outcome: 'retired' }
   > {
     if (resolved.disposition === 'readonly') return { outcome: 'retired' };
-    const removed = await this.store.removeMembership(
+    if (!input.actorId) return { outcome: 'refused', code: 'permission_denied' };
+    const removed = await new SessionParticipants({ store: this.store, now: this.now }).revoke(
       { tenantId: resolved.session.tenantId },
+      { type: 'human', id: input.actorId },
       resolved.sessionId,
-      input.principalType,
-      input.principalId,
-      this.now()
+      input
     );
-    return { outcome: removed.outcome };
+    return removed;
   }
 
   /**
@@ -843,16 +907,19 @@ export class CollaborationCompat {
    * threads were implicit through messages.thread_id — so the translation
    * projects the session's event log onto ONE virtual 'main' thread, which
    * is exactly the shape the legacy reader consumed. Readonly handles serve
-   * collaboration_messages verbatim. Event-type → message-type mapping is
+   * collaboration_messages filtered by their message.posted event audiences.
+   * Missing provenance remains with the original owner. Event-type → message-type mapping is
    * conservative (question.asked → 'question', input.accepted → 'text',
    * anything else → 'system_notice'); content prefers the input excerpt the
    * admission surface records (US10) and degrades to the event type.
    */
   async messages(
     resolved: LegacyCollaborationHandle,
-    options: { afterSeq?: number; limit?: number } = {}
+    options: { afterSeq?: number; limit?: number; readerId?: string | undefined } = {}
   ): Promise<MessagePublic[]> {
     if (resolved.disposition === 'readonly') {
+      const access = await this.historicalAccess(resolved, options.readerId);
+      if (!access) return [];
       const rows = await this.pool.query<{
         id: string;
         thread_id: string;
@@ -866,9 +933,20 @@ export class CollaborationCompat {
         created_at: Date;
       }>(
         `SELECT id, thread_id, seq, type, author_type, author_id, reply_to, content, withdrawn_at, created_at
-         FROM collaboration_messages WHERE collaboration_id = $1
-         ORDER BY thread_id, seq LIMIT $2`,
-        [resolved.historical.id, Math.min(Math.max(options.limit ?? 200, 1), 1000)]
+         FROM collaboration_messages m WHERE collaboration_id = $1 AND seq > $3
+           AND COALESCE((SELECT bool_and(CASE e.payload->>'audience'
+             WHEN 'members' THEN true WHEN 'editors' THEN $4::int >= 1
+             WHEN 'owner' THEN $4::int >= 2 ELSE $5::boolean END)
+             FROM collaboration_events e WHERE e.collaboration_id=m.collaboration_id
+               AND e.type='message.posted' AND e.payload->>'messageId'=m.id), $5::boolean)
+         ORDER BY seq, thread_id LIMIT $2`,
+        [
+          resolved.historical.id,
+          Math.min(Math.max(options.limit ?? 200, 1), 1000),
+          options.afterSeq ?? 0,
+          access.rank,
+          access.originalOwner
+        ]
       );
       return rows.rows.map((row) => ({
         messageId: row.id,
@@ -884,15 +962,11 @@ export class CollaborationCompat {
         createdAt: row.created_at.toISOString()
       }));
     }
-    const { events } = await this.store.listEvents(
-      { tenantId: resolved.session.tenantId },
-      resolved.sessionId,
-      {
-        // Message seq is event seq + 1 on this projection, so the legacy
-        // "messages after seq N" cursor is "events after seq N-1".
-        afterSeq: (options.afterSeq ?? 0) - 1,
-        limit: Math.min(Math.max(options.limit ?? 200, 1), 1000)
-      }
+    const events = await this.visibleEvents(
+      resolved,
+      options.readerId,
+      (options.afterSeq ?? 0) - 1,
+      Math.min(Math.max(options.limit ?? 200, 1), 1000)
     );
     return events.map((event) => ({
       messageId: event.source.eventId,
@@ -1455,7 +1529,7 @@ export class CollaborationCompat {
     resolved: LegacyCollaborationHandle,
     afterSeq: number,
     listener: (events: LegacyCollaborationEvent[]) => void,
-    options: { pollIntervalMs?: number } = {}
+    options: { pollIntervalMs?: number; readerId?: string | undefined } = {}
   ): () => void {
     let cursor = afterSeq;
     let closed = false;
@@ -1475,7 +1549,11 @@ export class CollaborationCompat {
             // Drain at most a bounded burst of full pages per wake; the rest
             // follows on the next tick, preserving order via the cursor.
             for (let round = 0; round < 10; round += 1) {
-              const page = await this.events(resolved, { after: cursor, limit: 100 });
+              const page = await this.events(resolved, {
+                after: cursor,
+                limit: 100,
+                readerId: options.readerId
+              });
               if (closed) return;
               if (!page.events.length) break;
               cursor = page.events.at(-1)!.seq;

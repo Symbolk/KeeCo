@@ -32,6 +32,7 @@ import {
   SessionService,
   SessionItemProjection,
   reconcileSessionDocumentVersions,
+  createSessionCallProvenance,
   type SessionActorRef,
   type SessionExecutionPort
 } from '@keeco/session';
@@ -117,6 +118,87 @@ async function setup(pool: Pool) {
 }
 
 describePg('US09 session resources (PG twin)', () => {
+  it('persists turn 3 independently of visibility floor 1 in links and surface events', async () => {
+    const pool = await freshSchema('session_resource_turn');
+    const { store, resources, sessionId } = await setup(pool);
+    // Seed the independently assigned turn counter: turn 4 can already be queued.
+    await pool.query('UPDATE sessions SET next_input_seq=5 WHERE id=$1', [sessionId]);
+    await pool.query(
+      `INSERT INTO agent_runs (id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at,session_id,run_role) VALUES ('turn-run',$1,$2,'test','turn-run','turn-run','succeeded',$3,'{}','{}',1,'null','null',now(),now(),$4,'root')`,
+      [
+        TENANT,
+        scope.workspaceId,
+        { sessionContext: { sourceInputSeq: 1, answeringInputSeq: 3 } },
+        sessionId
+      ]
+    );
+    await pool.query(
+      `INSERT INTO agent_calls (id,run_id,task_id,kind,status,capability_id,capability_version,input,idempotency_key,generation,side_effect,result,created_at,updated_at) VALUES ('turn-call','turn-run','task','tool','succeeded','test','1','{}','turn-call',1,'none','{}',now(),now())`
+    );
+    const provenance = createSessionCallProvenance(pool);
+    expect(await provenance(scope, sessionId, 'turn-call')).toEqual({
+      sourceInputSeq: 1,
+      answeringInputSeq: 3
+    });
+
+    const linked = await resources.link(scope, owner, sessionId, {
+      relation: 'artifact_delivery',
+      resourceId: 'report',
+      versionRef: 'v1',
+      sourceRef: 'call:turn-three',
+      audience: 'members',
+      sourceInputSeq: 1,
+      answeringInputSeq: 3
+    });
+    expect(linked).toMatchObject({
+      outcome: 'linked',
+      link: { sourceInputSeq: 1, answeringInputSeq: 3 }
+    });
+    const resourceStore = new PgSessionResourceStore(pool);
+    expect(await resourceStore.listLinks(scope, sessionId)).toMatchObject([
+      { sourceInputSeq: 1, answeringInputSeq: 3 }
+    ]);
+    const surfaces = new SessionSurfaces({ store, surfaces: resourceStore, provenance });
+    const surface = await surfaces.publish(scope, owner, sessionId, {
+      surfaceId: 'turn-three',
+      rendererKey: 'genui.v1',
+      components: [{ component: 'text', text: 'Third turn' }],
+      sourceCallId: 'turn-call'
+    });
+    expect(surface).toMatchObject({
+      outcome: 'published',
+      surface: { sourceInputSeq: 1, answeringInputSeq: 3 }
+    });
+    expect(await resourceStore.getSurface(scope, 'turn-three')).toMatchObject({
+      sourceInputSeq: 1,
+      answeringInputSeq: 3
+    });
+    const events = await pool.query<{
+      payload: { sourceInputSeq: number; answeringInputSeq: number };
+    }>(
+      "SELECT payload FROM session_events WHERE session_id=$1 AND type IN ('artifact.available','resource.linked','surface.published')",
+      [sessionId]
+    );
+    expect(events.rows).toHaveLength(3);
+    expect(
+      events.rows.every(
+        (event) => event.payload.sourceInputSeq === 1 && event.payload.answeringInputSeq === 3
+      )
+    ).toBe(true);
+    await store.addMembership({
+      sessionId,
+      tenantId: TENANT,
+      principalType: 'human',
+      principalId: 'new-viewer',
+      role: 'viewer',
+      historyGrant: false,
+      historyFromInputSeq: 2,
+      now: new Date()
+    });
+    expect(await resources.list(scope, { type: 'human', id: 'new-viewer' }, sessionId)).toEqual([]);
+    expect(await surfaces.get(scope, { type: 'human', id: 'new-viewer' }, 'turn-three')).toBeNull();
+  });
+
   it('repairs committed artifact versions after interrupted delivery and preserves their visibility', async () => {
     const pool = await freshSchema('session_version_delivery');
     const { store, sessionId } = await setup(pool);
@@ -208,12 +290,33 @@ describePg('US09 session resources (PG twin)', () => {
       ])
     );
     expect(events.rows.every((event) => event.payload.sourceInputSeq === 1)).toBe(true);
+    const edges = await pool.query<{ payload: { fromContentRef: string; toContentRef: string } }>(
+      "SELECT payload FROM session_events WHERE session_id=$1 AND type='content.relation'",
+      [sessionId]
+    );
+    // Recovery follows the committed revision chain. It must not repeatedly
+    // supersede every historical version with every future version.
+    expect(edges.rows).toHaveLength(4);
+    expect(
+      edges.rows.every(
+        ({ payload }) =>
+          Number(payload.fromContentRef.split('@v')[1]) ===
+          Number(payload.toContentRef.split('@v')[1]) + 1
+      )
+    ).toBe(true);
     await new SessionItemProjection({ store }).advance(scope, sessionId);
     const items = await pool.query(
       `SELECT id FROM session_items WHERE session_id=$1 AND kind='artifact_version'`,
       [sessionId]
     );
     expect(items.rows).toHaveLength(6);
+    const originalLinks = await pool.query<{
+      payload: { versionRef: string; lastEventType: string };
+    }>(
+      "SELECT payload FROM session_items WHERE session_id=$1 AND kind='resource_notice' AND payload->>'lastEventType'='resource.linked'",
+      [sessionId]
+    );
+    expect(originalLinks.rows.filter(({ payload }) => payload.versionRef === 'v1')).toHaveLength(2);
     const saved = await resources.read(scope, owner, sessionId, 'document:saved-doc', 'v3');
     expect(Buffer.from(saved!.bytes).toString()).toBe('# saved version 3');
     expect(saved!.digest).toBe(`sha256:${digests[3]}`);

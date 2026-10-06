@@ -76,6 +76,7 @@ const ITEM_EVENT_KIND: Record<string, SessionItemKind> = {
   'input.accepted': 'user_message',
   'input.delivery_deferred': 'user_message',
   'input.delivered': 'user_message',
+  'input.queued': 'user_message',
   'history.user_message': 'user_message',
   'history.agent_message': 'agent_message',
   'agent.message.committed': 'agent_message',

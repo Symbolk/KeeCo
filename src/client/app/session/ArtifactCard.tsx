@@ -1,6 +1,6 @@
 /**
  * 统一 Session — a file produced in the conversation, as it appears in the
- * timeline. The card always shows the file's latest result; images and SVG
+ * timeline. The card shows the revision delivered in its turn; images and SVG
  * show themselves, everything opens in the artifact panel. Names come from
  * the authorized description, never prose.
  */
@@ -16,9 +16,9 @@ export function ArtifactCard({
   item,
   onOpen
 }: {
-  /** The latest artifact item of the file. */
+  /** The artifact revision delivered in this turn. */
   item: SessionItemView;
-  onOpen?: (resourceId: string) => void;
+  onOpen?: (resourceId: string, versionRef: string) => void;
 }) {
   const payload = (item.payload && typeof item.payload === 'object' ? item.payload : {}) as {
     resourceId?: string;
@@ -64,7 +64,7 @@ export function ArtifactCard({
       </span>
     </>
   );
-  if (!onOpen || !resourceId || failed)
+  if (!onOpen || !resourceId || !versionRef || failed)
     return (
       <div className="sess-file-card" data-visual={url ? true : undefined}>
         {content}
@@ -76,7 +76,7 @@ export function ArtifactCard({
       className="sess-file-card"
       data-visual={url ? true : undefined}
       title="在产物面板中预览"
-      onClick={() => onOpen(resourceId)}
+      onClick={() => onOpen(resourceId, versionRef)}
     >
       {content}
     </button>

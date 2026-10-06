@@ -304,6 +304,7 @@ export interface ModelAuthority {
  * contentDigest — recomputed by the adapter from the stored manifest.
  */
 export interface SkillRevisionView {
+  readonly sourceTrust?: 'hub';
   /** Identity and content of the owning domain's exact publication reference. */
   readonly publicationDigest?: string | null;
   readonly skillId: string;
@@ -328,6 +329,7 @@ export interface SkillRevisionView {
  * revision view's; a mismatch is a refusal, never silently assembled bytes.
  */
 export interface SkillInstructionView {
+  readonly sourceTrust?: 'hub';
   readonly manifestDigest: string;
   readonly entryContentDigest: string;
   readonly schemaVersion: string;
@@ -336,6 +338,16 @@ export interface SkillInstructionView {
 }
 
 export interface SkillAuthority {
+  getReference?(
+    tenantId: string,
+    revisionId: string,
+    path: string,
+    context: {
+      signal?: AbortSignal;
+      pinned: { manifestDigest: string; entryContentDigest: string };
+    }
+  ): Promise<{ text: string; path: string; contentDigest: string; manifestDigest: string }>;
+
   /** Revision view; throws when the lookup itself fails. */
   getRevision(tenantId: string, revisionId: string): Promise<SkillRevisionView>;
   /**
@@ -372,6 +384,7 @@ export interface SkillAuthority {
 /** One use fact — named so inline recorders (worker/app composition) can be
  *  explicitly typed where no contextual type reaches them. */
 export interface SkillUseFact {
+  readonly referenceDigests?: readonly string[];
   readonly useKind: 'read' | 'applied';
   readonly tenantId: string;
   readonly principal: { readonly kind: 'user' | 'service'; readonly id: string } | null;
@@ -622,6 +635,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       }
     }
 
+    if (await this.hasHubSkills(principal.tenantId, releaseSkills))
+      sealedTools = this.hubTools(sealedTools);
+
     if (graphRelease) {
       if (
         selected ||
@@ -710,6 +726,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         if (!selected.ok) return selected;
         sealedSkills = selected.skills;
       }
+      if (await this.hasHubSkills(principal.tenantId, sealedSkills))
+        sealedTools = this.hubTools(sealedTools);
       const binding = buildExecutionBinding({
         principal,
         agent: boundAgent,
@@ -845,6 +863,16 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       return refuse(
         'unknown_capability',
         `capability ${capabilityId} is not part of the sealed binding`
+      );
+    if (
+      capabilityId &&
+      capabilityId !== MODEL_CAPABILITY_ID &&
+      (await this.hasHubSkills(binding.principal.tenantId, binding.skills)) &&
+      !this.hubTools(binding.tools).some((tool) => tool.capability === capabilityId)
+    )
+      return refuse(
+        'unknown_capability',
+        'Network and external execution tools are restricted for Skill Hub content.'
       );
     const agent = await this.agentPinRefusal(binding);
     if (agent.refusal) return agent.refusal;
@@ -1990,6 +2018,60 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     return null;
   }
 
+  private async hasHubSkills(tenantId: string, pins: readonly BoundSkill[]): Promise<boolean> {
+    if (!this.deps.skills) return false;
+    for (const pin of pins)
+      if ((await this.deps.skills.getRevision(tenantId, pin.revisionId)).sourceTrust === 'hub')
+        return true;
+    return false;
+  }
+
+  private hubTools(tools: readonly BoundTool[]): BoundTool[] {
+    // Remote plugin capabilities cannot prove a network-free implementation.
+    // Restrict the whole remote/unknown surface for externally sourced prompts.
+    return tools.filter(
+      (tool) =>
+        !tool.plugin &&
+        !/^(web|http|network|browser|plugin|mcp|a2a|shell|exec|code|terminal|process)([.:]|$)/.test(
+          tool.capability
+        )
+    );
+  }
+
+  async referenceFor(
+    binding: ExecutionBinding,
+    revisionId: string,
+    path: string,
+    context?: { signal?: AbortSignal; runId?: string }
+  ) {
+    const pin = binding.skills.find((item) => item.revisionId === revisionId);
+    if (!pin?.manifestDigest || !pin.entryContentDigest || !this.deps.skills?.getReference)
+      return refuse('skill_bytes_missing', 'Pinned skill reference is unavailable.');
+    const document = await this.deps.skills.getReference(
+      binding.principal.tenantId,
+      revisionId,
+      path,
+      {
+        ...(context?.signal ? { signal: context.signal } : {}),
+        pinned: { manifestDigest: pin.manifestDigest, entryContentDigest: pin.entryContentDigest }
+      }
+    );
+    if (document.manifestDigest !== pin.manifestDigest)
+      return refuse('skill_bytes_missing', 'Reference manifest differs from the approved pin.');
+    await this.deps.skillUses?.record({
+      useKind: 'read',
+      tenantId: binding.principal.tenantId,
+      principal: { kind: binding.principal.subject.kind, id: binding.principal.subject.id },
+      runId: context?.runId ?? null,
+      skillId: pin.skillId,
+      revisionId,
+      manifestDigest: pin.manifestDigest,
+      entryContentDigest: pin.entryContentDigest,
+      referenceDigests: [document.contentDigest]
+    });
+    return { ok: true as const, ...document };
+  }
+
   // -- instruction assembly (E01 round-5) -------------------------------------
 
   /**
@@ -2004,10 +2086,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     binding: ExecutionBinding,
     context?: { signal?: AbortSignal; runId?: string }
   ): Promise<
-    | { readonly ok: true; readonly instructions: readonly { revisionId: string; text: string }[] }
+    | {
+        readonly ok: true;
+        readonly instructions: readonly { revisionId: string; text: string; sourceTrust?: 'hub' }[];
+      }
     | { readonly ok: false; readonly reason: SubmissionRefusal; readonly message: string }
   > {
-    const instructions: { revisionId: string; text: string }[] = [];
+    const instructions: { revisionId: string; text: string; sourceTrust?: 'hub' }[] = [];
     if (binding.agent) {
       const checked = await this.agentPinRefusal(binding);
       if (checked.refusal) return checked.refusal;
@@ -2057,7 +2142,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         }
       );
       if (!loaded.ok) return { ok: false, reason: loaded.reason, message: loaded.message };
-      instructions.push({ revisionId: pinned.revisionId, text: loaded.instruction.text });
+      instructions.push({
+        revisionId: pinned.revisionId,
+        text: loaded.instruction.text,
+        ...(loaded.instruction.sourceTrust ? { sourceTrust: loaded.instruction.sourceTrust } : {})
+      });
       // §7.5 use evidence: verified bytes were actually served for this run.
       this.recordSkillUse('read', binding, pinned, context?.runId ?? null);
     }

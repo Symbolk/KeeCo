@@ -19,22 +19,39 @@ const diagrams = {};
 function render(key, dot) {
   // Graphviz's WASM font metrics do not contain the browser's Chinese font.
   // Reserve full-width CJK glyphs explicitly so labels never cross node borders.
-  const fontSize=key==='overview'?22:19;
-  dot=dot.replace(/^(\w+) \[label=("(?:[^"\\]|\\.)*")([^\n]*?)\];/gm, (line,id,raw,attrs)=>{
+  const fontSize = key === 'overview' ? 22 : 19;
+  dot = dot.replace(/^(\w+) \[label=("(?:[^"\\]|\\.)*")([^\n]*?)\];/gm, (line, id, raw, attrs) => {
     if (/shape=circle/.test(attrs)) return line;
-    const label=JSON.parse(raw).replaceAll('\\n','\n');
-    const width=Math.max(...label.split('\n').map(s=>[...s].reduce((n,c)=>n+(/[\u0000-\u00ff]/.test(c)?(/[MW@]/.test(c)?.85:.59):1),0)*fontSize));
-    const diamond=/shape=diamond/.test(attrs);
-    const minimum=(width*(diamond?1.65:1)+40)/72;
+    const label = JSON.parse(raw).replaceAll('\\n', '\n');
+    const width = Math.max(
+      ...label
+        .split('\n')
+        .map(
+          (s) =>
+            [...s].reduce(
+              (n, c) => n + (/[\u0000-\u00ff]/.test(c) ? (/[MW@]/.test(c) ? 0.85 : 0.59) : 1),
+              0
+            ) * fontSize
+        )
+    );
+    const diamond = /shape=diamond/.test(attrs);
+    const minimum = (width * (diamond ? 1.65 : 1) + 40) / 72;
     return `${id} [label=${raw}${attrs}, width=${minimum.toFixed(2)}];`;
   });
   fs.mkdirSync(path.join(here, 'dot'), { recursive: true });
   fs.writeFileSync(path.join(here, 'dot', key + '.dot'), dot + '\n');
   let svg = viz.renderString(dot, { format: 'svg', engine: 'dot' });
   svg = svg.slice(svg.indexOf('<svg')).replace(/<title>[^<]*<\/title>/g, '');
-  const box = svg.match(/viewBox="([^"]+)"/)[1].split(/\s+/).map(Number);
-  svg = svg.replace(/width="[^"]+" height="[^"]+"/, `width="${box[2]}" height="${box[3]}"`)
-    .replace('<svg ', `<svg role="img" aria-label="${key === 'overview' ? '任务执行总流程' : '模块 ' + key + ' 的详细流程'}" `);
+  const box = svg
+    .match(/viewBox="([^"]+)"/)[1]
+    .split(/\s+/)
+    .map(Number);
+  svg = svg
+    .replace(/width="[^"]+" height="[^"]+"/, `width="${box[2]}" height="${box[3]}"`)
+    .replace(
+      '<svg ',
+      `<svg role="img" aria-label="${key === 'overview' ? '任务执行总流程' : '模块 ' + key + ' 的详细流程'}" `
+    );
   diagrams[key] = { svg, width: box[2], height: box[3] };
 }
 
@@ -80,49 +97,141 @@ G -> K [label="资源 / 界面工具", style=dashed];
 { rank=same; G; answer; end; }
 K -> receipt [style=invis];
 }`;
-const overview=main.replace(/^(\w+) \[(.*URL="#group-(\w)".*)\];/gm,(line,id,attrs,g)=>data.nodes.some(n=>n.group===g&&n.status!=='wired')?`${id} [${attrs}, fillcolor="#fff8ec", color="#c98326"];`:line);
+const overview = main.replace(/^(\w+) \[(.*URL="#group-(\w)".*)\];/gm, (line, id, attrs, g) =>
+  data.nodes.some((n) => n.group === g && n.status !== 'wired')
+    ? `${id} [${attrs}, fillcolor="#fff8ec", color="#c98326"];`
+    : line
+);
 render('overview', overview);
 
-const decisions = new Set(['B04','B06','C10','D04','E08','F02','F03','F06','F12','G06','H03','J12','K07','K10']);
-const decisionLabels={B04:'是否重复提交？',B06:'输入去往哪里？',C10:'绑定仍然有效？',D04:'哪种执行形态？',E08:'是否继续执行？',F02:'参数与授权通过？',F03:'是否需要审批？',F06:'派发到哪里？',F12:'外部效果确定？',G06:'执行器仍有效？',H03:'依赖已就绪？',J12:'原授权仍有效？',K07:'是哪类操作？',K10:'所有目标成功？'};
-const visibleBoundarySources=new Set(['D06','E06','E10','F03','F08','F11','G10','I07','I08','J02','J04','H03','H08','H10']);
-function wrap(text, limit=17) {
-  const lines = []; let line=''; let count=0;
+const decisions = new Set([
+  'B04',
+  'B06',
+  'C10',
+  'D04',
+  'E08',
+  'F02',
+  'F03',
+  'F06',
+  'F12',
+  'G06',
+  'H03',
+  'J12',
+  'K07',
+  'K10'
+]);
+const decisionLabels = {
+  B04: '是否重复提交？',
+  B06: '输入去往哪里？',
+  C10: '绑定仍然有效？',
+  D04: '哪种执行形态？',
+  E08: '是否继续执行？',
+  F02: '参数与授权通过？',
+  F03: '是否需要审批？',
+  F06: '派发到哪里？',
+  F12: '外部效果确定？',
+  G06: '执行器仍有效？',
+  H03: '依赖已就绪？',
+  J12: '原授权仍有效？',
+  K07: '是哪类操作？',
+  K10: '所有目标成功？'
+};
+const visibleBoundarySources = new Set([
+  'D06',
+  'E06',
+  'E10',
+  'F03',
+  'F08',
+  'F11',
+  'G10',
+  'I07',
+  'I08',
+  'J02',
+  'J04',
+  'H03',
+  'H08',
+  'H10'
+]);
+function wrap(text, limit = 17) {
+  const lines = [];
+  let line = '';
+  let count = 0;
   for (const c of text) {
-    const width = /[\u0000-\u00ff]/.test(c) ? .58 : 1;
-    if (count+width > limit) { lines.push(line.trim()); line=''; count=0; }
-    line+=c; count+=width;
+    const width = /[\u0000-\u00ff]/.test(c) ? 0.58 : 1;
+    if (count + width > limit) {
+      lines.push(line.trim());
+      line = '';
+      count = 0;
+    }
+    line += c;
+    count += width;
   }
-  if(line) lines.push(line.trim());
+  if (line) lines.push(line.trim());
   return lines.join('\n');
 }
 for (const group of data.groups) {
-  const nodes=data.nodes.filter(n=>n.group===group.id);
-  const ids=new Set(nodes.map(n=>n.id));
-  const internal=data.edges.filter(e=>ids.has(e.from)&&ids.has(e.to));
-  const statements = nodes.map(n=> {
-    const orange=n.status!=='wired';
-    const label=wrap(n.id+'  '+(decisionLabels[n.id]||n.title),14)+(orange?'\n'+statusLabel[n.status]:'');
-    return `${n.id} [label=${quote(label)}, URL="#node-${n.id}", ${decisions.has(n.id)?'shape=diamond, style=filled, margin="0.14,0.08", ':''}fillcolor="${orange?'#fff4df':'#f1f6fb'}", color="${orange?'#c98326':'#8da5bc'}"${n.status==='gap'?', penwidth=2':''}];`;
+  const nodes = data.nodes.filter((n) => n.group === group.id);
+  const ids = new Set(nodes.map((n) => n.id));
+  const internal = data.edges.filter((e) => ids.has(e.from) && ids.has(e.to));
+  const statements = nodes.map((n) => {
+    const orange = n.status !== 'wired';
+    const label =
+      wrap(n.id + '  ' + (decisionLabels[n.id] || n.title), 14) +
+      (orange ? '\n' + statusLabel[n.status] : '');
+    return `${n.id} [label=${quote(label)}, URL="#node-${n.id}", ${decisions.has(n.id) ? 'shape=diamond, style=filled, margin="0.14,0.08", ' : ''}fillcolor="${orange ? '#fff4df' : '#f1f6fb'}", color="${orange ? '#c98326' : '#8da5bc'}"${n.status === 'gap' ? ', penwidth=2' : ''}];`;
   });
-  statements.push(...internal.map(e=>`${e.from} -> ${e.to} [label=${quote(wrap(e.label||'',13))}${e.kind==='target'?', color="#c98326", style=dashed':''}${e.kind==='event'?', style=dashed':''}];`));
-  const boundary=data.edges.filter(e=>ids.has(e.from)&&!ids.has(e.to)&&(decisions.has(e.from)||visibleBoundarySources.has(e.from)));
-  const destinations=[...new Set(boundary.map(e=>e.to))];
-  for(const id of destinations){
-    const n=data.nodes.find(n=>n.id===id);
-    statements.push(`out_${id} [label=${quote(wrap(id+' '+n.title,13))}, shape=invhouse, style="filled,dashed", fillcolor="${n.status==='wired'?'#ffffff':'#fff4df'}", color="${n.status==='wired'?'#8da5bc':'#c98326'}", URL="#node-${id}"];`);
+  statements.push(
+    ...internal.map(
+      (e) =>
+        `${e.from} -> ${e.to} [label=${quote(wrap(e.label || '', 13))}${e.kind === 'target' ? ', color="#c98326", style=dashed' : ''}${e.kind === 'event' ? ', style=dashed' : ''}];`
+    )
+  );
+  const boundary = data.edges.filter(
+    (e) =>
+      ids.has(e.from) &&
+      !ids.has(e.to) &&
+      (decisions.has(e.from) || visibleBoundarySources.has(e.from))
+  );
+  const destinations = [...new Set(boundary.map((e) => e.to))];
+  for (const id of destinations) {
+    const n = data.nodes.find((n) => n.id === id);
+    statements.push(
+      `out_${id} [label=${quote(wrap(id + ' ' + n.title, 13))}, shape=invhouse, style="filled,dashed", fillcolor="${n.status === 'wired' ? '#ffffff' : '#fff4df'}", color="${n.status === 'wired' ? '#8da5bc' : '#c98326'}", URL="#node-${id}"];`
+    );
   }
-  statements.push(...boundary.map(e=>`${e.from} -> out_${e.to} [label=${quote(wrap(e.label||'跨模块',13))}, style=dashed];`));
+  statements.push(
+    ...boundary.map(
+      (e) =>
+        `${e.from} -> out_${e.to} [label=${quote(wrap(e.label || '跨模块', 13))}, style=dashed];`
+    )
+  );
   // A disconnected node is a real parallel/lifecycle branch, never invent an execution edge.
-  render(group.id, `digraph detail_${group.id} { ${base}\ngraph [pack=true, packmode="array_u2"];\n${statements.join('\n')}\n}`);
+  render(
+    group.id,
+    `digraph detail_${group.id} { ${base}\ngraph [pack=true, packmode="array_u2"];\n${statements.join('\n')}\n}`
+  );
 }
 const template = fs.readFileSync(path.join(here, 'page.html'), 'utf8');
-const json = JSON.stringify({data,diagrams}).replaceAll('<','\\u003c');
-const inner=template.replace('__FLOW_DATA__', json);
-const escapeAttr=s=>s.replaceAll('&','&amp;').replaceAll('"','&quot;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+const json = JSON.stringify({ data, diagrams }).replaceAll('<', '\\u003c');
+const inner = template.replace('__FLOW_DATA__', json);
+const escapeAttr = (s) =>
+  s
+    .replaceAll('&', '&amp;')
+    .replaceAll('"', '&quot;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
 // Preserve a sandboxed document and a CSP. No external runtime or diagram CDN is needed.
-const html=`<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'"><title>KeeCo · 任务执行流程</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}@media print{html,body{height:auto;overflow:visible}iframe{height:30000px}}</style></head><body><iframe title="KeeCo 任务执行流程图" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${escapeAttr(inner)}"></iframe></body></html>\n`;
-const destination=path.join(root,'public/ux/execution-trajectory.html');
-fs.mkdirSync(path.dirname(destination),{recursive:true});
-fs.writeFileSync(destination,html);
-console.log(JSON.stringify({destination,bytes:Buffer.byteLength(html),snapshot:data.asOf,diagrams:Object.fromEntries(Object.entries(diagrams).map(([k,v])=>[k,{width:v.width,height:v.height}]))}));
+const html = `<!doctype html>\n<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; frame-src 'self'; base-uri 'none'; form-action 'none'"><title>KeeCo · 任务执行流程</title><style>html,body{margin:0;width:100%;height:100%;overflow:hidden}iframe{display:block;width:100%;height:100%;border:0}@media print{html,body{height:auto;overflow:visible}iframe{height:30000px}}</style></head><body><iframe title="KeeCo 任务执行流程图" sandbox="allow-scripts" referrerpolicy="no-referrer" srcdoc="${escapeAttr(inner)}"></iframe></body></html>\n`;
+const destination = path.join(root, 'public/ux/execution-trajectory.html');
+fs.mkdirSync(path.dirname(destination), { recursive: true });
+fs.writeFileSync(destination, html);
+console.log(
+  JSON.stringify({
+    destination,
+    bytes: Buffer.byteLength(html),
+    snapshot: data.asOf,
+    diagrams: Object.fromEntries(
+      Object.entries(diagrams).map(([k, v]) => [k, { width: v.width, height: v.height }])
+    )
+  })
+);

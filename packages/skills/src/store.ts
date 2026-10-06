@@ -31,7 +31,7 @@ export interface SkillStore {
     now: Date
   ): Promise<boolean>;
   getSkill(tenantId: string, key: { id?: string; key?: string }): Promise<SkillRecord | null>;
-  listSkills(tenantId: string, limit: number): Promise<SkillRecord[]>;
+  listSkills(tenantId: string, limit: number, offset?: number): Promise<SkillRecord[]>;
 
   // Private drafts are keyed by all three identities. No tenant-wide or
   // administrator fallback may select or replace another author's draft.

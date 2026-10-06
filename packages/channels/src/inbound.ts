@@ -14,6 +14,7 @@ import {
   type RunLaunchRequest
 } from './completion.js';
 import type { OutboundService } from './outbound.js';
+import { parseChannelInput, type ChannelInput } from './content.js';
 
 /**
  * Channel inbound admission (P15 batch 3), ported from the legacy Go
@@ -73,6 +74,7 @@ export interface StartConversationRequest {
   readonly sessionId: string;
   readonly triggerId: string;
   readonly message: string;
+  readonly input?: ChannelInput;
 }
 
 /** Legacy ConversationAdmission. */
@@ -184,7 +186,8 @@ export class InboundService {
       requestKey: commandId,
       sessionId,
       triggerId: commandId,
-      message: normalized.text
+      message: normalized.text,
+      input: parseChannelInput(normalized.text)
     });
     const launch: RunLaunchRequest = {
       actor,

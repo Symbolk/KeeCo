@@ -7,14 +7,7 @@
 import { useEffect, useMemo, useState, type JSX } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import {
-  File,
-  FileCode2,
-  FileImage,
-  FileSpreadsheet,
-  FileText,
-  Presentation
-} from 'lucide-react';
+import { File, FileCode2, FileImage, FileSpreadsheet, FileText, Presentation } from 'lucide-react';
 import { HtmlArtifactFrame } from './HtmlArtifactPreview';
 import { OfficePreviewSurface, useOfficePreview } from '../../shared/agent/OfficePreview';
 import {
@@ -174,7 +167,10 @@ function TextualPreview({
   mode: 'preview' | 'source';
 }) {
   const { text, error } = useResourceText(sessionId, resourceId, versionRef);
-  const shown = useMemo(() => (text === undefined ? undefined : prettyText(text, name)), [text, name]);
+  const shown = useMemo(
+    () => (text === undefined ? undefined : prettyText(text, name)),
+    [text, name]
+  );
   if (error) return <Failure message={error} />;
   if (shown === undefined) return <Loading />;
   if (mode === 'source' || kind === 'text' || kind === 'svg')
@@ -284,6 +280,7 @@ export function ArtifactPreview({
   versionRef,
   description,
   mode,
+  historical = false,
   onClose
 }: {
   sessionId: string;
@@ -291,6 +288,7 @@ export function ArtifactPreview({
   versionRef: string;
   description: SessionResourceDescription;
   mode: 'preview' | 'source';
+  historical?: boolean;
   onClose: () => void;
 }): JSX.Element {
   const name = description.name || '文件';
@@ -316,7 +314,13 @@ export function ArtifactPreview({
         mode={mode}
       />
     );
-  if (description.documentId && ['pdf', 'word', 'sheet', 'slides'].includes(kind))
+  if (historical && ['word', 'sheet', 'slides'].includes(kind))
+    return (
+      <p className="sess-artifact-placeholder">
+        历史 Office 产物请下载查看；文档区显示的是当前文档。
+      </p>
+    );
+  if (!historical && description.documentId && ['pdf', 'word', 'sheet', 'slides'].includes(kind))
     return (
       <DocumentPreview
         documentId={description.documentId}

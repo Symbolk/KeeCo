@@ -21,7 +21,12 @@ export {
   type UnconfirmedCompositionOwner,
   type CompositionArtifactVerifier
 } from './publication.js';
-export { openComposition, type Composition, type PluginRegistration } from './mount.js';
+export {
+  assertLiteralCompositionConfig,
+  openComposition,
+  type Composition,
+  type PluginRegistration
+} from './mount.js';
 export {
   preparePublishedComposition,
   verifyMountedPublishedComposition,

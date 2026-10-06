@@ -1388,7 +1388,9 @@ describe('AgentInputComposer capabilities', () => {
     fireEvent.click(within(skills).getByRole('option', { name: /表格整理/ }));
     expect(screen.getByRole('menu', { name: '添加内容' })).toBeTruthy();
     expect(
-      within(skills).getByRole('option', { name: /Word processor/ }).getAttribute('aria-selected')
+      within(skills)
+        .getByRole('option', { name: /Word processor/ })
+        .getAttribute('aria-selected')
     ).toBe('true');
     // The limit disables further picks but never blocks removal.
     expect(

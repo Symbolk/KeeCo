@@ -10,7 +10,12 @@
  */
 
 import { createHash } from 'node:crypto';
-import type { SessionEventRow, SessionStore, SessionTenantScope } from './ports.js';
+import type {
+  AppendEventInput,
+  SessionEventRow,
+  SessionStore,
+  SessionTenantScope
+} from './ports.js';
 import type { SessionActorRef } from './admission.js';
 import { SessionError, stopEpochMatches, effectiveRole, roleAllows } from './domain.js';
 import { contentVisible, readingPositionOf } from './policy.js';
@@ -19,6 +24,7 @@ import type { SessionService } from './service.js';
 export type SessionGoalStatus = 'active' | 'paused' | 'complete' | 'stopped' | 'budget_exhausted';
 
 export interface SessionGoalAuthorization {
+  executionOptions?: import('@keeco/contracts').SessionExecutionOptions;
   principalId: string;
   historyFromInputSeq: number;
   sourceInputSeq: number;
@@ -60,6 +66,9 @@ export interface CreateGoalInput {
 }
 
 export interface UpdateGoalPatch {
+  /** Persisted atomically with the goal CAS. */
+  event?: AppendEventInput;
+  events?: readonly AppendEventInput[];
   expectedRevision: number;
   status?: SessionGoalStatus;
   nextWake?: Date | null;
@@ -193,6 +202,9 @@ export class SessionGoalContinuation {
       )
         throw new SessionError('goal_revision_conflict', '同一创建凭据不能创建不同目标。');
     }
+    const executionOptions = existing
+      ? undefined
+      : await this.sessions.recordedExecutionOptions(scope, sessionId);
     const goal =
       existing ??
       (await this.goals.createGoal(scope, sessionId, {
@@ -203,7 +215,8 @@ export class SessionGoalContinuation {
           historyFromInputSeq: position.historyFromInputSeq,
           sourceInputSeq: Math.max(1, position.historyFromInputSeq),
           policyRevision: session.policyRevision,
-          creationDigest
+          creationDigest,
+          ...(executionOptions !== undefined ? { executionOptions } : {})
         },
         // Carve the CURRENT stop epoch: a later stop/continue must gate this
         // goal out instead of letting a pre-stop objective revive.
@@ -368,7 +381,14 @@ export class SessionGoalContinuation {
     const session = await this.store.getSession(scope, sessionId);
     if (!session)
       return { goalId: goal.id, outcome: 'skipped_lifecycle', message: 'session missing' };
-    if (session.dispatchPaused) return { goalId: goal.id, outcome: 'skipped_lifecycle' };
+    if (session.dispatchPaused) {
+      await this.goals.updateGoal(scope, sessionId, goal.id, {
+        expectedRevision: goal.revision,
+        nextWake: new Date(now.getTime() + 30_000),
+        now
+      });
+      return { goalId: goal.id, outcome: 'skipped_lifecycle' };
+    }
     if (session.lifecycle !== 'open') {
       await this.stopGoal(scope, sessionId, goal, 'stopped', 'session_not_open', now);
       return { goalId: goal.id, outcome: 'skipped_lifecycle', message: session.lifecycle };
@@ -428,10 +448,15 @@ export class SessionGoalContinuation {
         submissionToken: wakeToken(goal.id, wake),
         sessionId,
         kind: 'advance',
+        ...(grant.executionOptions ? { executionOptions: grant.executionOptions } : {}),
         content: { text, goalId: goal.id, wake }
       }
     );
     if (!submitted.ok) {
+      if (!goal.continuationPolicy?.intervalMs) {
+        await this.stopGoal(scope, sessionId, goal, 'stopped', 'one_shot_submit_refused', now);
+        return { goalId: goal.id, outcome: 'submit_refused', message: submitted.message };
+      }
       // Admission refused: the goal stays active but does not retry-storm —
       // the next wake keeps the SAME token, so the refusal is re-evaluated,
       // not multiplied (quota sees no wake fact yet).
@@ -443,37 +468,51 @@ export class SessionGoalContinuation {
       return { goalId: goal.id, outcome: 'submit_refused', message: submitted.message };
     }
     const nextWakes = priorWakes + 1;
-    await this.store.appendEvents(scope, sessionId, [
-      {
-        eventId: `goal:${goal.id}:wake:${nextWakes}`,
-        type: 'goal.woken',
-        source: { kind: 'session', id: sessionId, eventId: `goal:${goal.id}:wake:${nextWakes}` },
-        actor: { type: GOAL_ACTOR.type, id: GOAL_ACTOR.id },
-        itemId: `goal:${goal.id}`,
-        payload: {
-          goalId: goal.id,
-          sourceInputSeq: grant.sourceInputSeq,
-          wake: nextWakes,
-          inputId: submitted.inputId,
-          disposition: submitted.disposition
-        },
-        occurredAt: now
-      }
-    ]);
+    const event: AppendEventInput = {
+      eventId: `goal:${goal.id}:wake:${nextWakes}`,
+      type: 'goal.woken',
+      source: { kind: 'session', id: sessionId, eventId: `goal:${goal.id}:wake:${nextWakes}` },
+      actor: { type: GOAL_ACTOR.type, id: GOAL_ACTOR.id },
+      itemId: `goal:${goal.id}`,
+      payload: {
+        goalId: goal.id,
+        sourceInputSeq: grant.sourceInputSeq,
+        wake: nextWakes,
+        inputId: submitted.inputId,
+        disposition: submitted.disposition
+      },
+      occurredAt: now
+    };
     const reachedPlan = plannedCap !== undefined && nextWakes >= plannedCap;
     const reachedQuota = hardCap !== undefined && nextWakes >= hardCap;
     if (reachedQuota) {
-      await this.stopGoal(scope, sessionId, goal, 'budget_exhausted', 'quota_max_wakes', now);
+      await this.goals.updateGoal(scope, sessionId, goal.id, {
+        expectedRevision: goal.revision,
+        status: 'budget_exhausted',
+        nextWake: null,
+        now,
+        events: [
+          event,
+          this.stoppedEvent(sessionId, goal, 'budget_exhausted', 'quota_max_wakes', now)
+        ]
+      });
       return { goalId: goal.id, outcome: 'woken' };
     }
     if (reachedPlan) {
       // The final planned wake happened — the goal completed its plan.
-      await this.stopGoal(scope, sessionId, goal, 'complete', 'policy_max_wakes', now);
+      await this.goals.updateGoal(scope, sessionId, goal.id, {
+        expectedRevision: goal.revision,
+        status: 'complete',
+        nextWake: null,
+        now,
+        events: [event, this.stoppedEvent(sessionId, goal, 'complete', 'policy_max_wakes', now)]
+      });
       return { goalId: goal.id, outcome: 'woken' };
     }
     await this.goals.updateGoal(scope, sessionId, goal.id, {
       expectedRevision: goal.revision,
       nextWake: this.nextWakeAfter(goal, now),
+      event,
       now
     });
     // A repeat submit with the same token replays the original input and
@@ -514,7 +553,30 @@ export class SessionGoalContinuation {
     return new Date(now.getTime() + interval);
   }
 
-  /** Terminal transition + durable `goal.stopped` fact (idempotent by id). */
+  private stoppedEvent(
+    sessionId: string,
+    goal: SessionGoalRecord,
+    status: SessionGoalStatus,
+    reason: string,
+    now: Date
+  ): AppendEventInput {
+    return {
+      eventId: `goal:${goal.id}:stopped:${status}`,
+      type: 'goal.stopped',
+      source: { kind: 'session', id: sessionId, eventId: `goal:${goal.id}:stopped:${status}` },
+      actor: { type: GOAL_ACTOR.type, id: GOAL_ACTOR.id },
+      itemId: `goal:${goal.id}`,
+      payload: {
+        goalId: goal.id,
+        status,
+        reason,
+        sourceInputSeq: goal.authorization?.sourceInputSeq
+      },
+      occurredAt: now
+    };
+  }
+
+  /** Terminal transition + durable `goal.stopped` fact share the same CAS. */
   private async stopGoal(
     scope: SessionTenantScope,
     sessionId: string,
@@ -527,23 +589,8 @@ export class SessionGoalContinuation {
       expectedRevision: goal.revision,
       status,
       nextWake: null,
-      now
+      now,
+      event: this.stoppedEvent(sessionId, goal, status, reason, now)
     });
-    await this.store.appendEvents(scope, sessionId, [
-      {
-        eventId: `goal:${goal.id}:stopped:${status}`,
-        type: 'goal.stopped',
-        source: { kind: 'session', id: sessionId, eventId: `goal:${goal.id}:stopped:${status}` },
-        actor: { type: GOAL_ACTOR.type, id: GOAL_ACTOR.id },
-        itemId: `goal:${goal.id}`,
-        payload: {
-          goalId: goal.id,
-          status,
-          reason,
-          sourceInputSeq: goal.authorization?.sourceInputSeq
-        },
-        occurredAt: now
-      }
-    ]);
   }
 }

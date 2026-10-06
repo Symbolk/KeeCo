@@ -669,7 +669,8 @@ export class AkoService {
     actor: AkoActor,
     sessionId: string,
     reportId: string,
-    sourceInputSeq?: number
+    sourceInputSeq?: number,
+    answeringInputSeq?: number
   ): Promise<SkillUpgradeRequest> {
     requireActor(actor);
     if (!sessionId.trim()) throw new AkoError('ako_upgrade_invalid', 'Session is required');
@@ -685,6 +686,7 @@ export class AkoService {
       tenantId: actor.tenantId,
       sessionId,
       ...(sourceInputSeq ? { sourceInputSeq } : {}),
+      ...(answeringInputSeq ? { answeringInputSeq } : {}),
       requestedBy: actor.userId,
       reportId,
       candidateId: candidate.id,

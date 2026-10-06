@@ -1,3 +1,4 @@
+import { compatPrincipal } from './helpers/compat-principal.js';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
 import websocket from '@fastify/websocket';
@@ -60,6 +61,19 @@ class CannedPool {
       const row = this.collaborations.get(String(_values?.[0]));
       return { rows: row && row['tenant_id'] === _values?.[1] ? [row] : [] };
     }
+    if (sql.includes('FROM collaboration_participants'))
+      return {
+        rows: [
+          {
+            id: 'historical-owner',
+            principal_id: OWNER,
+            role: 'owner',
+            status: 'active',
+            added_by: OWNER,
+            updated_at: new Date()
+          }
+        ]
+      };
     if (!sql.includes('FROM agent_runs')) return { rows: [] };
     const all = [...this.runs.values()];
     if (sql.includes('WHERE id = $1')) {
@@ -125,6 +139,8 @@ interface Stack {
   url: (path: string) => string;
   compat: CollaborationCompat;
   store: InMemorySessionStore;
+  admission: InMemorySessionAdmission;
+  sessions: SessionService;
   port: ScriptedPort;
   pool: CannedPool;
   close: () => Promise<void>;
@@ -145,6 +161,9 @@ async function makeStack(): Promise<Stack> {
   const pool = new CannedPool();
   const compat = new CollaborationCompat({ store, pool: pool as unknown as Pool, sessions });
   const app: FastifyInstance = Fastify({ logger: false });
+  app.addHook('onRequest', async (request) => {
+    request.raw.sessionPrincipal = compatPrincipal(SCOPE.tenantId, OWNER);
+  });
   await app.register(websocket, {
     options: {
       handleProtocols: (protocols: Set<string>) =>
@@ -155,7 +174,7 @@ async function makeStack(): Promise<Stack> {
             : false
     }
   });
-  // Trusted-local profile: the negotiation matrix is identity-independent.
+  // Protocol fixture supplies the owner already verified by an upstream auth layer.
   registerCollaborationWebSockets(app, {
     compat,
     monitor: runtime.monitor,
@@ -170,6 +189,8 @@ async function makeStack(): Promise<Stack> {
     url: (path) => `ws://127.0.0.1:${address.port}${path}`,
     compat,
     store,
+    admission,
+    sessions,
     port,
     pool,
     close: async () => {
@@ -466,13 +487,37 @@ describe('P06 legacy runtime commands (retired negotiation matrix)', () => {
       (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'a-1'
     );
     expect(auto.at(-1)!['payload']).toMatchObject({ requestedMode: 'auto' });
-    // Queue appends stay queued (the scheduler owns their delivery — no eager
-    // run intent); auto admits straight onto the mainline as one per-input
-    // submission. The CLIENT message id binds at ADMISSION (receipt replay is
-    // pinned by the next case); the run key the port sees is per-input.
+    // Auto cannot overtake an earlier queued input. Both are admitted, but
+    // only the scheduler may claim the head of this Session's queue.
+    expect(stack.port.submitted).toHaveLength(0);
+    const resolved = await stack.compat.resolve(SCOPE.tenantId, handle);
+    if (resolved?.disposition !== 'translated') throw new Error('expected Session alias');
+    expect(await stack.admission.listInputs(SCOPE, resolved.sessionId)).toMatchObject([
+      { kind: 'queue', status: 'queued' },
+      { kind: 'advance', status: 'queued' }
+    ]);
+    expect(await stack.sessions.resumeSession(SCOPE, resolved.sessionId)).toBe(true);
     expect(stack.port.submitted).toHaveLength(1);
-    expect(stack.port.submitted[0]).toMatchObject({ prompt: '自动', kind: 'advance' });
+    expect(stack.port.submitted[0]).toMatchObject({ prompt: '排队', kind: 'queue' });
     expect(stack.port.submitted[0]!.idempotencyKey).toMatch(/^session-input:/);
+
+    // Auto still starts an advance immediately when the target Session has
+    // no older queued work. Client message ids remain admission dedupe keys.
+    const idleHandle = await makeCollaboration(stack, 'idle auto');
+    socket.send(
+      command(
+        'a-idle',
+        'input.append',
+        { mode: 'auto', clientMessageId: 'cm-idle', input: { text: '空闲自动' } },
+        { collaborationId: idleHandle }
+      )
+    );
+    const idle = await socket.until(
+      (frame) => frame['kind'] === 'ack' && frame['correlationId'] === 'a-idle'
+    );
+    expect(idle.at(-1)!['payload']).toMatchObject({ accepted: true, requestedMode: 'auto' });
+    expect(stack.port.submitted).toHaveLength(2);
+    expect(stack.port.submitted[1]).toMatchObject({ prompt: '空闲自动', kind: 'advance' });
     socket.close();
   });
 

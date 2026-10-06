@@ -1,10 +1,10 @@
-import type { SessionTitleGeneration } from './session-title-generation.js';
 import type { SessionAdmissionStore, SessionService, SessionStore } from '@keeco/session';
 import { SessionRunProjection, type RunSettlementFacts } from '@keeco/session';
 import {
   projectSessionModelMessage,
   projectLegacySessionModelMessage
 } from './session-messages.js';
+import type { SessionTitleGeneration } from './session-title-generation.js';
 
 /**
  * US04 session advance: one convergence pass over one session, integrating
@@ -23,8 +23,6 @@ export interface RunFacts {
   readonly output: string | null;
   readonly sourceInputSeq?: number;
   readonly answeringInputSeq?: number;
-  readonly principalUserId?: string;
-  readonly modelIdentifier?: string;
   readonly adoptedSteerInputIds?: readonly string[];
   readonly calls?: readonly import('@keeco/agent-runtime').CallRecord[];
   readonly nativeCalls?: readonly import('@keeco/harness').CallCorrelationRecord[];
@@ -36,6 +34,10 @@ export interface RunFacts {
     description?: string;
   }[];
   readonly failure: { readonly code: string; readonly message: string } | null;
+  /** The submitting user, when the run acts for one. */
+  readonly principalUserId?: string;
+  /** Catalog identifier of the run's sealed model. */
+  readonly modelIdentifier?: string;
 }
 
 /** Read-only run facts from the single execution authority (the ledger). */
@@ -72,7 +74,6 @@ export interface SteerDeliveryPort {
 }
 
 export interface SessionAdvanceOptions {
-  readonly titles?: Pick<SessionTitleGeneration, 'afterTurn'>;
   readonly service: SessionService;
   readonly admission: SessionAdmissionStore;
   readonly store: SessionStore;
@@ -87,6 +88,10 @@ export interface SessionAdvanceOptions {
    * wired to SessionDelegation.fanoutAgentSelections at the composition roots.
    */
   readonly fanoutAgents?: (scope: { tenantId: string }, sessionId: string) => Promise<void>;
+  /** Started once when a non-child settlement is projected, including displaced mainline runs. */
+  readonly titles?: Pick<SessionTitleGeneration, 'afterTurn'>;
+  /** Deliver committed files during convergence, even when no timeline reader is connected. */
+  readonly artifacts?: Pick<import('./session-artifacts.js').PgSessionArtifacts, 'reconcile'>;
   /**
    * A scheduled input older than this with no run claim is treated as a
    * crashed delivery (R03/R05) and re-queued for the resume pass. The grace
@@ -129,7 +134,7 @@ export async function recordSessionSkillAdoption(
   input: {
     tenantId: string;
     runId: string;
-    context?: { sessionId: string; sourceInputSeq?: number };
+    context?: { sessionId: string; sourceInputSeq?: number; answeringInputSeq?: number };
     occurredAt?: Date;
     parentItemId?: string;
     skills: readonly { skillId: string; revisionId: string; name?: string; description?: string }[];
@@ -153,6 +158,7 @@ export async function recordSessionSkillAdoption(
           status: 'succeeded',
           ...(input.occurredAt ? { timelineAt: input.occurredAt.toISOString() } : {}),
           sourceInputSeq: context.sourceInputSeq ?? null,
+          answeringInputSeq: context.answeringInputSeq ?? null,
           detail: JSON.stringify({
             skillId: skill.skillId,
             ...(skill.name ? { name: skill.name } : {}),
@@ -182,6 +188,7 @@ export async function recordSessionPluginAdoption(
     sessionId: string;
     runId: string;
     sourceInputSeq?: number | null;
+    answeringInputSeq?: number | null;
     tools: readonly import('@keeco/agent-runtime').BoundTool[];
   }
 ): Promise<void> {
@@ -207,6 +214,7 @@ export async function recordSessionPluginAdoption(
           ...(input.sourceInputSeq !== null && input.sourceInputSeq !== undefined
             ? { sourceInputSeq: input.sourceInputSeq }
             : {}),
+          answeringInputSeq: input.answeringInputSeq ?? null,
           detail: JSON.stringify({
             pluginId: plugin.packageKey,
             installationId: plugin.installationId,
@@ -231,6 +239,7 @@ export class SessionAdvance {
   private readonly delegations: SessionAdvanceOptions['delegations'];
   private readonly fanoutAgents: SessionAdvanceOptions['fanoutAgents'];
   private readonly titles: SessionAdvanceOptions['titles'];
+  private readonly artifacts: SessionAdvanceOptions['artifacts'];
   private readonly projection: SessionRunProjection;
   private readonly requeueGraceMs: number;
   private readonly now: () => Date;
@@ -248,6 +257,7 @@ export class SessionAdvance {
     this.delegations = options.delegations;
     this.fanoutAgents = options.fanoutAgents;
     this.titles = options.titles;
+    this.artifacts = options.artifacts;
     this.projection = new SessionRunProjection({
       store: options.store,
       admission: options.admission
@@ -301,6 +311,7 @@ export class SessionAdvance {
           sessionId,
           runId: run.runId,
           sourceInputSeq: run.sourceInputSeq ?? null,
+          answeringInputSeq: run.answeringInputSeq ?? null,
           tools: run.tools ?? []
         });
       }
@@ -312,7 +323,9 @@ export class SessionAdvance {
           output: run.output,
           modelMessageProjection: run.nativeCalls?.some((call) => call.kind === 'model') ?? false,
           ...(run.adoptedSteerInputIds ? { adoptedSteerInputIds: run.adoptedSteerInputIds } : {}),
-          ...(run.sourceInputSeq !== undefined ? { sourceInputSeq: run.sourceInputSeq } : {}),
+          ...(run.sourceInputSeq !== undefined
+            ? { sourceInputSeq: run.sourceInputSeq, answeringInputSeq: run.answeringInputSeq }
+            : {}),
           failure: run.failure
         };
         const result = await this.projection.projectRunSettlement(
@@ -344,7 +357,9 @@ export class SessionAdvance {
         output: run.output,
         modelMessageProjection: run.nativeCalls?.some((call) => call.kind === 'model') ?? false,
         ...(run.adoptedSteerInputIds ? { adoptedSteerInputIds: run.adoptedSteerInputIds } : {}),
-        ...(run.sourceInputSeq !== undefined ? { sourceInputSeq: run.sourceInputSeq } : {}),
+        ...(run.sourceInputSeq !== undefined
+          ? { sourceInputSeq: run.sourceInputSeq, answeringInputSeq: run.answeringInputSeq }
+          : {}),
         failure: run.failure
       };
       const result = await this.projection.projectRunSettlement(
@@ -354,7 +369,8 @@ export class SessionAdvance {
         this.now()
       );
       projected = projected || result.projected;
-      if (result.projected && run.runRole !== 'child') this.titles?.afterTurn(scope, sessionId, run);
+      if (result.projected && run.runRole !== 'child')
+        this.titles?.afterTurn(scope, sessionId, run);
     }
     // 1.6 G1 multi-agent convergence: inputs whose inline fan-out was lost
     //     (a crash between run submit and delegation create) get their
@@ -486,6 +502,7 @@ export class SessionAdvance {
       sessionId,
       runId: run.runId,
       sourceInputSeq: run.sourceInputSeq ?? null,
+      answeringInputSeq: run.answeringInputSeq ?? null,
       tools: run.tools ?? []
     });
   }
@@ -521,7 +538,10 @@ export class SessionAdvance {
           runId: run.runId,
           context: {
             sessionId,
-            ...(run.sourceInputSeq !== undefined ? { sourceInputSeq: run.sourceInputSeq } : {})
+            ...(run.sourceInputSeq !== undefined ? { sourceInputSeq: run.sourceInputSeq } : {}),
+            ...(run.answeringInputSeq !== undefined
+              ? { answeringInputSeq: run.answeringInputSeq }
+              : {})
           },
           skills,
           occurredAt: call.createdAt,
@@ -548,6 +568,7 @@ export class SessionAdvance {
             attemptCount: call.attemptCount,
             timelineAt: call.createdAt.toISOString(),
             sourceInputSeq: run.sourceInputSeq ?? null,
+            answeringInputSeq: run.answeringInputSeq ?? null,
             // Approval state rides the item payload (not the detail JSON): the
             // session UI decides pending approvals from the projection alone.
             // decideApproval bumps updated_at, so the decision re-emits this
@@ -571,8 +592,19 @@ export class SessionAdvance {
               kind: call.kind,
               attempts: call.attemptCount,
               effect: call.sideEffect,
-              parameters: JSON.stringify(call.input),
-              output: JSON.stringify(call.result),
+              // Model inputs contain the entire growing transcript. The
+              // timeline references the ledger instead of copying that
+              // transcript into every call event and item again. Replies
+              // are hydrated from the exact model receipt below.
+              parameters: call.kind === 'model' ? null : JSON.stringify(call.input),
+              output: call.kind === 'model' ? null : JSON.stringify(call.result),
+              ...(call.kind === 'model'
+                ? {
+                    inputRef: `call:${call.id}:input`,
+                    outputRef: `call:${call.id}:result`,
+                    usage: call.result?.['usage'] ?? null
+                  }
+                : {}),
               truncated: false,
               error: call.error?.message ?? null
             })
@@ -582,9 +614,9 @@ export class SessionAdvance {
       ]);
       await projectLegacySessionModelMessage(this.store, scope, sessionId, run, call);
       if (
-        call.capabilityId === 'agent.plan' &&
+        ['agent.plan', 'agent.finish'].includes(call.capabilityId) &&
         call.status === 'succeeded' &&
-        Array.isArray(call.input['steps'])
+        Array.isArray(call.result?.['steps'])
       )
         await this.projectPlan(scope, sessionId, run, call.id, call.result, call.updatedAt);
     }
@@ -602,8 +634,9 @@ export class SessionAdvance {
             ? 'running'
             : (call.dispatchState ?? 'unknown');
       const eventId = `native-call:${run.runId}:${call.callId}:${changedAt}:${status}`;
-      const output = JSON.stringify(call.receipt?.result ?? null);
-      const parameters = JSON.stringify(call.intent?.arguments ?? null);
+      const output = call.kind === 'model' ? null : JSON.stringify(call.receipt?.result ?? null);
+      const parameters =
+        call.kind === 'model' ? null : JSON.stringify(call.intent?.arguments ?? null);
       await this.appendCallEvent(scope, sessionId, [
         {
           eventId,
@@ -620,6 +653,7 @@ export class SessionAdvance {
             kind: call.kind,
             attemptCount: 1,
             sourceInputSeq: run.sourceInputSeq ?? null,
+            answeringInputSeq: run.answeringInputSeq ?? null,
             timelineAt: call.intentRecordedAt ?? changedAt,
             detail: JSON.stringify({
               kind: call.kind,
@@ -633,7 +667,13 @@ export class SessionAdvance {
               output: output,
               truncated: false,
               reason: call.receipt?.reason,
-              usage: call.receipt?.usage
+              usage: call.receipt?.usage,
+              ...(call.kind === 'model'
+                ? {
+                    inputRef: `call:${call.callId}:input`,
+                    outputRef: `call:${call.callId}:result`
+                  }
+                : {})
             })
           },
           occurredAt: new Date(changedAt)
@@ -642,12 +682,14 @@ export class SessionAdvance {
       await projectSessionModelMessage(this.store, scope, sessionId, run, call);
       const value = (call.receipt?.result as { value?: unknown } | undefined)?.value;
       if (
-        call.providerOrTool === 'agent.plan' &&
-        call.receipt?.outcome === 'succeeded' &&
-        Array.isArray(call.intent?.arguments['steps'])
+        ['agent.plan', 'agent.finish'].includes(call.providerOrTool) &&
+        call.receipt?.outcome === 'succeeded'
       )
         await this.projectPlan(scope, sessionId, run, call.callId, value, new Date(changedAt));
     }
+    // Replay from the same committed receipts as HTTP recovery. Failure leaves
+    // the settlement pending for the scheduler to retry, never replays a write.
+    if (!parentItemId && run.runRole !== 'child') await this.artifacts?.reconcile(scope, sessionId);
   }
 
   /** Each call event id names one exact call state; once appended it never changes. */
@@ -707,6 +749,7 @@ export class SessionAdvance {
         payload: {
           runId: run.runId,
           sourceInputSeq: run.sourceInputSeq ?? null,
+          answeringInputSeq: run.answeringInputSeq ?? null,
           steps,
           status: steps.every((step) => step.status === 'completed') ? 'completed' : 'active'
         },

@@ -653,13 +653,13 @@ describePg('US07 delegation + questions (PG twin)', () => {
     const independent = await delegate(c, sessionId, parent, 'd3');
     if (independent.outcome !== 'created') throw new Error('d3 failed');
     expect(independent.delegation.state).toBe('dispatched');
+    const prerequisite = await delegate(c, sessionId, parent, 'd2');
+    if (prerequisite.outcome !== 'created' || !prerequisite.childRunId)
+      throw new Error('d2 failed');
     const waiting = await delegate(c, sessionId, parent, 'd1', { waitFor: ['d2'] });
     if (waiting.outcome !== 'created') throw new Error('d1 failed');
     expect(waiting.delegation.state).toBe('pending');
     expect(waiting.childRunId).toBeNull();
-    const prerequisite = await delegate(c, sessionId, parent, 'd2');
-    if (prerequisite.outcome !== 'created' || !prerequisite.childRunId)
-      throw new Error('d2 failed');
 
     // A question blocks d1 (dependencies): independent d3 keeps running.
     const asked = await c.delegations.ask(scope, owner, sessionId, {
@@ -679,11 +679,11 @@ describePg('US07 delegation + questions (PG twin)', () => {
     expect(asked.question.status).toBe('asked');
     expect(asked.question.answeredAt).toBeNull();
 
-    // An off-option answer is refused and never recorded.
-    const offOption = await c.delegations.answer(scope, owner, sessionId, 'q1', {
-      answer: 'maybe'
+    // Empty answers are refused; members may provide nonempty free-text answers.
+    const emptyAnswer = await c.delegations.answer(scope, owner, sessionId, 'q1', {
+      answer: '   '
     });
-    expect(offOption.outcome).toBe('invalid_answer');
+    expect(emptyAnswer.outcome).toBe('invalid_answer');
     expect((await c.store.getQuestion(tenantScope, sessionId, 'q1'))?.status).toBe('asked');
 
     // Settling d2 does NOT unblock d1 — the question still holds it.
@@ -734,8 +734,9 @@ describePg('US07 delegation + questions (PG twin)', () => {
     const c = ctx(pool);
     const sessionId = await startSession(c);
     const parent = await mainlineRun(c, sessionId);
-    // (1) Crash before the ledger commit: the run row is gone → resubmit with
-    // the SAME deterministic idempotency key converges to one new run.
+    // (1) Crash before the ledger commit: neither a run nor a child binding
+    // was committed. Restore that pending fixture; a successfully bound child
+    // cannot predate its ledger row and must never be overwritten.
     const resubmit = await delegate(c, sessionId, parent, 'd-resubmit', {
       kind: 'code',
       recoveryCapability: 'unknown_writes'
@@ -743,10 +744,11 @@ describePg('US07 delegation + questions (PG twin)', () => {
     if (resubmit.outcome !== 'created' || !resubmit.childRunId)
       throw new Error('d-resubmit failed');
     await pool.query(`DELETE FROM agent_runs WHERE id = $1`, [resubmit.childRunId]);
-    const recoveryA = await c.delegations.recoverPending(scope, sessionId);
-    expect(recoveryA).toContainEqual(
-      expect.objectContaining({ delegationId: 'd-resubmit', outcome: 'resubmitted' })
+    await pool.query(
+      `UPDATE session_delegations SET child_run_id=NULL, state='pending' WHERE id=$1 AND session_id=$2`,
+      ['d-resubmit', sessionId]
     );
+    await c.delegations.dispatchPending(scope, sessionId);
     const afterResubmit = await c.store.getDelegation(tenantScope, sessionId, 'd-resubmit');
     expect(afterResubmit?.childRunId).toBeTruthy();
     expect(afterResubmit?.childRunId).not.toBe(resubmit.childRunId);

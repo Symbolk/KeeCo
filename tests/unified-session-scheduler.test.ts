@@ -7,11 +7,12 @@
  *
  * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   SessionScheduler,
   SessionAdvance,
   type RunFacts,
+  type SessionAdvanceOptions,
   type SteerDeliveryPort,
   type SteerDeliveryOutcome
 } from '@keeco/execution-plane';
@@ -60,7 +61,11 @@ interface Harness {
   kicks: { count: number };
 }
 
-function harness(steerEnabled = true): Harness {
+function harness(
+  steerEnabled = true,
+  titles?: SessionAdvanceOptions['titles'],
+  artifacts?: SessionAdvanceOptions['artifacts']
+): Harness {
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core);
   const admission = new InMemorySessionAdmission(core);
@@ -87,7 +92,9 @@ function harness(steerEnabled = true): Harness {
     store,
     steer: steer,
     runs: { getRun: async (_tenantId, runId) => facts.get(runId) ?? null },
-    requeueGraceMs: 0
+    requeueGraceMs: 0,
+    ...(titles ? { titles } : {}),
+    ...(artifacts ? { artifacts } : {})
   });
   const errors: string[] = [];
   const scheduler = new SessionScheduler({
@@ -122,6 +129,39 @@ async function queueInput(h: Harness, sessionId: string, text: string): Promise<
 }
 
 describe('US04 session convergence (projection, advance, scheduler)', () => {
+  it('retries file delivery before settlement without submitting or executing the completed run again', async () => {
+    const reconcile = vi
+      .fn()
+      .mockRejectedValueOnce(new Error('temporary delivery outage'))
+      .mockResolvedValue(undefined);
+    const h = harness(true, undefined, { reconcile });
+    const sessionId = await startSession(h);
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'succeeded',
+      executionKind: 'legacy',
+      runRole: 'root',
+      output: 'Saved.',
+      failure: null
+    });
+    await h.scheduler.pump();
+    expect(h.errors).toEqual([sessionId]);
+    expect(
+      (await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 })).events.some(
+        (event) => event.type === 'run.settled'
+      )
+    ).toBe(false);
+    await h.scheduler.pump();
+    expect(reconcile).toHaveBeenCalledWith({ tenantId: TENANT }, sessionId);
+    expect(reconcile).toHaveBeenCalledTimes(2);
+    expect(await h.admission.listInputs({ tenantId: TENANT }, sessionId)).toHaveLength(1);
+    expect(
+      (await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 })).events.filter(
+        (event) => event.type === 'run.settled'
+      )
+    ).toHaveLength(1);
+    expect(h.facts.get('run-1')?.status).toBe('succeeded');
+  });
   it('records unsupported steer delivery as rejected once, without a received or processed claim', async () => {
     const h = harness();
     const sessionId = await startSession(h);
@@ -284,6 +324,107 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     });
   });
 
+  it('projects model receipt references without copying cumulative transcripts into the timeline', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    const call: NonNullable<RunFacts['calls']>[number] = {
+      id: 'model-long',
+      runId: 'run-1',
+      taskId: 'task-1',
+      kind: 'model',
+      status: 'succeeded',
+      capabilityId: 'model.generate',
+      capabilityVersion: '1',
+      input: { messages: [{ role: 'user', content: 'old-document-body'.repeat(10000) }] },
+      result: {
+        content: 'Saved the document.',
+        reasoning: 'Checked the receipt.',
+        toolCalls: [],
+        usage: { totalTokens: 5 }
+      },
+      error: null,
+      idempotencyKey: 'model-long',
+      generation: 1,
+      attemptCount: 1,
+      sideEffect: 'none',
+      deadlineAt: null,
+      createdAt: new Date('2026-10-01T00:00:00Z'),
+      updatedAt: new Date('2026-10-01T00:00:01Z')
+    };
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'running',
+      executionKind: 'legacy',
+      runRole: 'root',
+      output: null,
+      failure: null,
+      calls: [call]
+    });
+    await h.scheduler.pump();
+    const events = (await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 }))
+      .events;
+    const projected = events.find((event) => event.type === 'call.updated')!;
+    const detail = JSON.parse((projected.payload as { detail: string }).detail);
+    expect(detail).toMatchObject({
+      parameters: null,
+      output: null,
+      inputRef: 'call:model-long:input',
+      outputRef: 'call:model-long:result',
+      usage: { totalTokens: 5 }
+    });
+    expect(JSON.stringify(projected.payload).length).toBeLessThan(1500);
+    expect(events.some((event) => event.type === 'agent.message.committed')).toBe(true);
+    // The model request and receipt remain intact in the authoritative run facts.
+    expect(call.input.messages).toEqual([
+      { role: 'user', content: 'old-document-body'.repeat(10000) }
+    ]);
+    expect(call.result?.content).toBe('Saved the document.');
+  });
+
+  it('keeps native model receipts in the ledger while projecting compact references and reply blocks', async () => {
+    const h = harness();
+    const sessionId = await startSession(h);
+    h.facts.set('run-1', {
+      runId: 'run-1',
+      status: 'running',
+      executionKind: 'harness',
+      runRole: 'root',
+      output: null,
+      failure: null,
+      nativeCalls: [
+        {
+          runId: 'run-1',
+          callId: 'native-model',
+          attemptId: 'attempt-model',
+          providerOrTool: 'provider',
+          kind: 'model',
+          intentRecordedAt: '2026-10-01T00:00:00Z',
+          receiptRecordedAt: '2026-10-01T00:00:01Z',
+          dispatchState: 'completed',
+          receipt: {
+            outcome: 'succeeded',
+            result: { content: 'large model output'.repeat(10000) },
+            blocks: [{ type: 'text', text: 'Actual reply.' }],
+            usage: { promptTokens: 3, completionTokens: 2, totalTokens: 5 }
+          }
+        }
+      ]
+    });
+    await h.scheduler.pump();
+    const events = (await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 }))
+      .events;
+    const projected = events.find((event) => event.type === 'call.updated')!;
+    expect(JSON.parse((projected.payload as { detail: string }).detail)).toMatchObject({
+      parameters: null,
+      output: null,
+      inputRef: 'call:native-model:input',
+      outputRef: 'call:native-model:result',
+      usage: { totalTokens: 5 }
+    });
+    expect(JSON.stringify(projected.payload).length).toBeLessThan(1500);
+    expect(events.some((event) => event.type === 'agent.message.committed')).toBe(true);
+  });
+
   it('projects a terminal mainline: run.settled event + full evidence chain, idempotently', async () => {
     const h = harness();
     const sessionId = await startSession(h);
@@ -305,6 +446,32 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     const again = await h.scheduler.pump();
     expect(again.projected).toBe(0);
   });
+
+  it.each([false, true])(
+    'starts title generation once when the mainline has moved: %s',
+    async (moved) => {
+      const afterTurn = vi.fn();
+      const h = harness(true, { afterTurn });
+      const sessionId = await startSession(h);
+      const run: RunFacts = {
+        runId: 'run-1',
+        status: 'failed',
+        executionKind: 'harness',
+        runRole: 'root',
+        output: null,
+        sourceInputSeq: 1,
+        principalUserId: 'u1',
+        modelIdentifier: 'model-a',
+        failure: { code: 'model_unavailable', message: 'model provider stream ended early' }
+      };
+      h.facts.set('run-1', run);
+      if (moved) await h.store.setMainRun({ tenantId: TENANT }, sessionId, 'new-mainline');
+      await h.scheduler.pump();
+      await h.scheduler.pump();
+      expect(afterTurn).toHaveBeenCalledTimes(1);
+      expect(afterTurn).toHaveBeenCalledWith({ tenantId: TENANT }, sessionId, run);
+    }
+  );
 
   it('records mainline plugin adoption facts from the run binding, idempotently (G3)', async () => {
     const h = harness();
@@ -358,7 +525,7 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     });
   });
 
-  it('rejects steer-pending inputs whose target settled (S06 convergence)', async () => {
+  it('queues unused steer inputs whose target settled (S06 convergence)', async () => {
     const h = harness();
     const sessionId = await startSession(h);
     const credential = await h.service.createDraft(TENANT, actor);
@@ -380,11 +547,17 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     });
     await h.scheduler.pump();
     const inputs = await h.admission.listInputs({ tenantId: TENANT }, sessionId);
-    const steerInput = inputs.find((i) => i.kind === 'steer');
-    expect(steerInput?.status).toBe('rejected');
-    expect(steerInput?.blockedReason).toBe('target_settled');
+    if (!steer.ok) throw new Error(steer.code);
+    const steerInput = inputs.find((i) => i.id === steer.inputId);
+    expect(steerInput).toMatchObject({
+      kind: 'queue',
+      status: 'queued',
+      targetRunId: null,
+      claim: null,
+      blockedReason: 'target_settled_queued'
+    });
     const events = await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 });
-    expect(events.events.map((e) => e.type)).toContain('input.rejected');
+    expect(events.events.map((e) => e.type)).toContain('input.queued');
   });
 
   it.each([false, true])(
@@ -492,7 +665,9 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
       expect(
         await h.admission.getInput({ tenantId: TENANT }, sessionId, steer.inputId)
       ).toMatchObject(
-        consumed ? { status: 'processed' } : { status: 'rejected', blockedReason: 'target_settled' }
+        consumed
+          ? { status: 'canceled' }
+          : { status: 'queued', blockedReason: 'target_settled_queued' }
       );
     }
   );

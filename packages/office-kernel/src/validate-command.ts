@@ -4,7 +4,7 @@ import {
   type DocumentCommand,
   type OfficeChartSeries
 } from './protocol.js';
-import { isDeckTheme, isSlideLayout } from './templates.js';
+import { isDeckTheme, isSlideLayout, SLIDE_LAYOUTS } from './templates.js';
 
 const fields: Record<DocumentCommand['type'], string[]> = {
   replaceText: ['elementId', 'paragraphId', 'expectedText', 'text'],
@@ -119,17 +119,34 @@ const integer = (value: unknown): value is number =>
   Number.isSafeInteger(value) && Math.abs(value as number) <= 2147483647;
 const finite = (value: unknown): value is number =>
   typeof value === 'number' && Number.isFinite(value);
-function invalid(): never {
-  throw new OfficeError('operationInvalid', 'Invalid or unsupported command fields.');
+function rejectArguments(path: string, reason = 'fields are missing or unsupported'): never {
+  throw new OfficeError(
+    'operationInvalid',
+    `invalid arguments: ${path}: ${reason}. Supply correct parameters before retrying.`
+  );
 }
 
 export function validateCommands(value: unknown): asserts value is DocumentCommand[] {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 100) invalid();
+  if (!Array.isArray(value) || value.length < 1 || value.length > 100)
+    rejectArguments('commands', 'expected 1 to 100 command objects');
   const refs = new Set<string>();
-  for (const command of value) {
+  for (let index = 0; index < value.length; index += 1) {
+    const command = value[index];
+    const invalid = (reason = 'fields are missing or unsupported'): never =>
+      rejectArguments(`commands[${index}]`, reason);
     if (!command || typeof command !== 'object' || !Object.hasOwn(fields, command.type)) invalid();
     const allowed = fields[command.type as DocumentCommand['type']];
-    if (Object.keys(command).some((key) => key !== 'type' && !allowed.includes(key))) invalid();
+    const unexpected = Object.keys(command).filter(
+      (key) => key !== 'type' && !allowed.includes(key)
+    );
+    if (unexpected.length > 0) {
+      const named = unexpected.filter((key) => /^[A-Za-z][A-Za-z0-9]{0,40}$/.test(key));
+      invalid(
+        named.length > 0
+          ? `${String(command.type)} does not accept ${named.map((key) => `"${key}"`).join(', ')}. Allowed fields: ${allowed.join(', ')}`
+          : 'fields are missing or unsupported'
+      );
+    }
     for (const field of allowed) {
       const item = command[field];
       if (item === undefined && optional.has(field)) continue;
@@ -179,14 +196,22 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
     }
     if (command.type === 'insertSlide') {
       if (command.theme !== undefined && !isDeckTheme(command.theme)) invalid();
-      if (command.layout !== undefined && !isSlideLayout(command.layout)) invalid();
-      if (
-        command.bullets !== undefined &&
-        (!Array.isArray(command.bullets) ||
-          command.bullets.length > 6 ||
-          command.bullets.some((line: unknown) => !text(line)))
-      )
-        invalid();
+      if (command.layout !== undefined && !isSlideLayout(command.layout)) {
+        invalid(`insertSlide layout must be one of ${SLIDE_LAYOUTS.join(', ')}`);
+      }
+      if (command.bullets !== undefined) {
+        if (
+          !Array.isArray(command.bullets) ||
+          command.bullets.some((line: unknown) => !text(line))
+        ) {
+          invalid('insertSlide bullets must be an array of plain text strings');
+        }
+        if (command.bullets.length > 6) {
+          invalid(
+            'insertSlide accepts at most 6 bullets on one slide. A longer plain-text list is stored as consecutive slides when clientRef is set'
+          );
+        }
+      }
     }
     if (command.type === 'applyTheme' && !isDeckTheme(command.theme)) invalid();
     if (command.type === 'setThemeColors') {
@@ -416,7 +441,11 @@ export function validateCommands(value: unknown): asserts value is DocumentComma
         }
       }
     }
-    if (command.type === 'replaceText' && !command.expectedText) invalid();
+    if (command.type === 'replaceText' && !command.expectedText) {
+      invalid(
+        'replaceText requires expectedText to be the current non-empty text in that object. An empty text box is written with setTextBody: elementId and paragraphs:[{runs:[{text:"..."}]}]'
+      );
+    }
     if (
       command.type === 'replaceAllText' &&
       (!command.find ||

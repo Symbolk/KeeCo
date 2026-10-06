@@ -133,8 +133,13 @@ export class PackageStore {
     descriptor: Pick<PackageDescriptor, 'name' | 'version' | 'contentDigest'>
   ): Promise<boolean> {
     try {
-      await stat(join(this.contentDir(descriptor), MANIFEST_NAME));
-      return true;
+      const manifest = await this.contentManifest(descriptor);
+      return (
+        manifest.name === descriptor.name &&
+        manifest.version === descriptor.version &&
+        manifest.contentDigest === descriptor.contentDigest &&
+        (await digestTree(this.contentDir(descriptor))) === descriptor.contentDigest
+      );
     } catch {
       return false;
     }
@@ -187,6 +192,28 @@ export class PackageStore {
         contentDigest,
         ...(nativeAddon !== undefined ? { nativeAddon } : {})
       };
+      // An atomic coordinate claim prevents concurrent installs from introducing ambiguity.
+      const identities = join(this.root, 'identities', encodeName(full.name));
+      await mkdir(identities, { recursive: true });
+      const identityFile = join(identities, encodeName(full.version));
+      const priorDirectory = await this.findContentDir(full.name, full.version);
+      if (priorDirectory) {
+        const prior = JSON.parse(
+          await readFile(join(priorDirectory, MANIFEST_NAME), 'utf8')
+        ) as PackageDescriptor;
+        if (
+          prior.contentDigest !== contentDigest ||
+          (await digestTree(priorDirectory)) !== contentDigest
+        )
+          throw new Error('Package version already has different content; publish a new version');
+      }
+      try {
+        await writeFile(identityFile, contentDigest, { flag: 'wx' });
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+        if ((await readFile(identityFile, 'utf8')) !== contentDigest)
+          throw new Error('Package version already has different content', { cause: error });
+      }
       const target = this.contentDir(full);
       await mkdir(dirname(target), { recursive: true });
       await writeFile(
@@ -228,6 +255,8 @@ export class PackageStore {
           reason: `archive path escapes its root: ${entry.path}`,
           retryable: false
         });
+      if (entry.path === MANIFEST_NAME)
+        throw new Error('Archive cannot replace the content manifest');
       if (seen.has(entry.path))
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
@@ -258,7 +287,7 @@ export class PackageStore {
         await mkdir(destination, { recursive: true });
         continue;
       }
-      total += entry.size;
+      total += entry.bytes?.byteLength ?? 0;
       if (total > this.limits.maxTotalBytes)
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
@@ -303,7 +332,7 @@ export class PackageStore {
     const descriptors: PackageDescriptor[] = [];
     for (const record of raw.packages) {
       const manifest = await this.contentManifest(record);
-      if (manifest.contentDigest !== record.contentDigest)
+      if (manifest.contentDigest !== record.contentDigest || !(await this.hasContent(record)))
         throw new HarnessOperationError({
           code: HarnessErrorCode.packageDigestMismatch,
           phase: 'validate',
@@ -441,12 +470,18 @@ export async function digestTree(root: string): Promise<string> {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) out.push(...(await walk(full)));
       else if (entry.isFile()) out.push(relative(root, full));
+      else throw new Error('Package content contains an unsupported filesystem entry');
     }
     return out;
   };
   for (const file of (await walk(root)).sort()) {
-    hash.update(file.split(sep).join('/'));
-    hash.update(await readFile(join(root, file)));
+    if (file === MANIFEST_NAME) continue;
+    const name = Buffer.from(file.split(sep).join('/'), 'utf8');
+    const bytes = await readFile(join(root, file));
+    const frame = Buffer.alloc(16);
+    frame.writeBigUInt64BE(BigInt(name.byteLength), 0);
+    frame.writeBigUInt64BE(BigInt(bytes.byteLength), 8);
+    hash.update(frame).update(name).update(bytes);
   }
   return hash.digest('hex');
 }

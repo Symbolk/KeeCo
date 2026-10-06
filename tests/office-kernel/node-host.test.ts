@@ -228,7 +228,8 @@ describe('insertImage only consumes caller-approved asset bytes', () => {
     } as unknown as Parameters<typeof applyCommands>[1][number];
     const error = capture(() => applyCommands(opened, [smuggled], host));
     expect((error as { code?: string }).code).toBe('operationInvalid');
-    expect((error as Error).message).toMatch(/Invalid or unsupported command fields/);
+    expect((error as Error).message).toMatch(/imageBase64/);
+    expect((error as Error).message).not.toContain(png);
   });
 
   test('an imageBase64-only command is rejected without any approved map', () => {

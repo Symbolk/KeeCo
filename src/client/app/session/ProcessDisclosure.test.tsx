@@ -19,7 +19,9 @@ it('automatically folds at settlement, and respects subsequent manual expansion'
   expect(screen.queryByText('进度说明')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /用时 12 秒/ }));
   expect(screen.getByText('进度说明')).toBeTruthy();
-  rerender(<ProcessDisclosure process={{ ...done, duration: '13 秒' }}>进度说明</ProcessDisclosure>);
+  rerender(
+    <ProcessDisclosure process={{ ...done, duration: '13 秒' }}>进度说明</ProcessDisclosure>
+  );
   expect(screen.getByText('进度说明')).toBeTruthy();
 });
 it('keeps the running header quiet; the live state belongs at the bottom of the turn', () => {

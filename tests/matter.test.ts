@@ -671,13 +671,13 @@ describe('MatterService collaboration entry + context', () => {
     const matter = await createMatter(service);
     const entry = await service.openCollaboration(ACTOR, matter.id);
     expect(entry.created).toBe(true);
-    expect(entry.collaborationId).toMatch(/^colb-/);
+    expect(entry.collaborationId).toMatch(/^session-/);
     expect(store.entryCollaborations.get(entry.collaborationId)).toMatchObject({
       tenantId: ACTOR.tenantId,
       ownerId: ACTOR.userId,
       title: matter.title
     });
-    // The entry bound the collaboration to the matter.
+    // The compatibility field identifies the Session bound to the matter.
     const context = await service.collaborationContext(ACTOR, entry.collaborationId);
     expect(context.mode).toBe('matter_selected');
     expect(context.matters[0]?.purposeReadiness).toBe('needs_goal');

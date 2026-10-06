@@ -203,7 +203,6 @@ export function registerPluginPlatformRoutes(
         version: parsed.data.version,
         digest: parsed.data.digest,
         kind: parsed.data.kind,
-        ...(parsed.data.trust !== undefined ? { trust: parsed.data.trust } : {}),
         ...(parsed.data.manifest !== undefined ? { manifest: parsed.data.manifest } : {}),
         ...(parsed.data.dependencies !== undefined
           ? {
@@ -318,17 +317,25 @@ export function registerPluginPlatformRoutes(
             };
           }
         }
-        const record =
-          action === 'enable'
-            ? await service.enable(who.tenantId, id, expectedControlVersion)
-            : action === 'disable'
-              ? await service.disable(who.tenantId, id, expectedControlVersion)
-              : await service.uninstall(
-                  who.tenantId,
-                  id,
-                  expectedControlVersion,
-                  reason ?? 'operator request'
-                );
+        if (action !== 'uninstall')
+          throw new PluginPlatformError(
+            'plugin_invalid_state',
+            'Executable lifecycle operations require the Harness runtime endpoint'
+          );
+        const existing = (await service.listInstallations(who.tenantId)).find(
+          (row) => row.id === id
+        );
+        if (existing?.desiredState === 'enabled' || existing?.observedState === 'active')
+          throw new PluginPlatformError(
+            'plugin_invalid_state',
+            'Disable the installation through Harness before uninstalling'
+          );
+        const record = await service.uninstall(
+          who.tenantId,
+          id,
+          expectedControlVersion,
+          reason ?? 'operator request'
+        );
         return { data: record };
       });
     });

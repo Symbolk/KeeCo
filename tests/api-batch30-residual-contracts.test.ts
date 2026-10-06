@@ -47,11 +47,13 @@ const contracts: ContractCase[] = [
   },
   {
     method: 'POST',
+    // Historical resource writers are retired; malformed bodies must not
+    // revive the old resource authority or hide the Session migration code.
     url: '/api/self/v1/collaboration-resources/reconcile',
-    status: 400,
+    status: 410,
     body: {
       error: {
-        code: 'resource_invalid',
+        code: 'use_session_resources',
         message: expect.any(String),
         requestId: expect.any(String)
       }

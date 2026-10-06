@@ -114,8 +114,16 @@ export default function SessionLayout() {
         />
       )}
       <nav className="sess-history" aria-label="会话历史" hidden={!historyOpen}>
-        <div className="sess-history-head">
-          <span>会话</span>
+        <div className="sess-history-tools">
+          <label className="sess-history-search">
+            <Search size={14} aria-hidden />
+            <input
+              aria-label="搜索会话历史"
+              placeholder="搜索会话"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+            />
+          </label>
           <button
             type="button"
             className="sess-icon-button"
@@ -132,18 +140,9 @@ export default function SessionLayout() {
             if (mobile) setHistoryOpen(false);
           }}
         >
-          <Plus size={16} />
+          <Plus size={15} />
           新会话
         </Link>
-        <label className="sess-history-search">
-          <Search size={14} aria-hidden />
-          <input
-            aria-label="搜索会话历史"
-            placeholder="搜索会话"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-        </label>
         <div className="sess-history-scroll">
           {loading && !sessions.length ? (
             <p className="sess-muted" role="status">

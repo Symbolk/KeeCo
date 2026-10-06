@@ -184,7 +184,7 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
         {
           role: 'user',
           content:
-            'Execution checkpoint: this task has not been finalized. Continue the authorized work with the available tools, and update agent.plan as steps are actually completed. A progress announcement does not finish the task. Do not mark unperformed work completed. When agent.finish is available, call it with the verified final answer and status completed, or status blocked with the concrete unresolved blocker. Otherwise finish the recorded plan before answering.'
+            'Execution checkpoint: this task has not been finalized. Continue the authorized work with the available tools, and update agent.plan as steps are actually completed. A progress announcement does not finish the task. Do not mark unperformed work completed. If the user explicitly narrowed or deferred earlier work, update the plan to this request and retain deferred items as future work in the final reply; deferred work alone is not a blocker. When agent.finish is available, call it with the verified final answer and status completed, or status blocked with the concrete unresolved blocker. Otherwise finish the recorded plan before answering.'
         }
       ]
     };
@@ -232,17 +232,62 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
     });
   }
   const next = { ...state, ...(plan ? { plan } : {}), pendingTools: [], transcript };
-  // Finalization must be the only call in its round: parallel operations have
-  // not yet been observed by the model and cannot be claimed as verified.
+  // A durable human question ends this execution segment. Its answer starts
+  // the continuation through Session's input ledger. Sending another model
+  // request here lets the completion checkpoint pressure the model into
+  // continuing work before the human has answered.
+  for (const pending of state.pendingTools) {
+    const outcome = byCall.get(pending.toolCallId);
+    if (pending.name !== 'session.question' || !outcome?.succeeded) continue;
+    try {
+      const result = JSON.parse(outcome.output) as {
+        questionId?: unknown;
+        status?: unknown;
+        awaitingHuman?: unknown;
+      } | null;
+      if (
+        typeof result?.questionId === 'string' &&
+        result.questionId &&
+        result.status === 'asked' &&
+        result.awaitingHuman === true
+      )
+        return { ...next, phase: 'done', finalOutput: '' };
+    } catch {
+      // An invalid or failed receipt cannot suspend the execution segment.
+    }
+  }
+  // A final plan receipt may share the round, but actual work must already
+  // have been observed. Both control receipts must succeed before completion.
   const finish =
-    state.pendingTools.length === 1 && state.pendingTools[0]?.name === 'agent.finish'
-      ? byCall.get(state.pendingTools[0].toolCallId)
+    state.pendingTools.filter((tool) => tool.name === 'agent.finish').length === 1 &&
+    state.pendingTools.filter((tool) => tool.name === 'agent.plan').length <= 1 &&
+    state.pendingTools.every(
+      (tool) =>
+        ['agent.finish', 'agent.plan'].includes(tool.name) && byCall.get(tool.toolCallId)?.succeeded
+    )
+      ? byCall.get(state.pendingTools.find((tool) => tool.name === 'agent.finish')!.toolCallId)
       : undefined;
   if (state.requireCompletion && finish?.succeeded) {
     try {
-      const result = JSON.parse(finish.output) as { status?: string; summary?: string };
+      const result = JSON.parse(finish.output) as {
+        status?: string;
+        summary?: string;
+        steps?: { text: string; status: string }[];
+      };
       if (typeof result.summary === 'string' && result.summary.trim()) {
         if (result.status === 'blocked') return { ...next, completionFailure: result.summary };
+        if (
+          result.status === 'completed' &&
+          plan &&
+          Array.isArray(result.steps) &&
+          result.steps.length === plan.length &&
+          result.steps.every(
+            (step, index) => step?.text === plan![index]?.text && step?.status === 'completed'
+          )
+        ) {
+          plan = result.steps as NonNullable<DriverState['plan']>;
+          next.plan = plan;
+        }
         if (result.status === 'completed' && !plan?.some((step) => step.status !== 'completed'))
           return { ...next, phase: 'done', finalOutput: result.summary };
       }

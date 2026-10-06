@@ -16,15 +16,15 @@
 
 下表来自对本机 `/Users/zhpeng/workspace/opensource` 下源码的核对（2026-10-01），路径相对于各仓库根目录。
 
-| 项目 | 会话/对话 | 结构化状态 | 配置 | 凭据 | 多端 |
-| --- | --- | --- | --- | --- | --- |
-| Codex | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`，只追加；JSONL 是权威（`codex-rs/rollout/src/recorder.rs`） | `state_5.sqlite` 等多个 SQLite（sqlx、WAL、`busy_timeout` 5s），从 JSONL 回填的**派生索引**，损坏可重建（`codex-rs/state/src/lib.rs`、`runtime/backfill.rs`） | TOML 分层（管理员 → 系统 → 用户 → profile → 项目），`deny_unknown_fields` | `cli_auth_credentials_store = file/keyring/auto`；文件模式 0600，keyring 写成功后删除文件（`codex-rs/login/src/auth/storage.rs`） | 无本地状态同步 |
-| OpenClaw | `agents/<id>/sessions/sessions.json` 索引 + `<sessionId>.jsonl` 转录；索引用 tmp+rename 原子重写，转录追加并加 sidecar 锁（`src/config/sessions/`） | `node:sqlite`（`DatabaseSync`，WAL，`busy_timeout` 30s）：`state/openclaw.sqlite` 存配对、设备令牌、任务、投递队列等**权威**数据；记忆索引是派生的，可从 Markdown 重建（`src/state/openclaw-state-schema.sql`、`memory-schema.ts`） | JSON5 读、规范 JSON 写，Zod 严格校验，热加载，5 份备份环（`src/config/io.ts`、`backup-rotation.ts`） | `auth-profiles.json` 0600；iOS Keychain、Android EncryptedSharedPreferences 只存令牌和实例 ID | 网关拥有全部会话；macOS/iOS/Android 是**薄节点**，只保存配对令牌和身份 |
-| OpenCode | 已从“每实体一个 JSON 文件”迁到单个 `opencode.db`（drizzle + `bun:sqlite`/`node:sqlite`，WAL），启动时一次性导入旧 JSON（`packages/opencode/src/json-migration.ts`） | 同一 SQLite；消息正文是 JSON 列 | JSON | `account.json` 0600 | 事件溯源同步，单写者 |
-| Gemini CLI | 只追加 JSONL，无 SQLite | — | JSON | 系统钥匙串，失败回落 AES-GCM 文件（0600） | 无 |
-| Cline / Continue | 每任务/会话 JSON 文件；SQLite 只用于锁或代码索引 | — | JSON | Cline 已从 VS Code SecretStorage 迁到 `secrets.json` 0600；Continue 用 SecretStorage 包装 AES 文件 | 无（Cline 只有对象存储备份） |
-| Zed | `threads.db`，一行一个线程，zstd 压缩的版本化 JSON BLOB | SQLite | — | 系统钥匙串 | 无 |
-| LobeHub | Drizzle PG schema，客户端曾用 PGlite，当前桌面 `storageMode: local` 已移除，只剩云/自托管 | PG / PGlite | — | Electron `safeStorage` | 云端为权威，`client_id` 区分设备 |
+| 项目             | 会话/对话                                                                                                                                                           | 结构化状态                                                                                                                                                                                                                          | 配置                                                                                                 | 凭据                                                                                                                              | 多端                                                                   |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| Codex            | `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl`，只追加；JSONL 是权威（`codex-rs/rollout/src/recorder.rs`）                                                          | `state_5.sqlite` 等多个 SQLite（sqlx、WAL、`busy_timeout` 5s），从 JSONL 回填的**派生索引**，损坏可重建（`codex-rs/state/src/lib.rs`、`runtime/backfill.rs`）                                                                       | TOML 分层（管理员 → 系统 → 用户 → profile → 项目），`deny_unknown_fields`                            | `cli_auth_credentials_store = file/keyring/auto`；文件模式 0600，keyring 写成功后删除文件（`codex-rs/login/src/auth/storage.rs`） | 无本地状态同步                                                         |
+| OpenClaw         | `agents/<id>/sessions/sessions.json` 索引 + `<sessionId>.jsonl` 转录；索引用 tmp+rename 原子重写，转录追加并加 sidecar 锁（`src/config/sessions/`）                 | `node:sqlite`（`DatabaseSync`，WAL，`busy_timeout` 30s）：`state/openclaw.sqlite` 存配对、设备令牌、任务、投递队列等**权威**数据；记忆索引是派生的，可从 Markdown 重建（`src/state/openclaw-state-schema.sql`、`memory-schema.ts`） | JSON5 读、规范 JSON 写，Zod 严格校验，热加载，5 份备份环（`src/config/io.ts`、`backup-rotation.ts`） | `auth-profiles.json` 0600；iOS Keychain、Android EncryptedSharedPreferences 只存令牌和实例 ID                                     | 网关拥有全部会话；macOS/iOS/Android 是**薄节点**，只保存配对令牌和身份 |
+| OpenCode         | 已从“每实体一个 JSON 文件”迁到单个 `opencode.db`（drizzle + `bun:sqlite`/`node:sqlite`，WAL），启动时一次性导入旧 JSON（`packages/opencode/src/json-migration.ts`） | 同一 SQLite；消息正文是 JSON 列                                                                                                                                                                                                     | JSON                                                                                                 | `account.json` 0600                                                                                                               | 事件溯源同步，单写者                                                   |
+| Gemini CLI       | 只追加 JSONL，无 SQLite                                                                                                                                             | —                                                                                                                                                                                                                                   | JSON                                                                                                 | 系统钥匙串，失败回落 AES-GCM 文件（0600）                                                                                         | 无                                                                     |
+| Cline / Continue | 每任务/会话 JSON 文件；SQLite 只用于锁或代码索引                                                                                                                    | —                                                                                                                                                                                                                                   | JSON                                                                                                 | Cline 已从 VS Code SecretStorage 迁到 `secrets.json` 0600；Continue 用 SecretStorage 包装 AES 文件                                | 无（Cline 只有对象存储备份）                                           |
+| Zed              | `threads.db`，一行一个线程，zstd 压缩的版本化 JSON BLOB                                                                                                             | SQLite                                                                                                                                                                                                                              | —                                                                                                    | 系统钥匙串                                                                                                                        | 无                                                                     |
+| LobeHub          | Drizzle PG schema，客户端曾用 PGlite，当前桌面 `storageMode: local` 已移除，只剩云/自托管                                                                           | PG / PGlite                                                                                                                                                                                                                         | —                                                                                                    | Electron `safeStorage`                                                                                                            | 云端为权威，`client_id` 区分设备                                       |
 
 从中得到的可直接采用的做法：
 
@@ -41,11 +41,11 @@
 
 ## 2. 三种存储形态
 
-| 形态 | 适用设备 | 存储 | 运行的 KeeCo 能力 | 不提供 |
-| --- | --- | --- | --- | --- |
-| 完整节点 | 个人服务器、企业服务、选择“完整模式”的电脑 | PostgreSQL（现有 schema、迁移、全部 `Pg*` store） | 全部现有能力，多租户、团队空间、频道、自动化等 | — |
+| 形态     | 适用设备                                            | 存储                                               | 运行的 KeeCo 能力                                                                                        | 不提供                                     |
+| -------- | --------------------------------------------------- | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| 完整节点 | 个人服务器、企业服务、选择“完整模式”的电脑          | PostgreSQL（现有 schema、迁移、全部 `Pg*` store）  | 全部现有能力，多租户、团队空间、频道、自动化等                                                           | —                                          |
 | 轻量节点 | 个人电脑默认形态（Windows / macOS，Linux 桌面可选） | 单个 SQLite 数据库 + 内容寻址文件目录 + 系统密钥库 | 轻量能力集（第 3 节）：本机单一属主、模型目录与凭据、Session 与 Run 台账、记忆、制品、设备互联与配置准备 | 多租户、企业管理、未完成 SQLite 适配的领域 |
-| 移动端 | Android / iOS | 平台 SQLite + Keychain / Keystore | 设备身份与连接、配置准备与绑定、会话投影缓存、手机本地会话（纯对话）、命令 outbox | Node、PG、工具执行、Run 台账、Agent 编排 |
+| 移动端   | Android / iOS                                       | 平台 SQLite + Keychain / Keystore                  | 设备身份与连接、配置准备与绑定、会话投影缓存、手机本地会话（纯对话）、命令 outbox                        | Node、PG、工具执行、Run 台账、Agent 编排   |
 
 选择规则：
 
@@ -60,16 +60,16 @@
 
 只有下表中的领域在轻量 profile 中装配。每个领域必须提供 SQLite 适配器，并通过与 PG、InMemory 相同的端口契约测试（第 3.4 节）。D0 负责逐个核对端口，表中“范围”是上限，不是已实现。
 
-| 领域 | 端口 | 轻量范围 |
-| --- | --- | --- |
-| 身份 | `packages/identity` | 一个本机属主、本机会话、设备密钥绑定与撤销；不含团队空间、组织管理、多租户 |
-| 模型目录与凭据 | `packages/model-gateway` catalog / credentials | provider、model、route、grant、偏好，以及第 7 节配置准备所需的暂存/激活和来源映射 |
-| Session | `packages/session` | Session、participants（本人与已发布 Agent）、admission、事件与投影、delegation 中“整轮委派到其他节点”的出站部分 |
-| 执行台账 | `packages/agent-runtime` `RunStore` | runs / calls / attempts / checkpoints、每 Run 单调事件日志、事务 outbox、租约 |
-| 记忆 | `packages/memory` | 条目、作用域、`expectedRevision`；全文检索使用 FTS5 派生索引 |
-| 制品与附件 | 制品元数据 + 对象存储端口 | 元数据入库，字节放内容寻址目录（第 3.3 节），复用 `packages/storage` 的对象存储端口 |
-| 设备互联 | 新增 `peer-*` | DeviceLink、SetupSession、ConfigTransfer、ConfigBinding、SyncCursor、投递 inbox/outbox |
-| 插件与发布 | `packages/plugins` | 轻量 profile 自身的组合状态与发布记录 |
+| 领域           | 端口                                           | 轻量范围                                                                                                        |
+| -------------- | ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| 身份           | `packages/identity`                            | 一个本机属主、本机会话、设备密钥绑定与撤销；不含团队空间、组织管理、多租户                                      |
+| 模型目录与凭据 | `packages/model-gateway` catalog / credentials | provider、model、route、grant、偏好，以及第 7 节配置准备所需的暂存/激活和来源映射                               |
+| Session        | `packages/session`                             | Session、participants（本人与已发布 Agent）、admission、事件与投影、delegation 中“整轮委派到其他节点”的出站部分 |
+| 执行台账       | `packages/agent-runtime` `RunStore`            | runs / calls / attempts / checkpoints、每 Run 单调事件日志、事务 outbox、租约                                   |
+| 记忆           | `packages/memory`                              | 条目、作用域、`expectedRevision`；全文检索使用 FTS5 派生索引                                                    |
+| 制品与附件     | 制品元数据 + 对象存储端口                      | 元数据入库，字节放内容寻址目录（第 3.3 节），复用 `packages/storage` 的对象存储端口                             |
+| 设备互联       | 新增 `peer-*`                                  | DeviceLink、SetupSession、ConfigTransfer、ConfigBinding、SyncCursor、投递 inbox/outbox                          |
+| 插件与发布     | `packages/plugins`                             | 轻量 profile 自身的组合状态与发布记录                                                                           |
 
 不进入首版轻量能力集：频道、自动化调度、Office 内核、团队空间与组织权限、计费配额的多租户部分、技能市场的发布端。它们继续只在完整节点可用。
 
@@ -77,15 +77,15 @@
 
 轻量节点的关键约束是**一个数据目录只有一个写进程**。在此前提下，PG 的行锁和跨进程协调可以用进程级手段替代；不满足这个前提的部署形态不允许使用轻量存储。
 
-| PG 用法（当前计数） | 轻量节点做法 |
-| --- | --- |
+| PG 用法（当前计数）                                     | 轻量节点做法                                                                                      |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
 | `FOR UPDATE`（20 个 store 文件）、`SKIP LOCKED`（8 个） | 所有写事务使用 `BEGIN IMMEDIATE`，由唯一写进程串行执行；领取类查询改为“条件更新 + 检查受影响行数” |
-| `pg_advisory_*`（10 个） | 数据目录锁文件（`keeco.lock`，进程启动时独占获取）+ 进程内互斥；迁移锁同样由数据目录锁承担 |
-| `LISTEN / NOTIFY`（1 个） | 单进程内事件总线；写事务提交后再发布 |
-| `jsonb`（28 个） | `TEXT` 存规范 JSON，查询用 `json_extract`；需要索引的字段拆成独立列 |
-| `now()`（38 个） | 由应用注入时钟写入，存 UTC 毫秒整数；不依赖数据库时钟 |
-| `ON CONFLICT ... DO UPDATE`、`RETURNING` | SQLite 3.35+ 原生支持，D0 锁定最低版本 |
-| Run 租约 | 保留租约字段，用于崩溃恢复后重新领取；因为只有一个写进程，租约不再承担跨进程互斥 |
+| `pg_advisory_*`（10 个）                                | 数据目录锁文件（`keeco.lock`，进程启动时独占获取）+ 进程内互斥；迁移锁同样由数据目录锁承担        |
+| `LISTEN / NOTIFY`（1 个）                               | 单进程内事件总线；写事务提交后再发布                                                              |
+| `jsonb`（28 个）                                        | `TEXT` 存规范 JSON，查询用 `json_extract`；需要索引的字段拆成独立列                               |
+| `now()`（38 个）                                        | 由应用注入时钟写入，存 UTC 毫秒整数；不依赖数据库时钟                                             |
+| `ON CONFLICT ... DO UPDATE`、`RETURNING`                | SQLite 3.35+ 原生支持，D0 锁定最低版本                                                            |
+| Run 租约                                                | 保留租约字段，用于崩溃恢复后重新领取；因为只有一个写进程，租约不再承担跨进程互斥                  |
 
 执行进程边界：完整节点允许 API 与 worker 两个进程共享 PG 台账。轻量节点中 worker 若独立成子进程，**不直接打开数据库**，通过受控 IPC 向写进程提交领取、回执和事件；这样保持单写者，也保持“台账是唯一执行权威”。
 
@@ -129,14 +129,14 @@ SQLite 连接参数：`journal_mode=WAL`、`synchronous=NORMAL`（台账提交�
 
 ## 4. 文件格式的使用边界
 
-| 用途 | 格式 | 是否权威 |
-| --- | --- | --- |
-| 基础设施与插件配置 | YAML（现有 schema 严格校验） | 是，但只含基础设施；模型配置不进 YAML |
-| 业务数据（会话、台账、配置准备、记忆、设备关系） | SQLite | 是 |
-| 搜索、向量、统计 | 独立 SQLite 派生库 | 否，可重建 |
-| 附件与制品字节 | 内容寻址文件 | 字节是权威，元数据在主库 |
-| 会话导出、备份、升级迁移 | JSONL（每行一个带版本的记录，首行为清单） | 否，导入时重新走准入 |
-| 诊断报告 | JSON | 否，默认脱敏 |
+| 用途                                             | 格式                                      | 是否权威                              |
+| ------------------------------------------------ | ----------------------------------------- | ------------------------------------- |
+| 基础设施与插件配置                               | YAML（现有 schema 严格校验）              | 是，但只含基础设施；模型配置不进 YAML |
+| 业务数据（会话、台账、配置准备、记忆、设备关系） | SQLite                                    | 是                                    |
+| 搜索、向量、统计                                 | 独立 SQLite 派生库                        | 否，可重建                            |
+| 附件与制品字节                                   | 内容寻址文件                              | 字节是权威，元数据在主库              |
+| 会话导出、备份、升级迁移                         | JSONL（每行一个带版本的记录，首行为清单） | 否，导入时重新走准入                  |
+| 诊断报告                                         | JSON                                      | 否，默认脱敏                          |
 
 会话导出格式参考 Codex 的 rollout：首行清单（导出格式版本、来源节点、Session ID、范围、摘要），之后按事件顺序每行一条记录；附件以内容哈希引用，单独打包。导入方按导入 ID 幂等处理，不重放工具调用和审批。
 
@@ -151,15 +151,15 @@ SQLite 连接参数：`journal_mode=WAL`、`synchronous=NORMAL`（台账提交�
 
 独立模式必然需要手机侧的持久记录，这是唯一允许的“非 PG 台账”，必须范围受限且有明确契约：
 
-| 表 | 内容 | 约束 |
-| --- | --- | --- |
-| `local_sessions` | 本机会话 ID、标题、创建时间、来源（本机 / 导入）、导出状态 | 本机 ID 带设备前缀，不与任何节点的 Session ID 冲突 |
-| `local_messages` | 消息、角色、内容摘要、所用配置修订 | 只追加；编辑形成新消息 |
-| `local_requests` | `commandId`、模型配置修订、供应商请求 ID、状态（待发送 / 已发出 / 已完成 / 结果未知 / 失败） | `(local_session_id, command_id)` 唯一；“结果未知”不自动重发 |
-| `projection_cache` | 远端 Session 的授权投影与游标 | 可丢弃重建；撤权后清理 |
-| `outbox` | 待提交到远端会话的命令 | 稳定 `commandId`；按 `(target, command_id)` 去重 |
-| 设备互联表 | DeviceLink、SetupSession、ConfigBinding、SyncCursor | 与轻量节点同一契约 |
-| 秘密 | 只存 Keychain / Keystore 引用 | 不进入 SQLite |
+| 表                 | 内容                                                                                         | 约束                                                        |
+| ------------------ | -------------------------------------------------------------------------------------------- | ----------------------------------------------------------- |
+| `local_sessions`   | 本机会话 ID、标题、创建时间、来源（本机 / 导入）、导出状态                                   | 本机 ID 带设备前缀，不与任何节点的 Session ID 冲突          |
+| `local_messages`   | 消息、角色、内容摘要、所用配置修订                                                           | 只追加；编辑形成新消息                                      |
+| `local_requests`   | `commandId`、模型配置修订、供应商请求 ID、状态（待发送 / 已发出 / 已完成 / 结果未知 / 失败） | `(local_session_id, command_id)` 唯一；“结果未知”不自动重发 |
+| `projection_cache` | 远端 Session 的授权投影与游标                                                                | 可丢弃重建；撤权后清理                                      |
+| `outbox`           | 待提交到远端会话的命令                                                                       | 稳定 `commandId`；按 `(target, command_id)` 去重            |
+| 设备互联表         | DeviceLink、SetupSession、ConfigBinding、SyncCursor                                          | 与轻量节点同一契约                                          |
+| 秘密               | 只存 Keychain / Keystore 引用                                                                | 不进入 SQLite                                               |
 
 契约位置：表结构对应的 DTO 和状态机放在 `packages/contracts` 的独立子路径（browser-safe）；读写逻辑放在一个可移植的 TypeScript 包，通过注入的最小 SQL 驱动接口（执行、查询、事务）工作。移动端注入 React Native SQLite 驱动（op-sqlite、expo-sqlite 等，D0 选定），桌面端测试注入 `node:sqlite`。这个包不依赖 Node 内置模块，满足边界守卫。
 
@@ -195,32 +195,32 @@ SQLite 连接参数：`journal_mode=WAL`、`synchronous=NORMAL`（台账提交�
 
 ## 8. 成本与风险
 
-| 风险 | 说明 | 缓解 |
-| --- | --- | --- |
-| 双适配器维护 | 轻量能力集每个端口都有 PG 与 SQLite 两份实现、两套迁移 | 限定能力集；三份实现共用契约测试；新增字段时 PR 必须同时修改两套迁移 |
-| 语义差异 | SQLite 无行锁，并发正确性依赖“单写进程”前提 | 数据目录锁强制单写者；worker 不直连数据库；启动时检测并拒绝第二个写进程 |
-| `node:sqlite` 稳定性 | Node 24 中尚未完全稳定 | D0 锁定 Node 小版本并做崩溃/掉电测试，保留 `better-sqlite3` 备选 |
-| 能力缺口被误解 | 用户在轻量节点上看到部分功能不可用 | 不可用功能明确标注“需要完整节点”，不隐藏、不伪造 |
-| 大会话性能 | 单库体积增长 | 消息正文与大附件分离；派生索引独立；定期 checkpoint 与 vacuum；D0 用 10 万条消息级别数据测量 |
-| 手机账本扩张 | 手机侧逐步加入工具、编排，演变为第二套运行时 | 手机账本契约只覆盖纯对话；扩展工具能力必须另立设计并评审 |
+| 风险                 | 说明                                                   | 缓解                                                                                         |
+| -------------------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------- |
+| 双适配器维护         | 轻量能力集每个端口都有 PG 与 SQLite 两份实现、两套迁移 | 限定能力集；三份实现共用契约测试；新增字段时 PR 必须同时修改两套迁移                         |
+| 语义差异             | SQLite 无行锁，并发正确性依赖“单写进程”前提            | 数据目录锁强制单写者；worker 不直连数据库；启动时检测并拒绝第二个写进程                      |
+| `node:sqlite` 稳定性 | Node 24 中尚未完全稳定                                 | D0 锁定 Node 小版本并做崩溃/掉电测试，保留 `better-sqlite3` 备选                             |
+| 能力缺口被误解       | 用户在轻量节点上看到部分功能不可用                     | 不可用功能明确标注“需要完整节点”，不隐藏、不伪造                                             |
+| 大会话性能           | 单库体积增长                                           | 消息正文与大附件分离；派生索引独立；定期 checkpoint 与 vacuum；D0 用 10 万条消息级别数据测量 |
+| 手机账本扩张         | 手机侧逐步加入工具、编排，演变为第二套运行时           | 手机账本契约只覆盖纯对话；扩展工具能力必须另立设计并评审                                     |
 
 ## 9. 交付位置与验收
 
-| 阶段 | 存储工作 |
-| --- | --- |
-| D0 | 验证 `node:sqlite`（WAL、FTS5、崩溃恢复、Windows/macOS 打包）和移动端 SQLite 驱动；逐个核对轻量能力集端口，输出缺口清单；数据目录锁与 IPC worker 原型 |
-| D1 | 设备互联表的 SQLite / PG / 移动端三份实现；`storage-sqlite` 模块与 `desktop-lite` profile 骨架 |
-| D2 | 模型目录与凭据的 SQLite 适配器、系统密钥库主密钥；配置准备的暂存/激活在 SQLite 上的事务实现 |
-| D3 | Session、`RunStore`、记忆、制品的 SQLite 适配器；手机本地账本；会话 JSONL 导出 |
-| D5 | 轻量 → 完整节点升级；安装器不含 PG 的默认包 |
+| 阶段 | 存储工作                                                                                                                                              |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| D0   | 验证 `node:sqlite`（WAL、FTS5、崩溃恢复、Windows/macOS 打包）和移动端 SQLite 驱动；逐个核对轻量能力集端口，输出缺口清单；数据目录锁与 IPC worker 原型 |
+| D1   | 设备互联表的 SQLite / PG / 移动端三份实现；`storage-sqlite` 模块与 `desktop-lite` profile 骨架                                                        |
+| D2   | 模型目录与凭据的 SQLite 适配器、系统密钥库主密钥；配置准备的暂存/激活在 SQLite 上的事务实现                                                           |
+| D3   | Session、`RunStore`、记忆、制品的 SQLite 适配器；手机本地账本；会话 JSONL 导出                                                                        |
+| D5   | 轻量 → 完整节点升级；安装器不含 PG 的默认包                                                                                                           |
 
-| 编号 | 场景 | 通过条件 |
-| --- | --- | --- |
-| L01 | 干净的 Windows / macOS 安装轻量节点 | 不安装 PG、Docker，不要求命令行；本机属主、模型配置、对话、记忆可用 |
-| L02 | 同一数据目录启动第二个进程 | 第二个进程拒绝以写模式启动，并给出明确提示 |
-| L03 | 写事务中强制结束进程、模拟掉电 | 重启后台账、outbox、配置准备处于某个已提交状态；无孤立秘密，无重复执行 |
-| L04 | 契约测试 | 轻量能力集每个端口的 InMemory / PG / SQLite 三份实现全部通过同一套行为测试 |
-| L05 | 删除派生索引目录 | 自动重建，权威数据不受影响 |
-| L06 | 旧版本程序打开新 schema | 拒绝启动并提示升级，库文件不被修改 |
-| L07 | 手机独立对话后带回节点 | 默认导入为新 Session；满足条件时追加到原 Session；不重放工具和请求 |
-| L08 | 轻量节点升级为完整节点 | 数据逐项导入且幂等，凭据重新加密，旧目录保留为只读备份 |
+| 编号 | 场景                                | 通过条件                                                                   |
+| ---- | ----------------------------------- | -------------------------------------------------------------------------- |
+| L01  | 干净的 Windows / macOS 安装轻量节点 | 不安装 PG、Docker，不要求命令行；本机属主、模型配置、对话、记忆可用        |
+| L02  | 同一数据目录启动第二个进程          | 第二个进程拒绝以写模式启动，并给出明确提示                                 |
+| L03  | 写事务中强制结束进程、模拟掉电      | 重启后台账、outbox、配置准备处于某个已提交状态；无孤立秘密，无重复执行     |
+| L04  | 契约测试                            | 轻量能力集每个端口的 InMemory / PG / SQLite 三份实现全部通过同一套行为测试 |
+| L05  | 删除派生索引目录                    | 自动重建，权威数据不受影响                                                 |
+| L06  | 旧版本程序打开新 schema             | 拒绝启动并提示升级，库文件不被修改                                         |
+| L07  | 手机独立对话后带回节点              | 默认导入为新 Session；满足条件时追加到原 Session；不重放工具和请求         |
+| L08  | 轻量节点升级为完整节点              | 数据逐项导入且幂等，凭据重新加密，旧目录保留为只读备份                     |

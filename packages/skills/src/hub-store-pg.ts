@@ -18,6 +18,8 @@ interface AcquisitionRow extends QueryResultRow {
   requested_version: string | null;
   actual_version: string | null;
   archive_digest: string | null;
+  declared_digest: string | null;
+  preview_manifest_digest: string | null;
   manifest_digest: string | null;
   entry_content_digest: string | null;
   source_kind: string | null;
@@ -55,7 +57,7 @@ interface UseFactRow extends QueryResultRow {
 }
 
 const ACQUISITION_COLUMNS = `id, tenant_id, token, actor_user_id, source_key, remote_asset_id,
-  publish_source, requested_version, actual_version, archive_digest, manifest_digest,
+  publish_source, requested_version, actual_version, archive_digest, declared_digest, preview_manifest_digest, manifest_digest,
   entry_content_digest, source_kind, source_url, final_url, fetched_at, inspection_version,
   findings, status, failure, installable, local_skill_id, local_revision_id, publication_digest,
   created_at, updated_at`;
@@ -74,10 +76,11 @@ const toAcquisition = (row: AcquisitionRow): HubAcquisitionRecord => ({
   requestedVersion: row.requested_version,
   actualVersion: row.actual_version,
   archiveDigest: row.archive_digest,
+  declaredDigest: row.declared_digest,
+  previewManifestDigest: row.preview_manifest_digest,
   manifestDigest: row.manifest_digest,
   entryContentDigest: row.entry_content_digest,
-  sourceKind:
-    row.source_kind === 'archive' || row.source_kind === 'url' ? row.source_kind : null,
+  sourceKind: row.source_kind === 'archive' || row.source_kind === 'url' ? row.source_kind : null,
   sourceUrl: row.source_url,
   finalUrl: row.final_url,
   fetchedAt: row.fetched_at ? row.fetched_at.toISOString() : null,
@@ -105,9 +108,7 @@ const toUseFact = (row: UseFactRow): HubSkillUseFacts => ({
   revisionId: row.revision_id,
   publicationDigest: row.publication_digest,
   entryContentDigest: row.entry_content_digest,
-  referenceDigests: Array.isArray(row.reference_digests)
-    ? (row.reference_digests as string[])
-    : [],
+  referenceDigests: Array.isArray(row.reference_digests) ? (row.reference_digests as string[]) : [],
   useKind: row.use_kind,
   dedupeKey: row.dedupe_key,
   createdAt: row.created_at.toISOString()
@@ -126,13 +127,18 @@ function patchAssignments(patch: HubAcquisitionPatch): {
   if ('publishSource' in patch) column('publish_source', patch.publishSource ?? null);
   if ('requestedVersion' in patch) column('requested_version', patch.requestedVersion ?? null);
   if ('actualVersion' in patch) column('actual_version', patch.actualVersion ?? null);
+  if ('declaredDigest' in patch) column('declared_digest', patch.declaredDigest ?? null);
+  if ('previewManifestDigest' in patch)
+    column('preview_manifest_digest', patch.previewManifestDigest ?? null);
   if ('archiveDigest' in patch) column('archive_digest', patch.archiveDigest ?? null);
   if ('manifestDigest' in patch) column('manifest_digest', patch.manifestDigest ?? null);
-  if ('entryContentDigest' in patch) column('entry_content_digest', patch.entryContentDigest ?? null);
+  if ('entryContentDigest' in patch)
+    column('entry_content_digest', patch.entryContentDigest ?? null);
   if ('sourceKind' in patch) column('source_kind', patch.sourceKind ?? null);
   if ('sourceUrl' in patch) column('source_url', patch.sourceUrl ?? null);
   if ('finalUrl' in patch) column('final_url', patch.finalUrl ?? null);
-  if ('fetchedAt' in patch) column('fetched_at', patch.fetchedAt ? new Date(patch.fetchedAt) : null);
+  if ('fetchedAt' in patch)
+    column('fetched_at', patch.fetchedAt ? new Date(patch.fetchedAt) : null);
   if ('inspectionVersion' in patch) column('inspection_version', patch.inspectionVersion);
   if ('findings' in patch) column('findings', JSON.stringify(patch.findings ?? []));
   if ('status' in patch) column('status', patch.status);
@@ -173,8 +179,8 @@ export class PgSkillHubStore implements SkillHubStore {
          (id, tenant_id, token, actor_user_id, source_key, remote_asset_id, publish_source,
           requested_version, actual_version, archive_digest, manifest_digest, entry_content_digest,
           source_kind, source_url, final_url, fetched_at, inspection_version, findings, status,
-          failure, installable, local_skill_id, local_revision_id, publication_digest)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24)
+          failure, installable, local_skill_id, local_revision_id, publication_digest, declared_digest, preview_manifest_digest)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26)
        ON CONFLICT (tenant_id, token) DO NOTHING`,
       [
         record.id,
@@ -200,13 +206,19 @@ export class PgSkillHubStore implements SkillHubStore {
         record.installable,
         record.localSkillId,
         record.localRevisionId,
-        record.publicationDigest
+        record.publicationDigest,
+        record.declaredDigest ?? null,
+        record.previewManifestDigest ?? null
       ]
     );
     return result.rowCount === 1 ? 'created' : 'conflict';
   }
 
-  private async by(tenantId: string, where: string, value: string): Promise<HubAcquisitionRecord | null> {
+  private async by(
+    tenantId: string,
+    where: string,
+    value: string
+  ): Promise<HubAcquisitionRecord | null> {
     const row = (
       await this.pool.query<AcquisitionRow>(
         `SELECT ${ACQUISITION_COLUMNS} FROM skill_hub_acquisitions
@@ -352,6 +364,10 @@ export class PgSkillHubStore implements SkillHubStore {
   async listUseFacts(tenantId: string, filter: HubUseFactFilter): Promise<HubSkillUseFacts[]> {
     const conditions = ['tenant_id = $1'];
     const values: unknown[] = [tenantId];
+    if (filter.principalUserId) {
+      values.push(filter.principalUserId);
+      conditions.push(`principal_user_id = $${values.length}`);
+    }
     if (filter.sessionId) {
       values.push(filter.sessionId);
       conditions.push(`session_id = $${values.length}`);

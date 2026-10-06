@@ -40,7 +40,7 @@ const WRITE_PATHS = [
 ];
 
 describe('legacy collaboration REST (no database): honest bounded degradation', () => {
-  it('serves the bounded 503 on every read path — never a fabricated view', async () => {
+  it('requires a principal on every read path even without identity wiring', async () => {
     const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }));
     cleanup.push(() => built.app.close());
     for (const path of SURFACE_PATHS) {
@@ -50,12 +50,12 @@ describe('legacy collaboration REST (no database): honest bounded degradation', 
       });
       // Paths that require collaborationId still reach the handler because
       // the compat check precedes request-shape validation (surface first).
-      expect(response.statusCode, path).toBe(503);
-      expect(response.json().error.code, path).toBe('collaboration_surface_unavailable');
+      expect(response.statusCode, path).toBe(401);
+      expect(response.json().error.code, path).toBe('AUTHENTICATION_REQUIRED');
     }
   });
 
-  it('refuses the membership writes with the same bounded 503', async () => {
+  it('requires a principal for membership writes too', async () => {
     const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }));
     cleanup.push(() => built.app.close());
     for (const write of WRITE_PATHS) {
@@ -64,8 +64,8 @@ describe('legacy collaboration REST (no database): honest bounded degradation', 
         url: write.url,
         payload: { collaborationId: 'x' }
       });
-      expect(response.statusCode, write.url).toBe(503);
-      expect(response.json().error.code, write.url).toBe('collaboration_surface_unavailable');
+      expect(response.statusCode, write.url).toBe(401);
+      expect(response.json().error.code, write.url).toBe('AUTHENTICATION_REQUIRED');
     }
   });
 

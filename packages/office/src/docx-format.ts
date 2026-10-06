@@ -2006,6 +2006,17 @@ export class DocxFormatEngine {
         'setRunStyle'
       ],
       commandSchemas: {
+        insertParagraph: {
+          type: 'object',
+          required: ['type', 'text'],
+          additionalProperties: false,
+          properties: {
+            type: { const: 'insertParagraph' },
+            text: { type: 'string' },
+            style: { type: 'string', minLength: 1, maxLength: 120 },
+            afterBlockId: { type: 'string', pattern: '^(?:p[1-9]\\d{0,9})?$' }
+          }
+        },
         insertTable: {
           type: 'object',
           required: ['type', 'rows', 'columns'],
@@ -2028,6 +2039,8 @@ export class DocxFormatEngine {
           }
         }
       },
+      paragraphWorkflow:
+        'DOCX commands execute sequentially. To append a section, batch insertParagraph commands in reading order and omit afterBlockId on every command: each paragraph is appended to the document body. Reusing the same afterBlockId inserts each paragraph immediately after that anchor, reversing their order. Do not guess new blockIds; inspect the saved revision before addressing new paragraphs. To update an existing paragraph use setTextBody with blockId and text; deleteParagraph accepts blockId.',
       tableWorkflow:
         'insertTable creates empty cells. Inspect the saved revision for each table-cell paragraph blockId, then write cell text with setTextBody using the new version and digest.'
     };

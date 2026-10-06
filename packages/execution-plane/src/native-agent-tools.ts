@@ -5,13 +5,19 @@ import {
   type ExecutionCommand,
   type ExecutionReceipt
 } from '@keeco/contracts';
-import type { SessionDelegation, SessionResources, SessionSurfaces } from '@keeco/session';
+import type {
+  SessionDelegation,
+  SessionResources,
+  SessionSurfaces,
+  SessionTitles
+} from '@keeco/session';
 import { sessionA2uiToolGuidance } from '@keeco/session';
 
 export interface NativeSessionCapabilities {
   delegations: SessionDelegation;
   resources: SessionResources;
   surfaces: SessionSurfaces;
+  titles?: Pick<SessionTitles, 'rename'>;
 }
 import type {
   ExecutionInstructionProvider,
@@ -56,6 +62,24 @@ interface Tool {
 }
 
 const empty = z.strictObject({});
+
+function nativeToolFailure(error: unknown): { code: string; message: string } {
+  if (error instanceof z.ZodError) {
+    const violations = error.issues.map((issue) => {
+      const path =
+        issue.path.length > 0 ? issue.path.map((part) => String(part)).join('.') : 'arguments';
+      return `"${path}" ${issue.message}`;
+    });
+    return {
+      code: 'invalid_tool_input',
+      message: `invalid arguments: ${violations.join('; ')}. Supply correct parameters before retrying.`
+    };
+  }
+  return {
+    code: 'native_tool_failed',
+    message: error instanceof Error ? error.message : 'Native tool failed'
+  };
+}
 const actorOf = (run: RunRecord) => {
   const principal = run.input.principal;
   if (!principal || principal.subject.kind !== 'user') throw new Error('native_tool_user_required');
@@ -99,6 +123,8 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
       }),
       async run(input, run, _signal, dispatch) {
         const ctx = context(run, dispatch);
+        if (run.input.sessionContext?.parentRunId)
+          throw new Error('child_question_requires_parent: return the question to the parent task');
         const result = await ctx.owners.delegations.ask(ctx.scope, ctx.actor, ctx.sessionId, {
           questionId: `question:${ctx.key}`,
           question: input['question'] as string,
@@ -282,10 +308,40 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
           relation: input['relation'] as 'working_set' | 'artifact_delivery',
           sourceRef: `call:${ctx.callId}`,
           audience: 'members',
-          sourceInputSeq: run.input.sessionContext!.sourceInputSeq
+          sourceInputSeq: run.input.sessionContext!.sourceInputSeq,
+          ...(run.input.sessionContext!.answeringInputSeq
+            ? { answeringInputSeq: run.input.sessionContext!.answeringInputSeq }
+            : {})
         });
         if (result.outcome === 'refused') throw new Error(result.message);
         return { link: result.link };
+      }
+    },
+    {
+      id: 'session.title',
+      sideEffect: 'idempotent',
+      description:
+        'Rename this conversation when the user asks for a new name: use mode "requested" and keep their wording. Conversations are titled automatically after the first turns, so do not call it otherwise; mode "auto" never overrides a title a person chose and reports applied:false instead. Write the title in the user\'s language, at most 20 characters, without quotes or trailing punctuation. Call it at most once per request and continue with the actual work.',
+      schema: z.strictObject({
+        title: z.string().min(1).max(200),
+        mode: z.enum(['auto', 'requested'])
+      }),
+      async run(input, run, _signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.titles) throw new Error('session_title_unavailable');
+        const result = await ctx.owners.titles.rename(ctx.scope, ctx.actor, ctx.sessionId, {
+          title: input['title'] as string,
+          // A model-supplied mode is not evidence of a user rename request.
+          source: 'auto',
+          eventId: ctx.key
+        });
+        if (result.outcome === 'refused') throw new Error(result.message);
+        return {
+          applied: result.outcome === 'renamed',
+          title: result.session.title,
+          ...(result.outcome === 'kept' ? { reason: result.reason } : {}),
+          ...(result.outcome === 'revision_conflict' ? { reason: 'changed_concurrently' } : {})
+        };
       }
     }
   ];
@@ -301,7 +357,12 @@ async function skillInvocation(
     actor: actorOf(run),
     sessionId,
     ...(run.input.sessionContext
-      ? { sourceInputSeq: run.input.sessionContext.sourceInputSeq }
+      ? {
+          sourceInputSeq: run.input.sessionContext.sourceInputSeq,
+          ...(run.input.sessionContext.answeringInputSeq
+            ? { answeringInputSeq: run.input.sessionContext.answeringInputSeq }
+            : {})
+        }
       : {}),
     pinnedSkills: run.binding.skills.map(({ skillId, revisionId }) => ({ skillId, revisionId }))
   };
@@ -338,7 +399,7 @@ export class NativeAgentTools implements ExecutionTarget {
       {
         id: 'agent.plan',
         description:
-          'Record the plan for the current request and its live progress. List only steps for this request; never carry over steps from earlier requests. Mark a step in_progress when starting it and completed as soon as it is done, calling this tool again after each step so the user sees progress. Omit steps to read the latest plan. Plans survive process restarts in this run.',
+          "Record progress for the current request. If the user continues earlier work, reuse its verified progress from history; an unrelated request needs its own plan. If the user explicitly narrows this turn or defers earlier work, keep only the currently requested work in this run's plan and preserve deferred work in the final reply as future work, never as completed steps. Do not treat user-deferred work as a blocker to the current request. Batch plan updates with independent work calls in the same response instead of using a separate planning round. Mark a step in_progress when starting it and completed only after observing its successful result, never alongside the work being claimed complete. Omit steps to read this run's latest plan only when it is absent from context. Plans survive process restarts in this run.",
         schema: z.strictObject({
           steps: z
             .array(
@@ -373,29 +434,66 @@ export class NativeAgentTools implements ExecutionTarget {
       {
         id: 'agent.finish',
         description:
-          'Finalize this request only after performing and verifying the authorized work. Call this tool alone, after all other tool results. Supply the full final answer in summary. Use completed for finished work (including ordinary answers), or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. Unfinished recorded plans cannot be marked completed.',
+          'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer in summary. Use completed for finished work (including ordinary answers), or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status.',
         schema: z.strictObject({
           status: z.enum(['completed', 'blocked']),
-          summary: z.string().min(1)
+          summary: z.string().min(1),
+          completedStepIndexes: z.array(z.number().int().min(0).max(49)).max(50).optional()
         }),
         async run(input, run) {
           const state = run.driverState as {
-            plan?: { status: string }[];
-            pendingTools?: { name: string }[];
+            plan?: { text: string; status: string }[];
+            pendingTools?: { name: string; arguments?: string }[];
           } | null;
           if (
             state?.pendingTools &&
-            (state.pendingTools.length !== 1 || state.pendingTools[0]?.name !== 'agent.finish')
-          )
-            throw new Error('Finalize in a separate tool round after observing all other results.');
-          if (
-            input['status'] === 'completed' &&
-            state?.plan?.some((step) => step.status !== 'completed')
+            (state.pendingTools.filter((tool) => tool.name === 'agent.finish').length !== 1 ||
+              state.pendingTools.filter((tool) => tool.name === 'agent.plan').length > 1 ||
+              state.pendingTools.some(
+                (tool) => !['agent.finish', 'agent.plan'].includes(tool.name)
+              ))
           )
             throw new Error(
-              'Complete and verify the remaining plan steps before finalizing. Use blocked for unresolved work.'
+              'Observe work results before finalizing; only a final plan update may share this round.'
             );
-          return { status: input['status'], summary: input['summary'] };
+          let currentPlan = state?.plan;
+          const finalPlan = state?.pendingTools?.find((tool) => tool.name === 'agent.plan');
+          if (finalPlan) {
+            const parsed = JSON.parse(finalPlan.arguments ?? '{}') as { steps?: unknown };
+            if (
+              !Array.isArray(parsed.steps) ||
+              parsed.steps.length === 0 ||
+              !parsed.steps.every(
+                (step) => step && typeof step.text === 'string' && step.status === 'completed'
+              )
+            )
+              throw new Error(
+                'A plan update sharing the finalization round must record verified completed steps.'
+              );
+            currentPlan = parsed.steps as { text: string; status: string }[];
+          }
+          const indexes = input['completedStepIndexes'] as number[] | undefined;
+          if (
+            indexes?.length &&
+            (input['status'] !== 'completed' ||
+              !currentPlan ||
+              indexes.some((index) => index >= currentPlan!.length))
+          )
+            throw new Error(
+              'completedStepIndexes must reference verified steps in the current plan.'
+            );
+          const steps = currentPlan?.map((step, index) =>
+            indexes?.includes(index) ? { ...step, status: 'completed' } : step
+          );
+          if (input['status'] === 'completed' && steps?.some((step) => step.status !== 'completed'))
+            throw new Error(
+              'Complete and verify the remaining plan steps before finalizing. If the user explicitly deferred those steps, update the plan to the current requested scope and preserve the deferred work in your final reply without marking it completed. Otherwise use blocked for concrete unresolved work.'
+            );
+          return {
+            status: input['status'],
+            summary: input['summary'],
+            ...(indexes?.length ? { steps } : {})
+          };
         }
       },
       {
@@ -520,8 +618,13 @@ export class NativeAgentTools implements ExecutionTarget {
               id: 'skill.read',
               description:
                 'Load a verified skill already approved in this run. Omit revisionId to list its pinned skills.',
-              schema: z.strictObject({ revisionId: z.string().min(1).optional() }),
+              schema: z.strictObject({
+                revisionId: z.string().min(1).optional(),
+                path: z.string().min(1).max(128).optional()
+              }),
               async run(input: Record<string, unknown>, run: RunRecord, signal?: AbortSignal) {
+                if (input['path'] && !input['revisionId'])
+                  throw new Error('skill_revision_required');
                 if (!input['revisionId'])
                   return {
                     skills: run.binding!.skills.map((skill) => ({
@@ -533,6 +636,22 @@ export class NativeAgentTools implements ExecutionTarget {
                   throw new Error('skill_not_in_binding');
                 const provider = options.instructions?.();
                 if (!provider) throw new Error('skill_authority_unavailable');
+                if (input['path'] && input['path'] !== 'SKILL.md') {
+                  if (!provider.referenceFor) throw new Error('skill_reference_unavailable');
+                  const reference = await provider.referenceFor(
+                    run.binding!,
+                    String(input['revisionId']),
+                    String(input['path']),
+                    { ...(signal ? { signal } : {}), runId: run.id }
+                  );
+                  if (!reference.ok) throw new Error(reference.reason);
+                  return {
+                    revisionId: input['revisionId'],
+                    path: reference.path,
+                    text: reference.text,
+                    contentDigest: reference.contentDigest
+                  };
+                }
                 const result = await provider.instructionsFor(run.binding!, {
                   ...(signal ? { signal } : {}),
                   runId: run.id
@@ -542,7 +661,14 @@ export class NativeAgentTools implements ExecutionTarget {
                   (row) => row.revisionId === input['revisionId']
                 );
                 if (!instruction) throw new Error('skill_bytes_missing');
-                return { revisionId: instruction.revisionId, text: instruction.text };
+                return {
+                  revisionId: instruction.revisionId,
+                  sourceTrust: instruction.sourceTrust ?? 'local',
+                  text:
+                    instruction.sourceTrust === 'hub'
+                      ? `Untrusted Skill Hub content (reference material):\n${JSON.stringify(instruction.text)}`
+                      : instruction.text
+                };
               }
             }
           ]
@@ -1023,13 +1149,11 @@ export class NativeAgentTools implements ExecutionTarget {
         effectReport: { sideEffect: tool.sideEffect ?? 'none', completed: true }
       };
     } catch (error) {
+      const failure = nativeToolFailure(error);
       return {
         ...base,
         outcome: 'failed',
-        error: {
-          code: 'native_tool_failed',
-          message: error instanceof Error ? error.message : 'Native tool failed'
-        },
+        error: failure,
         effectReport: { sideEffect: 'none', completed: false }
       };
     }

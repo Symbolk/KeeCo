@@ -24,6 +24,7 @@ import {
   notFound,
   conflict,
   reviewScope,
+  OfficeArgumentError,
   OfficeServiceError,
   mapDomainError
 } from './errors.js';
@@ -703,6 +704,20 @@ export class OfficeService {
         content = created.document;
         format = requested;
         createdMetadata = created.metadata;
+        // Build the complete Word document before committing revision 1. A
+        // failed plan must not leave a title-only artifact behind.
+        if (args['plan'] !== undefined) {
+          if (format !== 'docx')
+            throw new OfficeArgumentError('office: create.plan currently requires format docx.');
+          const composed = await compute({
+            operation: 'compose',
+            format,
+            content,
+            plan: JSON.stringify({ ...decodeRawObject(args['plan']), replaceExisting: true })
+          });
+          content = composed.document;
+          createdMetadata = composed.metadata;
+        }
       } else {
         const attachment = await this.options.attachments.read(
           context.actor,
@@ -1774,7 +1789,7 @@ function capabilitiesView(): Record<string, unknown> {
         ? { commands: ['patchSourceRange', 'replaceSourceText'] }
         : {})
     })),
-    note: 'Choose create.format explicitly (docx for Word, xlsx for spreadsheets, pptx for presentations). create.title sets the filename stem. Write the body after creation with compose or transact using the returned documentId, version and digest, then inspect. PDF supports reading and preview but not creation or editing. XLSX styling and sorting are not mounted.'
+    note: 'Choose create.format explicitly (docx for Word, xlsx for spreadsheets, pptx for presentations). create.title sets the filename stem. For Word, supply create.plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} to save the full document atomically in revision 1. For other formats or existing documents, write the body with compose or transact using the returned documentId, version and digest. Inspect to verify. PDF supports reading and preview but not creation or editing. XLSX styling and sorting are not mounted.'
   };
 }
 

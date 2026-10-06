@@ -10,21 +10,25 @@ export function versionedBase(baseUrl: string, fallback = '/v1'): string {
 
 /**
  * `touch` re-arms the timeout: a streamed answer is limited by how long the
- * provider stays silent, not by how long the answer is. Writing a whole file
- * into tool arguments routinely takes longer than one timeout window.
+ * provider stays silent. A separate absolute deadline bounds even a stream
+ * that continuously produces content.
  */
 export function combineSignals(
   timeoutMs: number,
-  caller?: AbortSignal
+  caller?: AbortSignal,
+  maxDurationMs = Math.max(timeoutMs, 15 * 60_000)
 ): { signal: AbortSignal; timeout: AbortSignal; touch: () => void; clear: () => void } {
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let absoluteTimer: ReturnType<typeof setTimeout> | undefined;
   const clear = () => {
     if (timer !== undefined) clearTimeout(timer);
+    if (absoluteTimer !== undefined) clearTimeout(absoluteTimer);
     timer = undefined;
+    absoluteTimer = undefined;
   };
   const arm = () => {
-    clear();
+    if (timer !== undefined) clearTimeout(timer);
     timer = setTimeout(() => {
       const reason = new Error(`timed out after ${timeoutMs}ms`);
       reason.name = 'TimeoutError';
@@ -32,6 +36,13 @@ export function combineSignals(
     }, timeoutMs);
     timer.unref?.();
   };
+  absoluteTimer = setTimeout(() => {
+    const reason = new Error(`stream exceeded ${maxDurationMs}ms`);
+    reason.name = 'TimeoutError';
+    controller.abort(reason);
+    clear();
+  }, maxDurationMs);
+  absoluteTimer.unref?.();
   arm();
   const timeout = controller.signal;
   return {
@@ -130,7 +141,7 @@ export interface ProviderJsonResult {
 export interface ProviderStreamResult {
   kind: 'stream';
   response: Response;
-  /** Call on every received chunk; the timeout then measures silence. */
+  /** Call only after the protocol parser emits valid content. */
   touch: () => void;
   /** Call once the body is consumed or abandoned. */
   done: () => void;

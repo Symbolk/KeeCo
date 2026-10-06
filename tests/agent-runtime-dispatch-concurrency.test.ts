@@ -1,11 +1,12 @@
 import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
-import type { Pool } from 'pg';
+import { afterEach, describe, expect, it } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
   AgentRunService,
+  EchoModelAdapter,
   InMemoryRunStore,
   LocalTrustedTarget,
   PgRunStore,
@@ -29,8 +30,13 @@ import {
 
 interface StoreHandle {
   store: RunStore;
-  pool?: Pool;
+  close?: () => Promise<void>;
 }
+
+const cleanups: (() => Promise<void>)[] = [];
+afterEach(async () => {
+  for (const close of cleanups.splice(0).reverse()) await close();
+});
 
 const runOf = (submitted: Awaited<ReturnType<AgentRunService['submit']>>) => {
   if (submitted.outcome === 'refused')
@@ -134,6 +140,20 @@ function makeService(
 }
 
 describe('O05 bounded dispatch concurrency', () => {
+  it('claims a later session in a free slot while the first model remains suspended', async () => {
+    const handle = { store: new InMemoryRunStore() };
+    const model = new BlockingModel();
+    const { service } = makeService(handle, model, { maxConcurrentAttempts: 2 });
+    await service.submit({ idempotencyKey: 'first-suspended', prompt: 'A', tools: [] });
+    expect(await service.dispatchReady()).toBe(1);
+    await model.waitStarted(1);
+    await service.submit({ idempotencyKey: 'second-arriving', prompt: 'B', tools: [] });
+    expect(await service.dispatchReady()).toBe(1);
+    await model.waitStarted(2);
+    expect(model.current).toBe(2);
+    model.releaseAll();
+    await service.dispatchAll();
+  });
   it('executes two claimed attempts concurrently under capacity 2', async () => {
     const handle: StoreHandle = { store: new InMemoryRunStore() };
     const model = new BlockingModel();
@@ -254,14 +274,77 @@ describe('O05 dispatch lease renewal', () => {
 });
 
 /** Store-level renewal fence, identical for both backends. */
-function renewalContract(
-  name: string,
-  make: () => Promise<StoreHandle>,
-  cleanup?: () => Promise<void>
-) {
+function renewalContract(name: string, make: () => Promise<StoreHandle>) {
   describe(`${name} renewal contract`, () => {
-    beforeEach(async () => {
-      await cleanup?.();
+    it('continues model → tool → model after a single nonblocking dispatch kick', async () => {
+      const handle = await make();
+      const gate = deferred();
+      const entered = deferred();
+      const echo = new EchoModelAdapter();
+      let modelCalls = 0;
+      const model: ModelClient = {
+        id: 'single-kick-model',
+        async generate(request) {
+          modelCalls += 1;
+          if (modelCalls === 1) {
+            entered.resolve();
+            await gate.promise;
+          }
+          return echo.generate(request);
+        }
+      };
+      const { service } = makeService(handle, model);
+      try {
+        const run = runOf(
+          await service.submit({
+            idempotencyKey: 'single-dispatch-kick',
+            prompt: '[use-tool] single kick',
+            tools: ['test.echo']
+          })
+        );
+        expect(await service.dispatchReady()).toBe(1);
+        await entered.promise;
+        expect(modelCalls).toBe(1); // dispatchReady returned before model I/O.
+        gate.resolve();
+        await expect
+          .poll(async () => (await handle.store.getRun(run.id))?.status, { timeout: 5000 })
+          .toBe('succeeded');
+        const calls = await handle.store.listCalls(run.id);
+        expect(calls.map((call) => call.kind)).toEqual(['model', 'tool', 'model']);
+        expect(calls.every((call) => call.status === 'succeeded')).toBe(true);
+        expect(modelCalls).toBe(2);
+        expect((await handle.store.getRun(run.id))?.output).toContain('single kick');
+      } finally {
+        gate.resolve();
+        await service.quiesce();
+        await handle.close?.();
+      }
+    });
+
+    it('keeps blocking dispatchAll limits exact without starting a background refill', async () => {
+      const handle = await make();
+      const { service } = makeService(handle, new EchoModelAdapter());
+      try {
+        const run = runOf(
+          await service.submit({
+            idempotencyKey: 'bounded-dispatch-kick',
+            prompt: '[use-tool] bounded',
+            tools: ['test.echo']
+          })
+        );
+        expect(await service.dispatchAll(1)).toBe(1);
+        const pending = await handle.store.listCalls(run.id);
+        expect(pending.map((call) => [call.kind, call.status])).toEqual([
+          ['model', 'succeeded'],
+          ['tool', 'intended']
+        ]);
+        expect((await handle.store.getRun(run.id))?.usage.attemptsCreated).toBe(1);
+        expect(await service.dispatchAll()).toBe(2);
+        expect((await handle.store.getRun(run.id))?.status).toBe('succeeded');
+      } finally {
+        await service.quiesce();
+        await handle.close?.();
+      }
     });
 
     async function claimOne(store: RunStore, now: Date) {
@@ -352,7 +435,7 @@ function renewalContract(
           now: renewAt
         })
       ).resolves.toBe(false);
-      await handle.pool?.end();
+      await handle.close?.();
     });
 
     it('refuses renewal once the attempt has settled', async () => {
@@ -377,7 +460,7 @@ function renewalContract(
           now: new Date(base.getTime() + 60)
         })
       ).resolves.toBe(false);
-      await handle.pool?.end();
+      await handle.close?.();
     });
   });
 }
@@ -386,26 +469,23 @@ renewalContract('in-memory', async () => ({ store: new InMemoryRunStore() }));
 
 const databaseConfig = resolve('.local/test-database.yaml');
 if (existsSync(databaseConfig)) {
-  renewalContract(
-    'PostgreSQL',
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) throw new Error('Integration database is not configured');
-      const pool = createPool(config.database, () => {});
-      await migrate(pool, resolve('migrations'));
-      return { store: new PgRunStore(pool), pool };
-    },
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) return;
-      const pool = createPool(config.database, () => {});
+  renewalContract('PostgreSQL', async () => {
+    const config = await loadConfig(databaseConfig);
+    if (!config.database) throw new Error('Integration database is not configured');
+    const schema = `dispatch_concurrency_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...config.database, schema }, () => {});
+    let closed = false;
+    const close = async () => {
+      if (closed) return;
+      closed = true;
       try {
-        await pool.query(
-          'TRUNCATE workflow_runtime_waits, workflow_effect_resolutions, agent_executions, agent_execution_plugin_pins, agent_runs, agent_tasks, agent_calls, agent_attempts, agent_checkpoints, agent_run_events, agent_outbox, agent_import_records'
-        );
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       } finally {
         await pool.end();
       }
-    }
-  );
+    };
+    cleanups.push(close);
+    await migrate(pool, resolve('migrations'), schema);
+    return { store: new PgRunStore(pool), close };
+  });
 }

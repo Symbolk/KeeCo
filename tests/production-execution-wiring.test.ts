@@ -19,7 +19,13 @@ import {
   PgAgentPlatformStore,
   newCandidateConfigurationResolution
 } from '@keeco/agent-platform';
-import { composeExecutionWorker } from '@keeco/execution-plane';
+import { composeExecutionWorker, createAgentRunSessionExecutionPort } from '@keeco/execution-plane';
+import {
+  PgSessionStore,
+  PgSessionAdmission,
+  SessionService,
+  SessionDelegation
+} from '@keeco/session';
 import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import { PgRunStore, referenceOfRun } from '@keeco/agent-runtime';
 import { buildApp } from '../apps/api/src/app.js';
@@ -39,12 +45,32 @@ describePg('production API and worker execution composition', () => {
     if (!loaded.database) throw new Error('Integration database required');
     const schema = `wiring_${randomBytes(8).toString('hex')}`;
     const database = { ...loaded.database, schema };
-    const pool = createPool(database, () => {});
+    const pool = createPool(database, () => {}, configSchema.parse({}).runtime.authority);
     const requests: string[] = [];
     const provider = createServer(async (request, response) => {
       let body = '';
       for await (const chunk of request) body += String(chunk);
       requests.push(body);
+      const parsed = JSON.parse(body) as { tools?: { function: { name: string } }[] };
+      const finish = parsed.tools?.find((tool) =>
+        ['agent_finish', 'agent.finish'].includes(tool.function.name)
+      );
+      const message = finish
+        ? {
+            role: 'assistant',
+            content: null,
+            tool_calls: [
+              {
+                id: 'finish-request',
+                type: 'function',
+                function: {
+                  name: finish.function.name,
+                  arguments: JSON.stringify({ status: 'completed', summary: 'confirmed' })
+                }
+              }
+            ]
+          }
+        : { role: 'assistant', content: 'confirmed' };
       response.setHeader('content-type', 'application/json');
       response.end(
         JSON.stringify({
@@ -54,8 +80,8 @@ describePg('production API and worker execution composition', () => {
           choices: [
             {
               index: 0,
-              message: { role: 'assistant', content: 'confirmed' },
-              finish_reason: 'stop'
+              message,
+              finish_reason: finish ? 'tool_calls' : 'stop'
             }
           ],
           usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 }
@@ -327,14 +353,30 @@ describePg('production API and worker execution composition', () => {
       // session queue until the first settles (the scheduler then claims it and
       // the pump re-kicks) — so the converged end state is three succeeded
       // runs, the native launch plus the two translated ones.
-      await until(
-        async () =>
-          (
-            await pool.query("SELECT 1 FROM agent_runs WHERE tenant_id=$1 AND status='succeeded'", [
-              tenantId
-            ])
-          ).rowCount === 3
-      );
+      try {
+        await until(
+          async () =>
+            (
+              await pool.query(
+                "SELECT 1 FROM agent_runs WHERE tenant_id=$1 AND status='succeeded'",
+                [tenantId]
+              )
+            ).rowCount === 3
+        );
+      } catch (error) {
+        const facts = await pool.query(
+          `SELECT id, status, failure, driver_state FROM agent_runs WHERE tenant_id=$1 ORDER BY created_at`,
+          [tenantId]
+        );
+        const inputs = await pool.query(
+          `SELECT id, status, claim, blocked_reason FROM session_inputs WHERE tenant_id=$1 ORDER BY created_at`,
+          [tenantId]
+        );
+        throw new Error(
+          `API queue did not converge: ${JSON.stringify({ runs: facts.rows, inputs: inputs.rows })}`,
+          { cause: error }
+        );
+      }
       // The translated run is a free run bound to the session — no agent
       // selection rides this face anymore, so no skill canary in it.
       expect(requests.some((body) => body.includes('Use the skill'))).toBe(true);
@@ -349,9 +391,112 @@ describePg('production API and worker execution composition', () => {
       });
       expect(invalidPolicy.statusCode).toBe(400);
       expect(invalidPolicy.json().error.code).toBe('INVALID_SUBMISSION');
+      // E2: one multi-agent input must produce the same real per-agent results
+      // when the API admits it and when the independent worker owns the lane.
+      const selection = agents.map(({ agentId }) => ({ agentId }));
+      const multiAgentText = 'Both selected agents independently confirm the request.';
+      const sessionResults = async (sessionId: string) =>
+        (
+          await pool.query<{
+            run_role: string;
+            status: string;
+            output: unknown;
+            agent_id: string | null;
+            installation_id: string | null;
+          }>(
+            `SELECT run_role, status, output, binding->'agent'->>'agentId' AS agent_id,
+                 binding->'agent'->>'installationId' AS installation_id
+            FROM agent_runs WHERE tenant_id=$1 AND input->'sessionContext'->>'sessionId'=$2
+            ORDER BY run_role, binding->'agent'->>'agentId'`,
+            [tenantId, sessionId]
+          )
+        ).rows;
+      const draft = await built.app.inject({
+        method: 'POST',
+        url: '/api/v1/session-drafts',
+        headers
+      });
+      expect(draft.statusCode, draft.body).toBe(201);
+      const apiInput = await built.app.inject({
+        method: 'POST',
+        url: '/api/v1/session-inputs',
+        headers,
+        payload: {
+          submissionToken: draft.json().submissionToken,
+          kind: 'advance',
+          text: multiAgentText,
+          agents: selection
+        }
+      });
+      expect([200, 202]).toContain(apiInput.statusCode);
+      const apiSessionId = apiInput.json().sessionId as string;
+      await until(async () => {
+        const rows = await sessionResults(apiSessionId);
+        return rows.length === 3 && rows.every((row) => row.status === 'succeeded');
+      });
+      const apiResults = await sessionResults(apiSessionId);
+      expect(
+        apiResults
+          .filter((row) => row.run_role === 'child')
+          .map((row) => row.agent_id)
+          .sort()
+      ).toEqual(agents.map((agent) => agent.agentId).sort());
       await built.app.close();
       built = undefined;
-      worker = await composeExecutionWorker({ context: new Context(), config });
+      let submitWorkerSelection = false;
+      let workerSessionId: string | null = null;
+      worker = await composeExecutionWorker({
+        context: new Context(),
+        config,
+        afterRunPass: async (lane) => {
+          if (!submitWorkerSelection || workerSessionId) return;
+          if (!lane.resolveAgent) throw new Error('Worker must expose installed-agent authority');
+          const sessionStore = new PgSessionStore(pool);
+          const admission = new PgSessionAdmission(pool);
+          const execution = createAgentRunSessionExecutionPort({
+            runs: lane.service,
+            graphRuns: () => lane.graphRuns ?? null,
+            runStore: new PgRunStore(pool),
+            workspaceId: config.runtime.workspaceId,
+            nativeTools: lane.nativeTools,
+            resolveAgent: lane.resolveAgent,
+            session: { store: sessionStore, admission, documents: lane.documents }
+          });
+          const sessions: SessionService = new SessionService({
+            store: sessionStore,
+            admission,
+            execution,
+            fanoutAgents: (scope, sessionId, hint) =>
+              delegations.fanoutAgentSelections(scope, sessionId, hint)
+          });
+          const delegations: SessionDelegation = new SessionDelegation({
+            store: sessionStore,
+            delegations: sessionStore,
+            sessions,
+            execution,
+            admission
+          });
+          const sessionActor = {
+            type: 'human' as const,
+            id: actor,
+            authorityCeiling: { tenantId, workspaceId: config.runtime.workspaceId }
+          };
+          const workerDraft = await sessions.createDraft(tenantId, sessionActor);
+          const result = await sessions.submit(
+            { tenantId, workspaceId: config.runtime.workspaceId },
+            sessionActor,
+            {
+              submissionToken: workerDraft.submissionToken,
+              kind: 'advance',
+              text: multiAgentText,
+              agents: selection
+            }
+          );
+          expect(result.ok, JSON.stringify(result)).toBe(true);
+          if (!result.ok) throw new Error(result.message);
+          workerSessionId = result.sessionId;
+        }
+      });
       const previous = await new PgRunStore(pool).getRun(native.json().run.runId);
       const reference = previous && referenceOfRun(previous);
       if (!reference) throw new Error('Missing previous transcript');
@@ -376,13 +521,22 @@ describePg('production API and worker execution composition', () => {
       // E01 history: the server-pinned native transcript joins the request.
       expect(requests.at(-1)).toContain('personal native execution');
       // One usage event + trace per model call: native, the two translated
-      // mainline runs (message post + run submit), and this worker run.
+      // mainline runs (message post + run submit), this worker run and the
+      // API multi-agent root with its two selected-agent children.
       expect(
         (await pool.query('SELECT 1 FROM usage_events WHERE tenant_id=$1', [tenantId])).rowCount
-      ).toBe(4);
+      ).toBe(7);
       expect(
         (await pool.query('SELECT 1 FROM request_traces WHERE tenant_id=$1', [tenantId])).rowCount
-      ).toBe(4);
+      ).toBe(7);
+      submitWorkerSelection = true;
+      await until(async () => {
+        await worker!.runOnce();
+        if (!workerSessionId) return false;
+        const rows = await sessionResults(workerSessionId);
+        return rows.length === 3 && rows.every((row) => row.status === 'succeeded');
+      });
+      expect(await sessionResults(workerSessionId!)).toEqual(apiResults);
     } finally {
       await worker?.close();
       await built?.app.close();

@@ -21,7 +21,7 @@
  *   incompatibility, not something to paper over.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readFile, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
@@ -86,6 +86,20 @@ function encodeSegment(name: string): string {
 
 const EXACT_VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/;
 
+/** npm aliases still pin one exact host package; ranges and first-party aliases are refused. */
+function exactDependency(name: string, declared: string): { name: string; version: string } | null {
+  if (EXACT_VERSION.test(declared)) return { name, version: declared };
+  const alias = /^npm:((?:@[a-z0-9._-]+\/)?[a-z0-9._-]+)@(.+)$/.exec(declared);
+  if (
+    !alias ||
+    name.startsWith('@keeco/') ||
+    alias[1]!.startsWith('@keeco/') ||
+    !EXACT_VERSION.test(alias[2]!)
+  )
+    return null;
+  return { name: alias[1]!, version: alias[2]! };
+}
+
 /**
  * Recovery loader for ONE publication. `stage()` verifies and installs every
  * loadable pin and builds the import stage; `importModule` then returns the
@@ -123,7 +137,10 @@ export class PublishedCodeRecovery {
    */
   async stage(): Promise<void> {
     if (this.stageDir) return;
-    const stageRoot = join(this.options.recoveryRoot, encodeSegment(this.options.publicationId));
+    const stageRoot = join(
+      this.options.recoveryRoot,
+      `${encodeSegment(this.options.publicationId)}-${randomUUID()}`
+    );
     const marker = {
       publicationId: this.options.publicationId,
       pins: [...this.pinByName.values()]
@@ -131,9 +148,9 @@ export class PublishedCodeRecovery {
         .sort((a, b) => a.name.localeCompare(b.name))
     };
     const markerText = JSON.stringify(marker, undefined, 2) + '\n';
-    if (!(await this.tryReuseStage(stageRoot, markerText))) {
-      await this.buildStage(stageRoot, markerText);
-    }
+    // Recovery re-verifies archived bytes and rebuilds the stage on every process start.
+    // A matching marker alone cannot attest the code files next to it.
+    await this.buildStage(stageRoot, markerText);
     this.stageDir = stageRoot;
     // Closure check over the STAGED set only: every first-party edge of every
     // staged package must itself be staged, or the publication was pinned
@@ -150,32 +167,6 @@ export class PublishedCodeRecovery {
           );
       }
     }
-  }
-
-  private async tryReuseStage(stageRoot: string, markerText: string): Promise<boolean> {
-    try {
-      const existing = await readFile(join(stageRoot, 'stage.json'), 'utf8');
-      if (existing !== markerText) return false;
-    } catch {
-      return false;
-    }
-    // Rebuild the in-memory staged table from the installed content so
-    // importModule and the closure check work on the reused stage.
-    for (const pin of this.loadablePins) {
-      const packageName = packageNameOf(pin.name);
-      if (this.staged.has(packageName) || this.unstageable.has(packageName)) continue;
-      const found = await this.options.packageStore.findDependencyContent(packageName, pin.version);
-      if (!found) continue;
-      this.staged.set(packageName, {
-        packageName,
-        version: found.version,
-        digest: pin.digest,
-        contentDigest: found.contentDigest,
-        contentDir: this.options.packageStore.contentDir(found),
-        dependencies: found.dependencies
-      });
-    }
-    return this.staged.size + this.unstageable.size > 0 || this.loadablePins.length === 0;
   }
 
   private async buildStage(stageRoot: string, markerText: string): Promise<void> {
@@ -243,16 +234,23 @@ export class PublishedCodeRecovery {
           force: true
         });
         for (const [dependency, version] of Object.entries(dependencies)) {
-          if (dependency.startsWith('@keeco/') || ambient.has(dependency)) continue;
+          if (dependency.startsWith('@keeco/')) continue;
+          const previous = ambient.get(dependency);
+          if (previous !== undefined && previous !== version)
+            throw new Error(
+              `Publication declares incompatible host dependencies ${dependency}@${previous} and ${version}`
+            );
           ambient.set(dependency, version);
         }
       }
       for (const [dependency, declared] of ambient) {
         const hostDir = await this.resolveHostPackage(dependency);
         const hostManifest = JSON.parse(await readFile(join(hostDir, 'package.json'), 'utf8')) as {
+          name?: unknown;
           version?: unknown;
         };
-        if (hostManifest.version !== declared)
+        const expected = exactDependency(dependency, declared)!;
+        if (hostManifest.name !== expected.name || hostManifest.version !== expected.version)
           throw new Error(
             `Host provides ${dependency}@${String(hostManifest.version)}; the publication pins bytes built against ${declared}. The host instance is incompatible — refuse rather than substitute.`
           );
@@ -402,7 +400,7 @@ function packageManifestFacts(
     for (const [dependency, version] of Object.entries(
       manifest.dependencies as Record<string, unknown>
     )) {
-      if (typeof version !== 'string' || !EXACT_VERSION.test(version))
+      if (typeof version !== 'string' || !exactDependency(dependency, version))
         throw new Error(
           `Pinned package ${packageName} declares ${dependency}@${String(version)}; a recovery closure requires exact versions`
         );

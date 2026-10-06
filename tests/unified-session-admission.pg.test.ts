@@ -18,7 +18,7 @@ import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
-import { PgSessionAdmission, PgSessionStore } from '@keeco/session';
+import { PgSessionAdmission, PgSessionStore, SessionRunProjection } from '@keeco/session';
 import type { AcceptSubmissionInput, SessionActorRef } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -152,6 +152,54 @@ async function acceptedSession(c: Ctx): Promise<string> {
 }
 
 describePg('PgSessionAdmission (US03 admission, evidence, control)', () => {
+  it('records failed/canceled inputs honestly and queues unadopted steer on settlement', async () => {
+    const c = await ctx();
+    for (const status of ['failed', 'canceled'] as const) {
+      const accepted = await c.admission.accept(acceptInput(await newToken(c)));
+      if (accepted.outcome !== 'accepted') throw new Error('not accepted');
+      await c.admission.markInputEvidence(
+        scope,
+        accepted.sessionId,
+        accepted.inputId,
+        'runtime_received',
+        { claim: { claimedByRun: status } },
+        new Date()
+      );
+      await new SessionRunProjection(c).projectRunSettlement(
+        scope,
+        accepted.sessionId,
+        { runId: status, runRole: 'root', status, sourceInputSeq: 1, answeringInputSeq: 1 },
+        new Date()
+      );
+      expect(
+        (await c.admission.getInput(scope, accepted.sessionId, accepted.inputId))?.status
+      ).toBe(status);
+    }
+    const sessionId = await acceptedSession(c);
+    const targetRunId = newEntityId();
+    await insertRun(c.pool, targetRunId, 'running');
+    await c.store.bindRun(scope, { sessionId, runId: targetRunId, runRole: 'root' }, new Date());
+    const steer = await c.admission.accept(
+      acceptInput(await newToken(c), {
+        sessionId,
+        kind: 'steer',
+        targetRunId
+      })
+    );
+    if (steer.outcome !== 'accepted') throw new Error('steer not accepted');
+    await new SessionRunProjection(c).projectRunSettlement(
+      scope,
+      sessionId,
+      { runId: targetRunId, runRole: 'root', status: 'succeeded', adoptedSteerInputIds: [] },
+      new Date()
+    );
+    expect(await c.admission.getInput(scope, sessionId, steer.inputId)).toMatchObject({
+      status: 'queued',
+      kind: 'queue',
+      targetRunId: null,
+      claim: null
+    });
+  });
   it('accept creates the session, allocates consecutive seqs and stores the exact receipt', async () => {
     const c = await ctx();
     const token = await newToken(c);

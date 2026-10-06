@@ -11,34 +11,131 @@ export class PgSessionModelMessages {
     private readonly store: SessionStore
   ) {}
 
+  /** The lifetime is one context build. Fresh builds observe new receipts and authority. */
+  createContextReader(tenantId: string, sessionId: string) {
+    return this.createReader(tenantId, sessionId);
+  }
+
+  private createReader(tenantId: string, sessionId: string, onlyCallId?: string) {
+    type LegacyCall = Pick<CallRecord, 'kind' | 'status' | 'result' | 'error' | 'input'> & {
+      id: string;
+      capabilityId: string;
+      updatedAt: Date;
+    };
+    const reads = new Map<
+      string,
+      Promise<{
+        correlations: Map<string, CallCorrelationRecord>;
+        legacy: Map<string, LegacyCall>;
+      } | null>
+    >();
+    const load = (runId: string) => {
+      let pending = reads.get(runId);
+      if (!pending) {
+        pending = (async () => {
+          const bound = await this.pool.query(
+            "SELECT 1 FROM agent_runs WHERE id=$1 AND tenant_id=$2 AND session_id=$3 AND run_role<>'child'",
+            [runId, tenantId, sessionId]
+          );
+          if (!bound.rowCount) return null;
+          const [correlations, legacy] = await Promise.all([
+            this.ledger.loadCorrelations(runId),
+            this.pool.query<LegacyCall>(
+              `SELECT id, kind, status, result, error,
+               CASE WHEN kind='tool' THEN jsonb_build_object(
+                 'toolCallId', input->'toolCallId', 'rawArguments', input->'rawArguments'
+               ) ELSE '{}'::jsonb END AS input,
+               capability_id AS "capabilityId", updated_at AS "updatedAt"
+               FROM agent_calls WHERE run_id=$1${onlyCallId === undefined ? '' : ' AND id=$2'}`,
+              onlyCallId === undefined ? [runId] : [runId, onlyCallId]
+            )
+          ]);
+          return {
+            correlations: new Map(correlations.map((call) => [call.callId, call])),
+            legacy: new Map(legacy.rows.map((call) => [call.id, call]))
+          };
+        })();
+        reads.set(runId, pending);
+      }
+      return pending;
+    };
+    return {
+      getMessage: async (runId: string, callId: string): Promise<string | null> => {
+        const run = await load(runId);
+        if (!run) return null;
+        const call = run.correlations.get(callId);
+        const legacy = run.legacy.get(callId);
+        const message = call
+          ? readSessionModelMessage(call)
+          : legacy
+            ? readLegacySessionModelMessage(legacy)
+            : null;
+        return message?.status === 'succeeded' ? message.text : null;
+      },
+      getCall: async (runId: string, callId: string): Promise<unknown | null> => {
+        const run = await load(runId);
+        if (!run) return null;
+        const call = run.correlations.get(callId);
+        // A fenced record is authoritative even when it has no usable receipt.
+        if (call) {
+          if (call.kind !== 'tool' || call.dispatchState !== 'completed' || !call.receipt)
+            return null;
+          return {
+            callId,
+            runId,
+            tool: call.providerOrTool,
+            outcome: call.receipt.outcome,
+            result: call.receipt.result,
+            reason: call.receipt.reason ?? null,
+            receiptRecordedAt: call.receiptRecordedAt,
+            ...(call.intent
+              ? {
+                  invocation: {
+                    id: call.runtimeCallId ?? call.callId,
+                    name: call.providerOrTool,
+                    arguments: JSON.stringify(call.intent.arguments)
+                  }
+                }
+              : {})
+          };
+        }
+        const legacy = run.legacy.get(callId);
+        if (
+          !legacy ||
+          legacy.kind !== 'tool' ||
+          !['succeeded', 'failed', 'canceled'].includes(legacy.status)
+        )
+          return null;
+        return {
+          callId,
+          runId,
+          tool: legacy.capabilityId,
+          outcome: legacy.status === 'canceled' ? 'cancelled' : legacy.status,
+          result: legacy.result,
+          reason: legacy.error?.message ?? null,
+          receiptRecordedAt: legacy.updatedAt.toISOString(),
+          ...(typeof legacy.input.toolCallId === 'string' &&
+          typeof legacy.input.rawArguments === 'string'
+            ? {
+                invocation: {
+                  id: legacy.input.toolCallId,
+                  name: legacy.capabilityId,
+                  arguments: legacy.input.rawArguments
+                }
+              }
+            : {})
+        };
+      }
+    };
+  }
+
   async getMessage(
     tenantId: string,
     sessionId: string,
     runId: string,
     callId: string
   ): Promise<string | null> {
-    const bound = await this.pool.query(
-      "SELECT 1 FROM agent_runs WHERE id=$1 AND tenant_id=$2 AND session_id=$3 AND run_role<>'child'",
-      [runId, tenantId, sessionId]
-    );
-    if (!bound.rowCount) return null;
-    const call = (await this.ledger.loadCorrelations(runId)).find(
-      (value) => value.callId === callId
-    );
-    const legacy = call
-      ? null
-      : (
-          await this.pool.query<Pick<CallRecord, 'kind' | 'status' | 'result' | 'error'>>(
-            'SELECT kind, status, result, error FROM agent_calls WHERE run_id=$1 AND id=$2',
-            [runId, callId]
-          )
-        ).rows[0];
-    const message = call
-      ? readSessionModelMessage(call)
-      : legacy
-        ? readLegacySessionModelMessage(legacy)
-        : null;
-    return message?.status === 'succeeded' ? message.text : null;
+    return this.createReader(tenantId, sessionId, callId).getMessage(runId, callId);
   }
 
   async getCall(
@@ -47,52 +144,7 @@ export class PgSessionModelMessages {
     runId: string,
     callId: string
   ): Promise<unknown | null> {
-    const bound = await this.pool.query(
-      "SELECT 1 FROM agent_runs WHERE id=$1 AND tenant_id=$2 AND session_id=$3 AND run_role<>'child'",
-      [runId, tenantId, sessionId]
-    );
-    if (!bound.rowCount) return null;
-    const call = (await this.ledger.loadCorrelations(runId)).find(
-      (value) => value.callId === callId
-    );
-    if (!call) {
-      // The inline Session driver still commits to agent_calls. As with
-      // getMessage, read that owner only when no fenced correlation exists.
-      const legacy = (
-        await this.pool.query<
-          Pick<CallRecord, 'kind' | 'status' | 'result' | 'error' | 'capabilityId' | 'updatedAt'>
-        >(
-          `SELECT kind, status, result, error, capability_id AS "capabilityId",
-           updated_at AS "updatedAt" FROM agent_calls WHERE run_id=$1 AND id=$2`,
-          [runId, callId]
-        )
-      ).rows[0];
-      if (
-        !legacy ||
-        legacy.kind !== 'tool' ||
-        !['succeeded', 'failed', 'canceled'].includes(legacy.status)
-      )
-        return null;
-      return {
-        callId,
-        runId,
-        tool: legacy.capabilityId,
-        outcome: legacy.status === 'canceled' ? 'cancelled' : legacy.status,
-        result: legacy.result,
-        reason: legacy.error?.message ?? null,
-        receiptRecordedAt: legacy.updatedAt.toISOString()
-      };
-    }
-    if (call.kind !== 'tool' || call.dispatchState !== 'completed' || !call.receipt) return null;
-    return {
-      callId,
-      runId,
-      tool: call.providerOrTool,
-      outcome: call.receipt.outcome,
-      result: call.receipt.result,
-      reason: call.receipt.reason ?? null,
-      receiptRecordedAt: call.receiptRecordedAt
-    };
+    return this.createReader(tenantId, sessionId, callId).getCall(runId, callId);
   }
 
   async reconcile(scope: { tenantId: string }, sessionId: string): Promise<void> {
@@ -134,7 +186,10 @@ export class PgSessionModelMessages {
               runId: run.id,
               runRole: run.run_role,
               ...(run.input.sessionContext?.sourceInputSeq !== undefined
-                ? { sourceInputSeq: run.input.sessionContext.sourceInputSeq }
+                ? {
+                    sourceInputSeq: run.input.sessionContext.sourceInputSeq,
+                    answeringInputSeq: run.input.sessionContext.answeringInputSeq
+                  }
                 : {})
             },
             call
@@ -155,7 +210,10 @@ export class PgSessionModelMessages {
               runId: run.id,
               runRole: run.run_role,
               ...(run.input.sessionContext?.sourceInputSeq !== undefined
-                ? { sourceInputSeq: run.input.sessionContext.sourceInputSeq }
+                ? {
+                    sourceInputSeq: run.input.sessionContext.sourceInputSeq,
+                    answeringInputSeq: run.input.sessionContext.answeringInputSeq
+                  }
                 : {})
             },
             call
@@ -201,7 +259,7 @@ export async function projectLegacySessionModelMessage(
   store: SessionStore,
   scope: { tenantId: string },
   sessionId: string,
-  run: { runId: string; runRole: string; sourceInputSeq?: number },
+  run: { runId: string; runRole: string; sourceInputSeq?: number; answeringInputSeq?: number },
   call: LegacyMessageCall
 ): Promise<void> {
   const message = readLegacySessionModelMessage(call);
@@ -221,6 +279,7 @@ export async function projectLegacySessionModelMessage(
         runId: run.runId,
         callId: call.id,
         sourceInputSeq: run.sourceInputSeq ?? null,
+        answeringInputSeq: run.answeringInputSeq ?? null,
         timelineAt: call.createdAt.toISOString(),
         status: message.status,
         interrupted: message.status !== 'succeeded',
@@ -231,7 +290,9 @@ export async function projectLegacySessionModelMessage(
   ]);
 }
 
-export function readSessionModelMessage(call: Pick<CallCorrelationRecord, 'kind' | 'dispatchState' | 'receipt'>): {
+export function readSessionModelMessage(
+  call: Pick<CallCorrelationRecord, 'kind' | 'dispatchState' | 'receipt'>
+): {
   text: string;
   reasoning?: string;
   status: 'succeeded' | 'failed' | 'cancelled';
@@ -277,7 +338,7 @@ export async function projectSessionModelMessage(
   store: SessionStore,
   scope: { tenantId: string },
   sessionId: string,
-  run: { runId: string; runRole: string; sourceInputSeq?: number },
+  run: { runId: string; runRole: string; sourceInputSeq?: number; answeringInputSeq?: number },
   call: CallCorrelationRecord
 ): Promise<void> {
   const message = readSessionModelMessage(call);
@@ -299,6 +360,7 @@ export async function projectSessionModelMessage(
         callId: call.callId,
         attemptId: call.attemptId,
         sourceInputSeq: run.sourceInputSeq ?? null,
+        answeringInputSeq: run.answeringInputSeq ?? null,
         timelineAt: call.intentRecordedAt ?? call.receiptRecordedAt,
         status: message.status,
         interrupted: message.status !== 'succeeded',

@@ -10,7 +10,12 @@ export const OFFICE_REPLY_GUIDANCE =
 export const PPTX_INSERT_SLIDE_GUIDANCE =
   'For PPTX insertSlide, layout is optional. When provided it must be one of ' +
   JSON.stringify(SLIDE_LAYOUTS) +
-  '. Use layout "bullets" with a title and bullets array for a page of text items; omit layout to use the default. Do not guess another layout name. Use capabilities to read the current command and template guides.';
+  '. Use layout "bullets" with a title and bullets array for a page of text items; omit layout to use the default. Do not guess another layout name. ' +
+  'Each layout holds a fixed number of bullets: cover 3, hero 4, agenda 6, bullets 6, columns 6, comparison 6, steps 4, timeline 5, metrics 4, matrix 4, dashboard 6, section 1, quote 1, table 5, end 1. ' +
+  'A longer bullets array is stored as consecutive slides of that same layout, in the original order. Do not drop items to fit one page. ' +
+  'setTextBody accepts elementId, paragraphs:[{runs:[{text:"..."}]}] and optional stylePolicy. Use it to fill an empty text box, and do not include expectedText. ' +
+  'replaceText.expectedText must be the exact current non-empty text. ' +
+  'Use capabilities to read the current command and template guides.';
 
 export const SOURCE_EDIT_GUIDANCE =
   'For code, Markdown and text, a transact command batch may contain one to one hundred replaceSourceText commands, or one to one hundred patchSourceRange commands. All commands refer to the same inspected source revision and must not overlap. Prefer batched exact replacements for multiple edits; find must match the inspected text exactly, including whitespace. Do not guess source offsets: inspect with sourceSearch to obtain Unicode scalar indexes. Do not mix replacement and range commands. Use the version and digest from the latest successful receipt.';
@@ -28,7 +33,7 @@ const DESCRIPTIONS: Record<(typeof OPERATIONS)[number], string> = {
     'Apply an explicit atomic bulk composition plan. For user-facing generation prefer startgeneration.',
   confirm: 'Apply a stored proposal after the human reviewer has accepted that exact proposal.',
   create:
-    'Create a document with an explicit format (docx, xlsx, pptx, markdown, text or code). title sets the filename stem; write the body with compose or transact after creation.',
+    'Create a document with an explicit format (docx, xlsx, pptx, markdown, text or code). title sets the filename stem. For DOCX, optional plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} saves the complete initial body atomically. Otherwise write the body with compose or transact after creation.',
   export: 'Publish the exact current document as a downloadable platform attachment.',
   generatepage:
     'Generate EXACTLY ONE page into the current document using the latest saved outline.',

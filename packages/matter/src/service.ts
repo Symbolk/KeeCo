@@ -81,7 +81,7 @@ export interface MatterServiceOptions {
   store: MatterStore & Partial<MatterWorkspaceStore> & Partial<MatterWorkspaceFieldStore>;
   ids: MatterIdGenerator;
   now: MatterClock;
-  /** Runtime workspace scope used when a Matter entry creates a Collaboration. */
+  /** Runtime workspace scope used when a Matter entry creates a Session. */
   workspaceId: string;
 }
 
@@ -864,7 +864,7 @@ export class MatterService {
       actor,
       matterId,
       async (tx, matter) => {
-        const collaborationId = this.ids('colb').trim();
+        const collaborationId = this.ids('session').trim();
         if (typeof tx.insertEntryCollaboration !== 'function') throw matterUnavailable();
         await tx.insertEntryCollaboration({
           id: collaborationId,

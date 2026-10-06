@@ -60,14 +60,23 @@ export async function completeProviderTurn(input: {
         posted.response,
         input.options.maxResponseBytes,
         input.options.timeoutMs,
-        input.request.signal,
-        posted.touch
+        input.request.signal
       ),
       (usage) => {
         seenUsage = mergeUsage(seenUsage, usage);
       }
     );
-    return await input.consumeSse(frames, input.request.onDelta);
+    return await input.consumeSse(frames, (delta) => {
+      if (
+        delta.text ||
+        delta.reasoning ||
+        delta.toolCall?.arguments ||
+        delta.toolCall?.name ||
+        delta.toolCall?.id
+      )
+        posted.touch();
+      input.request.onDelta?.(delta);
+    });
   } catch (error) {
     if (error instanceof ProviderHttpError) {
       if (error.code === 'provider_cancelled' || error.code === 'provider_timeout')

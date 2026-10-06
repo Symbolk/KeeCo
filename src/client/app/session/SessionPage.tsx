@@ -23,15 +23,18 @@ import { useLocation, useNavigate, useOutletContext, useParams } from 'react-rou
 import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
 import { readSkillLaunchNavigationState } from '../skillLaunchNavigation';
+import { ApiError } from '@tlaic/shared/api';
 import {
   answerSessionQuestion,
   archiveSession,
   restoreSession,
   decideRunApproval,
-  compactSessionContext
+  compactSessionContext,
+  createSessionDraft,
+  forkSession
 } from './sessionApi';
 import SessionComposerAdapter from './SessionComposerAdapter';
-import SessionTimeline from './SessionTimeline';
+import SessionTimeline, { type BranchFrom } from './SessionTimeline';
 import WorkflowSessionActions, { workflowExecutionOf } from './WorkflowSessionActions';
 import InputQueue from './InputQueue';
 import InteractionDock from './InteractionDock';
@@ -71,6 +74,7 @@ function SessionPageContent() {
   const navigate = useNavigate();
   const location = useLocation();
   const office = useOfficePreview();
+  const showStart = !sessionId && Boolean(user) && !office.officePreviewOpen;
   const documentSplit = useDocumentSplit(office.officePreviewOpen);
   const documentQuery = new URLSearchParams(location.search);
   const requestedDocumentId = documentQuery.get('documentId') || '';
@@ -131,7 +135,11 @@ function SessionPageContent() {
     sessionId: string;
     resourceReference: { resourceId: string; versionRef: string };
   }>();
-  const [artifactFocus, setArtifactFocus] = useState<{ resourceId: string; key: number }>();
+  const [artifactFocus, setArtifactFocus] = useState<{
+    resourceId: string;
+    versionRef: string;
+    key: number;
+  }>();
   const [archiveError, setArchiveError] = useState<string>();
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState('');
@@ -144,6 +152,13 @@ function SessionPageContent() {
   const [summaryText, setSummaryText] = useState('');
   const [savingSummary, setSavingSummary] = useState(false);
   const [summaryError, setSummaryError] = useState<string>();
+  const [branching, setBranching] = useState<string>();
+  const [branchError, setBranchError] = useState<string>();
+  // A retry after a lost acknowledgement reuses the token, so it lands on the same fork.
+  const branchIntent = useRef<{
+    key: string;
+    body: Parameters<typeof forkSession>[1];
+  } | null>(null);
   useEffect(() => {
     setPanel(null);
     setArtifactFocus(undefined);
@@ -156,8 +171,64 @@ function SessionPageContent() {
     setSummaryRange(null);
     setSummaryText('');
     setSummaryError(undefined);
+    setBranching(undefined);
+    setBranchError(undefined);
   }, [sessionId]);
   const state = session.state;
+  // Titles also change by agent or by another member; the history list follows.
+  const shownTitle = useRef<{ id: string; title: string } | null>(null);
+  const observedSessionId = state.session?.id;
+  const observedTitle = state.session?.title;
+  const refreshHistory = layout?.refreshHistory;
+  useEffect(() => {
+    if (observedSessionId === undefined || observedTitle === undefined) return;
+    const prior = shownTitle.current;
+    shownTitle.current = { id: observedSessionId, title: observedTitle };
+    if (prior?.id === observedSessionId && prior.title !== observedTitle) refreshHistory?.();
+  }, [observedSessionId, observedTitle, refreshHistory]);
+  const branch = async (from: BranchFrom) => {
+    if (!sessionId || branching) return;
+    const position = `${from.placement}:${from.inputSeq}`;
+    const key = `${sessionId}:${position}`;
+    setBranching(position);
+    setBranchError(undefined);
+    try {
+      const baseTitle = state.session?.title.trim() || '未命名会话';
+      const suffix = from.placement === 'after' ? '分支' : '重新编辑';
+      const body =
+        branchIntent.current?.key === key
+          ? branchIntent.current.body
+          : {
+              creationToken: (await createSessionDraft()).submissionToken,
+              title: `${baseTitle.slice(0, 190)} · ${suffix}`,
+              fromTurn: { inputSeq: from.inputSeq, placement: from.placement }
+            };
+      branchIntent.current = { key, body };
+      const result = await forkSession(sessionId, body);
+      branchIntent.current = null;
+      if (activeSession.current !== sessionId) return;
+      layout?.refreshHistory();
+      navigate(
+        `/session/${result.forkSessionId}`,
+        from.placement === 'before' && from.text
+          ? { state: { launchPrompt: from.text } }
+          : undefined
+      );
+    } catch (cause) {
+      const refused = cause instanceof ApiError && [400, 403, 404, 410].includes(cause.status);
+      if (refused) branchIntent.current = null;
+      if (activeSession.current === sessionId)
+        setBranchError(
+          refused && cause instanceof ApiError
+            ? cause.message
+            : from.placement === 'after'
+              ? '分支创建结果待确认，请重试。'
+              : '重新编辑未能开始，请重试。'
+        );
+    } finally {
+      if (activeSession.current === sessionId) setBranching(undefined);
+    }
+  };
   const workflowExecutionId = workflowExecutionOf(state);
   const queue = useMemo(() => queuedInputs(state), [state]);
   const artifacts = useMemo(() => artifactItems(state), [state]);
@@ -211,27 +282,28 @@ function SessionPageContent() {
       await session.refresh();
     }
   };
-  const changePanel = (value: Panel) => setPanel((current) => (current === value ? null : value));
+  const changePanel = (value: Panel) => {
+    if (value === 'artifacts') setArtifactFocus(undefined);
+    setPanel((current) => (current === value ? null : value));
+  };
   const header = (
     <header className="sess-header">
-      {layout ? (
+      {layout && !layout.historyOpen ? (
         <button
           type="button"
           className="sess-icon-button"
-          aria-label={layout.historyOpen ? '收起会话历史' : '展开会话历史'}
+          aria-label="展开会话历史"
           onClick={layout.toggleHistory}
         >
           <PanelLeft size={17} />
         </button>
       ) : null}
       <div className="sess-header-main">
-        <h1 title={state.session?.title}>
-          {state.session
-            ? state.session.title.trim() || '未命名会话'
-            : sessionId
-              ? '会话'
-              : '新会话'}
-        </h1>
+        {state.session || sessionId ? (
+          <h1 key={state.session?.title} title={state.session?.title}>
+            {state.session ? state.session.title.trim() || '未命名会话' : '会话'}
+          </h1>
+        ) : null}
         {state.session?.lifecycle === 'archived' ? (
           <span className="sess-status">已归档</span>
         ) : state.session?.dispatchPaused ? (
@@ -364,7 +436,7 @@ function SessionPageContent() {
           className="sess-workspace agent-document-conversation"
           data-panel-open={Boolean(panel)}
         >
-          <div className="sess-conversation">
+          <div className="sess-conversation" data-start={showStart || undefined}>
             {session.hasOlder ? (
               <button
                 type="button"
@@ -399,15 +471,24 @@ function SessionPageContent() {
                   重新加载
                 </button>
               </div>
-            ) : (
+            ) : showStart ? null : (
               <SessionTimeline
                 state={state}
                 draft={!sessionId}
                 onSurfaceApplied={() => void session.refresh()}
-                onOpenArtifact={(resourceId) => {
-                  setArtifactFocus((prior) => ({ resourceId, key: (prior?.key ?? 0) + 1 }));
+                onOpenArtifact={(resourceId, versionRef) => {
+                  setArtifactFocus((prior) => ({
+                    resourceId,
+                    versionRef,
+                    key: (prior?.key ?? 0) + 1
+                  }));
                   setPanel('artifacts');
                 }}
+                onBranch={
+                  user && state.connection !== 'revoked' ? (from) => void branch(from) : undefined
+                }
+                branching={branching}
+                onOpenSession={(id) => navigate(`/session/${id}`)}
               >
                 {user && sessionId && workflowExecutionId && state.connection !== 'revoked' ? (
                   <WorkflowSessionActions
@@ -429,9 +510,9 @@ function SessionPageContent() {
                 onWithdraw={session.withdraw}
                 onEdit={session.editQueued}
               />
-              {session.controlError || archiveError ? (
+              {session.controlError || archiveError || branchError ? (
                 <p className="sess-notice" role="alert">
-                  {session.controlError ?? archiveError}
+                  {session.controlError ?? archiveError ?? branchError}
                 </p>
               ) : null}
             </div>
@@ -439,6 +520,7 @@ function SessionPageContent() {
               key={sessionId ?? 'new'}
               scope={sessionId ? `session:${sessionId}` : 'new'}
               session={session}
+              showStart={showStart}
               agentId={selectedAgent?.id}
               agentName={selectedAgent?.name}
               onAgentChange={(agent) => setAgentSelection({ locationKey: location.key, agent })}
@@ -548,6 +630,7 @@ function SessionPageContent() {
             await session.rename(titleDraft.trim());
             if (activeSession.current !== sessionId) return;
             setEditingTitle(false);
+            shownTitle.current = { id: sessionId, title: titleDraft.trim() };
             layout?.refreshHistory();
           } catch {
             if (activeSession.current === sessionId)

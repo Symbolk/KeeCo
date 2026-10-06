@@ -132,6 +132,7 @@ export interface AkoReport {
 
 export interface SkillUpgradeRequest {
   sourceInputSeq?: number;
+  answeringInputSeq?: number;
   id: string;
   tenantId: string;
   /** Unmapped historical requests remain readable evidence, never approvable. */

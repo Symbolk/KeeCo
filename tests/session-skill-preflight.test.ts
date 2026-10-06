@@ -174,12 +174,11 @@ describe('session run port skill gates (US11 human consent surface)', () => {
     authorityCeiling: { tenantId: TENANT, workspaceId: WORKSPACE }
   };
 
-  function portHarness(options: {
-    resolveAgent?: (
-      tenantId: string,
-      agentId: string
-    ) => Promise<AgentSubmissionReference>;
-  } = {}) {
+  function portHarness(
+    options: {
+      resolveAgent?: (tenantId: string, agentId: string) => Promise<AgentSubmissionReference>;
+    } = {}
+  ) {
     const runStore = new InMemoryRunStore();
     const runs = new AgentRunService({
       store: runStore,
@@ -223,7 +222,10 @@ describe('session run port skill gates (US11 human consent surface)', () => {
       agentId: 'ag-1',
       skills: [{ skillId: 'skl_extra', revisionId: 'srev_extra' }]
     });
-    expect(refused).toMatchObject({ ok: false, reason: 'agent_publication_controls_skill_selection' });
+    expect(refused).toMatchObject({
+      ok: false,
+      reason: 'agent_publication_controls_skill_selection'
+    });
   });
 
   it('steering a sealed run may subset its pinned skills but never expand them', async () => {

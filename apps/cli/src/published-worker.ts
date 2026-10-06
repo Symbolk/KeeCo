@@ -55,6 +55,7 @@ export async function composePublishedExecutionWorker(options: {
   publicationId: string;
   ownerId: string;
   ownerLeaseTtlMs: number;
+  onLeaseLost?: () => void;
   /** Continuous process entry starts dispatch before publishing its ready receipt. */
   startBeforeReady?: boolean;
   modules: readonly WorkerPublishedModule[];
@@ -100,7 +101,8 @@ export async function composePublishedExecutionWorker(options: {
     role: 'worker',
     leaseTtlMs: options.ownerLeaseTtlMs,
     modules: options.modules,
-    verifyArtifact: options.verifyArtifact
+    verifyArtifact: options.verifyArtifact,
+    ...(options.onLeaseLost ? { onLeaseLost: options.onLeaseLost } : {})
   });
   // B01 consume-refactor: project the owner-mounted services into the
   // payload composeExecutionWorker consumes, then bind the deferred ports

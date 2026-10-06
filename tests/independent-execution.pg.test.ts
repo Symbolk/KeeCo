@@ -9,7 +9,7 @@ import { PgAutomationStore } from '@keeco/automation';
 import { PgSessionAdmission, PgSessionStore, PgSessionResourceStore } from '@keeco/session';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { InMemoryModelCatalogStore } from '@keeco/model-gateway';
-import { PgWorkflowRuntime } from '../packages/execution-plane/src/harness/workflow-runtime.js';
+import { PgWorkflowRuntime } from '../packages/execution-plane/dist/harness/workflow-runtime.js';
 import { OutboundDispatcher, OutboundService, PgOutboundStore, type OutboundCipher } from '@keeco/channels';
 
 const suite = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -138,7 +138,7 @@ suite('independent APIs sharing business data', () => {
     const service=runtime(a,'api-a');
     const submitted=await service.submit({idempotencyKey:'bridge-boundary',prompt:'test',tools:[]});
     if(submitted.outcome==='refused') throw Error(submitted.reason);
-    const record={tenantId:'tenant',conversationId:'conversation',runId:submitted.run.id,runtimeSessionId:'runtime-session',publicationId:'publication',generationId:'generation'};
+    const record={tenantId:'tenant',conversationId:'conversation',runId:submitted.run.id,runtimeSessionId:'runtime-session',publicationId:'publication',generationId:'generation',createdAt:new Date().toISOString()};
     expect(await new PgRunLedgerPort(b).claimWriter(record)).toMatchObject({claimed:false});
     expect(await new PgRunLedgerPort(b).claimQueuedRun(record)).toMatchObject({claimed:false});
     expect(await new PgRunLedgerPort(a).claimWriter(record)).toMatchObject({claimed:true});

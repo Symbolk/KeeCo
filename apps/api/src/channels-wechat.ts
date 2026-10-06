@@ -7,6 +7,9 @@ import {
 } from 'node:crypto';
 import {
   ChannelError,
+  ConfirmedDeliveryRejection,
+  channelCapabilities,
+  splitChannelText,
   type ChannelAdapter,
   type ChannelCredentialsReader,
   type ChannelDecodeOutcome,
@@ -14,6 +17,14 @@ import {
   type ChannelEventVerifier,
   type OutboundDelivery
 } from '@keeco/channels';
+import {
+  channelRequestJson,
+  deliveryText,
+  jsonPost,
+  requireZeroCode,
+  sendChannelParts,
+  type ChannelDeliveryBody
+} from './channel-delivery.js';
 
 /**
  * WeChat official-account channel adapter (P19 batch 38) — a fidelity port
@@ -301,34 +312,27 @@ export function verifyWechatEvent(
 /** Legacy handleSend: client_credential token, then custom text message. */
 export async function sendWechatMessage(
   credentials: Pick<WechatCredentials, 'appId' | 'appSecret'>,
-  delivery: Pick<OutboundDelivery, 'providerConversation' | 'text'>,
+  delivery: ChannelDeliveryBody,
   apiBase: string = DEFAULT_API_BASE
 ): Promise<void> {
+  const text = deliveryText(delivery);
   const openId = delivery.providerConversation.trim().replace(/^user:/, '');
-  if (openId === '' || delivery.text.trim() === '') throw new Error('invalid_request');
-  const tokenResponse = await fetch(
+  if (openId === '') throw new Error('invalid_request');
+  const tokenEnvelope = await channelRequestJson(
     `${apiBase}/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(credentials.appId)}&secret=${encodeURIComponent(credentials.appSecret)}`,
-    { signal: AbortSignal.timeout(25_000) }
+    {},
+    'token'
   );
-  let tokenEnvelope: Record<string, unknown>;
-  try {
-    tokenEnvelope = (await tokenResponse.json()) as Record<string, unknown>;
-  } catch {
-    throw new Error('delivery_failed');
-  }
   const accessToken =
     typeof tokenEnvelope['access_token'] === 'string' ? tokenEnvelope['access_token'] : '';
-  if (accessToken === '') throw new Error('delivery_failed');
-  const response = await fetch(
-    `${apiBase}/cgi-bin/message/custom/send?access_token=${encodeURIComponent(accessToken)}`,
-    {
-      method: 'POST',
-      signal: AbortSignal.timeout(25_000),
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ touser: openId, msgtype: 'text', text: { content: delivery.text } })
-    }
-  );
-  if (!response.ok) throw new Error('delivery_failed');
+  if (accessToken === '') throw new ConfirmedDeliveryRejection('delivery_failed');
+  await sendChannelParts(splitChannelText(text, 2048), async (part) => {
+    const result = await channelRequestJson(
+      `${apiBase}/cgi-bin/message/custom/send?access_token=${encodeURIComponent(accessToken)}`,
+      jsonPost({ touser: openId, msgtype: 'text', text: { content: part } })
+    );
+    requireZeroCode(result, 'errcode');
+  });
 }
 
 export interface WechatChannelAdapterOptions {
@@ -378,6 +382,7 @@ export function createWechatChannelAdapter(options: WechatChannelAdapterOptions)
   };
   return {
     provider: 'wechat',
+    capabilities: channelCapabilities('wechat'),
     decoder,
     sender: {
       async send(delivery: OutboundDelivery): Promise<void> {

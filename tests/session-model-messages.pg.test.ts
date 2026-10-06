@@ -165,6 +165,7 @@ it.skipIf(!existsSync(configPath))(
         admission: new PgSessionAdmission(pool),
         runs: {
           getRun: async () => null,
+          createContextReader: (...args) => messages.createContextReader(...args),
           getMessage: (...args) => messages.getMessage(...args),
           getCall: (...args) => messages.getCall(...args)
         }
@@ -182,7 +183,7 @@ it.skipIf(!existsSync(configPath))(
           digest: savedDocument.digest
         }
       });
-      expect(JSON.parse(JSON.parse(trace!.text).trace).result).toEqual(savedDocument);
+      expect(JSON.parse(trace!.text).trace.result).toEqual(savedDocument);
       const restricted = await context.buildSnapshot(scope, 'session', { historyFromInputSeq: 2 });
       expect(
         restricted.sections.some((section) => section.sourceItemId === 'call:office-succeeded')

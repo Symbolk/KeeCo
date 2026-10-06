@@ -13,13 +13,12 @@ export const pluginDependencySchema = z.object({
   optional: z.boolean().optional()
 });
 
-export const pluginPackageRegisterSchema = z.object({
+export const pluginPackageRegisterSchema = z.strictObject({
   sourceNamespace: z.string().min(1).max(128),
   packageKey: z.string().min(1).max(256),
   version: z.string().min(1).max(64),
   digest: z.string().min(1).max(128),
   kind: z.string().min(1).max(64),
-  trust: z.enum(['trusted', 'untrusted']).optional(),
   manifest: z.record(z.string(), z.unknown()).optional(),
   dependencies: z.array(pluginDependencySchema).max(64).optional()
 });

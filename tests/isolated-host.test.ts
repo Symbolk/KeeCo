@@ -78,6 +78,24 @@ afterEach(async () => {
 });
 
 describe('isolated plugin host', () => {
+  it('the parent enforces a finite default output limit even when a replacement host ignores it', async () => {
+    const target = makeTarget([{ id: 'sbx.oversize', entry: `${FIXTURES}echo.mjs` }], {
+      hostPath: `${FIXTURES}oversize-host.mjs`
+    });
+    targets.push(target);
+    const receipt = await target.execute(makeCommand('sbx.oversize', { bytes: 300_000 }));
+    expect(receipt).toMatchObject({ outcome: 'failed', error: { code: 'output_limit_exceeded' } });
+  });
+
+  it('the default protocol budget refuses an unlimited replacement-host response', async () => {
+    const target = makeTarget([{ id: 'sbx.oversize', entry: `${FIXTURES}echo.mjs` }], {
+      hostPath: `${FIXTURES}oversize-host.mjs`
+    });
+    targets.push(target);
+    const receipt = await target.execute(makeCommand('sbx.oversize', { bytes: 2_000_000 }));
+    expect(receipt.outcome).toBe('failed');
+  });
+
   it('runs tool code in a separate process and reports the pid', async () => {
     const target = makeTarget([{ id: 'sbx.echo', entry: `${FIXTURES}echo.mjs` }]);
     targets.push(target);

@@ -686,7 +686,6 @@ API 当前 PID24327，最终数据库活动运行计数 0；隔离端口4313没�
 
 本轮完成这部分真实流式修复与验证，未把整个应用目标签收。下一步仍需基于当前源码和实际运行，逐项核对剩余 Office 格式、供应商元数据、多人权限与生命周期、技能获取完整链路及远端部署证据。
 
-
 ## Excel 与 PowerPoint 真实文件及审批目标核对（22:28）
 
 沿现有 Office 工具、真实模型调用和浏览器审批完成核对，没有创建本地模拟产物。本轮补齐展示层的 Excel 工作表和 PowerPoint 元素、段落、幻灯片关联定位字段隐藏；实际文本、数字、公式、段落数组保留，原始技术回执不变。实际命令名称与常用字段映射为可读中文。审批目标文件名只通过同一会话里成功 Office 回执、准确 documentId 匹配取得，不从模型正文、失败回执、其他文件或其他会话猜测。浏览器实际验证待写入审批显示“编辑文档 · 会话演示验收.pptx · 等待回应”。
@@ -718,10 +717,9 @@ API 当前 PID24327，最终数据库活动运行计数 0；隔离端口4313没�
 - 修复后运行 01a1023a-22d9-75c1-85d6-b1ac734c21d3 succeeded，只有一次实际 inspect、两次模型调用；读取“会话演示验收.pptx”第4版，两页标题和正文准确。最终输出与实际模型最后回执完全相同，不带内部文档编号、哈希、slideId 或包内路径。没有新建、导入或写入。证据 office-readable-reply-facts.json、office-readable-reply-browser.ax.txt、office-readable-reply-browser.png；截图已目视检查。
 - 再次只提供较早的文件名，运行 01a10246-8a84-73ab-8d08-cf4c4f0592db succeeded。模型上下文实际包含 Excel 第3版和 PPTX 第4版的权威关联元数据；只调用一次 inspect，正确读取“会话表格验收.xlsx”、工作表“数据核对”。全部12个单元格逐项与实际读取回执核对一致，四个公式结果327、763、10、1090均有 calculated 状态。最终输出与真实最后模型回执一致，不带内部编号或哈希；未修改、新建或导入文件。证据 office-older-artifact-read-facts.json、office-older-artifact-read-browser.ax.txt、office-older-artifact-read-browser.png；截图已目视检查。这次验证指定 A1:C4，未把局部 inspect 冒充全工作簿覆盖。
 
-定向服务端构建、ESLint、Prettier通过。指导及实际文件执行两文件14项通过；跨轮账本、上下文、Office相关五文件34项通过；受理两文件19项通过；新增产物上下文与问题继续、技能预读、steer、子运行及实际 PG 文档执行六文件34项通过。计数属于各次独立检查，包含重叠用例，不相加冒充独立总数。日志 office-guidance-*、office-context-*、office-resource-context-*。确认活动运行0后重载本地 API，最终 PID78934，/health/ready 确认数据库就绪，复验结束活动运行0。远端地址没有在本轮验收，完整应用目标仍 active。
+定向服务端构建、ESLint、Prettier通过。指导及实际文件执行两文件14项通过；跨轮账本、上下文、Office相关五文件34项通过；受理两文件19项通过；新增产物上下文与问题继续、技能预读、steer、子运行及实际 PG 文档执行六文件34项通过。计数属于各次独立检查，包含重叠用例，不相加冒充独立总数。日志 office-guidance-_、office-context-_、office-resource-context-*。确认活动运行0后重载本地 API，最终 PID78934，/health/ready 确认数据库就绪，复验结束活动运行0。远端地址没有在本轮验收，完整应用目标仍 active。
 
 源码依据：官方公开清单 https://learn.chatgpt.com/docs/open-source 列出 CLI、SDK、App Server、Skills 等，没有列出完整桌面前端；App Server 的公开协议 https://learn.chatgpt.com/docs/app-server 可用于核对真实事件和工具调用。未发现公开完整桌面前端源码，不能将此次 KeeCo 适配称作复用桌面源码。两次回复合规成功不等于保证所有模型未来均不会输出技术字段；此前原始不合规正文仍保留。
-
 
 ## GenUI 本地绑定、终态错误和 Canvas 固定版本（23:43）
 
@@ -735,10 +733,9 @@ Canvas 编辑运行 01a1025e-faa9-7148-9709-4e4b46475abf succeeded。真实 insp
 
 根据实际 TextFormatEngine.apply 限制，Office 插件与原生入口共享 SOURCE_EDIT_GUIDANCE，说明一次仅一个精确替换，或1至100个同一已读取源版本上的范围补丁；单处替换连续操作必须使用每次新回执的版本与摘要。未改变引擎契约或增加替换别名。
 
-客户端共享 Office 工作区及路由查询参数已有同时发生的改动，本轮测试适配真实接口，并核对可用工作区打开同一文档、固定HTML预览，以及新会话保留面板查询参数。Session 客户端最新26文件212项通过，定向GenUI服务端4文件21项、动作2文件18项通过；最终A2UI及实际PG动作2文件17项通过，各轮用例重叠不相加。Office源编辑及执行相关4文件30项通过。前后端构建、定向ESLint、Prettier与diff检查通过；既有客户端大包/lottie提示保留。日志 genui-binding-*、canvas-source-guide-*。
+客户端共享 Office 工作区及路由查询参数已有同时发生的改动，本轮测试适配真实接口，并核对可用工作区打开同一文档、固定HTML预览，以及新会话保留面板查询参数。Session 客户端最新26文件212项通过，定向GenUI服务端4文件21项、动作2文件18项通过；最终A2UI及实际PG动作2文件17项通过，各轮用例重叠不相加。Office源编辑及执行相关4文件30项通过。前后端构建、定向ESLint、Prettier与diff检查通过；既有客户端大包/lottie提示保留。日志 genui-binding-_、canvas-source-guide-_。
 
 确认活动运行0后重载本地API，同一时刻有另一启动进程88400已取得运行权；本次重复进程88401被 runtime_owner_present 拒绝，未绕过运行权锁。实际4310监听PID88400，health/ready确认数据库就绪。随后原用户Session出现另一活动运行01a1026c-0380-76cd-85cb-25dad3fa3d70，本轮未中断或再次重载；4313隔离服务未改动。浏览器证据仅来自localhost，远端部署仍未验收。完整技能获取/安装/升级与会话消费、多人权限生命周期、供应商元数据及其余全应用验收继续，目标保持active。
-
 
 ## 技能入口、登录边界与真实版本读取（2026-10-04）
 

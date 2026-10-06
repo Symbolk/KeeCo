@@ -21,6 +21,7 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useEffect, useState } from 'react';
+import { loadSessionCapabilities } from './sessionDraft';
 import {
   OfficePreviewProvider,
   OfficePreviewDock,
@@ -70,6 +71,7 @@ vi.mock('../../shared/agent/OfficeDocumentEditor', () => ({
 }));
 
 const get = vi.hoisted(() => vi.fn());
+const command = vi.hoisted(() => vi.fn());
 /** Mutable skills catalog behind the useSelfSkills mock. */
 const skills = vi.hoisted(() => ({ current: [] as unknown[] }));
 /** Mutable runtime-mode catalog behind the useRuntimeModes mock. */
@@ -77,7 +79,7 @@ const runtimeModes = vi.hoisted(() => ({ current: undefined as unknown }));
 const modelCatalog = vi.hoisted(() => ({ current: [] as unknown[] }));
 /** Attachment endpoint handles for restore tests. */
 const attachmentsApi = vi.hoisted(() => ({ get: vi.fn(), upload: vi.fn() }));
-vi.mock('@tlaic/shared/api/client', () => ({ apiGet: get }));
+vi.mock('@tlaic/shared/api/client', () => ({ apiGet: get, apiCommand: command }));
 vi.mock('@tlaic/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'user' }, status: 'authenticated' }),
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
@@ -88,9 +90,15 @@ vi.mock('@tlaic/shared/hooks', () => ({
     isLoading: false
   }),
   useSelfExecutionModels: () => ({ data: modelCatalog.current }),
-  useSelfSkills: () => ({ data: skills.current, isLoading: false, error: null }),
+  useSelfSkills: () => ({
+    data: skills.current,
+    isLoading: false,
+    error: null,
+    refetch: async () => ({ data: skills.current })
+  }),
   useRuntimeModes: () => ({ data: runtimeModes.current, isLoading: false, error: null })
 }));
+vi.mock('../pages/knowledge/KnowledgeSourcePicker', () => ({ KnowledgeSourcePicker: () => null }));
 vi.mock('@tlaic/shared/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tlaic/shared/api')>();
   return {
@@ -104,6 +112,7 @@ vi.mock('@tlaic/shared/ui', () => ({
     value,
     onValueChange,
     onSubmit,
+    leadingChrome,
     extensionActions,
     capabilities = [],
     runtimeModes: runtimeModeControl,
@@ -116,6 +125,7 @@ vi.mock('@tlaic/shared/ui', () => ({
     value: string;
     onValueChange: (value: string) => void;
     onSubmit: () => void;
+    leadingChrome?: import('react').ReactNode;
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
     capabilities?: readonly {
       id: string;
@@ -138,7 +148,12 @@ vi.mock('@tlaic/shared/ui', () => ({
     onSelectedParticipantsChange?: (agents: { id: string; name: string; kind: 'agent' }[]) => void;
   }) => (
     <>
-      <input aria-label="message" value={value} onChange={(e) => onValueChange(e.target.value)} />
+      {leadingChrome}
+      <textarea
+        aria-label="message"
+        value={value}
+        onChange={(e) => onValueChange(e.target.value)}
+      />
       <button onClick={onSubmit}>send</button>
       {(agents ?? []).map((agent) => (
         <button
@@ -288,6 +303,7 @@ function renderComposer(session: UseSessionViewResult): QueryClient {
 function renderWithProps(
   session: UseSessionViewResult,
   props: {
+    showStart?: boolean;
     scope?: SessionDraftScope;
     agentId?: string;
     prefill?: {
@@ -304,6 +320,7 @@ function renderWithProps(
     <QueryClientProvider client={client}>
       <MemoryRouter>
         <SessionComposerAdapter
+          showStart={props.showStart}
           scope={scope}
           session={session}
           {...(props.agentId ? { agentId: props.agentId } : {})}
@@ -319,6 +336,7 @@ function renderWithProps(
         <QueryClientProvider client={client}>
           <MemoryRouter>
             <SessionComposerAdapter
+              showStart={next.showStart}
               scope={next.scope ?? scope}
               session={session}
               {...(next.agentId ? { agentId: next.agentId } : {})}
@@ -332,6 +350,113 @@ function renderWithProps(
 }
 
 const okSubmit = () => vi.fn().mockResolvedValue({ ok: true, sessionId: 's1' });
+function mockScenarioPreparation() {
+  get.mockResolvedValue({ items: [] });
+  command.mockImplementation(async (_path, selection) => {
+    const definitions = ['理解材料', `${selection.id}处理`, `${selection.id}校核`].map(
+      (name, index) => ({
+        id: `office-${selection.id}-${index}`,
+        name,
+        key: `builtin.office.v1.${selection.id}-${index}`,
+        status: 'active',
+        latestRevisionId: `revision-${selection.id}-${index}`,
+        latestRevisionStatus: 'ready',
+        latestRevisionRevoked: false
+      })
+    );
+    skills.current = [...skills.current, ...definitions];
+    return {
+      skills: definitions.map((item) => ({ skillId: item.id, revisionId: item.latestRevisionId }))
+    };
+  });
+}
+
+it('applies visible removable skills without a scene tag, hidden mode or changed user text', async () => {
+  mockScenarioPreparation();
+  const submit = okSubmit();
+  renderWithProps(hookWith(submit), { showStart: true });
+  const input = screen.getByLabelText('message') as HTMLTextAreaElement;
+  fireEvent.change(input, { target: { value: '帮我比较这三篇论文的方法。' } });
+  fireEvent.click(screen.getByRole('button', { name: /资料调研/ }));
+  await screen.findByRole('button', { name: '移除技能 research处理' });
+  expect(input.value).toBe('帮我比较这三篇论文的方法。');
+  expect(screen.queryByRole('button', { name: '取消资料调研' })).toBeNull();
+  expect(screen.queryByRole('form')).toBeNull();
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '移除技能 research处理' }));
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  const payload = submit.mock.calls[0]?.[0];
+  expect(payload).toMatchObject({
+    text: '帮我比较这三篇论文的方法。',
+    skills: [
+      { skillId: 'office-research-0', revisionId: 'revision-research-0' },
+      { skillId: 'office-research-2', revisionId: 'revision-research-2' }
+    ]
+  });
+  expect(loadSessionCapabilities('user', 'new').executionOptions.thinkingEffort).toBe('high');
+  expect(payload).not.toHaveProperty('officeScenario');
+});
+
+it('switches presets in the input controls without accumulating skills or losing the draft', async () => {
+  mockScenarioPreparation();
+  const submit = okSubmit();
+  renderWithProps(hookWith(submit), { showStart: true });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '我的原始要求' } });
+  fireEvent.click(screen.getByRole('button', { name: /文档撰写/ }));
+  await screen.findByRole('button', { name: '移除技能 document处理' });
+  fireEvent.click(screen.getByRole('button', { name: /数据分析/ }));
+  await screen.findByRole('button', { name: '移除技能 analysis处理' });
+  expect(screen.queryByRole('button', { name: '移除技能 document处理' })).toBeNull();
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0]?.[0].skills).toHaveLength(3);
+  expect(submit.mock.calls[0]?.[0].text).toBe('我的原始要求');
+});
+
+it('keeps the original input and configuration when preparation fails', async () => {
+  command.mockRejectedValueOnce(new Error('offline'));
+  const submit = okSubmit();
+  renderWithProps(hookWith(submit), { showStart: true });
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '我的要求' } });
+  fireEvent.click(screen.getByRole('button', { name: /文档撰写/ }));
+  await screen.findByText('配置加载失败，请重试。原有输入和配置已保留。');
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0]?.[0]).toMatchObject({ text: '我的要求' });
+  expect(submit.mock.calls[0]?.[0]).not.toHaveProperty('skills');
+});
+
+it('handles attached materials with the visible skills and preserves both after failed send', async () => {
+  mockScenarioPreparation();
+  attachmentsApi.get.mockResolvedValue({
+    id: 'file-scene',
+    name: '会议记录.txt',
+    mediaType: 'text/plain',
+    sizeBytes: 20,
+    status: 'ready'
+  });
+  localStorage.setItem(
+    'keeco.session.attachments.user.new',
+    JSON.stringify([
+      { fileId: 'file-scene', name: '会议记录.txt', mimeType: 'text/plain', sizeBytes: 20 }
+    ])
+  );
+  const submit = vi.fn().mockResolvedValue({ ok: false, error: '请重试' });
+  renderWithProps(hookWith(submit), { showStart: true });
+  await waitFor(() => expect(attachmentsApi.get).toHaveBeenCalledWith('file-scene'));
+  fireEvent.click(screen.getByRole('button', { name: /会议纪要/ }));
+  await screen.findByRole('button', { name: '移除技能 meeting处理' });
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0]?.[0]).toMatchObject({
+    text: '请根据所选技能处理这些材料。',
+    attachments: [{ fileId: 'file-scene' }]
+  });
+  expect(submit.mock.calls[0]?.[0].skills).toHaveLength(3);
+  expect(screen.getByRole('button', { name: '移除技能 meeting处理' })).toBeTruthy();
+  expect(localStorage.getItem('keeco.session.attachments.user.new')).toContain('file-scene');
+});
 
 /** One active ready skill plus two unsealable ones (never offered). */
 const sealableSkill = {

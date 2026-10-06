@@ -9,7 +9,6 @@ import {
   Folder,
   Users,
   Compass,
-  Store,
   Sparkles,
   Bot,
   Server,

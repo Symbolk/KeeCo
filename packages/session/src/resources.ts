@@ -32,6 +32,7 @@ export interface ResourceLinkInput {
   audience: SessionResourceLink['audience'];
   /** Server-resolved provenance; the public resource-link route never accepts it. */
   sourceInputSeq?: number;
+  answeringInputSeq?: number;
 }
 
 export interface ValidationSnapshotEntry {
@@ -233,17 +234,27 @@ export class SessionResources {
         code: 'permission_denied',
         message: '资源来源超过当前历史授权。'
       };
+    const answeringInputSeq = input.answeringInputSeq ?? prior?.answeringInputSeq;
+    if (
+      answeringInputSeq !== undefined &&
+      (!Number.isSafeInteger(answeringInputSeq) ||
+        answeringInputSeq < 1 ||
+        answeringInputSeq >= access.session.nextInputSeq)
+    )
+      return { outcome: 'refused', code: 'invalid_request', message: '资源的回答轮次无效。' };
     const linkId = input.linkId ?? newEntityId();
     const inserted = await this.resources.insertLink(scope, {
       ...input,
       sourceInputSeq,
+      ...(answeringInputSeq !== undefined ? { answeringInputSeq } : {}),
       sessionId,
       linkId,
       now: this.now()
     });
     if (
       inserted.link.audience !== input.audience ||
-      inserted.link.sourceInputSeq !== sourceInputSeq
+      inserted.link.sourceInputSeq !== sourceInputSeq ||
+      inserted.link.answeringInputSeq !== answeringInputSeq
     )
       return {
         outcome: 'refused',
@@ -278,6 +289,9 @@ export class SessionResources {
           payload: {
             linkId: link.linkId,
             sourceInputSeq: link.sourceInputSeq,
+            ...(link.answeringInputSeq !== undefined
+              ? { answeringInputSeq: link.answeringInputSeq }
+              : {}),
             relation: link.relation,
             resourceId: link.resourceId,
             versionRef: link.versionRef,
@@ -301,7 +315,7 @@ export class SessionResources {
             eventId
           },
           actor: { type: actor.type, id: actor.id },
-          itemId: `artifact:${link.resourceId}:${link.versionRef}:${link.audience}:${link.sourceInputSeq}`,
+          itemId: `artifact:${link.resourceId}:${link.versionRef}:${link.audience}:${link.sourceInputSeq}:${link.answeringInputSeq ?? 'unknown'}`,
           audience: link.audience,
           payload: {
             resourceId: link.resourceId,
@@ -309,6 +323,9 @@ export class SessionResources {
             digest: version.digest,
             sourceRef: link.sourceRef,
             sourceInputSeq: link.sourceInputSeq,
+            ...(link.answeringInputSeq !== undefined
+              ? { answeringInputSeq: link.answeringInputSeq }
+              : {}),
             linkId: link.linkId,
             contentLength: version.contentLength
           },
@@ -364,7 +381,9 @@ export class SessionResources {
           type: 'content.relation',
           source: { kind: 'document', id: commit.resourceId, eventId },
           actor: { type: 'service', id: 'document' },
-          itemId: `resource:${prior.linkId}`,
+          // A later commit is a new fact. Folding it over resource.linked
+          // would attach today's version to the original link's timestamp.
+          itemId: eventId,
           audience: prior.audience,
           payload: {
             relation: 'supersedes',
@@ -372,6 +391,9 @@ export class SessionResources {
             toContentRef,
             receiptRef: commit.receiptRef,
             sourceInputSeq: prior.sourceInputSeq,
+            ...(prior.answeringInputSeq !== undefined
+              ? { answeringInputSeq: prior.answeringInputSeq }
+              : {}),
             resourceId: commit.resourceId,
             versionRef: commit.versionRef,
             digest: described.digest,
@@ -385,7 +407,14 @@ export class SessionResources {
         // One successor per visibility/provenance scope, regardless of how
         // many old revisions or callback/reconciliation attempts discovered it.
         const sourceRef = `document-version:${createHash('sha256')
-          .update(JSON.stringify([commit.resourceId, prior.audience, prior.sourceInputSeq]))
+          .update(
+            JSON.stringify([
+              commit.resourceId,
+              prior.audience,
+              prior.sourceInputSeq,
+              prior.answeringInputSeq
+            ])
+          )
           .digest('hex')}`;
         const successor = await this.resources.insertLink(scope, {
           linkId: newEntityId(),
@@ -396,6 +425,9 @@ export class SessionResources {
           sourceRef,
           audience: prior.audience,
           sourceInputSeq: prior.sourceInputSeq,
+          ...(prior.answeringInputSeq !== undefined
+            ? { answeringInputSeq: prior.answeringInputSeq }
+            : {}),
           now: this.now()
         });
         // An explicitly unlinked successor stays unlinked during replay.
@@ -440,6 +472,9 @@ export class SessionResources {
           relation: removed.relation,
           resourceId: removed.resourceId,
           sourceInputSeq: removed.sourceInputSeq,
+          ...(removed.answeringInputSeq !== undefined
+            ? { answeringInputSeq: removed.answeringInputSeq }
+            : {}),
           unlinked: true,
           summary: '资源已移出当前上下文，历史引用仍保留。'
         },
@@ -520,6 +555,9 @@ export class SessionResources {
         payload: {
           ...fact,
           sourceInputSeq: linked.sourceInputSeq,
+          ...(linked.answeringInputSeq !== undefined
+            ? { answeringInputSeq: linked.answeringInputSeq }
+            : {}),
           createdAt: this.now().toISOString()
         },
         occurredAt: this.now()
@@ -625,7 +663,10 @@ export class SessionResources {
           versionRef: input.versionRef,
           state: input.state,
           validatedAgainst: input.validatedAgainst,
-          sourceInputSeq: linked.sourceInputSeq
+          sourceInputSeq: linked.sourceInputSeq,
+          ...(linked.answeringInputSeq !== undefined
+            ? { answeringInputSeq: linked.answeringInputSeq }
+            : {})
         },
         occurredAt: this.now()
       }

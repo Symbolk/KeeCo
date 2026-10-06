@@ -143,7 +143,12 @@ export const hubFilesystemWire = z.object({
   metadata: z.unknown().optional(),
   originUrl: z.string().nullable().optional(),
   files: z
-    .array(z.object({ path: z.string().optional(), bytes: z.union([z.number(), z.string()]).nullable().optional() }))
+    .array(
+      z.object({
+        path: z.string().optional(),
+        bytes: z.union([z.number(), z.string()]).nullable().optional()
+      })
+    )
     .nullable()
     .optional(),
   download: z
@@ -271,11 +276,7 @@ export interface HubFilePreview {
 // ---------------------------------------------------------------------------
 
 export type HubAcquisitionStatus =
-  | 'previewing'
-  | 'previewed'
-  | 'confirming'
-  | 'installed'
-  | 'failed';
+  'previewing' | 'previewed' | 'confirming' | 'installed' | 'linked' | 'failed';
 
 export type HubInspectionSeverity = 'info' | 'warning' | 'blocking';
 
@@ -298,6 +299,8 @@ export interface HubAcquisitionRecord {
   actualVersion: string | null;
   /** SHA-256 over the received archive bytes (never a decompressed digest). */
   archiveDigest: string | null;
+  declaredDigest?: string | null;
+  previewManifestDigest?: string | null;
   manifestDigest: string | null;
   entryContentDigest: string | null;
   sourceKind: 'archive' | 'url' | null;

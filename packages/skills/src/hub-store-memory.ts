@@ -10,12 +10,18 @@ export class InMemorySkillHubStore implements SkillHubStore {
   private readonly acquisitions = new Map<string, HubAcquisitionRecord>();
   private readonly useFacts = new Map<string, HubSkillUseFacts>();
 
-  private applyPatch(record: HubAcquisitionRecord, patch: HubAcquisitionPatch): HubAcquisitionRecord {
+  private applyPatch(
+    record: HubAcquisitionRecord,
+    patch: HubAcquisitionPatch
+  ): HubAcquisitionRecord {
     const next: HubAcquisitionRecord = { ...record };
     if ('publishSource' in patch) next.publishSource = patch.publishSource ?? undefined;
     if ('requestedVersion' in patch) next.requestedVersion = patch.requestedVersion ?? null;
     if ('actualVersion' in patch) next.actualVersion = patch.actualVersion ?? null;
     if ('archiveDigest' in patch) next.archiveDigest = patch.archiveDigest ?? null;
+    if ('declaredDigest' in patch) next.declaredDigest = patch.declaredDigest ?? null;
+    if ('previewManifestDigest' in patch)
+      next.previewManifestDigest = patch.previewManifestDigest ?? null;
     if ('manifestDigest' in patch) next.manifestDigest = patch.manifestDigest ?? null;
     if ('entryContentDigest' in patch) next.entryContentDigest = patch.entryContentDigest ?? null;
     if ('sourceKind' in patch) next.sourceKind = patch.sourceKind ?? null;
@@ -51,7 +57,10 @@ export class InMemorySkillHubStore implements SkillHubStore {
     return row && row.tenantId === tenantId ? row : null;
   }
 
-  async getAcquisitionByToken(tenantId: string, token: string): Promise<HubAcquisitionRecord | null> {
+  async getAcquisitionByToken(
+    tenantId: string,
+    token: string
+  ): Promise<HubAcquisitionRecord | null> {
     return this.scoped(tenantId).find((row) => row.token === token) ?? null;
   }
 
@@ -131,6 +140,7 @@ export class InMemorySkillHubStore implements SkillHubStore {
   async listUseFacts(tenantId: string, filter: HubUseFactFilter): Promise<HubSkillUseFacts[]> {
     const rows = [...this.useFacts.values()]
       .filter((row) => row.tenantId === tenantId)
+      .filter((row) => !filter.principalUserId || row.principalUserId === filter.principalUserId)
       .filter((row) => !filter.sessionId || row.sessionId === filter.sessionId)
       .filter((row) => !filter.runId || row.runId === filter.runId)
       .filter((row) => !filter.skillId || row.skillId === filter.skillId)

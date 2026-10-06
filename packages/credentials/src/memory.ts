@@ -1,0 +1,87 @@
+import { CredentialError, credentialKeyId, credentialKeyScope, type CredentialKey } from './key.js';
+import {
+  assertGrantPayload,
+  type CredentialRecordEntry,
+  type CredentialRecordInfo,
+  type CredentialStore,
+  type OpenedCredential
+} from './store.js';
+
+/** Process-local records. Concurrent modifications of one key run one at a time. */
+export class InMemoryCredentialStore implements CredentialStore {
+  private readonly records = new Map<
+    string,
+    { tenantId: string; key: CredentialKey; payload: unknown }
+  >();
+  private readonly tails = new Map<string, Promise<void>>();
+
+  async readRecord(tenantId: string, key: CredentialKey): Promise<unknown | undefined> {
+    return this.records.get(address(tenantId, key))?.payload;
+  }
+
+  async describeRecord(tenantId: string, key: CredentialKey): Promise<CredentialRecordInfo> {
+    return { configured: this.records.has(address(tenantId, key)), writable: true };
+  }
+
+  async listRecords(tenantId: string): Promise<readonly CredentialRecordEntry[]> {
+    return [...this.records.values()]
+      .filter((record) => record.tenantId === tenantId)
+      .map((record) => ({ key: record.key }))
+      .sort((left, right) => (left.key < right.key ? -1 : left.key > right.key ? 1 : 0));
+  }
+
+  async modifyRecord(
+    tenantId: string,
+    key: CredentialKey,
+    mutate: (current: unknown | undefined) => Promise<unknown | undefined> | unknown | undefined
+  ): Promise<unknown | undefined> {
+    return this.exclusive(address(tenantId, key), async () => {
+      const current = this.records.get(address(tenantId, key))?.payload;
+      const next = await mutate(current);
+      if (next === undefined) return current;
+      const payload = assertGrantPayload(next);
+      this.records.set(address(tenantId, key), { tenantId, key, payload });
+      return payload;
+    });
+  }
+
+  async deleteRecord(tenantId: string, key: CredentialKey): Promise<void> {
+    await this.exclusive(address(tenantId, key), async () => {
+      this.records.delete(address(tenantId, key));
+    });
+  }
+
+  async readSole(key: CredentialKey): Promise<OpenedCredential | undefined> {
+    const scope = credentialKeyScope(key);
+    const id = credentialKeyId(key);
+    const found = [...this.records.values()].filter(
+      (record) => credentialKeyScope(record.key) === scope && credentialKeyId(record.key) === id
+    );
+    if (found.length === 0) return undefined;
+    if (found.length > 1) {
+      throw new CredentialError(
+        'credential_ambiguous',
+        'More than one credential record matches this key.'
+      );
+    }
+    const record = found[0]!;
+    return { tenantId: record.tenantId, payload: record.payload };
+  }
+
+  private exclusive<T>(lockKey: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.tails.get(lockKey) ?? Promise.resolve();
+    const run = previous.then(work, work);
+    this.tails.set(
+      lockKey,
+      run.then(
+        () => undefined,
+        () => undefined
+      )
+    );
+    return run;
+  }
+}
+
+function address(tenantId: string, key: CredentialKey): string {
+  return `${tenantId}\0${key}`;
+}

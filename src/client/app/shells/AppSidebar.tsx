@@ -67,9 +67,7 @@ export function AppSidebar({
         );
         return {
           key: item.key,
-          icon: (
-            <ApplicationGlyph icon={Icon} className="app-app-sidebar-item-icon" size={18} />
-          ),
+          icon: <ApplicationGlyph icon={Icon} className="app-app-sidebar-item-icon" size={18} />,
           label
         };
       }),

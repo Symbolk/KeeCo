@@ -38,11 +38,12 @@ interface OutboundRow extends QueryResultRow {
   created_at: Date;
   updated_at: Date;
   sent_at: Date | null;
+  provider_message_ids: string[];
 }
 
 const OUTBOUND_COLUMNS = `id, tenant_id, collaboration_id, run_id, provider, account_id,
   provider_conversation, kind, payload_ciphertext, payload_digest, delivery_key, state,
-  attempt_count, max_attempts, next_attempt_at, last_failure_code, created_at, updated_at, sent_at`;
+  attempt_count, max_attempts, next_attempt_at, last_failure_code, created_at, updated_at, sent_at, provider_message_ids`;
 
 const toOutbound = (row: OutboundRow): OutboundMessage => ({
   id: row.id,
@@ -63,7 +64,8 @@ const toOutbound = (row: OutboundRow): OutboundMessage => ({
   lastFailureCode: row.last_failure_code,
   createdAt: row.created_at,
   updatedAt: row.updated_at,
-  sentAt: row.sent_at
+  sentAt: row.sent_at,
+  providerMessageIds: row.provider_message_ids
 });
 
 export class PgOutboundStore implements OutboundStore {
@@ -103,11 +105,13 @@ export class PgOutboundStore implements OutboundStore {
   async claimDue(now: Date, batchSize: number, staleBefore: Date): Promise<OutboundMessage[]> {
     // An expired send may already have reached the provider. Record uncertainty;
     // it is not safe to turn it back into a send without provider reconciliation.
-    await this.pool.query(`UPDATE channel_outbound_messages SET state='dead', updated_at=$1,
+    await this.pool.query(
+      `UPDATE channel_outbound_messages SET state='dead', updated_at=$1,
         last_failure_code=CASE WHEN state='delivering' THEN 'delivery_outcome_unknown' ELSE 'retry_budget_exhausted' END
       WHERE keeco_owns_execution(execution_scope) AND
         ((state='delivering' AND updated_at<$2) OR (state='pending' AND attempt_count>=max_attempts))`,
-      [now, staleBefore]);
+      [now, staleBefore]
+    );
     const result = await this.pool.query<OutboundRow>(
       `UPDATE channel_outbound_messages SET state=$2, attempt_count=attempt_count+1, updated_at=$1
        WHERE id IN (
@@ -123,17 +127,35 @@ export class PgOutboundStore implements OutboundStore {
   }
 
   /** Legacy markChannelOutboundSentSQL. */
-  async markSent(id: string, sentAt: Date, attemptCount?: number): Promise<void> {
+  async markSent(
+    id: string,
+    sentAt: Date,
+    attemptCount?: number,
+    receipt?: import('./outbound.js').OutboundReceipt
+  ): Promise<void> {
     await this.pool.query(
-      `UPDATE channel_outbound_messages SET state=$3, sent_at=$2, updated_at=$2
+      `UPDATE channel_outbound_messages SET state=$3, sent_at=$2, updated_at=$2, provider_message_ids=$6::jsonb
        WHERE id=$1 AND state=$4 AND keeco_owns_execution(execution_scope)
          AND ($5::int IS NULL OR attempt_count=$5)`,
-      [id, sentAt, 'sent', 'delivering', attemptCount ?? null]
+      [
+        id,
+        sentAt,
+        'sent',
+        'delivering',
+        attemptCount ?? null,
+        JSON.stringify(receipt?.messageIds ?? [])
+      ]
     );
   }
 
   /** Legacy markChannelOutboundFailedSQL. */
-  async markFailed(id: string, failureCode: string, retryAt: Date, dead: boolean, attemptCount?: number): Promise<void> {
+  async markFailed(
+    id: string,
+    failureCode: string,
+    retryAt: Date,
+    dead: boolean,
+    attemptCount?: number
+  ): Promise<void> {
     await this.pool.query(
       `UPDATE channel_outbound_messages SET
          state=CASE WHEN $4 THEN $5 ELSE $6 END,

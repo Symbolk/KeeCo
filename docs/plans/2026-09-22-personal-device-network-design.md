@@ -3,6 +3,7 @@
 > **统一入口：** 产品流程、自动配置补齐、持续同步、共享及协作、工程交付与验收以[多端统一产品及实施规格](2026-09-22-multi-device-product-spec.md)为准。本篇保留为专题依据；此前分轮追加的优先级或阶段描述与统一规格冲突时不再生效。
 >
 > **2026-10-01 已被取代的条目（正文保留为历史依据，实施时不得照做）：**
+>
 > - 第 1 节“官方 `cordis@4.0.0-rc.10`”、第 6 节“受信的官方 Cordis 插件”及图中“官方 Cordis”：改为仓库本地内核 `@keeco/cordis`，经 `packages/plugins` bundle → profile 装配预注册模块，见 [Cordis 设备互联方案 4.2](2026-09-23-cordis-device-network-design.md#42-使用仓库本地-cordis-内核)。
 > - 第 1 节“原 `src/client` 页面、交互、工具链保持不变”：统一 Session 范围内允许按 `CLAUDE.md` 调整前端数据流。
 > - 第 2 节“完整节点首期复用 PostgreSQL，C 端正式交付必须由安装流程管理本地 PG”：个人电脑默认改为 SQLite 轻量节点，PG 只用于完整节点，见[本地存储分层](2026-10-01-local-storage-tiers-design.md)。

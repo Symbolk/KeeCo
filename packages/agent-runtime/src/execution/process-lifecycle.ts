@@ -89,8 +89,8 @@ async function readProcessTable(): Promise<ProcessTableRow[]> {
       if (pid > 0) rows.push({ pid, ppid, pgid });
     }
     return rows;
-  } catch {
-    return [];
+  } catch (cause) {
+    throw new Error('process_table_unavailable', { cause });
   }
 }
 
@@ -250,43 +250,57 @@ export async function terminateProcessGroup(
   }
   signalGroup(pgid, 'SIGTERM');
   signalPid(pgid, 'SIGTERM');
-  await waitUntil(async () => (await listOwnedContainment(pgid)).length === 0, graceMs);
+  try {
+    await waitUntil(async () => (await listOwnedContainment(pgid)).length === 0, graceMs);
 
-  let remaining = await listOwnedContainment(pgid);
-  if (remaining.length > 0) {
-    signalGroup(pgid, 'SIGKILL');
-    for (const pid of remaining) signalPid(pid, 'SIGKILL');
-    try {
-      child.kill('SIGKILL');
-    } catch {
-      // Parent already gone.
+    let remaining = await listOwnedContainment(pgid);
+    if (remaining.length > 0) {
+      signalGroup(pgid, 'SIGKILL');
+      for (const pid of remaining) signalPid(pid, 'SIGKILL');
+      try {
+        child.kill('SIGKILL');
+      } catch {
+        // Parent already gone.
+      }
     }
-  }
 
-  const empty = await waitUntil(
-    async () => (await listOwnedContainment(pgid)).length === 0,
-    confirmMs
-  );
-  remaining = await listOwnedContainment(pgid);
-  const parentExited =
-    child.exitCode !== null || child.signalCode !== null || !(await pidAlive(pgid));
-  const pipesClosed = await closeChildPipes(child);
-  const groupGone = empty && remaining.length === 0;
+    const empty = await waitUntil(
+      async () => (await listOwnedContainment(pgid)).length === 0,
+      confirmMs
+    );
+    remaining = await listOwnedContainment(pgid);
+    const parentExited =
+      child.exitCode !== null || child.signalCode !== null || !(await pidAlive(pgid));
+    const pipesClosed = await closeChildPipes(child);
+    const groupGone = empty && remaining.length === 0 && pipesClosed;
 
-  if (!groupGone) {
+    if (!groupGone) {
+      return {
+        released: false,
+        parentExited,
+        remainingPids: remaining,
+        pipesClosed,
+        reason: `containment_still_alive:${remaining.join(',')}`
+      };
+    }
+    return {
+      released: true,
+      parentExited: true,
+      remainingPids: [],
+      pipesClosed,
+      reason: null
+    };
+  } catch {
+    // Failure to inspect containment is uncertainty, never proof of release.
+    signalGroup(pgid, 'SIGKILL');
+    signalPid(pgid, 'SIGKILL');
+    const pipesClosed = await closeChildPipes(child);
     return {
       released: false,
-      parentExited,
-      remainingPids: remaining,
+      parentExited: child.exitCode !== null || child.signalCode !== null,
+      remainingPids: [pgid],
       pipesClosed,
-      reason: `containment_still_alive:${remaining.join(',')}`
+      reason: 'process_table_unavailable'
     };
   }
-  return {
-    released: true,
-    parentExited: true,
-    remainingPids: [],
-    pipesClosed,
-    reason: null
-  };
 }

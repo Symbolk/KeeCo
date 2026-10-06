@@ -70,6 +70,12 @@ export function registerDocumentCollaborationRoutes(
   }
 ) {
   app.register(async (routes) => {
+    routes.addHook('onRequest', async (request, reply) => {
+      if (!request.sessionPrincipal)
+        return reply.code(401).send({
+          error: { code: 'authentication_required', message: '需要登录。', requestId: request.id }
+        });
+    });
     routes.setErrorHandler((error: unknown, request, reply) => {
       const status =
         error instanceof DocumentCollaborationConflict
@@ -80,27 +86,28 @@ export function registerDocumentCollaborationRoutes(
               ? 404
               : 503;
       if (status === 503) request.log.error({ err: error }, 'document collaboration unavailable');
-      return reply
-        .code(status)
-        .send({
-          error: {
-            code: 'document_collaboration_failed',
-            message:
-              status === 409
-                ? '批注已在其他窗口更新，请重新加载后重试。'
-                : status === 404
-                  ? '文档不存在或不可访问。'
-                  : status === 400
-                    ? '文档批注参数无效。'
-                    : '文档协作记录暂时无法保存，请重试。'
-          }
-        });
+      return reply.code(status).send({
+        error: {
+          code: 'document_collaboration_failed',
+          message:
+            status === 409
+              ? '批注已在其他窗口更新，请重新加载后重试。'
+              : status === 404
+                ? '文档不存在或不可访问。'
+                : status === 400
+                  ? '文档批注参数无效。'
+                  : '文档协作记录暂时无法保存，请重试。'
+        }
+      });
     });
     const scope = (request: FastifyRequest) => {
       if (!options.store) throw new Error('document collaboration unavailable');
       return {
         store: options.store,
-        actor: options.resolveActor(request),
+        actor: {
+          tenantId: request.sessionPrincipal!.user.tenantId,
+          userId: request.sessionPrincipal!.user.id
+        },
         documentId: paramsSchema.parse(request.params).documentId
       };
     };

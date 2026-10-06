@@ -1,5 +1,6 @@
 import {
   ChannelError,
+  parseChannelInput,
   type ConversationAdmission,
   type ConversationStarter,
   type StartConversationRequest
@@ -87,6 +88,11 @@ export class SessionChannelConversationStarter implements ConversationStarter {
     const channelSessionId = request.sessionId.trim();
     const triggerId = request.triggerId.trim();
     const message = request.message.trim();
+    // Parse from the original text, never trust separately supplied command metadata.
+    const input = parseChannelInput(message);
+    const command = input.type === 'command' && !input.target ? input : null;
+    const isRunCommand = command?.name === 'run' || command?.name === 'queue';
+    const submittedText = isRunCommand ? command.arguments : message;
     if (
       actor.tenantId === '' ||
       actor.userId === '' ||
@@ -96,7 +102,7 @@ export class SessionChannelConversationStarter implements ConversationStarter {
       channelSessionId === '' ||
       channelSessionId.length > CHANNEL_SESSION_ID_MAX ||
       triggerId.length > TRIGGER_ID_MAX ||
-      message === '' ||
+      submittedText === '' ||
       [...message].length > MESSAGE_MAX_RUNES
     ) {
       throw new ChannelError('channel_invalid', 'messaging: conversation request is invalid');
@@ -143,8 +149,8 @@ export class SessionChannelConversationStarter implements ConversationStarter {
       {
         submissionToken: `channel:${channelSessionId}:${requestKey}`,
         sessionId: session.id,
-        kind: 'advance',
-        text: message
+        kind: command?.name === 'queue' ? 'queue' : 'advance',
+        text: submittedText
       }
     );
     if (!submitted.ok) {

@@ -29,6 +29,68 @@ export type RunFailureCode =
  */
 export type ExecutionKind = 'harness' | 'legacy' | (string & {});
 
+/** Server-owned reservation. Absolute deadline is stable across admission retries. */
+export interface ChildBudgetReservation {
+  budget: RunBudget;
+  deadlineAt: number | null;
+}
+
+export function runDeadlineAt(
+  run: Pick<RunRecord, 'budget' | 'createdAt' | 'input'>
+): number | null {
+  const relative =
+    run.budget.runDeadlineMs === null
+      ? Infinity
+      : run.createdAt.getTime() + run.budget.runDeadlineMs;
+  const inherited = run.input.sessionContext?.budgetDeadlineAt ?? Infinity;
+  const deadline = Math.min(relative, inherited);
+  return Number.isFinite(deadline) ? deadline : null;
+}
+
+export function runDeadlineExceeded(
+  run: Pick<RunRecord, 'budget' | 'createdAt' | 'input'>,
+  now: Date
+): boolean {
+  const deadline = runDeadlineAt(run);
+  return deadline !== null && now.getTime() >= deadline;
+}
+
+/** Called under the same parent row lock as dispatch accounting. */
+export function planChildBudget(
+  run: RunRecord,
+  requested: RunBudget,
+  now: Date
+): ChildBudgetReservation | null {
+  if (!['pending', 'running'].includes(run.status) || runDeadlineExceeded(run, now)) return null;
+  const requestedCalls = Math.min(requested.maxCalls ?? 16, 16);
+  if (!Number.isSafeInteger(requestedCalls) || requestedCalls < 1) return null;
+  const available =
+    run.budget.maxCalls === null
+      ? requestedCalls
+      : run.budget.maxCalls - run.usage.callsCreated - (run.usage.childCallsReserved ?? 0) - 1;
+  const maxCalls = Math.min(requestedCalls, available);
+  const parentDeadline = runDeadlineAt(run);
+  const deadline = Math.min(
+    parentDeadline ?? Infinity,
+    requested.runDeadlineMs === null ? Infinity : now.getTime() + requested.runDeadlineMs
+  );
+  const remaining = deadline - now.getTime();
+  // Public RunBudget's minimum deadline is 1 second; do not round it up.
+  if (maxCalls < 1 || remaining < 1000) return null;
+  const attempts = Math.min(
+    requested.maxAttemptsPerCall ?? Infinity,
+    run.budget.maxAttemptsPerCall ?? Infinity
+  );
+  return {
+    budget: {
+      maxCalls,
+      maxAttemptsPerCall: Number.isFinite(attempts) ? attempts : null,
+      runDeadlineMs: Number.isFinite(remaining) ? remaining : null
+    },
+    deadlineAt: Number.isFinite(deadline) ? deadline : null
+  };
+}
+
 export interface RunRecord {
   id: string;
   tenantId: string;
@@ -84,7 +146,12 @@ export interface RunRecord {
   output: string | null;
   failure: { code: RunFailureCode; message: string } | null;
   budget: RunBudget;
-  usage: { callsCreated: number; attemptsCreated: number };
+  usage: {
+    callsCreated: number;
+    attemptsCreated: number;
+    childCallsReserved?: number;
+    childBudgets?: Record<string, ChildBudgetReservation>;
+  };
   leaseGeneration: number;
   barrier: { active: boolean; reason: string | null; targetCheckpointId: string | null };
   driverState: unknown;
@@ -192,13 +259,12 @@ export interface BudgetCheck {
 }
 
 export function checkCallBudget(run: RunRecord, now: Date): BudgetCheck {
-  if (run.budget.maxCalls !== null && run.usage.callsCreated >= run.budget.maxCalls)
-    return { ok: false, reason: 'calls' };
   if (
-    run.budget.runDeadlineMs !== null &&
-    now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs
+    run.budget.maxCalls !== null &&
+    run.usage.callsCreated + (run.usage.childCallsReserved ?? 0) >= run.budget.maxCalls
   )
-    return { ok: false, reason: 'deadline' };
+    return { ok: false, reason: 'calls' };
+  if (runDeadlineExceeded(run, now)) return { ok: false, reason: 'deadline' };
   return { ok: true };
 }
 
@@ -219,11 +285,7 @@ export function checkAttemptBudget(run: RunRecord, call: CallRecord, now: Date):
       ? Math.min(nodeLimit, run.budget.maxAttemptsPerCall ?? Infinity)
       : (run.budget.maxAttemptsPerCall ?? Infinity);
   if (call.attemptCount >= maximum) return { ok: false, reason: 'attempts' };
-  if (
-    run.budget.runDeadlineMs !== null &&
-    now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs
-  )
-    return { ok: false, reason: 'deadline' };
+  if (runDeadlineExceeded(run, now)) return { ok: false, reason: 'deadline' };
   return { ok: true };
 }
 

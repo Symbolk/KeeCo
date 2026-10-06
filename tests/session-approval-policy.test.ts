@@ -41,14 +41,22 @@ describe('session approval policy', () => {
       'session.question',
       'session.delegate',
       'session.surface.publish',
-      'session.resource.link'
+      'session.resource.link',
+      'session.title'
     ])
       expect(await subject.waiver(ask(tool))).toBe('session-owned');
   });
 
   it('waives creating, opening and reading Office documents', async () => {
     const { policy: subject, lookups } = policy();
-    for (const operation of ['create', 'open', 'inspect', 'capabilities', 'render', 'listproposals'])
+    for (const operation of [
+      'create',
+      'open',
+      'inspect',
+      'capabilities',
+      'render',
+      'listproposals'
+    ])
       expect(
         await subject.waiver(
           ask('session.office', { operation, arguments: { documentId: 'doc-x' } })
@@ -63,9 +71,9 @@ describe('session approval policy', () => {
       ask('session.office', { operation: 'transact', arguments: { documentId, commands: [] } });
     expect(await subject.waiver(edit('ai-doc'))).toBe('session-owned');
     expect(await subject.waiver(edit('uploaded-doc'))).toBeNull();
-    expect(
-      await subject.waiver({ ...edit('ai-doc'), capabilityId: 'plugin.keeco-office' })
-    ).toBe('session-owned');
+    expect(await subject.waiver({ ...edit('ai-doc'), capabilityId: 'plugin.keeco-office' })).toBe(
+      'session-owned'
+    );
     expect(lookups).toEqual(['ai-doc', 'uploaded-doc', 'ai-doc']);
   });
 

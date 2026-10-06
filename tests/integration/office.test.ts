@@ -251,6 +251,63 @@ describePg('office 16-tool service over PostgreSQL document authority', () => {
     expect(unchanged.version).toBe(version);
   });
 
+  it('two independent writers cannot commit over the same base; receipt replay adds no revision', async () => {
+    const created = (await invoke(
+      'create',
+      { format: 'text', title: 'Concurrent writers' },
+      'pg-concurrent-create'
+    )) as { documentId: string; version: number; digest: string };
+    const peer = new OfficeService({
+      store: new PgDocumentStore(pool),
+      attachments,
+      compute: (job, signal) => computeHost.run(job, signal),
+      installationAuthorizer: { authorize: async () => true }
+    });
+    const bodies = ['Writer A\n', 'Writer B\n'].map((replacement) =>
+      JSON.stringify({
+        documentId: created.documentId,
+        baseVersion: created.version,
+        baseDigest: created.digest,
+        commands: [
+          {
+            type: 'patchSourceRange',
+            startCharacter: 0,
+            endCharacter: 1,
+            expectedText: '\n',
+            replacement
+          }
+        ]
+      })
+    );
+    try {
+      const results = await Promise.allSettled(
+        [service, peer].map((writer, index) =>
+          writer.invoke(actor, 'transact', bodies[index]!, `pg-concurrent-${index}`)
+        )
+      );
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+      const loser = results.find((result) => result.status === 'rejected');
+      expect(loser).toMatchObject({ status: 'rejected', reason: { code: 'version_conflict' } });
+      const winner = results.findIndex((result) => result.status === 'fulfilled');
+      const replay = await peer.invoke(
+        actor,
+        'transact',
+        bodies[winner]!,
+        `pg-concurrent-${winner}`
+      );
+      expect(replay).toEqual((results[winner] as PromiseFulfilledResult<unknown>).value);
+      const current = await store.readDocument(actor, created.documentId, 0);
+      expect(current.version).toBe(2);
+      expect(Buffer.from(current.content).toString()).toBe(
+        winner === 0 ? 'Writer A\n' : 'Writer B\n'
+      );
+      const original = await store.readDocument(actor, created.documentId, 1);
+      expect(Buffer.from(original.content).toString()).toBe('\n');
+    } finally {
+      await peer.close();
+    }
+  });
+
   it('export publishes the exact current version with a stable artifact id', async () => {
     const view = (await invoke('inspect', { documentId }, '')) as {
       version: number;

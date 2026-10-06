@@ -8,10 +8,20 @@
  * reading anchor.
  */
 
-import type { JSX, ReactNode } from 'react';
+import type { JSX, ReactNode, RefObject } from 'react';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Check, ChevronDown, Lightbulb, ListChecks, Loader2, User } from 'lucide-react';
+import {
+  ArrowDown,
+  Check,
+  Copy,
+  GitBranch,
+  Lightbulb,
+  ListChecks,
+  Loader2,
+  PencilLine,
+  User
+} from 'lucide-react';
 import RunTree from './RunTree';
 import { parallelDelegations } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
@@ -32,7 +42,20 @@ import { SessionResourceName } from './SessionResourceName';
 import { resourceVersionLabel } from './artifactPayload';
 import { useStreamReveal } from './useStreamReveal';
 import { orderedItems, previewText, previewPhase, type SessionViewState } from './sessionReducer';
-import type { SessionItemView, SessionSurfaceView } from './types';
+import { getSessionForkOrigin } from './sessionApi';
+import type {
+  SessionForkOriginView,
+  SessionItemView,
+  SessionSurfaceView,
+  SessionView
+} from './types';
+
+/** `after` continues from a settled reply; `before` rewrites the message in a new session. */
+export interface BranchFrom {
+  inputSeq: number;
+  placement: 'after' | 'before';
+  text?: string;
+}
 
 interface SessionTimelineProps {
   children?: ReactNode;
@@ -40,7 +63,11 @@ interface SessionTimelineProps {
   draft: boolean;
   onSurfaceApplied: () => void;
   /** Opens a file in the artifact panel. */
-  onOpenArtifact?: (resourceId: string) => void;
+  onOpenArtifact?: (resourceId: string, versionRef: string) => void;
+  onBranch?: (from: BranchFrom) => void;
+  /** The branch being created, as `${placement}:${inputSeq}`. */
+  branching?: string;
+  onOpenSession?: (sessionId: string) => void;
 }
 
 interface ItemPayload {
@@ -85,16 +112,88 @@ interface ItemPayload {
 const payloadOf = (item: SessionItemView): ItemPayload =>
   (item.payload && typeof item.payload === 'object' ? item.payload : {}) as ItemPayload;
 
+// Native runs settle with the provider's message only, so codes alone miss them.
+const PROVIDER_FAILURES: readonly { code: string; message: RegExp; text: string }[] = [
+  {
+    code: 'provider_timeout',
+    message: /model provider timed out after \d+ms/,
+    text: '模型响应超时，请重新发送。'
+  },
+  {
+    code: 'provider_empty_completion',
+    message: /model provider finished without an answer or tool call/,
+    text: '模型没有返回回复或工具调用。请重新发送，或换一个模型。'
+  },
+  {
+    code: 'provider_invalid_response',
+    message: /model provider response carried no message/,
+    text: '模型返回的内容无法解析为有效回复或工具调用。请重新发送，或换一个模型。'
+  },
+  {
+    code: 'provider_stream_interrupted',
+    message: /model provider stream ended before the completion finished/,
+    text: '模型的输出在完成前中断。请重新发送。'
+  },
+  {
+    code: 'provider_truncated',
+    message: /model provider truncated the completion/,
+    text: '模型输出达到长度上限，回复不完整。'
+  },
+  {
+    code: 'provider_refused',
+    message: /model provider refused the completion/,
+    text: '模型拒绝了这次请求。'
+  }
+];
+
 function failureText(payload: ItemPayload): string {
-  if (
-    payload.failure?.code === 'provider_timeout' ||
-    /^model provider timed out after \d+ms$/.test(payload.failure?.message ?? '')
-  )
-    return '模型响应超时，请重新发送。';
-  return payload.failure?.message ?? '执行失败。';
+  const code = payload.failure?.code;
+  const message = payload.failure?.message ?? '';
+  const known = PROVIDER_FAILURES.find(
+    (failure) => failure.code === code || failure.message.test(message)
+  );
+  return known?.text ?? (message || '执行失败。');
 }
 
-function UserMessageItem({ item }: { item: SessionItemView }): JSX.Element {
+const messageTextOf = (item: SessionItemView): string | undefined =>
+  payloadOf(item).text ?? payloadOf(item).excerpt;
+
+function CopyButton({ text, label }: { text: string; label: string }): JSX.Element {
+  const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
+  useEffect(() => {
+    if (copied === 'idle') return;
+    const timer = setTimeout(() => setCopied('idle'), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const name = copied === 'copied' ? '已复制' : copied === 'failed' ? '复制失败' : label;
+  return (
+    <button
+      type="button"
+      className="sess-message-action"
+      aria-label={name}
+      title={name}
+      data-state={copied}
+      onClick={async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          setCopied('copied');
+        } catch {
+          setCopied('failed');
+        }
+      }}
+    >
+      {copied === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
+    </button>
+  );
+}
+
+function UserMessageItem({
+  item,
+  actions
+}: {
+  item: SessionItemView;
+  actions?: ReactNode;
+}): JSX.Element {
   const payload = payloadOf(item);
   return (
     <div className="sess-message" data-role="user">
@@ -102,7 +201,7 @@ function UserMessageItem({ item }: { item: SessionItemView }): JSX.Element {
         <User size={12} aria-hidden /> 我
       </span>
       <div className="sess-message-bubble">
-        {payload.text ?? payload.excerpt ?? `输入 #${payload.inputSeq ?? '—'}`}
+        {messageTextOf(item) ?? `输入 #${payload.inputSeq ?? '—'}`}
       </div>
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
         <div className="sess-attachments" aria-label="消息附件">
@@ -120,7 +219,181 @@ function UserMessageItem({ item }: { item: SessionItemView }): JSX.Element {
             : '该输入未被接纳'}
         </span>
       ) : null}
+      {actions}
     </div>
+  );
+}
+
+/**
+ * One question and everything that answers it. While the question has
+ * scrolled away, a copy with the user card's height stays at the top of the
+ * round: three lines at most, further lines covered by a fade.
+ */
+function TimelineRound({
+  head,
+  scrollRoot,
+  children
+}: {
+  head?: { item: SessionItemView; actions?: ReactNode; undo?: ReactNode };
+  scrollRoot: RefObject<HTMLDivElement | null>;
+  children: ReactNode;
+}): JSX.Element {
+  const messageRef = useRef<HTMLDivElement>(null);
+  const pinTextRef = useRef<HTMLSpanElement>(null);
+  const [away, setAway] = useState(false);
+  const [overflow, setOverflow] = useState(false);
+  const headId = head?.item.itemId;
+  useEffect(() => {
+    const node = messageRef.current;
+    const root = scrollRoot.current;
+    if (!headId || !node || !root || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        if (!entry) return;
+        const top = entry.rootBounds?.top ?? root.getBoundingClientRect().top;
+        setAway(!entry.isIntersecting && entry.boundingClientRect.bottom <= top + 1);
+      },
+      { root, threshold: 0 }
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [headId, scrollRoot]);
+  const text = head ? messageTextOf(head.item) : undefined;
+  useLayoutEffect(() => {
+    const node = pinTextRef.current;
+    if (!away || !node) {
+      setOverflow(false);
+      return;
+    }
+    const measure = () => setOverflow(node.scrollHeight > node.clientHeight + 1);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [away, text]);
+  return (
+    <section className="sess-round">
+      {head && text ? (
+        <div className="sess-round-pin">
+          {away ? (
+            <div className="sess-round-pin-frame">
+              <div className="sess-round-pin-card" data-overflow={overflow || undefined}>
+                <button
+                  type="button"
+                  className="sess-round-pin-bar"
+                  title="回到这条消息"
+                  aria-label={`回到这条消息：${text}`}
+                  onClick={() =>
+                    messageRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+                  }
+                >
+                  <span className="sess-round-pin-text" ref={pinTextRef}>
+                    {text}
+                  </span>
+                </button>
+                {overflow ? <span className="sess-round-pin-mask" aria-hidden /> : null}
+                {head.undo ? <div className="sess-round-pin-undo">{head.undo}</div> : null}
+              </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {head ? (
+        <div className="sess-round-question" ref={messageRef}>
+          <UserMessageItem item={head.item} actions={head.actions} />
+        </div>
+      ) : null}
+      {children}
+    </section>
+  );
+}
+
+/** Where a fork came from, and what it carried over, above its own history. */
+function ForkOrigin({
+  sessionId,
+  origin,
+  onOpenSession
+}: {
+  sessionId: string;
+  origin: NonNullable<SessionView['forkOrigin']>;
+  onOpenSession?: (sessionId: string) => void;
+}): JSX.Element {
+  const [messages, setMessages] = useState<SessionForkOriginView['messages']>();
+  const [failed, setFailed] = useState(false);
+  const loading = useRef(false);
+  const load = () => {
+    if (messages || loading.current) return;
+    loading.current = true;
+    setFailed(false);
+    getSessionForkOrigin(sessionId)
+      .then(
+        (view) => setMessages(view.messages),
+        () => setFailed(true)
+      )
+      .finally(() => {
+        loading.current = false;
+      });
+  };
+  const source = origin.sourceSessionId;
+  const sourceName = origin.sourceTitle?.trim() || '未命名会话';
+  return (
+    <section className="sess-fork-origin" aria-label="分支来源">
+      <div className="sess-fork-origin-head">
+        <GitBranch size={14} aria-hidden />
+        <span>
+          分支自{' '}
+          {source && onOpenSession ? (
+            <button
+              type="button"
+              className="sess-fork-origin-source"
+              onClick={() => onOpenSession(source)}
+            >
+              {sourceName}
+            </button>
+          ) : source ? (
+            <strong>{sourceName}</strong>
+          ) : (
+            '一个你无法查看的会话'
+          )}
+        </span>
+      </div>
+      {origin.inheritedMessages ? (
+        <details
+          className="sess-fork-origin-history"
+          onToggle={(event) => {
+            if (event.currentTarget.open) load();
+          }}
+        >
+          <summary>带入了此前的 {origin.inheritedMessages} 条消息</summary>
+          {messages ? (
+            <ol>
+              {messages.map((message, index) => (
+                <li key={index} data-role={message.role}>
+                  <span className="sess-fork-origin-role">
+                    {message.role === 'input' ? '用户' : 'KeeCo'}
+                  </span>
+                  <p>{message.text}</p>
+                </li>
+              ))}
+            </ol>
+          ) : failed ? (
+            <p className="sess-fork-origin-note" role="status">
+              暂时无法读取带入的对话。{' '}
+              <button type="button" className="sess-fork-origin-source" onClick={load}>
+                重试
+              </button>
+            </p>
+          ) : (
+            <p className="sess-fork-origin-note" role="status">
+              正在读取…
+            </p>
+          )}
+        </details>
+      ) : (
+        <p className="sess-fork-origin-note">没有带入此前的消息。</p>
+      )}
+    </section>
   );
 }
 
@@ -248,12 +521,16 @@ function AgentTurn({
   turn,
   renderEntry,
   state,
-  items
+  items,
+  actions,
+  latest
 }: {
   turn: TurnEntry;
   renderEntry: (entry: TimelineEntry) => JSX.Element | null;
   state: SessionViewState;
   items: readonly SessionItemView[];
+  actions?: ReactNode;
+  latest?: boolean;
 }): JSX.Element {
   const answer = turn.answer ? renderEntry(turn.answer) : null;
   const body =
@@ -269,6 +546,7 @@ function AgentTurn({
       className="sess-turn"
       aria-label="KeeCo 的回复"
       data-running={turn.running || undefined}
+      data-latest={latest || undefined}
     >
       <div className="sess-turn-head">
         <span className="sess-turn-mark" aria-hidden />
@@ -298,6 +576,7 @@ function AgentTurn({
         />
       ) : null}
       {turn.notices.map(renderEntry)}
+      {turn.running ? null : actions}
     </article>
   );
 }
@@ -307,6 +586,9 @@ export default function SessionTimeline({
   draft,
   onSurfaceApplied,
   onOpenArtifact,
+  onBranch,
+  branching,
+  onOpenSession,
   children
 }: SessionTimelineProps): JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -323,15 +605,6 @@ export default function SessionTimeline({
   const items = useMemo(() => orderedItems(state), [state]);
   const entries = useMemo(() => presentationEntries(state), [state]);
   const parallel = useMemo(() => parallelDelegations(items), [items]);
-  // A file is shown as its final result everywhere in the conversation.
-  const latestArtifacts = useMemo(() => {
-    const latest = new Map<string, SessionItemView>();
-    for (const item of items) {
-      const resourceId = payloadOf(item).resourceId;
-      if (item.kind === 'artifact_version' && resourceId) latest.set(resourceId, item);
-    }
-    return latest;
-  }, [items]);
   const previewTargets = useMemo(
     () =>
       Object.fromEntries(
@@ -434,6 +707,84 @@ export default function SessionTimeline({
     lastEntry.item.kind === 'user_message' &&
     !entries.some((entry) => entry.kind === 'turn' && entry.running);
   const awaitingSince = lastEntry?.kind === 'item' ? timeOf(lastEntry.item) : undefined;
+  const latestTurnKey = entries.findLast((entry): entry is TurnEntry => entry.kind === 'turn')?.key;
+  // A question asked in one round splits into rounds of its own.
+  const rounds = useMemo(() => {
+    const grouped: { key: string; head?: SessionItemView; entries: PresentationEntry[] }[] = [];
+    for (const entry of entries) {
+      if (entry.kind === 'item' && entry.item.kind === 'user_message') {
+        grouped.push({ key: entry.item.itemId, head: entry.item, entries: [] });
+        continue;
+      }
+      if (!grouped.length) grouped.push({ key: 'lead', entries: [] });
+      grouped.at(-1)!.entries.push(entry);
+    }
+    return grouped;
+  }, [entries]);
+
+  const branchButton = (from: BranchFrom, label: string, hint: string) => {
+    const busy = branching === `${from.placement}:${from.inputSeq}`;
+    return (
+      <button
+        type="button"
+        className="sess-message-action"
+        aria-label={busy ? `${label}中` : label}
+        title={hint}
+        disabled={!!branching}
+        aria-busy={busy || undefined}
+        onClick={() => onBranch?.(from)}
+      >
+        {busy ? (
+          <Loader2 size={14} className="sess-spinner" aria-hidden />
+        ) : from.placement === 'after' ? (
+          <GitBranch size={14} aria-hidden />
+        ) : (
+          <PencilLine size={14} aria-hidden />
+        )}
+      </button>
+    );
+  };
+  const rewriteButton = (item: SessionItemView): ReactNode => {
+    const payload = payloadOf(item);
+    const text = messageTextOf(item);
+    const inputSeq = payload.inputSeq;
+    if (!text || payload.rejected || !onBranch || draft || typeof inputSeq !== 'number')
+      return null;
+    return branchButton(
+      { inputSeq, placement: 'before', text },
+      '重新编辑',
+      '在新会话中修改这条消息并重新开始，当前会话保持不变'
+    );
+  };
+  const userActions = (item: SessionItemView): ReactNode => {
+    const payload = payloadOf(item);
+    const text = messageTextOf(item);
+    if (!text || payload.rejected) return null;
+    return (
+      <div className="sess-message-actions" role="group" aria-label="消息操作">
+        <CopyButton text={text} label="复制消息" />
+        {rewriteButton(item)}
+      </div>
+    );
+  };
+  const turnActions = (turn: TurnEntry): ReactNode => {
+    const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
+    const text = answer?.text ?? answer?.summary;
+    if (!text) return null;
+    const canBranch = !!onBranch && !draft && turn.inputSeq !== undefined;
+    return (
+      <div className="sess-turn-actions" role="group" aria-label="回复操作">
+        <CopyButton text={text} label="复制回复" />
+        {canBranch
+          ? branchButton(
+              { inputSeq: turn.inputSeq!, placement: 'after' },
+              '从这里分支',
+              '新建会话，带上到这条回复为止的对话继续'
+            )
+          : null}
+      </div>
+    );
+  };
 
   const renderEntry = (entry: PresentationEntry): JSX.Element | null => {
     if (entry.kind === 'turn')
@@ -444,6 +795,8 @@ export default function SessionTimeline({
           renderEntry={renderEntry}
           state={state}
           items={items}
+          actions={turnActions(entry)}
+          latest={entry.key === latestTurnKey}
         />
       );
     if (entry.kind === 'preview' && state.previews[entry.itemId]?.tool)
@@ -473,7 +826,7 @@ export default function SessionTimeline({
       );
     switch (item.kind) {
       case 'user_message':
-        return <UserMessageItem key={item.itemId} item={item} />;
+        return <UserMessageItem key={item.itemId} item={item} actions={userActions(item)} />;
       case 'agent_message':
         return <AgentMessageItem key={item.itemId} item={item} />;
       case 'call':
@@ -543,14 +896,7 @@ export default function SessionTimeline({
         );
       }
       case 'artifact_version': {
-        const resourceId = payloadOf(item).resourceId;
-        return (
-          <ArtifactCard
-            key={item.itemId}
-            item={(resourceId && latestArtifacts.get(resourceId)) || item}
-            onOpen={onOpenArtifact}
-          />
-        );
+        return <ArtifactCard key={item.itemId} item={item} onOpen={onOpenArtifact} />;
       }
       case 'delivery': {
         const payload = payloadOf(item);
@@ -707,7 +1053,9 @@ export default function SessionTimeline({
   return (
     <div className="sess-scroll" ref={scrollRef} tabIndex={-1} aria-label="会话时间线">
       <div className="sess-column" ref={contentRef}>
-        {(draft || state.status === 'ready') && items.length === 0 && !streamingItemIds.length ? (
+        {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
+        items.length === 0 &&
+        !streamingItemIds.length ? (
           <div className="sess-empty">
             <h2>{draft ? '从这里开始' : '暂无可展示的记录'}</h2>
             <p>{draft ? '输入消息或任务。' : '当前没有可见消息，可以继续发送。'}</p>
@@ -719,25 +1067,48 @@ export default function SessionTimeline({
           </p>
         ) : null}
 
-        {entries.map(renderEntry)}
-        {awaitingReply ? (
-          <AgentTurn
-            turn={{
-              kind: 'turn',
-              key: 'awaiting',
-              inline: [],
-              surfaces: [],
-              files: [],
-              notices: [],
-              running: true,
-              live: { kind: 'thinking' },
-              ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
-            }}
-            renderEntry={renderEntry}
-            state={state}
-            items={items}
+        {state.session?.forkOrigin && !draft ? (
+          <ForkOrigin
+            sessionId={state.session.id}
+            origin={state.session.forkOrigin}
+            onOpenSession={onOpenSession}
           />
         ) : null}
+        {rounds.map((round, index) => (
+          <TimelineRound
+            key={round.key}
+            scrollRoot={scrollRef}
+            head={
+              round.head
+                ? {
+                    item: round.head,
+                    actions: userActions(round.head),
+                    undo: rewriteButton(round.head)
+                  }
+                : undefined
+            }
+          >
+            {round.entries.map(renderEntry)}
+            {awaitingReply && index === rounds.length - 1 ? (
+              <AgentTurn
+                turn={{
+                  kind: 'turn',
+                  key: 'awaiting',
+                  inline: [],
+                  surfaces: [],
+                  files: [],
+                  notices: [],
+                  running: true,
+                  live: { kind: 'thinking' },
+                  ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
+                }}
+                renderEntry={renderEntry}
+                state={state}
+                items={items}
+              />
+            ) : null}
+          </TimelineRound>
+        ))}
 
         {children}
       </div>
@@ -745,6 +1116,9 @@ export default function SessionTimeline({
         <button
           type="button"
           className="sess-new-content"
+          data-new={newContent || undefined}
+          aria-label={newContent ? '有新内容' : '滚动到底部'}
+          title={newContent ? '有新内容，回到底部' : '滚动到底部'}
           onClick={() => {
             const node = scrollRef.current;
             if (node) node.scrollTop = node.scrollHeight;
@@ -752,7 +1126,8 @@ export default function SessionTimeline({
             setNewContent(false);
           }}
         >
-          <ChevronDown size={12} aria-hidden /> {newContent ? '有新内容' : '滚动到底部'}
+          <ArrowDown size={15} aria-hidden />
+          {newContent ? <span>有新内容</span> : null}
         </button>
       ) : null}
     </div>

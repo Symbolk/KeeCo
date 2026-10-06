@@ -35,11 +35,13 @@ vi.mock('./SessionComposerAdapter', () => ({
   default: ({
     locked,
     agentId,
+    showStart,
     onAgentChange,
     prefill
   }: {
     locked: boolean;
     agentId?: string;
+    showStart?: boolean;
     onAgentChange: (agent: { id: string; name: string } | undefined) => void;
     prefill?: {
       text: string;
@@ -47,6 +49,7 @@ vi.mock('./SessionComposerAdapter', () => ({
     };
   }) => (
     <>
+      {showStart ? <p>新会话欢迎区</p> : null}
       <span>{locked ? '输入已锁定' : '可以输入'}</span>
       <output aria-label="下一轮智能体">{agentId}</output>
       <output aria-label="会话带入内容">{JSON.stringify(prefill)}</output>
@@ -107,6 +110,26 @@ async function menu() {
   fireEvent.click(screen.getByRole('button', { name: '会话操作' }));
 }
 
+it('opens a new conversation with the welcome composer instead of an empty timeline', () => {
+  mocks.view.state.session = null;
+  render(
+    <MemoryRouter initialEntries={['/session']}>
+      <Routes>
+        <Route path="/session" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  expect(screen.getByText('新会话欢迎区')).toBeTruthy();
+  expect(screen.queryByText('既有正文')).toBeNull();
+  expect(screen.getByText('可以输入')).toBeTruthy();
+});
+
+it('keeps existing conversations on their timeline without homepage scenarios', () => {
+  open();
+  expect(screen.getByText('既有正文')).toBeTruthy();
+  expect(screen.queryByText('新会话欢迎区')).toBeNull();
+});
+
 it('carries a pinned skill into a new session when no artifact reference exists', () => {
   mocks.view.state.session = null;
   const skill = { skillId: 'skill-one', revisionId: 'revision-two', name: '材料摘要' };
@@ -158,6 +181,27 @@ it('saves a renamed title through the session owner and refreshes history', asyn
   await waitFor(() => expect(mocks.view.rename).toHaveBeenCalledWith('新名称'));
   expect(mocks.refreshHistory).toHaveBeenCalledOnce();
   expect(screen.getByText('既有正文')).toBeTruthy();
+});
+
+it('shows regenerated titles and refreshes history on each live title change', () => {
+  const page = () => (
+    <MemoryRouter initialEntries={['/session/session-one']}>
+      <Routes>
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  const view = render(page());
+  expect(mocks.refreshHistory).not.toHaveBeenCalled();
+  for (const [index, title] of ['季度复盘', '季度收入与成本复盘'].entries()) {
+    mocks.view.state = {
+      ...mocks.view.state,
+      session: { ...mocks.view.state.session!, title, revision: 8 + index }
+    };
+    view.rerender(page());
+    expect(screen.getByRole('heading', { name: title })).toBeTruthy();
+    expect(mocks.refreshHistory).toHaveBeenCalledTimes(index + 1);
+  }
 });
 
 it('keeps a rejected rename draft open instead of presenting it as saved', async () => {

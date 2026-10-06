@@ -1,3 +1,4 @@
+import { seedTrustedPluginFixture } from './helpers/plugin-trust-fixture.js';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -40,7 +41,6 @@ function pkg(overrides: Partial<RegisterPackageInput> = {}): RegisterPackageInpu
     version: '1.0.0',
     digest: DIGEST_A,
     kind: 'tool',
-    trust: 'trusted',
     ...overrides
   };
 }
@@ -49,7 +49,8 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
   describe(`plugin platform (${name})`, () => {
     it('imports metadata and rejects duplicates, bad digests and "latest"', async () => {
       const service = new PluginPlatformService(await make());
-      const record = await service.registerPackage(pkg());
+      const record = await service.registerPackage(pkg({ trust: 'trusted' }));
+      expect(record.trust).toBe('untrusted');
       expect(record.status).toBe('available');
       await expect(service.registerPackage(pkg())).rejects.toSatisfy(
         (e: unknown) => e instanceof PluginPlatformError && e.code === 'plugin_conflict'
@@ -159,8 +160,9 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
     });
 
     it('enables trusted packages with CAS; stale control versions conflict', async () => {
-      const service = new PluginPlatformService(await make(), { activator: testActivator });
-      const record = await service.registerPackage(pkg());
+      const store = await make();
+      const service = new PluginPlatformService(store, { activator: testActivator });
+      const record = await seedTrustedPluginFixture(store, pkg());
       const { installation } = await service.install({
         tenantId: 't1',
         packageId: record.id,
@@ -201,8 +203,9 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
     });
 
     it('does not report active when no runtime owns the plugin', async () => {
-      const service = new PluginPlatformService(await make());
-      const record = await service.registerPackage(pkg());
+      const store = await make();
+      const service = new PluginPlatformService(store);
+      const record = await seedTrustedPluginFixture(store, pkg());
       const { installation } = await service.install({
         tenantId: 't1',
         packageId: record.id,
@@ -225,7 +228,7 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
       const store = await make();
       const owner = new PluginPlatformService(store, { activator: testActivator });
       const observer = new PluginPlatformService(store);
-      const record = await owner.registerPackage(pkg());
+      const record = await seedTrustedPluginFixture(store, pkg());
       const { installation } = await owner.install({
         tenantId: 't1',
         packageId: record.id,
@@ -289,9 +292,14 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
     });
 
     it('resolves dependency chains and requires active deps in the same scope', async () => {
-      const service = new PluginPlatformService(await make(), { activator: testActivator });
-      const dep = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
-      const root = await service.registerPackage(
+      const store = await make();
+      const service = new PluginPlatformService(store, { activator: testActivator });
+      const dep = await seedTrustedPluginFixture(
+        store,
+        pkg({ packageKey: 'base', digest: DIGEST_A })
+      );
+      const root = await seedTrustedPluginFixture(
+        store,
         pkg({
           packageKey: 'app',
           digest: DIGEST_B,
@@ -310,7 +318,8 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
         dep.id,
         root.id
       ]);
-      await service.registerPackage(
+      await seedTrustedPluginFixture(
+        store,
         pkg({ packageKey: 'base', version: '2.0.0', digest: DIGEST_C })
       );
       await expect(service.enable('t1', rootInstall.installation.id, 1)).rejects.toSatisfy(
@@ -365,8 +374,12 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
           }
         }
       });
-      const base = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
-      const consumer = await service.registerPackage(
+      const base = await seedTrustedPluginFixture(
+        store,
+        pkg({ packageKey: 'base', digest: DIGEST_A })
+      );
+      const consumer = await seedTrustedPluginFixture(
+        store,
         pkg({
           packageKey: 'consumer',
           digest: DIGEST_B,
@@ -428,8 +441,12 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
           }
         }
       });
-      const base = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
-      const consumer = await service.registerPackage(
+      const base = await seedTrustedPluginFixture(
+        store,
+        pkg({ packageKey: 'base', digest: DIGEST_A })
+      );
+      const consumer = await seedTrustedPluginFixture(
+        store,
         pkg({
           packageKey: 'consumer',
           digest: DIGEST_B,
@@ -470,8 +487,12 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
     it('rechecks a pinned dependency when activation reservation follows a release', async () => {
       const store = await make();
       const service = new PluginPlatformService(store, { activator: testActivator });
-      const base = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
-      const consumer = await service.registerPackage(
+      const base = await seedTrustedPluginFixture(
+        store,
+        pkg({ packageKey: 'base', digest: DIGEST_A })
+      );
+      const consumer = await seedTrustedPluginFixture(
+        store,
         pkg({
           packageKey: 'consumer',
           digest: DIGEST_B,
@@ -518,9 +539,14 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
     });
 
     it('does not borrow a dependency from another workspace', async () => {
-      const service = new PluginPlatformService(await make(), { activator: testActivator });
-      const dep = await service.registerPackage(pkg({ packageKey: 'shared', digest: DIGEST_A }));
-      const root = await service.registerPackage(
+      const store = await make();
+      const service = new PluginPlatformService(store, { activator: testActivator });
+      const dep = await seedTrustedPluginFixture(
+        store,
+        pkg({ packageKey: 'shared', digest: DIGEST_A })
+      );
+      const root = await seedTrustedPluginFixture(
+        store,
         pkg({
           packageKey: 'consumer',
           digest: DIGEST_B,
@@ -554,10 +580,12 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
     it('reassembles active installations in pinned dependency order after restart', async () => {
       const store = await make();
       const before = new PluginPlatformService(store, { activator: testActivator });
-      const dep = await before.registerPackage(
+      const dep = await seedTrustedPluginFixture(
+        store,
         pkg({ packageKey: 'restart-base', digest: DIGEST_A })
       );
-      const root = await before.registerPackage(
+      const root = await seedTrustedPluginFixture(
+        store,
         pkg({
           packageKey: 'restart-root',
           digest: DIGEST_B,
@@ -594,8 +622,9 @@ function platformContract(name: string, make: () => Promise<PluginPlatformStore>
     });
 
     it('uninstall tombstones (never deletes) and frees the key for reinstall', async () => {
-      const service = new PluginPlatformService(await make(), { activator: testActivator });
-      const record = await service.registerPackage(pkg());
+      const store = await make();
+      const service = new PluginPlatformService(store, { activator: testActivator });
+      const record = await seedTrustedPluginFixture(store, pkg());
       const { installation } = await service.install({
         tenantId: 't1',
         packageId: record.id,
@@ -732,7 +761,7 @@ describe('activation assembly discipline', () => {
   }> {
     const store = new InMemoryPluginPlatformStore();
     const service = new PluginPlatformService(store, { activator });
-    const record = await service.registerPackage(pkg());
+    const record = await seedTrustedPluginFixture(store, pkg());
     const { installation } = await service.install({
       tenantId: 't1',
       packageId: record.id,
@@ -756,7 +785,8 @@ describe('activation assembly discipline', () => {
   it('drains dependents before dependencies and retains the chain after a failed release', async () => {
     const released: string[] = [];
     let refuseDependentRelease = true;
-    const service = new PluginPlatformService(new InMemoryPluginPlatformStore(), {
+    const store = new InMemoryPluginPlatformStore();
+    const service = new PluginPlatformService(store, {
       activator: {
         async activate(plugin) {
           return {
@@ -769,8 +799,12 @@ describe('activation assembly discipline', () => {
         }
       }
     });
-    const base = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
-    const dependent = await service.registerPackage(
+    const base = await seedTrustedPluginFixture(
+      store,
+      pkg({ packageKey: 'base', digest: DIGEST_A })
+    );
+    const dependent = await seedTrustedPluginFixture(
+      store,
       pkg({
         packageKey: 'dependent',
         digest: DIGEST_B,
@@ -961,7 +995,8 @@ describe('activation assembly discipline', () => {
       activator,
       hostVersions: { cordis: '4.0.0-rc.10' }
     });
-    const record = await original.registerPackage(
+    const record = await seedTrustedPluginFixture(
+      store,
       pkg({ manifest: { peerDependencies: { cordis: '^4.0.0-rc.10' } } })
     );
     const { installation } = await original.install({
@@ -986,7 +1021,7 @@ describe('activation assembly discipline', () => {
     const store = new InMemoryPluginPlatformStore();
     const { activator } = fakeActivator();
     const original = new PluginPlatformService(store, { activator });
-    const record = await original.registerPackage(pkg());
+    const record = await seedTrustedPluginFixture(store, pkg());
     const { installation } = await original.install({
       tenantId: 't1',
       packageId: record.id,
@@ -1040,7 +1075,7 @@ describe('activation assembly discipline', () => {
     const store = new InMemoryPluginPlatformStore();
     const { activator } = fakeActivator();
     const original = new PluginPlatformService(store, { activator });
-    const record = await original.registerPackage(pkg());
+    const record = await seedTrustedPluginFixture(store, pkg());
     const { installation } = await original.install({
       tenantId: 't1',
       packageId: record.id,
@@ -1197,8 +1232,12 @@ if (existsSync(databaseConfig)) {
     const ownerStore = new PgPluginPlatformStore(pool!);
     const otherStore = new PgPluginPlatformStore(pool!);
     const service = new PluginPlatformService(ownerStore, { activator: testActivator });
-    const base = await service.registerPackage(pkg({ packageKey: 'base', digest: DIGEST_A }));
-    const consumer = await service.registerPackage(
+    const base = await seedTrustedPluginFixture(
+      ownerStore,
+      pkg({ packageKey: 'base', digest: DIGEST_A })
+    );
+    const consumer = await seedTrustedPluginFixture(
+      ownerStore,
       pkg({
         packageKey: 'consumer',
         digest: DIGEST_B,

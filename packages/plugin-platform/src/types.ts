@@ -54,6 +54,8 @@ export interface PluginInstallationRecord {
   readonly desiredState: PluginDesiredState;
   readonly observedState: PluginObservedState;
   readonly controlVersion: number;
+  /** Effective execution pin, advanced only by successfully applied lifecycle changes. */
+  readonly effectiveVersion?: number;
   readonly idempotencyKey: string;
   /** Frozen package closure resolved at installation; older rows may lack a lock. */
   readonly dependencyLock?: readonly {

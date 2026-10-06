@@ -3,6 +3,13 @@ import { type Context, type Fiber, type Plugin } from '@keeco/cordis';
 import { composeProfile } from './compose.js';
 import type { CompositionEntry } from './profile.js';
 
+/** Reject executable-looking JSON at every publication boundary, before any Loader work. */
+export function assertLiteralCompositionConfig(value: unknown): void {
+  if (!value || typeof value !== 'object') return;
+  if ('__jsExpr' in value) throw new Error('Composition JSON cannot contain __jsExpr');
+  for (const child of Object.values(value)) assertLiteralCompositionConfig(child);
+}
+
 export interface PluginRegistration {
   readonly name: string;
   /** Instance selector, required when a package occurs more than once in the profile. */
@@ -26,6 +33,7 @@ export interface Composition {
  * the application supplies trusted Cordis plugins; Cordis owns services and dependency state.
  */
 export function openComposition(ctx: Context, source: readonly CompositionEntry[]): Composition {
+  for (const entry of source) assertLiteralCompositionConfig(entry.config);
   const profile = composeProfile(source, []);
   const modules = new Map<string, Plugin>();
   const mounted = new Set<string>();
@@ -80,6 +88,7 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
     const additions = new Map<string, Plugin>();
     // Validate the whole batch before registering modules or activating any plugin.
     for (const { registration, entry } of selected) {
+      assertLiteralCompositionConfig(registration.config);
       if (ids.has(entry.id) || mounted.has(entry.id))
         throw new Error(`Composition instance ${entry.id} is already mounted`);
       ids.add(entry.id);

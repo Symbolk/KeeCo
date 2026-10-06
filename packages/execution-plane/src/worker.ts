@@ -1,3 +1,4 @@
+import { createSessionAgentResolver } from './session-agent-resolver.js';
 import { createBudgetPlugin, type BudgetHost } from './budget-plugin.js';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import {
@@ -30,10 +31,18 @@ import { createPgRateWindows } from '@keeco/quota';
 import { RedisNamespace, connectRedis, createRateLimiter } from '@keeco/redis';
 import { PgUsageStore, PgUsageOutboxStore } from '@keeco/usage';
 import { createGatewayTraceSink } from '@keeco/traces';
-import { createGovernedDispatchModelClient } from './model-governance.js';
+import {
+  createGovernedAdHocModelCall,
+  createGovernedDispatchModelClient
+} from './model-governance.js';
 import { createSessionOfficeTarget, SESSION_OFFICE_CAPABILITY } from './collaboration-office.js';
 import { createPgSessionApprovalPolicy } from './session-approval-policy.js';
-import { createDocumentPlugin, PgDocumentStore, type DocumentService } from '@keeco/document';
+import {
+  createDocumentPlugin,
+  PgDocumentStore,
+  type DocumentStore,
+  type DocumentService
+} from '@keeco/document';
 import type { OfficeHost, OfficePluginOptions } from '@keeco/office';
 import { DocumentHostAttachments } from './document-attachments.js';
 import {
@@ -149,6 +158,8 @@ import {
   SessionDelegation,
   SessionResources,
   SessionSurfaces,
+  SessionTitles,
+  firstInputTextOf,
   createSessionSurfaceHandlers,
   createSessionCallProvenance
 } from '@keeco/session';
@@ -264,9 +275,13 @@ export interface ExecutionWorkerOptions {
    */
   afterRunPass?: (lane: {
     service: AgentRunService;
+    resolveAgent?: ReturnType<typeof createSessionAgentResolver>;
+    documents: Pick<DocumentStore, 'readDocument'>;
     graphRuns?: AgentRunService | null;
     nativeTools: readonly string[];
     office?: OfficeHost;
+    /** Per-user governed completion for session housekeeping (titles); null without a catalog. */
+    sessionModelCall?: ReturnType<typeof createGovernedAdHocModelCall> | null;
   }) => Promise<void>;
   /** Exact first-party targets from a verified published composition. */
   publishedTargets?: readonly ExecutionTarget[];
@@ -566,12 +581,13 @@ async function composeExecutionWorkerWithPool(
   }
   const quotaGuard = budgetHost.quota;
   const usageMeter = budgetHost.meter;
+  const documentStore = new PgDocumentStore(pool);
   const consumeDocument = options.providedCapabilities?.document;
   let documentHost: DocumentService;
   if (consumeDocument) {
     documentHost = consumeDocument;
   } else {
-    const documentPlugin = createDocumentPlugin(new PgDocumentStore(pool));
+    const documentPlugin = createDocumentPlugin(documentStore);
     const documentFiber = options.mountCapability
       ? await options.mountCapability(budgetScope, {
           name: '@keeco/document',
@@ -584,6 +600,18 @@ async function composeExecutionWorkerWithPool(
     preparationReleases.push({ name: 'document-host', close: () => documentHost.close() });
   }
   const traceSink = createGatewayTraceSink(pool);
+  const sessionModelCall =
+    catalogStore && catalogCredentials && modelPolicy
+      ? createGovernedAdHocModelCall({
+          store: catalogStore,
+          policy: modelPolicy,
+          credentials: catalogCredentials,
+          quotaGuard,
+          usageMeter,
+          traceSink,
+          onError: log
+        })
+      : null;
   const modelClient: ModelClient =
     options.modelClient ??
     assembleModelClient(
@@ -948,8 +976,9 @@ async function composeExecutionWorkerWithPool(
             skillId: fact.skillId,
             revisionId: fact.revisionId,
             entryContentDigest: fact.entryContentDigest,
+            referenceDigests: [...(fact.referenceDigests ?? [])],
             useKind: fact.useKind,
-            dedupeKey: `hub:${fact.useKind}:${fact.runId ?? 'unbound'}:${fact.revisionId}`
+            dedupeKey: `hub:${fact.useKind}:${fact.runId ?? 'unbound'}:${fact.revisionId}:${(fact.referenceDigests ?? []).join(',')}`
           });
         }
       },
@@ -1076,7 +1105,7 @@ async function composeExecutionWorkerWithPool(
     websearchService = consumeWebsearch;
   } else if (secretsBox && webAuthorization) {
     const plugin = createWebSearchPlugin({
-      dnsServers: config.websearch.dnsServers,
+      dnsServers: options.config.websearch.dnsServers,
       store: new PgPolicyStore(pool, databaseConfig.schema),
       audit: new PgWebSearchAudit(pool, databaseConfig.schema),
       credentials: new BoundCredentialCodec(secretsBox),
@@ -1189,6 +1218,9 @@ async function composeExecutionWorkerWithPool(
   preparationReleases.push({ name: 'agent-driver', close: () => driverFiber.dispose() });
   await driverFiber;
   const agentRunPlugin = createAgentLoopPlugin({
+    onDispatchSettled: () => {
+      if (interval !== null) kickSession();
+    },
     store: runStore,
     targets,
     approvalPolicy: createPgSessionApprovalPolicy(pool),
@@ -1298,7 +1330,11 @@ async function composeExecutionWorkerWithPool(
   const capabilities = {
     delegations: nativeDelegations,
     resources: nativeSessionResources,
-    surfaces: nativeSurfaces
+    surfaces: nativeSurfaces,
+    titles: new SessionTitles({
+      store: nativeSessionStore,
+      firstInputText: firstInputTextOf(nativeSessionAdmission)
+    })
   };
   if (consumeNativeTools) consumeNativeTools.bind({ session: capabilities });
   else
@@ -1344,6 +1380,9 @@ async function composeExecutionWorkerWithPool(
       instructions: workflowGraphResolver,
       defaultExecutionKind: () => 'legacy',
       ...(options.onObservation ? { onObservation: options.onObservation } : {}),
+      onDispatchSettled: () => {
+        if (interval !== null) kickSession();
+      },
       approvalPolicy: createPgSessionApprovalPolicy(pool),
       pool,
       models: catalogStore,
@@ -1424,7 +1463,53 @@ async function composeExecutionWorkerWithPool(
   let closed = false;
   let closing: Promise<void> | null = null;
   const tickMs = Math.max(5_000, Math.floor(config.runtime.leaseTtlMs / 2));
-  const enqueuePass = (): Promise<number> => {
+  let sessionPass: Promise<void> = Promise.resolve();
+  let sessionRunning = false;
+  let sessionAgain = false;
+  const kickSession = (): void => {
+    if (closed || !options.afterRunPass) return;
+    if (sessionRunning) {
+      sessionAgain = true;
+      return;
+    }
+    sessionRunning = true;
+    sessionPass = (async () => {
+      try {
+        do {
+          sessionAgain = false;
+          // US11: the entry's unified-session convergence lanes (scheduler /
+          // goal wake / delegation pump) over the shared ledger — same
+          // durability rules as the lanes above; a failure never fails the pass.
+          if (options.afterRunPass) {
+            try {
+              await options.afterRunPass({
+                service,
+                documents: documentHost.store,
+                ...(lifecycle ? { resolveAgent: createSessionAgentResolver(lifecycle) } : {}),
+                graphRuns: workflowRunsHost?.runs ?? null,
+                nativeTools: [
+                  ...nativeToolIds,
+                  ...(collaborationOfficeTarget ? [SESSION_OFFICE_CAPABILITY] : [])
+                ],
+                ...(officeMount ? { office: officeMount.host } : {}),
+                sessionModelCall
+              });
+              // The Session lane may have admitted a run after the parallel
+              // dispatcher scanned. Wake only dispatch, never this lane again.
+              if (interval !== null) kickDispatch();
+            } catch (error) {
+              log(
+                `session convergence tick failed: ${error instanceof Error ? error.message : 'unknown'}`
+              );
+            }
+          }
+        } while (sessionAgain && !closed);
+      } finally {
+        sessionRunning = false;
+      }
+    })();
+  };
+  const enqueuePass = (drain = false): Promise<number> => {
     if (closed) return Promise.reject(new Error('Execution worker is closed'));
     const next = pass.then(async () => {
       let admitNewWork = true;
@@ -1448,7 +1533,7 @@ async function composeExecutionWorkerWithPool(
           log(`installed MCP resume failed (${failure.id}): ${failure.code}`);
       }
       await service.recover();
-      const dispatched = await service.dispatchAll();
+      const dispatched = await (drain ? service.dispatchAll() : service.dispatchReady());
       // P14/F06 workflow drain: claim pending executions into the ledger,
       // advance graph runs, reconcile terminal receipts and cancel markers.
       // A failed pass is logged and left to the next tick — the same
@@ -1458,29 +1543,11 @@ async function composeExecutionWorkerWithPool(
         try {
           await workflowRunsHost.runtime.pump();
           await workflowRunsHost.runs.recover();
-          await workflowRunsHost.runs.dispatchAll();
+          await (drain
+            ? workflowRunsHost.runs.dispatchAll()
+            : workflowRunsHost.runs.dispatchReady());
         } catch (error) {
           log(`workflow tick failed: ${error instanceof Error ? error.message : 'unknown'}`);
-        }
-      }
-      // US11: the entry's unified-session convergence lanes (scheduler /
-      // goal wake / delegation pump) over the shared ledger — same
-      // durability rules as the lanes above; a failure never fails the pass.
-      if (options.afterRunPass) {
-        try {
-          await options.afterRunPass({
-            service,
-            graphRuns: workflowRunsHost?.runs ?? null,
-            nativeTools: [
-              ...nativeToolIds,
-              ...(collaborationOfficeTarget ? [SESSION_OFFICE_CAPABILITY] : [])
-            ],
-            ...(officeMount ? { office: officeMount.host } : {})
-          });
-        } catch (error) {
-          log(
-            `session convergence tick failed: ${error instanceof Error ? error.message : 'unknown'}`
-          );
         }
       }
       if (admitNewWork) await schedule();
@@ -1503,7 +1570,7 @@ async function composeExecutionWorkerWithPool(
   // what close() waits out before ending the pool.
   let ticking = false;
   let again = false;
-  const kick = (): void => {
+  const kickDispatch = (): void => {
     if (closed) return;
     if (ticking) {
       again = true;
@@ -1523,6 +1590,11 @@ async function composeExecutionWorkerWithPool(
       }
     })();
   };
+  const kick = (): void => {
+    if (closed) return;
+    kickSession();
+    kickDispatch();
+  };
   const worker: ExecutionWorker = {
     service,
     pool,
@@ -1531,7 +1603,11 @@ async function composeExecutionWorkerWithPool(
       return interval !== null;
     },
     async runOnce() {
-      return enqueuePass();
+      // Explicit one-shot callers retain drain semantics; periodic ticks only
+      // claim free slots, while Session convergence runs independently.
+      kickSession();
+      await sessionPass;
+      return enqueuePass(true);
     },
     start() {
       if (interval !== null || closed) return;
@@ -1547,9 +1623,13 @@ async function composeExecutionWorkerWithPool(
           clearInterval(interval);
           interval = null;
         }
-        // Wait out the in-flight pass; dispatchAll inside it has already
-        // awaited every attempt it started (O05 drain semantics).
-        await pass;
+        // Stop new claims and wait for both convergence lanes and their attempts.
+        await Promise.all([
+          pass,
+          sessionPass,
+          service.quiesce({ abort: false }),
+          workflowRunsHost?.runs.quiesce({ abort: false })
+        ]);
         // Borrowers release before the shared pool. A failed borrower must
         // remain visible but must not skip the pool's own release.
         let borrowerFailure: unknown;

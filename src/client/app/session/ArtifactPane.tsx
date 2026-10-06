@@ -1,7 +1,7 @@
 /**
  * 统一 Session — ArtifactPane: the session's files, preview first (US10;
  * UX §6.3). Within one conversation a file is shown as its latest result
- * only; earlier revisions stay in the record but are not offered as choices.
+ * only; a timeline card explicitly opens the revision delivered in its turn.
  * Downloads go through the delivery-manifest content route — real bytes with
  * the pinned digest.
  */
@@ -24,6 +24,8 @@ import {
   artifactKind,
   artifactTypeLabel,
   formatByteSize,
+  isOlderArtifactVersion,
+  resourceVersionLabel,
   type ArtifactKind
 } from './artifactPayload';
 import {
@@ -43,7 +45,7 @@ export interface ArtifactReference {
 interface ArtifactPaneProps {
   artifacts: SessionItemView[];
   /** Opens one file, e.g. from a file card in the timeline. */
-  focus?: { resourceId: string; key: number };
+  focus?: { resourceId: string; versionRef?: string; key: number };
   onReference?: (reference: ArtifactReference) => void;
   onClose?: () => void;
 }
@@ -85,11 +87,13 @@ function ArtifactListRow({ row, onOpen }: { row: ArtifactRow; onOpen: () => void
 
 function ArtifactDetail({
   row,
+  historical = false,
   onBack,
   onReference,
   onClose
 }: {
   row: ArtifactRow;
+  historical?: boolean;
   onBack?: () => void;
   onReference?: ArtifactPaneProps['onReference'];
   onClose?: () => void;
@@ -110,7 +114,8 @@ function ArtifactDetail({
   const meta = [
     heading ? artifactTypeLabel(kind) : undefined,
     heading ? formatByteSize(heading.contentLength) : undefined,
-    row.payload.state === 'stale' ? '待复核' : undefined
+    row.payload.state === 'stale' ? '待复核' : undefined,
+    historical ? `${resourceVersionLabel(versionRef)} · 历史产物` : undefined
   ].filter(Boolean);
   return (
     <section className="sess-artifact-detail" aria-label={name}>
@@ -127,6 +132,11 @@ function ArtifactDetail({
         ) : null}
         <div className="sess-artifact-title">
           <h3 title={[name, ...meta].join(' · ')}>{name}</h3>
+          {historical ? (
+            <span className="sess-file-meta">
+              {resourceVersionLabel(versionRef)} · 历史产物，下载和引用均使用此版本。
+            </span>
+          ) : null}
         </div>
         <div className="sess-artifact-actions" role="group" aria-label="文件工具栏">
           {description && artifactHasSource(kind) ? (
@@ -217,6 +227,7 @@ function ArtifactDetail({
             resourceId={resourceId}
             versionRef={versionRef}
             description={description}
+            historical={historical}
             mode={artifactHasSource(kind) ? mode : 'preview'}
             onClose={onBack ?? (() => undefined)}
           />
@@ -246,7 +257,10 @@ export default function ArtifactPane({
   onReference,
   onClose
 }: ArtifactPaneProps): JSX.Element | null {
-  const [openResource, setOpenResource] = useState<string | null>(null);
+  const [openResource, setOpenResource] = useState<{
+    resourceId: string;
+    versionRef?: string;
+  } | null>(focus ? { resourceId: focus.resourceId, versionRef: focus.versionRef } : null);
   // One entry per file, holding its latest result.
   const files = useMemo(() => {
     const latest = new Map<string, ArtifactRow>();
@@ -255,22 +269,44 @@ export default function ArtifactPane({
         item.payload && typeof item.payload === 'object' ? item.payload : {}
       ) as ArtifactRow['payload'];
       const key = payload.resourceId ?? item.itemId;
+      if (isOlderArtifactVersion(payload.versionRef, latest.get(key)?.payload.versionRef)) continue;
       latest.delete(key);
       latest.set(key, { item, payload });
     }
     return [...latest.entries()];
   }, [artifacts]);
   useEffect(() => {
-    if (focus && files.some(([key]) => key === focus.resourceId)) setOpenResource(focus.resourceId);
+    if (focus) setOpenResource({ resourceId: focus.resourceId, versionRef: focus.versionRef });
     // Only an explicit open request changes the open file.
   }, [focus?.key]);
-  const active = files.length === 1 ? files[0]![0] : openResource;
-  const activeRow = active ? files.find(([key]) => key === active)?.[1] : undefined;
+  const active = openResource ?? (files.length === 1 ? { resourceId: files[0]![0] } : null);
+  const latestRow = active ? files.find(([key]) => key === active.resourceId)?.[1] : undefined;
+  const pinned = active?.versionRef
+    ? artifacts.find((item) => {
+        const payload = item.payload as ArtifactRow['payload'];
+        return (
+          payload?.resourceId === active.resourceId && payload.versionRef === active.versionRef
+        );
+      })
+    : undefined;
+  const activeRow = active?.versionRef
+    ? pinned
+      ? { item: pinned, payload: pinned.payload as ArtifactRow['payload'] }
+      : undefined
+    : latestRow;
+  if (active?.versionRef && !activeRow)
+    return (
+      <section className="sess-artifacts" aria-label="产物">
+        <p role="alert">所选产物版本当前不可读取，请重新加载会话。</p>
+        {onClose ? <ArtifactCloseButton onClose={onClose} /> : null}
+      </section>
+    );
   if (active && activeRow)
     return (
       <ArtifactDetail
-        key={active}
+        key={`${active.resourceId}:${activeRow.payload.versionRef}`}
         row={activeRow}
+        historical={!!active.versionRef && active.versionRef !== latestRow?.payload.versionRef}
         onBack={files.length > 1 ? () => setOpenResource(null) : undefined}
         onReference={onReference}
         onClose={onClose}
@@ -288,7 +324,7 @@ export default function ArtifactPane({
       <ul className="sess-artifact-list">
         {files.map(([resourceId, row]) => (
           <li key={resourceId}>
-            <ArtifactListRow row={row} onOpen={() => setOpenResource(resourceId)} />
+            <ArtifactListRow row={row} onOpen={() => setOpenResource({ resourceId })} />
           </li>
         ))}
       </ul>

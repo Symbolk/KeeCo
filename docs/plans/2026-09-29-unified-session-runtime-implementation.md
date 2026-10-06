@@ -1,5 +1,7 @@
 # Unified Session Runtime Implementation Plan
 
+> 2026-10-06 范围取代：按用户允许的「迁入 Session 或正式放弃」分支，工作项选择正式退役。原 US08「成员、委托、工作项与信息边界」中的 WorkItem 迁移承诺及 B10 产品门槛撤销；旧设计保留在版本历史与 [工作项退役决定](../../runtime/WORK-ITEM-RETIREMENT.md) 中。其余 US01—US14 继续有效；此决定不宣称 delegation 已实现完整 WorkItem，也不删除历史数据。
+
 **2026-10-01 研发交接入口：** [完整剩余工作、Session/Harness目标与Skill Hub执行方案](2026-10-01-session-harness-skill-hub-execution-handoff.md)。该文整合当前未验证源码、六组未闭合项、HermesAgent补充及`linkee.ac.cn`/community对接；继续使用本计划US01—US14，不新增产品主线或状态账本。当前仍进行中、未验收，以`KEECO-RUNTIME-STATUS.md`最新段落为准。
 
 上位入口：[Harness—Session 全系统设计](2026-09-29-harness-session-system-design.md)。通用机制遵守 [Harness 契约](../../runtime/HARNESS-EXECUTION-CONTRACTS.md)，产品行为遵守 Session 契约和 UX。原 US01—US14 是唯一研发工作包；新增 HC01—HC24 是覆盖检查，不是另一套实施计划。
@@ -8,7 +10,7 @@
 
 **Goal:** 完成 Harness 从能力装配、模型/工具治理到等待、恢复、结算和资源释放的完整执行闭环，并以稳定的中性 Session 承载自然对话、长程任务和按需协作；用户获得一次发送、可追踪进展、可干预执行和真实产物。
 
-**Architecture:** 新 session 业务边界替换旧双服务；agent-runtime 继续唯一执行账本，Harness/Cordis 管能力与生命周期；Agent/Graph/子任务使用同一派发和结算治理。前端一个 Session store/reducer，成员、事项、GenUI 与产物按需展开。
+**Architecture:** 新 session 业务边界替换旧双服务；agent-runtime 继续唯一执行账本，Harness/Cordis 管能力与生命周期；Agent/Graph/子任务使用同一派发和结算治理。前端一个 Session store/reducer，成员、委派、GenUI 与产物按需展开。
 
 **Tech Stack:** 当前 Node 24 / TypeScript ESM、Fastify、PostgreSQL、现有对象存储端口、本地 Cordis/Harness、React 和现有编辑/输入组件。Redis 仅通知/缓存，不作为权威队列。研究版本见 runtime/four-project-reference-lock.json，不自动升级上游。
 
@@ -173,22 +175,22 @@ US07/08/09 可在接口冻结后分工，但不需要这轮实际创建智能体
 
 **完成门槛：** 简单问答无需图；复杂图/子任务不绕开取消、权限或账本。W01—W04/B09/R10。
 
-## US08 — Session 成员、委托、工作项与信息边界
+## US08 — Session 成员、委托与信息边界（工作项已退役）
 
-**修改：** packages/collaboration/src/service.ts、domain.ts、work.ts、context.ts、pg.ts；packages/identity/src 的资源授权端口；旧 collaboration 路由。
+**修改：** packages/collaboration/src/service.ts、domain.ts、context.ts、pg.ts 的生产职责退役；packages/identity/src 的资源授权端口；旧 collaboration 路由。原 work.ts 仅保留历史回归，不迁出新的产品工作项服务。
 **新增：** packages/session/src/participants.ts、policy.ts、fork.ts。
 **用例：** tests/unified-session-collaboration.pg.test.ts。
 
-1. 移除原 Collaboration 聚合/模式及其业务根，将有效成员、指派、工作项、审阅能力迁入 Session；资源逻辑在 US09 迁入资源服务，调用/运行状态回到唯一账本。不得保留一个可选 Collaboration 对象作为能力容器。
+1. 移除原 Collaboration 聚合/模式及其业务根，将有效成员、委派与交互能力迁入 Session；独立工作项的指派、依赖、提交/审阅、验收/关闭不再是本期产品范围；资源逻辑在 US09 迁入资源服务，调用/运行状态回到唯一账本。不得保留一个可选 Collaboration 对象作为能力容器。
 2. owner/editor/reviewer/viewer 与 history grant；模型输入、摘要、检索、日志和导出统一 audience 判定。
 3. 邀请/撤权更新 policyRevision，活动连接失效；委托不是人类 membership。
 4. fork 明确边界、新身份与最小上下文；不复制队列、批准、租约和自动续行。
 
-5. 对已编写的 `bindSession`、`SessionJoinMirror`、双成员存储逐项重新评审：可用于迁移核对，不作为目标写路径；新邀请/撤权直接写Session权威。历史参与者、角色、可见范围和工作项映射完整后移除反向依赖，不能无条件提升历史权限。
+5. 对已编写的 `bindSession`、`SessionJoinMirror`、双成员存储逐项重新评审：可用于迁移核对，不作为目标写路径；新邀请/撤权直接写Session权威。历史参与者、角色、可见范围映射完整后移除生产反向依赖；历史工作项留原表只读，不制造 Session 工作项映射，不能无条件提升历史权限。
 
-6. US11 同步退役 `@keeco/collaboration` 包、旧服务和所有生产消费者；模块/类型按 participants、delegation、work-items、review、resources 等真实职责归属，优先复用既有实现，不新建同义的 coordinator 总根。现有用例迁移保留断言，不以删除测试消除旧依赖。
+6. US11 同步退役 `@keeco/collaboration` 的产品职责、旧服务和生产消费者；旧包可保留为历史兼容/回归材料。当前模块/类型按 participants、delegation、interactions、resources 等真实职责归属，优先复用既有实现，不新建同义的 coordinator 总根。现有用例迁移保留断言，不以删除测试消除旧依赖。
 
-**完成门槛：** 邀请/委托/审阅不创建或绑定Collaboration、不换会话；Session成员是唯一权威；私密信息不靠模型自律保护；工作项没有前置负担。旧包移除与全入口接线必须和US11闭环，绑定/镜像代码齐备不能等同本包目标完成。B01—B03/B09/B10/E02/M06。
+**完成门槛：** 邀请/委托/审阅不创建或绑定Collaboration、不换会话；Session成员是唯一权威；私密信息不靠模型自律保护；工作项正式退役且不出现在当前产品能力清单。旧包的生产依赖移除与全入口接线必须和US11闭环，绑定/镜像代码齐备不能等同本包目标完成。B01—B03/B09/E02/M06；B10 保留历史编号并标退役，不计产品通过。
 
 ## US09 — 文本、产物、GenUI 与交付
 
@@ -211,7 +213,7 @@ US07/08/09 可在接口冻结后分工，但不需要这轮实际创建智能体
 
 1. 一个 store/reducer，快照/增量/预览明确归属； UI 草稿与服务器事实分离。
 2. 桌面一次发送→真实受理→会话，复用服务端身份，不再转填第二个输入框；输入组件外观保持。
-3. 自然交替时间线、调用树、问题聚合、queue/steer、停止/未知状态、按需成员/事项。
+3. 自然交替时间线、调用树、问题聚合、queue/steer、停止/未知状态、按需成员/委派。
 4. GenUI/文档编辑/版本/交付面板接真实端口；移除固定演示数据和按时延自动成功逻辑。
 5. 虚拟化、锚点、输入法、减少动态效果、窄屏、键盘/读屏；保持统一字号和现有桌面外壳。
 6. in-flight 草稿与新编辑内容分离、失败不覆盖；语义 Item 原位更新、自适应流式追赶、问题局部等待，覆盖 DC03—DC05。UI 交互契约与 US03/US06 同步设计和编码，不等所有功能堆完才对接；测试仍按统一阶段执行。

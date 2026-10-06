@@ -26,7 +26,7 @@
 .sess-root *::after {
   box-sizing: border-box;
 }
-.sess-root :focus-visible {
+.sess-root :focus-visible:not(.agent-home-composer textarea) {
   outline: 2px solid var(--sess-accent);
   outline-offset: 3px;
 }
@@ -36,24 +36,24 @@
   font: inherit;
 }
 .sess-history {
-  width: 232px;
-  flex: 0 0 232px;
+  width: 240px;
+  flex: 0 0 240px;
   min-height: 0;
   display: flex;
   flex-direction: column;
   background: var(--sess-subtle);
   border-right: 1px solid var(--sess-border);
-  padding: 14px 10px 0;
+  padding: 10px 8px 0;
 }
 .sess-history[hidden] {
   display: none;
 }
-.sess-history-head {
+.sess-history-tools {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  padding: 0 6px 10px;
-  font-weight: 600;
+  gap: 2px;
+  min-width: 0;
+  margin-bottom: 6px;
 }
 .sess-icon-button {
   width: 30px;
@@ -75,36 +75,56 @@
 .sess-new-session {
   display: flex;
   align-items: center;
-  gap: 9px;
-  min-height: 38px;
-  padding: 6px 11px;
+  gap: 8px;
+  min-height: 34px;
+  margin: 0 2px 2px;
+  padding: 0 8px;
+  border-radius: 7px;
   color: var(--sess-text);
-  background: #fff;
-  border: 1px solid var(--sess-border);
-  border-radius: 8px;
+  background: transparent;
   text-decoration: none;
+  font-size: 13px;
   font-weight: 500;
 }
+.sess-new-session > svg {
+  flex-shrink: 0;
+  color: var(--sess-accent);
+}
 .sess-new-session:hover {
+  background: #eef0f3;
   color: var(--sess-text);
-  border-color: #cdd1d8;
 }
 .sess-history-search {
   display: flex;
   align-items: center;
-  gap: 7px;
-  margin: 14px 4px 5px;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  margin: 0;
+  padding: 0 8px;
+  border-radius: 7px;
   color: var(--sess-muted);
+  background: color-mix(in srgb, var(--sess-surface) 70%, transparent);
+}
+.sess-history-search:focus-within {
+  background: var(--sess-surface);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sess-accent) 35%, var(--sess-border));
 }
 .sess-history-search input {
   width: 100%;
   min-width: 0;
-  padding: 3px;
+  padding: 0;
   background: transparent;
   border: 0;
   color: var(--sess-text);
-  outline-offset: 0;
   font-size: 12px;
+}
+.sess-root .sess-history-search input:focus-visible {
+  outline: none;
+}
+.sess-history-search input::placeholder {
+  color: var(--sess-muted);
 }
 .sess-history-scroll {
   flex: 1;
@@ -192,6 +212,18 @@
   font-size: 14px;
   font-weight: 600;
   margin: 0;
+  animation: sess-title-in 260ms ease-out both;
+}
+@keyframes sess-title-in {
+  from {
+    opacity: 0;
+    transform: translateY(2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sess-header-main h1 {
+    animation: none;
+  }
 }
 .sess-header-actions {
   display: flex;
@@ -337,6 +369,123 @@
   width: min(100%, calc(var(--sess-column) - 56px));
   margin: 0 auto;
 }
+/* New conversations reuse the homepage's welcome + scenarios around the same
+   composer. Auto margins center short content and yield to scrolling on small
+   windows or when the draft grows. Existing conversations keep their timeline. */
+.sess-conversation[data-start='true'] {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container-type: inline-size;
+  container-name: session-start;
+}
+.sess-conversation[data-start='true'] > .sess-composer-wrap {
+  margin-block: auto;
+  padding-block: 48px;
+}
+.sess-start {
+  margin-bottom: 24px;
+}
+.sess-start-greeting {
+  margin-bottom: 36px;
+  text-align: center;
+}
+.sess-start-greeting h2 {
+  margin: 0;
+  color: var(--sess-text);
+  font-size: clamp(24px, 3.8cqi, 30px);
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.02em;
+}
+.sess-start-scenarios {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.sess-start-scenario {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding: 16px;
+  color: var(--sess-text);
+  text-align: left;
+  background: var(--sess-surface);
+  border: 1px solid var(--sess-border);
+  border-radius: 12px;
+  cursor: pointer;
+}
+.sess-start-scenario:hover:not(:disabled) {
+  background: var(--sess-subtle);
+  border-color: color-mix(in srgb, var(--sess-accent) 35%, var(--sess-border));
+}
+.sess-start-card-arrow {
+  position: absolute;
+  top: 22px;
+  right: 16px;
+  color: var(--sess-muted);
+}
+.sess-start-scenario:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sess-start-scenario > span {
+  min-width: 0;
+}
+.sess-start-scenario strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+}
+.sess-start-scenario small {
+  display: block;
+  margin-top: 5px;
+  color: var(--sess-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.sess-start-icon {
+  display: flex;
+  flex-shrink: 0;
+  padding: 7px;
+  border-radius: 9px;
+  color: var(--sess-accent);
+  background: color-mix(in srgb, var(--sess-accent) 8%, var(--sess-surface));
+}
+.sess-start-icon[data-tone='analysis'],
+.sess-start-icon[data-tone='meeting'] {
+  color: #39778b;
+  background: color-mix(in srgb, #39778b 8%, var(--sess-surface));
+}
+.sess-start-icon[data-tone='project'],
+.sess-start-icon[data-tone='presentation'] {
+  color: #a67840;
+  background: color-mix(in srgb, #a67840 8%, var(--sess-surface));
+}
+@container session-start (max-width: 680px) {
+  .sess-start-scenarios {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .sess-conversation[data-start='true'] > .sess-composer-wrap {
+    padding: 28px 18px;
+  }
+  .sess-start-greeting {
+    margin-bottom: 24px;
+  }
+}
+@container session-start (max-width: 400px) {
+  .sess-start-scenario {
+    padding: 12px 10px;
+    gap: 8px;
+    flex-direction: column;
+  }
+  .sess-start-card-arrow {
+    top: 18px;
+    right: 10px;
+  }
+}
 .sess-reference-list {
   display: flex;
   flex-wrap: wrap;
@@ -477,7 +626,8 @@
   font-size: 12px;
   color: var(--sess-muted);
 }
-.sess-message-bubble {
+.sess-message-bubble,
+.sess-round-pin-card {
   font-size: 15px;
   line-height: 1.8;
   white-space: pre-wrap;
@@ -522,12 +672,15 @@
 .sess-message[data-role='user'] .sess-message-role {
   display: none;
 }
-.sess-message[data-role='user'] .sess-message-bubble {
-  max-width: 88%;
+.sess-message[data-role='user'] .sess-message-bubble,
+.sess-round-pin-card {
   background: #f2f3f5;
   border: 1px solid #eceef1;
   border-radius: 13px;
   padding: 10px 16px;
+}
+.sess-message[data-role='user'] .sess-message-bubble {
+  max-width: 88%;
 }
 .sess-message[data-role='agent'] .sess-message-bubble {
   width: 100%;
@@ -733,21 +886,289 @@
     transform: rotate(360deg);
   }
 }
+/* Floats over the bottom of the column; the negative margin keeps it out of the scroll height. */
 .sess-new-content {
   position: sticky;
-  bottom: 12px;
+  bottom: 14px;
+  z-index: 4;
   display: flex;
   align-items: center;
-  gap: 5px;
-  margin: 0 auto;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  min-width: 32px;
+  margin: -32px auto 0;
   border: 1px solid var(--sess-border);
-  border-radius: 20px;
-  padding: 5px 12px;
+  border-radius: 16px;
+  padding: 0 8px;
   background: #fff;
   color: var(--sess-muted);
-  box-shadow: 0 3px 12px #22252b10;
+  box-shadow:
+    0 1px 2px #22252b0d,
+    0 4px 14px #22252b14;
   font-size: 12px;
   cursor: pointer;
+  animation: sess-rise 160ms ease-out both;
+  transition:
+    color 150ms ease,
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+.sess-new-content:hover {
+  color: var(--sess-text);
+  border-color: #d9dce1;
+}
+.sess-new-content[data-new] {
+  padding: 0 12px 0 10px;
+  color: var(--sess-accent);
+  border-color: #dcd6f5;
+  background: #fbfaff;
+}
+
+/* A round: one question and everything that answers it. */
+.sess-round {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  min-width: 0;
+}
+.sess-round-question {
+  scroll-margin-top: 12px;
+}
+/* Zero-height sticky anchor; the bar overlays the round without moving it. */
+.sess-round-pin {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  height: 0;
+  margin-bottom: -24px;
+}
+.sess-round-pin-frame {
+  position: absolute;
+  inset: 0 0 auto;
+  padding: 8px 0 14px;
+  background: linear-gradient(var(--sess-surface) 72%, #ffffff00);
+  animation: sess-pin-in 160ms ease-out both;
+}
+.sess-round-pin-card {
+  position: relative;
+  width: 100%;
+  color: var(--sess-text);
+  box-shadow: 0 4px 12px -6px #22252b24;
+}
+.sess-round-pin-card:hover {
+  border-color: #d6d9de;
+}
+.sess-round-pin-bar {
+  display: block;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sess-round-pin-text {
+  display: block;
+  max-height: calc(1.8em * 3);
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sess-round-pin-card:not([data-overflow]):has(.sess-round-pin-undo) .sess-round-pin-text {
+  padding-right: 32px;
+}
+.sess-round-pin-mask {
+  position: absolute;
+  z-index: 1;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 22px;
+  border-radius: 0 0 12px 12px;
+  background: linear-gradient(to bottom, rgb(242 243 245 / 0), #f2f3f5 82%);
+  box-shadow: inset 0 -8px 12px -8px #22252b33;
+  pointer-events: none;
+}
+.sess-round-pin-undo {
+  position: absolute;
+  z-index: 2;
+  right: 8px;
+  bottom: 6px;
+  display: flex;
+}
+.sess-round-pin-card:not([data-overflow]) .sess-round-pin-undo {
+  top: 50%;
+  bottom: auto;
+  transform: translateY(-50%);
+}
+.sess-round-pin-undo .sess-message-action {
+  background: #fff;
+  border: 1px solid #eceef1;
+  box-shadow: 0 1px 2px #22252b14;
+}
+@keyframes sess-pin-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+}
+
+/* Quiet per-message actions: shown on hover/focus, always on the latest reply and on touch. */
+.sess-message-actions,
+.sess-turn-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 150ms ease;
+}
+.sess-message-actions {
+  margin-top: -3px;
+}
+.sess-turn-actions {
+  margin-top: -4px;
+}
+.sess-message[data-role='user']:hover .sess-message-actions,
+.sess-message-actions:focus-within,
+.sess-turn:hover .sess-turn-actions,
+.sess-turn[data-latest] .sess-turn-actions,
+.sess-turn-actions:focus-within,
+.sess-message-actions:has([aria-busy]),
+.sess-turn-actions:has([aria-busy]) {
+  opacity: 1;
+}
+@media (hover: none) {
+  .sess-message-actions,
+  .sess-turn-actions {
+    opacity: 1;
+  }
+}
+.sess-message-action {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sess-muted);
+  cursor: pointer;
+  transition:
+    background-color 150ms ease,
+    color 150ms ease;
+}
+.sess-message-action:hover:not(:disabled) {
+  background: #eceef1;
+  color: var(--sess-text);
+}
+.sess-message-action:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.sess-message-action[aria-busy] {
+  opacity: 1;
+}
+.sess-message-action[data-state='copied'] {
+  color: #2f7d4f;
+}
+.sess-message-action[data-state='failed'] {
+  color: #b2434b;
+}
+
+/* A fork names its source and what it carried over, above its own history. */
+.sess-fork-origin {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 14px;
+  border: 1px dashed #dcdfe4;
+  border-radius: 10px;
+  color: var(--sess-muted);
+  font-size: 13px;
+}
+.sess-fork-origin-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.sess-fork-origin-head > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-fork-origin-head strong {
+  color: var(--sess-text);
+  font-weight: 500;
+}
+.sess-fork-origin-source {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--sess-text);
+  font: inherit;
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-color: #c9cdd3;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.sess-fork-origin-source:hover {
+  text-decoration-color: currentColor;
+}
+.sess-fork-origin-history > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-size: 12px;
+}
+.sess-fork-origin-history > ol {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  margin: 8px 0 2px;
+  padding: 0 4px 0 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.sess-fork-origin-history li {
+  display: grid;
+  gap: 2px;
+}
+.sess-fork-origin-role {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.sess-fork-origin-history li p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  margin: 0;
+  color: var(--sess-text);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.sess-fork-origin-history li[data-role='agent'] p {
+  color: #4a4f57;
+}
+.sess-fork-origin-note {
+  margin: 0;
+  font-size: 12px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sess-new-content,
+  .sess-round-pin-frame {
+    animation: none;
+  }
 }
 .sess-input-queue {
   display: grid;

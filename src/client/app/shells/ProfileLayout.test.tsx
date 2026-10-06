@@ -30,7 +30,7 @@ describe('ProfileLayout', () => {
     expect(screen.getByText('个人中心内容')).toBeTruthy();
     expect(screen.getByRole('banner')).toBeTruthy();
     const navigation = screen.getByRole('navigation', { name: '网站功能导航' });
-    expect(within(navigation).getByRole('link', { name: '用户主页' })).toBeTruthy();
+    expect(within(navigation).getByRole('link', { name: '桌面' })).toBeTruthy();
     expect(within(navigation).getByRole('link', { name: '租户控制台' })).toBeTruthy();
     expect(within(navigation).getByRole('link', { name: '平台管理' })).toBeTruthy();
     expect(within(navigation).getByRole('link', { name: '文档中心' })).toBeTruthy();

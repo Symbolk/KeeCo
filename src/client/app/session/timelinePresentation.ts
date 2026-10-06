@@ -4,10 +4,12 @@ import {
   presentCall,
   callFamily,
   hasPendingApproval,
-  callPresentationRole
+  callPresentationRole,
+  officeArtifactReceipt
 } from './callPresentation';
 import { previewText, timelineEntries, type SessionViewState } from './sessionReducer';
 import type { SessionItemView } from './types';
+import { isOlderArtifactVersion } from './artifactPayload';
 export type TimelineEntry = ReturnType<typeof timelineEntries>[number];
 export interface ProcessEntry {
   kind: 'process';
@@ -53,6 +55,8 @@ export interface TurnEntry {
   live?: LiveActivity;
   /** When the user asked, else the earliest recorded time of the turn, in epoch ms. */
   startedAt?: number;
+  /** The input this turn answers, when its runs recorded one. */
+  inputSeq?: number;
 }
 export type PresentationEntry = TimelineEntry | TurnEntry;
 
@@ -77,8 +81,47 @@ const inputSeqOf = (value: unknown): string | undefined =>
       ? value
       : undefined;
 
+function newestFile(entries: TimelineEntry[], candidate: TimelineEntry): TimelineEntry[] {
+  if (candidate.kind !== 'item') return entries;
+  const payload = record(candidate.item.payload);
+  const same = entries.findIndex(
+    (entry) =>
+      entry.kind === 'item' &&
+      entry.item.kind === 'artifact_version' &&
+      record(entry.item.payload)?.resourceId === payload?.resourceId
+  );
+  if (same < 0 || typeof payload?.resourceId !== 'string') return [...entries, candidate];
+  const current = entries[same]!;
+  if (
+    current.kind === 'item' &&
+    isOlderArtifactVersion(payload.versionRef, record(current.item.payload)?.versionRef)
+  )
+    return entries;
+  return entries.map((entry, index) => (index === same ? candidate : entry));
+}
+
 export function presentationEntries(state: SessionViewState): PresentationEntry[] {
   const all = Object.values(state.items);
+  const artifactKey = (payload: unknown): string | undefined => {
+    const value = record(payload);
+    return typeof value?.resourceId === 'string' &&
+      typeof value.versionRef === 'string' &&
+      typeof value.digest === 'string'
+      ? JSON.stringify([value.resourceId, value.versionRef, value.digest.replace(/^sha256:/, '')])
+      : undefined;
+  };
+  const artifactRuns = new Map<string, string>();
+  for (const item of all) {
+    const receipt = officeArtifactReceipt(item);
+    const runId = record(item.payload)?.runId;
+    if (receipt && typeof runId === 'string') artifactRuns.set(artifactKey(receipt)!, runId);
+  }
+  const availableArtifacts = new Set(
+    all
+      .filter((item) => item.kind === 'artifact_version')
+      .map((item) => artifactKey(item.payload))
+      .filter(Boolean)
+  );
   const isModelDispatch = (payload: unknown): boolean => {
     const view = presentCall(payload);
     return view.identity === 'model.generate' || view.activity?.action === 'generate';
@@ -109,6 +152,16 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
   const raw = timelineEntries(state).filter((entry) => {
     // Plan updates are shown by the plan card itself.
     if (entry.kind === 'preview') return !draftTool(entry)?.startsWith('agent.');
+    // Link and mirror receipts remain in the ledger. A visible file already
+    // represents these updates; repeating them splits a single execution.
+    const payload = record(entry.item.payload);
+    if (
+      entry.item.kind === 'resource_notice' &&
+      ['artifact_delivery', 'supersedes'].includes(String(payload?.relation)) &&
+      !Number(payload?.staled) &&
+      availableArtifacts.has(artifactKey(payload))
+    )
+      return false;
     return (
       entry.item.kind !== 'call' ||
       (callPresentationRole(entry.item.payload) !== 'internal' &&
@@ -122,18 +175,32 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
   const runOf = (entry: TimelineEntry): string | undefined => {
     if (entry.kind === 'preview') return state.previews[entry.itemId]?.runId;
     const payload = record(entry.item.payload);
+    if (entry.item.kind === 'artifact_version') {
+      const key = artifactKey(payload);
+      const producer = key ? artifactRuns.get(key) : undefined;
+      if (producer) return producer;
+    }
     return typeof payload?.runId === 'string' ? payload.runId : undefined;
   };
   const inputOfRun = new Map<string, string>();
+  for (const input of state.inputs) {
+    const runId = record(input.claim)?.claimedByRun;
+    if (typeof runId === 'string') inputOfRun.set(runId, String(input.inputSeq));
+  }
   for (const item of all) {
     const p = record(item.payload);
-    const seq = inputSeqOf(p?.sourceInputSeq);
+    const seq = inputSeqOf(p?.answeringInputSeq);
     if (typeof p?.runId === 'string' && seq !== undefined) inputOfRun.set(p.runId, seq);
   }
   const turnKey = (entry: TimelineEntry): string | undefined => {
     const runId = runOf(entry);
     const payload = entry.kind === 'item' ? record(entry.item.payload) : undefined;
-    const seq = inputSeqOf(payload?.sourceInputSeq) ?? (runId ? inputOfRun.get(runId) : undefined);
+    const seq =
+      (entry.kind === 'item' && entry.item.kind === 'artifact_version' && runId
+        ? inputOfRun.get(runId)
+        : undefined) ??
+      inputSeqOf(payload?.answeringInputSeq) ??
+      (runId ? inputOfRun.get(runId) : undefined);
     return seq !== undefined ? `input:${seq}` : runId ? `run:${runId}` : undefined;
   };
   const member = (entry: TimelineEntry): boolean => {
@@ -180,9 +247,7 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         isSettlement(entry) &&
         (entry.kind !== 'item' ||
           entry.item.kind !== 'agent_message' ||
-          ['failed', 'canceled', 'cancelled'].includes(
-            String(record(entry.item.payload)?.status)
-          ))
+          ['failed', 'canceled', 'cancelled'].includes(String(record(entry.item.payload)?.status)))
     );
     const surfaces = entries.filter(
       (e) => e.kind === 'item' && ['surface', 'delivery'].includes(e.item.kind)
@@ -190,13 +255,12 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     const fileNotices = entries.filter(
       (e) => e.kind === 'item' && e.item.kind === 'resource_notice'
     );
-    const latestFile = new Map<string, TimelineEntry>();
+    let latestFiles: TimelineEntry[] = [];
     for (const entry of entries) {
       if (entry.kind !== 'item' || entry.item.kind !== 'artifact_version') continue;
-      const resourceId = record(entry.item.payload)?.resourceId;
-      latestFile.set(typeof resourceId === 'string' ? resourceId : entry.item.itemId, entry);
+      latestFiles = newestFile(latestFiles, entry);
     }
-    const files = [...latestFile.values(), ...fileNotices];
+    const files = [...latestFiles, ...fileNotices];
     const flow = entries.filter(
       (entry) =>
         !notices.includes(entry) &&
@@ -239,7 +303,9 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
       !settled &&
       (runningCalls.length > 0 ||
         entries.some((e) => e.kind === 'preview') ||
-        (!!state.session?.mainRunId && runIds.includes(state.session.mainRunId) && !!state.liveRun));
+        (!!state.session?.mainRunId &&
+          runIds.includes(state.session.mainRunId) &&
+          !!state.liveRun));
     const isPlan = (entry: TimelineEntry) => entry.kind === 'item' && entry.item.kind === 'plan';
     const plan = running ? allSteps.findLast(isPlan) : undefined;
     const steps = running ? allSteps.filter((entry) => !isPlan(entry)) : allSteps;
@@ -300,13 +366,14 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
         running,
         attention,
         outcome: typeof outcome === 'string' ? outcome : undefined,
-        duration:
-          terminal && starts.length ? durationLabel(Math.min(...starts), end) : undefined
+        duration: terminal && starts.length ? durationLabel(Math.min(...starts), end) : undefined
       };
     }
+    const inputSeq = Number(/^input:(\d+):/.exec(key)?.[1]);
     return {
       kind: 'turn',
       key,
+      ...(Number.isSafeInteger(inputSeq) && inputSeq > 0 ? { inputSeq } : {}),
       ...(process ? { process } : {}),
       inline: process ? [] : steps,
       ...(answer ? { answer } : {}),
@@ -333,6 +400,20 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     askedAt = undefined;
   };
   for (const entry of raw) {
+    // A delayed projection may arrive after the next run has started. Attach
+    // its immutable file to the producing turn instead of reopening that run.
+    if (entry.kind === 'item' && entry.item.kind === 'artifact_version') {
+      const key = turnKey(entry);
+      if (key && turn?.key !== key) {
+        const prior = result.findLast(
+          (value): value is TurnEntry => value.kind === 'turn' && value.key.startsWith(`${key}:`)
+        );
+        if (prior) {
+          prior.files = newestFile(prior.files, entry);
+          continue;
+        }
+      }
+    }
     if (turn && joins(entry, turn.key)) {
       turn.entries.push(entry);
       continue;
@@ -340,8 +421,7 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     if (!member(entry)) {
       close();
       result.push(entry);
-      if (entry.kind === 'item' && entry.item.kind === 'user_message')
-        askedAt = timeOf(entry.item);
+      if (entry.kind === 'item' && entry.item.kind === 'user_message') askedAt = timeOf(entry.item);
       continue;
     }
     const key = turnKey(entry);

@@ -1,3 +1,4 @@
+import { seedTrustedPluginFixture } from './plugin-trust-fixture.js';
 import type { Pool } from 'pg';
 import { recordApprovalFixture } from './approved-agent-fixture.js';
 import {
@@ -114,17 +115,17 @@ export async function approvedOfficeAgent(
 export async function installOffice(pool: Pool, tenantId: string) {
   // The fixture's Office runtime is mounted by its execution host; this
   // activator represents that pre-existing owned service for the grant row.
-  const plugins = new PluginPlatformService(new PgPluginPlatformStore(pool), {
+  const store = new PgPluginPlatformStore(pool);
+  const plugins = new PluginPlatformService(store, {
     activator: { activate: async () => ({ release: async () => {} }) }
   });
-  const pkg = await plugins.registerPackage({
+  const pkg = await seedTrustedPluginFixture(store, {
     tenantId,
     sourceNamespace: 'first-party',
     packageKey: 'keeco-office',
     version: '1.0.0',
     digest,
-    kind: 'tool',
-    trust: 'trusted'
+    kind: 'tool'
   });
   const { installation } = await plugins.install({
     tenantId,

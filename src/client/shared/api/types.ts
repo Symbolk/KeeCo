@@ -3862,7 +3862,7 @@ export interface AuditQueryParams {
 // ---- WebSearch gateway ----
 // ---- WebSearch ----
 
-export type WebSearchProviderKind = 'duckduckgo' | 'serpapi' | 'bing' ;
+export type WebSearchProviderKind = 'duckduckgo' | 'serpapi' | 'bing';
 
 export interface WebSearchACLPolicy {
   internetBlacklist: string[];

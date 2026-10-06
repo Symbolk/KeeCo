@@ -155,6 +155,28 @@ const TARGETS = [
 ];
 
 describePg('US09 delivery manifests (PG twin)', () => {
+  it('keeps delivery turn provenance separate from its visibility floor', async () => {
+    const pool = await freshSchema('session_delivery_turn');
+    const { sessionId, deliveries, authority } = await setup(pool, new Map());
+    await pool.query('UPDATE sessions SET next_input_seq=5 WHERE id=$1', [sessionId]);
+    const { digest } = authority.put('report', 'v1', new TextEncoder().encode('turn three'));
+    const draft = await deliveries.draft(scope, owner, sessionId, {
+      items: [{ resourceId: 'report', versionRef: 'v1', digest }],
+      targets: TARGETS,
+      sourceInputSeq: 1,
+      answeringInputSeq: 3
+    });
+    if (draft.outcome !== 'drafted') throw new Error('draft refused');
+    expect(
+      await new PgSessionResourceStore(pool).getManifest(scope, draft.manifest.manifestId)
+    ).toMatchObject({ sourceInputSeq: 1, answeringInputSeq: 3 });
+    const event = await pool.query(
+      "SELECT payload FROM session_events WHERE session_id=$1 AND type='delivery.drafted'",
+      [sessionId]
+    );
+    expect(event.rows[0].payload).toMatchObject({ sourceInputSeq: 1, answeringInputSeq: 3 });
+  });
+
   it('refuses drafts that pin unknown versions or mismatched digests', async () => {
     const pool = await freshSchema('session_delivery');
     const { sessionId, deliveries, authority } = await setup(pool, new Map());

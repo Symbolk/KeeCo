@@ -1,3 +1,4 @@
+import { compatPrincipal } from './helpers/compat-principal.js';
 /**
  * US11 slice (a): the /api/v1/collaborations REST family served THROUGH the
  * session-backed compat layer against real PG twins. Pins the retirement
@@ -133,6 +134,10 @@ async function harness(options: { identity?: boolean } = {}): Promise<Harness> {
   });
   const compat = new CollaborationCompat({ store, pool, sessions });
   const app = Fastify({ logger: false });
+  if (!options.identity)
+    app.addHook('onRequest', async (request) => {
+      request.sessionPrincipal = compatPrincipal(TENANT, OWNER);
+    });
   let identity: IdentityService | undefined;
   let identityTenant: string | undefined;
   if (options.identity) {
@@ -198,11 +203,16 @@ async function user(
   return { cookie: `${cookieName}=${login.sessionToken}`, id: created.id, email };
 }
 
-async function mint(h: Harness, title: string): Promise<string> {
+async function mint(
+  h: Harness,
+  title: string,
+  actor?: { id: string; cookie: string }
+): Promise<string> {
   const created = await h.app.inject({
     method: 'POST',
     url: '/api/v1/collaborations',
-    payload: { kind: 'group', purpose: 'general', title, ownerId: OWNER }
+    ...(actor ? { headers: { cookie: actor.cookie } } : {}),
+    payload: { kind: 'group', purpose: 'general', title, ownerId: actor?.id ?? OWNER }
   });
   expect(created.statusCode, JSON.stringify(created.json())).toBe(201);
   return (created.json() as { collaboration: { collaborationId: string } }).collaboration
@@ -210,7 +220,7 @@ async function mint(h: Harness, title: string): Promise<string> {
 }
 
 /** A pre-0164 readonly row, exactly as the legacy writer left it. */
-async function seedReadonly(h: Harness, id: string): Promise<void> {
+async function seedReadonly(h: Harness, id: string, ownerId = OWNER): Promise<void> {
   // The tenant the routes resolve under on this harness (the identity lane
   // resolves the cookie principal's tenant, else the deployment tenant).
   const tenant = h.identityTenant ?? TENANT;
@@ -218,6 +228,16 @@ async function seedReadonly(h: Harness, id: string): Promise<void> {
     `INSERT INTO collaborations (id, tenant_id, workspace_id, kind, purpose, title, created_at, updated_at)
      VALUES ($1, $2, $3, 'task', 'conversion', 'Frozen outer run', now(), now())`,
     [id, tenant, WORKSPACE]
+  );
+  await h.pool.query(
+    `INSERT INTO collaboration_participants
+    (id, collaboration_id, principal_type, principal_id, role, participant_scope, status, added_by, created_at, updated_at)
+    VALUES($1,$2,'human',$3,'owner','collaboration','active',$3,now(),now())`,
+    [`owner-${id}`, id, ownerId]
+  );
+  await h.pool.query(
+    `INSERT INTO collaboration_events VALUES($1,1,'collaboration.created',$2::jsonb,now())`,
+    [id, JSON.stringify({ ownerId })]
   );
 }
 
@@ -544,7 +564,7 @@ describePg('collaboration v1 REST over the compat layer (slice a)', () => {
     // identity lane end to end.
     const h = await harness({ identity: true });
     const member = await user(h, 'binder');
-    const handle = await mint(h, 'Binding');
+    const handle = await mint(h, 'Binding', member);
     const resolved = await h.compat.resolve(h.identityTenant!, handle);
     if (resolved?.disposition !== 'translated') throw new Error('expected translated');
     const anonymous = await h.app.inject({
@@ -553,6 +573,15 @@ describePg('collaboration v1 REST over the compat layer (slice a)', () => {
       payload: { sessionId: resolved.sessionId }
     });
     expect(anonymous.statusCode).toBe(401);
+    const stranger = await user(h, 'binding-stranger');
+    const foreign = await h.app.inject({
+      method: 'POST',
+      url: `/api/v1/collaborations/${handle}/session-binding`,
+      headers: { cookie: stranger.cookie },
+      payload: { sessionId: resolved.sessionId }
+    });
+    expect(foreign.statusCode).toBe(404);
+    expect(foreign.json()).not.toHaveProperty('collaboration');
     const bound = await h.app.inject({
       method: 'POST',
       url: `/api/v1/collaborations/${handle}/session-binding`,
@@ -569,7 +598,7 @@ describePg('collaboration v1 REST over the compat layer (slice a)', () => {
     });
     expect(elsewhere.statusCode).toBe(409);
     expect(elsewhere.json().error.code).toBe('SESSION_BOUND_ELSEWHERE');
-    await seedReadonly(h, 'collab-v1-bind-frozen');
+    await seedReadonly(h, 'collab-v1-bind-frozen', member.id);
     const frozen = await h.app.inject({
       method: 'POST',
       url: `/api/v1/collaborations/collab-v1-bind-frozen/session-binding`,
@@ -785,5 +814,69 @@ describePg('collaboration v1 actor binding and role matrix (identity-backed)', (
     });
     expect(ownerWithdraw.statusCode).toBe(410);
     expect(ownerWithdraw.json().error.code).toBe('COLLABORATION_RETIRED');
+  });
+});
+
+describePg('C1/C2 compatibility read authorization', () => {
+  it('does not disclose owner-only or pre-invitation content through HTTP events/messages/list', async () => {
+    const h = await harness({ identity: true });
+    const owner = await user(h, 'acl-owner');
+    const viewer = await user(h, 'acl-viewer');
+    const stranger = await user(h, 'acl-stranger');
+    const tenantId = h.identityTenant!;
+    const minted = await h.compat.mint({
+      tenantId,
+      workspaceId: WORKSPACE,
+      ownerId: owner.id,
+      title: 'Private session'
+    });
+    await h.store.addMembership({
+      tenantId,
+      sessionId: minted.sessionId,
+      principalType: 'human',
+      principalId: viewer.id,
+      role: 'viewer',
+      historyGrant: false,
+      historyFromInputSeq: 3,
+      now: new Date()
+    });
+    await h.store.appendEvents(
+      { tenantId },
+      minted.sessionId,
+      [
+        { name: 'past-secret', seq: 1, audience: 'members' as const },
+        { name: 'owner-secret', seq: 3, audience: 'owner' as const },
+        { name: 'visible', seq: 3, audience: 'members' as const }
+      ].map(({ name, seq, audience }) => ({
+        eventId: name,
+        type: 'input.accepted',
+        source: { kind: 'session', id: minted.sessionId, eventId: name },
+        actor: { type: 'human' as const, id: owner.id },
+        audience,
+        payload: { sourceInputSeq: seq, excerpt: name },
+        occurredAt: new Date()
+      }))
+    );
+    for (const endpoint of ['events', 'messages']) {
+      const response = await h.app.inject({
+        url: `/api/v1/collaborations/${minted.handle}/${endpoint}`,
+        headers: { cookie: viewer.cookie }
+      });
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toContain('visible');
+      expect(response.body).not.toContain('past-secret');
+      expect(response.body).not.toContain('owner-secret');
+    }
+    const response = await h.app.inject({
+      url: '/api/v1/collaborations',
+      headers: { cookie: stranger.cookie }
+    });
+    expect(response.statusCode).toBe(200);
+    expect(response.body).not.toContain(minted.handle);
+    const direct = await h.app.inject({
+      url: `/api/v1/collaborations/${minted.sessionId}/events`,
+      headers: { cookie: owner.cookie }
+    });
+    expect(direct.statusCode).toBe(404);
   });
 });

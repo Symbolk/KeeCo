@@ -7,6 +7,9 @@ import {
 } from 'node:crypto';
 import {
   ChannelError,
+  ConfirmedDeliveryRejection,
+  channelCapabilities,
+  splitChannelText,
   type ChannelAdapter,
   type ChannelCredentialsReader,
   type ChannelDecodeOutcome,
@@ -14,6 +17,15 @@ import {
   type ChannelEventVerifier,
   type InboundMessage
 } from '@keeco/channels';
+import {
+  channelRequestJson,
+  deliveryText,
+  escapeCardText,
+  jsonPost,
+  requireZeroCode,
+  sendChannelParts,
+  type ChannelDeliveryBody
+} from './channel-delivery.js';
 
 /**
  * WeCom channel adapter (P19 batch 36) — a fidelity port of the legacy Go
@@ -272,6 +284,62 @@ export function verifyWecomEvent(
 
 export interface WecomChannelAdapterOptions {
   credentials: ChannelCredentialsReader;
+  apiBase?: string;
+}
+
+export async function sendWecomMessage(
+  credentials: { appId: string; appSecret: string; agentId: number },
+  delivery: ChannelDeliveryBody,
+  apiBase = 'https://qyapi.weixin.qq.com'
+): Promise<void> {
+  const text = deliveryText(delivery);
+  const conversation = delivery.providerConversation.trim();
+  const group = conversation.startsWith('chat:');
+  const destination = conversation.replace(/^(?:user:|chat:)/, '');
+  if (
+    !destination ||
+    (!group && (!Number.isSafeInteger(credentials.agentId) || credentials.agentId <= 0))
+  )
+    throw new Error('invalid_request');
+  const token = await channelRequestJson(
+    `${apiBase}/cgi-bin/gettoken?corpid=${encodeURIComponent(credentials.appId)}&corpsecret=${encodeURIComponent(credentials.appSecret)}`,
+    {},
+    'token'
+  );
+  if (token['errcode'] !== 0 || typeof token['access_token'] !== 'string' || !token['access_token'])
+    throw new ConfirmedDeliveryRejection('delivery_failed');
+  const content = delivery.content;
+  const parts: Record<string, unknown>[] =
+    content?.type === 'genui' &&
+    !group &&
+    Buffer.byteLength(content.title) <= 128 &&
+    Buffer.byteLength(escapeCardText(content.summary)) <= 512
+      ? [
+          {
+            msgtype: 'textcard',
+            textcard: {
+              title: content.title,
+              description: escapeCardText(content.summary || content.title),
+              url: content.url,
+              btntxt: '打开'
+            }
+          }
+        ]
+      : splitChannelText(text, 2048).map((part) => ({ msgtype: 'text', text: { content: part } }));
+  await sendChannelParts(parts, async (part) => {
+    const result = await channelRequestJson(
+      `${apiBase}/cgi-bin/${group ? 'appchat/send' : 'message/send'}?access_token=${encodeURIComponent(token['access_token'] as string)}`,
+      jsonPost({
+        ...(group
+          ? { chatid: destination }
+          : { touser: destination, agentid: credentials.agentId }),
+        ...part
+      })
+    );
+    requireZeroCode(result, 'errcode');
+    if (result['invaliduser'] || result['invalidparty'] || result['invalidtag'])
+      throw new ConfirmedDeliveryRejection('delivery_failed');
+  });
 }
 
 export function createWecomChannelAdapter(options: WecomChannelAdapterOptions): ChannelAdapter {
@@ -319,6 +387,18 @@ export function createWecomChannelAdapter(options: WecomChannelAdapterOptions): 
   };
   return {
     provider: 'wecom',
-    decoder
+    capabilities: channelCapabilities('wecom'),
+    decoder,
+    sender: {
+      async send(delivery) {
+        const view = await credentials.resolve('wecom');
+        if (!view || !view.appId.trim() || !view.appSecret.trim())
+          throw new ChannelError(
+            'channel_event_credentials',
+            'WeCom sending credentials are incomplete.'
+          );
+        await sendWecomMessage(view, delivery, options.apiBase);
+      }
+    }
   };
 }

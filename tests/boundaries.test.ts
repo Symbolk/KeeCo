@@ -78,6 +78,46 @@ describe('boundary guard regressions', () => {
     ).toEqual([]);
   });
 
+  it('prevents abandoned work-item writers and product surfaces from returning', async () => {
+    const root = await fixture('retired-work-items', {
+      'packages/session/src/work.ts':
+        'export const sql = "INSERT INTO session_work_items (id) VALUES ($1)";',
+      'apps/api/src/work.ts': 'export function registerCollaborationWorkRoutes() {}',
+      'apps/api/src/legacy-work.ts':
+        'export { CollaborationWorkService } from "@keeco/collaboration";',
+      'apps/api/src/relative-work.ts':
+        'export * from "../../../packages/collaboration/src/work.js";',
+      'src/client/app/work.ts': 'export class SessionWorkItemPage {}',
+      'packages/execution-plane/src/work.ts':
+        'export const sql = "UPDATE collaboration_work SET record=$1";'
+    });
+    const violations = (await runBoundaryCheck(root)).violations.filter(
+      (v) => v.rule === 'retired-work-items'
+    );
+    expect(violations.map((v) => v.file).sort()).toEqual([
+      'apps/api/src/legacy-work.ts',
+      'apps/api/src/relative-work.ts',
+      'apps/api/src/work.ts',
+      'packages/execution-plane/src/work.ts',
+      'packages/session/src/work.ts',
+      'src/client/app/work.ts'
+    ]);
+  });
+
+  it('preserves work-item audit reads, purge and immutable historical fixtures', async () => {
+    const root = await fixture('historical-work-items', {
+      'packages/collaboration/src/pg.ts':
+        'export const sql = "INSERT INTO collaboration_work (id) VALUES ($1)";',
+      'packages/identity/src/purge.ts':
+        'export const sql = "DELETE FROM collaboration_work WHERE id=$1";',
+      'packages/session/src/history.ts': 'export const sql = "SELECT id FROM session_work_items";',
+      'migrations/0164_unified_sessions.sql': 'CREATE TABLE session_work_items (id text);'
+    });
+    expect(
+      (await runBoundaryCheck(root)).violations.filter((v) => v.rule === 'retired-work-items')
+    ).toEqual([]);
+  });
+
   it('clean fixture produces zero violations', async () => {
     const root = await fixture('clean', {
       'packages/contracts/package.json': manifest('@keeco/contracts', { zod: '^3' }),
@@ -90,6 +130,44 @@ describe('boundary guard regressions', () => {
         "import { sessionContract } from '@keeco/contracts';\nexport const parsed = sessionContract;\n"
     });
     expect(await rendered(root)).toEqual([]);
+  });
+
+  it('allows the reviewed root export of the exact A2UI Zod 3 alias', async () => {
+    const root = await fixture('a2ui-zod', {
+      'packages/contracts/package.json': manifest('@keeco/contracts', {
+        zod: '^4',
+        'zod-a2ui': 'npm:zod@3.25.76'
+      }),
+      'packages/contracts/src/session-a2ui.ts':
+        "import { z } from 'zod-a2ui'; export const schema = z.string();"
+    });
+    expect(await rendered(root)).toEqual([]);
+  });
+
+  it.each(['npm:pg@8.0.0', 'npm:zod@3.25.75', 'npm:zod@^3.25.76'])(
+    'rejects an A2UI alias whose dependency identity changed to %s',
+    async (identity) => {
+      const root = await fixture('a2ui-alias-drift', {
+        'packages/contracts/package.json': manifest('@keeco/contracts', { 'zod-a2ui': identity }),
+        'packages/contracts/src/session-a2ui.ts': "import { z } from 'zod-a2ui'; export { z };"
+      });
+      const result = await runBoundaryCheck(root);
+      expect(result.violations.map((entry) => entry.rule)).toEqual(
+        expect.arrayContaining(['contracts-browser', 'manifest-closure'])
+      );
+    }
+  );
+
+  it('does not extend the reviewed alias allowance to unreviewed subpaths', async () => {
+    const root = await fixture('a2ui-alias-subpath', {
+      'packages/contracts/package.json': manifest('@keeco/contracts', {
+        'zod-a2ui': 'npm:zod@3.25.76'
+      }),
+      'packages/contracts/src/session-a2ui.ts': "export * from 'zod-a2ui/v4';"
+    });
+    expect((await runBoundaryCheck(root)).violations).toEqual([
+      expect.objectContaining({ rule: 'contracts-browser' })
+    ]);
   });
 
   // [codex-repro 1] contracts re-exporting a sibling package must be caught by

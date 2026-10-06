@@ -121,6 +121,16 @@ function foldEvent(
   state: SessionViewState,
   event: { type: string; seq?: string; itemId?: string; itemRevision?: number; payload: unknown }
 ): Partial<SessionViewState> {
+  // A rename carries its own result; no detail reload needed.
+  if (event.type === 'session.renamed') {
+    const renamed = event.payload as { title?: unknown; revision?: unknown } | null;
+    return state.session &&
+      typeof renamed?.title === 'string' &&
+      typeof renamed.revision === 'number' &&
+      renamed.revision >= state.session.revision
+      ? { session: { ...state.session, title: renamed.title, revision: renamed.revision } }
+      : {};
+  }
   // Session facts (live run, input queue, control) live on the detail page.
   const sessionFact = /^(control\.|run\.|input\.|member\.)/.test(event.type);
   if (!event.itemId) return sessionFact ? { needsResync: true } : {};
@@ -319,15 +329,21 @@ export function previewPhase(
 }
 
 export function orderedItems(state: SessionViewState): SessionItemView[] {
-  const runsWithMessages = new Set(
-    Object.values(state.items)
-      .filter(
-        (item) =>
-          item.kind === 'agent_message' &&
-          typeof (item.payload as { callId?: unknown } | null)?.callId === 'string'
-      )
-      .map((item) => (item.payload as { runId?: unknown }).runId)
-  );
+  const modelReplies = new Map<string, Set<string>>();
+  for (const item of Object.values(state.items)) {
+    const payload = item.payload as { callId?: unknown; runId?: unknown; text?: unknown } | null;
+    if (
+      item.kind !== 'agent_message' ||
+      typeof payload?.callId !== 'string' ||
+      typeof payload.runId !== 'string' ||
+      typeof payload.text !== 'string' ||
+      !payload.text.trim()
+    )
+      continue;
+    const replies = modelReplies.get(payload.runId) ?? new Set<string>();
+    replies.add(payload.text.trim());
+    modelReplies.set(payload.runId, replies);
+  }
   return state.itemOrder
     .map((id) => state.items[id])
     .filter((item): item is SessionItemView => Boolean(item))
@@ -352,7 +368,12 @@ export function orderedItems(state: SessionViewState): SessionItemView[] {
           !['failed', 'canceled', 'cancelled'].includes(
             String((item.payload as { status?: unknown } | null)?.status)
           ) &&
-          runsWithMessages.has((item.payload as { runId?: unknown } | null)?.runId)
+          // agent.finish may produce a final answer that never appeared in
+          // a model message. Only suppress an actual duplicate, not every
+          // terminal answer from a run that also published progress.
+          modelReplies
+            .get(String((item.payload as { runId?: unknown } | null)?.runId))
+            ?.has(String((item.payload as { text?: unknown } | null)?.text ?? '').trim())
         )
     )
     .sort((a, b) => {
@@ -423,6 +444,23 @@ export function timelineEntries(
 export function toolDraftActive(state: SessionViewState, itemId: string): boolean {
   const preview = state.previews[itemId];
   if (!preview?.tool || state.items[itemId]) return false;
+  if (
+    preview.runId &&
+    Object.values(state.items).some((item) => {
+      const payload = item.payload as {
+        runId?: string;
+        lastEventType?: string;
+        status?: string;
+      } | null;
+      return (
+        payload !== null &&
+        payload.runId === preview.runId &&
+        payload.lastEventType === 'run.settled' &&
+        ['succeeded', 'failed', 'canceled', 'cancelled'].includes(payload.status ?? '')
+      );
+    })
+  )
+    return false;
   const anchor = preview.anchorItemId ? state.items[preview.anchorItemId] : undefined;
   const status = String((anchor?.payload as { status?: unknown } | null)?.status ?? '');
   return !['succeeded', 'completed', 'failed', 'cancelled', 'canceled', 'unknown'].includes(

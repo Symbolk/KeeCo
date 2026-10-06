@@ -20,9 +20,7 @@ export function skillLaunchNavigationState(
   return { launchSkill: skill };
 }
 
-export function readSkillLaunchNavigationState(
-  state: unknown
-): SkillLaunchSelection | undefined {
+export function readSkillLaunchNavigationState(state: unknown): SkillLaunchSelection | undefined {
   if (!isRecord(state) || !isRecord(state.launchSkill)) return undefined;
   const skillId = stringValue(state.launchSkill.skillId);
   const revisionId = stringValue(state.launchSkill.revisionId);

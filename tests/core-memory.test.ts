@@ -600,19 +600,16 @@ describePg('core-memory stores (PostgreSQL)', () => {
   }
 
   async function seedCollaboration(pool: import('pg').Pool, tenantId: string, userId: string) {
-    const collaborationId = id('col');
+    const sessionId = id('session');
     await pool.query(
-      `INSERT INTO collaborations (id, tenant_id, workspace_id, kind, purpose, title, created_at, updated_at)
-       VALUES ($1, $2, $3, 'general', 'chat', $4, now(), now())`,
-      [collaborationId, tenantId, id('ws'), `协作${collaborationId.slice(-4)}`]
+      "INSERT INTO sessions(id,tenant_id,workspace_id,owner_type,owner_id,title) VALUES($1,$2,$3,'human',$4,'Session memory')",
+      [sessionId, tenantId, id('ws'), userId]
     );
     await pool.query(
-      `INSERT INTO collaboration_participants
-         (id, collaboration_id, principal_type, principal_id, role, participant_scope, status, added_by, created_at, updated_at)
-       VALUES ($1, $2, 'human', $3, 'owner', 'collaboration', 'active', $3, now(), now())`,
-      [id('prt'), collaborationId, userId]
+      "INSERT INTO session_memberships(id,session_id,tenant_id,principal_type,principal_id,role,history_grant) VALUES($1,$2,$3,'human',$4,'owner',true)",
+      [id('member'), sessionId, tenantId, userId]
     );
-    return collaborationId;
+    return sessionId;
   }
 
   it('identity store seeds the tenant lazily and CAS-updates user memory', async () => {
@@ -759,7 +756,7 @@ describePg('core-memory stores (PostgreSQL)', () => {
     ).rejects.toMatchObject({ code: 'agent_memory_update_invalid' });
   });
 
-  it('collaboration store updates memory and records the legacy event', async () => {
+  it('compatibility memory store updates Session memory and records a Session event', async () => {
     const { pool, memory } = await makePg();
     const tenantId = id('t');
     const userId = await seedUser(pool, tenantId);
@@ -780,12 +777,12 @@ describePg('core-memory stores (PostgreSQL)', () => {
     expect(updated.memory).toMatchObject({ text: '确认的事实', revision: 2 });
     // Legacy CollaborationMemoryUpdatedEvent row with {"revision": n} payload.
     const events = await pool.query(
-      `SELECT type, payload FROM collaboration_events WHERE collaboration_id=$1 ORDER BY seq`,
+      `SELECT type, payload FROM session_events WHERE session_id=$1 ORDER BY seq`,
       [collaborationId]
     );
     expect(events.rows).toHaveLength(1);
     expect(events.rows[0]).toMatchObject({
-      type: 'collaboration.memory.updated',
+      type: 'session.memory.updated',
       payload: { revision: 2 }
     });
     // Consolidation sets the digest and records a second event.
@@ -804,10 +801,10 @@ describePg('core-memory stores (PostgreSQL)', () => {
       consolidationDigest: digest
     });
     const after = await pool.query(
-      `SELECT seq, payload FROM collaboration_events WHERE collaboration_id=$1 ORDER BY seq`,
+      `SELECT seq, payload FROM session_events WHERE session_id=$1 ORDER BY seq`,
       [collaborationId]
     );
-    expect(after.rows.map((row: { seq: string }) => Number(row.seq))).toEqual([1, 2]);
+    expect(after.rows.map((row: { seq: string }) => Number(row.seq))).toEqual([0, 1]);
     await expect(
       memory.updateCollaborationMemory(actor, {
         tenantId,

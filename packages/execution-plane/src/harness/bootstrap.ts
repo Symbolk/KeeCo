@@ -214,6 +214,16 @@ export class HarnessBootstrap {
   private sessionPersistence: Plugin | undefined;
   private installationServices?: (request: HarnessMountRequest) => Promise<readonly Plugin[]>;
 
+  private cleanupRecorder?: (generationId: string, reason: string) => Promise<void>;
+  useCleanupRecorder(recorder: (generationId: string, reason: string) => Promise<void>): void {
+    this.cleanupRecorder = recorder;
+  }
+  private async blockedDrain(generationId: string, outcome: string) {
+    const reason = `drain:${outcome}; cleanup required`;
+    await this.cleanupRecorder?.(generationId, reason);
+    return { released: false, errors: [reason] };
+  }
+
   /** Set before recovery. Every installation and candidate receives scoped host adapters. */
   useInstallationServices(
     factory: (request: HarnessMountRequest) => Promise<readonly Plugin[]>
@@ -372,11 +382,14 @@ export class HarnessBootstrap {
   ): Promise<{ released: boolean; errors: readonly string[] } | null> {
     const retiring = this.retiring.get(generationId);
     if (retiring) {
-      if (retiring.admission.inFlightCount > 0)
-        await this.host.drain(retiring, {
+      if (retiring.admission.inFlightCount > 0) {
+        const drained = await this.host.drain(retiring, {
           reason: `${this.role} retire ${generationId}`,
           deadlineMs: options.deadlineMs ?? 10_000
         });
+        if (drained.outcome === 'external-unknown' || drained.outcome === 'release-failed')
+          return this.blockedDrain(retiring.id, drained.outcome);
+      }
       const report = await this.host.release(retiring);
       if (report.released || report.errors.length === 0) this.retiring.delete(generationId);
       return { released: report.released, errors: report.errors };
@@ -524,11 +537,14 @@ export class HarnessBootstrap {
   ): Promise<{ released: boolean; errors: readonly string[] } | null> {
     const generation = this.generations.get(key);
     if (!generation) return null;
-    if (generation.admission.inFlightCount > 0)
-      await this.host.drain(generation, {
+    if (generation.admission.inFlightCount > 0) {
+      const drained = await this.host.drain(generation, {
         reason: `${this.role} release ${key}`,
         deadlineMs: options.deadlineMs ?? 10_000
       });
+      if (drained.outcome === 'external-unknown' || drained.outcome === 'release-failed')
+        return this.blockedDrain(generation.id, drained.outcome);
+    }
     const report = await this.host.release(generation);
     // R05.6: the pointer clears only on confirmed release; a failed release
     // keeps the generation registered (state release-failed) so diagnostics
@@ -736,7 +752,6 @@ export class HarnessBootstrap {
     options: { readonly deadlineMs?: number } = {}
   ): Promise<readonly { generationId: string; released: boolean; errors: readonly string[] }[]> {
     this.closePromise ??= (async () => {
-      const generation = this.generations.get('default');
       for (const handle of this.adapterHandles.splice(0)) {
         try {
           handle?.();
@@ -744,14 +759,13 @@ export class HarnessBootstrap {
           // Registration handles are fiber-owned; releasing twice is inert.
         }
       }
-      if (generation) {
-        if (generation.admission.inFlightCount > 0)
-          await this.host.drain(generation, {
-            reason: `${this.role} shutdown`,
-            deadlineMs: options.deadlineMs ?? 10_000
-          });
+      const reports: { generationId: string; released: boolean; errors: readonly string[] }[] = [];
+      for (const owned of [...this.host.listGenerations()].reverse()) {
+        const report = await this.releaseGeneration(owned.id, options);
+        if (report) reports.push({ generationId: owned.id, ...report });
       }
-      return this.host.close();
+      if (reports.every((report) => report.released)) await this.host.close();
+      return reports;
     })();
     return this.closePromise;
   }

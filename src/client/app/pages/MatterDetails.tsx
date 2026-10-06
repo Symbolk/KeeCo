@@ -1081,11 +1081,11 @@ export function MatterDetails({
                           {' '}
                           ·{' '}
                           <a
-                            href={`/?cid=${encodeURIComponent(binding.progress.collaborationId)}`}
+                            href={`/session/${encodeURIComponent(binding.progress.collaborationId)}`}
                             target="_blank"
                             rel="noopener noreferrer"
                           >
-                            查看最新协作
+                            查看最新会话
                           </a>
                         </>
                       ) : null}

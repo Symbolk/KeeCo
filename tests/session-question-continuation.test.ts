@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -97,7 +97,17 @@ async function fixture(omitRunId = false) {
       prompt: 'original',
       tools: ['original.plugin'],
       principal: sealed.principal,
-      sessionContext: { sessionId: 'session', sourceInputSeq: 1 }
+      sessionContext: {
+        sessionId: 'session',
+        sourceInputSeq: 1,
+        answeringInputSeq: 1,
+        executionOptions: {
+          approvalMode: 'on_demand',
+          thinkingEffort: 'high',
+          speedPreference: 'balanced',
+          modelParameters: { 'sampling.temperature': 0.2 }
+        }
+      }
     }
   } as unknown as RunRecord;
   let authorized = true;
@@ -125,8 +135,10 @@ async function fixture(omitRunId = false) {
     runs,
     workspaceId: scope.workspaceId,
     nativeTools: ['different.default'],
+    session: { store, admission },
     runStore: {
       getRun: async (id) => (id === source.id ? source : null),
+      reserveChildBudget: async () => ({ budget: sealed.budget, deadlineAt: Date.now() + 60_000 }),
       revalidateSessionRun: async () =>
         authorized ? { ok: true } : { ok: false, reason: 'revoked', message: 'revoked' }
     }
@@ -146,6 +158,7 @@ async function fixture(omitRunId = false) {
   await questions().ask(scope, { type: 'human', id: 'owner', authorityCeiling: scope }, 'session', {
     questionId: 'question',
     question: 'Continue?',
+    options: ['yes', 'no'],
     ...(omitRunId ? {} : { askedByRun: 'source' }),
     blocking: 'run'
   });
@@ -160,6 +173,9 @@ async function fixture(omitRunId = false) {
     );
   return {
     answer,
+    realPort,
+    runs,
+    source: () => source,
     sealed,
     resolved,
     submitted,
@@ -179,6 +195,55 @@ async function fixture(omitRunId = false) {
 }
 
 describe('question continuation preserves the original capability ceiling', () => {
+  it('inherits all sealed execution options when resuming an answered question', async () => {
+    const h = await fixture();
+    expect(await h.answer()).toMatchObject({ outcome: 'answered' });
+    expect(h.submitted[0]?.actor.authorityCeiling).toMatchObject({
+      executionOptions: h.source().input.sessionContext!.executionOptions
+    });
+    expect(h.resolved[0]?.submission).toMatchObject(
+      h.source().input.sessionContext!.executionOptions!
+    );
+  });
+
+  it('seals child options and explicitly routes clarification through the parent', async () => {
+    const h = await fixture();
+    const submit = vi.spyOn(h.runs, 'submit').mockImplementation(async (_request, context) => ({
+      outcome: 'created',
+      run: {
+        ...h.source(),
+        id: 'child',
+        createdAt: new Date(),
+        input: { ...h.source().input, sessionContext: context!.sessionContext }
+      } as RunRecord
+    }));
+    const options = h.source().input.sessionContext!.executionOptions!;
+    const result = await h.realPort.submitRun({
+      sessionId: 'session',
+      inputId: 'delegation-child',
+      idempotencyKey: 'delegation:child',
+      prompt: 'work',
+      kind: 'advance',
+      runRole: 'child',
+      parentRunId: 'source',
+      actor: {
+        type: 'agent',
+        id: 'owner',
+        authorityCeiling: { ...scope, executionBinding: h.sealed, executionOptions: options }
+      }
+    });
+    expect(result.outcome).toBe('created');
+    const snapshot = submit.mock.calls[0]?.[1]?.sessionContext;
+    expect(snapshot?.executionOptions).toEqual(options);
+    expect(snapshot?.budgetDeadlineAt).toBeGreaterThan(Date.now());
+    expect(snapshot?.sections).toContainEqual(
+      expect.objectContaining({
+        role: 'notice',
+        text: expect.stringContaining('由父任务发起 session.question')
+      })
+    );
+  });
+
   it('pins the verified mainline when an older caller omits its source run', async () => {
     const h = await fixture(true);
     expect(h.core.questions.get('session|question')?.askedByRun).toBe('source');

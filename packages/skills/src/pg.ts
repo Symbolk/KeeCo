@@ -181,10 +181,10 @@ export class PgSkillStore implements SkillStore {
     return result.rows[0] ? toSkill(result.rows[0]) : null;
   }
 
-  async listSkills(tenantId: string, limit: number): Promise<SkillRecord[]> {
+  async listSkills(tenantId: string, limit: number, offset = 0): Promise<SkillRecord[]> {
     const result = await this.pool.query<SkillRow>(
-      'SELECT * FROM skills WHERE tenant_id=$1 ORDER BY created_at, id LIMIT $2',
-      [tenantId, limit]
+      'SELECT * FROM skills WHERE tenant_id=$1 ORDER BY created_at, id LIMIT $2 OFFSET $3',
+      [tenantId, limit, offset]
     );
     return result.rows.map(toSkill);
   }

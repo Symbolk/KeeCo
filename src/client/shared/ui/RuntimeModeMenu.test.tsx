@@ -77,6 +77,7 @@ describe('plugin runtime mode selection', () => {
     const onSelect = vi.fn(),
       onSubmit = vi.fn();
     const initial = { ...external, id: 'initial-mode', name: 'ReAct' };
+    const defaultMode = { ...external, id: 'default-mode', name: '默认机制' };
     function Composer() {
       const [value, setValue] = useState('保留这份草稿 ');
       const [selected, setSelected] = useState(initial);
@@ -86,7 +87,11 @@ describe('plugin runtime mode selection', () => {
           onValueChange={setValue}
           onSubmit={onSubmit}
           runtimeModes={{
-            catalog: { ...catalog, items: [initial, ...catalog.items] },
+            catalog: {
+              ...catalog,
+              defaultId: defaultMode.id,
+              items: [defaultMode, initial, ...catalog.items]
+            },
             selected,
             active: { ...external, name: '旧执行机制' },
             onSelect: (mode) => {
@@ -119,9 +124,10 @@ describe('plugin runtime mode selection', () => {
     expect(onSubmit).not.toHaveBeenCalled();
     expect(input.value).toBe('保留这份草稿 ');
     await waitFor(() => expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull());
-    expect(selectedMode.textContent).toBe('机制新增实验模式');
-    expect(selectedMode.textContent).not.toContain('旧执行机制');
-    expect(selectedMode.textContent).not.toContain(external.packageKey);
+    const currentMode = screen.getByRole('status', { name: '已选执行机制' });
+    expect(currentMode.textContent).toBe('机制新增实验模式');
+    expect(currentMode.textContent).not.toContain('旧执行机制');
+    expect(currentMode.textContent).not.toContain(external.packageKey);
   });
   it('focuses the selected entry even when it is not the first option', () => {
     const selected = { ...external, id: 'second-mode', name: '另一个模式' };

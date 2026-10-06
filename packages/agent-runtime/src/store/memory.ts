@@ -1,7 +1,12 @@
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
-import { checkAttemptBudget, checkCallBudget } from '../domain/state.js';
+import {
+  checkAttemptBudget,
+  checkCallBudget,
+  planChildBudget,
+  runDeadlineExceeded
+} from '../domain/state.js';
 import type {
   AttemptRecord,
   CallRecord,
@@ -61,6 +66,31 @@ const clone = <T>(value: T): T => structuredClone(value);
  * it as a multi-replica shared source of truth.
  */
 export class InMemoryRunStore implements RunStore {
+  async reserveChildBudget(
+    tenantId: string,
+    parentRunId: string,
+    delegationId: string,
+    requested: RunRecord['budget'],
+    now: Date
+  ): Promise<import('../domain/state.js').ChildBudgetReservation | null> {
+    return this.transaction(() => {
+      const parent = this.runs.get(parentRunId);
+      if (!parent || parent.tenantId !== tenantId) return null;
+      const previous = Object.hasOwn(parent.usage.childBudgets ?? {}, delegationId)
+        ? parent.usage.childBudgets![delegationId]
+        : undefined;
+      if (previous) return structuredClone(previous);
+      const reservation = planChildBudget(parent, requested, now);
+      if (!reservation) return null;
+      const usage = {
+        ...parent.usage,
+        childCallsReserved: (parent.usage.childCallsReserved ?? 0) + reservation.budget.maxCalls!,
+        childBudgets: { ...parent.usage.childBudgets, [delegationId]: reservation }
+      };
+      parent.usage = usage;
+      return structuredClone(reservation);
+    });
+  }
   private runs = new Map<string, RunRecord>();
   private tasks = new Map<string, TaskRecord>();
   private calls = new Map<string, CallRecord>();
@@ -520,15 +550,9 @@ export class InMemoryRunStore implements RunStore {
           continue;
         if (
           call.approval?.status === 'pending' ||
-          (call.approval &&
-            run.budget.runDeadlineMs !== null &&
-            input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs)
+          (call.approval && runDeadlineExceeded(run, input.now))
         ) {
-          if (
-            run.budget.runDeadlineMs !== null &&
-            input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs &&
-            !this.hasInFlight(run.id)
-          ) {
+          if (runDeadlineExceeded(run, input.now) && !this.hasInFlight(run.id)) {
             for (const waiting of this.calls.values()) {
               if (waiting.runId === run.id && waiting.status === 'intended') {
                 waiting.status = 'canceled';
@@ -635,6 +659,26 @@ export class InMemoryRunStore implements RunStore {
       // An expired lease belongs to recovery; renewal never revives it.
       if (attempt.leaseExpiresAt.getTime() <= input.now.getTime()) return false;
       attempt.leaseExpiresAt = new Date(input.now.getTime() + input.leaseTtlMs);
+      return true;
+    });
+  }
+
+  async releaseDispatchLease(input: {
+    attemptId: string;
+    generation: number;
+    now: Date;
+  }): Promise<boolean> {
+    return this.transaction(() => {
+      const attempt = this.attempts.get(input.attemptId);
+      if (!attempt || attempt.status !== 'in-flight') return false;
+      const call = this.calls.get(attempt.callId);
+      const run = this.runs.get(attempt.runId);
+      if (!call || !run || call.status !== 'dispatched') return false;
+      if (attempt.generation !== input.generation || run.leaseGeneration !== input.generation)
+        return false;
+      attempt.leaseExpiresAt = new Date(
+        Math.min(attempt.leaseExpiresAt.getTime(), input.now.getTime())
+      );
       return true;
     });
   }
@@ -930,9 +974,7 @@ export class InMemoryRunStore implements RunStore {
             code: call.error.code
           } as RecoveryAction;
         }
-        const deadlineExceeded =
-          run.budget.runDeadlineMs !== null &&
-          run.createdAt.getTime() + run.budget.runDeadlineMs <= input.now.getTime();
+        const deadlineExceeded = runDeadlineExceeded(run, input.now);
         const decision =
           deadlineExceeded && call.sideEffect === 'none'
             ? 'fail-run'

@@ -51,6 +51,12 @@ export async function prepareOwnedPublishedComposition(options: {
     options.role ?? 'worker'
   );
   let leaseLost = false;
+  let lastRenewedAt = Date.now();
+  const loseLease = () => {
+    if (leaseLost) return;
+    leaseLost = true;
+    options.onLeaseLost?.();
+  };
   let stopped = false;
   let renewal: Promise<void> | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -61,10 +67,10 @@ export async function prepareOwnedPublishedComposition(options: {
       renewal = (async () => {
         try {
           if (!(await store.renew(claim, new Date(), options.leaseTtlMs))) {
-            leaseLost = true;
-            options.onLeaseLost?.();
-          }
+            loseLease();
+          } else lastRenewedAt = Date.now();
         } catch {
+          if (Date.now() - lastRenewedAt >= options.leaseTtlMs) loseLease();
           // Transient storage failure is retried. Dispatch still checks the
           // owner row in PostgreSQL, so an uncertain lease grants no work.
         } finally {
@@ -142,18 +148,26 @@ export async function prepareOwnedPublishedComposition(options: {
     dispose(afterFence) {
       if (released) return Promise.resolve(true);
       if (closing) return closing;
-      const attempt = disposePublishedComposition(
-        store,
-        claim,
-        candidate.composition,
-        afterFence
-      ).then(async (confirmed) => {
-        if (confirmed) {
-          released = true;
-          await stopRenewal();
+      const attempt = (async () => {
+        // Once beginRelease fences this owner, renew intentionally returns
+        // false. Quiesce the renewer first so slow cleanup cannot look like
+        // accidental lease loss and trigger a supervisor restart.
+        await stopRenewal();
+        const confirmed = await disposePublishedComposition(
+          store,
+          claim,
+          candidate.composition,
+          afterFence
+        );
+        if (confirmed) released = true;
+        else {
+          // Bound Runs still need the draining owner; keep its lease live
+          // until a later disposal attempt can acquire the release fence.
+          stopped = false;
+          schedule();
         }
         return confirmed;
-      });
+      })();
       closing = attempt.finally(() => {
         closing = null;
       });

@@ -88,6 +88,22 @@ export function createInstallationLifecycleSurface(
     },
     options.mode ?? 'release'
   );
+  options.bootstrap.useCleanupRecorder(async (generationId, reason) => {
+    const association = await options.pool.query<{ installation_id: string; tenant_id: string }>(
+      `SELECT a.installation_id,i.tenant_id FROM plugin_instance_associations a
+       JOIN plugin_installations i ON i.id=a.installation_id
+       WHERE a.owner_id=$1 AND a.generation_id=$2 LIMIT 1`,
+      [ownerId, generationId]
+    );
+    await service.gate.recordCleanupTask({
+      ownerId,
+      resourceKey: `generation:${generationId}`,
+      stage: 'drain',
+      lastError: reason,
+      tenantId: association.rows[0]?.tenant_id ?? null,
+      installationId: association.rows[0]?.installation_id ?? null
+    });
+  });
   return {
     service,
     packageStore,

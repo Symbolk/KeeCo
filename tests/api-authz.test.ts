@@ -152,15 +152,12 @@ describe('session guard (business surfaces)', () => {
     expect(response.statusCode).toBe(404);
   });
 
-  it('stays in trusted-local profile when identity is unavailable', async () => {
+  it('requires a principal for collaboration reads even when identity is unavailable', async () => {
     const built = await buildApp(configSchema.parse({ logging: { level: 'silent' } }));
     cleanup.push(() => built.app.close());
-    // US11 slice (a): without a database the compat surface degrades honestly
-    // (bounded 503, channel-entry discipline) — the route still exists and
-    // executes; nothing pretends to serve collaboration data.
     const response = await built.app.inject({ url: '/api/v1/collaborations' });
-    expect(response.statusCode).toBe(503);
-    expect(response.json().error.code).toBe('COLLABORATION_SURFACE_UNAVAILABLE');
+    expect(response.statusCode).toBe(401);
+    expect(response.json().error.code).toBe('AUTHENTICATION_REQUIRED');
   });
 
   it('rejects WS upgrades without a session, with a foreign Origin, and accepts same-origin sessions', async () => {

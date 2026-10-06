@@ -18,13 +18,17 @@
  * PG describes skip silently without .local/test-database.yaml.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgSessionStore } from '@keeco/session';
+import { PgCoreMemoryCollaborationStore } from '@keeco/memory';
+import { MatterService, PgMatterStore } from '@keeco/matter';
+import { PgCollaborationResources } from '@keeco/execution-plane';
+import { purgePersonalBusinessData } from '../packages/identity/src/personal-space-purge.js';
 import { CollaborationCompat } from '../apps/api/src/collaboration-compat.js';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -169,7 +173,7 @@ describePg('US11 collaboration compat — session-backed translation (slice a)',
     });
   });
 
-  it('resolves a direct unified session id as a translated handle with neutral envelope', async () => {
+  it('rejects a direct unified session id without a collaboration alias', async () => {
     const h = await harness();
     const { session } = await h.store.ensureSessionByAlias({
       tenantId: TENANT,
@@ -182,18 +186,7 @@ describePg('US11 collaboration compat — session-backed translation (slice a)',
       now: new Date()
     });
     const resolved = await h.compat.resolve(TENANT, session.id);
-    expect(resolved).not.toBeNull();
-    expect(resolved!.disposition).toBe('translated');
-    if (resolved!.disposition !== 'translated') return;
-    expect(resolved!.sessionId).toBe(session.id);
-    expect(resolved!.historical).toBeNull();
-    expect(h.compat.envelope(resolved!)).toMatchObject({
-      collaborationId: session.id,
-      sessionId: session.id,
-      kind: 'personal',
-      purpose: 'general',
-      title: 'A channel session'
-    });
+    expect(resolved).toBeNull();
   });
 
   it('serves unbound historical rows verbatim and read-only', async () => {
@@ -353,7 +346,7 @@ describePg('US11 collaboration compat — session-backed translation (slice a)',
         occurredAt: now
       }
     ]);
-    const feed = await h.compat.messages(resolved!);
+    const feed = await h.compat.messages(resolved!, { readerId: OWNER });
     expect(feed).toHaveLength(2);
     expect(feed[0]).toMatchObject({
       collaborationId: minted.handle,
@@ -584,7 +577,7 @@ describePg('US11 collaboration compat — session-backed translation (slice a)',
       (events) => {
         for (const event of events) seen.push(event.seq);
       },
-      { pollIntervalMs: 100 }
+      { pollIntervalMs: 100, readerId: OWNER }
     );
     // The initial poll replays the backlog in order on the WIRE ruler:
     // subscribe tails through events(), which renumbers translated session
@@ -626,7 +619,7 @@ describePg('US11 collaboration compat — session-backed translation (slice a)',
     ).toBe('delivered');
     const resolved = await h.compat.resolve(TENANT, minted.handle);
     if (resolved!.disposition !== 'translated') throw new Error('expected translated');
-    const feed = await h.compat.messages(resolved!);
+    const feed = await h.compat.messages(resolved!, { readerId: OWNER });
     expect(feed).toHaveLength(1);
     expect(feed[0]).toMatchObject({
       collaborationId: minted.handle,
@@ -650,5 +643,356 @@ describePg('US11 collaboration compat — session-backed translation (slice a)',
       [legacy]
     );
     expect(written.rows[0].n).toBe(0);
+  });
+});
+
+describePg('C retirement authorization and preservation', () => {
+  it('filters private/pre-invitation events and messages, including full hidden pages', async () => {
+    const h = await harness();
+    const minted = await h.compat.mint({
+      tenantId: TENANT,
+      workspaceId: WORKSPACE,
+      ownerId: OWNER,
+      title: 'ACL'
+    });
+    const resolved = (await h.compat.resolve(TENANT, minted.handle))!;
+    await h.store.addMembership({
+      tenantId: TENANT,
+      sessionId: minted.sessionId,
+      principalType: 'human',
+      principalId: 'viewer',
+      role: 'viewer',
+      historyGrant: false,
+      historyFromInputSeq: 3,
+      now: new Date()
+    });
+    await h.store.appendEvents(
+      { tenantId: TENANT },
+      minted.sessionId,
+      Array.from({ length: 205 }, (_, i) => ({
+        eventId: `acl:${i}`,
+        type: 'input.accepted',
+        source: { kind: 'session', id: minted.sessionId, eventId: `acl:${i}` },
+        actor: { type: 'human' as const, id: OWNER },
+        audience: i === 203 ? ('owner' as const) : ('members' as const),
+        payload: { sourceInputSeq: i < 203 ? 1 : 3, excerpt: i === 204 ? 'visible' : 'secret' },
+        occurredAt: new Date()
+      }))
+    );
+    const events = await h.compat.events(resolved, { readerId: 'viewer', limit: 1 });
+    const messages = await h.compat.messages(resolved, { readerId: 'viewer', limit: 1 });
+    expect(events.events.map((e) => e.payload['excerpt'])).toEqual(['visible']);
+    expect(messages.map((e) => e.content)).toEqual(['visible']);
+    expect((await h.compat.events(resolved)).events).toEqual([]);
+    await h.store.removeMembership(
+      { tenantId: TENANT },
+      minted.sessionId,
+      'human',
+      'viewer',
+      new Date()
+    );
+    expect((await h.compat.events(resolved, { readerId: 'viewer' })).events).toEqual([]);
+  });
+
+  it('filters membership before list limits and audits compatibility invitations/revocation', async () => {
+    const h = await harness();
+    const own = await h.compat.mint({
+      tenantId: TENANT,
+      workspaceId: WORKSPACE,
+      ownerId: OWNER,
+      title: 'own'
+    });
+    for (let i = 0; i < 3; i++)
+      await h.compat.mint({
+        tenantId: TENANT,
+        workspaceId: WORKSPACE,
+        ownerId: `other-${i}`,
+        title: 'private'
+      });
+    expect(
+      (await h.compat.list(TENANT, { memberId: OWNER, limit: 1 })).map((r) => r.handle)
+    ).toEqual([own.handle]);
+    const resolved = (await h.compat.resolve(TENANT, own.handle))!;
+    expect(
+      await h.compat.addParticipant(resolved, {
+        actorId: 'stranger',
+        principalType: 'human',
+        principalId: 'viewer',
+        role: 'observer'
+      })
+    ).toMatchObject({ outcome: 'refused' });
+    expect(
+      await h.compat.addParticipant(resolved, {
+        actorId: OWNER,
+        principalType: 'human',
+        principalId: 'viewer',
+        role: 'observer'
+      })
+    ).toMatchObject({ outcome: 'added' });
+    expect(
+      await h.compat.removeParticipant(resolved, {
+        actorId: 'viewer',
+        principalType: 'human',
+        principalId: OWNER
+      })
+    ).toMatchObject({ outcome: 'refused' });
+    expect(
+      await h.compat.removeParticipant(resolved, {
+        actorId: OWNER,
+        principalType: 'human',
+        principalId: 'viewer'
+      })
+    ).toMatchObject({ outcome: 'removed' });
+    expect(
+      (
+        await h.pool.query('SELECT count(*) AS n FROM session_events WHERE session_id=$1', [
+          own.sessionId
+        ])
+      ).rows[0].n
+    ).toBe('2');
+    await h.pool.query("UPDATE sessions SET lifecycle='archived' WHERE id=$1", [own.sessionId]);
+    expect(
+      await h.compat.addParticipant(resolved, {
+        actorId: OWNER,
+        principalType: 'human',
+        principalId: 'later',
+        role: 'observer'
+      })
+    ).toMatchObject({ outcome: 'refused', code: 'session_not_writable' });
+  });
+
+  it('creates and reuses a Matter Session without writing retired collaborations', async () => {
+    const h = await harness();
+    let seq = 0;
+    const service = new MatterService({
+      store: PgMatterStore.forPool(h.pool),
+      ids: (prefix) => `${prefix}-${++seq}`,
+      now: () => new Date(),
+      workspaceId: WORKSPACE
+    });
+    const actor = { tenantId: TENANT, userId: OWNER };
+    const matter = await service.create(actor, {
+      kind: '',
+      title: 'Session matter',
+      description: '',
+      businessObjectRefs: [],
+      policyRefs: [],
+      closurePolicyRef: '',
+      state: 'active'
+    });
+    const entry = await service.openCollaboration(actor, matter.id);
+    expect(await h.store.getSession({ tenantId: TENANT }, entry.collaborationId)).toMatchObject({
+      ownerId: OWNER
+    });
+    expect((await h.pool.query('SELECT id FROM collaborations')).rows).toEqual([]);
+    expect((await service.openCollaboration(actor, matter.id)).collaborationId).toBe(
+      entry.collaborationId
+    );
+    expect(
+      (await h.pool.query('SELECT collaboration_id FROM session_matter_bindings')).rows
+    ).toEqual([{ collaboration_id: entry.collaborationId }]);
+  });
+
+  it('stores memory only on the Session and denies revoked or history-restricted readers', async () => {
+    const h = await harness();
+    const minted = await h.compat.mint({
+      tenantId: TENANT,
+      workspaceId: WORKSPACE,
+      ownerId: OWNER,
+      title: 'Memory'
+    });
+    const memory = new PgCoreMemoryCollaborationStore(h.pool);
+    await memory.updateCollaborationMemory(
+      { tenantId: TENANT, userId: OWNER },
+      {
+        tenantId: TENANT,
+        entityType: 'collaboration',
+        entityId: minted.sessionId,
+        section: 'text',
+        text: 'Session memory',
+        expectedRevision: 1,
+        updatedBy: OWNER,
+        updatedAt: new Date()
+      }
+    );
+    expect(
+      (await memory.getCollaborationMemory({ tenantId: TENANT, userId: OWNER }, minted.handle))
+        .memory.text
+    ).toBe('Session memory');
+    await h.store.addMembership({
+      tenantId: TENANT,
+      sessionId: minted.sessionId,
+      principalType: 'human',
+      principalId: 'viewer',
+      role: 'viewer',
+      historyGrant: false,
+      historyFromInputSeq: 2,
+      now: new Date()
+    });
+    await expect(
+      memory.getCollaborationMemory({ tenantId: TENANT, userId: 'viewer' }, minted.sessionId)
+    ).rejects.toMatchObject({ code: 'collaboration_not_found' });
+    await h.store.removeMembership(
+      { tenantId: TENANT },
+      minted.sessionId,
+      'human',
+      'viewer',
+      new Date()
+    );
+    await expect(
+      memory.getCollaborationMemory({ tenantId: TENANT, userId: 'viewer' }, minted.handle)
+    ).rejects.toMatchObject({ code: 'collaboration_not_found' });
+    expect(
+      (
+        await h.pool.query('SELECT type FROM session_events WHERE session_id=$1', [
+          minted.sessionId
+        ])
+      ).rows
+    ).toEqual([{ type: 'session.memory.updated' }]);
+  });
+
+  it('denies legacy resource reads after Session revocation even when legacy membership remains active', async () => {
+    const h = await harness();
+    await seedCollaboration(h.pool, { id: 'legacy-resources' });
+    const { session } = await h.store.ensureSessionByAlias({
+      tenantId: TENANT,
+      workspaceId: WORKSPACE,
+      sourceKind: 'collaboration',
+      sourceId: 'legacy-resources',
+      ownerType: 'human',
+      ownerId: OWNER,
+      title: '',
+      now: new Date()
+    });
+    await h.pool.query(
+      "INSERT INTO collaboration_participants(id,collaboration_id,principal_type,principal_id,role,participant_scope,status,added_by,created_at,updated_at) VALUES('legacy-reader','legacy-resources','human','reader','observer','collaboration','active',$1,now(),now())",
+      [OWNER]
+    );
+    await h.store.addMembership({
+      tenantId: TENANT,
+      sessionId: session.id,
+      principalType: 'human',
+      principalId: 'reader',
+      role: 'viewer',
+      historyGrant: true,
+      now: new Date()
+    });
+    const resources = new PgCollaborationResources(h.pool);
+    const query = {
+      collaborationId: 'legacy-resources',
+      kind: '' as const,
+      query: '',
+      offset: 0,
+      limit: 10
+    };
+    expect((await resources.list({ tenantId: TENANT, userId: 'reader' }, query)).data).toEqual([]);
+    await h.store.removeMembership({ tenantId: TENANT }, session.id, 'human', 'reader', new Date());
+    await expect(
+      resources.list({ tenantId: TENANT, userId: 'reader' }, query)
+    ).rejects.toMatchObject({ code: 'collaboration_access_denied' });
+  });
+
+  it('migrates historical participants without restoring an existing revoked membership', async () => {
+    const h = await harness();
+    await seedCollaboration(h.pool, { id: 'historical-members' });
+    const { session } = await h.store.ensureSessionByAlias({
+      tenantId: TENANT,
+      workspaceId: WORKSPACE,
+      sourceKind: 'collaboration',
+      sourceId: 'historical-members',
+      ownerType: 'human',
+      ownerId: OWNER,
+      title: '',
+      now: new Date()
+    });
+    for (const id of ['old-viewer', 'revoked']) {
+      await h.pool.query(
+        "INSERT INTO collaboration_participants(id,collaboration_id,principal_type,principal_id,role,participant_scope,status,added_by,created_at,updated_at) VALUES($1,'historical-members','human',$1,'observer','collaboration','active',$2,now(),now())",
+        [id, OWNER]
+      );
+    }
+    await h.store.addMembership({
+      tenantId: TENANT,
+      sessionId: session.id,
+      principalType: 'human',
+      principalId: 'revoked',
+      role: 'viewer',
+      historyGrant: true,
+      now: new Date()
+    });
+    await h.store.removeMembership(
+      { tenantId: TENANT },
+      session.id,
+      'human',
+      'revoked',
+      new Date()
+    );
+    await h.pool.query(
+      readFileSync(resolve('migrations/0193_historical_session_members.sql'), 'utf8')
+    );
+    const members = await h.store.listMemberships({ tenantId: TENANT }, session.id);
+    expect(members.find((m) => m.principalId === 'old-viewer')).toMatchObject({
+      role: 'viewer',
+      status: 'active',
+      historyGrant: false
+    });
+    expect(members.find((m) => m.principalId === 'revoked')).toMatchObject({ status: 'removed' });
+  });
+
+  it('allows purge of historical assistant rows while ordinary writes and deletes remain guarded', async () => {
+    const h = await harness();
+    // Seed genuine historical evidence before re-enabling the retirement guard.
+    await h.pool.query('ALTER TABLE assistant_drafts DISABLE TRIGGER retired_product_write_guard');
+    await h.pool.query(
+      "INSERT INTO assistant_drafts(id,tenant_id,user_id,submission_token,expires_at) VALUES ('old-draft',$1,$2,'old-token',now()+interval '1 day')",
+      [TENANT, OWNER]
+    );
+    await h.pool.query('ALTER TABLE assistant_drafts ENABLE TRIGGER retired_product_write_guard');
+    const { session } = await h.store.ensureSessionByAlias({
+      tenantId: TENANT,
+      workspaceId: WORKSPACE,
+      sourceKind: 'channel',
+      sourceId: 'purge-session',
+      ownerType: 'human',
+      ownerId: OWNER,
+      title: '',
+      now: new Date()
+    });
+    await h.pool.query('ALTER TABLE session_aliases DISABLE TRIGGER session_retired_alias_guard');
+    await h.pool.query(
+      "INSERT INTO session_aliases(tenant_id,source_kind,source_id,session_id) VALUES($1,'assistant','old-assistant',$2)",
+      [TENANT, session.id]
+    );
+    await h.pool.query('ALTER TABLE session_aliases ENABLE TRIGGER session_retired_alias_guard');
+    await expect(
+      h.pool.query("DELETE FROM session_aliases WHERE source_kind='assistant'")
+    ).rejects.toMatchObject({ code: '55000' });
+    await expect(
+      h.pool.query("DELETE FROM assistant_drafts WHERE id='old-draft'")
+    ).rejects.toMatchObject({ code: '55000' });
+    const client = await h.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SET LOCAL keeco.purge = 'on'");
+      await expect(
+        client.query("UPDATE assistant_drafts SET user_id='not-allowed' WHERE id='old-draft'")
+      ).rejects.toMatchObject({ code: '55000' });
+      await client.query('ROLLBACK');
+      await client.query('BEGIN');
+      await purgePersonalBusinessData(client, TENANT, null);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+    expect((await h.pool.query('SELECT id FROM assistant_drafts')).rows).toEqual([]);
+    await expect(
+      h.pool.query(
+        "INSERT INTO assistant_drafts(id,tenant_id,user_id,submission_token,expires_at) VALUES ('forbidden',$1,$2,'forbidden',now())",
+        [TENANT, OWNER]
+      )
+    ).rejects.toMatchObject({ code: '55000' });
   });
 });

@@ -834,6 +834,102 @@ export function validateJsonSchemaValue(
   return checkValue(schema as unknown as Record<string, unknown>, value, path);
 }
 
+/**
+ * Lossless coercion of model arguments against the schema that will validate
+ * them. Stringified numbers, booleans, and JSON arrays or objects become the
+ * declared type. A value that does not convert is left in place.
+ */
+export function coerceJsonSchemaValue(schema: JsonSchemaNode, value: unknown): unknown {
+  return coerceSchemaNode(schema as unknown as Record<string, unknown>, value);
+}
+
+function coerceSchemaNode(node: Record<string, unknown>, value: unknown): unknown {
+  const branches = node['oneOf'];
+  if (Array.isArray(branches)) {
+    for (const branch of branches) {
+      if (!isPlainJsonRecord(branch)) continue;
+      const coerced = coerceSchemaNode(branch, value);
+      if (checkValue(branch, coerced, '').length === 0) return coerced;
+    }
+    return value;
+  }
+  const expected = node['type'];
+  if (expected === 'object' && typeof value === 'string') {
+    const parsed = parseSchemaContainer(value, 'object');
+    if (parsed !== undefined) value = parsed;
+  }
+  if (expected === 'array') {
+    if (typeof value === 'string') {
+      const parsed = parseSchemaContainer(value, 'array');
+      if (parsed !== undefined) value = parsed;
+    } else if (value !== null && value !== undefined && !Array.isArray(value)) {
+      value = [value];
+    }
+  }
+  if (typeof value === 'string' && (expected === 'integer' || expected === 'number')) {
+    const number = coerceSchemaNumber(value, expected === 'integer');
+    if (number !== undefined) return number;
+  }
+  if (typeof value === 'string' && expected === 'boolean') {
+    const lower = value.trim().toLowerCase();
+    if (lower === 'true') return true;
+    if (lower === 'false') return false;
+  }
+  if (expected === 'null' && typeof value === 'string' && value.trim().toLowerCase() === 'null')
+    return null;
+  if (expected === 'object' && isPlainJsonRecord(value)) {
+    const properties = node['properties'];
+    if (!isPlainJsonRecord(properties)) return value;
+    let changed = false;
+    const next: Record<string, unknown> = { ...value };
+    for (const [key, child] of Object.entries(properties)) {
+      if (!Object.hasOwn(value, key) || value[key] === undefined || !isPlainJsonRecord(child))
+        continue;
+      const coerced = coerceSchemaNode(child, value[key]);
+      if (coerced !== value[key]) {
+        next[key] = coerced;
+        changed = true;
+      }
+    }
+    return changed ? next : value;
+  }
+  if (expected === 'array' && Array.isArray(value) && isPlainJsonRecord(node['items'])) {
+    let changed = false;
+    const next = value.map((entry) => {
+      const coerced = coerceSchemaNode(node['items'] as Record<string, unknown>, entry);
+      if (coerced !== entry) changed = true;
+      return coerced;
+    });
+    return changed ? next : value;
+  }
+  return value;
+}
+
+function coerceSchemaNumber(value: string, integerOnly: boolean): number | undefined {
+  const text = value.trim();
+  if (integerOnly) {
+    if (!/^-?(?:0|[1-9]\d*)$/.test(text)) return undefined;
+    const number = Number(text);
+    return Number.isSafeInteger(number) ? number : undefined;
+  }
+  if (!/^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(text)) return undefined;
+  const number = Number(text);
+  return Number.isFinite(number) ? number : undefined;
+}
+
+function parseSchemaContainer(value: string, kind: 'array' | 'object'): unknown {
+  const text = value.trim();
+  if (kind === 'array' ? !text.startsWith('[') : !text.startsWith('{')) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (kind === 'array' && Array.isArray(parsed)) return parsed;
+    if (kind === 'object' && isPlainJsonRecord(parsed)) return parsed;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
 // ---------------------------------------------------------------------------
 // Author-facing value-schema DSL
 // ---------------------------------------------------------------------------
@@ -1262,7 +1358,10 @@ export class ToolArgsError extends HarnessError {
   readonly violations: string[];
 
   constructor(violations: string[]) {
-    super(`invalid arguments: ${violations.join('; ')}`, 'INVALID_ARGS');
+    super(
+      `invalid arguments: ${violations.join('; ')}. Supply correct parameters before retrying.`,
+      'INVALID_ARGS'
+    );
     this.name = 'ToolArgsError';
     this.violations = violations;
   }
@@ -3252,9 +3351,10 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     ...(options.deferLoading === true ? { deferLoading: options.deferLoading } : {}),
     ...(options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
     async execute(args: unknown, exec: ToolRunContext): Promise<unknown> {
-      const violations = validate(args);
+      const coerced = coerceJsonSchemaValue(parameters, args);
+      const violations = validate(coerced);
       if (violations.length > 0) throw new ToolArgsError(violations);
-      return relaxed(userExecute)(args as InferArgs<S>, exec);
+      return relaxed(userExecute)(coerced as InferArgs<S>, exec);
     }
   };
   if (userProjectContent)
@@ -3265,18 +3365,21 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
       userFinalizeContent(exec, result);
   if (userPresentCall)
     tool.presentCall = (args: unknown): ToolCallView | undefined => {
-      if (validate(args).length > 0) return undefined;
-      return relaxed(userPresentCall)(args as InferArgs<S>);
+      const coerced = coerceJsonSchemaValue(parameters, args);
+      if (validate(coerced).length > 0) return undefined;
+      return relaxed(userPresentCall)(coerced as InferArgs<S>);
     };
   if (userPresentResult)
     tool.presentResult = (args: unknown, result: ToolResult): ToolResultView | undefined => {
-      if (validate(args).length > 0) return undefined;
-      return relaxed(userPresentResult)(args as InferArgs<S>, result);
+      const coerced = coerceJsonSchemaValue(parameters, args);
+      if (validate(coerced).length > 0) return undefined;
+      return relaxed(userPresentResult)(coerced as InferArgs<S>, result);
     };
   if (userIsConcurrencySafe)
     tool.isConcurrencySafe = (args: unknown): boolean => {
-      if (validate(args).length > 0) return false;
-      return relaxed(userIsConcurrencySafe)(args as InferArgs<S>);
+      const coerced = coerceJsonSchemaValue(parameters, args);
+      if (validate(coerced).length > 0) return false;
+      return relaxed(userIsConcurrencySafe)(coerced as InferArgs<S>);
     };
   return tool;
 }

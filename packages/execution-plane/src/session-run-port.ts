@@ -2,6 +2,7 @@ import type { SessionDocumentReference } from '@keeco/contracts';
 import { verifySessionDocumentReferences } from './session-document-context.js';
 import {
   isBindingIntact,
+  buildExecutionBinding,
   SessionRunAdmissionError,
   type AgentRunService,
   type ExecutionBinding,
@@ -96,14 +97,15 @@ export interface LaneOnBehalfOf {
 export function createAgentRunSessionExecutionPort(options: {
   runs: AgentRunService;
   graphRuns?: () => AgentRunService | null;
-  runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>;
+  runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'reserveChildBudget'>;
   workspaceId: string;
   nativeTools: readonly string[];
   steer?: SteerDeliveryPort;
   messages?: Pick<
     import('./session-messages.js').PgSessionModelMessages,
     'reconcile' | 'getMessage' | 'getCall'
-  >;
+  > &
+    Partial<Pick<import('./session-messages.js').PgSessionModelMessages, 'createContextReader'>>;
   knowledge?: SessionKnowledgePort;
   resolveAgent?: (
     tenantId: string,
@@ -390,9 +392,41 @@ export function createAgentRunSessionExecutionPort(options: {
         return { ok: false, reason: 'agent_publication_controls_plugin_selection' };
       if (agent && input.skills?.length)
         return { ok: false, reason: 'agent_publication_controls_skill_selection' };
+      let inheritedOptions = target?.input.sessionContext?.executionOptions;
+      if (
+        !inheritedOptions &&
+        target &&
+        input.sessionId &&
+        options.session &&
+        (input.parentRunId || input.continuationRunId)
+      ) {
+        const sequence =
+          target.input.sessionContext?.answeringInputSeq ??
+          target.input.sessionContext?.sourceInputSeq;
+        if (sequence !== undefined && sequence > 0) {
+          const recorded = (
+            await options.session.admission.listInputs(
+              { tenantId: principal.tenantId },
+              input.sessionId,
+              { afterSeq: sequence - 1, limit: 1 }
+            )
+          )[0];
+          if (recorded?.inputSeq === sequence)
+            inheritedOptions = (
+              recorded.authorityCeiling as {
+                executionOptions?: import('@keeco/session').SessionExecutionOptions;
+              } | null
+            )?.executionOptions;
+        }
+      }
+      const executionOptions = {
+        ...(target?.input.approvalMode ? { approvalMode: target.input.approvalMode } : {}),
+        ...inheritedOptions,
+        ...input.executionOptions
+      };
       const result = await runs.prepareSessionExecution(
         {
-          ...input.executionOptions,
+          ...executionOptions,
           idempotencyKey: input.idempotencyKey,
           prompt: input.prompt,
           ...(inherited && !freshAgent
@@ -413,7 +447,13 @@ export function createAgentRunSessionExecutionPort(options: {
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
       return {
         ok: true,
-        executionBinding: result.binding,
+        executionBinding: input.parentRunId
+          ? buildExecutionBinding({
+              ...result.binding,
+              tools: result.binding.tools.filter((tool) => tool.capability !== 'session.question')
+            })
+          : result.binding,
+        ...(input.parentRunId || input.continuationRunId ? { executionOptions } : {}),
         ...(documentReferences.length ? { documentReferences } : {}),
         ...(resourceReferences.length ? { resourceReferences } : {}),
         ...(referenceContext ? { referenceContext } : {}),
@@ -424,7 +464,7 @@ export function createAgentRunSessionExecutionPort(options: {
       };
     },
     async submitRun(input) {
-      const saved = (
+      let saved = (
         input.actor.authorityCeiling as { executionBinding?: ExecutionBinding } | undefined
       )?.executionBinding;
       try {
@@ -493,6 +533,12 @@ export function createAgentRunSessionExecutionPort(options: {
             },
             ...(options.messages
               ? {
+                  ...(options.messages.createContextReader
+                    ? {
+                        createContextReader: (tenantId: string, sessionId: string) =>
+                          options.messages!.createContextReader!(tenantId, sessionId)
+                      }
+                    : {}),
                   getMessage: (
                     tenantId: string,
                     sessionId: string,
@@ -514,6 +560,16 @@ export function createAgentRunSessionExecutionPort(options: {
                 beforeInputSeq: accepted!.inputSeq
               });
         const sections = [...built.sections];
+        if (input.runRole === 'child')
+          sections.push({
+            role: 'notice',
+            text: '你正在执行父任务委派的子任务。需要用户澄清时，请在结果中将问题返回父任务，由父任务发起 session.question；不要直接向用户提问。',
+            inputId: null,
+            sourceItemId: null,
+            runId: input.parentRunId ?? null,
+            adoptedByRequest: null,
+            seq: 0
+          });
         if (
           options.session.resources &&
           principal.subject.kind === 'user' &&
@@ -717,16 +773,43 @@ export function createAgentRunSessionExecutionPort(options: {
             seq: 0
           });
         }
+        const answeringInputSeq =
+          accepted?.inputSeq ??
+          (input.parentRunId
+            ? (await options.runStore.getRun(input.parentRunId))?.input.sessionContext
+                ?.answeringInputSeq
+            : undefined);
         snapshot = {
           sessionId: session.id,
           policyRevision: session.policyRevision,
           sourceInputSeq: position.historyFromInputSeq || 1,
+          ...(answeringInputSeq !== undefined ? { answeringInputSeq } : {}),
+          ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
+          executionOptions: structuredClone(
+            (
+              input.actor.authorityCeiling as
+                { executionOptions?: import('@keeco/session').SessionExecutionOptions } | undefined
+            )?.executionOptions ?? { approvalMode: 'on_demand' as const }
+          ),
           digest: createHash('sha256').update(JSON.stringify(sections)).digest('hex'),
           sections
         };
       }
       let result: Awaited<ReturnType<AgentRunService['submit']>>;
       try {
+        if (input.runRole === 'child' && input.parentRunId) {
+          const reservation = await options.runStore.reserveChildBudget?.(
+            principalOf(input.actor).tenantId,
+            input.parentRunId,
+            input.inputId,
+            saved.budget,
+            new Date()
+          );
+          if (!reservation || !snapshot)
+            return { outcome: 'refused', reason: 'parent_budget_unavailable' };
+          saved = buildExecutionBinding({ ...saved, budget: reservation.budget });
+          if (reservation.deadlineAt !== null) snapshot.budgetDeadlineAt = reservation.deadlineAt;
+        }
         const executor = saved.graph ? options.graphRuns?.() : runs;
         if (!executor) return { outcome: 'refused', reason: 'graph_execution_unavailable' };
         result = await executor.submit(
@@ -734,6 +817,7 @@ export function createAgentRunSessionExecutionPort(options: {
             idempotencyKey: input.idempotencyKey,
             prompt: input.prompt,
             tools: saved.tools.map((t) => t.capability),
+            ...(input.runRole === 'child' ? { budget: saved.budget } : {}),
             ...((
               input.actor.authorityCeiling as
                 { executionOptions?: import('@keeco/session').SessionExecutionOptions } | undefined
@@ -795,6 +879,7 @@ export function createAgentRunSessionExecutionPort(options: {
                   itemId: eventId,
                   payload: {
                     sourceInputSeq: captured.sourceInputSeq,
+                    answeringInputSeq: captured.answeringInputSeq,
                     tool: 'knowledge.retrieve',
                     status: 'succeeded',
                     detail: JSON.stringify(source),
@@ -824,6 +909,7 @@ export function createAgentRunSessionExecutionPort(options: {
                 runId: result.run.id,
                 digest: captured.digest,
                 sourceInputSeq: captured.sourceInputSeq,
+                answeringInputSeq: captured.answeringInputSeq,
                 policyRevision: captured.policyRevision,
                 sectionCount: captured.sections.length
               },

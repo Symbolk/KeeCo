@@ -18,6 +18,7 @@ export interface RunSettlementFacts {
   /** Native dispatch receipts already project each actual reply. */
   readonly modelMessageProjection?: boolean;
   readonly sourceInputSeq?: number;
+  readonly answeringInputSeq?: number;
   /** Authoritative adoption evidence when available. An empty list means
    * queued inputs did not reach model processing, even if delivery was ACKed. */
   readonly adoptedSteerInputIds?: readonly string[];
@@ -74,7 +75,7 @@ export class SessionRunProjection {
    * - the input this run claimed walks the FULL chain (runtime_received →
    *   applied → processed) — never a shortcut that fakes processing (R05);
    * - steer-pending inputs aimed at this run can never apply — they settle as
-   *   rejected with `target_settled`, not silently dropped (S06/T3);
+   *   queued for the next turn with their original authority (S06/T3);
    * - a steer this run ADOPTED (delivered into the fenced input protocol)
    *   completes with the run: the settlement accounts for every delivered
    *   input, so its evidence converges instead of dangling forever;
@@ -102,7 +103,14 @@ export class SessionRunProjection {
         // The full three-step chain; each step no-ops when its predecessor
         // state is absent (already advanced), so replays are safe.
         await this.admission.markInputEvidence(scope, sessionId, input.id, 'applied', {}, now);
-        await this.admission.markInputEvidence(scope, sessionId, input.id, 'processed', {}, now);
+        await this.admission.markInputEvidence(
+          scope,
+          sessionId,
+          input.id,
+          facts.status === 'succeeded' ? 'processed' : facts.status,
+          facts.failure ? { blockedReason: facts.failure.code } : {},
+          now
+        );
       }
       const adopted = input.claim as { adoptedByRun?: string } | null;
       const hasAdoption =
@@ -124,7 +132,14 @@ export class SessionRunProjection {
           now
         );
         await this.admission.markInputEvidence(scope, sessionId, input.id, 'applied', {}, now);
-        await this.admission.markInputEvidence(scope, sessionId, input.id, 'processed', {}, now);
+        await this.admission.markInputEvidence(
+          scope,
+          sessionId,
+          input.id,
+          facts.status === 'succeeded' ? 'processed' : facts.status,
+          facts.failure ? { blockedReason: facts.failure.code } : {},
+          now
+        );
         continue;
       }
       if (
@@ -137,7 +152,14 @@ export class SessionRunProjection {
         // The adopting run settled; the settlement accounts for the input it
         // adopted. Same no-op chain semantics as the claimed branch above.
         await this.admission.markInputEvidence(scope, sessionId, input.id, 'applied', {}, now);
-        await this.admission.markInputEvidence(scope, sessionId, input.id, 'processed', {}, now);
+        await this.admission.markInputEvidence(
+          scope,
+          sessionId,
+          input.id,
+          facts.status === 'succeeded' ? 'processed' : facts.status,
+          facts.failure ? { blockedReason: facts.failure.code } : {},
+          now
+        );
       }
       if (
         input.kind === 'steer' &&
@@ -148,18 +170,30 @@ export class SessionRunProjection {
           scope,
           sessionId,
           input.id,
-          'rejected',
-          { blockedReason: 'target_settled' },
+          'queued',
+          { blockedReason: 'target_settled_queued' },
           now
         );
         await this.store.appendEvents(scope, sessionId, [
           {
-            eventId: `input:${input.id}:rejected`,
-            type: 'input.rejected',
-            source: { kind: 'session', id: sessionId, eventId: `input:${input.id}:rejected` },
+            eventId: `input:${input.id}:settlement-queued`,
+            type: 'input.queued',
+            source: {
+              kind: 'session',
+              id: sessionId,
+              eventId: `input:${input.id}:settlement-queued`
+            },
             actor: PROJECTION_ACTOR,
             itemId: `input:${input.id}`,
-            payload: { inputId: input.id, reason: 'target_settled', runId: facts.runId },
+            payload: {
+              inputId: input.id,
+              inputSeq: input.inputSeq,
+              sourceInputSeq: input.inputSeq,
+              status: 'queued',
+              kind: 'queue',
+              reason: 'target_settled_queued',
+              runId: facts.runId
+            },
             occurredAt: now
           }
         ]);
@@ -179,6 +213,7 @@ export class SessionRunProjection {
           runId: facts.runId,
           runRole: facts.runRole,
           sourceInputSeq: facts.sourceInputSeq ?? null,
+          answeringInputSeq: facts.answeringInputSeq ?? null,
           status: facts.status,
           ...(facts.modelMessageProjection ? { modelMessageProjection: true } : {}),
           ...(facts.output !== undefined && facts.output !== null

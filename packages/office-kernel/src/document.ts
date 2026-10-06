@@ -1,4 +1,6 @@
 import { bytesEqual, utf8Decode, utf8Encode } from './bytes.js';
+import { coerceCommands } from './coerce-commands.js';
+import { standardizeCommands } from './standardize-commands.js';
 import { validateCommands } from './validate-command.js';
 import type { KernelHost } from './host.js';
 import {
@@ -904,9 +906,10 @@ function assertTextFits(
 
 export function applyCommands(
   opened: OpenedDocument,
-  commands: DocumentCommand[],
+  requested: DocumentCommand[],
   host: KernelHost
 ): EditCandidate {
+  const commands = standardizeCommands(coerceCommands(requested));
   validateCommands(commands);
   const parts = new Map(opened.parts);
   const inverse: DocumentCommand[] = [];

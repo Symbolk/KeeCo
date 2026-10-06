@@ -36,7 +36,13 @@ const forkRequestSchema = z.strictObject({
   creationToken: z.string().min(16).max(200),
   title: z.string().trim().min(1).max(200).optional(),
   throughSeq: z.number().int().nonnegative().optional(),
-  contextRef: z.string().min(1).max(300).optional()
+  contextRef: z.string().min(1).max(300).optional(),
+  fromTurn: z
+    .strictObject({
+      inputSeq: z.number().int().positive(),
+      placement: z.enum(['after', 'before'])
+    })
+    .optional()
 });
 
 const branchAdoptRequestSchema = z.strictObject({
@@ -275,7 +281,8 @@ export function registerSessionMemberRoutes(
       creationToken: parsed.data.creationToken,
       ...(parsed.data.title !== undefined ? { title: parsed.data.title } : {}),
       ...(parsed.data.throughSeq !== undefined ? { throughSeq: parsed.data.throughSeq } : {}),
-      ...(parsed.data.contextRef !== undefined ? { contextRef: parsed.data.contextRef } : {})
+      ...(parsed.data.contextRef !== undefined ? { contextRef: parsed.data.contextRef } : {}),
+      ...(parsed.data.fromTurn !== undefined ? { fromTurn: parsed.data.fromTurn } : {})
     });
     if (result.outcome === 'refused') {
       const status =
@@ -385,6 +392,41 @@ export function registerSessionMemberRoutes(
       }))
     });
   });
+
+  app.post(
+    '/api/v1/sessions/:sessionId/questions/:questionId/abandon-follow-up',
+    async (request, reply) => {
+      const actor = requireActor(request, reply);
+      if ('status' in actor) return reply;
+      const { sessionId, questionId } = request.params as { sessionId: string; questionId: string };
+      const abandoned = await delegation.abandonFollowUp(
+        { tenantId: tenantOf(actor) },
+        actor,
+        sessionId,
+        questionId
+      );
+      return reply.code(abandoned ? 200 : 409).send({ abandoned });
+    }
+  );
+
+  app.post(
+    '/api/v1/sessions/:sessionId/delegations/:delegationId/abandon',
+    async (request, reply) => {
+      const actor = requireActor(request, reply);
+      if ('status' in actor) return reply;
+      const { sessionId, delegationId } = request.params as {
+        sessionId: string;
+        delegationId: string;
+      };
+      const abandoned = await delegation.abandonDelegation(
+        { tenantId: tenantOf(actor) },
+        actor,
+        sessionId,
+        delegationId
+      );
+      return reply.code(abandoned ? 200 : 409).send({ abandoned });
+    }
+  );
 
   app.post('/api/v1/sessions/:sessionId/questions/:questionId/answers', async (request, reply) => {
     const actor = requireActor(request, reply);

@@ -1,5 +1,6 @@
 import { ChannelError, type ChannelProvider, validChannelProvider } from './types.js';
 import type { OutboundSender } from './outbound.js';
+import type { ChannelCapabilities } from './content.js';
 
 /**
  * Channel registry (P15 batch 3), ported from the legacy Go
@@ -71,6 +72,7 @@ export interface ChannelAdapter {
   readonly provider: ChannelProvider;
   readonly decoder?: ChannelEventDecoder;
   readonly sender?: OutboundSender;
+  readonly capabilities?: ChannelCapabilities;
 }
 
 function isVerifier(
@@ -83,6 +85,7 @@ function isVerifier(
 export class ChannelRegistry {
   private readonly decoders = new Map<ChannelProvider, ChannelEventDecoder>();
   private readonly senderMap = new Map<ChannelProvider, OutboundSender>();
+  private readonly capabilityMap = new Map<ChannelProvider, ChannelCapabilities>();
 
   constructor(adapters: readonly ChannelAdapter[] = []) {
     for (const adapter of adapters) this.register(adapter);
@@ -96,17 +99,23 @@ export class ChannelRegistry {
       throw new ChannelError('channel_unavailable', 'messaging: channel is unavailable');
     if (adapter.decoder) this.decoders.set(adapter.provider, adapter.decoder);
     if (adapter.sender) this.senderMap.set(adapter.provider, adapter.sender);
+    if (adapter.capabilities) this.capabilityMap.set(adapter.provider, adapter.capabilities);
     let removed = false;
     return () => {
       if (removed) return;
       removed = true;
       this.decoders.delete(adapter.provider);
       this.senderMap.delete(adapter.provider);
+      this.capabilityMap.delete(adapter.provider);
     };
   }
 
   sender(provider: ChannelProvider): OutboundSender | null {
     return this.senderMap.get(provider) ?? null;
+  }
+
+  capabilities(provider: ChannelProvider): ChannelCapabilities | null {
+    return this.capabilityMap.get(provider) ?? null;
   }
 
   /** Legacy Decoder: nil-safe lookup. */

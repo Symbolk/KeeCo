@@ -9,9 +9,7 @@ describe('ProductSurfaceNavigation', () => {
     render(<ProductSurfaceNavigation current="profile" locale="zh-CN" />);
 
     const navigation = screen.getByRole('navigation', { name: '网站功能导航' });
-    expect(within(navigation).getByRole('link', { name: '桌面' }).getAttribute('href')).toBe(
-      '/'
-    );
+    expect(within(navigation).getByRole('link', { name: '桌面' }).getAttribute('href')).toBe('/');
     expect(within(navigation).getByRole('link', { name: '个人中心' }).getAttribute('href')).toBe(
       '/profile'
     );

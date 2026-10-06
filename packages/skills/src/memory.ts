@@ -65,11 +65,11 @@ export class InMemorySkillStore implements SkillStore {
     return null;
   }
 
-  async listSkills(tenantId: string, limit: number): Promise<SkillRecord[]> {
+  async listSkills(tenantId: string, limit: number, offset = 0): Promise<SkillRecord[]> {
     return [...this.skills.values()]
       .filter((skill) => skill.tenantId === tenantId)
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id))
-      .slice(0, limit)
+      .slice(offset, offset + limit)
       .map(clone);
   }
 

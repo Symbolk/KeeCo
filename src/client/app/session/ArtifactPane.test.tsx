@@ -204,7 +204,7 @@ describe('ArtifactPane', () => {
     fireEvent.click(within(detail).getByRole('button', { name: '返回产物列表' }));
     expect(screen.getByRole('region', { name: '产物列表' })).toBeTruthy();
   });
-  it('opens the file requested from a timeline card at its latest result', async () => {
+  it('opens an unversioned file request at its latest result', async () => {
     vi.mocked(describeSessionResource).mockImplementation(async (_session, resourceId) => ({
       name: resourceId === 'document:doc' ? '数据.xlsx' : '演示.pptx',
       contentLength: 10,
@@ -216,6 +216,53 @@ describe('ArtifactPane', () => {
     expect(await screen.findByRole('region', { name: '数据.xlsx' })).toBeTruthy();
     expect(describeSessionResource).toHaveBeenCalledWith('session', 'document:doc', 'v2');
     expect(describeSessionResource).not.toHaveBeenCalledWith('session', 'document:doc', 'v1');
+  });
+  it('pins historical Office downloads and references without presenting the current editor as that revision', async () => {
+    vi.mocked(describeSessionResource).mockResolvedValue({
+      name: '报告.docx',
+      documentId: 'doc',
+      contentLength: 100,
+      digest: 'digest'
+    });
+    vi.mocked(downloadSessionResource).mockResolvedValue();
+    const onReference = vi.fn();
+    const { rerender } = render(
+      <ArtifactPane
+        artifacts={[artifact('v1'), artifact('v6')]}
+        focus={{ resourceId: 'document:doc', versionRef: 'v1', key: 1 }}
+        onReference={onReference}
+      />
+    );
+    expect(await screen.findByText(/版本 1 · 历史产物/)).toBeTruthy();
+    await screen.findByText(/历史 Office 产物请下载查看/);
+    expect(screen.queryByRole('region', { name: '文档编辑器' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '下载' }));
+    await waitFor(() =>
+      expect(downloadSessionResource).toHaveBeenCalledWith('session', 'document:doc', 'v1')
+    );
+    fireEvent.click(screen.getByRole('button', { name: '继续修改' }));
+    expect(onReference).toHaveBeenCalledWith({ resourceId: 'document:doc', versionRef: 'v1' });
+    rerender(
+      <ArtifactPane
+        artifacts={[artifact('v6'), artifact('v1')]}
+        focus={{ resourceId: 'document:doc', versionRef: 'v6', key: 2 }}
+      />
+    );
+    expect(await screen.findByRole('region', { name: '文档编辑器' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '下载' }));
+    await waitFor(() =>
+      expect(downloadSessionResource).toHaveBeenLastCalledWith('session', 'document:doc', 'v6')
+    );
+  });
+  it('does not silently substitute the current file for an unavailable pinned revision', async () => {
+    render(
+      <ArtifactPane
+        artifacts={[artifact('v6')]}
+        focus={{ resourceId: 'document:doc', versionRef: 'v1', key: 1 }}
+      />
+    );
+    expect((await screen.findByRole('alert')).textContent).toContain('所选产物版本当前不可读取');
+    expect(screen.queryByRole('button', { name: '下载' })).toBeNull();
   });
   it('previews an Office file inline when the document workspace is not open', async () => {
     vi.mocked(describeSessionResource).mockResolvedValue({

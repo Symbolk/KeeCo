@@ -2,9 +2,10 @@ import type { Pool, QueryResultRow } from 'pg';
 import { ChannelError, type ChannelProvider } from './types.js';
 
 /**
- * Channel credentials plane (P19 batches 34/35). Provider integration
- * secrets live in the database (migrations 0070+0071), one row per
- * (tenant, provider) — the full legacy webhook material: app identity,
+ * Historical channel credential rows (P19 batches 34/35, migrations
+ * 0070+0071). New configuration is a plugin grant in credential_records.
+ * This reader still opens a plaintext row when no grant is stored: one row
+ * per (tenant, provider) — the full legacy webhook material: app identity,
  * verification token, encrypt key, bot open id, group-admission policy and
  * the signature timestamp window. The webhook ingress carries no tenant
  * context before identity binding, so the decoder resolves the single

@@ -90,7 +90,11 @@ export function CompactFilesBrowser({
             ))}
         </nav>
         {section === 'self' ? (
-          <div className="compact-files-views tm-option-switch" role="group" aria-label="文件显示方式">
+          <div
+            className="compact-files-views tm-option-switch"
+            role="group"
+            aria-label="文件显示方式"
+          >
             <button
               type="button"
               aria-label="平铺视图"

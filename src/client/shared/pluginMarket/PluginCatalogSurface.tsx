@@ -38,6 +38,7 @@ import {
 } from '../api';
 import { queryKeys } from '../hooks';
 import { CatalogItem } from '../ui/CatalogItem';
+import { useEditableInputValue } from '../ui/useEditableInputValue';
 import { PluginStatus, pluginCategoryName } from './PluginVisual';
 import { PluginContractFilter, pluginContractSearchText } from './PluginContractFilter';
 import './pluginCatalogSurface.css';
@@ -170,6 +171,9 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
         .map((category) => ({ value: category, label: categoryLabel(category) }))
     ];
   }, [catalogQuery.data?.items, selectedCategory]);
+  const searchParam =
+    params.get(searchKey) ?? params.get(searchKey === 'keyword' ? 'q' : 'keyword') ?? '';
+  const searchField = useEditableInputValue(searchParam, (next) => updateFilter(searchKey, next));
 
   return (
     <section
@@ -181,12 +185,12 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
           className="plugin-catalog-search"
           allowClear
           prefix={<Search size={18} strokeWidth={1.75} />}
-          value={
-            params.get(searchKey) ?? params.get(searchKey === 'keyword' ? 'q' : 'keyword') ?? ''
-          }
+          value={searchField.value}
           placeholder="搜索名称、用途、提供方或合同"
           aria-label="搜索插件"
-          onChange={(event) => updateFilter(searchKey, event.target.value)}
+          onChange={searchField.onChange}
+          onCompositionStart={searchField.onCompositionStart}
+          onCompositionEnd={searchField.onCompositionEnd}
         />
         <div className="plugin-catalog-layout tm-option-switch" role="group" aria-label="插件布局">
           <button

@@ -242,9 +242,7 @@ export default function ForkPane({
           </p>
         </div>
       ) : null}
-      {adoptError ? (
-        <p role="alert">{adoptError}</p>
-      ) : null}
+      {adoptError ? <p role="alert">{adoptError}</p> : null}
     </section>
   );
 }

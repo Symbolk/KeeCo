@@ -232,10 +232,10 @@ FROM matters matter
 JOIN matter_members matter_member
   ON matter_member.tenant_id=matter.tenant_id
  AND matter_member.matter_id=matter.id
-JOIN collaborations collaboration
+JOIN sessions collaboration
   ON collaboration.tenant_id=matter.tenant_id AND collaboration.id=$4
-JOIN collaboration_participants collaboration_member
-  ON collaboration_member.collaboration_id=collaboration.id
+JOIN session_memberships collaboration_member
+  ON collaboration_member.session_id=collaboration.id AND collaboration_member.tenant_id=collaboration.tenant_id
 WHERE matter.tenant_id=$1 AND matter.id=$3
   AND matter.accountable_owner_type='human'
   AND matter.accountable_owner_id=$2
@@ -243,16 +243,15 @@ WHERE matter.tenant_id=$1 AND matter.id=$3
   AND matter_member.role='owner' AND matter_member.status='active'
   AND collaboration_member.principal_type='human'
   AND collaboration_member.principal_id=$2
-  AND collaboration_member.participant_scope='collaboration'
   AND collaboration_member.status='active'
 FOR UPDATE OF matter`;
 
-const INSERT_COLLABORATION_MATTER_BINDING_SQL = `INSERT INTO collaboration_matter_bindings(
+const INSERT_COLLABORATION_MATTER_BINDING_SQL = `INSERT INTO session_matter_bindings(
   id,tenant_id,collaboration_id,matter_id,state,
   created_by_type,created_by_id,created_at,row_version
 ) VALUES($1,$2,$3,$4,'active',$5,$6,$7,1)`;
 
-const REMOVE_COLLABORATION_MATTER_BINDING_SQL = `UPDATE collaboration_matter_bindings
+const REMOVE_COLLABORATION_MATTER_BINDING_SQL = `UPDATE session_matter_bindings
 SET state='removed',removed_by_type='human',removed_by_id=$2,removed_at=$5,
     row_version=row_version+1
 WHERE tenant_id=$1 AND collaboration_id=$3 AND matter_id=$4 AND state='active'
@@ -295,10 +294,10 @@ const COLLABORATION_MATTER_CONTEXT_SQL = `SELECT
   binding.created_by_id AS binding_created_by_id,
   binding.created_at AS binding_created_at,
   ${ACTIVE_GOAL_BINDINGS_COUNT_SQL} AS active_goal_bindings
-FROM collaborations collaboration
-JOIN collaboration_participants collaboration_member
-  ON collaboration_member.collaboration_id=collaboration.id
-JOIN collaboration_matter_bindings binding
+FROM sessions collaboration
+JOIN session_memberships collaboration_member
+  ON collaboration_member.session_id=collaboration.id AND collaboration_member.tenant_id=collaboration.tenant_id
+JOIN session_matter_bindings binding
   ON binding.tenant_id=collaboration.tenant_id
  AND binding.collaboration_id=collaboration.id AND binding.state='active'
 JOIN matters matter
@@ -331,7 +330,6 @@ LEFT JOIN LATERAL (
 WHERE collaboration.tenant_id=$1 AND collaboration.id=$3
   AND collaboration_member.principal_type='human'
   AND collaboration_member.principal_id=$2
-  AND collaboration_member.participant_scope='collaboration'
   AND collaboration_member.status='active'
   AND matter_member.principal_type='human' AND matter_member.principal_id=$2
   AND matter_member.status='active'
@@ -511,14 +509,14 @@ LIMIT $8`;
 
 const GET_ACCESSIBLE_MATTER_SUMMARY_SQL = `${ACCESSIBLE_MATTER_SUMMARY_SQL} AND matter.id=$3`;
 
-const CAPTURE_MEMBERSHIP_SQL = `SELECT 1 FROM collaboration_participants participant
-JOIN collaborations collaboration ON collaboration.id=participant.collaboration_id
-WHERE collaboration.tenant_id=$1 AND participant.collaboration_id=$2 AND participant.principal_type='human'
-  AND participant.principal_id=$3 AND participant.participant_scope='collaboration' AND participant.status='active'
+const CAPTURE_MEMBERSHIP_SQL = `SELECT 1 FROM session_memberships participant
+JOIN sessions collaboration ON collaboration.id=participant.session_id AND collaboration.tenant_id=participant.tenant_id
+WHERE collaboration.tenant_id=$1 AND participant.session_id=$2 AND participant.principal_type='human'
+  AND participant.principal_id=$3 AND participant.status='active'
 FOR SHARE OF participant`;
 
-const CAPTURE_SOURCE_RUN_SQL = `SELECT 1 FROM collaboration_runs
-WHERE tenant_id=$1 AND id=$2 AND collaboration_id=$3`;
+const CAPTURE_SOURCE_RUN_SQL = `SELECT 1 FROM agent_runs
+WHERE tenant_id=$1 AND id=$2 AND session_id=$3`;
 
 const INSERT_CAPTURE_REQUEST_SQL = `INSERT INTO matter_capture_requests(tenant_id,user_id,request_key,request_digest)
 VALUES($1,$2,$3,$4) ON CONFLICT(tenant_id,user_id,request_key) DO NOTHING`;
@@ -532,58 +530,48 @@ WHERE tenant_id=$1 AND user_id=$2 AND request_key=$3`;
 const ENTRY_ADVISORY_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtextextended(json_build_array('matter-collaboration-entry',$1::text,$2::text)::text,0))`;
 
 const SELECT_MATTER_ENTRY_COLLABORATION_SQL = `SELECT collaboration.id
-FROM collaborations collaboration
-JOIN collaboration_matter_bindings binding
+FROM sessions collaboration
+JOIN session_matter_bindings binding
   ON binding.tenant_id=collaboration.tenant_id AND binding.collaboration_id=collaboration.id
-JOIN collaboration_participants member
-  ON member.collaboration_id=collaboration.id
+JOIN session_memberships member
+  ON member.session_id=collaboration.id AND member.tenant_id=collaboration.tenant_id
 WHERE collaboration.tenant_id=$1 AND binding.matter_id=$3 AND binding.state='active'
-  AND collaboration.kind IN ('personal','group') AND collaboration.purpose='general'
+  AND collaboration.lifecycle='open'
   AND member.principal_type='human' AND member.principal_id=$2 AND member.status='active'
-  AND member.participant_scope='collaboration'
-  AND member.role IN ('owner','coordinator','contributor','reviewer','observer')
+  AND member.role IN ('owner','editor','reviewer','viewer')
   AND EXISTS (SELECT 1 FROM matter_members access
     WHERE access.tenant_id=$1 AND access.matter_id=$3
       AND access.principal_type='human' AND access.principal_id=$2 AND access.status='active')
-  AND NOT EXISTS (
-    SELECT 1 FROM collaboration_runs run
-    WHERE run.tenant_id=collaboration.tenant_id AND run.collaboration_id=collaboration.id
-      AND run.status NOT IN ('succeeded','partial','failed','cancelled')
-      AND NOT EXISTS (SELECT 1 FROM matter_run_contexts context
-        WHERE context.tenant_id=run.tenant_id AND context.collaboration_run_id=run.id
-          AND context.collaboration_id=run.collaboration_id AND context.matter_id=$3)
-  )
-ORDER BY EXISTS (
-  SELECT 1 FROM collaboration_runs run
-  WHERE run.tenant_id=collaboration.tenant_id AND run.collaboration_id=collaboration.id
-    AND run.status NOT IN ('succeeded','partial','failed','cancelled')
-) DESC, collaboration.updated_at DESC, collaboration.id DESC
+ORDER BY collaboration.updated_at DESC, collaboration.id DESC
 LIMIT 1`;
 
-const LOCK_LINKED_COLLABORATIONS_SQL = `SELECT c.id FROM collaborations c
-WHERE c.tenant_id=$1 AND EXISTS (SELECT 1 FROM collaboration_matter_bindings b
+const LOCK_LINKED_COLLABORATIONS_SQL = `SELECT c.id FROM sessions c
+WHERE c.tenant_id=$1 AND EXISTS (SELECT 1 FROM session_matter_bindings b
   WHERE b.tenant_id=c.tenant_id AND b.collaboration_id=c.id AND b.matter_id=$2 AND b.state='active')
 ORDER BY c.id FOR UPDATE OF c NOWAIT`;
 
-const INSERT_ENTRY_COLLABORATION_SQL = `INSERT INTO collaborations
-  (id, tenant_id, workspace_id, kind, purpose, title, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $7)`;
+const INSERT_ENTRY_COLLABORATION_SQL = `INSERT INTO sessions
+  (id, tenant_id, workspace_id, owner_type, owner_id, title, created_at, updated_at)
+VALUES ($1, $2, $3, 'human', $4, $5, $6, $6)`;
 
-const INSERT_ENTRY_OWNER_SQL = `INSERT INTO collaboration_participants
-  (id, collaboration_id, principal_type, principal_id, role, participant_scope, status, added_by, reason, created_at, updated_at)
-VALUES ($1, $2, 'human', $3, 'owner', 'collaboration', 'active', $3, NULL, $4, $4)`;
+const INSERT_ENTRY_OWNER_SQL = `INSERT INTO session_memberships
+  (id,session_id,tenant_id,principal_type,principal_id,role,history_grant,status,created_at,updated_at)
+VALUES ($1,$2,$3,'human',$4,'owner',true,'active',$5,$5)`;
 
-const TOUCH_LINKED_COLLABORATIONS_SQL = `UPDATE collaborations c SET updated_at=$3
+const TOUCH_LINKED_COLLABORATIONS_SQL = `UPDATE sessions c SET updated_at=$3
 WHERE c.tenant_id=$1 AND EXISTS (
-  SELECT 1 FROM collaboration_matter_bindings b
+  SELECT 1 FROM session_matter_bindings b
   WHERE b.tenant_id=c.tenant_id AND b.collaboration_id=c.id
     AND b.matter_id=$2 AND b.state='active'
 ) RETURNING c.id`;
 
-const INSERT_COLLABORATION_EVENT_SQL = `INSERT INTO collaboration_events(collaboration_id, seq, type, payload, occurred_at)
-VALUES ($1, (SELECT COALESCE(MAX(seq), 0) + 1 FROM collaboration_events WHERE collaboration_id = $1), $2, $3::jsonb, $4)`;
+const INSERT_COLLABORATION_EVENT_SQL = `WITH allocated AS (
+  UPDATE sessions SET next_event_seq=next_event_seq+1 WHERE id=$1 RETURNING id,next_event_seq-1 AS seq
+)
+INSERT INTO session_events(session_id,seq,event_id,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload,occurred_at)
+SELECT id,seq,'matter:'||id||':'||seq,'session',id,'matter:'||id||':'||seq,'service','matter',$2,$3::jsonb,$4 FROM allocated`;
 
-const TOUCH_COLLABORATION_SQL = `UPDATE collaborations SET updated_at=$3
+const TOUCH_COLLABORATION_SQL = `UPDATE sessions SET updated_at=$3
 WHERE tenant_id=$1 AND id=$2`;
 
 // -- facts + evidence (legacy matter_state.go / matter_evidence_observation.go
@@ -2252,9 +2240,8 @@ export class PgMatterStore
   }
 
   /**
-   * Legacy CollaborationService.Create as executed inside the entry
-   * transaction: collaboration row, owner participant and the two
-   * collaboration events the collaboration package emits for a create.
+   * The legacy entry method now creates Session identity, owner membership
+   * and its creation event in the same Matter transaction.
    */
   async insertEntryCollaboration(input: {
     id: string;
@@ -2270,33 +2257,21 @@ export class PgMatterStore
       input.id,
       input.tenantId,
       input.workspaceId,
-      input.kind,
-      input.purpose,
+      input.ownerId,
       input.title,
       input.now
     ]);
-    const participantId = `prt_${input.id.slice(4)}_owner`;
     await this.querier.query(INSERT_ENTRY_OWNER_SQL, [
-      participantId,
+      `session-owner:${input.id}`,
       input.id,
+      input.tenantId,
       input.ownerId,
       input.now
     ]);
     await this.querier.query(INSERT_COLLABORATION_EVENT_SQL, [
       input.id,
-      'collaboration.created',
-      JSON.stringify({ collaborationId: input.id, kind: input.kind, ownerId: input.ownerId }),
-      input.now
-    ]);
-    await this.querier.query(INSERT_COLLABORATION_EVENT_SQL, [
-      input.id,
-      'participant.added',
-      JSON.stringify({
-        participantId,
-        principalId: input.ownerId,
-        role: 'owner',
-        status: 'active'
-      }),
+      'session.created',
+      JSON.stringify({ sessionId: input.id, ownerId: input.ownerId }),
       input.now
     ]);
   }

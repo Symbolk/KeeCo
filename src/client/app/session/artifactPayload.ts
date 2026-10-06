@@ -7,6 +7,13 @@ export function resourceVersionLabel(versionRef?: string): string {
   return match ? `版本 ${match[1]}` : '所选版本';
 }
 
+/** Numeric document revisions keep their order even when mirrors arrive late. */
+export function isOlderArtifactVersion(candidate: unknown, current: unknown): boolean {
+  const next = /^v([1-9]\d*)$/.exec(String(candidate));
+  const prior = /^v([1-9]\d*)$/.exec(String(current));
+  return !!(next && prior && BigInt(next[1]!) < BigInt(prior[1]!));
+}
+
 export function resourceTypeLabel(mediaType?: string): string | undefined {
   const labels: Record<string, string> = {
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'Word 文档',
@@ -23,16 +30,7 @@ export function resourceTypeLabel(mediaType?: string): string | undefined {
 
 /** How a file can be shown in the page. Decides the preview, never access. */
 export type ArtifactKind =
-  | 'html'
-  | 'svg'
-  | 'image'
-  | 'markdown'
-  | 'text'
-  | 'pdf'
-  | 'word'
-  | 'sheet'
-  | 'slides'
-  | 'other';
+  'html' | 'svg' | 'image' | 'markdown' | 'text' | 'pdf' | 'word' | 'sheet' | 'slides' | 'other';
 
 const extensionKinds: Record<string, ArtifactKind> = {
   html: 'html',

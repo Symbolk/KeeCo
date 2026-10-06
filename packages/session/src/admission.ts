@@ -169,7 +169,14 @@ export interface DraftCredential {
 
 /** T2 evidence transitions the service drives after acceptance. */
 export type InputEvidenceStep =
-  'runtime_received' | 'applied' | 'processed' | 'rejected' | 'blocked';
+  | 'runtime_received'
+  | 'applied'
+  | 'processed'
+  | 'failed'
+  | 'canceled'
+  | 'queued'
+  | 'rejected'
+  | 'blocked';
 
 export interface ClaimQueuedInput {
   input: SessionInputRecord;

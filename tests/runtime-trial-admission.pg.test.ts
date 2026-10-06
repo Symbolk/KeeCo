@@ -15,6 +15,21 @@ afterEach(async () => {
   for (const fn of close.splice(0).reverse()) await fn();
 });
 describe('trial configuration admission', () => {
+  it('keeps local harness packages while using shared S3 artifact bytes', () => {
+    const artifacts = {
+      directory: '/var/lib/keeco/local-packages',
+      s3: {
+        endpoint: 'http://object-store:9000',
+        bucket: 'shared-artifacts',
+        accessKeyId: 'test-access',
+        secretAccessKey: 'test-secret'
+      }
+    };
+    const config = configSchema.parse({ artifacts });
+    expect(config.artifacts?.directory).toBe(artifacts.directory);
+    expect(config.artifacts?.s3?.bucket).toBe('shared-artifacts');
+    expect(() => configSchema.parse({ artifacts: {} })).toThrow();
+  });
   it('refuses missing persistence, parallel attempts and independent execution entrypoints', () => {
     const base = { runtime: { deploymentMode: 'single-process-trial', maxConcurrentAttempts: 1 } };
     expect(() => assertTrialEntrypoint(configSchema.parse(base), 'api')).toThrow(

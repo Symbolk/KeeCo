@@ -34,7 +34,13 @@ function startStandIn(): Promise<string> {
         body: Buffer.concat(chunks).toString('utf8')
       });
       response.statusCode = standInStatus;
-      response.end('{}');
+      response.end(
+        JSON.stringify(
+          standInStatus === 200
+            ? { ok: true, result: { message_id: 1 } }
+            : { ok: false, error_code: standInStatus }
+        )
+      );
     });
   });
   return new Promise((resolve) => {

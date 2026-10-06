@@ -12,6 +12,8 @@
  * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
  */
 import { describe, expect, it } from 'vitest';
+import Fastify from 'fastify';
+import { registerSessionRoutes } from '../apps/api/src/sessions.js';
 import {
   InMemoryRunRegistry,
   InMemorySessionAdmission,
@@ -437,6 +439,9 @@ it('edits queued text atomically, preserves its place and configuration, and fen
   };
   const edited = await h.service.control(scope, actor, accepted.sessionId, intent);
   expect(edited).toMatchObject({ ok: true, outcome: 'edited' });
+  expect(
+    await h.service.confirmControl(scope, actor, accepted.sessionId, intent.controlToken)
+  ).toBe(true);
   const after = await h.admission.getInput(scope, accepted.sessionId, accepted.inputId);
   expect(after).toMatchObject({ ...before, content: '修改后的消息', updatedAt: expect.any(Date) });
   expect(await h.service.control(scope, actor, accepted.sessionId, intent)).toEqual(edited);
@@ -465,4 +470,39 @@ it('edits queued text atomically, preserves its place and configuration, and fen
       expectedControlRevision: edited.controlRevision
     })
   ).toMatchObject({ ok: false, code: 'not_queued' });
+});
+
+it('forwards edited text through the HTTP route and resumes object content as user text', async () => {
+  const h = harness();
+  const accepted = await h.service.submit({ tenantId: TENANT, workspaceId: WORKSPACE }, actor, {
+    submissionToken: await draft(h),
+    kind: 'queue',
+    content: { text: '原始文本', extra: 'data' }
+  });
+  if (!accepted.ok) throw new Error(accepted.code);
+  const app = Fastify();
+  registerSessionRoutes(app, {
+    ...h,
+    workspaceId: WORKSPACE,
+    resolveActor: () => ({ tenantId: TENANT, userId: actor.id })
+  });
+  try {
+    const response = await app.inject({
+      method: 'POST',
+      url: `/api/v1/sessions/${accepted.sessionId}/controls`,
+      payload: {
+        controlToken: 'route-edit-token',
+        action: 'edit_queued',
+        inputId: accepted.inputId,
+        expectedControlRevision: 0,
+        text: '修订原文'
+      }
+    });
+    expect(response.statusCode).toBe(202);
+    expect(response.json()).toMatchObject({ outcome: 'edited' });
+    await h.service.resumeSession({ tenantId: TENANT }, accepted.sessionId);
+    expect(h.port.submitted.at(-1)?.prompt).toBe('修订原文');
+  } finally {
+    await app.close();
+  }
 });

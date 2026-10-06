@@ -25,6 +25,7 @@ export interface CordisPluginDocument {
     installationId: string;
     packageId: string;
     controlVersion: number;
+    effectiveVersion?: number;
     desiredState: string;
     entryId: string;
   };
@@ -91,7 +92,7 @@ export async function cordisPluginCatalog(options: {
       const association = await options.pool.query(
         `SELECT 1 FROM plugin_instance_associations a
          JOIN plugin_installations i ON i.id=a.installation_id
-         WHERE a.installation_id=$1 AND i.tenant_id=$2 AND i.control_version=$3
+         WHERE a.installation_id=$1 AND i.tenant_id=$2 AND i.effective_version=$3 AND a.effective_version=i.effective_version
            AND a.owner_id=$4 AND a.generation_id=$5 AND a.publication_id=$6 AND a.state='active'
            AND EXISTS (SELECT 1 FROM plugin_management_operations op
              WHERE op.installation_id=i.id AND op.result_kind='applied' AND op.settled_at IS NOT NULL
@@ -99,7 +100,7 @@ export async function cordisPluginCatalog(options: {
         [
           installation.id,
           options.tenantId,
-          installation.controlVersion,
+          installation.effectiveVersion ?? installation.controlVersion,
           options.bootstrap.ownerId,
           generation.id,
           generation.publicationId
@@ -144,6 +145,7 @@ export async function cordisPluginCatalog(options: {
           installationId: installation.id,
           packageId: pkg.id,
           controlVersion: installation.controlVersion,
+          effectiveVersion: installation.effectiveVersion ?? installation.controlVersion,
           desiredState: installation.desiredState,
           entryId: entry.id
         },

@@ -19,6 +19,99 @@ import {
   readLegacySessionModelMessage
 } from '@keeco/execution-plane';
 
+it('coalesces a slow publication backlog without losing text, channels or tool arguments', async () => {
+  const ledger = new InMemoryRunStore();
+  vi.spyOn(ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });
+  const frames: SessionModelDelta[] = [];
+  let release!: () => void;
+  let entered!: () => void;
+  const firstPublication = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const reasoning = '思'.repeat(64 * 200);
+  const text = '正文🙂'.repeat(3000);
+  const argumentsText = JSON.stringify({ text: '参数🙂'.repeat(1500) });
+  const service = new AgentRunService({
+    store: ledger,
+    authority: 'test',
+    scope: { tenantId: 'tenant', workspaceId: 'workspace' },
+    onSessionModelDelta: async (frame) => {
+      frames.push(frame);
+      if (frames.length === 1) {
+        entered();
+        await gate;
+      }
+    },
+    targets: [
+      new LocalTrustedTarget(
+        {
+          id: 'fast-model-slow-publisher',
+          async generate(request) {
+            request.onDelta?.({ reasoning: '开始'.repeat(32) });
+            await firstPublication;
+            for (let i = 0; i < reasoning.length; i += 64)
+              request.onDelta?.({ reasoning: reasoning.slice(i, i + 64) });
+            for (let i = 0; i < text.length; i += 64)
+              request.onDelta?.({ text: text.slice(i, i + 64) });
+            // Force multiple flushes while the first publication is still blocked.
+            for (let i = 0; i < argumentsText.length; i += 4096)
+              request.onDelta?.({
+                toolCall: { index: 0, name: 'fixture', arguments: argumentsText.slice(i, i + 4096) }
+              });
+            release();
+            return { content: text, reasoning: '开始'.repeat(32) + reasoning, toolCalls: [] };
+          }
+        },
+        []
+      )
+    ]
+  });
+  const submitted = await service.submit(
+    { idempotencyKey: 'slow-publisher', prompt: 'test', tools: [] },
+    {
+      principal: null,
+      sessionContext: {
+        sessionId: 'session',
+        sourceInputSeq: 1,
+        policyRevision: 1,
+        digest: 'test',
+        sections: []
+      }
+    }
+  );
+  if (submitted.outcome !== 'created') throw new Error('not created');
+  try {
+    await service.dispatchAll();
+    const content = (kind: string) =>
+      frames
+        .filter((f) => f.contentKind === kind)
+        .map((f) => f.delta)
+        .join('');
+    expect(content('reasoning')).toBe('开始'.repeat(32) + reasoning);
+    expect(content('text')).toBe(text);
+    expect(content('tool')).toBe(argumentsText);
+    expect([...new Set(frames.map((f) => f.contentKind))]).toEqual(['reasoning', 'text', 'tool']);
+    const order = frames.map((f) => ['reasoning', 'text', 'tool'].indexOf(f.contentKind!));
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(frames.every((f) => f.delta.length <= 8192)).toBe(true);
+    expect(frames.length).toBeLessThanOrEqual(10);
+    const messageFrames = frames.filter((f) => f.contentKind !== 'tool');
+    expect(messageFrames.map((f) => f.chunkIndex)).toEqual(messageFrames.map((_, i) => i));
+    const toolFrames = frames.filter((f) => f.contentKind === 'tool');
+    expect(toolFrames.map((f) => f.chunkIndex)).toEqual(toolFrames.map((_, i) => i));
+    expect(await ledger.getRun(submitted.run.id)).toMatchObject({
+      status: 'succeeded',
+      output: text
+    });
+  } finally {
+    release();
+    await service.quiesce();
+  }
+});
+
 it('preserves actual streamed text and reasoning when a Session dispatch is canceled', async () => {
   const ledger = new InMemoryRunStore();
   vi.spyOn(ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });

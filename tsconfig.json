@@ -35,7 +35,7 @@
       "path": "packages/channels"
     },
     {
-      "path": "packages/collaboration"
+      "path": "packages/credentials"
     },
     {
       "path": "packages/config"

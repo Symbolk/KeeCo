@@ -397,7 +397,9 @@ function readerWindow(overrides: {
 
 it('reads the full text in pinned windows and persists the position for resume', async () => {
   vi.mocked(getAgentAttachmentTextWindow)
-    .mockResolvedValueOnce(readerWindow({ offset: 0, nextOffset: 20_000, content: 'A'.repeat(20_000) }))
+    .mockResolvedValueOnce(
+      readerWindow({ offset: 0, nextOffset: 20_000, content: 'A'.repeat(20_000) })
+    )
     .mockResolvedValueOnce(
       readerWindow({ offset: 20_000, nextOffset: 0, content: 'B'.repeat(5_000) })
     );
@@ -417,9 +419,7 @@ it('reads the full text in pinned windows and persists the position for resume',
     )
   );
   // The end is signalled by nextOffset 0 — no further page offered.
-  await waitFor(() =>
-    expect(screen.queryByRole('button', { name: '继续读取' })).toBeNull()
-  );
+  await waitFor(() => expect(screen.queryByRole('button', { name: '继续读取' })).toBeNull());
   expect(screen.getByText('已读 25000 / 共 25000 字符')).toBeTruthy();
   // The pin carries the last window's position plus its digests: a refresh
   // resumes the SAME content and parse version from the SAME position.
@@ -439,7 +439,12 @@ it('resumes a reopened reader from the stored pin, not from offset 0', async () 
   render(<MessageFileCard attachmentId="file" fallbackName="deck.pptx" />);
   fireEvent.click(await screen.findByRole('button', { name: '读取全文 班组管理.pptx' }));
   expect(await screen.findByText('tail')).toBeTruthy();
-  expect(getAgentAttachmentTextWindow).toHaveBeenCalledWith('file', 'sha256:c1', 'sha256:p1', 20_000);
+  expect(getAgentAttachmentTextWindow).toHaveBeenCalledWith(
+    'file',
+    'sha256:c1',
+    'sha256:p1',
+    20_000
+  );
 });
 
 it.each([

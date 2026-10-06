@@ -199,6 +199,10 @@ class ScriptedHub {
 }
 
 class MemoryArtifactSink implements HubArtifactSink {
+  readonly removed: string[] = [];
+  async remove(_tenantId: string, id: string) {
+    this.removed.push(id);
+  }
   readonly puts: {
     name: string;
     mediaType: string;
@@ -390,7 +394,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     // Bytes landed in the artifacts plane first, digest-verified, idempotent.
     expect(f.sink!.puts).toHaveLength(3);
     for (const put of f.sink!.puts) {
-      expect(put.idempotencyKey).toBe(`skill-hub:${put.digest}`);
+      expect(put.idempotencyKey).toBe(`skill-hub:${preview.record.id}:${put.digest}`);
       expect(put.expectedDigest).toBe(put.digest);
     }
     expect(new Set(f.sink!.puts.map((put) => put.name))).toEqual(
@@ -435,6 +439,116 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     ).rejects.toMatchObject({ code: 'hub_not_found' });
   });
 
+  it('binds approval to the preview entry and manifest, not just archive bytes', async () => {
+    const f = fixture();
+    const preview = await f.service.preview(PREVIEW_INPUT);
+    const changed = await f.hubStore.updateAcquisition(TENANT, preview.record.id, {
+      declaredDigest: preview.record.archiveDigest,
+      previewManifestDigest: `sha256:${'f'.repeat(64)}`
+    });
+    expect(changed).toMatchObject({
+      declaredDigest: preview.record.archiveDigest,
+      previewManifestDigest: `sha256:${'f'.repeat(64)}`
+    });
+    await expect(confirmBy(f, { acquisitionId: preview.record.id })).rejects.toMatchObject({
+      code: 'hub_source_conflict'
+    });
+    expect(f.sink!.puts).toEqual([]);
+  });
+
+  it.each([
+    ['word-processor/references/empty.md', new Uint8Array()],
+    ['word-processor/references/space name.md', ENCODER.encode('reference')],
+    ['word-processor/scripts/script.ts', ENCODER.encode('const n = 1;')]
+  ])('rejects manifest-invalid asset %s during preview', async (path, content) => {
+    const f = fixture({
+      hub: new ScriptedHub({ parts: { ...PARTS, [path as string]: content as Uint8Array } })
+    });
+    const preview = await f.service.preview(PREVIEW_INPUT);
+    expect(preview.record.installable).toBe(false);
+    expect(preview.record.findings.some((finding) => finding.code === 'invalid_manifest')).toBe(
+      true
+    );
+    await expect(confirmBy(f, { acquisitionId: preview.record.id })).rejects.toMatchObject({
+      code: 'hub_import_failed'
+    });
+    expect(f.sink!.puts).toEqual([]);
+  });
+
+  it('cleans newly created artifacts when revision publication fails', async () => {
+    const f = fixture();
+    const preview = await f.service.preview(PREVIEW_INPUT);
+    vi.spyOn(f.skills, 'publishRevision').mockRejectedValue(new Error('storage failure'));
+    await expect(confirmBy(f, { acquisitionId: preview.record.id })).rejects.toMatchObject({
+      code: 'hub_import_failed'
+    });
+    expect(f.sink!.removed).toHaveLength(3);
+  });
+
+  it('reinstall restores an archived skill without publishing a duplicate', async () => {
+    const f = fixture();
+    const first = await installOnce(f);
+    await f.skills.archiveSkill(TENANT, first.installed.localSkillId!);
+    expect((await f.service.listInstalled(TENANT))[0]?.skill?.status).toBe('archived');
+    const next = await f.service.preview(PREVIEW_INPUT);
+    const restored = await confirmBy(f, { acquisitionId: next.record.id });
+    expect(restored.status).toBe('linked');
+    expect((await f.skills.getSkill(TENANT, { id: restored.localSkillId! })).status).toBe('active');
+    expect(f.publications.captures).toHaveLength(1);
+  });
+
+  it('lists skills beyond the previous 50 and 200 item truncation boundaries', async () => {
+    const f = fixture();
+    for (let index = 0; index < 205; index += 1)
+      await f.skills.createSkill({
+        tenantId: TENANT,
+        key: `catalog-${index}`,
+        name: `Skill ${index}`,
+        actor: ACTOR
+      });
+    expect(await f.skills.listSkills(TENANT)).toHaveLength(205);
+    expect(await f.skills.listSkills(TENANT, 50)).toHaveLength(50);
+  });
+
+  it('refuses nonexistent or cross-tenant use facts and filters by principal before limit', async () => {
+    const f = fixture();
+    await expect(
+      f.service.recordUse({
+        tenantId: TENANT,
+        principalUserId: ACTOR,
+        skillId: 'missing',
+        useKind: 'discovered',
+        dedupeKey: 'missing'
+      })
+    ).rejects.toMatchObject({ code: 'skill_not_found' });
+    const local = await f.skills.createSkill({
+      tenantId: TENANT,
+      key: 'facts',
+      name: 'Facts',
+      actor: ACTOR
+    });
+    for (const user of [ACTOR, 'other'])
+      await f.service.recordUse({
+        tenantId: TENANT,
+        principalUserId: user,
+        skillId: local.id,
+        useKind: 'discovered',
+        dedupeKey: user
+      });
+    expect(
+      await f.service.listUseFacts(TENANT, { principalUserId: ACTOR, limit: 1 })
+    ).toMatchObject([{ principalUserId: ACTOR }]);
+    await expect(
+      f.service.recordUse({
+        tenantId: 'foreign',
+        principalUserId: ACTOR,
+        skillId: local.id,
+        useKind: 'discovered',
+        dedupeKey: 'foreign'
+      })
+    ).rejects.toMatchObject({ code: 'skill_not_found' });
+  });
+
   it('same remote version with different bytes refuses hub_source_conflict and creates nothing', async () => {
     const f = fixture();
     const preview = await f.service.preview(PREVIEW_INPUT);
@@ -475,7 +589,7 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
       true
     );
     const second = await confirmBy(f, { acquisitionId: preview2.record.id });
-    expect(second.status).toBe('installed');
+    expect(second.status).toBe('linked');
     expect(second.localSkillId).toBe(first.installed.localSkillId);
     expect(second.localRevisionId).toBe(first.installed.localRevisionId);
     expect(second.publicationDigest).toBe(first.installed.publicationDigest);
@@ -629,12 +743,18 @@ describe('skill hub acquisition (US11-4, in-memory twin)', () => {
     await expect(f.service.preview(PREVIEW_INPUT)).rejects.toMatchObject({
       code: 'hub_artifact_unavailable'
     });
+    const local = await f.skills.createSkill({
+      tenantId: TENANT,
+      key: 'no-artifacts',
+      name: 'No artifacts',
+      actor: ACTOR
+    });
     // Use facts never store bytes — they survive the missing artifact plane.
     await expect(
       f.service.recordUse({
         tenantId: TENANT,
         principalUserId: ACTOR,
-        skillId: 'skl_any000000001',
+        skillId: local.id,
         useKind: 'read',
         dedupeKey: 'hub:read:unbound:srev_any0000001'
       })

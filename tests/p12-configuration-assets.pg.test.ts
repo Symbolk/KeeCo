@@ -19,6 +19,7 @@
  * WRITTEN, NOT RUN — the unified verification phase executes these against a
  * throwaway schema and a throwaway package-store root.
  */
+import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -164,7 +165,7 @@ async function buildChain(caseId: string): Promise<Chain> {
   const pool = await freshSchema();
   const storeRoot = await mkdtemp(join(tmpdir(), `keeco-p12-assets-${caseId}-`));
   cleanup.push(() => rm(storeRoot, { recursive: true, force: true }));
-  const packageRecord: PluginPackageRecord = {
+  let packageRecord: PluginPackageRecord = {
     id: `${caseId}-package`,
     tenantId: 't',
     sourceNamespace: 'keeco',
@@ -226,7 +227,7 @@ async function buildChain(caseId: string): Promise<Chain> {
     actor: `${caseId}-actor`,
     role: 'api'
   });
-  await service.installPackageContent(
+  const installed = await service.installPackageContent(
     { name: '@keeco/test-widget', version: '1.0.0', trust: 'trusted' },
     archiveFromEntries([
       {
@@ -241,6 +242,14 @@ async function buildChain(caseId: string): Promise<Chain> {
       }
     ])
   );
+  // Fixture deployment explicitly approves the installed bytes and tenant;
+  // request registration/content installation never grants this authority.
+  packageRecord = { ...packageRecord, contentDigest: installed.contentDigest };
+  await pool.query('UPDATE plugin_packages SET content_digest=$2 WHERE id=$1', [
+    packageRecord.id,
+    installed.contentDigest
+  ]);
+  await approvePluginFixture(pool, 't', packageRecord.id);
   return { pool, service, bootstrap, installationId: installation.id };
 }
 

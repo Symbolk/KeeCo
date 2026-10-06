@@ -219,12 +219,11 @@ export class PgCoreMemoryCollaborationStore {
     const result = await this.pool.query<DocumentRow>(
       `SELECT 'collaboration' AS entity_type, collaboration.id,
          collaboration.title AS label, '' AS created_by, collaboration.memory
-       FROM collaborations collaboration
-       JOIN collaboration_participants member
-         ON member.collaboration_id=collaboration.id
-       WHERE collaboration.tenant_id=$1 AND collaboration.id=$2
+       FROM sessions collaboration
+       JOIN session_memberships member ON member.session_id=collaboration.id AND member.tenant_id=collaboration.tenant_id
+       WHERE collaboration.tenant_id=$1 AND collaboration.id=COALESCE((SELECT session_id FROM session_aliases WHERE tenant_id=$1 AND source_kind='collaboration' AND source_id=$2),$2)
          AND member.principal_type='human' AND member.principal_id=$3
-         AND member.status='active'`,
+         AND member.status='active' AND (member.history_grant OR member.role='owner')`,
       [actor.tenantId, collaborationId, actor.userId]
     );
     const row = result.rows[0];
@@ -250,22 +249,22 @@ export class PgCoreMemoryCollaborationStore {
       );
     }
     const result = await this.pool.query<DocumentRow>(
-      `WITH changed AS (UPDATE collaborations collaboration
-        SET memory=core_memory_patch(collaboration.memory,$4,$5,$6,$7),updated_at=$8
-        FROM collaboration_participants member
-        WHERE collaboration.tenant_id=$1 AND collaboration.id=$2
-          AND member.collaboration_id=collaboration.id
+      `WITH changed AS (UPDATE sessions collaboration
+        SET next_event_seq=next_event_seq+1, memory=core_memory_patch(collaboration.memory,$4,$5,$6,$7),updated_at=$8
+        FROM session_memberships member
+        WHERE collaboration.tenant_id=$1 AND collaboration.id=COALESCE((SELECT session_id FROM session_aliases WHERE tenant_id=$1 AND source_kind='collaboration' AND source_id=$2),$2)
+          AND member.session_id=collaboration.id AND member.tenant_id=collaboration.tenant_id
           AND member.principal_type='human' AND member.principal_id=$3
-          AND member.status='active'
+          AND member.status='active' AND (member.history_grant OR member.role='owner')
+          AND collaboration.lifecycle='open'
+          AND member.role IN ('owner','editor')
           AND (collaboration.memory->>'revision')::bigint=$6
-        RETURNING collaboration.id,collaboration.title,collaboration.memory,collaboration.updated_at
+        RETURNING collaboration.id,collaboration.title,collaboration.memory,collaboration.updated_at,collaboration.next_event_seq
       ), recorded AS (
-        INSERT INTO collaboration_events (collaboration_id,seq,type,payload,occurred_at)
-        SELECT id,
-          (SELECT COALESCE(MAX(seq),0)+1 FROM collaboration_events WHERE collaboration_id=changed.id),
-          '${COLLABORATION_MEMORY_UPDATED_EVENT}',
-          jsonb_build_object('revision',(memory->>'revision')::bigint),updated_at
-        FROM changed
+        INSERT INTO session_events (session_id,seq,event_id,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload,occurred_at)
+        SELECT id,next_event_seq-1,'memory:'||id||':'||next_event_seq,'session',id,
+          'memory:'||id||':'||next_event_seq,'human',$3,'session.memory.updated',
+          jsonb_build_object('revision',(memory->>'revision')::bigint),updated_at FROM changed
       )
       SELECT 'collaboration' AS entity_type,id,title AS label,'' AS created_by,memory FROM changed`,
       [
@@ -300,26 +299,26 @@ export class PgCoreMemoryCollaborationStore {
       );
     }
     const result = await this.pool.query<DocumentRow>(
-      `WITH changed AS (UPDATE collaborations collaboration
-        SET memory=jsonb_set(
+      `WITH changed AS (UPDATE sessions collaboration
+        SET next_event_seq=next_event_seq+1, memory=jsonb_set(
               core_memory_patch(collaboration.memory,'text',$4,$5,$6),
               '{consolidationDigest}',to_jsonb($7::text),true
             ),
           updated_at=$8
-        FROM collaboration_participants member
-        WHERE collaboration.tenant_id=$1 AND collaboration.id=$2
-          AND member.collaboration_id=collaboration.id
+        FROM session_memberships member
+        WHERE collaboration.tenant_id=$1 AND collaboration.id=COALESCE((SELECT session_id FROM session_aliases WHERE tenant_id=$1 AND source_kind='collaboration' AND source_id=$2),$2)
+          AND member.session_id=collaboration.id AND member.tenant_id=collaboration.tenant_id
           AND member.principal_type='human' AND member.principal_id=$3
-          AND member.status='active'
+          AND member.status='active' AND (member.history_grant OR member.role='owner')
+          AND collaboration.lifecycle='open'
+          AND member.role IN ('owner','editor')
           AND (collaboration.memory->>'revision')::bigint=$5
-        RETURNING collaboration.id,collaboration.title,collaboration.memory,collaboration.updated_at
+        RETURNING collaboration.id,collaboration.title,collaboration.memory,collaboration.updated_at,collaboration.next_event_seq
       ), recorded AS (
-        INSERT INTO collaboration_events (collaboration_id,seq,type,payload,occurred_at)
-        SELECT id,
-          (SELECT COALESCE(MAX(seq),0)+1 FROM collaboration_events WHERE collaboration_id=changed.id),
-          '${COLLABORATION_MEMORY_UPDATED_EVENT}',
-          jsonb_build_object('revision',(memory->>'revision')::bigint),updated_at
-        FROM changed
+        INSERT INTO session_events (session_id,seq,event_id,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload,occurred_at)
+        SELECT id,next_event_seq-1,'memory:'||id||':'||next_event_seq,'session',id,
+          'memory:'||id||':'||next_event_seq,'human',$3,'session.memory.updated',
+          jsonb_build_object('revision',(memory->>'revision')::bigint),updated_at FROM changed
       )
       SELECT 'collaboration' AS entity_type,id,title AS label,'' AS created_by,memory FROM changed`,
       [

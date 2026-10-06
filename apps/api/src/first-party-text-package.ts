@@ -44,7 +44,13 @@ export const textPackageFiles = [
 ] as const;
 export const TEXT_CONTENT_DIGEST = (() => {
   const hash = createHash('sha256');
-  for (const file of textPackageFiles) hash.update(file.path).update(file.bytes);
+  for (const file of textPackageFiles) {
+    const name = Buffer.from(file.path, 'utf8');
+    const frame = Buffer.alloc(16);
+    frame.writeBigUInt64BE(BigInt(name.byteLength), 0);
+    frame.writeBigUInt64BE(BigInt(file.bytes.byteLength), 8);
+    hash.update(frame).update(name).update(file.bytes);
+  }
   return hash.digest('hex');
 })();
 export const TEXT_PACKAGE_DIGEST = `sha256:${TEXT_CONTENT_DIGEST}`;

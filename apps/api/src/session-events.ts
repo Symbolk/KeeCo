@@ -182,60 +182,77 @@ export function registerSessionEventRoutes(
     const stages: Record<string, number> = {};
     const measure = async <T>(name: string, read: () => Promise<T>): Promise<T> => {
       const at = performance.now();
-      try { return await read(); } finally { stages[name] = Math.round(performance.now() - at); }
+      try {
+        return await read();
+      } finally {
+        stages[name] = Math.round(performance.now() - at);
+      }
     };
     try {
-    const principal = resolveActor(request);
-    if (!principal) {
-      return failure(request, reply, {
-        status: 401,
-        code: 'AUTHENTICATION_REQUIRED',
-        message: '需要登录后使用会话。'
+      const principal = resolveActor(request);
+      if (!principal) {
+        return failure(request, reply, {
+          status: 401,
+          code: 'AUTHENTICATION_REQUIRED',
+          message: '需要登录后使用会话。'
+        });
+      }
+      const { sessionId } = request.params as { sessionId: string };
+      const scope: SessionTenantScope = { tenantId: principal.tenantId };
+      const probed = await measure('authorize', () =>
+        accessFor(scope, principal.userId, sessionId)
+      );
+      if (!('ok' in probed)) return failure(request, reply, probed);
+      // Catch the fold up before reading: items must never trail the log the
+      // client just paged through.
+      await Promise.all([
+        measure('reconcile', () => reconcileMessages(scope, sessionId)),
+        measure('activity', () => options.refreshActivity?.(scope, sessionId) ?? Promise.resolve())
+      ]);
+      const projected = await measure('projection', () => projection.advance(scope, sessionId));
+      const query = request.query as Record<string, string | undefined>;
+      const after = Number(query['after']);
+      const before = Number(query['before']);
+      const limit = Number(query['limit']);
+      const page = await measure('page', () =>
+        reader.items(scope, sessionId, probed.access, store, {
+          ...(Number.isInteger(after) && after >= 0 ? { afterSeq: after } : {}),
+          ...(Number.isSafeInteger(before) && before >= 0 ? { beforeSeq: before } : {}),
+          ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
+        })
+      );
+      const items = await measure('hydrate', () =>
+        options.hydrateItems ? options.hydrateItems(scope, page.items) : Promise.resolve(page.items)
+      );
+      const current = await accessFor(scope, principal.userId, sessionId);
+      if (!('ok' in current)) return failure(request, reply, current);
+      if (
+        current.access.audience !== probed.access.audience ||
+        current.access.historyFromInputSeq !== probed.access.historyFromInputSeq
+      )
+        return failure(request, reply, {
+          status: 409,
+          code: 'policy_changed',
+          message: '会话权限已变化，请重新读取。'
+        });
+      return reply.send({
+        ...page,
+        ...(Number.isSafeInteger(before) && before >= 0
+          ? { through: Math.max(page.through, projected.throughSeq) }
+          : {}),
+        items: items.map(withSessionActivity),
+        policyRevision: (await store.getSession(scope, sessionId))?.policyRevision,
+        cursor: await reader.cursorAt(scope, sessionId, probed.access, projected.throughSeq)
       });
-    }
-    const { sessionId } = request.params as { sessionId: string };
-    const scope: SessionTenantScope = { tenantId: principal.tenantId };
-    const probed = await measure('authorize', () => accessFor(scope, principal.userId, sessionId));
-    if (!('ok' in probed)) return failure(request, reply, probed);
-    // Catch the fold up before reading: items must never trail the log the
-    // client just paged through.
-    await Promise.all([
-      measure('reconcile', () => reconcileMessages(scope, sessionId)),
-      measure('activity', () => options.refreshActivity?.(scope, sessionId) ?? Promise.resolve())
-    ]);
-    const projected = await measure('projection', () => projection.advance(scope, sessionId));
-    const query = request.query as Record<string, string | undefined>;
-    const after = Number(query['after']);
-    const before = Number(query['before']);
-    const limit = Number(query['limit']);
-    const page = await measure('page', () => reader.items(scope, sessionId, probed.access, store, {
-      ...(Number.isInteger(after) && after >= 0 ? { afterSeq: after } : {}),
-      ...(Number.isSafeInteger(before) && before >= 0 ? { beforeSeq: before } : {}),
-      ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
-    }));
-    const items = await measure('hydrate', () => options.hydrateItems ? options.hydrateItems(scope, page.items) : Promise.resolve(page.items));
-    const current = await accessFor(scope, principal.userId, sessionId);
-    if (!('ok' in current)) return failure(request, reply, current);
-    if (
-      current.access.audience !== probed.access.audience ||
-      current.access.historyFromInputSeq !== probed.access.historyFromInputSeq
-    )
-      return failure(request, reply, {
-        status: 409,
-        code: 'policy_changed',
-        message: '会话权限已变化，请重新读取。'
-      });
-    return reply.send({
-      ...page,
-      ...(Number.isSafeInteger(before) && before >= 0
-        ? { through: Math.max(page.through, projected.throughSeq) }
-        : {}),
-      items: items.map(withSessionActivity),
-      policyRevision: (await store.getSession(scope, sessionId))?.policyRevision,
-      cursor: await reader.cursorAt(scope, sessionId, probed.access, projected.throughSeq)
-    });
     } finally {
-      request.log.info({ metric: 'session.items.read', elapsedMs: Math.round(performance.now() - started), stages }, 'Session items read');
+      request.log.info(
+        {
+          metric: 'session.items.read',
+          elapsedMs: Math.round(performance.now() - started),
+          stages
+        },
+        'Session items read'
+      );
     }
   });
 

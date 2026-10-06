@@ -85,9 +85,11 @@ export class WebSearchService {
   private closing: Promise<void> | null = null;
   private flushing = false;
   constructor(private readonly options: WebSearchOptions) {
-    this.transport = options.transport ?? new SafeWebTransport({
-      resolver: new DNSAddressResolver(options.dnsServers)
-    });
+    this.transport =
+      options.transport ??
+      new SafeWebTransport({
+        resolver: new DNSAddressResolver(options.dnsServers)
+      });
     this.maxConcurrent = options.maxConcurrent ?? 8;
     this.queueLimit = options.queueLimit ?? 64;
     this.timeoutMs = options.timeoutMs ?? 30000;

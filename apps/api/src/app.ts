@@ -28,9 +28,13 @@ import {
   type WorkflowSessionProjection
 } from '@keeco/execution-plane';
 import {
+  CHANNEL_PROVIDERS,
   channelRegistryPlugin,
+  ChannelCredentialSource,
   createChannelAdapterPlugin,
-  createChannelsPlugin
+  createChannelsPlugin,
+  createCredentialBackedChannelPlugin,
+  type ChannelProvider
 } from '@keeco/channels';
 import { type AutomationHost } from '@keeco/automation';
 import { AkoError, PgAkoStore, SkillsAdmin, type SkillsHost } from '@keeco/skills';
@@ -175,6 +179,7 @@ import {
   STANDARD_ACTION_PERMISSIONS
 } from '@keeco/identity';
 import { SecretsBox } from '@keeco/secrets';
+import { PgCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
 import {
   GatewayKeyService,
   GovernedGatewayKeyService,
@@ -243,6 +248,7 @@ import {
   ChannelError,
   ChannelHostTokenSigner,
   ChannelRateLimitError,
+  GrantChannelCredentialsReader,
   OutboundDispatcher,
   OutboundRunCompletion,
   OutboundService,
@@ -253,6 +259,7 @@ import {
   unwiredChannelIdentities,
   type ChannelAdapter,
   type ChannelAdmissionLimiter,
+  type ChannelCredentialsReader,
   type ChannelIdentityResolver,
   type ConversationStarter,
   type FeishuBotLinkResolver,
@@ -323,7 +330,6 @@ import {
   cordisPluginAuthority
 } from './cordis-native-text.js';
 import { unavailableBundledChannels } from './bundled-plugin-readiness.js';
-import { CordisPluginActivator } from './plugin-activator.js';
 import {
   OpenVikingMemoryPlugin,
   PgMemoryWorkbenchStore,
@@ -521,10 +527,10 @@ import {
   SessionParticipants,
   SessionResources,
   SessionService,
-  SessionTitles,
-  firstInputTextOf,
   SessionContextService,
   SessionSurfaces,
+  SessionTitles,
+  firstInputTextOf,
   createSessionSurfaceHandlers,
   createSessionCallProvenance,
   reconcileSessionDocumentVersions,
@@ -543,7 +549,7 @@ import {
   type SteerDeliveryPort
 } from '@keeco/execution-plane';
 import { createAgentRunSessionExecutionPort, registerSessionRoutes } from './sessions.js';
-import { createSessionKnowledgePort } from '@keeco/execution-plane';
+import { createSessionKnowledgePort, createSessionAgentResolver } from '@keeco/execution-plane';
 import { registerSessionEventRoutes } from './session-events.js';
 import { hydratePgSessionItems } from './session-item-hydration.js';
 import { registerSessionSurfaceRoutes } from './session-surfaces.js';
@@ -558,6 +564,24 @@ import {
   RUNTIME_PROTOCOL,
   registerCollaborationWebSockets
 } from './collaboration-ws.js';
+
+function createProductionChannelAdapter(
+  provider: ChannelProvider,
+  credentials: ChannelCredentialsReader
+): ChannelAdapter {
+  switch (provider) {
+    case 'feishu':
+      return createFeishuChannelAdapter({ credentials });
+    case 'wecom':
+      return createWecomChannelAdapter({ credentials });
+    case 'dingtalk':
+      return createDingtalkChannelAdapter({ credentials });
+    case 'wechat':
+      return createWechatChannelAdapter({ credentials });
+    case 'telegram':
+      return createTelegramChannelAdapter({ credentials });
+  }
+}
 
 /** Status-surface label for the configured artifact byte backend. */
 function artifactBackendDescription(artifacts: AppConfig['artifacts']): string {
@@ -724,15 +748,19 @@ async function buildAppCore(
   const monitor = runtime.monitor;
   const dbSchema = config.database?.schema ?? 'keeco';
   const pool = config.database
-    ? createPool(config.database, () => {
-        monitor.record({
-          layer: 'L5',
-          level: 'error',
-          component: 'storage',
-          name: 'connection.failed',
-          message: 'Database connection failed; details withheld'
-        });
-      }, config.runtime.authority)
+    ? createPool(
+        config.database,
+        () => {
+          monitor.record({
+            layer: 'L5',
+            level: 'error',
+            component: 'storage',
+            name: 'connection.failed',
+            message: 'Database connection failed; details withheld'
+          });
+        },
+        config.runtime.authority
+      )
     : null;
   if (pool) startupCleanup.ownPool(() => pool.end());
   // F01 (§28.2): attach the production session-persistence backend BEFORE the
@@ -844,6 +872,7 @@ async function buildAppCore(
     '/api/v1/collaborations',
     '/api/v1/collaboration-plugins',
     '/api/v1/session-plugins',
+    '/api/v1/session-scenarios',
     '/api/v1/collaboration-runs',
     '/api/v1/collaboration-defaults',
     '/api/v1/entry',
@@ -1122,7 +1151,6 @@ async function buildAppCore(
   const pluginPlatformStore = pool ? new PgPluginPlatformStore(pool) : null;
   const pluginPlatform = pool
     ? new PluginPlatformService(pluginPlatformStore!, {
-        activator: new CordisPluginActivator(runtime.context),
         hostVersions: cordisHost,
         ownerStore: new PgPluginOwnerStore(pool),
         ownerId: newEntityId()
@@ -1411,7 +1439,13 @@ async function buildAppCore(
         // terminally with the legacy loop's exact semantics (fail closed,
         // zero model requests; service.ts failRun 'model_unavailable').
         const pinnedSkills = facts.binding?.skills ?? [];
-        let skillDocuments: readonly string[] | null = null;
+        let skillDocuments:
+          | readonly {
+              revisionId: string;
+              text: string;
+              sourceTrust?: 'hub';
+            }[]
+          | null = null;
         if (pinnedSkills.length > 0 || facts.binding?.agent) {
           const refuseSkillPinnedRun = async (message: string, name: string): Promise<void> => {
             const refusal = await runStore.refuseQueuedRun(run.id, new Date(), {
@@ -1443,7 +1477,7 @@ async function buildAppCore(
             );
             return 'unrouted';
           }
-          skillDocuments = resolved.instructions.map((instruction) => instruction.text);
+          skillDocuments = resolved.instructions;
         }
         let selection: Awaited<ReturnType<typeof apiRunOrchestrator.selectOrCreate>>;
         try {
@@ -1477,7 +1511,7 @@ async function buildAppCore(
                         skillId: skill.skillId,
                         revisionId: skill.revisionId
                       })),
-                      load: async (): Promise<readonly string[]> => skillDocuments!,
+                      load: async () => skillDocuments!,
                       onApplied: async () =>
                         recordSessionSkillAdoption(new PgSessionStore(pool!), {
                           tenantId: facts.tenant_id,
@@ -2169,23 +2203,42 @@ async function buildAppCore(
   // channel_event_unavailable for ingress; sender_unavailable for the
   // outbox), so registering adapters never widens the admitted set. The
   // test seam (options.channelAdapters) takes precedence unchanged.
-  const channelCredentialsReader = pool ? new PgChannelCredentialsReader(pool) : null;
-  const productionChannelAdapters = channelCredentialsReader
-    ? [
-        createFeishuChannelAdapter({ credentials: channelCredentialsReader }),
-        createWecomChannelAdapter({ credentials: channelCredentialsReader }),
-        createDingtalkChannelAdapter({ credentials: channelCredentialsReader }),
-        createWechatChannelAdapter({ credentials: channelCredentialsReader }),
-        createTelegramChannelAdapter({ credentials: channelCredentialsReader })
-      ]
+  //
+  // Channel plugins inject ctx.credentials and load <provider>/default on
+  // each receive or send. A sealed grant wins. A historical
+  // channel_credentials row is opened through the same service when that
+  // grant is absent.
+  const legacyChannelCredentials = pool ? new PgChannelCredentialsReader(pool) : null;
+  const sealedCredentials = pool && secretsBox ? new PgCredentialStore(pool, secretsBox) : null;
+  const credentialStore = pool
+    ? new ChannelCredentialSource(sealedCredentials, legacyChannelCredentials)
+    : null;
+  if (credentialStore) {
+    await composition.mount({
+      name: '@keeco/credentials',
+      plugin: createCredentialsPlugin(credentialStore)
+    });
+  }
+  const channelCredentialsReader = credentialStore
+    ? new GrantChannelCredentialsReader(credentialStore)
+    : null;
+  const productionChannelPlugins = credentialStore
+    ? CHANNEL_PROVIDERS.map((provider) => ({
+        name: `@keeco/channels/${provider}`,
+        plugin: createCredentialBackedChannelPlugin(provider, (credentials) =>
+          createProductionChannelAdapter(provider, credentials)
+        )
+      }))
     : [];
   await composition.mount({ name: '@keeco/channels/registry', plugin: channelRegistryPlugin });
   const channelRegistry = runtime.context.channelRegistry.registry;
   const channelAdapterFibers = await composition.mountAll(
-    (options.channelAdapters ?? productionChannelAdapters).map((adapter) => ({
-      name: `@keeco/channels/${adapter.provider}`,
-      plugin: createChannelAdapterPlugin(adapter)
-    }))
+    options.channelAdapters
+      ? options.channelAdapters.map((adapter) => ({
+          name: `@keeco/channels/${adapter.provider}`,
+          plugin: createChannelAdapterPlugin(adapter)
+        }))
+      : productionChannelPlugins
   );
   const channelCipher: OutboundCipher | null = secretsBox
     ? {
@@ -2281,40 +2334,19 @@ async function buildAppCore(
   }
   // Reconcile every persisted active row against this process's actual owner.
   // A stale row without executable code or a live Cordis Fiber becomes failed.
-  if (pool && pluginPlatform) {
-    try {
-      const activeInstallations = await pool.query<{ tenant_id: string; id: string }>(
-        `SELECT i.tenant_id, i.id FROM plugin_installations i
-         JOIN plugin_packages p ON p.id = i.package_id AND p.tenant_id = i.tenant_id
-         WHERE i.desired_state = 'enabled' AND i.observed_state = 'active'
-           AND i.revoked_at IS NULL AND p.source_namespace <> 'agent-plugins'
-         ORDER BY jsonb_array_length(i.dependency_lock), i.id`
-      );
-      for (const row of activeInstallations.rows) {
-        try {
-          await pluginPlatform.resumeActive(row.tenant_id, row.id);
-        } catch {
-          monitor.record({
-            layer: 'L3',
-            level: 'error',
-            component: 'plugin-platform',
-            name: 'installation.resume_failed',
-            message: `Plugin installation ${row.id} failed to resume`
-          });
-        }
-      }
-    } catch {
-      // Keep liveness available while database readiness reports unavailable.
-      // Unowned rows cannot be selected through the process-owned catalog.
-      monitor.record({
-        layer: 'L3',
-        level: 'warn',
-        component: 'plugin-platform',
-        name: 'installation.reconcile_unavailable',
-        message: 'Plugin installation reconciliation is waiting for the database'
-      });
-    }
-  }
+  // HarnessInstallationService owns all executable installations. The legacy
+  // activator is intentionally absent; startup reconciliation above restores them.
+
+  const stopHarnessMaintenance = installationLifecycle?.service.startMaintenance(() => {
+    monitor.record({
+      layer: 'L4',
+      level: 'error',
+      component: 'plugin-platform',
+      name: 'harness.reconcile_failed',
+      message: 'Installation reconciliation failed; waiting for the next pass'
+    });
+  });
+  if (stopHarnessMaintenance) startupCleanup.borrow('harness-maintenance', stopHarnessMaintenance);
   let pluginOwnerTick: ReturnType<typeof setInterval> | null = null;
   let pluginOwnerWork: Promise<void> | null = null;
   if (pluginPlatform) {
@@ -2550,8 +2582,8 @@ async function buildAppCore(
       })
     : null;
   if (redisConnection) startupCleanup.borrow('redis', () => redisConnection.close());
-  // Transient previews stay with the accepting API. Shared durable events
-  // remain readable; Redis does not implicitly route execution output.
+  // Live previews belong to this API's execution. Durable shared events remain
+  // readable by other APIs; Redis is used for rate limits, not implicit routing.
   const rateWindows = redisConnection
     ? createRateLimiter(redisConnection, new RedisNamespace(config.redis!.keyPrefix))
     : pool
@@ -2965,7 +2997,7 @@ async function buildAppCore(
     ? new SkillsAdmin(
         skillsHost,
         {
-          async send({ sessionId, content, actor, sourceInputSeq, upgrade }) {
+          async send({ sessionId, content, actor, sourceInputSeq, answeringInputSeq, upgrade }) {
             if (!pool) throw new Error('Skill feedback owner unavailable');
             const store = new PgSessionStore(pool);
             const scope = { tenantId: actor.tenantId };
@@ -2982,7 +3014,7 @@ async function buildAppCore(
             )
               throw new Error('Skill feedback Session authorization revoked');
             const floor = sourceInputSeq ?? Math.max(1, session.nextInputSeq - 1);
-            const eventId = `skill-notice:${sessionId}:${floor}:${sha256Digest(new TextEncoder().encode(content))}`;
+            const eventId = `skill-notice:${sessionId}:${floor}:${answeringInputSeq ?? 'unknown'}:${sha256Digest(new TextEncoder().encode(content))}`;
             await store.appendEvents(scope, sessionId, [
               {
                 eventId,
@@ -2993,6 +3025,7 @@ async function buildAppCore(
                 payload: {
                   text: content,
                   sourceInputSeq: floor,
+                  ...(answeringInputSeq ? { answeringInputSeq } : {}),
                   ...(upgrade
                     ? { skillUpgradeId: upgrade.id, skillUpgradeStatus: upgrade.status }
                     : {})
@@ -3514,7 +3547,8 @@ async function buildAppCore(
       // through it; before this wiring they failed closed with
       // history_unavailable (503) rather than executing as empty history.
       history: createRunHistoryReader(runStore),
-      onObservation: recordRunObservation
+      onObservation: recordRunObservation,
+      onDispatchSettled: () => kickSessionLane()
     })
   });
   const agentRunHost = runtime.context.agentRuns;
@@ -3562,6 +3596,7 @@ async function buildAppCore(
         history: createRunHistoryReader(runStore),
         defaultExecutionKind: () => 'legacy',
         onObservation: recordRunObservation,
+        onDispatchSettled: () => kickSessionLane(),
         approvalPolicy: createPgSessionApprovalPolicy(pool!),
         pool: pool!,
         models: catalogStore!,
@@ -3627,10 +3662,12 @@ async function buildAppCore(
       : null;
   // US11 slice (c): the collaboration orchestration outer-run authority and
   // the collaboration-work plugin host retired with the aggregate — no new
-  // collaborations or work items exist. Historical read surfaces (the
-  // observation/resource/legacy projections constructed above) read the tables
-  // directly; conversation, delegation and work-item capabilities live on the
-  // unified Session surface. The reconcileAll pumps and the orchestration
+  // collaboration roots or legacy work items are created. Compatibility
+  // projections above retain historical storage, while current access is
+  // authorized by Session membership; conversation and delegation live on
+  // Session. Independent WorkItem tracking is formally retired (see
+  // runtime/WORK-ITEM-RETIREMENT.md), not implemented by the placeholder table.
+  // The reconcileAll pumps and the orchestration
   // settle phases were removed together with the mount.
   const decideSkillUpgrade = skillsAdmin
     ? async (input: {
@@ -3788,14 +3825,10 @@ async function buildAppCore(
   const currentChannelRegistry = () => runtime.context.channelRegistry?.registry ?? null;
   const currentChannelInbound = () => runtime.context.channels?.inbound ?? null;
   // Core memory (P16 batch 2): self + collaboration memory snapshots and CAS
-  // updates over the identity/agent/collaboration memory columns. Database-
+  // updates over identity/agent/Session memory columns. Database-
   // backed only; without a pool the routes stay unmounted (honest 404).
   if (pool) {
-    // US11 slice (c): memory collaboration access reads HISTORICAL rows via
-    // the read-only legacy reader (hoisted above, pool-gated) — unified
-    // Sessions carry the product surface and never create collaborations
-    // rows, so new handles fail closed (the accepted consequence of retiring
-    // the aggregate).
+    // Compatibility names map to the same Session membership and memory authority.
     const memoryLegacy = legacyCollaborations!;
     memoryFiber = await composition.mount(
       memoryRegistration({
@@ -3910,7 +3943,7 @@ async function buildAppCore(
   const runPass = async (): Promise<void> => {
     try {
       await service.recover();
-      await service.dispatchAll();
+      await service.dispatchReady();
     } catch (error) {
       monitor.record({
         layer: 'L3',
@@ -3929,7 +3962,7 @@ async function buildAppCore(
       try {
         await workflowRuntime.pump();
         await workflowRunsHost.runs.recover();
-        await workflowRunsHost.runs.dispatchAll();
+        await workflowRunsHost.runs.dispatchReady();
         await workflowRuntime.reconcileTerminal();
       } catch (error) {
         monitor.record({
@@ -3941,6 +3974,8 @@ async function buildAppCore(
         });
       }
     }
+  };
+  const sessionPass = async (): Promise<void> => {
     // US04: unified-session convergence — terminal projection, steer delivery,
     // crashed-delivery requeue and queue resume, all over durable facts.
     if (sessionScheduler) {
@@ -4047,7 +4082,31 @@ async function buildAppCore(
       }
     }
   };
-  const kickExecution = (): void => {
+  let sessionPumpRunning = false;
+  let sessionPumpAgain = false;
+  let sessionPumpSettled: Promise<void> = Promise.resolve();
+  const kickSessionLane = (): void => {
+    if (pumpClosing) return;
+    if (sessionPumpRunning) {
+      sessionPumpAgain = true;
+      return;
+    }
+    sessionPumpRunning = true;
+    sessionPumpSettled = (async () => {
+      try {
+        do {
+          sessionPumpAgain = false;
+          await sessionPass();
+        } while (sessionPumpAgain && !pumpClosing);
+      } finally {
+        sessionPumpRunning = false;
+        // Session convergence may admit work after the concurrent claim scan.
+        // Wake only dispatch, so the two lanes do not continuously wake each other.
+        kickRunLane();
+      }
+    })();
+  };
+  const kickRunLane = (): void => {
     if (pumpClosing) return;
     if (pumpRunning) {
       pumpAgain = true;
@@ -4065,13 +4124,18 @@ async function buildAppCore(
       }
     })();
   };
+  const kickExecution = (): void => {
+    if (pumpClosing) return;
+    kickSessionLane();
+    kickRunLane();
+  };
   const tickMs = Math.max(5_000, Math.floor(config.runtime.leaseTtlMs / 2));
   const dispatcher = setInterval(kickExecution, tickMs);
   dispatcher.unref();
   startupCleanup.borrow('agent-dispatch-tick', async () => {
     pumpClosing = true;
     clearInterval(dispatcher);
-    await Promise.all([service.quiesce(), pumpSettled]);
+    await Promise.all([service.quiesce(), pumpSettled, sessionPumpSettled]);
   });
   // Resume durable work as soon as the application is ready. Waiting for the
   // lease-renewal interval leaves terminal projection repairs idle after restart.
@@ -4312,6 +4376,7 @@ async function buildAppCore(
     };
     for (const close of streams) close();
     clearInterval(dispatcher);
+    await stopHarnessMaintenance?.();
     if (pluginOwnerTick) clearInterval(pluginOwnerTick);
     await settlePhase('plugin-owner-reconcile', () => pluginOwnerWork);
     if (standardTransitionTick) clearInterval(standardTransitionTick);
@@ -4326,7 +4391,9 @@ async function buildAppCore(
     // by this process. Durable unfinished leases recover in the next worker;
     // shutdown must not claim new outbox work merely to empty the queue.
     pumpClosing = true;
-    await settlePhase('agent-dispatch', () => Promise.all([service.quiesce(), pumpSettled]));
+    await settlePhase('agent-dispatch', () =>
+      Promise.all([service.quiesce(), pumpSettled, sessionPumpSettled])
+    );
     // B01/F07 close order: the run orchestrator borrows the harness generation
     // (bridge dispatch listener, renew timers, mounted approval service), so it
     // drains AFTER the dispatch pump stops accepting work and BEFORE any Cordis
@@ -4743,8 +4810,9 @@ async function buildAppCore(
       }
     });
     // US11 slice (c): the collaboration work-items REST face retired with the
-    // outer-run authority (zero client consumers; historical rows stay
-    // queryable through the ledger and observation projections).
+    // outer-run authority. Independent WorkItem tracking is formally retired;
+    // historical rows remain audit data, with no product read/write API.
+    // Session delegation and plans do not claim its reviewer/deadline contract.
     // US11 slice (a): the collaboration REST face resolves through the
     // session-backed compat layer, NOT the CollaborationService. The mount
     // here precedes the session block that composes the compat (the
@@ -4963,27 +5031,7 @@ async function buildAppCore(
               }
             : {})
         },
-        ...(agentLifecycle
-          ? {
-              resolveAgent: async (tenantId: string, agentId: string) => {
-                const installed = await agentLifecycle!.resolveInstalledConfig({
-                  tenantId,
-                  agentId,
-                  allowGraph: true
-                });
-                return {
-                  agentId: installed.installation.agentId,
-                  installationId: installed.installation.id,
-                  expected: {
-                    installationVersion: installed.installation.version,
-                    releaseId: installed.release.id,
-                    revisionId: installed.revision.id,
-                    revisionDigest: installed.revision.revisionDigest
-                  }
-                };
-              }
-            }
-          : {}),
+        ...(agentLifecycle ? { resolveAgent: createSessionAgentResolver(agentLifecycle) } : {}),
         runs: service,
         graphRuns: () => workflowRunsHost?.runs ?? null,
         runStore: runStore!,
@@ -5056,9 +5104,14 @@ async function buildAppCore(
             calls,
             nativeCalls: await apiRunLedger!.loadCorrelations(runId),
             ...(run.input.sessionContext
-              ? { sourceInputSeq: run.input.sessionContext.sourceInputSeq }
+              ? {
+                  sourceInputSeq: run.input.sessionContext.sourceInputSeq,
+                  answeringInputSeq: run.input.sessionContext.answeringInputSeq
+                }
               : {}),
-            ...(run.input.principal?.subject.kind === 'user' ? { principalUserId: run.input.principal.subject.id } : {}),
+            ...(run.input.principal?.subject.kind === 'user'
+              ? { principalUserId: run.input.principal.subject.id }
+              : {}),
             ...(run.binding?.model ? { modelIdentifier: run.binding.model.identifier } : {}),
             output: run.output,
             failure: run.failure
@@ -5109,11 +5162,11 @@ async function buildAppCore(
         : undefined;
       if (sessionTitleGeneration) app.addHook('onClose', () => sessionTitleGeneration.close());
       const sessionAdvance = new SessionAdvance({
-        ...(sessionTitleGeneration ? { titles: sessionTitleGeneration } : {}),
         service: unifiedSessions,
         admission: unifiedSessionAdmission,
         store: unifiedSessionStore,
         runs: runFactsPort,
+        artifacts: sessionArtifacts,
         delegations: unifiedSessionStore,
         ...(steerPort ? { steer: steerPort } : {}),
         // G1 convergence: re-drive multi-agent fan-outs lost to a crash
@@ -5121,7 +5174,8 @@ async function buildAppCore(
         fanoutAgents: (scope, sessionId) =>
           sessionDelegationRef.current
             ? sessionDelegationRef.current.fanoutAgentSelections(scope, sessionId)
-            : Promise.resolve()
+            : Promise.resolve(),
+        ...(sessionTitleGeneration ? { titles: sessionTitleGeneration } : {})
       });
       sessionScheduler = new SessionScheduler({
         admission: unifiedSessionAdmission,
@@ -5136,22 +5190,26 @@ async function buildAppCore(
             sessionId
           } as Parameters<typeof monitor.record>[0])
       });
+      const sessionContext = new SessionContextService({
+        store: unifiedSessionStore,
+        admission: unifiedSessionAdmission,
+        runs: {
+          getRun: async (tenantId, runId) => {
+            const run = await runStore!.getRun(runId);
+            return run?.tenantId === tenantId ? { runId, output: run.output } : null;
+          },
+          createContextReader: (tenantId, sessionId) =>
+            sessionMessages.createContextReader(tenantId, sessionId),
+          getMessage: (tenantId, sessionId, runId, callId) =>
+            sessionMessages.getMessage(tenantId, sessionId, runId, callId),
+          getCall: (tenantId, sessionId, runId, callId) =>
+            sessionMessages.getCall(tenantId, sessionId, runId, callId)
+        }
+      });
       registerSessionRoutes(app, {
+        ...(skills ? { scenarioSkills: skills } : {}),
+        context: sessionContext,
         titles: sessionTitles,
-        context: new SessionContextService({
-          store: unifiedSessionStore,
-          admission: unifiedSessionAdmission,
-          runs: {
-            getRun: async (tenantId, runId) => {
-              const run = await runStore!.getRun(runId);
-              return run?.tenantId === tenantId ? { runId, output: run.output } : null;
-            },
-            getMessage: (tenantId, sessionId, runId, callId) =>
-              sessionMessages.getMessage(tenantId, sessionId, runId, callId),
-            getCall: (tenantId, sessionId, runId, callId) =>
-              sessionMessages.getCall(tenantId, sessionId, runId, callId)
-          }
-        }),
         service: unifiedSessions,
         store: unifiedSessionStore,
         admission: unifiedSessionAdmission,
@@ -5229,7 +5287,9 @@ async function buildAppCore(
       const sessionParticipants = new SessionParticipants({ store: unifiedSessionStore });
       const sessionFork = new SessionFork({
         store: unifiedSessionStore,
-        contextReader: createSessionForkContextReader(pool)
+        contextReader: createSessionForkContextReader(pool),
+        turnContext: (tenantScope, sessionId, position, at) =>
+          sessionContext.forkContext(tenantScope, sessionId, position, at)
       });
       const sessionDelegation = new SessionDelegation({
         store: unifiedSessionStore,
@@ -5312,7 +5372,8 @@ async function buildAppCore(
       nativeSessionCapabilities = {
         delegations: sessionDelegation,
         resources: sessionSurfaceResources,
-        surfaces: sessionSurfaceService
+        surfaces: sessionSurfaceService,
+        titles: sessionTitles
       };
       registerSessionSurfaceRoutes(app, {
         resources: sessionSurfaceResources,
@@ -6271,6 +6332,7 @@ async function buildAppCore(
     if (pluginPlatform) {
       registerPluginPlatformRoutes(app, {
         service: pluginPlatform,
+        nativeManagement,
         // B02/B09: explicit content acquisition through the same harness
         // installation surface enable/disable mount from — bytes land in the
         // digest-addressed package store, then the content identity is sealed
@@ -6293,7 +6355,12 @@ async function buildAppCore(
                     `plugin package ${packageId} not found for content acquisition`
                   );
                 const installed = await installationLifecycle.service.installPackageContent(
-                  { name: pkg.packageKey, version: pkg.version, trust: pkg.trust },
+                  {
+                    name:
+                      pkg.sourceNamespace === 'keeco' ? `@keeco/${pkg.packageKey}` : pkg.packageKey,
+                    version: pkg.version,
+                    trust: pkg.trust
+                  },
                   archiveFromEntries(files)
                 );
                 await pluginPlatformStore.sealContentDigest(
@@ -6498,6 +6565,7 @@ async function buildAppCore(
     if (coreMemory) {
       registerCoreMemoryRoutes(app, {
         service: coreMemory,
+        ...(pool ? { sessionMemory: new PgCoreMemoryCollaborationStore(pool) } : {}),
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           if (!principal) throw new Error('Core memory route reached without a session principal');
@@ -7094,7 +7162,19 @@ async function buildAppCore(
         verifyArtifact: compositionArtifactVerifier(artifacts),
         scope: executionCompositionScope(config.runtime.tenantId, config.runtime.workspaceId),
         ownerId: `api:${randomUUID()}`,
-        leaseTtlMs: Math.min(config.runtime.leaseTtlMs, 300_000)
+        leaseTtlMs: Math.min(config.runtime.leaseTtlMs, 300_000),
+        onLeaseLost: () => {
+          monitor.record({
+            layer: 'L4',
+            level: 'error',
+            component: 'plugin-platform',
+            name: 'composition.lease_lost',
+            message: 'Published API lease lost; exiting for supervisor restart'
+          });
+          process.exitCode = 1;
+          setTimeout(() => process.exit(1), 5_000).unref();
+          void app.close().catch(() => {});
+        }
       });
       publishedAdmission = admission;
       // Bind the fenced receipt to the Run ledger before it accepts its first
@@ -7123,6 +7203,15 @@ async function buildAppCore(
     }
 
     await app.ready();
+    if (!runtime.harness.activeGeneration)
+      monitor.record({
+        layer: 'L4',
+        level: 'info',
+        component: 'agent-runs',
+        name: 'route.sealed_execution_disabled',
+        message:
+          'This API process provides admission only for sealed publications; matching workers own sealed execution claims'
+      });
     monitor.record({
       layer: 'L5',
       level: 'info',

@@ -110,13 +110,13 @@
 
 已核实机制与本地落点：
 
-| 借鉴编号 | 上游机制（已核实） | KeeCo 采用 | 文件落点 | 必须改变/不采用 | 验收 |
-| --- | --- | --- | --- | --- | --- |
-| H01 | 技能目录只向模型提供精简预处理索引（名称+描述），SKILL.md 正文与引用文件按需加载 | 上下文携带有界技能索引；入口/引用文件按需读取并记 read 事实 | packages/skills/src/instruction.ts、packages/session/src/context.ts | 不把整个技能库塞进系统提示；读取不等于采用 | SH10、SH11 |
-| H02 | 已安装与发现分离：本地目录与 Hub 索引是两个状态，安装写入受控目录 | 已安装/发现两态分开；安装=本地不可变 revision+publication，远端计数不作安装证据 | packages/skills/src/hub-acquisition.ts、publication.ts | 不用 subscribeTimes 冒充本地安装数 | SH08、SH09 |
-| H03 | Hub 索引有界缓存 + 客户端分页；详情先看 SKILL.md 头部预览 | 搜索/详情有界缓存并返回 fetchedAt/stale；预览读受限文本 | packages/skills/src/hub-client.ts | 过期目录不是可安装证据；不执行远端 HTML/JS | SH01、SH09 |
-| H04 | 平台/环境/应用门控技能可见性（frontmatter 声明） | 能力绑定 scope 决定可见；目录可见不授予执行权 | packages/session/src/policy.ts、bindings | 可见性与授权分离 | SH13 |
-| H05 | 从实际任务形成技能改进（经验沉淀），使用中自改 | 候选 revision 来自可引用的真实完成/失败证据；审阅决定后新 revision 不可变；运行中任务继续用原 pin | packages/skills/src/optimization/* | 不自动替换正在执行的版本；模型自评不是验证通过 | SH15、SH16 |
-| H06 | 持久会话检索（FTS5+摘要）作为跨会话记忆研究补充 | 仅作研究输入；KeeCo 会话账本与上下文快照已是权威 | 不新增实现 | 不引入第二套会话存储 | — |
+| 借鉴编号 | 上游机制（已核实）                                                               | KeeCo 采用                                                                                        | 文件落点                                                            | 必须改变/不采用                                | 验收       |
+| -------- | -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------- | ---------- |
+| H01      | 技能目录只向模型提供精简预处理索引（名称+描述），SKILL.md 正文与引用文件按需加载 | 上下文携带有界技能索引；入口/引用文件按需读取并记 read 事实                                       | packages/skills/src/instruction.ts、packages/session/src/context.ts | 不把整个技能库塞进系统提示；读取不等于采用     | SH10、SH11 |
+| H02      | 已安装与发现分离：本地目录与 Hub 索引是两个状态，安装写入受控目录                | 已安装/发现两态分开；安装=本地不可变 revision+publication，远端计数不作安装证据                   | packages/skills/src/hub-acquisition.ts、publication.ts              | 不用 subscribeTimes 冒充本地安装数             | SH08、SH09 |
+| H03      | Hub 索引有界缓存 + 客户端分页；详情先看 SKILL.md 头部预览                        | 搜索/详情有界缓存并返回 fetchedAt/stale；预览读受限文本                                           | packages/skills/src/hub-client.ts                                   | 过期目录不是可安装证据；不执行远端 HTML/JS     | SH01、SH09 |
+| H04      | 平台/环境/应用门控技能可见性（frontmatter 声明）                                 | 能力绑定 scope 决定可见；目录可见不授予执行权                                                     | packages/session/src/policy.ts、bindings                            | 可见性与授权分离                               | SH13       |
+| H05      | 从实际任务形成技能改进（经验沉淀），使用中自改                                   | 候选 revision 来自可引用的真实完成/失败证据；审阅决定后新 revision 不可变；运行中任务继续用原 pin | packages/skills/src/optimization/*                                  | 不自动替换正在执行的版本；模型自评不是验证通过 | SH15、SH16 |
+| H06      | 持久会话检索（FTS5+摘要）作为跨会话记忆研究补充                                  | 仅作研究输入；KeeCo 会话账本与上下文快照已是权威                                                  | 不新增实现                                                          | 不引入第二套会话存储                           | —          |
 
 不采用：客户端身份生成、运行中自动改技能、默认向公共 Hub 发布、读技能即授予工具权限（与四项目共同边界一致）。

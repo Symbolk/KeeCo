@@ -211,7 +211,7 @@ describePg('US04 delivery effects (refused/deferred honesty, idempotent projecti
     expect(retryInput?.status).toBe('runtime_received');
   });
 
-  it('a deferred steer keeps honest accepted evidence until the target settles', async () => {
+  it('a deferred steer queues on target settlement and retains honest idempotent evidence', async () => {
     const pool = await freshSchema('session_fx');
     const c = ctx(pool);
     const first = await submit(c, { text: 'start', kind: 'advance' });
@@ -231,8 +231,9 @@ describePg('US04 delivery effects (refused/deferred honesty, idempotent projecti
     await c.scheduler.pump();
     steerInput = (await c.admission.listInputs(scope, sessionId)).find((i) => i.kind === 'steer');
     expect(steerInput?.status).toBe('accepted');
-    // The target fails: the steer converges to rejected/target_settled and
-    // the claimed mainline input walks the full evidence chain.
+    // Pause dispatch to inspect the durable queue between settlement and
+    // the next run. The failed target cannot claim an unadopted steer.
+    await pool.query('UPDATE sessions SET dispatch_paused=true WHERE id=$1', [sessionId]);
     await pool.query(
       `UPDATE agent_runs SET status = 'failed',
          failure = '{"code":"model_error","message":"boom"}'::jsonb WHERE id = $1`,
@@ -240,12 +241,28 @@ describePg('US04 delivery effects (refused/deferred honesty, idempotent projecti
     );
     await c.scheduler.pump();
     const finalInputs = await c.admission.listInputs(scope, sessionId);
-    expect(finalInputs.find((i) => i.kind === 'steer')?.status).toBe('rejected');
-    expect(finalInputs.find((i) => i.kind === 'steer')?.blockedReason).toBe('target_settled');
-    expect(finalInputs.find((i) => i.inputSeq === 1)?.status).toBe('processed');
+    expect(finalInputs.find((i) => i.id === steerInput!.id)).toMatchObject({
+      status: 'queued',
+      kind: 'queue',
+      targetRunId: null,
+      claim: null,
+      blockedReason: 'target_settled_queued'
+    });
+    expect(finalInputs.find((i) => i.inputSeq === 1)?.status).toBe('failed');
     const finalEvents = await eventsOf(c, sessionId);
-    expect(finalEvents.filter((e) => e.type === 'input.rejected')).toHaveLength(1);
+    expect(finalEvents.filter((e) => e.type === 'input.rejected')).toHaveLength(0);
+    expect(finalEvents.filter((e) => e.type === 'input.queued')).toHaveLength(1);
     expect(finalEvents.filter((e) => e.type === 'run.settled')).toHaveLength(1);
+    await ctx(pool).scheduler.pump();
+    const replayed = await eventsOf(c, sessionId);
+    expect(replayed.filter((e) => e.type === 'input.queued')).toHaveLength(1);
+    expect(replayed.filter((e) => e.type === 'run.settled')).toHaveLength(1);
+    await pool.query('UPDATE sessions SET dispatch_paused=false WHERE id=$1', [sessionId]);
+    await c.scheduler.pump();
+    expect(await c.admission.getInput(scope, sessionId, steerInput!.id)).toMatchObject({
+      status: 'runtime_received',
+      kind: 'queue'
+    });
   });
 
   it('projection stays idempotent across replays and a full instance restart', async () => {

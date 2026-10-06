@@ -1,3 +1,4 @@
+import { seedTrustedPluginFixture } from './helpers/plugin-trust-fixture.js';
 import { describe, expect, it } from 'vitest';
 import {
   AgentAuthoringService,
@@ -37,14 +38,13 @@ describe('first-party Office catalog', () => {
     const service = new PluginPlatformService(store, { activator });
     let officeActive = true;
     const catalog = new FirstPartyOfficeCatalog(service, executor, null, () => officeActive);
-    const pkg = await service.registerPackage({
+    const pkg = await seedTrustedPluginFixture(store, {
       tenantId: audience.tenantId,
       sourceNamespace: OFFICE_PACKAGE_NAMESPACE,
       packageKey: OFFICE_PACKAGE_KEY,
       version: OFFICE_PACKAGE_VERSION,
       digest: OFFICE_PACKAGE_DIGEST,
-      kind: 'tool',
-      trust: 'trusted'
+      kind: 'tool'
     });
     const { installation } = await service.install({
       tenantId: audience.tenantId,

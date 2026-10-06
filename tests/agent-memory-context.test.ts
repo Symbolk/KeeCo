@@ -49,6 +49,16 @@ describe('native memory context authority', () => {
     expect(result).not.toContain('tenant private');
   });
 
+  it('uses the canonical Session memory authority for a Session run', async () => {
+    const source = memory();
+    await readAgentMemory(source, { principal, scope, sessionId: 'session-1' });
+    expect(source.recallCoreMemory).toHaveBeenCalledWith(
+      { tenantId: 'tenant', userId: 'user' },
+      'session-1'
+    );
+    expect(source.selfMemory).not.toHaveBeenCalled();
+  });
+
   it('resolves an outer run into its collaboration before calling the membership authority', async () => {
     const source = memory();
     const contexts: AgentMemoryContexts = {

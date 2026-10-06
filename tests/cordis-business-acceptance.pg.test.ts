@@ -7,6 +7,7 @@
  *
  * Skips silently unless .local/test-database.yaml exists (repo convention).
  */
+import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -93,6 +94,11 @@ async function world() {
     await app.ready();
   };
   cleanup.push(() => app.close());
+  const contextByCookie = new Map<string, string>();
+  const contextHeaders = (cookie: string) => ({
+    cookie,
+    'x-keeco-context': contextByCookie.get(cookie)!
+  });
   async function register(name: string) {
     const response = await app.inject({
       method: 'POST',
@@ -105,6 +111,7 @@ async function world() {
       id: string;
       tenantId: string;
     }>();
+    contextByCookie.set(cookie, me.id);
     return { cookie, id: me.id, tenantId: me.tenantId };
   }
   /** Personal-scope model pointing at the fixture provider (person-document pattern). */
@@ -151,7 +158,7 @@ async function world() {
     const response = await app.inject({
       method: 'POST',
       url: '/api/v1/session-drafts',
-      headers: { cookie },
+      headers: contextHeaders(cookie),
       payload: {}
     });
     expect(response.statusCode, response.body).toBe(201);
@@ -171,7 +178,7 @@ async function world() {
     app.inject({
       method: 'POST',
       url: '/api/v1/session-inputs',
-      headers: { cookie },
+      headers: contextHeaders(cookie),
       payload: {
         submissionToken: body.submissionToken,
         ...(body.sessionId ? { sessionId: body.sessionId } : {}),
@@ -287,6 +294,11 @@ describePg('authenticated Cordis business acceptance', () => {
   it('imports a model-consuming Cordis tool, selects it in a session, observes the run, upgrades and rolls back the same installation', async () => {
     const w = await world();
     const person = await w.register('cordis-owner');
+    // Native in-process acceptance runs in an operator-provisioned organization.
+    // Personal tenants remain unable to host executable packages.
+    await w.pool.query("UPDATE identity_tenants SET kind='organization' WHERE id=$1", [
+      person.tenantId
+    ]);
     const observations: { tenantId: string; runId: string; name: string; observer?: boolean }[] =
       [];
     const requests: Record<string, unknown>[] = [];
@@ -314,10 +326,30 @@ describePg('authenticated Cordis business acceptance', () => {
       const tool = body.tools?.find((t: { function: { name: string } }) =>
         t.function.name.includes('native')
       );
+      const finish = body.tools?.find((entry: { function: { name: string } }) =>
+        ['agent_finish', 'agent.finish'].includes(entry.function.name)
+      );
+      const finalMessage = (summary: string) =>
+        finish
+          ? {
+              role: 'assistant',
+              content: null,
+              tool_calls: [
+                {
+                  id: 'finish-request',
+                  type: 'function',
+                  function: {
+                    name: finish.function.name,
+                    arguments: JSON.stringify({ status: 'completed', summary })
+                  }
+                }
+              ]
+            }
+          : { role: 'assistant', content: summary };
       const message = inner
         ? { role: 'assistant', content: 'INNER_RESULT' }
         : result
-          ? { role: 'assistant', content: `FINAL:${result.content}` }
+          ? finalMessage(`FINAL:${result.content}`)
           : tool
             ? {
                 role: 'assistant',
@@ -336,11 +368,11 @@ describePg('authenticated Cordis business acceptance', () => {
                   }
                 ]
               }
-            : { role: 'assistant', content: 'NO_PLUGIN_SELECTED' };
+            : finalMessage('NO_PLUGIN_SELECTED');
       res.end(
         JSON.stringify({
           choices: [
-            { index: 0, message, finish_reason: message.tool_calls ? 'tool_calls' : 'stop' }
+            { index: 0, message, finish_reason: 'tool_calls' in message ? 'tool_calls' : 'stop' }
           ],
           usage: { prompt_tokens: 2, completion_tokens: 2, total_tokens: 4 }
         })
@@ -349,7 +381,7 @@ describePg('authenticated Cordis business acceptance', () => {
     const baseUrl = await listen(provider);
     closeFixture(provider);
     const model = await w.seedModel(person, baseUrl);
-    const headers = { cookie: person.cookie };
+    const headers = { cookie: person.cookie, 'x-keeco-context': person.id };
     const call = async (method: 'POST' | 'GET', url: string, payload?: Record<string, unknown>) => {
       const response = await w.app.inject({
         method,
@@ -379,7 +411,6 @@ describePg('authenticated Cordis business acceptance', () => {
           version,
           digest: 'sha256:' + createHash('sha256').update(code).digest('hex'),
           kind: 'tool',
-          trust: 'trusted',
           manifest: {
             entries: [{ id: 'consult', name: '@acceptance/consult' }],
             contributions: ['tools', 'events']
@@ -402,6 +433,7 @@ describePg('authenticated Cordis business acceptance', () => {
           }
         ]
       });
+      await approvePluginFixture(w.pool, person.tenantId, pkg.id);
       return pkg;
     };
     const v1 = await importVersion('1.0.0');
@@ -422,7 +454,6 @@ describePg('authenticated Cordis business acceptance', () => {
         version: '1.0.0',
         digest: 'sha256:' + createHash('sha256').update(observerSource).digest('hex'),
         kind: 'tool',
-        trust: 'trusted',
         manifest: {
           entries: [{ id: 'observer', name: '@acceptance/observer' }],
           contributions: ['events']
@@ -445,6 +476,7 @@ describePg('authenticated Cordis business acceptance', () => {
         }
       ]
     });
+    await approvePluginFixture(w.pool, person.tenantId, observerPkg.id);
     const observerInstall = await call('POST', '/api/v1/plugin-market/installations', {
       releaseHandle: `native:${observerPkg.id}`,
       scope: { kind: 'tenant' }

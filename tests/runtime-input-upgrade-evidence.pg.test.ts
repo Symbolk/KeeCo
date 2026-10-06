@@ -31,17 +31,23 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           VALUES ($1,'t','w','fixture',$1,$1,'pending','{}','{}','{}',0,'{}','{}',now(),now())`,
             [runId]
           );
-          const claim = await ledger.claimQueuedRun({
-            tenantId: 't',
-            conversationId: 'c',
-            runId,
-            runtimeSessionId: sessionId,
-            publicationId: 'p',
-            generationId: 'g',
-            createdAt: new Date().toISOString()
-          });
-          if (!claim.claimed) throw new Error('claim refused');
-          await ledger.recordRunInput({ runId, inputId: kind, content: kind });
+          // Seed an old writer directly: the current claim API correctly requires
+          // execution ownership columns that did not exist before this upgrade.
+          const claim = { fence: `fixture-fence-${kind}` };
+          await pool.query(`UPDATE agent_runs SET status='running' WHERE id=$1`, [runId]);
+          await pool.query(`INSERT INTO agent_session_mappings
+            (tenant_id,conversation_id,run_id,runtime_session_id,publication_id,generation_id,
+             writer_fence,lease_expires_at,created_at,updated_at)
+            VALUES ('t','c',$1,$2,'p','g',$3,now()+interval '1 hour',now(),now())`,
+            [runId,sessionId,claim.fence]);
+          // Seed the actual pre-0161 schema. The current writer also requires
+          // later columns (for example delivery_boundary from 0189), which
+          // must not exist until this test performs the real upgrade below.
+          await pool.query(
+            `INSERT INTO agent_run_inputs (run_id,input_id,role,content,input_seq)
+             VALUES ($1,$2,'user',$2,1)`,
+            [runId, kind]
+          );
           await pool.query(
             `INSERT INTO agent_session_logs(runtime_session_id,tenant_id,run_id,publication_id,writer_fence,header,inherited_event_count,event_count,revision)
           VALUES ($1,'t',$2,'p',$3,'{}',0,0,0)`,

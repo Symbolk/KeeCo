@@ -47,7 +47,12 @@ const question = (payload: unknown): SessionItemView => ({
 describe('InteractionDock', () => {
   it('renders nothing when nothing waits on the user', () => {
     const { container } = render(
-      <InteractionDock questions={[]} approvals={[]} onAnswer={vi.fn()} onDecideApproval={vi.fn()} />
+      <InteractionDock
+        questions={[]}
+        approvals={[]}
+        onAnswer={vi.fn()}
+        onDecideApproval={vi.fn()}
+      />
     );
     expect(container.firstChild).toBeNull();
   });
@@ -78,9 +83,9 @@ describe('InteractionDock', () => {
     );
     finish();
     await waitFor(() =>
-      expect((within(card).getByRole('button', { name: '拒绝' }) as HTMLButtonElement).disabled).toBe(
-        false
-      )
+      expect(
+        (within(card).getByRole('button', { name: '拒绝' }) as HTMLButtonElement).disabled
+      ).toBe(false)
     );
   });
 
@@ -111,7 +116,9 @@ describe('InteractionDock', () => {
     expect(onAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ itemId: 'q:1' }), '新的');
     rerender(
       <InteractionDock
-        questions={[{ ...question({ question: '出发时间？', reason: '影响行程安排' }), itemId: 'q:2' }]}
+        questions={[
+          { ...question({ question: '出发时间？', reason: '影响行程安排' }), itemId: 'q:2' }
+        ]}
         approvals={[]}
         onAnswer={onAnswer}
         onDecideApproval={vi.fn()}
@@ -120,7 +127,10 @@ describe('InteractionDock', () => {
     expect(screen.getByText('影响行程安排')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('回答'), { target: { value: '上午九点' } });
     fireEvent.keyDown(screen.getByLabelText('回答'), { key: 'Enter' });
-    expect(onAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ itemId: 'q:2' }), '上午九点');
+    expect(onAnswer).toHaveBeenLastCalledWith(
+      expect.objectContaining({ itemId: 'q:2' }),
+      '上午九点'
+    );
   });
 
   it('accepts a free-text answer beside the offered options', () => {
@@ -157,12 +167,16 @@ describe('InteractionDock', () => {
     );
     expect(screen.getAllByRole('article')).toHaveLength(1);
     expect(screen.getByText('1 / 3')).toBeTruthy();
-    expect((screen.getByRole('button', { name: '上一项' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '上一项' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
     fireEvent.click(screen.getByRole('button', { name: '下一项' }));
     expect(screen.getByRole('article', { name: '需要确认：运行命令' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '下一项' }));
     expect(screen.getByRole('article', { name: '待回应问题' })).toBeTruthy();
-    expect((screen.getByRole('button', { name: '下一项' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: '下一项' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
     fireEvent.click(screen.getByRole('button', { name: '上一项' }));
     // The shown approval resolves: the entry that took its place is shown.
     rerender(

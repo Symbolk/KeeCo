@@ -615,6 +615,19 @@ describe('skill hub REST surface (route contract, in-memory ports)', () => {
     expect(put.json()).toMatchObject({ error: { code: 'hub_credential_unavailable' } });
   });
 
+  it('only reports declared integrity when persisted hub declaration evidence exists', async () => {
+    const h = await harness();
+    h.acquisitions.state.statusRecord = record({ sourceKind: 'archive', declaredDigest: null });
+    const snapshot = await h.app.inject({ url: '/api/v1/skills/hub/acquisitions/acq_0000000001' });
+    expect(snapshot.json().data.integrity).toBe('snapshot');
+    h.acquisitions.state.statusRecord = record({
+      sourceKind: 'archive',
+      declaredDigest: `sha256:${'a'.repeat(64)}`
+    });
+    const declared = await h.app.inject({ url: '/api/v1/skills/hub/acquisitions/acq_0000000001' });
+    expect(declared.json().data.integrity).toBe('declared');
+  });
+
   it('serves use facts with validated filters and blocks client-attested evidence', async () => {
     const h = await harness();
     h.actor = READER;
@@ -635,6 +648,7 @@ describe('skill hub REST surface (route contract, in-memory ports)', () => {
     });
     expect(facts.statusCode).toBe(200);
     expect(h.acquisitions.state.lastUseFactFilter).toEqual({
+      principalUserId: READER,
       skillId: 'skl_installed01',
       useKind: 'applied',
       limit: 5

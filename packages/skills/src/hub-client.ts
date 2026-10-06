@@ -1,4 +1,6 @@
 import { isIP } from 'node:net';
+import { request as httpsRequest } from 'node:https';
+import { Readable } from 'node:stream';
 import { lookup } from 'node:dns/promises';
 import {
   HUB_MAX_REDIRECTS,
@@ -41,7 +43,57 @@ export interface HubCredentialPort {
   resolveApiKey(sourceKey: string): Promise<string | null>;
 }
 
-export type HubFetch = (input: string, init: RequestInit) => Promise<Response>;
+export interface HubResolvedAddress {
+  address: string;
+  family: number;
+}
+export type HubLookup = (hostname: string) => Promise<HubResolvedAddress[]>;
+/** Injected transports must connect only to these validated addresses (never resolve again). */
+export type HubFetch = (
+  input: string,
+  init: RequestInit,
+  addresses: readonly HubResolvedAddress[]
+) => Promise<Response>;
+
+/** Keep the original host for TLS/Host while pinning the socket lookup to the checked IP. */
+const pinnedHttpsFetch: HubFetch = async (input, init, addresses) => {
+  const url = new URL(input);
+  return new Promise<Response>((resolve, reject) => {
+    const selected = addresses[0]!;
+    const request = httpsRequest(
+      url,
+      {
+        method: init.method,
+        headers: Object.fromEntries(new Headers(init.headers)),
+        agent: false,
+        signal: init.signal ?? undefined,
+        lookup: (_hostname, options, callback) => {
+          if (options.all) callback(null, [selected]);
+          else callback(null, selected.address, selected.family);
+        }
+      },
+      (response) => {
+        const headers = new Headers();
+        for (const [key, value] of Object.entries(response.headers)) {
+          if (value !== undefined)
+            headers.set(key, Array.isArray(value) ? value.join(', ') : value);
+        }
+        const status = response.statusCode ?? 502;
+        const noBody = status === 204 || status === 205 || status === 304;
+        if (noBody) response.resume();
+        resolve(
+          new Response(noBody ? null : (Readable.toWeb(response) as ReadableStream<Uint8Array>), {
+            status,
+            headers
+          })
+        );
+      }
+    );
+    request.on('error', reject);
+    if (typeof init.body === 'string') request.write(init.body);
+    request.end();
+  });
+};
 
 export interface HubClientLimits {
   searchCacheMs?: number;
@@ -73,6 +125,15 @@ const PRIVATE_IPV4_RANGES: Array<{ network: number; prefix: number }> = [
   { network: 0x7f000000, prefix: 8 }, // 127.0.0.0/8
   { network: 0xac100000, prefix: 12 }, // 172.16.0.0/12
   { network: 0xc0a80000, prefix: 16 }, // 192.168.0.0/16
+  { network: 0x00000000, prefix: 8 },
+  { network: 0x64400000, prefix: 10 }, // carrier-grade NAT
+  { network: 0xc0000000, prefix: 24 },
+  { network: 0xc0000200, prefix: 24 },
+  { network: 0xc0586300, prefix: 24 },
+  { network: 0xc6120000, prefix: 15 }, // benchmark
+  { network: 0xc6336400, prefix: 24 },
+  { network: 0xcb007100, prefix: 24 },
+  { network: 0xe0000000, prefix: 3 }, // multicast/reserved
   { network: 0xa9fe0000, prefix: 16 } // 169.254.0.0/16
 ];
 
@@ -84,53 +145,58 @@ function isPrivateIpv4(ip: string): boolean {
   if (value === 0) return true;
   return PRIVATE_IPV4_RANGES.some(({ network, prefix }) => {
     const mask = prefix === 0 ? 0 : (0xffffffff << (32 - prefix)) >>> 0;
-    return (value & mask) === network;
+    return (value & mask) >>> 0 === network;
   });
 }
 
 function isPrivateIpv6(ip: string): boolean {
-  const bare = ip.toLowerCase().replace(/^\[|\]$/g, '');
-  if (bare === '::' || bare === '::1') return true;
-  if (bare.startsWith('fc') || bare.startsWith('fd')) return true; // ULA fc00::/7
-  if (/^fe[89ab]/.test(bare)) return true; // link-local fe80::/10
-  const mapped = /^::ffff:(\d+\.\d+\.\d+\.\d+)$/.exec(bare);
-  if (mapped) return isPrivateIpv4(mapped[1]!);
+  // URL canonicalization converts dotted IPv4 tails to hexadecimal words.
+  const canonical = new URL(`https://[${ip.replace(/^\[|\]$/g, '')}]/`).hostname.slice(1, -1);
+  const halves = canonical.split('::');
+  const left = halves[0] ? halves[0].split(':') : [];
+  const right = halves[1] ? halves[1].split(':') : [];
+  const words = [...left, ...Array(8 - left.length - right.length).fill('0'), ...right].map(
+    (word) => parseInt(word, 16)
+  );
+  // Only global unicast is eligible. This rejects compatible/mapped IPv4,
+  // NAT64 (both prefixes), loopback, ULA, link-local and multicast forms.
+  if ((words[0]! & 0xe000) !== 0x2000) return true;
+  // Reject transition and special-use prefixes rather than allow tunnels to
+  // turn an apparently public address into a private destination.
+  if (words[0] === 0x2002) return true; // 6to4
+  if (words[0] === 0x2001 && (words[1]! < 0x200 || words[1] === 0xdb8)) return true;
+  if (words[0] === 0x3fff && words[1]! < 0x1000) return true;
   return false;
 }
 
-async function assertPublicHost(hostname: string): Promise<void> {
-  const bare = hostname.replace(/^\[|\]$/g, '');
-  const family = isIP(bare);
-  if (family === 4) {
-    if (isPrivateIpv4(bare))
-      throw new SkillHubError('hub_redirect_refused', `Target ${bare} is a private address.`);
-    return;
-  }
-  if (family === 6) {
-    if (isPrivateIpv6(bare))
-      throw new SkillHubError('hub_redirect_refused', `Target ${bare} is a private address.`);
-    return;
-  }
+async function assertPublicHost(
+  hostname: string,
+  resolve: HubLookup = (host) => lookup(host, { all: true })
+): Promise<HubResolvedAddress[]> {
+  const bare = hostname.replace(/^\[|\]$/g, '').toLowerCase();
   if (bare === 'localhost' || bare.endsWith('.localhost') || bare.endsWith('.internal'))
-    throw new SkillHubError('hub_redirect_refused', `Target ${bare} is not a public host.`);
-  let addresses;
+    throw new SkillHubError('hub_redirect_refused', 'Target is not a public host.');
+  let addresses: HubResolvedAddress[];
   try {
-    addresses = await lookup(bare, { all: true });
-  } catch (cause) {
-    throw new SkillHubError('hub_unreachable', `Host ${bare} does not resolve.`, { cause });
+    const family = isIP(bare);
+    addresses = family ? [{ address: bare, family }] : await resolve(bare);
+  } catch {
+    throw new SkillHubError('hub_unreachable', 'Hub host does not resolve.');
   }
-  for (const { address } of addresses) {
-    const family = isIP(address);
+  if (addresses.length === 0)
+    throw new SkillHubError('hub_unreachable', 'Hub host has no addresses.');
+  for (const { address, family } of addresses) {
     if (
-      (family === 4 && isPrivateIpv4(address)) ||
-      (family === 6 && isPrivateIpv6(address)) ||
-      family === 0
+      isIP(address) !== family ||
+      (family !== 4 && family !== 6) ||
+      (family === 4 ? isPrivateIpv4(address) : isPrivateIpv6(address))
     )
       throw new SkillHubError(
         'hub_redirect_refused',
-        `Host ${bare} resolves to a private or non-address result.`
+        'Target resolves to a private or reserved address.'
       );
   }
+  return addresses;
 }
 
 /** Default per-hop policy: https, no embedded credentials, public addresses. */
@@ -147,12 +213,14 @@ export class DefaultHubRedirectGuard implements HubRedirectGuard {
   }
 }
 
-function sanitizeUrl(value: string | null | undefined): string | null {
+export function sanitizeHubUrl(value: string | null | undefined): string | null {
   if (typeof value !== 'string' || value === '') return null;
   try {
     const url = new URL(value);
     url.username = '';
     url.password = '';
+    url.search = '';
+    url.hash = '';
     return url.toString();
   } catch {
     return null;
@@ -195,6 +263,7 @@ export class SkillHubClient {
   private readonly sources: Map<string, HubSourceConfig>;
   private readonly credentials: HubCredentialPort;
   private readonly fetchLike: HubFetch;
+  private readonly resolveHost: HubLookup;
   private readonly now: () => Date;
   private readonly redirectGuard: HubRedirectGuard;
   private readonly searchCache = new Map<string, CacheEntry<HubSearchPage>>();
@@ -206,13 +275,15 @@ export class SkillHubClient {
     sources: HubSourceConfig[];
     credentials: HubCredentialPort;
     fetch?: HubFetch;
+    resolveHost?: HubLookup;
     limits?: HubClientLimits;
     redirectGuard?: HubRedirectGuard;
     now?: () => Date;
   }) {
     this.sources = new Map(options.sources.map((source) => [source.key, source]));
     this.credentials = options.credentials;
-    this.fetchLike = options.fetch ?? ((input, init) => fetch(input, init));
+    this.fetchLike = options.fetch ?? pinnedHttpsFetch;
+    this.resolveHost = options.resolveHost ?? ((host) => lookup(host, { all: true }));
     this.now = options.now ?? (() => new Date());
     this.redirectGuard = options.redirectGuard ?? new DefaultHubRedirectGuard();
     this.limits = {
@@ -231,7 +302,10 @@ export class SkillHubClient {
   source(sourceKey: string): HubSourceConfig {
     const source = this.sources.get(sourceKey);
     if (!source)
-      throw new SkillHubError('hub_source_not_configured', `Hub source ${sourceKey} is not configured.`);
+      throw new SkillHubError(
+        'hub_source_not_configured',
+        `Hub source ${sourceKey} is not configured.`
+      );
     return source;
   }
 
@@ -290,8 +364,7 @@ export class SkillHubClient {
       return result;
     } catch (error) {
       const fallback = cached?.value;
-      if (fallback && error instanceof SkillHubError)
-        return { ...fallback, stale: true };
+      if (fallback && error instanceof SkillHubError) return { ...fallback, stale: true };
       throw error;
     }
   }
@@ -344,7 +417,7 @@ export class SkillHubClient {
         latestVersion: parsed.latestVersion ?? undefined,
         author: parsed.author ?? undefined,
         installs: toNumber(parsed.installs) ?? undefined,
-        sourceUrl: sanitizeUrl(parsed.sourceUrl) ?? undefined,
+        sourceUrl: sanitizeHubUrl(parsed.sourceUrl) ?? undefined,
         helpUrl: parsed.helpUrl ?? undefined,
         contactName: parsed.contactName ?? undefined,
         lastModifiedAt: parseHubBeijingTime(parsed.lastModifiedTime),
@@ -392,7 +465,7 @@ export class SkillHubClient {
         publishSource: asPublishSource(parsed.source),
         entryPath: parsed.entryPath ?? 'SKILL.md',
         metadata: parsed.metadata,
-        originUrl: sanitizeUrl(parsed.originUrl),
+        originUrl: sanitizeHubUrl(parsed.originUrl),
         files: (parsed.files ?? []).map((file) => ({
           path: file.path ?? '',
           bytes: toNumber(file.bytes)
@@ -471,7 +544,8 @@ export class SkillHubClient {
       if (hops > HUB_MAX_REDIRECTS)
         throw new SkillHubError('hub_redirect_refused', 'Too many package redirect hops.');
       const target = new URL(location, finalUrl);
-      await this.redirectGuard.assertAllowedHop(target, hops);
+      if (!(this.redirectGuard instanceof DefaultHubRedirectGuard))
+        await this.redirectGuard.assertAllowedHop(target, hops);
       // Cross-origin hops never receive the source API key.
       const sameOrigin = target.origin === new URL(source.origin).origin;
       current = await this.rawFetch(target.toString(), {
@@ -484,7 +558,11 @@ export class SkillHubClient {
     }
     if (!current.ok)
       throw this.httpError(current.status, `Package download failed with HTTP ${current.status}.`);
-    const bytes = await this.readBody(current, this.limits.maxPackageBytes, 'hub_package_too_large');
+    const bytes = await this.readBody(
+      current,
+      this.limits.maxPackageBytes,
+      'hub_package_too_large'
+    );
     const digest = hubArchiveDigest(bytes);
     const etag = current.headers.get('etag');
     const headerVersion = current.headers.get('x-skill-version');
@@ -496,7 +574,7 @@ export class SkillHubClient {
       sourceKind: 'archive',
       // The redirect loop only ever sets parsed absolute URLs, so the
       // fallback is unreachable in practice — it just keeps the honest type.
-      finalUrl: sanitizeUrl(finalUrl) ?? finalUrl,
+      finalUrl: sanitizeHubUrl(finalUrl)!,
       // Declared integrity is confirmed by the caller against the filesystem
       // digest; a url-source package has no upstream digest and stays a
       // snapshot of exactly these bytes.
@@ -505,13 +583,11 @@ export class SkillHubClient {
     };
   }
 
-  /** Verify a download against the filesystem's declared digest + ETag. */
+  /** Verify a download against the filesystem's declared digest (ETag is never integrity evidence). */
   verifyDeclared(download: HubPackageDownload, filesystem: HubFilesystemView): void {
     const declared = filesystem.download.digest;
-    const etag = download.etag?.replace(/^"|"$/g, '');
     const matchesDigest = declared !== null && declared === download.digest;
-    const matchesEtag = etag !== null && etag === download.digest;
-    if (declared !== null && !matchesDigest && !matchesEtag)
+    if (declared !== null && !matchesDigest)
       throw new SkillHubError(
         'hub_digest_mismatch',
         'Package bytes do not match the digest declared by the hub.'
@@ -553,15 +629,21 @@ export class SkillHubClient {
   }
 
   private async rawFetch(url: string, init: RequestInit): Promise<Response> {
+    const target = new URL(url);
+    if (target.protocol !== 'https:' || target.username || target.password)
+      throw new SkillHubError(
+        'hub_redirect_refused',
+        'Hub target must be https without embedded credentials.'
+      );
+    const addresses = await assertPublicHost(target.hostname, this.resolveHost);
     try {
-      return await this.fetchLike(url, init);
+      return await this.fetchLike(url, init, addresses);
     } catch (cause) {
       const aborted =
-        cause instanceof Error &&
-        (cause.name === 'TimeoutError' || cause.name === 'AbortError');
+        cause instanceof Error && (cause.name === 'TimeoutError' || cause.name === 'AbortError');
       throw aborted
-        ? new SkillHubError('hub_timeout', `Hub request timed out: ${url}`, { cause })
-        : new SkillHubError('hub_unreachable', `Hub request failed: ${url}`, { cause });
+        ? new SkillHubError('hub_timeout', 'Hub request timed out.')
+        : new SkillHubError('hub_unreachable', 'Hub request failed.');
     }
   }
 

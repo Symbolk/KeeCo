@@ -108,6 +108,7 @@ export interface OutboundMessage {
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly sentAt: Date | null;
+  readonly providerMessageIds?: readonly string[];
 }
 
 export type RunCompletionRouteState = 'pending' | 'checking' | 'completed';

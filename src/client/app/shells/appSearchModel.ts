@@ -14,7 +14,7 @@ export interface AppSearchItem {
 export const appSearchSectionOrder: AppSearchKind[] = ['collaboration', 'agent', 'skill', 'plugin'];
 
 export const appSearchSectionLabels: Record<AppSearchKind, string> = {
-  collaboration: '最近协作',
+  collaboration: '最近会话',
   agent: '智能体',
   skill: '技能',
   plugin: '插件'

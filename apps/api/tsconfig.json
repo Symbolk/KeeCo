@@ -23,6 +23,9 @@
       "path": "../../packages/channels"
     },
     {
+      "path": "../../packages/credentials"
+    },
+    {
       "path": "../../packages/config"
     },
     {
@@ -102,9 +105,6 @@
     },
     {
       "path": "../../packages/protocol-mcp"
-    },
-    {
-      "path": "../../packages/collaboration"
     },
     {
       "path": "../../packages/branding"

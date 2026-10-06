@@ -18,7 +18,7 @@
 
 import { randomUUID } from 'node:crypto';
 import { Context, FiberState, type Fiber, type Plugin } from '@keeco/cordis';
-import { Loader, type EntryOptions } from '@keeco/cordis-plugin-loader';
+import { cloneLoaderConfig, Loader, type EntryOptions } from '@keeco/cordis-plugin-loader';
 import { LlmRuntime } from './runtime/models.js';
 import { SystemPrompt } from './runtime/context.js';
 import { ToolRuntime } from './runtime/tools.js';
@@ -315,7 +315,7 @@ export class HarnessGeneration {
       for (const entry of this.spec.entries) {
         if (entry.disabled) continue;
         created.push(entry.id);
-        await loader.create({ ...structuredClone(entry) });
+        await loader.create({ ...cloneLoaderConfig(entry) });
       }
       await loader.await();
       for (const entry of this.spec.entries) {
@@ -369,6 +369,12 @@ export class HarnessGeneration {
    */
   async release(): Promise<GenerationReleaseReport> {
     this.admission.close();
+    if (this.admission.inFlightCount > 0)
+      return {
+        generationId: this.id,
+        released: false,
+        errors: ['external-unknown: accepted execution leases remain; release deferred']
+      };
     if (this.state !== 'release-failed') this.state = 'releasing';
     this.releasePromise ??= this.releaseOwned().then((report) => {
       if (this.state !== 'release-failed')
@@ -698,10 +704,11 @@ export class HarnessHost {
     this.closePromise ??= (async () => {
       const reports: GenerationReleaseReport[] = [];
       for (const generation of [...this.generations.values()].reverse()) {
-        reports.push(await generation.release());
+        const report = await generation.release();
+        reports.push(report);
+        if (report.released) this.generations.delete(generation.id);
       }
-      this.generations.clear();
-      this.activeId = undefined;
+      if (this.activeId && !this.generations.has(this.activeId)) this.activeId = undefined;
       return reports;
     })();
     return this.closePromise;

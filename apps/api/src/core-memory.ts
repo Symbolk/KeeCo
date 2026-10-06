@@ -1,6 +1,7 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   CoreMemoryService,
+  type PgCoreMemoryCollaborationStore,
   MemoryError,
   type CoreMemoryDocumentView,
   type CoreMemoryEntityType,
@@ -20,6 +21,7 @@ import {
 
 export interface CoreMemoryRouteOptions {
   service: CoreMemoryService;
+  sessionMemory?: PgCoreMemoryCollaborationStore;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string };
 }
 
@@ -96,11 +98,16 @@ export function registerCoreMemoryRoutes(
   app: FastifyInstance,
   options: CoreMemoryRouteOptions
 ): void {
-  const { service, resolveActor } = options;
+  const { service } = options;
 
   // GET /api/self/v1/core-memory → SelfCoreMemoryView
   app.get('/api/self/v1/core-memory', async (request, reply) => {
-    const actor = resolveActor(request);
+    if (!request.sessionPrincipal)
+      return fail(reply, request, 401, 'authentication_required', '需要登录。');
+    const actor = {
+      tenantId: request.sessionPrincipal.user.tenantId,
+      userId: request.sessionPrincipal.user.id
+    };
     try {
       const snapshot = await service.selfMemory(actor);
       return reply.send({
@@ -118,7 +125,12 @@ export function registerCoreMemoryRoutes(
     '/api/self/v1/core-memory/update',
     { bodyLimit: MAX_REQUEST_BYTES },
     async (request, reply) => {
-      const actor = resolveActor(request);
+      if (!request.sessionPrincipal)
+        return fail(reply, request, 401, 'authentication_required', '需要登录。');
+      const actor = {
+        tenantId: request.sessionPrincipal.user.tenantId,
+        userId: request.sessionPrincipal.user.id
+      };
       const body = (request.body ?? {}) as Record<string, unknown>;
       try {
         const view = await service.updateSelfMemory({
@@ -134,9 +146,74 @@ export function registerCoreMemoryRoutes(
     }
   );
 
+  if (options.sessionMemory) {
+    const memory = options.sessionMemory;
+    app.get('/api/v1/sessions/:sessionId/memory', async (request, reply) => {
+      if (!request.sessionPrincipal)
+        return fail(reply, request, 401, 'authentication_required', '需要登录。');
+      const actor = {
+        tenantId: request.sessionPrincipal.user.tenantId,
+        userId: request.sessionPrincipal.user.id
+      };
+      const { sessionId } = request.params as { sessionId: string };
+      try {
+        const document = await memory.getCollaborationMemory(actor, sessionId);
+        return { sessionId: document.entityId, ...document.memory };
+      } catch (error) {
+        return sendError(error, request, reply);
+      }
+    });
+    app.post(
+      '/api/v1/sessions/:sessionId/memory',
+      { bodyLimit: MAX_REQUEST_BYTES },
+      async (request, reply) => {
+        if (!request.sessionPrincipal)
+          return fail(reply, request, 401, 'authentication_required', '需要登录。');
+        const actor = {
+          tenantId: request.sessionPrincipal.user.tenantId,
+          userId: request.sessionPrincipal.user.id
+        };
+        const { sessionId } = request.params as { sessionId: string };
+        const body = (request.body ?? {}) as Record<string, unknown>;
+        if (
+          typeof body['text'] !== 'string' ||
+          !Number.isSafeInteger(body['expectedRevision']) ||
+          Number(body['expectedRevision']) < 1
+        )
+          return fail(
+            reply,
+            request,
+            400,
+            'core_memory_update_invalid',
+            'Text and a positive integer revision are required.'
+          );
+        try {
+          const document = await memory.updateCollaborationMemory(actor, {
+            tenantId: actor.tenantId,
+            entityType: 'collaboration',
+            entityId: sessionId,
+            section: 'text',
+            updatedBy: actor.userId,
+            text: asText(body['text']),
+            expectedRevision: asRevision(body['expectedRevision']),
+            updatedAt: new Date()
+          });
+          return { sessionId: document.entityId, ...document.memory };
+        } catch (error) {
+          return sendError(error, request, reply);
+        }
+      }
+    );
+  }
+
   // GET /api/self/v1/collaboration-memory?collaborationId → CollaborationMemoryView
   app.get('/api/self/v1/collaboration-memory', async (request, reply) => {
-    const actor = resolveActor(request);
+    if (!request.sessionPrincipal)
+      return fail(reply, request, 401, 'authentication_required', '需要登录。');
+    const actor = {
+      tenantId: request.sessionPrincipal.user.tenantId,
+      userId: request.sessionPrincipal.user.id
+    };
     const collaborationId = asText((request.query as Record<string, unknown>)['collaborationId']);
     try {
       const snapshot = await service.snapshot(actor, collaborationId);
@@ -161,7 +238,12 @@ export function registerCoreMemoryRoutes(
     '/api/self/v1/collaboration-memory/update',
     { bodyLimit: MAX_REQUEST_BYTES },
     async (request, reply) => {
-      const actor = resolveActor(request);
+      if (!request.sessionPrincipal)
+        return fail(reply, request, 401, 'authentication_required', '需要登录。');
+      const actor = {
+        tenantId: request.sessionPrincipal.user.tenantId,
+        userId: request.sessionPrincipal.user.id
+      };
       const body = (request.body ?? {}) as Record<string, unknown>;
       try {
         const view = await service.update({

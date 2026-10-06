@@ -1351,31 +1351,37 @@ html.theme-dark .desktop-workspace-switchbar {
   padding: 0 8px;
 }
 @media (max-width: 640px) {
-  .desktop-window-identity strong { display: none; }
-  .desktop-window-page-toolbar .sess-status { display: none; }
+  .desktop-window-identity strong {
+    display: none;
+  }
+  .desktop-window-page-toolbar .sess-status {
+    display: none;
+  }
 }
 
 /* Desktop chrome follows the selected platform while retaining the same slots. */
-.desktop-window-titlebar { min-width: 0; }
-.desktop-window-titlebar[data-window-style="web"] {
+.desktop-window-titlebar {
+  min-width: 0;
+}
+.desktop-window-titlebar[data-window-style='web'] {
   flex-basis: 48px;
   background: color-mix(in srgb, var(--app-surface, #fff) 92%, var(--app-primary, #7257e8));
 }
-.desktop-window-titlebar[data-window-style="windows"] {
+.desktop-window-titlebar[data-window-style='windows'] {
   flex-basis: 40px;
   gap: 8px;
   background: var(--app-surface, #fff);
 }
-.desktop-window-titlebar[data-window-style="macos"] {
+.desktop-window-titlebar[data-window-style='macos'] {
   flex-basis: 46px;
   background: color-mix(in srgb, var(--app-surface, #fff) 84%, #b9c5e2);
 }
-.desktop-window-titlebar[data-window-style="web"] .desktop-window-controls,
-.desktop-window-titlebar[data-window-style="windows"] .desktop-window-controls {
+.desktop-window-titlebar[data-window-style='web'] .desktop-window-controls,
+.desktop-window-titlebar[data-window-style='windows'] .desktop-window-controls {
   flex-shrink: 0;
   order: 3;
 }
-.desktop-window-titlebar[data-window-style="macos"] .desktop-window-controls {
+.desktop-window-titlebar[data-window-style='macos'] .desktop-window-controls {
   flex-shrink: 0;
   order: -1;
   margin-left: 0;
@@ -1387,7 +1393,9 @@ html.theme-dark .desktop-workspace-switchbar {
   white-space: nowrap;
 }
 @media (max-width: 900px) {
-  .desktop-window-titlebar .desktop-window-identity strong { max-width: 85px; }
+  .desktop-window-titlebar .desktop-window-identity strong {
+    max-width: 85px;
+  }
 }
 
 .desktop-window-toolbar {
@@ -1403,5 +1411,10 @@ html.theme-dark .desktop-workspace-switchbar {
   flex-shrink: 0;
   gap: 2px;
 }
-.desktop-window-navigation button:disabled { opacity: 0.35; cursor: default; }
-.desktop-window-titlebar button:disabled:hover { background: transparent; }
+.desktop-window-navigation button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.desktop-window-titlebar button:disabled:hover {
+  background: transparent;
+}

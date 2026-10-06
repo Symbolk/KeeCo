@@ -534,7 +534,7 @@ describe('bounded Session history loading', () => {
     expect(mocks.items).toHaveBeenCalledTimes(1);
     expect(mocks.items.mock.calls[0][1]).toMatchObject({
       before: Number.MAX_SAFE_INTEGER,
-      limit: 200
+      limit: 40
     });
     expect(result.current.hasOlder).toBe(true);
     mocks.items.mockResolvedValueOnce({
@@ -545,7 +545,7 @@ describe('bounded Session history loading', () => {
       policyRevision: 1
     });
     await act(() => result.current.loadOlder());
-    expect(mocks.items.mock.calls[1][1]).toMatchObject({ before: 81 });
+    expect(mocks.items.mock.calls[1][1]).toMatchObject({ before: 81, limit: 40 });
     expect(result.current.state.itemOrder).toEqual(['older', 'recent']);
     expect(result.current.hasOlder).toBe(false);
   });

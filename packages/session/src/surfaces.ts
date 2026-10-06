@@ -77,6 +77,7 @@ export interface SessionSurfaceStore {
     components: SessionSurface['components'];
     sourceCallId?: string;
     sourceInputSeq?: number;
+    answeringInputSeq?: number;
     audience?: SessionSurface['audience'];
     actions: SessionSurface['actions'];
     now: Date;
@@ -120,7 +121,11 @@ export class SessionSurfaces {
   private readonly handlers: ReadonlyMap<string, SurfaceActionHandler>;
   private readonly now: () => Date;
   private readonly provenance?:
-    | ((scope: SessionTenantScope, sessionId: string, callId: string) => Promise<number | null>)
+    | ((
+        scope: SessionTenantScope,
+        sessionId: string,
+        callId: string
+      ) => Promise<number | { sourceInputSeq: number; answeringInputSeq?: number } | null>)
     | undefined;
 
   constructor(options: {
@@ -132,7 +137,7 @@ export class SessionSurfaces {
       scope: SessionTenantScope,
       sessionId: string,
       callId: string
-    ) => Promise<number | null>;
+    ) => Promise<number | { sourceInputSeq: number; answeringInputSeq?: number } | null>;
   }) {
     this.store = options.store;
     this.surfaces = options.surfaces;
@@ -176,9 +181,16 @@ export class SessionSurfaces {
     if (role && !roleAllows(role, 'surface.act')) {
       return { outcome: 'refused', code: 'permission_denied', message: '无界面发布权限。' };
     }
-    const sourceInputSeq = input.sourceCallId
+    const provenance = input.sourceCallId
       ? await this.provenance?.(scope, sessionId, input.sourceCallId)
       : Math.max(1, session.nextInputSeq - 1, position.historyFromInputSeq);
+    const sourceInputSeq = typeof provenance === 'number' ? provenance : provenance?.sourceInputSeq;
+    const answeringInputSeq =
+      typeof provenance === 'object'
+        ? provenance?.answeringInputSeq
+        : input.sourceCallId
+          ? undefined
+          : Math.max(1, session.nextInputSeq - 1);
     if (
       sourceInputSeq === null ||
       sourceInputSeq === undefined ||
@@ -253,6 +265,7 @@ export class SessionSurfaces {
       dataRevision: 0,
       components: input.components,
       sourceInputSeq,
+      ...(answeringInputSeq !== undefined ? { answeringInputSeq } : {}),
       audience: 'members',
       ...(input.sourceCallId !== undefined ? { sourceCallId: input.sourceCallId } : {}),
       actions
@@ -277,6 +290,7 @@ export class SessionSurfaces {
         dataRevision: 0,
         components: input.components,
         sourceInputSeq,
+        ...(answeringInputSeq !== undefined ? { answeringInputSeq } : {}),
         audience: 'members',
         ...(input.sourceCallId !== undefined ? { sourceCallId: input.sourceCallId } : {}),
         actions,
@@ -292,6 +306,7 @@ export class SessionSurfaces {
         payload: {
           surfaceId,
           sourceInputSeq,
+          ...(answeringInputSeq !== undefined ? { answeringInputSeq } : {}),
           rendererKey: input.rendererKey,
           componentCount: input.components.length,
           admittedActions: actions.map((a) => a.actionKey)
@@ -570,6 +585,7 @@ export class SessionSurfaces {
           inputRef: result.inputRef,
           status: result.outcome,
           sourceInputSeq: surface?.sourceInputSeq,
+          answeringInputSeq: surface?.answeringInputSeq,
           dataRevision: surface?.dataRevision ?? intent.baseDataRevision + 1
         },
         occurredAt: this.now()

@@ -114,7 +114,7 @@ export interface SkillHubAcquisitionFinding {
 
 export interface SkillHubAcquisitionView {
   id: string;
-  status: 'previewing' | 'previewed' | 'confirming' | 'installed' | 'failed';
+  status: 'previewing' | 'previewed' | 'confirming' | 'installed' | 'linked' | 'failed';
   token?: string;
   sourceKey: string;
   remoteAssetId: string;
@@ -162,6 +162,7 @@ export interface SkillHubUseFactView {
   skillId: string;
   revisionId: string | null;
   entryContentDigest: string | null;
+  referenceDigests?: string[];
   useKind: 'discovered' | 'read' | 'applied';
   createdAt: string;
 }

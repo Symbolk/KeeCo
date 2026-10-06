@@ -1642,20 +1642,72 @@ export class PgSessionStore
       params.length
     ];
     sets.push(`updated_at = $${nowIdx}`);
-    const updated = await this.pool.query<GoalRow>(
-      `UPDATE session_goals SET ${sets.join(', ')}
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT id FROM sessions WHERE id=$1 AND tenant_id=$2 FOR UPDATE', [
+        sessionId,
+        scope.tenantId
+      ]);
+      const updated = await client.query<GoalRow>(
+        `UPDATE session_goals SET ${sets.join(', ')}
        WHERE id = $${idIdx} AND session_id = $${sessionIdx}
          AND tenant_id = $${tenantIdx} AND revision = $${revIdx}
        RETURNING *`,
-      params
-    );
-    if ((updated.rowCount ?? 0) === 1) return mapGoalRow(requiredRow(updated.rows[0]));
-    const current = await this.getGoal(scope, sessionId, goalId);
-    if (!current) throw new SessionError('goal_not_found', `goal ${goalId} not found`);
-    throw new SessionError(
-      'goal_revision_conflict',
-      `goal ${goalId} moved from revision ${patch.expectedRevision} to ${current.revision}`
-    );
+        params
+      );
+      if ((updated.rowCount ?? 0) === 1) {
+        for (const event of [...(patch.event ? [patch.event] : []), ...(patch.events ?? [])]) {
+          const existing = await client.query(
+            'SELECT 1 FROM session_events WHERE session_id=$1 AND source_kind=$2 AND source_event_id=$3',
+            [sessionId, event.source.kind, event.source.eventId]
+          );
+          if (!existing.rowCount) {
+            const allocated = await client.query<{ seq: string }>(
+              'UPDATE sessions SET next_event_seq=next_event_seq+1 WHERE id=$1 AND tenant_id=$2 RETURNING (next_event_seq-1)::text AS seq',
+              [sessionId, scope.tenantId]
+            );
+            await client.query(
+              `INSERT INTO session_events(session_id,seq,event_id,schema_version,source_kind,source_id,source_event_id,
+            actor_type,actor_id,type,item_id,audience,payload,occurred_at)
+            VALUES($1,$2,$3,1,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13)`,
+              [
+                sessionId,
+                allocated.rows[0]!.seq,
+                event.eventId,
+                event.source.kind,
+                event.source.id,
+                event.source.eventId,
+                event.actor.type,
+                event.actor.id,
+                event.type,
+                event.itemId ?? null,
+                event.audience ?? 'members',
+                JSON.stringify(event.payload ?? null),
+                event.occurredAt
+              ]
+            );
+          }
+        }
+        await client.query('COMMIT');
+        return mapGoalRow(requiredRow(updated.rows[0]));
+      }
+      const found = await client.query<GoalRow>(
+        'SELECT * FROM session_goals WHERE id=$1 AND session_id=$2 AND tenant_id=$3',
+        [goalId, sessionId, scope.tenantId]
+      );
+      const current = found.rows[0] ? mapGoalRow(found.rows[0]) : null;
+      if (!current) throw new SessionError('goal_not_found', `goal ${goalId} not found`);
+      throw new SessionError(
+        'goal_revision_conflict',
+        `goal ${goalId} moved from revision ${patch.expectedRevision} to ${current.revision}`
+      );
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async getGoal(
@@ -1727,6 +1779,16 @@ export class PgSessionStore
           throw new SessionError('delegation_identity_conflict', '委托凭据已用于其他内容。');
         await client.query('COMMIT');
         return { outcome: 'replay' };
+      }
+      if (input.maxChildren !== undefined) {
+        const count = await client.query<{ count: string }>(
+          `SELECT count(*) FROM session_delegations WHERE tenant_id=$1 AND session_id=$2 AND parent_run_id=$3`,
+          [scope.tenantId, sessionId, input.parentRunId]
+        );
+        if (Number(count.rows[0]?.count ?? 0) >= input.maxChildren) {
+          await client.query('COMMIT');
+          return { outcome: 'max_children' };
+        }
       }
       for (const resourceKey of input.resourceKeys) {
         const held = await client.query<{ delegation_id: string }>(
@@ -1855,8 +1917,7 @@ export class PgSessionStore
   ): Promise<number> {
     const result = await this.pool.query<{ count: string }>(
       `SELECT count(*) AS count FROM session_delegations
-       WHERE tenant_id = $1 AND session_id = $2 AND parent_run_id = $3
-         AND state IN ('pending', 'dispatched', 'waiting_question', 'awaiting_resolution')`,
+       WHERE tenant_id = $1 AND session_id = $2 AND parent_run_id = $3`,
       [scope.tenantId, sessionId, parentRunId]
     );
     return Number(result.rows[0]?.count ?? 0);
@@ -1872,7 +1933,9 @@ export class PgSessionStore
     const updated = await this.pool.query<DelegationRow>(
       `UPDATE session_delegations
        SET child_run_id = $4, state = 'dispatched', updated_at = $5
-       WHERE id = $1 AND tenant_id = $2 AND session_id = $3`,
+       WHERE id = $1 AND tenant_id = $2 AND session_id = $3
+         AND state NOT IN ('settled','failed','canceled')
+         AND child_run_id IS NULL`,
       [delegationId, scope.tenantId, sessionId, childRunId, now]
     );
     if ((updated.rowCount ?? 0) === 1) return 'attached';
@@ -1909,6 +1972,12 @@ export class PgSessionStore
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      // Serialize sibling settlements so the last abandoned waiter always
+      // observes the other terminal rows before releasing shared questions.
+      await client.query('SELECT id FROM sessions WHERE id=$1 AND tenant_id=$2 FOR UPDATE', [
+        sessionId,
+        scope.tenantId
+      ]);
       const updated = await client.query<DelegationRow>(
         `UPDATE session_delegations
          SET state = $4,
@@ -1932,6 +2001,18 @@ export class PgSessionStore
       if ((updated.rowCount ?? 0) === 0) {
         await client.query('COMMIT');
         return this.getDelegation(scope, sessionId, delegationId);
+      }
+      if (settlement.status === 'canceled' && settlement.failure.code === 'user_abandoned') {
+        await client.query(
+          `UPDATE session_questions q SET blocking='none'
+           WHERE q.tenant_id=$1 AND q.session_id=$2 AND q.status='asked'
+             AND $3=ANY(q.waiting_delegation_ids)
+             AND NOT EXISTS (SELECT 1 FROM session_delegations d
+               WHERE d.tenant_id=q.tenant_id AND d.session_id=q.session_id
+                 AND d.id=ANY(q.waiting_delegation_ids)
+                 AND d.state NOT IN ('settled','failed','canceled'))`,
+          [scope.tenantId, sessionId, delegationId]
+        );
       }
       // Terminal delegations hold no claims (R10 release-on-settle).
       await client.query(
@@ -2064,6 +2145,8 @@ export class PgSessionStore
       if (
         !member ||
         !roleAllows(member.role as SessionMemberRole, 'interaction.respond') ||
+        (!roleAllows(member.role as SessionMemberRole, 'input.submit') &&
+          (typeof answer !== 'string' || !current.options?.includes(answer))) ||
         (member.role !== 'owner' &&
           !member.history_grant &&
           (current.source_input_seq == null ||
@@ -2149,6 +2232,72 @@ export class PgSessionStore
       tenantId: row.tenant_id,
       questionId: row.question_id
     }));
+  }
+
+  async refuseQuestionFollowUp(
+    scope: SessionTenantScope,
+    sessionId: string,
+    questionId: string,
+    event: AppendEventInput
+  ): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT id FROM sessions WHERE id=$1 AND tenant_id=$2 FOR UPDATE', [
+        sessionId,
+        scope.tenantId
+      ]);
+      const closed = await client.query(
+        `UPDATE session_questions q SET follow_up_requested=false,answer_effects_pending=false,answer_recovery_after=NULL
+         WHERE q.session_id=$1 AND q.tenant_id=$2 AND q.question_id=$3 AND q.status='answered'
+           AND q.follow_up_requested AND q.answer_effects_pending AND q.follow_up_input_id IS NULL
+           AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=q.session_id AND i.tenant_id=q.tenant_id
+             AND i.actor_type='service' AND i.actor_id='delegation' AND i.content->>'questionId'=q.question_id)
+         RETURNING question_id`,
+        [sessionId, scope.tenantId, questionId]
+      );
+      if (!closed.rowCount) {
+        await client.query('COMMIT');
+        return false;
+      }
+      const existing = await client.query(
+        'SELECT 1 FROM session_events WHERE session_id=$1 AND source_kind=$2 AND source_event_id=$3',
+        [sessionId, event.source.kind, event.source.eventId]
+      );
+      if (!existing.rowCount) {
+        const allocated = await client.query<{ seq: string }>(
+          'UPDATE sessions SET next_event_seq=next_event_seq+1 WHERE id=$1 AND tenant_id=$2 RETURNING (next_event_seq-1)::text AS seq',
+          [sessionId, scope.tenantId]
+        );
+        await client.query(
+          `INSERT INTO session_events(session_id,seq,event_id,schema_version,source_kind,source_id,source_event_id,
+          actor_type,actor_id,type,item_id,audience,payload,occurred_at)
+          VALUES($1,$2,$3,1,$4,$5,$6,$7,$8,$9,$10,$11,$12::jsonb,$13)`,
+          [
+            sessionId,
+            allocated.rows[0]!.seq,
+            event.eventId,
+            event.source.kind,
+            event.source.id,
+            event.source.eventId,
+            event.actor.type,
+            event.actor.id,
+            event.type,
+            event.itemId ?? null,
+            event.audience ?? 'members',
+            JSON.stringify(event.payload ?? null),
+            event.occurredAt
+          ]
+        );
+      }
+      await client.query('COMMIT');
+      return true;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async markQuestionEffects(

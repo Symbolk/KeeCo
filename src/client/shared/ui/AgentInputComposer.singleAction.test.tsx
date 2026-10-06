@@ -1,4 +1,5 @@
 import { App as AntdApp } from 'antd';
+import { Plug } from 'lucide-react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { AgentInputComposer, type AgentInputComposerProps } from './AgentInputComposer';
@@ -162,4 +163,27 @@ it('can interrupt pending admission while retaining the submitted draft', () => 
   fireEvent.click(screen.getByRole('button', { name: '中断执行' }));
   expect(stop).toHaveBeenCalledTimes(1);
   expect((input as HTMLTextAreaElement).value).toBe('尚未获准的消息');
+});
+
+it('shows selected plugin operations as one removable chip while retaining the operation picker', () => {
+  const onToggle = vi.fn();
+  const items = ['读取文档', '编辑文档'].map((name, index) => ({
+    id: `office-${index}`,
+    name,
+    group: 'Office',
+    selectionGroup: { id: 'office', name: 'Office' },
+    selected: true
+  }));
+  const { container } = render(
+    composer({
+      capabilities: [
+        { id: 'tool', label: '工具', description: '工具', icon: Plug, items, onToggle }
+      ]
+    })
+  );
+  expect(container.querySelectorAll('.agent-home-composer-capability')).toHaveLength(1);
+  expect(screen.getByText('Office')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '移除工具 Office' }));
+  expect(onToggle).toHaveBeenCalledWith(items[0], false);
+  expect(onToggle).toHaveBeenCalledWith(items[1], false);
 });

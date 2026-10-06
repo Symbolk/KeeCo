@@ -1,6 +1,6 @@
 import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
@@ -69,6 +69,12 @@ vi.mock('../../shared/auth/useCurrentUser', () => {
     useAuth: () => ({ user: fixtureUser })
   };
 });
+
+function renderWithQueries(ui: ReactNode) {
+  // Search and account contexts share the same provider as the real app shell.
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+}
 
 describe('AppLayout', () => {
   beforeEach(() => {
@@ -166,42 +172,36 @@ describe('AppLayout', () => {
   });
 
   function renderAt(path: string) {
-    // AccountWorkContexts issues a real react-query lookup; give the tree a
-    // throwaway client (its fetch fails in jsdom and renders the honest error
-    // row, which no assertion here depends on).
-    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    return render(
+    return renderWithQueries(
       <AntdApp>
-        <QueryClientProvider client={queryClient}>
-          <MemoryRouter initialEntries={[path]}>
-            <Routes>
-              <Route element={<AppLayout />}>
-                <Route path="/" element={<div>Deck child</div>} />
-                <Route path="/session" element={<div>Session child</div>} />
-                <Route path="/session/:id" element={<div>Session child</div>} />
-                <Route path="/market" element={<div>智能体 child</div>} />
-                <Route path="/market/agents" element={<div>智能体 child</div>} />
-                <Route path="/market/skills" element={<div>智能体 child</div>} />
-                <Route path="/market/plugins" element={<div>智能体 child</div>} />
-                <Route path="/market/agent" element={<div>智能体编辑器</div>} />
-                <Route path="/market/workflow" element={<div>工作流编辑器</div>} />
-                <Route path="/market/skill" element={<div>技能详情</div>} />
-                <Route path="/market/plugin" element={<div>插件详情</div>} />
-                <Route path="/profile" element={<div>Profile child</div>} />
-                <Route path="/profile/token" element={<div>Profile token child</div>} />
-                <Route path="/notifications" element={<div>Notifications child</div>} />
-                <Route path="/settings" element={<SettingsPage />} />
-                <Route path="/workspace/*" element={<div>Workspace child</div>} />
-                <Route
-                  path="/workspace/:installationId/*"
-                  element={<div>Workspace surface child</div>}
-                />
-                <Route path="/agent" element={<div>Agent child</div>} />
-              </Route>
-            </Routes>
-            <LocationProbe />
-          </MemoryRouter>
-        </QueryClientProvider>
+        <MemoryRouter initialEntries={[path]}>
+          <Routes>
+            <Route element={<AppLayout />}>
+              <Route path="/" element={<div>Deck child</div>} />
+              <Route path="/session" element={<div>Session child</div>} />
+              <Route path="/session/:id" element={<div>Session child</div>} />
+              <Route path="/market" element={<div>智能体 child</div>} />
+              <Route path="/market/agents" element={<div>智能体 child</div>} />
+              <Route path="/market/skills" element={<div>智能体 child</div>} />
+              <Route path="/market/plugins" element={<div>智能体 child</div>} />
+              <Route path="/market/agent" element={<div>智能体编辑器</div>} />
+              <Route path="/market/workflow" element={<div>工作流编辑器</div>} />
+              <Route path="/market/skill" element={<div>技能详情</div>} />
+              <Route path="/market/plugin" element={<div>插件详情</div>} />
+              <Route path="/profile" element={<div>Profile child</div>} />
+              <Route path="/profile/token" element={<div>Profile token child</div>} />
+              <Route path="/notifications" element={<div>Notifications child</div>} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/workspace/*" element={<div>Workspace child</div>} />
+              <Route
+                path="/workspace/:installationId/*"
+                element={<div>Workspace surface child</div>}
+              />
+              <Route path="/agent" element={<div>Agent child</div>} />
+            </Route>
+          </Routes>
+          <LocationProbe />
+        </MemoryRouter>
       </AntdApp>
     );
   }
@@ -305,7 +305,7 @@ describe('AppLayout', () => {
       return <div>Deck child</div>;
     }
 
-    render(
+    renderWithQueries(
       <AntdApp>
         <MemoryRouter initialEntries={['/?cid=collaboration-1']}>
           <Routes>
@@ -346,7 +346,7 @@ describe('AppLayout', () => {
       return <div>Deck child</div>;
     }
 
-    render(
+    renderWithQueries(
       <AntdApp>
         <MemoryRouter initialEntries={['/?cid=collaboration-1']}>
           <Routes>
@@ -383,7 +383,7 @@ describe('AppLayout', () => {
       return <div>Deck child</div>;
     }
 
-    const { container } = render(
+    const { container } = renderWithQueries(
       <AntdApp>
         <MemoryRouter initialEntries={['/?cid=collaboration-1']}>
           <Routes>
@@ -689,7 +689,7 @@ describe('AppLayout', () => {
     });
   });
 
-  it('puts appearance first and exposes the unified personal and cross-surface settings', async () => {
+  it('exposes advanced settings and the unified personal and cross-surface sections', async () => {
     renderAt('/settings');
 
     const page = await screen.findByRole('main', { name: '设置' });
@@ -702,7 +702,7 @@ describe('AppLayout', () => {
       within(nav)
         .getAllByRole('button')
         .map((button) => button.textContent)
-    ).toEqual(expectedSections);
+    ).toEqual(['高级设置', ...expectedSections]);
     for (const label of expectedSections) {
       expect(within(nav).getByRole('button', { name: label })).toBeTruthy();
     }
@@ -788,7 +788,7 @@ describe('AppLayout', () => {
     }
 
     window.localStorage.setItem('tlaic.app.sidebar-collapsed', '0');
-    render(
+    renderWithQueries(
       <AntdApp>
         <MemoryRouter initialEntries={['/market']}>
           <NavigationControls />

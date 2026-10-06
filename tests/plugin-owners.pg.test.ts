@@ -74,6 +74,7 @@ it.skipIf(!existsSync(configPath))(
       kind: 'tool',
       trust: 'trusted'
     });
+    await pool.query("UPDATE plugin_packages SET trust='trusted' WHERE id=$1", [pkg.id]);
     const installed = await first.install({
       tenantId,
       packageId: pkg.id,

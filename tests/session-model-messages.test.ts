@@ -196,7 +196,7 @@ describe('one reply per actual model dispatch', () => {
     expect(reads).not.toContain('failed');
   });
 
-  it('carries bounded real tool receipts across a yielded Run, while excluding child and model call payloads', async () => {
+  it('carries complete real tool receipts across a yielded Run, while excluding child and model call payloads', async () => {
     const h = await fixture();
     await projectSessionModelMessage(
       h.store,
@@ -247,8 +247,11 @@ describe('one reply per actual model dispatch', () => {
     expect(reads).toEqual(['read']);
     const trace = snapshot.sections.find((section) => section.sourceItemId === 'call:read');
     expect(trace?.role).toBe('notice');
-    expect(JSON.parse(trace!.text)).toMatchObject({ traceReference: 'call:read', truncated: true });
-    expect(trace!.text.length).toBeLessThan(2200);
+    expect(JSON.parse(trace!.text)).toMatchObject({
+      traceReference: 'call:read',
+      truncated: false
+    });
+    expect(JSON.parse(trace!.text).trace.result.excerpt).toBe('真实读取的资料'.repeat(500));
     expect(snapshot.sections.map((section) => section.sourceItemId)).toEqual([
       'message:run:model',
       'call:read'

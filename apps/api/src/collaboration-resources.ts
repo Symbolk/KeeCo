@@ -25,47 +25,10 @@ const historyQuery = z.object({
   resourceId: id,
   beforeRevision: count(Number.MAX_SAFE_INTEGER).default(0)
 });
-const saveBody = z.object({
-  collaborationId: id,
-  requestId: id,
-  expectedRevision: z
-    .number()
-    .int()
-    .min(0)
-    .max(Number.MAX_SAFE_INTEGER - 1),
-  kind: z.enum(['artifact', 'material']),
-  type: z.enum([
-    'document',
-    'design',
-    'spreadsheet',
-    'code',
-    'dataset',
-    'presentation',
-    'report',
-    'other'
-  ]),
-  title: z.string().max(255),
-  summary: z.string().max(4000),
-  status: z.enum(['draft', 'in_progress', 'reviewing', 'completed', 'archived']),
-  folderPath: z.string().max(255),
-  tags: z.array(z.string().max(40)).max(16),
-  matterId: z.string().max(128).optional(),
-  derivedFromId: z.string().max(128).optional(),
-  source: z.object({
-    kind: z.enum(['document', 'attachment']),
-    id,
-    version: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
-    digest: z.string().max(71),
-    name: z.string().max(255),
-    mediaType: z.string().max(255).optional(),
-    sizeBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional()
-  })
-});
-
 export function registerCollaborationResourceRoutes(
   app: FastifyInstance,
   resources: CollaborationResourceService | null,
-  projection: CollaborationResourceProjection | null = null
+  _projection: CollaborationResourceProjection | null = null
 ) {
   const error = (reply: FastifyReply, request: FastifyRequest, status: number, code: string) =>
     reply.code(status).send({ error: { code, message: code, requestId: request.id } });
@@ -79,33 +42,8 @@ export function registerCollaborationResourceRoutes(
     if (!resources) return error(reply, request, 503, 'collaboration_resources_unavailable');
     const actor = { tenantId: principal.user.tenantId, userId: principal.user.id };
     try {
-      if (operation === 'reconcile') {
-        const parsed = z
-          .object({ collaborationId: id, runIds: z.array(id).min(1).max(16) })
-          .safeParse(request.body);
-        if (!parsed.success) return error(reply, request, 400, 'resource_invalid');
-        if (!projection) return error(reply, request, 503, 'collaboration_resources_unavailable');
-        await projection.reconcile(actor, parsed.data.collaborationId, parsed.data.runIds);
-        return reply.send({ reconciled: true });
-      }
-      if (operation === 'save') {
-        const parsed = saveBody.safeParse(request.body);
-        if (!parsed.success) return error(reply, request, 400, 'resource_invalid');
-        const { matterId, derivedFromId, source, ...body } = parsed.data;
-        const { mediaType, sizeBytes, ...sourceBody } = source;
-        return reply.send(
-          await resources.save(actor, {
-            ...body,
-            ...(matterId !== undefined ? { matterId } : {}),
-            ...(derivedFromId !== undefined ? { derivedFromId } : {}),
-            source: {
-              ...sourceBody,
-              ...(mediaType !== undefined ? { mediaType } : {}),
-              ...(sizeBytes !== undefined ? { sizeBytes } : {})
-            }
-          })
-        );
-      }
+      if (operation === 'save' || operation === 'reconcile')
+        return error(reply, request, 410, 'use_session_resources');
       if (operation === 'history') {
         const parsed = historyQuery.safeParse(request.query);
         if (!parsed.success) return error(reply, request, 400, 'resource_invalid');
@@ -116,15 +54,6 @@ export function registerCollaborationResourceRoutes(
       }
       const parsed = listQuery.safeParse(request.query);
       if (!parsed.success) return error(reply, request, 400, 'resource_invalid');
-      if (projection?.reconcileDocuments) {
-        try {
-          await projection.reconcileDocuments(actor, parsed.data.collaborationId);
-        } catch {
-          // A derived-catalog repair failure must not hide still-readable
-          // resources. The next read or durable projection pass retries it.
-          reply.header('x-keeco-resource-sync', 'pending');
-        }
-      }
       return reply.send(await resources.list(actor, parsed.data));
     } catch (cause) {
       const status =

@@ -1,37 +1,21 @@
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import {
   ChannelError,
+  ConfirmedDeliveryRejection,
+  channelCapabilities,
+  splitChannelText,
   type ChannelAdapter,
   type ChannelCredentialsReader,
-  type OutboundDelivery
+  type ChannelDecodeOutcome,
+  type ChannelEventHeaders
 } from '@keeco/channels';
-
-/**
- * DingTalk channel adapter (P19 batch 37) — a fidelity port of the legacy Go
- * `plugins/builtin/channel/dingtalk/main.go` handleSend. The legacy plugin
- * is SEND-ONLY (it exposes no decode/verify operations — DingTalk robot
- * ingress traveled other surfaces in the old deployment), so this adapter
- * contributes exactly one surface: the OutboundSender.
- *
- * Legacy send contract:
- *
- *  - token: POST {apiBase}/v1.0/oauth2/accessToken with
- *    {appKey: AppID, appSecret: AppSecret}; missing accessToken →
- *    delivery_failed;
- *  - message: msgParam = JSON {content: text}, body {robotCode,
- *    msgKey: "sampleText", msgParam}; "staff:<id>" conversations go to
- *    /v1.0/robot/oToMessages/batchSend with userIds, "cid:<id>" conversations
- *    go to /v1.0/robot/groupMessages/send with openConversationId;
- *  - the token rides the x-acs-dingtalk-access-token header; a non-zero
- *    response code → delivery_failed;
- *  - empty text or conversation → invalid_request (never delivered).
- *
- * Credentials come from the database plane: app_id = AppID (appKey),
- * app_secret = AppSecret, bot_open_id = RobotCode. The sender resolves the
- * single unambiguous row (zero rows / ambiguous rows fail closed through
- * channel_event_credentials, matching every other adapter on the seam).
- * apiBase is injectable for tests; production defaults to
- * https://api.dingtalk.com exactly as legacy.
- */
+import {
+  channelRequestJson,
+  deliveryText,
+  jsonPost,
+  sendChannelParts,
+  type ChannelDeliveryBody
+} from './channel-delivery.js';
 
 const DEFAULT_API_BASE = 'https://api.dingtalk.com';
 
@@ -41,102 +25,159 @@ export interface DingtalkCredentials {
   readonly robotCode: string;
 }
 
-async function postJSON(
-  apiBase: string,
-  path: string,
-  token: string,
-  body: unknown
-): Promise<Record<string, unknown>> {
-  const response = await fetch(`${apiBase}${path}`, {
-    signal: AbortSignal.timeout(25_000),
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      ...(token !== '' ? { 'x-acs-dingtalk-access-token': token } : {})
-    },
-    body: JSON.stringify(body)
-  });
-  const raw = await response.text();
-  let parsed: unknown;
+/** HTTP robot callback. Stream transport can feed the same normalizer after
+ * authenticating its connection; it must not bypass webhook verification. */
+export function decodeDingtalkEvent(
+  credentials: DingtalkCredentials,
+  headers: ChannelEventHeaders,
+  body: Buffer,
+  now = Date.now()
+): ChannelDecodeOutcome {
+  const timestamp = Number(headers.timestamp);
+  const expected = createHmac('sha256', credentials.appSecret)
+    .update(`${headers.timestamp}\n${credentials.appSecret}`)
+    .digest('base64');
+  const supplied = headers.signature;
+  if (
+    !Number.isSafeInteger(timestamp) ||
+    Math.abs(now - timestamp) > 3_600_000 ||
+    Buffer.byteLength(supplied) !== Buffer.byteLength(expected) ||
+    !timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))
+  )
+    throw new ChannelError('channel_event_unauthorized', 'DingTalk callback verification failed.');
+  let event: Record<string, unknown>;
   try {
-    parsed = JSON.parse(raw);
+    const parsed: unknown = JSON.parse(body.toString('utf8'));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error();
+    event = parsed as Record<string, unknown>;
   } catch {
-    throw new Error('delivery_failed');
+    throw new ChannelError('channel_invalid', 'DingTalk callback is not an object.');
   }
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))
-    throw new Error('delivery_failed');
-  return parsed as Record<string, unknown>;
+  const str = (key: string) =>
+    typeof event[key] === 'string' ? (event[key] as string).trim() : '';
+  if (str('robotCode') !== credentials.robotCode)
+    throw new ChannelError('channel_event_unauthorized', 'DingTalk robot identity mismatch.');
+  if (str('msgtype') !== 'text') return { ignored: 'unsupported_message_type' };
+  const rawText = event['text'];
+  const text =
+    rawText &&
+    typeof rawText === 'object' &&
+    'content' in rawText &&
+    typeof rawText.content === 'string'
+      ? rawText.content.trim()
+      : '';
+  if (!text) return { ignored: 'empty_message' };
+  const type = str('conversationType');
+  if (type !== '1' && type !== '2') return { ignored: 'unsupported_conversation' };
+  if (type === '2' && event['isInAtList'] !== true) return { ignored: 'bot_not_mentioned' };
+  // staff IDs are the identities accepted by the proactive oToMessages API.
+  // Never mistake senderId's encrypted identity for a staff ID.
+  const userId = str('senderStaffId');
+  const tenantId = str('senderCorpId') || str('chatbotCorpId');
+  const eventId = str('msgId');
+  const conversation = type === '2' ? str('conversationId') : userId;
+  if (!userId || !tenantId || !eventId || !conversation)
+    throw new ChannelError(
+      'channel_invalid',
+      'DingTalk message is missing routable identity fields.'
+    );
+  const binding = /^(?:绑定|bind|\/start)\s+([0-9a-fA-F]{4,16})$/.exec(text);
+  if (binding)
+    return {
+      binding: {
+        providerUserId: userId,
+        providerTenantId: tenantId,
+        code: binding[1]!,
+        acknowledgeText: '绑定成功，现在可以直接发消息与我对话了。',
+        providerConversation: `${type === '2' ? 'cid' : 'staff'}:${conversation}`
+      }
+    };
+  return {
+    message: {
+      provider: 'dingtalk',
+      accountId: credentials.appId,
+      providerTenantId: tenantId,
+      providerEventId: eventId,
+      providerUserId: userId,
+      providerConversation: `${type === '2' ? 'cid' : 'staff'}:${conversation}`,
+      text
+    }
+  };
 }
 
-/** Legacy handleSend: token → robot message send, exactly one attempt. */
+/** One token acquisition per reply; the durable outbox alone owns retries. */
 export async function sendDingtalkMessage(
   credentials: DingtalkCredentials,
-  delivery: Pick<OutboundDelivery, 'providerConversation' | 'text'>,
+  delivery: ChannelDeliveryBody,
   apiBase: string = DEFAULT_API_BASE
 ): Promise<void> {
-  const text = delivery.text.trim();
+  const text = deliveryText(delivery);
   const conversation = delivery.providerConversation.trim();
-  if (text === '' || conversation === '') throw new Error('invalid_request');
-  const tokenEnvelope = await postJSON(apiBase, '/v1.0/oauth2/accessToken', '', {
-    appKey: credentials.appId,
-    appSecret: credentials.appSecret
+  const group = conversation.startsWith('cid:');
+  const target = conversation.replace(/^(?:cid:|staff:)/, '');
+  if (!target) throw new Error('invalid_request');
+  const token = await channelRequestJson(
+    `${apiBase}/v1.0/oauth2/accessToken`,
+    jsonPost({ appKey: credentials.appId, appSecret: credentials.appSecret }),
+    'token'
+  );
+  if (typeof token['accessToken'] !== 'string' || !token['accessToken'])
+    throw new ConfirmedDeliveryRejection('delivery_failed');
+  await sendChannelParts(splitChannelText(text, 4000), async (part) => {
+    const markdown = delivery.content?.type === 'markdown';
+    const result = await channelRequestJson(
+      `${apiBase}/v1.0/robot/${group ? 'groupMessages/send' : 'oToMessages/batchSend'}`,
+      jsonPost(
+        {
+          robotCode: credentials.robotCode,
+          msgKey: markdown ? 'sampleMarkdown' : 'sampleText',
+          msgParam: JSON.stringify(markdown ? { title: 'KeeCo', text: part } : { content: part }),
+          ...(group ? { openConversationId: target } : { userIds: [target] })
+        },
+        { 'x-acs-dingtalk-access-token': token['accessToken'] as string }
+      )
+    );
+    // v1.0 success is a processQueryKey, not the legacy {code: 0} envelope.
+    if (
+      (result['code'] !== undefined && result['code'] !== 0) ||
+      (Array.isArray(result['invalidStaffIdList']) && result['invalidStaffIdList'].length > 0) ||
+      (Array.isArray(result['flowControlledStaffIdList']) &&
+        result['flowControlledStaffIdList'].length > 0)
+    )
+      throw new ConfirmedDeliveryRejection('delivery_failed');
+    if (typeof result['processQueryKey'] !== 'string' || !result['processQueryKey'])
+      throw new Error('delivery_failed');
   });
-  const accessToken =
-    typeof tokenEnvelope['accessToken'] === 'string' ? tokenEnvelope['accessToken'] : '';
-  if (accessToken === '') throw new Error('delivery_failed');
-  const body: Record<string, unknown> = {
-    robotCode: credentials.robotCode,
-    msgKey: 'sampleText',
-    msgParam: JSON.stringify({ content: text })
-  };
-  let path = '/v1.0/robot/oToMessages/batchSend';
-  if (conversation.startsWith('cid:')) {
-    path = '/v1.0/robot/groupMessages/send';
-    body['openConversationId'] = conversation.slice('cid:'.length);
-  } else {
-    body['userIds'] = [
-      conversation.startsWith('staff:') ? conversation.slice('staff:'.length) : conversation
-    ];
-  }
-  const envelope = await postJSON(apiBase, path, accessToken, body);
-  if (envelope['code'] !== 0) throw new Error('delivery_failed');
 }
 
 export interface DingtalkChannelAdapterOptions {
   credentials: ChannelCredentialsReader;
-  /** Test seam: overrides the legacy default https://api.dingtalk.com. */
   apiBase?: string;
 }
 
 export function createDingtalkChannelAdapter(
   options: DingtalkChannelAdapterOptions
 ): ChannelAdapter {
-  const { credentials } = options;
-  const apiBase = options.apiBase ?? DEFAULT_API_BASE;
+  const resolve = async (): Promise<DingtalkCredentials> => {
+    const view = await options.credentials.resolve('dingtalk');
+    if (!view || !view.appId.trim() || !view.appSecret.trim() || !view.botOpenId.trim())
+      throw new ChannelError(
+        'channel_event_credentials',
+        'DingTalk channel credentials are incomplete.'
+      );
+    return { appId: view.appId, appSecret: view.appSecret, robotCode: view.botOpenId };
+  };
   return {
     provider: 'dingtalk',
+    capabilities: channelCapabilities('dingtalk'),
+    decoder: {
+      async decode(_hostname, headers, body) {
+        return decodeDingtalkEvent(await resolve(), headers, body);
+      }
+    },
     sender: {
-      async send(delivery: OutboundDelivery): Promise<void> {
-        const view = await credentials.resolve('dingtalk');
-        if (view === null)
-          throw new ChannelError(
-            'channel_event_credentials',
-            'DingTalk channel credentials are not configured.'
-          );
-        if (
-          view.appId.trim() === '' ||
-          view.appSecret.trim() === '' ||
-          view.botOpenId.trim() === ''
-        )
-          throw new ChannelError(
-            'channel_event_credentials',
-            'DingTalk channel credentials are incomplete.'
-          );
-        return sendDingtalkMessage(
-          { appId: view.appId, appSecret: view.appSecret, robotCode: view.botOpenId },
-          delivery,
-          apiBase
-        );
+      async send(delivery) {
+        await sendDingtalkMessage(await resolve(), delivery, options.apiBase);
       }
     }
   };

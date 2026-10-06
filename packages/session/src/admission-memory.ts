@@ -53,6 +53,9 @@ const EVIDENCE_ALLOWED: Record<InputEvidenceStep, readonly SessionInputStatus[]>
   runtime_received: ['attached', 'accepted'],
   applied: ['runtime_received'],
   processed: ['applied'],
+  failed: ['runtime_received', 'applied'],
+  canceled: ['runtime_received', 'applied'],
+  queued: ['accepted', 'runtime_received'],
   rejected: ['accepted', 'queued', 'attached', 'runtime_received'],
   blocked: ['attached', 'runtime_received', 'applied']
 };
@@ -145,6 +148,33 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
                 ? [root.runId]
                 : [];
           receipt.runId = root?.runId ?? null;
+          if (input.scope !== 'session' && root) {
+            const included = new Set(receipt.runIds);
+            for (let changed = true; changed;) {
+              changed = false;
+              for (const id of this.core.runs.liveRunIds(input.sessionId)) {
+                const parent = this.core.runs.bindingOf(id)?.parentRunId;
+                if (parent && included.has(parent) && !included.has(id)) {
+                  included.add(id);
+                  changed = true;
+                }
+              }
+            }
+            receipt.runIds = [...included];
+          }
+          for (const question of this.core.questions.values()) {
+            if (
+              question.sessionId === input.sessionId &&
+              question.tenantId === input.tenantId &&
+              !question.followUpInputId &&
+              (input.scope === 'session' ||
+                (question.askedByRun && receipt.runIds.includes(question.askedByRun)))
+            ) {
+              question.answerEffectsPending = false;
+              question.followUpRequested = false;
+              question.answerRecoveryAfter = null;
+            }
+          }
           receipt.outcome = receipt.runIds.length
             ? 'stopping'
             : this.core.runs.mainlineOf(input.sessionId)
@@ -323,6 +353,13 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
   }
 
   async accept(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult> {
+    return this.core.lock(
+      `submission:${this.draftKey(input.tenantId, input.actor.id, input.submissionToken)}`,
+      () => this.acceptLocked(input)
+    );
+  }
+
+  private async acceptLocked(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult> {
     // 1. Same-token serialization: digest conflict / receipt replay first.
     const submissionKey = this.draftKey(input.tenantId, input.actor.id, input.submissionToken);
     const raced = this.submissions.get(submissionKey);
@@ -428,6 +465,23 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
       }
 
       // 5. Disposition against the live mainline.
+      const answerSource = answerContinuationOf(input.actor, input.content);
+      const answerQuestion = answerSource
+        ? this.core.questions.get(`${sessionId}|${answerSource.questionId}`)
+        : undefined;
+      if (
+        answerSource &&
+        (!answerQuestion ||
+          answerQuestion.tenantId !== input.tenantId ||
+          answerQuestion.status !== 'answered' ||
+          !answerQuestion.followUpRequested ||
+          !answerQuestion.answerEffectsPending ||
+          answerQuestion.followUpInputId !== null ||
+          !answerQuestion.answeredAt ||
+          input.now.getTime() >= answerQuestion.answeredAt.getTime() + 300_000 ||
+          (answerQuestion.askedByRun !== null && answerQuestion.askedByRun !== answerSource.runId))
+      )
+        return { outcome: 'permission_denied' } as const;
       const answer = this.answerContinuation(sessionId, input.actor, input.content);
       let disposition: 'scheduled' | 'queued' | 'steer_pending' | 'attached';
       let status: SessionInputStatus;
@@ -515,6 +569,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
       const queue = this.inputs.get(sessionId) ?? [];
       this.inputs.set(sessionId, queue);
       queue.push(record);
+      if (answerQuestion) answerQuestion.followUpInputId = inputId;
       const receipt: SubmissionReceipt = {
         sessionId,
         inputId,
@@ -593,6 +648,11 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     if (!record) return false;
     if (!EVIDENCE_ALLOWED[step].includes(record.status)) return false;
     record.status = step;
+    if (step === 'queued') {
+      record.kind = 'queue';
+      record.targetRunId = null;
+      record.claim = null;
+    }
     if (detail.claim !== undefined) record.claim = detail.claim;
     if (detail.blockedReason !== undefined) record.blockedReason = detail.blockedReason;
     record.updatedAt = now;
@@ -703,7 +763,11 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     if (
       !record ||
       !['accepted', 'attached'].includes(record.status) ||
-      !['advance', 'queue'].includes(record.kind)
+      !['advance', 'queue'].includes(record.kind) ||
+      this.core.runs.hasInputRun(sessionId, inputId) ||
+      this.core.runs.bindingOf(
+        (record.claim as { claimedByRun?: string } | null)?.claimedByRun ?? ''
+      ) !== null
     )
       return false;
     record.status = 'queued';

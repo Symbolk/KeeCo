@@ -29,6 +29,50 @@ function decode(value: unknown): unknown {
   }
   return value;
 }
+
+/** Match only a committed mutation receipt, never a requested document id or prose. */
+export function officeArtifactReceipt(
+  item: SessionItemView
+): { resourceId: string; versionRef: string; digest: string } | undefined {
+  const payload = record(item.payload);
+  if (
+    item.kind !== 'call' ||
+    !['session.office', 'plugin.keeco-office'].includes(String(payload?.tool)) ||
+    !['succeeded', 'completed', 'ok'].includes(String(payload?.status).toLowerCase())
+  )
+    return;
+  const receipt = record(decode(payload?.receipt ?? payload?.detail));
+  const parameters = record(decode(receipt?.parameters));
+  if (
+    ![
+      'create',
+      'transact',
+      'compose',
+      'confirm',
+      'undo',
+      'startgeneration',
+      'generatepage',
+      'updateoutline'
+    ].includes(String(parameters?.operation))
+  )
+    return;
+  const output = record(decode(receipt?.output));
+  if (
+    output?.changed === false ||
+    typeof output?.documentId !== 'string' ||
+    !Number.isSafeInteger(output.version) ||
+    Number(output.version) < 1 ||
+    typeof output.digest !== 'string'
+  )
+    return;
+  const digest = output.digest.replace(/^sha256:/, '');
+  if (!/^[a-f0-9]{64}$/.test(digest)) return;
+  return {
+    resourceId: `document:${output.documentId}`,
+    versionRef: `v${output.version}`,
+    digest: `sha256:${digest}`
+  };
+}
 /** Resolve a pending edit's target only from confirmed Office receipts in this
  * session. Document locators remain internal; requested titles are not evidence
  * of an existing file's name. */
@@ -73,8 +117,9 @@ export function callPresentationRole(value: unknown): 'call' | 'skill-context' |
   if (
     ['graph.sealed', 'plugin.applied'].includes(String(payload?.lastEventType)) ||
     receipt?.adoption === 'execution_binding' ||
-    // The plan card itself shows every plan update.
-    payload?.tool === 'agent.plan'
+    // The plan card itself shows every plan update; the header shows the title.
+    payload?.tool === 'agent.plan' ||
+    payload?.tool === 'session.title'
   )
     return 'internal';
   if (payload?.lastEventType === 'skill.applied' || receipt?.adoption === 'prompt_context')
@@ -213,6 +258,7 @@ const names: Record<string, string> = {
   'session.resource.read': '读取资料',
   'session.resource.link': '添加参考资料',
   'session.surface.publish': '展示交互内容',
+  'session.title': '更新会话标题',
   'knowledge.retrieve': '检索知识库',
   'skill.read': '阅读操作指南',
   'skills-admin.get_skill_revision': '读取技能版本',

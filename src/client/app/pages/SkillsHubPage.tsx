@@ -894,7 +894,7 @@ function HubItemDrawer({
                       {previewForVersion.integrity
                         ? ` · 完整性依据：${
                             previewForVersion.integrity === 'snapshot'
-                              ? '源站快照摘要'
+                              ? '未声明发布摘要，仅记录下载快照'
                               : '声明的发布摘要'
                           }`
                         : ''}
@@ -908,7 +908,7 @@ function HubItemDrawer({
                         {confirm.error.message}
                       </Typography.Paragraph>
                     ) : null}
-                    {confirm.data?.status === 'installed' ? (
+                    {confirm.data?.status === 'installed' || confirm.data?.status === 'linked' ? (
                       <Typography.Paragraph type="success">
                         已安装
                         {confirm.data.actualVersion ? ` v${confirm.data.actualVersion}` : ''}

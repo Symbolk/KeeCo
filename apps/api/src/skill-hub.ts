@@ -94,7 +94,7 @@ function acquisitionWire(record: HubAcquisitionRecord, token?: string): Record<s
     archiveDigest: record.archiveDigest,
     manifestDigest: record.manifestDigest,
     entryContentDigest: record.entryContentDigest,
-    integrity: record.sourceKind === 'url' ? 'snapshot' : record.archiveDigest ? 'declared' : null,
+    integrity: record.declaredDigest ? 'declared' : record.archiveDigest ? 'snapshot' : null,
     findings: record.findings,
     failure: record.failure,
     installable: record.installable,
@@ -487,6 +487,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
       if (!Number.isInteger(limit) || limit < 1 || limit > 500)
         return fail(reply, 'hub_invalid_request', 'limit must be an integer in [1, 500].', 400);
       const facts = await requireAcquisitions(actor.tenantId).listUseFacts(actor.tenantId, {
+        ...((await authorize(actor, WRITE)) ? {} : { principalUserId: actor.userId }),
         ...(query.skillId ? { skillId: query.skillId } : {}),
         ...(query.sessionId ? { sessionId: query.sessionId } : {}),
         ...(query.runId ? { runId: query.runId } : {}),
@@ -502,6 +503,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
           skillId: fact.skillId,
           revisionId: fact.revisionId,
           entryContentDigest: fact.entryContentDigest,
+          referenceDigests: fact.referenceDigests,
           useKind: fact.useKind,
           createdAt: fact.createdAt
         }))
@@ -513,7 +515,7 @@ export function registerSkillHubRoutes(app: FastifyInstance, options: SkillHubRo
 
   app.post('/api/v1/skills/hub/use-facts', async (request, reply) => {
     try {
-      const actor = await requireActor(request, '');
+      const actor = await requireActor(request, READ);
       if (!actor) return fail(reply, 'skill_unauthorized', 'Authentication is required.', 401);
       const parsed = z
         .strictObject({

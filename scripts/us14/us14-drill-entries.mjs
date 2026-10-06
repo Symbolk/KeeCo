@@ -50,7 +50,7 @@ console.log('consult plugin:', plugin.pluginKey, 'ops', plugin.abilities ?? '(ab
 
 const models = await call('GET', '/api/self/v1/models?includePersonalProviders=true');
 const modelList = Array.isArray(models) ? models : (models.data ?? []);
-const model = modelList.find((m) => m.modelId === "us14-fixture");
+const model = modelList.find((m) => m.modelId === 'us14-fixture');
 if (!model) throw new Error('us14-fixture model not found');
 const modelRevision = await call('POST', `/api/v1/models/${model.id}/publication-revisions`, {});
 console.log('model revision:', modelRevision.revisionDigest.slice(0, 24));
@@ -59,9 +59,7 @@ const dependencies = [
   { id: 'chat', kind: 'model', revisionDigest: modelRevision.revisionDigest },
   { id: plugin.pluginKey, kind: 'plugin', revisionDigest: plugin.definitionRevisionDigest }
 ];
-const bindings = [
-  { pluginDependencyId: plugin.pluginKey, operations: ['measure', 'consult'] }
-];
+const bindings = [{ pluginDependencyId: plugin.pluginKey, operations: ['measure', 'consult'] }];
 const selection = {
   selections: [
     {
@@ -96,21 +94,21 @@ const agent = await call('POST', '/api/v1/agents', {
   }
 });
 console.log('agent:', agent.id);
-const construction = await call(
-  'POST',
-  `/api/v1/agents/construction-runs?agentId=${agent.id}`,
-  {
-    expectedDraftVersion: 1,
-    idempotencyKey: 'us14-drill-agent-build',
-    source: { kind: 'native', version: 'native/v1', native: {} }
-  }
-);
+const construction = await call('POST', `/api/v1/agents/construction-runs?agentId=${agent.id}`, {
+  expectedDraftVersion: 1,
+  idempotencyKey: 'us14-drill-agent-build',
+  source: { kind: 'native', version: 'native/v1', native: {} }
+});
 const agentQuery = `agentId=${agent.id}&candidateId=${construction.candidateId}`;
 await call('POST', `/api/v1/agents/candidates/plugin-resolutions?${agentQuery}`, selection);
 const validations = await call('POST', `/api/v1/agents/candidates/validations?${agentQuery}`, {});
 if (!validations.every((v) => v.result === 'passed'))
   throw new Error(`agent validations: ${JSON.stringify(validations)}`);
-const admission = await call('POST', `/api/v1/agents/candidates/admission-decisions?${agentQuery}`, {});
+const admission = await call(
+  'POST',
+  `/api/v1/agents/candidates/admission-decisions?${agentQuery}`,
+  {}
+);
 const release = await call('POST', `/api/v1/agents/releases?agentId=${agent.id}`, {
   revisionId: admission.revision.id,
   channel: 'stable'
@@ -155,12 +153,19 @@ const baseNode = (id) => ({
 const spec = structuredClone(fixtures.workflow);
 spec.interface = { inputSchemaRef: '#/schemas/text', outputSchemaRef: '#/schemas/text' };
 spec.graph.nodes = [
-  { ...baseNode('start'), kind: 'Start', config: {}, outputs: [{ name: 'value', schemaRef: '#/schemas/text' }] },
+  {
+    ...baseNode('start'),
+    kind: 'Start',
+    config: {},
+    outputs: [{ name: 'value', schemaRef: '#/schemas/text' }]
+  },
   {
     ...baseNode('measure'),
     kind: 'PluginCall',
     config: { pluginCall: { pluginBindingId: 'consult-binding', operation: 'measure' } },
-    inputs: [{ name: 'text', schemaRef: '#/schemas/text', expression: literal('us14-drill-workflow') }]
+    inputs: [
+      { name: 'text', schemaRef: '#/schemas/text', expression: literal('us14-drill-workflow') }
+    ]
   },
   {
     ...baseNode('end'),

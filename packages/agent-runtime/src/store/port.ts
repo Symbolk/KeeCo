@@ -15,7 +15,7 @@ import type {
   RunRecord,
   TaskRecord
 } from '../domain/state.js';
-import { canTransitionRun } from '../domain/state.js';
+import { canTransitionRun, runDeadlineExceeded } from '../domain/state.js';
 import type { ExecutionBinding, ExecutionPrincipal } from '../execution/binding.js';
 import type {
   ApprovalDecisionInput,
@@ -233,6 +233,14 @@ export interface EventsPage {
 }
 
 export interface RunStore {
+  /** Durable, idempotent reservation deducted from the parent's call allowance. */
+  reserveChildBudget?(
+    tenantId: string,
+    parentRunId: string,
+    delegationId: string,
+    requested: RunRecord['budget'],
+    now: Date
+  ): Promise<import('../domain/state.js').ChildBudgetReservation | null>;
   commitDriver(input: CommitDriverInput): Promise<CommitDriverResult>;
   decideApproval(input: ApprovalDecisionInput): Promise<ApprovalDecisionResult>;
   submitRun(input: SubmitRunInput): Promise<SubmitOutcome>;
@@ -332,6 +340,13 @@ export interface RunStore {
     leaseTtlMs: number;
     now: Date;
   }): Promise<boolean>;
+  /** Relinquish an owned attempt only after its executor and renewals stopped.
+   * Recovery still decides whether the recorded side effect can be retried. */
+  releaseDispatchLease(input: {
+    attemptId: string;
+    generation: number;
+    now: Date;
+  }): Promise<boolean>;
 
   /**
    * F2 rule: a receipt settles its attempt, but only the current lease
@@ -422,8 +437,8 @@ export function driverCommitBudgetExceeded(run: RunRecord, input: CommitDriverIn
   return (
     input.calls.length > 0 &&
     ((run.budget.maxCalls !== null &&
-      run.usage.callsCreated + input.calls.length > run.budget.maxCalls) ||
-      (run.budget.runDeadlineMs !== null &&
-        input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs))
+      run.usage.callsCreated + (run.usage.childCallsReserved ?? 0) + input.calls.length >
+        run.budget.maxCalls) ||
+      runDeadlineExceeded(run, input.now))
   );
 }

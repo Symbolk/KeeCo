@@ -54,6 +54,7 @@ export interface SessionExecutionPort {
         ok: true;
         executionBinding?: unknown;
         historyFromInputSeq?: number;
+        executionOptions?: SessionExecutionOptions;
         referenceContext?: unknown;
         runtimeMode?: { id: string; revision: string };
         documentReferences?: readonly SessionDocumentReference[];
@@ -403,7 +404,42 @@ export class SessionService {
                 : '无法启动文档协作，请使用默认助手并确认文档工具可用。'
           };
         }
-        const continuationRefused = !!continuationRunId && preflight.reason !== 'missing_service';
+        // Missing authority/configuration cannot recover by retrying the same
+        // sealed continuation. Infrastructure/model outages retain the bounded
+        // answer-recovery retry path instead.
+        const continuationRefused =
+          !!continuationRunId &&
+          ([
+            'missing_service',
+            'service_execution_grant_required',
+            'continuation_not_authorized',
+            'delegation_parent_not_authorized',
+            'target_not_authorized',
+            'runtime_mode_unavailable_or_changed',
+            'missing_execution_binding',
+            'invalid_execution_binding',
+            'principal_missing',
+            'unknown_capability',
+            'account_disabled',
+            'release_revoked',
+            'installation_uninstalled',
+            'agent_pin_drift',
+            'model_parameters_invalid',
+            'model_parameter_profile_drift',
+            'model_route_drift',
+            'plugin_operation_revoked',
+            'skill_revoked',
+            'skill_selection_unauthorized',
+            'graph_semantics_unsupported',
+            'binding_digest_drift',
+            'history_invalid',
+            'history_access_denied',
+            'history_drift',
+            'credential_revoked',
+            'account_scope_narrowed'
+          ].includes(preflight.reason) ||
+            preflight.reason.endsWith('_not_authorized') ||
+            preflight.reason.endsWith('_authorization_changed'));
         return {
           ok: false,
           code: continuationRefused
@@ -423,9 +459,9 @@ export class SessionService {
           // ceiling (S04/S13 fidelity: the queued input keeps the actor's
           // original authority shape) — an omitted selection stays omitted,
           // exactly like executionBinding below.
-          ...(body.executionOptions === undefined
-            ? {}
-            : { executionOptions: body.executionOptions }),
+          ...(preflight.executionOptions || body.executionOptions
+            ? { executionOptions: preflight.executionOptions ?? body.executionOptions }
+            : {}),
           ...(body.agents === undefined ? {} : { agentSelection: body.agents }),
           ...(preflight.executionBinding === undefined
             ? {}
@@ -614,6 +650,7 @@ export class SessionService {
           sessionId: input.sessionId,
           runId: submitted.runId,
           runRole: session?.mainRunId ? 'continuation' : 'root',
+          inputId: input.inputId,
           sealedStrategy: 'agent',
           stopEpoch: session?.stopEpoch ?? null
         },
@@ -643,6 +680,22 @@ export class SessionService {
    * Terminal-hook: claim the next queued input (if any) and deliver it as
    * the continuation run. Called by the pump after a mainline run settles.
    */
+  async recordedExecutionOptions(
+    scope: { tenantId: string },
+    sessionId: string
+  ): Promise<SessionExecutionOptions | undefined> {
+    let afterSeq = 0;
+    let options: SessionExecutionOptions | undefined;
+    for (;;) {
+      const page = await this.admission.listInputs(scope, sessionId, { afterSeq, limit: 1000 });
+      for (const input of page)
+        options = (input.authorityCeiling as { executionOptions?: SessionExecutionOptions } | null)
+          ?.executionOptions;
+      if (page.length < 1000) return options;
+      afterSeq = page[page.length - 1]!.inputSeq;
+    }
+  }
+
   async resumeSession(scope: { tenantId: string }, sessionId: string): Promise<boolean> {
     const session = await this.store.getSession(scope, sessionId);
     if (!session || session.lifecycle !== 'open' || session.dispatchPaused) return false;
@@ -755,7 +808,7 @@ export class SessionService {
       !stored ||
       stored.intent.actorType !== actor.type ||
       stored.intent.actorId !== actor.id ||
-      !['stopped', 'stopping', 'target_settled', 'continued', 'withdrawn'].includes(
+      !['stopped', 'stopping', 'target_settled', 'continued', 'withdrawn', 'edited'].includes(
         stored.receipt.outcome
       )
     )
@@ -903,5 +956,6 @@ function promptOf(body: SubmitBody): string {
 export function promptOfRecord(record: SessionInputRecord): string {
   const content = record.content as { text?: string } | string | null;
   if (typeof content === 'string') return content;
+  if (content && typeof content.text === 'string') return content.text;
   return JSON.stringify(content ?? '');
 }

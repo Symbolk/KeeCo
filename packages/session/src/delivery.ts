@@ -70,6 +70,7 @@ export interface SessionDeliveryStore {
     items: DeliveryManifest['items'];
     targets: DeliveryManifest['targets'];
     sourceInputSeq?: number | null;
+    answeringInputSeq?: number | null;
     now: Date;
   }): Promise<DeliveryManifest>;
   getManifest(scope: SessionTenantScope, manifestId: string): Promise<DeliveryManifest | null>;
@@ -129,6 +130,8 @@ export class SessionDelivery {
     sessionId: string,
     input: {
       manifestId?: string;
+      sourceInputSeq?: number;
+      answeringInputSeq?: number;
       items: { resourceId: string; versionRef: string; digest: string }[];
       targets: DeliveryTarget[];
     }
@@ -172,10 +175,26 @@ export class SessionDelivery {
       sessionId,
       items: input.items,
       targets: input.targets,
-      sourceInputSeq: Math.max(1, session.nextInputSeq - 1),
+      sourceInputSeq: input.sourceInputSeq ?? Math.max(1, session.nextInputSeq - 1),
+      answeringInputSeq:
+        input.answeringInputSeq ??
+        (actor.type === 'human' ? Math.max(1, session.nextInputSeq - 1) : null),
       status: 'draft',
       receipts: []
     };
+    const position = readingPositionOf(session, memberships, actor.type, actor.id);
+    if (
+      !position ||
+      !contentVisible(position, 'members', candidate.sourceInputSeq ?? null) ||
+      (candidate.sourceInputSeq ?? 0) > Math.max(1, session.nextInputSeq - 1) ||
+      (candidate.answeringInputSeq != null &&
+        candidate.answeringInputSeq > Math.max(1, session.nextInputSeq - 1))
+    )
+      return {
+        outcome: 'refused',
+        code: 'permission_denied',
+        message: '交付来源超出当前历史授权。'
+      };
     if (!deliveryManifestSchema.safeParse(candidate).success) {
       return { outcome: 'refused', code: 'invalid_request', message: '交付清单不符合契约。' };
     }
@@ -186,6 +205,7 @@ export class SessionDelivery {
       items: input.items,
       targets: input.targets,
       sourceInputSeq: candidate.sourceInputSeq ?? null,
+      answeringInputSeq: candidate.answeringInputSeq ?? null,
       now: this.now()
     });
     await this.store.appendEvents(scope, sessionId, [
@@ -198,6 +218,7 @@ export class SessionDelivery {
         payload: {
           manifestId,
           sourceInputSeq: manifest.sourceInputSeq,
+          answeringInputSeq: manifest.answeringInputSeq,
           status: manifest.status,
           items: manifest.items,
           targets: manifest.targets,
@@ -252,6 +273,7 @@ export class SessionDelivery {
         payload: {
           manifestId,
           sourceInputSeq: manifest.sourceInputSeq,
+          answeringInputSeq: manifest.answeringInputSeq,
           status: approved.status,
           items: manifest.items,
           summary: '交付已确认'
@@ -386,6 +408,7 @@ export class SessionDelivery {
         payload: {
           manifestId: manifest.manifestId,
           sourceInputSeq: manifest.sourceInputSeq,
+          answeringInputSeq: manifest.answeringInputSeq,
           status: manifest.status,
           receipts: manifest.receipts,
           items: manifest.items,

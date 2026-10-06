@@ -72,6 +72,7 @@ function page(initial = '/matters') {
             <Route path="/matters" element={<MattersPage />} />
             <Route path="/matter" element={<MatterPage />} />
             <Route path="/" element={<div>消息输入区</div>} />
+            <Route path="/session/:sessionId" element={<div>会话消息输入区</div>} />
           </Routes>
         </MemoryRouter>
       </App>
@@ -171,7 +172,7 @@ it('opens a direct detail URL without requiring a current collaboration', () => 
 it('takes a standalone matter into its conversation with the working matter already selected', () => {
   page('/matter?matterId=matter-shared');
   fireEvent.click(screen.getByRole('button', { name: '继续协作' }));
-  expect(screen.getByLabelText('当前地址').textContent).toBe('/?cid=existing-collaboration');
+  expect(screen.getByLabelText('当前地址').textContent).toBe('/session/existing-collaboration');
   expect(
     readWorkingMatterSelection(workingMatterSelectionKey('owner', 'existing-collaboration'))
   ).toEqual({ matterId: 'matter-shared', referenceOnly: true });

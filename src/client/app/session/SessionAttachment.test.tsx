@@ -60,7 +60,9 @@ describe('Session attachment preview', () => {
     api.blob.mockResolvedValue(new Blob(['png']));
     render(<SessionAttachment attachmentId="image-1" />);
     const chip = await screen.findByRole('button', { name: 'screen.png' });
-    await waitFor(() => expect(chip.querySelector('img')?.getAttribute('src')).toBe('blob:attachment'));
+    await waitFor(() =>
+      expect(chip.querySelector('img')?.getAttribute('src')).toBe('blob:attachment')
+    );
     fireEvent.click(chip);
     expect((await screen.findByRole('img', { name: 'screen.png' })).getAttribute('src')).toBe(
       'blob:attachment'

@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { ArtifactService } from '@keeco/artifacts';
 import {
+  assertLiteralCompositionConfig,
   compositionArtifactVerifier,
   cordisHost,
   executionCompositionScope,
@@ -37,7 +38,19 @@ const workspaceId = z.string().trim().min(1).max(128);
 const entry = z.strictObject({
   id: z.string().min(1).max(160),
   name: z.string().min(1).max(200),
-  config: z.unknown().optional(),
+  config: z
+    .unknown()
+    .superRefine((value, ctx) => {
+      try {
+        assertLiteralCompositionConfig(value);
+      } catch {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Executable expressions are not allowed in publication JSON'
+        });
+      }
+    })
+    .optional(),
   disabled: z.boolean().optional(),
   isolate: z.record(z.string().min(1), z.union([z.literal(true), z.string().min(1)])).optional()
 });

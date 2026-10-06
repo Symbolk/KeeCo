@@ -38,4 +38,5 @@ export { diagnoseLayout } from './layout.js';
 export { displayList, renderSvg } from './render.js';
 export { COMMAND_REGISTRY } from './protocol.js';
 export { DECK_THEMES, SLIDE_LAYOUTS } from './templates.js';
+export { standardizeCommands } from './standardize-commands.js';
 export type { DeckTheme, SlideLayout } from './templates.js';

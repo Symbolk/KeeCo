@@ -29,6 +29,7 @@ export async function prepareMountedPublishedApiAdmission(options: {
   scope: string;
   ownerId: string;
   leaseTtlMs: number;
+  onLeaseLost?: () => void;
 }): Promise<MountedPublishedApiAdmission> {
   await verifyMountedPublishedComposition(
     options.profile,
@@ -64,6 +65,12 @@ export async function prepareMountedPublishedApiAdmission(options: {
   }
 
   let leaseLost = false;
+  let lastRenewedAt = Date.now();
+  const loseLease = () => {
+    if (leaseLost) return;
+    leaseLost = true;
+    options.onLeaseLost?.();
+  };
   let closing = false;
   let draining = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -91,8 +98,10 @@ export async function prepareMountedPublishedApiAdmission(options: {
           if (!healthy() && !draining) {
             if (await options.store.drain(claim, new Date())) draining = true;
           }
-          if (!(await options.store.renew(claim, new Date(), options.leaseTtlMs))) leaseLost = true;
+          if (!(await options.store.renew(claim, new Date(), options.leaseTtlMs))) loseLease();
+          else lastRenewedAt = Date.now();
         } catch {
+          if (Date.now() - lastRenewedAt >= options.leaseTtlMs) loseLease();
           // A transient read does not authorize admission; RunStore still
           // checks the persisted owner inside each submission transaction.
         } finally {

@@ -57,17 +57,163 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
 };
 
 describe('turn grouping', () => {
+  it('keeps delayed older versions on their producing turn without reopening it', () => {
+    const entries = presentationEntries(
+      state([
+        item('m1', 'agent_message', { runId: 'r1', text: 'first' }),
+        item('v6', 'artifact_version', { runId: 'r1', resourceId: 'doc', versionRef: 'v6' }),
+        end('r1'),
+        item('u2', 'user_message', { text: 'next' }),
+        item('m2', 'agent_message', { runId: 'r2', text: 'second' }),
+        item('v2', 'artifact_version', { runId: 'r1', resourceId: 'doc', versionRef: 'v2' }),
+        end('r2')
+      ])
+    );
+    const grouped = turns(entries);
+    expect(grouped).toHaveLength(2);
+    expect(ids(grouped[0]!.files)).toEqual(['v6']);
+    expect(grouped[1]!.files).toEqual([]);
+  });
+
+  it('retains validation staleness even when the new file is already visible', () => {
+    const digest = 'a'.repeat(64);
+    const entries = presentationEntries(
+      state([
+        item('file', 'artifact_version', { resourceId: 'doc', versionRef: 'v2', digest }),
+        item('warning', 'resource_notice', {
+          resourceId: 'doc',
+          versionRef: 'v2',
+          digest,
+          relation: 'supersedes',
+          staled: 1
+        })
+      ])
+    );
+    expect(entries.some((entry) => entry.kind === 'item' && entry.item.itemId === 'warning')).toBe(
+      true
+    );
+  });
+  it('keeps legacy Office mutations and mirrored file updates in one execution', () => {
+    const digest = 'a'.repeat(64);
+    const saved = (version: number) =>
+      item(`write-${version}`, 'call', {
+        runId: 'r1',
+        tool: 'session.office',
+        status: 'succeeded',
+        detail: JSON.stringify({
+          parameters: JSON.stringify({ operation: 'transact' }),
+          output: JSON.stringify({ documentId: 'doc', version, digest })
+        })
+      });
+    const file = (version: number) =>
+      item(`file-${version}`, 'artifact_version', {
+        resourceId: 'document:doc',
+        versionRef: `v${version}`,
+        digest: `sha256:${digest}`,
+        sourceInputSeq: 1,
+        sourceRef: 'document-version:mirror'
+      });
+    const mirror = item('mirror', 'resource_notice', {
+      resourceId: 'document:doc',
+      versionRef: 'v3',
+      digest: `sha256:${digest}`,
+      relation: 'supersedes',
+      staled: 0,
+      sourceInputSeq: 1
+    });
+    const turn = onlyTurn(
+      presentationEntries(
+        state([
+          saved(2),
+          file(2),
+          mirror,
+          message('keep-writing'),
+          saved(3),
+          file(3),
+          end('r1', 'failed')
+        ])
+      )
+    );
+    expect(turn.running).toBe(false);
+    expect(ids(turn.files)).toEqual(['file-3']);
+    expect(ids(turn.process?.entries)).toEqual(['write-2', 'keep-writing', 'write-3']);
+  });
+
+  it.each([
+    { status: 'failed', operation: 'transact', changed: true, matches: true },
+    { status: 'succeeded', operation: 'transact', changed: true, matches: false },
+    { status: 'succeeded', operation: 'inspect', changed: true, matches: true },
+    { status: 'succeeded', operation: 'export', changed: true, matches: true },
+    { status: 'succeeded', operation: 'transact', changed: false, matches: true }
+  ])(
+    'does not assign an artifact from a non-producing Office receipt: %j',
+    ({ status, operation, changed, matches }) => {
+      const digest = 'a'.repeat(64);
+      const entries = presentationEntries(
+        state([
+          item('write', 'call', {
+            runId: 'r1',
+            tool: 'session.office',
+            status,
+            receipt: {
+              parameters: { operation },
+              output: {
+                documentId: 'doc',
+                version: 1,
+                digest: matches ? digest : 'b'.repeat(64),
+                changed
+              }
+            }
+          }),
+          item('file', 'artifact_version', {
+            resourceId: 'document:doc',
+            versionRef: 'v1',
+            digest: `sha256:${digest}`
+          }),
+          end('r1', 'failed')
+        ])
+      );
+      expect(entries.some((entry) => entry.kind === 'item' && entry.item.itemId === 'file')).toBe(
+        true
+      );
+    }
+  );
+
+  it('ends an orphaned tool draft when its run settles before the model anchor arrives', () => {
+    const current = state([end('r1', 'failed')]);
+    current.previews = {};
+    current.previews['draft'] = {
+      runId: 'r1',
+      anchorItemId: 'missing',
+      streamEpoch: 'e',
+      attemptId: 'a',
+      chunks: { 0: '{' },
+      chunkKinds: { 0: 'tool' },
+      tool: { name: 'session.office' }
+    };
+    const entries = presentationEntries(current);
+    expect(turns(entries).every((turn) => !turn.running)).toBe(true);
+    expect(JSON.stringify(entries)).not.toContain('"itemId":"draft"');
+  });
   it('keeps only real calls in the process and excludes internal preparation', () => {
     const turn = onlyTurn(
       presentationEntries(
         state([
-          item('graph', 'call', { runId: 'r1', lastEventType: 'graph.sealed', status: 'succeeded' }),
+          item('graph', 'call', {
+            runId: 'r1',
+            lastEventType: 'graph.sealed',
+            status: 'succeeded'
+          }),
           item('plugin', 'call', {
             runId: 'r1',
             lastEventType: 'plugin.applied',
             status: 'succeeded'
           }),
-          item('skill', 'call', { runId: 'r1', lastEventType: 'skill.applied', status: 'succeeded' }),
+          item('skill', 'call', {
+            runId: 'r1',
+            lastEventType: 'skill.applied',
+            status: 'succeeded'
+          }),
           call('actual-tool'),
           message('answer'),
           end()
@@ -83,8 +229,16 @@ describe('turn grouping', () => {
     const turn = onlyTurn(
       presentationEntries(
         state([
-          item('graph', 'call', { runId: 'r1', lastEventType: 'graph.sealed', status: 'succeeded' }),
-          item('skill', 'call', { runId: 'r1', lastEventType: 'skill.applied', status: 'succeeded' }),
+          item('graph', 'call', {
+            runId: 'r1',
+            lastEventType: 'graph.sealed',
+            status: 'succeeded'
+          }),
+          item('skill', 'call', {
+            runId: 'r1',
+            lastEventType: 'skill.applied',
+            status: 'succeeded'
+          }),
           message('answer'),
           end()
         ])
@@ -229,16 +383,27 @@ describe('turn grouping', () => {
   it('groups every run that answers one input into a single turn', () => {
     const entries = presentationEntries(
       state([
-        item('u1', 'user_message', { text: 'first', sourceInputSeq: 3 }),
+        item('u1', 'user_message', { text: 'first', sourceInputSeq: 1, answeringInputSeq: 3 }),
         item('c1', 'call', {
           runId: 'r1',
-          sourceInputSeq: 3,
+          sourceInputSeq: 1,
+          answeringInputSeq: 3,
           tool: 'web.search',
           status: 'succeeded'
         }),
-        item('m1', 'agent_message', { runId: 'r2', sourceInputSeq: 3, text: 'done' }),
-        item('u2', 'user_message', { text: 'second', sourceInputSeq: 4 }),
-        item('m2', 'agent_message', { runId: 'r3', sourceInputSeq: 4, text: 'again' })
+        item('m1', 'agent_message', {
+          runId: 'r2',
+          sourceInputSeq: 1,
+          answeringInputSeq: 3,
+          text: 'done'
+        }),
+        item('u2', 'user_message', { text: 'second', sourceInputSeq: 1, answeringInputSeq: 4 }),
+        item('m2', 'agent_message', {
+          runId: 'r3',
+          sourceInputSeq: 1,
+          answeringInputSeq: 4,
+          text: 'again'
+        })
       ])
     );
     expect(entries.map((entry) => entry.kind)).toEqual(['item', 'turn', 'item', 'turn']);
@@ -250,21 +415,38 @@ describe('turn grouping', () => {
   it('keeps a delivered file and its link notice inside the turn that produced them', () => {
     const entries = presentationEntries(
       state([
-        item('u', 'user_message', { text: 'make it', sourceInputSeq: 5 }),
-        item('c1', 'call', { runId: 'r1', sourceInputSeq: 5, tool: 'files.write', status: 'succeeded' }),
+        item('u', 'user_message', { text: 'make it', sourceInputSeq: 1, answeringInputSeq: 5 }),
+        item('c1', 'call', {
+          runId: 'r1',
+          sourceInputSeq: 1,
+          answeringInputSeq: 5,
+          tool: 'files.write',
+          status: 'succeeded'
+        }),
         item('resource:l1', 'resource_notice', {
-          sourceInputSeq: 5,
+          sourceInputSeq: 1,
+          answeringInputSeq: 5,
           resourceId: 'doc',
           versionRef: 'v1',
           relation: 'artifact_delivery'
         }),
         item('artifact:doc:v1', 'artifact_version', {
-          sourceInputSeq: 5,
+          sourceInputSeq: 1,
+          answeringInputSeq: 5,
           resourceId: 'doc',
           versionRef: 'v1'
         }),
-        item('delivery:d1', 'delivery', { sourceInputSeq: 5, status: 'draft' }),
-        item('m1', 'agent_message', { runId: 'r1', sourceInputSeq: 5, text: 'done' })
+        item('delivery:d1', 'delivery', {
+          sourceInputSeq: 1,
+          answeringInputSeq: 5,
+          status: 'draft'
+        }),
+        item('m1', 'agent_message', {
+          runId: 'r1',
+          sourceInputSeq: 1,
+          answeringInputSeq: 5,
+          text: 'done'
+        })
       ])
     );
     expect(entries.map((entry) => entry.kind)).toEqual(['item', 'turn']);
@@ -277,8 +459,12 @@ describe('turn grouping', () => {
   it('never starts a turn from a session-recorded file notice', () => {
     const entries = presentationEntries(
       state([
-        item('resource:l1', 'resource_notice', { sourceInputSeq: 2, resourceId: 'ref' }),
-        item('u', 'user_message', { text: 'use this', sourceInputSeq: 2 })
+        item('resource:l1', 'resource_notice', {
+          sourceInputSeq: 1,
+          answeringInputSeq: 2,
+          resourceId: 'ref'
+        }),
+        item('u', 'user_message', { text: 'use this', sourceInputSeq: 1, answeringInputSeq: 2 })
       ])
     );
     expect(entries.map((entry) => entry.kind)).toEqual(['item', 'item']);
@@ -311,11 +497,13 @@ describe('turn grouping', () => {
         item('u', 'user_message', {
           text: 'go',
           sourceInputSeq: 1,
+          answeringInputSeq: 1,
           timelineAt: '2026-10-02T00:00:00Z'
         }),
         item('c', 'call', {
           runId: 'r1',
           sourceInputSeq: 1,
+          answeringInputSeq: 1,
           tool: 'web.search',
           status: 'running',
           timelineAt: '2026-10-02T00:00:05Z'
@@ -451,7 +639,9 @@ describe('turn grouping', () => {
       { tool: 'files.write', status: 'intended', approval: { status: 'pending' } },
       'c1'
     );
-    const turn = onlyTurn(presentationEntries(state([call('c1'), child, message('answer'), end()])));
+    const turn = onlyTurn(
+      presentationEntries(state([call('c1'), child, message('answer'), end()]))
+    );
     expect(turn.process).toMatchObject({ settled: true, attention: true });
     expect(turn.process?.entries).toHaveLength(1);
   });
@@ -481,9 +671,7 @@ describe('turn grouping', () => {
       lastEventType: 'run.settled',
       failure: { message: 'actual timeout' }
     });
-    const turn = onlyTurn(
-      presentationEntries(state([call('c1'), message('partial'), settlement]))
-    );
+    const turn = onlyTurn(presentationEntries(state([call('c1'), message('partial'), settlement])));
     expect(turn.process).toMatchObject({ outcome: 'failed' });
     expect(ids(turn.process?.entries)).not.toContain('run:r1');
     expect(ids(turn.notices)).toEqual(['run:r1']);

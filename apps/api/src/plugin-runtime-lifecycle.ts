@@ -13,6 +13,20 @@ export function registerPluginRuntimeLifecycleRoutes(
     resolveActor: PluginPlatformRouteOptions['resolveActor'];
   }
 ): void {
+  app.post<{ Params: { id: string } }>(
+    '/api/v1/plugin-packages/:id/trust',
+    async (request, reply) => {
+      const actor = await options.resolveActor(request);
+      if (!actor.admin) return reply.code(403).send({ code: 'plugin_unauthorized' });
+      try {
+        await options.service.promoteTrustedPackage(actor, request.params.id);
+        return { data: { id: request.params.id, trust: 'trusted' } };
+      } catch (error) {
+        if (!(error instanceof HarnessOperationError)) throw error;
+        return reply.code(errorStatus(error.fact.code)).send({ code: error.fact.code });
+      }
+    }
+  );
   for (const action of ['enable', 'configure', 'disable'] as const) {
     app.post<{ Params: { id: string } }>(
       `/api/v1/plugin-installations/:id/runtime/${action}`,

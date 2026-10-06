@@ -31,6 +31,7 @@ export * from './budget-plugin.js';
 // existing ledgers — no new authority.
 export * from './session-advance.js';
 export * from './session-messages.js';
+export * from './session-title-generation.js';
 export * from './session-resource-context.js';
 export * from './session-artifacts.js';
 export * from './session-scheduler.js';
@@ -42,4 +43,4 @@ export * from './session-run-port.js';
 export * from './harness/index.js';
 export { sanitizeSnapshot } from '@keeco/harness';
 
-export * from './session-title-generation.js';
+export { createSessionAgentResolver } from './session-agent-resolver.js';

@@ -1,3 +1,4 @@
+import { approvePluginFixture } from './helpers/plugin-trust-fixture.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -79,6 +80,7 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
       archiveFromEntries(textPackageFiles)
     );
     await lifecycle.store.sealContentDigest('local', pkg.id, content.contentDigest);
+    await approvePluginFixture(pool, 'local', pkg.id);
     const installation = (
       await platform.install({
         tenantId: 'local',

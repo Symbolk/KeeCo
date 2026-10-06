@@ -925,51 +925,29 @@ describe('collaboration ws session lifetime revocation', () => {
     expect(stack.store.lastReadAt(sessionId)).toBe(lastAt);
   });
 
-  it('keeps trusted-local semantics: ungated, unwatched, functional', async () => {
-    const stack = await makeStack({ intervalMs: 30, trustedLocal: true });
-    const { handle, sessionId } = await stack.mint({
-      title: 'trusted local',
-      ownerId: 'legacy-web'
-    });
-    stack.pool.runs.set('run-1', {
-      id: 'run-1',
-      status: 'running',
-      input: { prompt: 'trusted local run' },
-      sessionId
-    });
-    // No cookie at all: the legacy profile admits the connection.
-    const socket = await openRuntime(stack);
-    socket.send(
-      command(
-        'cmd-local-sub',
-        'collaboration.subscribe',
-        { afterSequence: 0 },
-        { collaborationId: handle }
-      )
-    );
-    await socket.until(
-      (frame) => frame['correlationId'] === 'cmd-local-sub' && frame['kind'] === 'ack'
-    );
-    socket.send(
-      command(
-        'cmd-local-run',
-        'run.start',
-        { input: { text: 'trusted local run' }, requestKey: 'trusted-local-001' },
-        { collaborationId: handle }
-      )
-    );
-    const startAck = await socket.until(
-      (frame) => frame['correlationId'] === 'cmd-local-run' && frame['kind'] === 'ack'
-    );
-    expect(startAck.at(-1)?.['payload']).toMatchObject({ collaborationId: handle });
-    // Several would-be revalidation windows pass: no session watch exists.
-    const outcome = await Promise.race([
-      socket.closed.then(() => 'closed' as const),
-      sleep(120).then(() => 'open' as const)
-    ]);
-    expect(outcome).toBe('open');
-    socket.close();
-  });
+  it.each([CHANNEL_PATH, RUNTIME_PATH])(
+    'closes anonymous %s even without identity wiring',
+    async (path) => {
+      const stack = await makeStack({ intervalMs: 30, trustedLocal: true });
+      const { handle } = await stack.mint({
+        title: 'private local history',
+        ownerId: 'legacy-web'
+      });
+      const socket = new WebSocket(
+        stack.url(`${path}?collaborationId=${handle}`),
+        path === CHANNEL_PATH ? CHANNEL_PROTOCOL : RUNTIME_PROTOCOL
+      );
+      const frames: unknown[] = [];
+      socket.on('message', (data) => frames.push(JSON.parse(data.toString())));
+      const code = await new Promise<number>((resolve, reject) => {
+        socket.on('close', resolve);
+        socket.on('error', reject);
+      });
+      expect(code).toBe(1008);
+      expect(frames).toEqual([]);
+      expect(stack.port.submitted).toHaveLength(0);
+    }
+  );
 });
 
 describe('production wiring (buildApp)', () => {
@@ -1019,4 +997,66 @@ describe('production wiring (buildApp)', () => {
     ]);
     expect(outcome).toBe('refused');
   });
+});
+
+describe('C1 compatibility websocket history policy', () => {
+  it.each(['channel', 'runtime'] as const)(
+    'filters private and pre-invitation events on %s replay',
+    async (surface) => {
+      const stack = await makeStack();
+      const { handle, sessionId } = await stack.mint({
+        title: 'restricted history',
+        ownerId: 'other-owner'
+      });
+      await stack.store.addMembership({
+        tenantId: SCOPE.tenantId,
+        sessionId,
+        principalType: 'human',
+        principalId: stack.userId,
+        role: 'viewer',
+        historyGrant: false,
+        historyFromInputSeq: 3,
+        now: new Date()
+      });
+      await stack.store.appendEvents(
+        { tenantId: SCOPE.tenantId },
+        sessionId,
+        [
+          { name: 'past-secret', seq: 1, audience: 'members' as const },
+          { name: 'owner-secret', seq: 3, audience: 'owner' as const },
+          { name: 'visible', seq: 3, audience: 'members' as const }
+        ].map(({ name, seq, audience }) => ({
+          eventId: name,
+          type: 'input.accepted',
+          source: { kind: 'session', id: sessionId, eventId: name },
+          actor: { type: 'human' as const, id: 'other-owner' },
+          audience,
+          payload: { sourceInputSeq: seq, excerpt: name },
+          occurredAt: new Date()
+        }))
+      );
+      const cookie = stack.cookieFor(stack.sessionToken);
+      const socket =
+        surface === 'channel'
+          ? connect(
+              stack.url(`${CHANNEL_PATH}?collaborationId=${handle}&afterSequence=0`),
+              CHANNEL_PROTOCOL,
+              cookie
+            )
+          : await openRuntime(stack, cookie);
+      if (surface === 'runtime')
+        socket.send(
+          command(
+            'restricted-subscribe',
+            'collaboration.subscribe',
+            { afterSequence: 0 },
+            { collaborationId: handle }
+          )
+        );
+      const frames = await socket.until((frame) => JSON.stringify(frame).includes('visible'));
+      expect(JSON.stringify(frames)).not.toContain('past-secret');
+      expect(JSON.stringify(frames)).not.toContain('owner-secret');
+      socket.close();
+    }
+  );
 });

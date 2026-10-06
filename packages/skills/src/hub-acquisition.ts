@@ -11,8 +11,8 @@ import {
   MAX_SKILL_REFERENCE_BYTES,
   SKILL_ENTRY_PATH,
   canonicalSkillManifest,
-  type SkillAssetEntry,
-  type SkillManifest
+  type SkillManifest,
+  type SkillAssetEntry
 } from './manifest.js';
 import {
   HUB_COMMUNITY_FILE_MAX_BYTES,
@@ -29,7 +29,7 @@ import {
   type HubSkillUseFacts,
   type HubSkillUseKind
 } from './hub-contracts.js';
-import type { SkillHubClient } from './hub-client.js';
+import { sanitizeHubUrl, type SkillHubClient } from './hub-client.js';
 import type { HubUseFactFilter, SkillHubStore } from './hub-store.js';
 import type { SkillService } from './service.js';
 import type { SkillPublicationService } from './publication.js';
@@ -44,6 +44,7 @@ export const HUB_SKILL_KEY_PREFIX = 'linkee.';
  * only reference digests the tenant already holds.
  */
 export interface HubArtifactSink {
+  remove(tenantId: string, id: string): Promise<unknown>;
   put(input: {
     tenantId: string;
     name: string;
@@ -120,6 +121,22 @@ function assetKind(path: string): Pick<SkillAssetEntry, 'kind' | 'mediaType'> | 
   return null;
 }
 
+function manifestOf(files: readonly HubPackageFile[]): SkillManifest {
+  return {
+    entry: SKILL_ENTRY_PATH,
+    assets: files.map((file) => ({
+      path: file.path,
+      kind: file.kind,
+      mediaType: file.mediaType,
+      contentDigest: file.digest,
+      sizeBytes: file.bytes.length
+    })),
+    inputSchemaDigest: emptyObjectDigest(),
+    outputSchemaDigest: emptyObjectDigest(),
+    operations: ['execute']
+  };
+}
+
 function emptyObjectDigest(): string {
   return hubArchiveDigest(new TextEncoder().encode('{}'));
 }
@@ -178,6 +195,8 @@ export class SkillHubAcquisitionService {
       input.remoteAssetId,
       input.version
     );
+    if (filesystem.stale)
+      throw new SkillHubError('hub_unreachable', 'A fresh hub filesystem declaration is required.');
     const download = await this.client.packageArchive(
       input.sourceKey,
       input.remoteAssetId,
@@ -186,7 +205,7 @@ export class SkillHubAcquisitionService {
     // With a declared digest the download must match it exactly; a url-source
     // package has no upstream digest and stays a snapshot of these bytes —
     // recorded as such, never claimed as verified provenance.
-    if (filesystem.download.digest) this.client.verifyDeclared(download, filesystem);
+    this.client.verifyDeclared(download, filesystem);
 
     let inspection: HubPackageInspection;
     let entryHead: string | null = null;
@@ -243,13 +262,17 @@ export class SkillHubAcquisitionService {
       requestedVersion: input.version,
       actualVersion: filesystem.version,
       archiveDigest: download.digest,
+      declaredDigest: filesystem.download.digest,
+      previewManifestDigest: inspection.installable
+        ? canonicalSkillManifest(manifestOf(inspection.files)).digest
+        : null,
       manifestDigest: null,
       entryContentDigest: inspection.entry.bytes.length
         ? hubArchiveDigest(inspection.entry.bytes)
         : null,
       sourceKind: filesystem.download.kind,
-      sourceUrl: filesystem.download.url || null,
-      finalUrl: download.finalUrl,
+      sourceUrl: sanitizeHubUrl(filesystem.download.url),
+      finalUrl: sanitizeHubUrl(download.finalUrl),
       fetchedAt: this.now().toISOString(),
       inspectionVersion: inspection.inspectionVersion,
       findings,
@@ -290,7 +313,7 @@ export class SkillHubAcquisitionService {
       throw new SkillHubError('hub_not_found', 'Hub acquisition was not found for this tenant.');
     if (record.tenantId !== input.tenantId || record.actorUserId !== input.actorUserId)
       throw new SkillHubError('hub_not_found', 'Hub acquisition belongs to another actor.');
-    if (record.status === 'installed') return record;
+    if (record.status === 'installed' || record.status === 'linked') return record;
     if (record.status === 'failed' || !record.installable)
       throw new SkillHubError(
         'hub_import_failed',
@@ -305,7 +328,7 @@ export class SkillHubAcquisitionService {
           ['previewed', 'confirming'],
           { status: 'confirming', failure: null }
         )) ?? record;
-      if (current.status === 'installed') return current;
+      if (current.status === 'installed' || current.status === 'linked') return current;
       try {
         current = await this.importLocked(current, input);
         return current;
@@ -315,7 +338,7 @@ export class SkillHubAcquisitionService {
             ? { code: error.code, message: error.message }
             : {
                 code: 'hub_import_failed',
-                message: error instanceof Error ? error.message : 'Hub import failed.'
+                message: 'Hub import failed.'
               };
         await this.store
           .transitionAcquisition(record.tenantId, record.id, ['confirming'], {
@@ -334,7 +357,7 @@ export class SkillHubAcquisitionService {
     record: HubAcquisitionRecord,
     operation: () => Promise<HubAcquisitionRecord>
   ): Promise<HubAcquisitionRecord> {
-    const key = `skill-hub-acquire:${record.tenantId}:${record.sourceKey}:${record.remoteAssetId}:${record.actualVersion}:${record.archiveDigest}`;
+    const key = `skill-hub-acquire:${record.tenantId}:${record.sourceKey}:${record.remoteAssetId}`;
     const lockable = this.store as {
       withLock?: <T>(key: string, operation: () => Promise<T>) => Promise<T>;
     };
@@ -358,18 +381,40 @@ export class SkillHubAcquisitionService {
       record.remoteAssetId,
       record.requestedVersion ?? record.actualVersion!
     );
+    if (filesystem.stale)
+      throw new SkillHubError('hub_unreachable', 'A fresh hub filesystem declaration is required.');
+    if (filesystem.version !== record.actualVersion)
+      throw new SkillHubError(
+        'hub_source_conflict',
+        'The hub version differs from the approved preview.'
+      );
     const download = await this.client.packageArchive(
       record.sourceKey,
       record.remoteAssetId,
       record.requestedVersion ?? record.actualVersion!
     );
-    if (filesystem.download.digest) this.client.verifyDeclared(download, filesystem);
+    this.client.verifyDeclared(download, filesystem);
     if (hubArchiveDigest(download.bytes) !== record.archiveDigest)
       throw new SkillHubError(
         'hub_source_conflict',
         'The hub served different bytes for the same version; the existing install is untouched.'
       );
     const inspection = inspectHubPackage(download.bytes, filesystem);
+    if (!inspection.installable)
+      throw new SkillHubError(
+        'hub_asset_bounds_exceeded',
+        'The current package is not installable.'
+      );
+    const previewDigest = canonicalSkillManifest(manifestOf(inspection.files)).digest;
+    if (
+      !record.previewManifestDigest ||
+      previewDigest !== record.previewManifestDigest ||
+      inspection.entry.digest !== record.entryContentDigest
+    )
+      throw new SkillHubError(
+        'hub_source_conflict',
+        'The package entry or file manifest differs from the approved preview.'
+      );
 
     // Same tenant/source/version/digest confirms reuse the existing local
     // revision instead of publishing a duplicate.
@@ -408,62 +453,55 @@ export class SkillHubAcquisitionService {
       }
     }
 
-    // Bytes land in the artifacts plane first; every manifest digest is then
-    // provably backed by a live tenant artifact record (publishRevision
-    // enforces this for v2 manifests).
-    const assets: SkillAssetEntry[] = [];
-    for (const file of inspection.files) {
-      if (file.path === SKILL_ENTRY_PATH) {
-        assets.push({
-          path: SKILL_ENTRY_PATH,
-          kind: 'instruction',
-          mediaType: 'text/markdown',
-          contentDigest: file.digest,
-          sizeBytes: file.bytes.length
-        });
-        continue;
-      }
-      const kind = assetKind(file.path);
-      if (!kind) continue; // surfaced as an inspection finding, never silently
-      assets.push({
-        path: file.path,
-        ...kind,
-        contentDigest: file.digest,
-        sizeBytes: file.bytes.length
-      });
-    }
-    const manifest: SkillManifest = {
-      entry: SKILL_ENTRY_PATH,
-      assets,
-      inputSchemaDigest: emptyObjectDigest(),
-      outputSchemaDigest: emptyObjectDigest(),
-      operations: ['execute']
-    };
-    for (const file of inspection.files) {
-      if (file.path !== SKILL_ENTRY_PATH && !assetKind(file.path)) continue;
-      await this.artifacts.put({
-        tenantId: record.tenantId,
-        name: `skill-hub/${record.sourceKey}/${record.remoteAssetId}/${file.path}`,
-        mediaType:
-          file.path === SKILL_ENTRY_PATH ? 'text/markdown' : assetKind(file.path)!.mediaType,
-        content: (async function* content() {
-          yield file.bytes;
-        })(),
-        createdBy: input.actorUserId,
-        idempotencyKey: `skill-hub:${file.digest}`,
-        expectedDigest: file.digest
-      });
-    }
-
+    if (skill.status === 'archived')
+      skill = await this.skills.restoreSkill(record.tenantId, skill.id);
+    const manifest = manifestOf(inspection.files);
     const manifestDigest = canonicalSkillManifest(manifest).digest;
-    await this.store.updateAcquisition(record.tenantId, record.id, { manifestDigest });
-    const published = await this.skills.publishRevision({
-      tenantId: record.tenantId,
-      skillId: skill.id,
-      actor: input.actorUserId,
-      sourceDigest: record.archiveDigest!,
-      manifest
-    });
+    const createdArtifacts: string[] = [];
+    let published: Awaited<ReturnType<SkillService['publishRevision']>>;
+    try {
+      for (const file of inspection.files) {
+        if (file.path !== SKILL_ENTRY_PATH && !assetKind(file.path)) continue;
+        const artifact = await this.artifacts.put({
+          tenantId: record.tenantId,
+          name: `skill-hub/${record.sourceKey}/${record.remoteAssetId}/${file.path}`,
+          mediaType:
+            file.path === SKILL_ENTRY_PATH ? 'text/markdown' : assetKind(file.path)!.mediaType,
+          content: (async function* content() {
+            yield file.bytes;
+          })(),
+          createdBy: input.actorUserId,
+          idempotencyKey: `skill-hub:${record.id}:${file.digest}`,
+          expectedDigest: file.digest
+        });
+        if (!artifact.replayed) createdArtifacts.push(artifact.record.id);
+      }
+
+      await this.store.updateAcquisition(record.tenantId, record.id, { manifestDigest });
+      published = await this.skills.publishRevision({
+        tenantId: record.tenantId,
+        skillId: skill.id,
+        actor: input.actorUserId,
+        sourceDigest: record.archiveDigest!,
+        manifest
+      });
+    } catch (error) {
+      // A lost publication acknowledgement may hide a committed revision.
+      // Never remove proof bytes that a durable revision already references;
+      // if storage cannot answer this check, fail closed and retain them.
+      const revisions = await this.skills.listRevisions(record.tenantId, skill.id);
+      const committed = revisions.some((revision) => revision.manifestDigest === manifestDigest);
+      const cleanup = await Promise.allSettled(
+        (committed ? [] : createdArtifacts).map((id) => this.artifacts!.remove(record.tenantId, id))
+      );
+      if (cleanup.some((result) => result.status === 'rejected'))
+        throw new SkillHubError(
+          'hub_import_failed',
+          'Installation failed and artifact cleanup requires retry.',
+          { cause: error }
+        );
+      throw error;
+    }
     const publication = await this.publications.capture(record.tenantId, published.revision.id);
     const installed =
       (await this.store.transitionAcquisition(record.tenantId, record.id, ['confirming'], {
@@ -485,15 +523,21 @@ export class SkillHubAcquisitionService {
   ): Promise<HubAcquisitionRecord | null> {
     try {
       const revision = await this.skills.getRevision(record.tenantId, prior.localRevisionId!);
-      if (revision.revoked || revision.status !== 'ready') return null;
+      if (revision.revoked || revision.status !== 'ready')
+        throw new SkillHubError(
+          'hub_import_failed',
+          'The previously installed revision is revoked or unavailable; select another version.'
+        );
+      const skill = await this.skills.getSkill(record.tenantId, { id: prior.localSkillId! });
       if (prior.publicationDigest)
         await this.publications.resolve(record.tenantId, prior.publicationDigest);
+      if (skill.status === 'archived') await this.skills.restoreSkill(record.tenantId, skill.id);
       const linked = await this.store.transitionAcquisition(
         record.tenantId,
         record.id,
         ['confirming'],
         {
-          status: 'installed',
+          status: 'linked',
           failure: null,
           localSkillId: prior.localSkillId,
           localRevisionId: prior.localRevisionId,
@@ -503,8 +547,13 @@ export class SkillHubAcquisitionService {
         }
       );
       return linked;
-    } catch {
-      return null;
+    } catch (error) {
+      if (
+        error instanceof SkillError &&
+        ['skill_not_found', 'revision_not_found'].includes(error.code)
+      )
+        return null;
+      throw error;
     }
   }
 
@@ -564,6 +613,12 @@ export class SkillHubAcquisitionService {
 
   /** Record one use fact; duplicate dedupe keys replay the original. */
   async recordUse(input: HubUseRecordInput): Promise<'created' | 'replayed'> {
+    await this.skills.getSkill(input.tenantId, { id: input.skillId });
+    if (input.revisionId) {
+      const revision = await this.skills.getRevision(input.tenantId, input.revisionId);
+      if (revision.skillId !== input.skillId)
+        throw new SkillHubError('hub_not_found', 'Revision does not belong to the skill.');
+    }
     if (input.useKind === 'applied' && !input.revisionId)
       throw new SkillHubError(
         'hub_invalid_request',
@@ -813,6 +868,17 @@ export function inspectHubPackage(
       cause instanceof Error ? cause.message : 'SKILL.md does not parse as a standard agent skill.',
       { cause }
     );
+  }
+
+  try {
+    canonicalSkillManifest(manifestOf(files));
+  } catch (error) {
+    if (!(error instanceof SkillError)) throw error;
+    findings.push({
+      code: 'invalid_manifest',
+      message: 'Package paths, media types or asset sizes violate the skill manifest rules.',
+      severity: 'blocking'
+    });
   }
 
   return {

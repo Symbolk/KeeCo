@@ -5,7 +5,6 @@ import { queryKeys } from '@tlaic/shared/hooks';
 import { GuestAccessEmpty } from '../guestAccess';
 import { MatterDetails } from './MatterDetails';
 import { saveWorkingMatterSelection } from './matterRunSelection';
-import { agentCollaborationPath } from './agentCollaborationRoute';
 import './MattersPage.css';
 
 export default function MatterPage() {
@@ -34,9 +33,7 @@ export default function MatterPage() {
           currentUserId={user?.id}
           onContinue={(entry, context) => {
             saveWorkingMatterSelection(context, user?.id, entry.collaborationId, user?.tenantId);
-            navigate(agentCollaborationPath(entry.collaborationId, new URLSearchParams()), {
-              state: { focusCollaborationComposer: entry.collaborationId }
-            });
+            navigate(`/session/${encodeURIComponent(entry.collaborationId)}`);
           }}
           onBack={() => navigate(back)}
           onChanged={() => {

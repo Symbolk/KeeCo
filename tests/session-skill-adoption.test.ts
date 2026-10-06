@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CallRecord } from '@keeco/agent-runtime';
+import type { BoundTool, CallRecord } from '@keeco/agent-runtime';
 import { SessionAdvance, type RunFacts } from '@keeco/execution-plane';
 import {
   createMemorySessionCore,
@@ -12,7 +12,8 @@ import {
 async function fixture(
   input: Record<string, unknown>,
   kind: CallRecord['kind'] = 'model',
-  named = true
+  named = true,
+  tools: readonly BoundTool[] = []
 ) {
   const core = createMemorySessionCore();
   const store = new InMemorySessionStore(core);
@@ -57,6 +58,8 @@ async function fixture(
     output: null,
     failure: null,
     sourceInputSeq: 3,
+    answeringInputSeq: 5,
+    tools,
     calls,
     skills: [
       {
@@ -81,12 +84,12 @@ async function fixture(
     service,
     runs: { getRun: async () => run }
   });
-  const project = async () => {
+  const project = async (eventType = 'skill.applied') => {
     await advance.refreshActivity(scope, 'session');
     await new SessionItemProjection({ store }).advance(scope, 'session');
     return (await store.listItems(scope, 'session'))
       .map((item) => ({ ...item, payload: item.payload as Record<string, unknown> }))
-      .filter((item) => item.payload['lastEventType'] === 'skill.applied');
+      .filter((item) => item.payload['lastEventType'] === eventType);
   };
   return { project, calls };
 }
@@ -103,6 +106,7 @@ describe('skill adoption from durable model inputs', () => {
       title: '载入技能 材料摘要',
       status: 'succeeded',
       sourceInputSeq: 3,
+      answeringInputSeq: 5,
       timelineAt: '2026-10-03T08:00:00.000Z'
     });
     expect(JSON.parse(String(first[0]?.payload['detail']))).toMatchObject({
@@ -116,6 +120,30 @@ describe('skill adoption from durable model inputs', () => {
     });
     expect(await f.project()).toEqual(first);
     expect(await f.project()).toEqual(first);
+  });
+  it('persists plugin adoption visibility and answering turn independently during refresh', async () => {
+    const f = await fixture({}, 'model', true, [
+      {
+        capability: 'fixture.plugin',
+        capabilityVersion: '1',
+        operations: ['read'],
+        plugin: {
+          installationId: 'plugin-installation',
+          installationControlVersion: 2,
+          packageKey: 'fixture-package',
+          packageVersion: '1.0.0',
+          packageDigest: `sha256:${'a'.repeat(64)}`
+        }
+      }
+    ]);
+    const first = await f.project('plugin.applied');
+    expect(first).toHaveLength(1);
+    expect(first[0]?.payload).toMatchObject({
+      title: '载入插件 fixture-package',
+      sourceInputSeq: 3,
+      answeringInputSeq: 5
+    });
+    expect(await f.project('plugin.applied')).toEqual(first);
   });
   it.each([
     { instructions: ['historical skill text'] },

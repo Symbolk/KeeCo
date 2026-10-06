@@ -48,6 +48,9 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
+    // FlowGram/Office suites are CPU-heavy; an unbounded worker pool makes
+    // their async render timeouts load-dependent and cascades stale act scopes.
+    maxWorkers: 2,
     // Pin jsdom's location so MSW's relative-path handlers resolve against a
     // real origin (about:blank would mangle them). Tests set
     // VITE_API_BASE_URL='http://localhost' to match.

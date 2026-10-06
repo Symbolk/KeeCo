@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   AgentRunService,
   InMemoryRunStore,
@@ -63,6 +63,85 @@ function setup(
 }
 
 describe('native Agent tools through the execution ledger', () => {
+  it('executes work alongside a plan update without an intervening model round', async () => {
+    let turns = 0;
+    let searchedAtTurn = 0;
+    const { service, store } = setup(
+      {
+        id: 'batched-progress',
+        async generate(request) {
+          turns++;
+          if (turns === 1)
+            return {
+              content: null,
+              toolCalls: [
+                {
+                  id: 'plan',
+                  name: 'agent.plan',
+                  arguments: '{"steps":[{"text":"research","status":"in_progress"}]}'
+                },
+                { id: 'search', name: 'web.search', arguments: '{"query":"topic"}' }
+              ]
+            };
+          expect(searchedAtTurn).toBe(1);
+          expect(
+            request.transcript.some(
+              (entry) => entry.role === 'tool' && entry.toolName === 'web.search'
+            )
+          ).toBe(true);
+          if (turns === 2)
+            return {
+              content: null,
+              toolCalls: [
+                {
+                  id: 'done',
+                  name: 'agent.plan',
+                  arguments: '{"steps":[{"text":"research","status":"completed"}]}'
+                }
+              ]
+            };
+          return {
+            content: null,
+            toolCalls: [
+              {
+                id: 'finish',
+                name: 'agent.finish',
+                arguments: '{"status":"completed","summary":"Verified research"}'
+              }
+            ]
+          };
+        }
+      },
+      new InMemoryRunStore(),
+      {
+        web: () => ({
+          async search() {
+            searchedAtTurn = turns;
+            return { action: 'search', query: 'topic', results: [] };
+          },
+          async fetch() {
+            throw new Error('unexpected');
+          }
+        })
+      }
+    );
+    const submitted = await service.submit(
+      {
+        idempotencyKey: 'batched',
+        prompt: 'research',
+        tools: ['agent.plan', 'web.search', 'agent.finish']
+      },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    await service.dispatchAll();
+    expect(turns).toBe(3);
+    expect(await store.getRun(submitted.run.id)).toMatchObject({
+      status: 'succeeded',
+      output: 'Verified research'
+    });
+  });
+
   it('passes the sealed actor to the web owner and aborts its work before closing', async () => {
     let started!: () => void;
     const ready = new Promise<void>((resolve) => {
@@ -351,6 +430,68 @@ describe('native Agent tools through the execution ledger', () => {
 });
 
 describe('native finalization contract', () => {
+  it('does not make a new request complete an unfinished historical plan', async () => {
+    const ledger = new InMemoryRunStore();
+    vi.spyOn(ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });
+    const { store, service } = setup(
+      {
+        id: 'new-request',
+        async generate(request) {
+          expect(
+            request.transcript.some((entry) => entry.content.includes('Historical task progress'))
+          ).toBe(true);
+          expect(request.transcript.at(-1)?.content).toBe('Answer a different question');
+          return {
+            content: null,
+            toolCalls: [
+              {
+                id: 'finish-new',
+                name: 'agent.finish',
+                arguments: '{"status":"completed","summary":"Answer to the new question"}'
+              }
+            ]
+          };
+        }
+      },
+      ledger
+    );
+    const submitted = await service.submit(
+      {
+        idempotencyKey: 'new-request',
+        prompt: 'Answer a different question',
+        tools: ['agent.plan', 'agent.finish']
+      },
+      {
+        principal,
+        sessionContext: {
+          sessionId: 'session',
+          sourceInputSeq: 1,
+          policyRevision: 1,
+          digest: 'test',
+          sections: [
+            {
+              role: 'notice',
+              inputId: null,
+              text: JSON.stringify({
+                traceReference: 'old-plan',
+                historicalPlan: {
+                  runId: 'old',
+                  callId: 'plan',
+                  steps: [{ text: 'Unfinished old work', status: 'in_progress' }]
+                }
+              })
+            }
+          ]
+        }
+      }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    await service.dispatchAll();
+    const result = await store.getRun(submitted.run.id);
+    expect(result).toMatchObject({ status: 'succeeded', output: 'Answer to the new question' });
+    expect(result?.driverState).not.toHaveProperty('plan');
+  });
+
   it('requires a committed finish even when the model stops without making a plan', async () => {
     let turn = 0;
     const { store, service } = setup({

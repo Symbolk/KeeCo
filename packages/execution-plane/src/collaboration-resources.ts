@@ -51,19 +51,19 @@ export class PgCollaborationResources implements CollaborationResourceStore {
     write: boolean
   ) {
     const scope = await client.query(
-      `SELECT id FROM collaborations WHERE tenant_id=$1 AND id=$2 FOR ${write ? 'NO KEY UPDATE' : 'SHARE'}`,
+      `SELECT s.id FROM sessions s JOIN session_aliases a ON a.session_id=s.id AND a.tenant_id=s.tenant_id
+       WHERE s.tenant_id=$1 AND a.source_kind='collaboration' AND a.source_id=$2 FOR ${write ? 'NO KEY UPDATE' : 'SHARE'} OF s`,
       [actor.tenantId, cid]
     );
     if (!scope.rowCount) fail('collaboration_access_denied');
     const member = await client.query<{ role: string }>(
-      `SELECT role FROM collaboration_participants WHERE collaboration_id=$1 AND principal_type='human'
-       AND principal_id=$2 AND participant_scope='collaboration' AND status='active' FOR SHARE`,
-      [cid, actor.userId]
+      `SELECT m.role FROM session_memberships m JOIN session_aliases a ON a.session_id=m.session_id AND a.tenant_id=m.tenant_id
+       WHERE a.source_kind='collaboration' AND a.source_id=$1 AND a.tenant_id=$3
+       AND m.principal_type='human' AND m.principal_id=$2 AND m.status='active'
+       AND (m.history_grant OR m.role='owner') FOR SHARE OF m`,
+      [cid, actor.userId, actor.tenantId]
     );
-    if (
-      !member.rows[0] ||
-      (write && !['owner', 'coordinator', 'contributor', 'reviewer'].includes(member.rows[0].role))
-    )
+    if (!member.rows[0] || (write && !['owner', 'editor'].includes(member.rows[0].role)))
       fail('collaboration_access_denied');
   }
 

@@ -219,6 +219,7 @@ export function historyVisibleFrom(membership: SessionMembershipRecord): number 
 // ---- Run binding (contract §2: one non-terminal root per session) -------------------------
 
 export interface RunBindingInput {
+  inputId?: string;
   sessionId: string;
   runId: string;
   runRole: SessionRunRole;
@@ -258,6 +259,8 @@ export type SessionInputStatus =
   | 'runtime_received'
   | 'applied'
   | 'processed'
+  | 'failed'
+  | 'canceled'
   | 'rejected'
   | 'withdrawn'
   | 'blocked';
@@ -266,9 +269,11 @@ const INPUT_TRANSITIONS: Record<SessionInputStatus, readonly SessionInputStatus[
   accepted: ['queued', 'attached', 'rejected', 'withdrawn'],
   queued: ['attached', 'withdrawn', 'rejected'],
   attached: ['runtime_received', 'rejected', 'blocked'],
-  runtime_received: ['applied', 'rejected', 'blocked'],
-  applied: ['processed', 'blocked'],
+  runtime_received: ['applied', 'queued', 'failed', 'canceled', 'rejected', 'blocked'],
+  applied: ['processed', 'failed', 'canceled', 'blocked'],
   processed: [],
+  failed: [],
+  canceled: [],
   rejected: [],
   withdrawn: [],
   blocked: ['attached', 'rejected']
@@ -293,7 +298,9 @@ export const INPUT_EVIDENCE_STATUSES: readonly SessionInputStatus[] = [
   'attached',
   'runtime_received',
   'applied',
-  'processed'
+  'processed',
+  'failed',
+  'canceled'
 ];
 
 // ---- Error taxonomy ------------------------------------------------------------------------

@@ -1,11 +1,22 @@
 import {
   ChannelError,
+  ConfirmedDeliveryRejection,
+  channelCapabilities,
+  splitChannelText,
+  parseChannelInput,
   type ChannelAdapter,
   type ChannelCredentialsReader,
   type ChannelDecodeOutcome,
   type ChannelEventHeaders,
   type OutboundDelivery
 } from '@keeco/channels';
+import {
+  channelRequestJson,
+  deliveryText,
+  jsonPost,
+  sendChannelParts,
+  type ChannelDeliveryBody
+} from './channel-delivery.js';
 
 /**
  * Telegram bot channel adapter (P19 batch 39) — a fidelity port of the legacy
@@ -117,7 +128,11 @@ export function parseTelegramUpdate(body: Buffer): TelegramUpdate {
 }
 
 /** Legacy handleDecode: update → ignored / binding / message. */
-export function decodeTelegramEvent(botToken: string, body: Buffer): ChannelDecodeOutcome {
+export function decodeTelegramEvent(
+  botToken: string,
+  body: Buffer,
+  options: { groupMentions?: boolean; botUsername?: string } = {}
+): ChannelDecodeOutcome {
   if (body.length === 0)
     throw new ChannelError('channel_invalid', 'Telegram update body is empty.');
   const update = parseTelegramUpdate(body);
@@ -126,7 +141,7 @@ export function decodeTelegramEvent(botToken: string, body: Buffer): ChannelDeco
     return { ignored: 'unsupported_update' };
   const userId = String(message.from.id);
   const conversation = String(message.chat.id);
-  const text = message.text.trim();
+  let text = message.text.trim();
   const account = botToken.trim();
   const match = BINDING_PATTERN.exec(text);
   if (match !== null)
@@ -139,7 +154,20 @@ export function decodeTelegramEvent(botToken: string, body: Buffer): ChannelDeco
         providerConversation: conversation
       }
     };
-  if (message.chat.type !== 'private') return { ignored: 'group_requires_mention' };
+  if (message.chat.type !== 'private') {
+    const username = options.botUsername?.replace(/^@/, '') ?? '';
+    if (!options.groupMentions || !username || !['group', 'supergroup'].includes(message.chat.type))
+      return { ignored: 'group_requires_mention' };
+    const input = parseChannelInput(text);
+    if (input.type === 'command' && input.target?.toLowerCase() === username.toLowerCase()) {
+      text = `/${input.name}${input.arguments ? ` ${input.arguments}` : ''}`;
+    } else {
+      const escaped = username.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const mention = new RegExp(`(^|\\s)@${escaped}(?=\\s|$)`, 'i');
+      if (!mention.test(text)) return { ignored: 'group_requires_mention' };
+      text = text.replace(mention, '$1').trim();
+    }
+  }
   if (text === '') return { ignored: 'empty_message' };
   return {
     message: {
@@ -157,26 +185,35 @@ export function decodeTelegramEvent(botToken: string, body: Buffer): ChannelDeco
 /** Legacy handleSend: bot{token}/sendMessage, {chat_id, text}, >=300 fails. */
 export async function sendTelegramMessage(
   botToken: string,
-  delivery: Pick<OutboundDelivery, 'providerConversation' | 'text'>,
+  delivery: ChannelDeliveryBody,
   apiBase: string = DEFAULT_API_BASE
 ): Promise<void> {
   const chatId = delivery.providerConversation.trim();
-  const text = delivery.text.trim();
+  const text = deliveryText(delivery);
   if (text === '' || chatId === '') throw new Error('invalid_request');
   const token = botToken.trim();
   const base = apiBase.trim() === '' ? DEFAULT_API_BASE : apiBase.trim();
-  let response: Response;
-  try {
-    response = await fetch(`${base}/bot${token}/sendMessage`, {
-      signal: AbortSignal.timeout(30_000),
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ chat_id: chatId, text })
-    });
-  } catch {
-    throw new Error('delivery_failed');
-  }
-  if (response.status >= 300) throw new Error('delivery_failed');
+  const parts = splitChannelText(text, 4000);
+  let index = 0;
+  await sendChannelParts(parts, async (part) => {
+    index += 1;
+    const result = await channelRequestJson(
+      `${base}/bot${token}/sendMessage`,
+      jsonPost({
+        chat_id: chatId,
+        text: part,
+        ...(delivery.content?.type === 'genui' && index === parts.length
+          ? {
+              reply_markup: {
+                inline_keyboard: [[{ text: '打开交互页面', url: delivery.content.url }]]
+              }
+            }
+          : {})
+      })
+    );
+    if (result['ok'] === false) throw new ConfirmedDeliveryRejection('delivery_failed');
+    if (result['ok'] !== true) throw new Error('delivery_failed');
+  });
 }
 
 export interface TelegramChannelAdapterOptions {
@@ -215,7 +252,16 @@ export function createTelegramChannelAdapter(
     ): Promise<ChannelDecodeOutcome>;
   } = {
     async decode(_hostname: string, _headers: ChannelEventHeaders, body: Buffer) {
-      return decodeTelegramEvent(await resolve(), body);
+      const view = await credentials.resolve('telegram');
+      if (!view || !view.appId.trim())
+        throw new ChannelError(
+          'channel_event_credentials',
+          'Telegram channel credentials are incomplete.'
+        );
+      return decodeTelegramEvent(view.appId, body, {
+        groupMentions: view.groupMentions,
+        botUsername: view.botOpenId
+      });
     }
     // No verifier: the legacy plugin has no URL-verification surface, so the
     // admin-console echo route stays 404 channel_not_registered for
@@ -223,6 +269,7 @@ export function createTelegramChannelAdapter(
   };
   return {
     provider: 'telegram',
+    capabilities: channelCapabilities('telegram'),
     decoder,
     sender: {
       async send(delivery: OutboundDelivery): Promise<void> {

@@ -27,7 +27,7 @@
  */
 
 import type { Pool, PoolClient } from 'pg';
-import { revalidateSessionRun } from '@keeco/agent-runtime';
+import { revalidateSessionRun, runDeadlineExceeded, type RunRecord } from '@keeco/agent-runtime';
 import {
   AcceptRunInputRefusalError,
   LateWriteError,
@@ -125,20 +125,18 @@ export class PgRunLedgerPort implements RunLedgerPort {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      // The session mapping must exist and be held by this fence with a live
-      // lease — dispatch rights derive from the writer hold, never from the
-      // caller's say-so (R04.6). Refusal is the guarantee; the returned hold
-      // facts are not needed beyond it.
+      // Match claimQueuedRun's lock order: Run, then writer mapping. The Run
+      // lock serializes child reservations and every fresh native dispatch.
+      const runStatus = await client.query<{
+        status: string;
+        budget: RunRecord['budget'];
+        usage: RunRecord['usage'];
+        input: RunRecord['input'];
+        created_at: Date;
+      }>('SELECT status,budget,usage,input,created_at FROM agent_runs WHERE id=$1 AND keeco_owns_execution(execution_scope) FOR UPDATE', [
+        ownership.runId
+      ]);
       await this.assertLiveHold(client, ownership);
-      // P11/V94 run-liveness: a terminal run row (a user cancel settles the
-      // row directly) must never START a new external dispatch — the holder's
-      // loop converges at this boundary wherever it runs. Replays of already
-      // settled dispatches still return their receipts (the external effect
-      // happened); only fresh intents are refused.
-      const runStatus = await client.query<{ status: string }>(
-        'SELECT status FROM agent_runs WHERE id = $1 AND keeco_owns_execution(execution_scope)',
-        [ownership.runId]
-      );
       if (runStatus.rows[0]?.status !== 'running') {
         const replay = await client.query<CorrelationRow>(
           `SELECT run_id, call_id, attempt_id, runtime_call_id, provider_or_tool, kind,
@@ -163,6 +161,38 @@ export class PgRunLedgerPort implements RunLedgerPort {
         if (replay.rows[0]) return this.mapExisting(replay.rows[0], ownership.writerFence, input);
         return { state: 'refused', reason: authorization.reason };
       }
+      // Replays retain the exact effect without consuming budget twice.
+      const replay = await client.query<CorrelationRow>(
+        'SELECT * FROM agent_call_correlations WHERE run_id=$1 AND call_id=$2',
+        [ownership.runId, input.callId]
+      );
+      if (replay.rows[0]) {
+        await client.query('COMMIT');
+        return this.mapExisting(replay.rows[0], ownership.writerFence, input);
+      }
+      const run = runStatus.rows[0]!;
+      // Historical Harness dispatches predate usage accounting. Include them
+      // before accepting either new dispatches or new child reservations.
+      const count = await client.query<{ count: string }>(
+        'SELECT count(*)::text AS count FROM agent_call_correlations WHERE run_id=$1',
+        [ownership.runId]
+      );
+      const callsCreated = Math.max(run.usage.callsCreated ?? 0, Number(count.rows[0]!.count));
+      if (
+        (run.budget.maxCalls != null &&
+          callsCreated + (run.usage.childCallsReserved ?? 0) >= run.budget.maxCalls) ||
+        runDeadlineExceeded(
+          {
+            budget: { ...run.budget, runDeadlineMs: run.budget.runDeadlineMs ?? null },
+            createdAt: run.created_at,
+            input: run.input
+          },
+          new Date()
+        )
+      ) {
+        await client.query('COMMIT');
+        return { state: 'refused', reason: 'budget_exhausted' };
+      }
       const values = [
         ownership.runId,
         input.callId,
@@ -181,6 +211,14 @@ export class PgRunLedgerPort implements RunLedgerPort {
         input.intent ? [...values, JSON.stringify(input.intent)] : values
       );
       if (inserted.rowCount === 1) {
+        await client.query('UPDATE agent_runs SET usage=$2::jsonb WHERE id=$1', [
+          ownership.runId,
+          JSON.stringify({
+            ...run.usage,
+            callsCreated: callsCreated + 1,
+            attemptsCreated: (run.usage.attemptsCreated ?? 0) + 1
+          })
+        ]);
         await client.query('COMMIT');
         return { state: 'new', fence: ownership.writerFence };
       }

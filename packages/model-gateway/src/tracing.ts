@@ -5,7 +5,7 @@ import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
 /**
  * Request-tracing wrapper (追踪板块): every model call writes its lifecycle
  * to the request_traces hot plane through the injected TraceSink — a `started`
- * record before the wire and exactly one settled record (succeeded /
+ * record alongside the wire and exactly one settled record (succeeded /
  * failed / cancelled / truncated / refused) when the call settles, both
  * upserted by the caller-supplied requestId. Snapshots are honest metadata
  * summaries (message counts, roles, sizes), never fabricated payloads: the
@@ -166,11 +166,17 @@ export function createTracedModelClient(
       // Time-to-first-delta when the driver consumes the stream: wrap the
       // callback instead of trusting flags, so non-consumed streams report 0.
       let firstChunkAtMs: number | null = null;
+      let firstReasoningAtMs: number | null = null;
+      let firstTextAtMs: number | null = null;
+      let firstToolCallAtMs: number | null = null;
       const wireRequest: ModelGenerateRequest = request.onDelta
         ? {
             ...request,
             onDelta: (delta) => {
               if (firstChunkAtMs === null) firstChunkAtMs = Date.now();
+              if (delta.reasoning && firstReasoningAtMs === null) firstReasoningAtMs = Date.now();
+              if (delta.text && firstTextAtMs === null) firstTextAtMs = Date.now();
+              if (delta.toolCall && firstToolCallAtMs === null) firstToolCallAtMs = Date.now();
               request.onDelta?.(delta);
             }
           }
@@ -207,7 +213,11 @@ export function createTracedModelClient(
       const startedEvents: GatewayTraceStageEvent[] = [
         { stage: 'request_received', status: 'ok', latencyMs: 0, at: startedIso }
       ];
-      await write({
+      // Observability is not dispatch authorization. Overlap its first write
+      // with inference; preserve write order before publishing settlement so
+      // a slow started upsert can never overwrite the terminal trace.
+      let traceStartWriteMs = 0;
+      const startedWrite = write({
         requestId: context.requestId,
         traceId,
         tenantId: context.tenantId,
@@ -235,7 +245,11 @@ export function createTracedModelClient(
         spans: openSpans(startedEvents),
         startedAt,
         completedAt: null
+      }).then(() => {
+        traceStartWriteMs = Date.now() - startedAtMs;
       });
+      const providerStartedAtMs = Date.now();
+      const providerStartedIso = new Date(providerStartedAtMs).toISOString();
 
       const settled = async (
         status: GatewayTraceStatus,
@@ -246,6 +260,8 @@ export function createTracedModelClient(
         usage: { promptTokens: number; completionTokens: number; totalTokens: number },
         responseSummary: Record<string, unknown>
       ): Promise<void> => {
+        const providerCompletedAt = new Date();
+        await startedWrite;
         const completedAt = new Date();
         const latencyMs = completedAt.getTime() - startedAtMs;
         const firstChunkLatencyMs =
@@ -255,8 +271,8 @@ export function createTracedModelClient(
           stage: 'provider',
           status: failed ? 'error' : 'ok',
           ...(errorMessage && failed ? { message: errorMessage } : {}),
-          latencyMs,
-          at: completedAt.toISOString()
+          latencyMs: providerCompletedAt.getTime() - providerStartedAtMs,
+          at: providerStartedIso
         };
         const finalEvent: GatewayTraceStageEvent = {
           stage,
@@ -270,8 +286,15 @@ export function createTracedModelClient(
             ? {
                 ...span,
                 status: failed ? 'error' : 'ok',
-                endedAt: completedAt.toISOString(),
-                durationMs: latencyMs,
+                endedAt: (span.name === 'provider'
+                  ? providerCompletedAt
+                  : completedAt
+                ).toISOString(),
+                startedAt: span.name === 'provider' ? providerStartedIso : startedIso,
+                durationMs:
+                  span.name === 'provider'
+                    ? providerCompletedAt.getTime() - providerStartedAtMs
+                    : latencyMs,
                 ...(failed && span.spanId === rootSpanId
                   ? {
                       errorReason: errorCode ?? '',
@@ -307,7 +330,17 @@ export function createTracedModelClient(
           latencyMs,
           firstChunkLatencyMs,
           requestSummary: summarizeRequest(request),
-          responseSummary,
+          responseSummary: {
+            ...responseSummary,
+            timing: {
+              traceStartWriteMs,
+              firstReasoningLatencyMs:
+                firstReasoningAtMs === null ? null : firstReasoningAtMs - startedAtMs,
+              firstTextLatencyMs: firstTextAtMs === null ? null : firstTextAtMs - startedAtMs,
+              firstToolCallLatencyMs:
+                firstToolCallAtMs === null ? null : firstToolCallAtMs - startedAtMs
+            }
+          },
           stageEvents,
           spans,
           startedAt,

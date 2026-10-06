@@ -83,13 +83,13 @@ const WRITE_PATHS = [
 ] as const;
 
 describe('collaboration v1 REST honest boundary (no database)', () => {
-  it('every read path refuses with the bounded 503, never a fabricated surface', async () => {
+  it('every anonymous read path refuses with 401 before storage', async () => {
     const built = await buildApp(config());
     cleanup.push(() => built.app.close());
     for (const url of READ_PATHS) {
       const response = await built.app.inject({ url });
-      expect(response.statusCode, `${url} ${response.body}`).toBe(503);
-      expect(response.json().error.code).toBe('COLLABORATION_SURFACE_UNAVAILABLE');
+      expect(response.statusCode, `${url} ${response.body}`).toBe(401);
+      expect(response.json().error.code).toBe('AUTHENTICATION_REQUIRED');
     }
   });
 
@@ -102,8 +102,8 @@ describe('collaboration v1 REST honest boundary (no database)', () => {
         url: lane.url,
         payload: lane.payload
       });
-      expect(response.statusCode, `${lane.url} ${response.body}`).toBe(503);
-      expect(response.json().error.code).toBe('COLLABORATION_SURFACE_UNAVAILABLE');
+      expect(response.statusCode, `${lane.url} ${response.body}`).toBe(401);
+      expect(response.json().error.code).toBe('AUTHENTICATION_REQUIRED');
     }
   });
 
@@ -128,15 +128,15 @@ describe('collaboration v1 REST honest boundary (no database)', () => {
     const response = await built.app.inject({
       url: '/api/v1/collaborations/colb_missing00/events/stream'
     });
-    expect(response.statusCode, response.body).toBe(503);
-    expect(response.json().error.code).toBe('COLLABORATION_SURFACE_UNAVAILABLE');
+    expect(response.statusCode, response.body).toBe(401);
+    expect(response.json().error.code).toBe('AUTHENTICATION_REQUIRED');
     // The refusal is immediate — the bounded rejection must not park the
     // connection in the stream registry (a leaked slot would 503 STREAM_LIMIT
     // real streams once the surface returns).
     const again = await built.app.inject({
       url: '/api/v1/collaborations/colb_missing00/events/stream'
     });
-    expect(again.statusCode).toBe(503);
-    expect(again.json().error.code).toBe('COLLABORATION_SURFACE_UNAVAILABLE');
+    expect(again.statusCode).toBe(401);
+    expect(again.json().error.code).toBe('AUTHENTICATION_REQUIRED');
   });
 });

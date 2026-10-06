@@ -224,12 +224,24 @@ export class PgSessionAdmission implements SessionAdmissionStore {
             run_role: string;
             parent_run_id: string | null;
           }>(
-            `SELECT id,run_role,parent_run_id FROM agent_runs WHERE session_id=$1 AND tenant_id=$2
-              AND status IN ('pending','running','canceling')
-              AND ($3='session' OR (run_role IN ('root','continuation') AND parent_run_id IS NULL)) ORDER BY id`,
+            `WITH RECURSIVE tree AS (
+              SELECT id,run_role,parent_run_id FROM agent_runs WHERE session_id=$1 AND tenant_id=$2
+                AND status IN ('pending','running','canceling')
+                AND ($3='session' OR (run_role IN ('root','continuation') AND parent_run_id IS NULL))
+              UNION
+              SELECT child.id,child.run_role,child.parent_run_id FROM agent_runs child JOIN tree ON child.parent_run_id=tree.id
+                WHERE child.session_id=$1 AND child.tenant_id=$2 AND child.status IN ('pending','running','canceling')
+            ) SELECT * FROM tree ORDER BY id`,
             [input.sessionId, input.tenantId, input.scope]
           );
           receipt.runIds = runs.rows.map((run) => run.id);
+          await client.query(
+            `UPDATE session_questions SET answer_effects_pending=false,
+              follow_up_requested=false, answer_recovery_after=NULL
+            WHERE tenant_id=$1 AND session_id=$2 AND follow_up_input_id IS NULL
+              AND ($3='session' OR asked_by_run=ANY($4::text[]))`,
+            [input.tenantId, input.sessionId, input.scope, receipt.runIds]
+          );
           receipt.runId =
             runs.rows.find(
               (run) => run.parent_run_id === null && ['root', 'continuation'].includes(run.run_role)
@@ -551,10 +563,16 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         (
           await client.query(
             `SELECT 1 FROM session_questions WHERE session_id=$1 AND tenant_id=$2 AND question_id=$3
-         AND status='answered' AND follow_up_requested AND (asked_by_run IS NULL OR asked_by_run=$4)`,
-            [sessionId, input.tenantId, source.questionId, source.runId]
+         AND status='answered' AND follow_up_requested AND answer_effects_pending
+         AND follow_up_input_id IS NULL AND answered_at + interval '5 minutes' > $5
+         AND (asked_by_run IS NULL OR asked_by_run=$4) FOR UPDATE`,
+            [sessionId, input.tenantId, source.questionId, source.runId, input.now]
           )
         ).rowCount;
+      if (source && !answer) {
+        await client.query('ROLLBACK');
+        return { outcome: 'permission_denied' };
+      }
       let status: SessionInputStatus;
       if (input.kind === 'steer') {
         disposition = 'steer_pending';
@@ -636,6 +654,12 @@ export class PgSessionAdmission implements SessionAdmissionStore {
           input.now
         ]
       );
+      if (source)
+        await client.query(
+          `UPDATE session_questions SET follow_up_input_id=$4
+         WHERE session_id=$1 AND tenant_id=$2 AND question_id=$3`,
+          [sessionId, input.tenantId, source.questionId, inputId]
+        );
       await client.query(
         `INSERT INTO session_events (session_id, seq, event_id, source_kind, source_id,
                                      source_event_id, actor_type, actor_id, type,
@@ -759,12 +783,17 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       runtime_received: ['attached', 'accepted'],
       applied: ['runtime_received'],
       processed: ['applied'],
+      failed: ['runtime_received', 'applied'],
+      canceled: ['runtime_received', 'applied'],
+      queued: ['accepted', 'runtime_received'],
       rejected: ['accepted', 'queued', 'attached', 'runtime_received'],
       blocked: ['attached', 'runtime_received', 'applied']
     };
     const result = await this.pool.query<QueryResultRow>(
       `UPDATE session_inputs
-       SET status = $4, claim = COALESCE($5::jsonb, claim),
+       SET status = $4, claim = CASE WHEN $4='queued' THEN NULL ELSE COALESCE($5::jsonb, claim) END,
+           kind = CASE WHEN $4='queued' THEN 'queue' ELSE kind END,
+           target_run_id = CASE WHEN $4='queued' THEN NULL ELSE target_run_id END,
            blocked_reason = COALESCE($6, blocked_reason), updated_at = $7
        WHERE id = $1 AND session_id = $2 AND tenant_id = $3 AND status = ANY($8)
        RETURNING id`,

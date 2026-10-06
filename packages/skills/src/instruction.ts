@@ -1,5 +1,7 @@
 import {
   MAX_SKILL_ENTRY_BYTES,
+  MAX_SKILL_ASSET_BYTES,
+  validAssetPath,
   SKILL_MANIFEST_SCHEMA_V1,
   SKILL_MANIFEST_SCHEMA_V2,
   canonicalSkillManifest,
@@ -265,6 +267,7 @@ function verifyPinnedInstruction(
 }
 
 export async function readInstructionDocument(input: {
+  path?: string;
   tenantId: string;
   revision: SkillRevisionRecord;
   /** Required for v2 (asset closure) reads; v1 renders from the manifest. */
@@ -327,6 +330,42 @@ export async function readInstructionDocument(input: {
       `skill revision ${revision.id} manifest carries no entry instruction asset`
     );
 
+  if (input.path && input.path !== entry.path) {
+    if (!validAssetPath(input.path) || !/^(references|scripts)\//.test(input.path))
+      throw new SkillError(
+        'skill_bytes_missing',
+        'Only manifest references/ or scripts/ assets may be read.'
+      );
+    if (
+      pinned &&
+      (canonical.digest !== pinned.manifestDigest ||
+        entry.contentDigest !== pinned.entryContentDigest)
+    )
+      throw new SkillError(
+        'skill_bytes_missing',
+        'Skill asset closure differs from the sealed pin.'
+      );
+    const asset = canonical.manifest.assets?.find(
+      (item) => item.path === input.path && item.kind !== 'instruction'
+    );
+    if (!asset || !artifacts)
+      throw new SkillError('skill_bytes_missing', 'The pinned asset is unavailable.');
+    const guard = guardRead(input.signal, input.deadlineMs ?? SKILL_READ_DEADLINE_MS);
+    try {
+      return await readEntryBytes(
+        tenantId,
+        revision,
+        asset,
+        artifacts,
+        canonical.digest,
+        guard,
+        MAX_SKILL_ASSET_BYTES
+      );
+    } finally {
+      guard.release();
+    }
+  }
+
   // E01 round-7: from here on the read owns its guard — the caller's signal
   // is only listened to, and every owned resource (timer, listeners) is
   // released exactly once on every exit below.
@@ -388,7 +427,8 @@ async function readEntryBytes(
   entry: SkillAssetEntry,
   artifacts: SkillArtifactAccess,
   manifestDigest: string,
-  guard: ReadGuard
+  guard: ReadGuard,
+  byteLimit = MAX_SKILL_ENTRY_BYTES
 ): Promise<SkillInstructionDocument> {
   // ---- proof, bounded by the overall deadline (round-8) ----
   // The proof query is an in-process metadata lookup: its result has no byte
@@ -464,7 +504,7 @@ async function readEntryBytes(
   // In-flight limits: the declared size and the domain cap BOTH bound the
   // read; crossing either ends the pull at once (no buffering the whole blob
   // first).
-  const limit = Math.min(entry.sizeBytes, MAX_SKILL_ENTRY_BYTES);
+  const limit = Math.min(entry.sizeBytes, byteLimit);
   const parts: Uint8Array[] = [];
   let sizeBytes = 0;
   let exceeded = false;
@@ -590,7 +630,7 @@ async function readEntryBytes(
   if (exceeded)
     throw new SkillError(
       'skill_bytes_missing',
-      `entry bytes ${entry.path} of revision ${revision.id} exceed the declared size ${entry.sizeBytes} / domain cap ${MAX_SKILL_ENTRY_BYTES}; stream aborted at ${sizeBytes} bytes`
+      `entry bytes ${entry.path} of revision ${revision.id} exceed the declared size ${entry.sizeBytes} / domain cap ${byteLimit}; stream aborted at ${sizeBytes} bytes`
     );
   if (sizeBytes !== entry.sizeBytes)
     throw new SkillError(

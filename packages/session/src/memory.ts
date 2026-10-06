@@ -142,6 +142,7 @@ export class InMemoryRunRegistry {
       parentRunId: string | null;
       stopEpoch?: number | null;
       boundAt: number;
+      inputId?: string;
     }
   >();
   private readonly statuses = new Map<string, string>();
@@ -150,6 +151,7 @@ export class InMemoryRunRegistry {
   bind(
     runId: string,
     binding: {
+      inputId?: string;
       sessionId: string;
       runRole: string;
       parentRunId: string | null;
@@ -182,6 +184,12 @@ export class InMemoryRunRegistry {
   isTerminal(runId: string): boolean {
     const status = this.statusOf(runId);
     return status !== null && TERMINAL_RUN_STATUSES.has(status);
+  }
+
+  hasInputRun(sessionId: string, inputId: string): boolean {
+    return [...this.bindings.values()].some(
+      (binding) => binding.sessionId === sessionId && binding.inputId === inputId
+    );
   }
 
   /** Latest live mainline (root/continuation, no parent, non-terminal). */
@@ -889,6 +897,7 @@ export class InMemorySessionStore
         }
       }
       this.core.runs.bind(input.runId, {
+        ...(input.inputId ? { inputId: input.inputId } : {}),
         sessionId: input.sessionId,
         runRole: input.runRole,
         parentRunId: input.parentRunId ?? null,
@@ -1178,6 +1187,27 @@ export class InMemorySessionStore
       if (patch.status !== undefined) record.status = patch.status;
       if (patch.nextWake !== undefined) record.nextWake = patch.nextWake;
       record.updatedAt = patch.now;
+      for (const event of [...(patch.event ? [patch.event] : []), ...(patch.events ?? [])]) {
+        const session = this.require(scope, sessionId);
+        const log = this.core.events.get(sessionId) ?? [];
+        this.core.events.set(sessionId, log);
+        if (
+          !log.some(
+            (row) =>
+              row.source.kind === event.source.kind && row.source.eventId === event.source.eventId
+          )
+        ) {
+          log.push({
+            ...event,
+            sessionId,
+            seq: session.nextEventSeq++,
+            schemaVersion: 1,
+            itemId: event.itemId ?? null,
+            itemRevision: event.itemRevision ?? null,
+            audience: event.audience ?? 'members'
+          });
+        }
+      }
       return structuredClone(record);
     });
   }
@@ -1237,6 +1267,16 @@ export class InMemorySessionStore
         return { outcome: 'replay' as const };
       }
       // Exclusive claims under the session lock (mirrors the PG claim insert).
+      if (
+        input.maxChildren !== undefined &&
+        [...this.core.delegations.values()].filter(
+          (row) =>
+            row.sessionId === sessionId &&
+            row.tenantId === scope.tenantId &&
+            row.parentRunId === input.parentRunId
+        ).length >= input.maxChildren
+      )
+        return { outcome: 'max_children' as const };
       for (const resourceKey of input.resourceKeys) {
         const claim = this.core.delegationClaims.get(`${sessionId}|${resourceKey}`);
         if (claim && claim.releasedAt === null) {
@@ -1346,8 +1386,7 @@ export class InMemorySessionStore
       (row) =>
         row.sessionId === sessionId &&
         row.tenantId === scope.tenantId &&
-        row.parentRunId === parentRunId &&
-        !['settled', 'failed', 'canceled'].includes(row.state)
+        row.parentRunId === parentRunId
     ).length;
   }
 
@@ -1364,6 +1403,8 @@ export class InMemorySessionStore
         return 'not_found' as const;
       }
       if (row.childRunId === childRunId) return 'already' as const;
+      if (row.childRunId !== null || ['settled', 'failed', 'canceled'].includes(row.state))
+        return 'not_found' as const;
       row.childRunId = childRunId;
       row.state = 'dispatched';
       row.updatedAt = now;
@@ -1381,6 +1422,8 @@ export class InMemorySessionStore
     return this.core.lock(sessionId, async () => {
       const row = this.core.delegations.get(delegationId);
       if (!row || row.sessionId !== sessionId || row.tenantId !== scope.tenantId) return null;
+      if (['settled', 'failed', 'canceled'].includes(row.state))
+        return { ...row, resourceKeys: [...row.resourceKeys], waitFor: [...row.waitFor] };
       row.state = state;
       row.updatedAt = now;
       return { ...row, resourceKeys: [...row.resourceKeys], waitFor: [...row.waitFor] };
@@ -1411,6 +1454,24 @@ export class InMemorySessionStore
         row.failure = settlement.failure;
       }
       row.updatedAt = now;
+      // Abandoning the final waiter releases its question without fabricating
+      // a human answer. Questions shared by a live sibling remain blocking.
+      if (settlement.status === 'canceled' && settlement.failure.code === 'user_abandoned') {
+        for (const question of this.core.questions.values()) {
+          if (
+            question.sessionId !== sessionId ||
+            question.tenantId !== scope.tenantId ||
+            question.status !== 'asked' ||
+            !question.waitingDelegationIds.includes(delegationId)
+          )
+            continue;
+          const liveWaiter = question.waitingDelegationIds.some((id) => {
+            const target = this.core.delegations.get(id);
+            return target && !['settled', 'failed', 'canceled'].includes(target.state);
+          });
+          if (!liveWaiter) question.blocking = 'none';
+        }
+      }
       // Release this delegation's claims (settled delegations hold nothing).
       for (const resourceKey of row.resourceKeys) {
         const claim = this.core.delegationClaims.get(`${sessionId}|${resourceKey}`);
@@ -1514,6 +1575,8 @@ export class InMemorySessionStore
         !member ||
         member.status !== 'active' ||
         !roleAllows(member.role, 'interaction.respond') ||
+        (!roleAllows(member.role, 'input.submit') &&
+          (typeof answer !== 'string' || !row.options?.includes(answer))) ||
         (member.role !== 'owner' &&
           !member.historyGrant &&
           (row.sourceInputSeq == null ||
@@ -1577,6 +1640,48 @@ export class InMemorySessionStore
       )
       .slice(0, limit)
       .map(({ sessionId, tenantId, questionId }) => ({ sessionId, tenantId, questionId }));
+  }
+
+  async refuseQuestionFollowUp(
+    scope: SessionTenantScope,
+    sessionId: string,
+    questionId: string,
+    event: AppendEventInput
+  ): Promise<boolean> {
+    return this.core.lock(sessionId, async () => {
+      const session = this.require(scope, sessionId);
+      const question = this.core.questions.get(`${sessionId}|${questionId}`);
+      if (
+        !question ||
+        question.tenantId !== scope.tenantId ||
+        question.status !== 'answered' ||
+        !question.followUpRequested ||
+        !question.answerEffectsPending ||
+        question.followUpInputId !== null
+      )
+        return false;
+      const log = this.core.events.get(sessionId) ?? [];
+      this.core.events.set(sessionId, log);
+      if (
+        !log.some(
+          (row) =>
+            row.source.kind === event.source.kind && row.source.eventId === event.source.eventId
+        )
+      )
+        log.push({
+          ...event,
+          sessionId,
+          seq: session.nextEventSeq++,
+          schemaVersion: 1,
+          itemId: event.itemId ?? null,
+          itemRevision: event.itemRevision ?? null,
+          audience: event.audience ?? 'members'
+        });
+      question.followUpRequested = false;
+      question.answerEffectsPending = false;
+      question.answerRecoveryAfter = null;
+      return true;
+    });
   }
 
   async markQuestionEffects(

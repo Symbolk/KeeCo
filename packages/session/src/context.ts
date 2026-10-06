@@ -25,6 +25,14 @@ import { SessionItemProjection, type SessionProjectionStore } from './projection
 
 /** Read-only run text from the execution ledger (no second authority). */
 export interface ContextRunPort {
+  /** Per-build reader: reuse authorized Run reads, never cache across snapshots. */
+  createContextReader?(
+    tenantId: string,
+    sessionId: string
+  ): {
+    getMessage(runId: string, callId: string): Promise<string | null>;
+    getCall(runId: string, callId: string): Promise<unknown | null>;
+  };
   getRun(tenantId: string, runId: string): Promise<{ runId: string; output: string | null } | null>;
   /** Exact committed model reply, never the final output of another call. */
   getMessage?(
@@ -95,6 +103,8 @@ export interface BuildContextOptions {
   readonly position?: ReadingPosition;
   /** Exclude the current prompt and any inputs accepted after it. */
   readonly beforeInputSeq?: number;
+  /** Only facts first recorded at or before this event seq (a fork boundary). */
+  readonly throughEventSeq?: number;
   /** History visibility of the requesting reader (default: full). */
   readonly historyFromInputSeq?: number;
   /** @deprecated Accepted for stored callers; full context is always preserved. */
@@ -145,6 +155,8 @@ const canonical = (value: unknown): string => {
 };
 
 const CONTEXT_ACTOR = { type: 'service' as const, id: 'context-builder' };
+/** Inherited text a fork keeps in its session row. */
+const FORK_CONTEXT_CHARS = 200_000;
 
 export class SessionContextService {
   private readonly store: SessionStore & SessionProjectionStore;
@@ -171,43 +183,23 @@ export class SessionContextService {
     sessionId: string,
     options: BuildContextOptions = {}
   ): Promise<ContextSnapshot> {
+    const reader = this.runs.createContextReader?.(scope.tenantId, sessionId);
     const historyFrom = options.historyFromInputSeq ?? 0;
-    const inputs: SessionInputRecord[] = [];
-    const allItems: SessionItemView[] = [];
-    let afterInput = 0;
-    for (;;) {
-      const page = await this.admission.listInputs(scope, sessionId, {
-        afterSeq: afterInput,
-        limit: 1000
-      });
-      inputs.push(...page);
-      if (page.length < 1000) break;
-      afterInput = page[page.length - 1]!.inputSeq;
-    }
-    // -1 is the store's from-the-start sentinel (both twins filter
-    // through_seq > afterSeq): starting at 0 would drop an item folded from
-    // event seq 0 — a bare-fixture session's first item.
-    let afterItem = -1;
-    for (;;) {
-      const page = await this.store.listItems(scope, sessionId, {
-        afterSeq: afterItem,
-        limit: 1000
-      });
-      allItems.push(...page);
-      if (page.length < 1000) break;
-      afterItem = this.throughOf(page[page.length - 1]!);
-    }
+    const inputs = await this.loadInputs(scope, sessionId);
+    const allItems = await this.loadItems(scope, sessionId);
     const position = options.position ?? {
       audience: 'members' as const,
       historyFromInputSeq: historyFrom
     };
     const items = allItems.filter((item) => {
       const sourceInputSeq = contentSourceInputSeq(item.payload);
+      const answeringInputSeq = this.payloadOf(item).answeringInputSeq;
       return (
         contentVisible(position, item.audience, sourceInputSeq) &&
         (options.beforeInputSeq === undefined ||
-          sourceInputSeq === null ||
-          sourceInputSeq < options.beforeInputSeq)
+          (typeof answeringInputSeq === 'number' ? answeringInputSeq : sourceInputSeq) === null ||
+          Number(answeringInputSeq ?? sourceInputSeq) < options.beforeInputSeq) &&
+        (options.throughEventSeq === undefined || this.seqOfItem(item) <= options.throughEventSeq)
       );
     });
     const historicalTime = (item: SessionItemView): string | null => {
@@ -271,6 +263,7 @@ export class SessionContextService {
     const visibleInputs = inputs.filter(
       (input) =>
         input.inputSeq >= position.historyFromInputSeq &&
+        (options.throughEventSeq === undefined || itemSeq.has(`input:${input.id}`)) &&
         (options.beforeInputSeq === undefined ||
           (input.inputSeq < options.beforeInputSeq &&
             ['runtime_received', 'applied', 'processed'].includes(input.status))) &&
@@ -363,7 +356,9 @@ export class SessionContextService {
           : null;
       const text =
         typeof payload.callId === 'string' && runId !== null
-          ? ((await this.runs.getMessage?.(scope.tenantId, sessionId, runId, payload.callId)) ?? '')
+          ? ((await (reader
+              ? reader.getMessage(runId, payload.callId)
+              : this.runs.getMessage?.(scope.tenantId, sessionId, runId, payload.callId))) ?? '')
           : historicalTime(item) && typeof payload.text === 'string'
             ? payload.text
             : (run?.output ?? '');
@@ -403,23 +398,21 @@ export class SessionContextService {
           item.kind === 'call' &&
           !item.parentItemId &&
           this.payloadOf(item).kind !== 'model' &&
-          // Plans and result paging belong to the run that wrote them;
-          // replaying an old plan makes the next request continue it.
-          !String(this.payloadOf(item).tool).startsWith('agent.') &&
+          // Keep plan receipts as historical progress, never as the new
+          // Run's active plan. Other run-local control tools stay excluded.
+          (!String(this.payloadOf(item).tool).startsWith('agent.') ||
+            ['agent.plan', 'agent.finish'].includes(String(this.payloadOf(item).tool))) &&
           this.seqOfItem(item) > compactedThroughSeq
       )
       .sort(conversationOrder);
+    const historicalPlans = new Map<string, ContextSection>();
     for (const item of callItems) {
       const payload = this.payloadOf(item);
       if (typeof payload.runId !== 'string' || typeof payload.callId !== 'string') continue;
-      const trace = await this.runs.getCall?.(
-        scope.tenantId,
-        sessionId,
-        payload.runId,
-        payload.callId
-      );
+      const trace = await (reader
+        ? reader.getCall(payload.runId, payload.callId)
+        : this.runs.getCall?.(scope.tenantId, sessionId, payload.runId, payload.callId));
       if (trace == null) continue;
-      const text = canonical(trace);
       // Preserve the actual saved file locator and filename together even
       // alongside the complete tool receipt. This
       // is tool receipt data, never an assistant claim or an access grant.
@@ -428,6 +421,38 @@ export class SessionContextService {
         facts && typeof facts.result === 'object' && facts.result !== null
           ? (facts.result as Record<string, unknown>)
           : null;
+      if (facts.tool === 'agent.plan' || facts.tool === 'agent.finish') {
+        // Native receipts wrap the returned value, legacy receipts do not.
+        const value = result?.value ?? result;
+        const steps = (value as { steps?: unknown } | null)?.steps;
+        if (
+          facts.outcome === 'succeeded' &&
+          Array.isArray(steps) &&
+          steps.length > 0 &&
+          steps.every(
+            (step: unknown) =>
+              step !== null &&
+              typeof step === 'object' &&
+              'text' in step &&
+              typeof step.text === 'string' &&
+              'status' in step &&
+              ['pending', 'in_progress', 'completed'].includes(String(step.status))
+          )
+        )
+          historicalPlans.set(payload.runId, {
+            role: 'notice',
+            sourceItemId: item.itemId,
+            inputId: null,
+            runId: payload.runId,
+            adoptedByRequest: null,
+            seq: this.seqOfItem(item),
+            text: canonical({
+              historicalPlan: { runId: payload.runId, callId: payload.callId, steps },
+              traceReference: item.itemId
+            })
+          });
+        continue;
+      }
       const documentReference =
         facts?.outcome === 'succeeded' &&
         ['session.office', 'plugin.keeco-office'].includes(String(facts.tool)) &&
@@ -459,11 +484,12 @@ export class SessionContextService {
         text: canonical({
           traceReference: item.itemId,
           ...(documentReference ? { documentReference } : {}),
-          trace: text,
+          trace,
           truncated: false
         })
       });
     }
+    noticeSections.push(...historicalPlans.values());
     noticeSections.sort((a, b) => a.seq - b.seq);
 
     // A fork owns an explicit snapshot at its origin (event 0 / input floor
@@ -551,6 +577,76 @@ export class SessionContextService {
   }
 
   /**
+   * The context a fork carries when it starts at one turn: `after` keeps the
+   * turn (its input, steps and reply), `before` stops right before its input
+   * so the message can be written again. The boundary is derived from
+   * recorded facts, never from a client cursor. Null when the input does not
+   * exist or the reader cannot see it.
+   */
+  async forkContext(
+    scope: SessionTenantScope,
+    sessionId: string,
+    position: ReadingPosition,
+    at: { inputSeq: number; placement: 'after' | 'before' }
+  ): Promise<{
+    throughSeq: number;
+    context: { role: ContextSectionRole; text: string; inputId: string | null }[];
+  } | null> {
+    if (!contentVisible(position, 'members', at.inputSeq)) return null;
+    const inputs = await this.loadInputs(scope, sessionId);
+    const input = inputs.find((entry) => entry.inputSeq === at.inputSeq);
+    if (!input) return null;
+    const items = await this.loadItems(scope, sessionId);
+    const firstSeqOf = (inputId: string): number | undefined => {
+      const item = items.find((entry) => entry.itemId === `input:${inputId}`);
+      return item ? this.seqOfItem(item) : undefined;
+    };
+    const inputSeqAt = firstSeqOf(input.id);
+    if (inputSeqAt === undefined) return null;
+    let throughSeq: number;
+    if (at.placement === 'before') {
+      throughSeq = Math.max(0, inputSeqAt - 1);
+    } else {
+      const turn = items
+        .filter((item) => this.payloadOf(item).answeringInputSeq === at.inputSeq)
+        .map((item) => this.throughOf(item));
+      throughSeq = Math.max(inputSeqAt, ...turn);
+      // Settlement, including replies after a queued next input, is the
+      // authoritative end of this turn. Event seq and input seq are distinct.
+      let afterSeq = -1;
+      for (;;) {
+        const page = await this.store.listEvents(scope, sessionId, { afterSeq, limit: 1000 });
+        for (const event of page.events) {
+          const payload = event.payload as { answeringInputSeq?: number; runId?: string };
+          const claim = input.claim as { claimedByRun?: string } | null;
+          if (
+            event.type === 'run.settled' &&
+            (payload.answeringInputSeq === at.inputSeq || payload.runId === claim?.claimedByRun)
+          )
+            throughSeq = Math.max(throughSeq, event.seq);
+        }
+        if (page.events.length < 1000) break;
+        afterSeq = page.events[page.events.length - 1]!.seq;
+      }
+    }
+    const snapshot = await this.buildSnapshot(scope, sessionId, {
+      position,
+      beforeInputSeq: at.placement === 'after' ? at.inputSeq + 1 : at.inputSeq,
+      throughEventSeq: throughSeq
+    });
+    // Newest sections win when an old conversation outgrows one session row.
+    const context: { role: ContextSectionRole; text: string; inputId: string | null }[] = [];
+    let characters = 0;
+    for (let index = snapshot.sections.length - 1; index >= 0; index--) {
+      const section = snapshot.sections[index]!;
+      characters += section.text.length;
+      if (characters > FORK_CONTEXT_CHARS && context.length) break;
+      context.unshift({ role: section.role, text: section.text, inputId: section.inputId });
+    }
+    return { throughSeq, context };
+  }
+
+  /**
    * Record a compaction: the summary becomes a durable fact (event + notice
    * item via the item projection) covering everything through `throughSeq`.
    * Nothing is deleted — the log, the items and every grant keep working;
@@ -628,6 +724,45 @@ export class SessionContextService {
   }
 
   // ---- small accessors keeping the record shapes out of the algorithm ----
+
+  private async loadInputs(
+    scope: SessionTenantScope,
+    sessionId: string
+  ): Promise<SessionInputRecord[]> {
+    const inputs: SessionInputRecord[] = [];
+    let afterInput = 0;
+    for (;;) {
+      const page = await this.admission.listInputs(scope, sessionId, {
+        afterSeq: afterInput,
+        limit: 1000
+      });
+      inputs.push(...page);
+      if (page.length < 1000) break;
+      afterInput = page[page.length - 1]!.inputSeq;
+    }
+    return inputs;
+  }
+
+  private async loadItems(
+    scope: SessionTenantScope,
+    sessionId: string
+  ): Promise<SessionItemView[]> {
+    const items: SessionItemView[] = [];
+    // -1 is the store's from-the-start sentinel (both twins filter
+    // through_seq > afterSeq): starting at 0 would drop an item folded from
+    // event seq 0 — a bare-fixture session's first item.
+    let afterItem = -1;
+    for (;;) {
+      const page = await this.store.listItems(scope, sessionId, {
+        afterSeq: afterItem,
+        limit: 1000
+      });
+      items.push(...page);
+      if (page.length < 1000) break;
+      afterItem = this.throughOf(page[page.length - 1]!);
+    }
+    return items;
+  }
 
   private payloadOf(item: SessionItemView): Record<string, unknown> {
     const payload = item.payload;

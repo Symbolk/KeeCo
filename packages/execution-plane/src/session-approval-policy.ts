@@ -12,7 +12,8 @@ const SESSION_INTERNAL_TOOLS: ReadonlySet<string> = new Set([
   'session.question',
   'session.delegate',
   'session.surface.publish',
-  'session.resource.link'
+  'session.resource.link',
+  'session.title'
 ]);
 
 const OFFICE_TOOLS: readonly string[] = [
@@ -32,7 +33,7 @@ const HUMAN_ONLY_OPERATIONS: ReadonlySet<string> = new Set(['confirm']);
 const SESSION_ENTRY_OPERATIONS: ReadonlySet<string> = new Set(['create', 'open']);
 
 export interface SessionApprovalPolicyOptions {
-  /** Whether `documentId` was produced by a succeeded create in this run's session. */
+  /** Whether the latest persisted revision was written by this session's AI. */
   createdInSession(input: {
     runId: string;
     tenantId: string;
@@ -74,16 +75,28 @@ export function createPgSessionApprovalPolicy(pool: Pool): ToolApprovalPolicy {
   return createSessionApprovalPolicy({
     async createdInSession({ runId, tenantId, documentId }) {
       const found = await pool.query(
-        `SELECT 1
-           FROM agent_runs current
-           JOIN agent_runs origin
-             ON origin.session_id = current.session_id AND origin.tenant_id = current.tenant_id
-           JOIN agent_calls c ON c.run_id = origin.id
-          WHERE current.id = $1 AND current.tenant_id = $2 AND current.session_id IS NOT NULL
-            AND c.kind = 'tool' AND c.status = 'succeeded'
-            AND c.capability_id = ANY($3::text[])
-            AND c.input->>'operation' = 'create'
-            AND c.result->>'documentId' = $4
+        `WITH latest AS (
+           SELECT version, content_digest FROM document_revisions
+           WHERE tenant_id=$2 AND document_id=$4 ORDER BY version DESC LIMIT 1
+         ), receipts AS (
+           SELECT origin.session_id, c.result
+           FROM agent_runs origin JOIN agent_calls c ON c.run_id=origin.id
+           WHERE origin.tenant_id=$2 AND c.kind='tool' AND c.status='succeeded'
+             AND c.capability_id=ANY($3::text[])
+             AND c.input->>'operation' IN ('create','transact','compose','undo')
+           UNION ALL
+           SELECT origin.session_id, c.receipt->'result' AS result
+           FROM agent_runs origin JOIN agent_call_correlations c ON c.run_id=origin.id
+           WHERE origin.tenant_id=$2 AND c.kind='tool' AND c.dispatch_state='completed'
+             AND c.provider_or_tool=ANY($3::text[])
+             AND c.receipt->>'outcome'='succeeded'
+             AND c.intent->'arguments'->>'operation' IN ('create','transact','compose','undo')
+         ) SELECT 1 FROM agent_runs current JOIN receipts ON receipts.session_id=current.session_id
+           CROSS JOIN latest
+          WHERE current.id=$1 AND current.tenant_id=$2 AND current.session_id IS NOT NULL
+            AND receipts.result->>'documentId'=$4
+            AND receipts.result->>'version'=latest.version::text
+            AND replace(receipts.result->>'digest','sha256:','')=latest.content_digest
           LIMIT 1`,
         [runId, tenantId, OFFICE_TOOLS, documentId]
       );

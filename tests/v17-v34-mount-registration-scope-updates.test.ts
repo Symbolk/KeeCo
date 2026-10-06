@@ -284,22 +284,23 @@ describe('V17 — 真实本地运行时插件（PackageStore → Resolver → Lo
         },
         makeArchive('exports.default = { name: "fixture", apply() {} };')
       );
-      // Same declared descriptor, DIFFERENT bytes: a fresh install lands at a
-      // different digest — two content directories, never a silent overwrite.
-      const tampered = await store.install(
-        {
-          name: '@v17/tamper-fixture',
-          version: '1.0.0',
-          source: 'approved-archive',
-          dependencies: {}
-        },
-        makeArchive('exports.default = { name: "imposter", apply() {} };')
-      );
-      expect(tampered.descriptor.contentDigest).not.toBe(original.descriptor.contentDigest);
-      expect(tampered.directory).not.toBe(original.directory);
-      // The declared digest still matches its OWN tree — the resolver gate is
-      // satisfiable only by the bytes the digest was computed over.
-      expect(await digestTree(tampered.directory)).toMatch(/^[0-9a-f]{64}$/);
+      // A published name/version is immutable: different bytes cannot claim
+      // a second identity or overwrite the original verified tree.
+      await expect(
+        store.install(
+          {
+            name: '@v17/tamper-fixture',
+            version: '1.0.0',
+            source: 'approved-archive',
+            dependencies: {}
+          },
+          makeArchive('exports.default = { name: "imposter", apply() {} };')
+        )
+      ).rejects.toThrow(/different content/);
+      expect(await store.hasContent(original.descriptor)).toBe(true);
+      // Corruption in the retained tree is detected too, before resolution.
+      await writeFile(join(original.directory, 'index.js'), 'tampered after install');
+      expect(await store.hasContent(original.descriptor)).toBe(false);
     } finally {
       await rm(storeRoot, { recursive: true, force: true });
     }
@@ -1020,6 +1021,45 @@ describe('P07a — 宿主原位配置更新（真实受控 Loader 通道 + mount
 });
 
 describe('P07b — 候选准备/提交/退役（bootstrap 资源键纪律）', () => {
+  it('an unknown drain defers release and records cleanup without clearing the installation', async () => {
+    vi.useFakeTimers();
+    const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'drain-owner' });
+    const cleanup = vi.fn(async () => {});
+    bootstrap.useCleanupRecorder(cleanup);
+    const generation = await bootstrap.mount({
+      role: 'api',
+      publicationId: 'drain-pub',
+      ownerId: 'drain-owner',
+      installationId: 'drain-install',
+      entries: [],
+      moduleResolver: fixtureResolver(new Map())
+    });
+    const lease = await bootstrap.acquire({
+      generationId: generation.id,
+      publicationId: generation.publicationId,
+      bindingId: 'bound-call',
+      kind: 'tool'
+    });
+    try {
+      const release = bootstrap.releaseInstallation('drain-install', { deadlineMs: 0 });
+      await vi.advanceTimersByTimeAsync(5_100);
+      expect(await release).toMatchObject({ released: false });
+      expect(cleanup).toHaveBeenCalledWith(
+        generation.id,
+        expect.stringContaining('external-unknown')
+      );
+      expect(bootstrap.installationGeneration('drain-install')).toBe(generation);
+      await lease.release();
+      expect(await bootstrap.releaseInstallation('drain-install', { deadlineMs: 0 })).toMatchObject(
+        { released: true }
+      );
+    } finally {
+      await lease.release();
+      await bootstrap.close();
+      vi.useRealTimers();
+    }
+  });
+
   it('the candidate prepares beside the serving generation; the switch commits and retires the displaced one', async () => {
     const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'p07-owner' });
     const live = await bootstrap.mount({

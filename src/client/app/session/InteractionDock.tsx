@@ -66,12 +66,7 @@ function Pager({
   if (total < 2) return null;
   return (
     <nav className="sess-dock-pager" aria-label="切换待处理事项">
-      <button
-        type="button"
-        aria-label="上一项"
-        disabled={index === 0}
-        onClick={() => onMove(-1)}
-      >
+      <button type="button" aria-label="上一项" disabled={index === 0} onClick={() => onMove(-1)}>
         <ChevronLeft size={15} aria-hidden />
       </button>
       <span aria-live="polite">
@@ -104,7 +99,11 @@ function ApprovalPage({
 }): JSX.Element {
   const Icon = toolIcon(request.category);
   return (
-    <article className="sess-dock-page" data-kind="approval" aria-label={`需要确认：${request.action}`}>
+    <article
+      className="sess-dock-page"
+      data-kind="approval"
+      aria-label={`需要确认：${request.action}`}
+    >
       <header className="sess-dock-head">
         <span className="sess-dock-icon" aria-hidden>
           <Icon size={15} />

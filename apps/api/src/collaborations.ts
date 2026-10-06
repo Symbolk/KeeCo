@@ -89,6 +89,16 @@ export function registerCollaborationRoutes(
 
   /** The translation surface, or the honest bounded refusal (no database). */
   const requireCompat = (reply: FastifyReply): CollaborationCompat | null => {
+    if (!reply.request.sessionPrincipal) {
+      void reply.code(401).send({
+        error: {
+          code: 'AUTHENTICATION_REQUIRED',
+          message: '需要登录。',
+          requestId: reply.request.id
+        }
+      });
+      return null;
+    }
     const compat = options.compat();
     if (!compat) {
       void reply.code(503).send({
@@ -151,9 +161,9 @@ export function registerCollaborationRoutes(
 
   /**
    * Read gate (S2 semantics preserved): with a verified session the reader
-   * must hold any non-removed membership on the handle's live roster surface
+   * must hold an active membership on the handle's live roster surface
    * (session memberships for translated handles, legacy rows for readonly).
-   * Unguarded (trusted-local) requests pass through.
+   * Requests without a verified Session principal fail closed.
    */
   const canRead = async (
     compat: CollaborationCompat,
@@ -161,9 +171,9 @@ export function registerCollaborationRoutes(
     resolved: LegacyCollaborationHandle
   ): Promise<boolean> => {
     const principal = request.sessionPrincipal;
-    if (!principal) return true;
+    if (!principal) return false;
     const member = await compat.membershipOf(resolved, 'human', principal.user.id);
-    return member !== null;
+    return member?.status === 'active' && compat.envelope(resolved).workspaceId === workspaceOf();
   };
 
   /** Role gate (S2): membership + the legacy action table over the mapped role. */
@@ -175,7 +185,7 @@ export function registerCollaborationRoutes(
     action: LegacyCollaborationAction
   ): Promise<boolean> => {
     const principal = request.sessionPrincipal;
-    if (!principal) return true;
+    if (!principal) return false;
     const member = await compat.membershipOf(resolved, 'human', principal.user.id);
     if (!member || !(await canRead(compat, request, resolved))) {
       await reply.code(403).send({
@@ -286,6 +296,8 @@ export function registerCollaborationRoutes(
     }
     const resolved = await resolveOr404(compat, request, reply, collaborationId);
     if (!resolved) return reply;
+    if (!(await canRead(compat, request, resolved)))
+      return notFound(reply, 'COLLABORATION_NOT_FOUND');
     if (resolved.disposition === 'readonly') return retired(reply);
     if (resolved.sessionId !== body.sessionId) {
       // Binding migration across sessions was never legal (0166 one-way gate)
@@ -338,6 +350,7 @@ export function registerCollaborationRoutes(
     if (!resolved) return reply;
     if (!(await requireAction(compat, request, reply, resolved, 'participant.add'))) return reply;
     const added = await compat.addParticipant(resolved, {
+      actorId: request.sessionPrincipal?.user.id,
       principalType: parsed.data.principalType,
       principalId: parsed.data.principalId,
       role: parsed.data.role
@@ -446,7 +459,11 @@ export function registerCollaborationRoutes(
     // The afterSeq cursor keeps the legacy contract ("messages with seq > N")
     // on both dispositions; the compat maps it onto the session event seq for
     // translated handles internally (message seq = event seq + 1).
-    const messages = await compat.messages(resolved, { limit, afterSeq });
+    const messages = await compat.messages(resolved, {
+      readerId: request.sessionPrincipal?.user.id,
+      limit,
+      afterSeq
+    });
     return { messages };
   });
 
@@ -481,7 +498,11 @@ export function registerCollaborationRoutes(
     const afterRaw = Number(query['after'] ?? 0);
     const after = Number.isInteger(afterRaw) && afterRaw >= 0 ? afterRaw : 0;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 100) || 100, 1), 500);
-    const page = await compat.events(resolved, { after, limit });
+    const page = await compat.events(resolved, {
+      readerId: request.sessionPrincipal?.user.id,
+      after,
+      limit
+    });
     return collaborationEventsPageSchema.parse({
       events: page.events.map((event) => ({
         collaborationId: event.collaborationId,
@@ -560,7 +581,11 @@ export function registerCollaborationRoutes(
         close();
         return 0;
       }
-      const page = await compat.events(resolved, { after: cursor, limit: 500 });
+      const page = await compat.events(resolved, {
+        readerId: request.sessionPrincipal?.user.id,
+        after: cursor,
+        limit: 500
+      });
       for (const event of page.events) {
         write(
           `event: collaboration-event\nid: ${event.seq}\ndata: ${JSON.stringify({
@@ -611,17 +636,11 @@ export function registerCollaborationRoutes(
     if (!(await requireAction(compat, request, reply, resolved, 'run.submit'))) return reply;
     if (resolved.disposition === 'readonly') return retired(reply);
     // E01 successor: the submitting actor is the server-derived session user
-    // (trusted-local keeps the single-local-actor convention), and the durable
-    // fact is the session INPUT — the ledger run it mints inherits the actor
-    // through the unified admission, no client-declared principals. The
-    // trusted-local lane acts as the session OWNER (the command route's
-    // established representation): the S03 membership gate admits only roster
-    // principals, and an authenticated principal was already role-gated by
-    // requireAction above — the placeholder id is never a member.
+    // and the durable input retains that verified principal.
     const submitted = await compat.submitRun(resolved, {
       requestKey: parsed.data.requestKey,
       prompt: parsed.data.prompt,
-      actorId: request.sessionPrincipal?.user.id ?? resolved.session.ownerId
+      actorId: request.sessionPrincipal!.user.id
     });
     if (submitted.outcome === 'retired') return retired(reply);
     if (submitted.outcome === 'refused') {
@@ -663,7 +682,12 @@ export function registerCollaborationRoutes(
       return notFound(reply, 'COLLABORATION_NOT_FOUND');
     const query = request.query as Record<string, string | undefined>;
     const limit = Math.min(Math.max(Number(query['limit'] ?? 20) || 20, 1), 100);
-    const runs = await compat.runs(resolved);
+    const runs = (await compat.canReadHistoricalSnapshot(
+      resolved,
+      request.sessionPrincipal?.user.id
+    ))
+      ? await compat.runs(resolved)
+      : [];
     return { runs: runs.slice(-limit) };
   });
 
@@ -674,7 +698,12 @@ export function registerCollaborationRoutes(
     const resolved = await resolveOr404(compat, request, reply, collaborationId);
     if (!resolved) return reply;
     if (!(await canRead(compat, request, resolved))) return notFound(reply, 'RUN_NOT_FOUND');
-    const runs = await compat.runs(resolved);
+    const runs = (await compat.canReadHistoricalSnapshot(
+      resolved,
+      request.sessionPrincipal?.user.id
+    ))
+      ? await compat.runs(resolved)
+      : [];
     const run = runs.find((candidate) => candidate.runId === runId);
     if (!run) return notFound(reply, 'RUN_NOT_FOUND');
     return { run };
@@ -705,12 +734,8 @@ export function registerCollaborationRoutes(
       const commanded = await compat.command(resolved, {
         runId,
         command: parsed.data,
-        // Trusted-local keeps the single-local-actor convention: the operator
-        // acts AS the session owner (there is no principal to name, and every
-        // other gate in this profile is already ungated — the session's own
-        // membership check must not become a phantom second actor). The
-        // identity lane still names the verified principal.
-        actorId: request.sessionPrincipal?.user.id ?? resolved.session.ownerId
+        // Commands retain the verified principal.
+        actorId: request.sessionPrincipal!.user.id
       });
       if (commanded.outcome === 'retired') return retired(reply);
       if (commanded.outcome === 'refused') {
@@ -753,7 +778,7 @@ export function registerCollaborationRoutes(
       prompt: parsed.data.question,
       // Trusted-local acts as the session owner (same representation as the
       // runs route): the S03 gate only admits roster principals.
-      actorId: request.sessionPrincipal?.user.id ?? resolved.session.ownerId
+      actorId: request.sessionPrincipal!.user.id
     });
     if (asked.outcome === 'refused') {
       return reply.code(409).send({

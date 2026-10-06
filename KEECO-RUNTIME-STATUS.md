@@ -1,3 +1,39 @@
+## 2026-10-06 本机 8080 的 502 恢复
+
+- 原因：LaunchAgent 从可变工作区 `apps/api/dist` 启动，新构建查询 `plugin_harness_owners`，但实际共享数据库仍在 0190，启动报 `42P01` 并反复退出；Nginx 上游 4310 因而连接被拒。前述测试通过不代表运行环境迁移已经完成。
+- 恢复：复用健康测试容器 `keeco:test-e643257a5ab1-shared-data` 的准确服务端发布物（包括其 S3 配置补丁），置于 `.local/service-releases/e643257-shared-data-20261006`，按该锁文件离线安装本机依赖。`com.keeco.api` 固定到该独立发布入口，继续使用原 `config/local.yaml`；修正磁盘 plist 残留的旧配置路径和多余参数。原 plist 与镜像身份留在 `.local/service-releases/recovery-20261006`。
+- 已验证：8080 主页、`/health/live`、`/health/ready` 均为 200，ready 报数据库就绪，未登录 `/api/v1/sessions` 为 401，Vite 客户端模块可通过 8080 读取；LaunchAgent 进程稳定监听 4310。未修改 Nginx、未迁共享库、未中断健康测试 API。
+- 这是恢复既有可用版本，**不是 A–G 新修复上线**。源码和验证产物保留；0191–0198、可信白名单及重发包仍须按上线清单协调共享库写者后执行，再切换独立发布目录。后续工作区构建不再覆盖当前运行入口。
+
+## 2026-10-06 兼容历史权限、工作项退役与上线清单补充（统一验证通过）
+
+- 按用户四项追补要求收紧 readonly 历史读取：旧事件按 `payload.audience` 过滤；缺失或未知受众仅允许创建事实中可证实的原始 owner 且仍为 active 成员读取，无法证明时拒绝。消息沿用关联 `message.posted` 事件受众，HTTP、SSE 与两类 WS 共用过滤；不向普通成员追加没有独立受众证据的历史 run 快照。
+- 兼容 HTTP/WS、文档协作及核心记忆入口要求 `sessionPrincipal`，缺失身份时 fail closed，不借默认 tenant/user 放行。补真实 PG 的历史受众、缺失/失效身份、HTTP/WS 回放及辅助入口回归。
+- 验证收尾补上 session-binding 返回会话信息前的 active 成员检查及陌生成员 404 用例；WS 的 JSON 数字游标与查询字符串游标均正确解析，续传不会从头重复旧事件。Matter 关联、插件目录、运行插件及 residual 兼容入口的生产接线也已静态确认缺身份即拒绝。
+- 独立 WorkItem 正式退役，见 `runtime/WORK-ITEM-RETIREMENT.md`；撤回 Session 已实现工作项及 B10 产品通过的错误声明，保留历史表、迁移、用例与数据。增加生产边界守卫，禁止恢复旧 runtime 导入、工作项写者或产品入口。
+- 上线步骤与证据要求见 `docs/deployment/2026-10-06-runtime-hardening-cutover.md`：审阅提交 → 准备不可变发布物 → 应用 0191–0198 → 预置首方摘要白名单 → 以新算法和新版本重发 trusted 包 → API/Worker 启用同一发布物并验收。部署目标与 Worker 托管方式尚待确认；本轮未提交、未向生产迁库、未配置生产白名单、未重发或重启生产服务。
+- 本轮完整 `npm run check` **退出码 0**：lint/架构边界、server/tools/client 类型检查、后端 **494 文件 / 4,925 用例通过**（既有 9 文件 / 72 用例跳过）、客户端 **440 文件 / 3,434 用例通过**、server/client 生产构建、全仓格式检查均通过。真实 PG 用例实际执行；全量记录 `.local/followup-check-final.log`。定向验证的旧身份夹具问题已修正，未放宽生产授权；复测 6 文件 / 63 用例通过，见 `.local/followup-repair-tests.log`。
+
+## 2026-10-06 A–G 全包统一验证完成
+
+- 完成用户附件 A–G 七个工作包、48 项及全部已确认决策；详细实现与逐项用例见 `output/goal-{ab,c,d,e,e2,fg}-handoff.md`，预算和回归另见 `goal-e7-handoff.md`、`goal-e-regressions-handoff.md`。保留工作区已有修改，未提交或部署。
+- 统一 K07/F08：lint、server/tools/client 类型检查、后端全量 **492 文件 / 4,914 用例通过**（既有 9 文件 / 72 用例跳过）、客户端全量 **440 文件 / 3,434 用例通过**、server/client 生产构建均通过。`.local/test-database.yaml` 已启用真实 PostgreSQL；本轮新增 PG 用例实际执行。
+- `npm run check` 已执行至最后格式阶段，唯一剩余项为 `output/goal-ab-handoff.md` 的 Markdown 格式；修正后单独重跑完整 `npm run format:check`，结果记录于 `.local/goal-format-final-success.log`。全量日志为 `.local/goal-check-final.log`，其中故障注入的预期拒绝输出不代表用例失败。
+- 验证阶段补齐真实缺口：回执后立即唤醒 Session 队列、下一调用即时补位、优雅退出持久化回执；问题放弃/截止/stop 与输入认领共用原子终态闸门；人工同文标题来源持久化；原生 Hub 正文保留不可信标记并使用用户级上下文；精确 npm alias 恢复验证。双入口多 Agent、原生文档审批、MCP 轮转/取消、PG 并发与故障恢复均已通过。
+- 新增迁移 **0191–0198**，旧迁移未修改；仅在测试 schema 中执行，未迁移生产数据库。0191 首方摘要白名单默认空，既有自报 trusted 包需平台审核；分帧树摘要需由保留 archive 重新发行。部署时应一并应用新迁移和可信摘要配置。
+- 现有依赖弃用、jsdom CSS/伪元素和生产 bundle 体积提示仍为警告。没有把静态 API 发现表中的 `partial` / `implemented-unverified` 批量升级为 accepted。
+
+## 2026-10-06 A–G 全包修复静态交接（未运行，待统一 K07/F08）
+
+- 用户已确认全部待决策方案：注销删除退役个人数据；历史成员/资源/记忆归入 Session；未采纳 steer 排队；文档最新版本来自本会话 AI 才免审批；子任务问题交父任务；无 input.submit 仅选预设回答；Hub 技能标为不可信并默认限制网络；支持按路径读 reference/scripts 并记录摘要。
+- A/B：注册不接受 trust，平台角色与首方摘要白名单控制提升；未受信代码禁止进程内挂载；publication 禁止 JSON __jsExpr；隔离输出有限上限与未知进程释放失败关闭；有效版本与操作 CAS 分离；租约丢失退出、worker reconcile/心跳、单生命周期、包摘要分帧与字节复验、drain 门控释放。
+- C：兼容 HTTP/WS 统一 Session 可见性与成员审计；列表过滤先于截断；Matter、资源、memory 使用 Session；迁移历史参与者；purge 专用 DELETE 闸门；移除指定 collaboration 编译引用与旧搜索入口，保留历史数据和旧页面。
+- D：修复排队编辑/确认/原文续行；answeringInputSeq 与可见性 sourceInputSeq 分离并贯穿消息/产物/表面/交付，分支包含完整已结算轮次；认领与 Session 推进分离；steer 转排队；标题事件重试修复、模型不能覆盖人工命名；最新文档写回执锚定豁免；流式有效帧静默超时加绝对期限；失败/取消证据如实记录。
+- E：问题续行有限重试及人工出口；API/worker 能力一致；fanout 终态拒绝；子任务问题经父任务；reviewer 选项约束；goal 暂停退避/一次性终态/事件事务；累计子任务与预算预留；执行选项继承；依赖/终态/级联 stop 守卫；内存锁和 PG 行为对齐。
+- F/G：摘要不接受 ETag 替代；IPv4/IPv6 保留地址与 DNS 固定连接；预签名 URL 脱敏；linked 复用不回退 latest；preview/confirm 审批字节一致；完整 manifest 预检和失败资产清理；归档恢复；Hub 内容隔离与工具收窄；reference 摘要；use-facts 归属与目录分页。
+- 新增 forward migrations 0191–0197；旧迁移未改，未向部署数据库执行。0191 白名单默认空，历史自报 trusted 需平台审核和可信发行摘要；包树摘要算法变化需要从保留 archive 重新发行。
+- 新增/扩充安全、并发、故障恢复、HTTP/WS、PG 双后端及客户端回归；详细逐项事实和用例见 output/goal-ab-handoff.md、goal-c-handoff.md、goal-d-handoff.md、goal-e-handoff.md、goal-e2-handoff.md、goal-fg-handoff.md。以上均为**已编写、未运行**，预算和测试夹具静态收尾完成后进入统一验证；不能作为上线通过证据。
+
 ## 2026-10-03 会话按轮次成形、产物预览优先（代码齐备，未验证）
 
 - 按用户“像一堆 demo 的集合”的审查结论，时间线改为桌面端的轮次结构：回答同一输入（`sourceInputSeq`，缺失时回退 runId）的全部 run 归为一轮，单一署名“KeeCo”，一处过程折叠，末条回复在外，计划/文件/交互随轮内，失败与停止提示置后。`model.generate` 调用不再显示为“生成回复”行（仅失败/未知且无消息时保留）；已发送但尚无步骤时显示“正在思考”占位；运行中过程标题显示当前动作（如“正在搜索网页”）。旧记录无 run 身份时按“一条回复一轮”的既有规则。
@@ -12,6 +48,19 @@
   - 同类样式：排队消息改为编号列表（编辑/删除图标按钮、附件计数），输入区提示统一为分级横幅（错误/提示），产物引用与文档选区引用改为与能力标签一致的样式。
   - `+` / `/`：共享输入框新增 `capabilities` 能力组（技能、工具同一接口）。`+` 分为“附件、知识库 | 技能、工具 | 执行机制、智能体”，技能/工具二级菜单可多选（勾选不关闭、显示已选计数与上限）；`/` 按名称同时搜索技能、工具、指令与执行机制，回车选择第一项；所选技能、工具与执行机制统一显示为输入框内可移除的标签，不可用或版本变更的标签显示为警示色。会话页去掉“本轮工具/本轮技能”两个弹窗及框外技能标签；技能上限 8、智能体发布不可追加技能、漂移提示与按需加载目录的规则不变（目录在打开 `+`/`/` 时加载）。
   - 用例：改写 `SessionComposerAdapter.test.tsx`（目录按需加载、能力组选择与移除、漂移警示）、`InteractionDock.test.tsx`（分页、其他回答），`AgentInputComposer.test.tsx` 新增能力组用例。
+- 2026-10-05 参照 Cursor/Codex 的会话细节（到底部按钮、轮次问题吸顶、回滚、标题重写、从消息分支）——已改代码、补测试用例，均未运行，待统一 K07/F08 验证：
+  - 标题：原因是统一入口创建会话时标题为空、智能体没有改名工具、改名不通知其他读者。现新会话以首条消息派生标题（单行、60 字以内）；新增 `SessionTitles`（`packages/session/src/title.ts`）为唯一写入方，每次成功改名追加 `session.renamed` 事实（无条目，前端直接折叠进页头并刷新历史列表）。新增原生工具 `session.title`（`auto`/`requested`，会话内部工具不询问审批）：`auto` 只替换自动标题（派生标题或旧占位），不覆盖人工命名；`requested` 用于用户明确要求。手动改名（PATCH）也经此写入，保留 200 字上限，仅所有者可改。未增加强制的额外模型调用，自动改名由智能体按工具说明择机调用。
+  - 分支：`fork` 接受 `fromTurn {inputSeq, placement}`，由服务端计算边界与带入对话（`SessionContextService.forkContext`）：`after` 带上该轮全部回复、止于下一问之前；`before` 止于该消息之前。不可见、不存在的轮次拒绝，不回退到队尾。详情接口返回 `forkOrigin`（来源仅对可读者显示），新增 `GET /api/v1/sessions/:id/fork-origin` 读取带入的对话。
+  - 回滚：不做原地回滚。事件日志只追加、会话可多人参与、文件与交付已产生外部效果，回滚会造成“看起来撤销、实际未撤销”。改为“重新编辑”：在新会话中从该消息之前开始并预填原文，原会话与文件保持不变（原消息的附件不随预填带入）。
+  - 前端：时间线按轮次分组，问题滚出视口后在本轮顶部保留两行摘要，点击回到原位；到底部按钮改为圆形图标，有新内容时显示“有新内容”；已完成回复提供复制、从这里分支，用户消息提供复制、重新编辑（悬停/聚焦显示，最新回复与触屏常显）；分支会话顶部显示来源卡片，按需展开带入的对话；页头标题变化淡入。
+  - 用例：新增 `tests/session-titles.test.ts`，`tests/session-context-projection.test.ts` 新增按轮次分支的边界与拒绝用例，`tests/session-approval-policy.test.ts` 豁免列表加入 `session.title`；前端 `sessionReducer.test.ts`（改名折叠）、`SessionTimeline.test.tsx`（复制/分支/重新编辑、吸顶、来源卡片）。路由层 `fromTurn`/`fork-origin` 与 PostgreSQL 实库尚无用例。无数据库迁移。需重新构建并重启服务后生效。
+- 2026-10-05 用户反馈“model provider response carried no message”与标题未重新生成——已改代码、补测试用例，均未运行，待统一 K07/F08 验证：
+  - 原因：模型只输出了思考过程就结束（或流在结束标记前断开），被归为 `provider_invalid_response`，两条执行路径都不重试；Harness 原生路径按请求内容去重派发，在循环层重试只会重放已记录的失败。
+  - 分类：`settleTurn` 区分 `provider_empty_completion`（正常结束但没有回复或工具调用）与 `provider_stream_interrupted`（流未见结束标记：OpenAI `finish_reason`/`[DONE]`、Anthropic `message_stop`/`stop_reason`、Gemini `finishReason`、Responses `response.completed`），均带已消耗用量。Gemini 流中只含结束原因的帧仍被跳过。结构不合法的响应仍为 `provider_invalid_response`。
+  - 恢复：`generateWithEmptyCompletionRetry`（`agent-runtime` `providers/recovery.ts`）装在 `createDispatchModelClient` 内，API 与 worker 的两条路径共用：上述两类失败在同一次模型调用内最多再问 2 次；已流出正文或工具调用增量后不重试，已取消不重试；已流出的思考保留并以空行衔接，最终 `reasoning` 以已流出内容为前缀，预览与落库一致；每次重试照常经过授权、配额与计量，放弃的尝试用量计入结果。即席调用（自助网关、技能、标题）不含此重试。
+  - 前端：超时、无回复、流中断、截断、拒绝的失败显示中文说明（按 code，原生路径只有消息时按消息匹配，含历史的 “carried no message”）；没有回复正文的轮次不再显示回复操作（原先只剩一个分支图标，看起来像加载中），用户消息的“重新编辑”保留。
+  - 标题：新增 `SessionTitleGeneration`（`execution-plane/session-title-generation.ts`）。前 3 轮内某轮结束（成功或失败，停止与子运行除外）且标题仍为自动标题时，由投影该结算的那次推进在后台发起一次短调用：以该 run 的用户身份、该 run 的模型，经 `createGovernedAdHocModelCall`（授权、配额、计量）；内容为前几条用户消息与本轮回复节选，要求用用户的语言写不超过 16 字/8 词的主题。结果清理标签、引号与句末标点后经 `SessionTitles.rename(source 'auto', eventId 'title:generated:<runId>')` 写入并发 `session.renamed`，人工命名不被覆盖；失败只记录 `session_title.generation_failed`，下一轮再试。API 与 worker 均接入，关闭时中止进行中的调用。`session.title` 工具说明改为仅在用户要求时调用（替代上一条“由智能体择机调用”）。
+  - 用例：新增 `tests/model-empty-completion.test.ts`（分类、重试边界、思考衔接、用量累计）；`tests/session-titles.test.ts` 新增标题生成与清理用例；`tests/unified-session-scheduler.test.ts` 新增“仅投影结算的那次推进触发一次”；`SessionTimeline.test.tsx` 新增失败说明与无回复操作用例。调度器与 PostgreSQL 实库下的标题生成、真实供应商下的空回复重试尚无用例。无数据库迁移。需重新构建并重启服务后生效。
 - 2026-10-04 用户反馈“正在回复”长时间无增量——排查结论与改动（未运行，待统一验证）：
   - 本机 4310 端口的 API（11:48 启动）运行的是旧的 `dist`（`apps/api/dist/app.js` 为 00:44、`execution-plane/dist/harness/runs.js` 为 10-03 构建），不含工具参数流式预览；旧代码只在内存中拼接 `tool-call-delta`，不推送。前端经 Vite 直接运行源码，已是新状态行，所以只能看到“正在回复”。需要重新构建并重启服务后才生效。
   - 上一轮“模型响应超时”的原因：供应商请求的超时（默认 `DEFAULT_TIMEOUT_MS` 120 s）是包含读流在内的总时长，模型一次性把整页 HTML 写进工具参数时，即使仍在持续输出也会在 120 s 被切断。现改为流式响应按“静默时长”计时：每收到一块数据就重新计时，非流式响应仍为单一截止时间（`providers/http.ts` `combineSignals`/`postProvider`，`sse.ts` `onChunk`，`complete.ts` 结束时清理计时）。另：默认输出上限 `DEFAULT_MAX_TOKENS` 8192 仍可能截断超长文件，未改动。
@@ -586,6 +635,7 @@ F06 真实工作流执行 + B09 管理状态的逐面场景→文件映射（研
 - 客户端 16 失败：分支既有红，非本包引入（前端按指令未改）。
 - api-mcp-admin 1 条 unhandled rejection（McpBoundaryError approval_missing）：既有噪音，文件本身通过。
 - 0159（assistant_sessions 迁移）属并行 D04；0154 回退仅在其为账本头时可逆（更晚头部正确拒绝历史性重放）已记入 down 脚本头注。
+
 ## 2026-10-02 Codex 为主的结构化活动与真实流式链路修复
 
 - 按用户确认，以 Codex 公开 CommandAction/执行展示设计为主，ZCode 结果区为辅助，DeepSeek Harness/OpenClaw 作为补充参照。新增 SessionActivity 契约及服务端 authorized item-read 适配器，提供动作、对象、查询、实际结果摘要；技能采用时保存名称与描述，插件保存实际加载身份。前端负责本地化和图标，原始命令/参数保留在详情，状态仍取执行事实。没有声称移植 Codex 桌面源码或其完整 shell parser。
@@ -594,7 +644,6 @@ F06 真实工作流执行 + B09 管理状态的逐面场景→文件映射（研
 - 前端修复高频增量反复取消 RAF、旧快照覆盖新 revision/事件水位、SSE CRLF 跨分块和多行 data、片段缺口与旧 epoch、刷新期间丢预览等问题。插件/技能采用记录晚于模型调用时，不再将最终正文误收进过程。保留完成收起、异常/审批可见、结果复制与参数折叠。
 - 最终验证：前端 Session 18 文件 110 项通过；后端 Session/执行服务 11 文件 122 项通过；API/CLI TypeScript build、client typecheck、相关 ESLint 通过。真实 localhost:8080 既有账号/qwen3.7-plus 请求已确认 streaming=true，一轮首个上游片段 1251ms、总耗时 46250ms；浏览器另一次观察到 354 字符且中断按钮仍在，随后完整正文替换预览。text.normalize 实际批准返回 final check，结束后自动收起、展开后动作/结果/批准状态正确，刷新后末条正文逐字一致。
 - 截图：runtime/evidence/session-review-20261002/30-final-process-collapsed.jpg、31-final-process-expanded.jpg。浏览器证据覆盖当前 API 同进程执行及配置的 qwen3.7-plus；未将其泛化为所有模型供应商或独立 worker 的跨进程预览。此前 Volcengine HTTP 400 的结论不变。联调期间工作区其他热更新曾引起 DesktopWorkspace 错误，页面恢复后重新验证，未覆盖该部分并行改动。
-
 
 ## 2026-10-04 技能入口与真实版本读取
 
@@ -609,3 +658,30 @@ F06 真实工作流执行 + B09 管理状态的逐面场景→文件映射（研
 - 新版本不会替换旧选择或自动判其失效；会话保留固定版本，由既有受理权限重新校验。技能详情抽屉显示真实授权指令正文，去除哈希及内部定位元数据，保留正文原文。
 - 实际浏览器已安装页面恢复为真实空状态；没有给用户数据库添加模拟安装。已有真实技能会话刷新恢复原始思考、实际调用正文及最终表格。原远程地址连接超时，本机同编号显示无权访问，未签收原远程会话。详见 docs/reviews/2026-10-03-session-content-fidelity.md 的“本地技能记录、固定版本与恢复显示”。
 - 最终后端七文件166项通过，含一次性 PostgreSQL schema 的实际组合根验证；客户端相关29文件299项通过，API及当前客户端生产构建、定向 ESLint 和格式检查通过。共享前端同步修改引起的中间渲染与构建失败保留，最后浏览器和构建已恢复。远程安装/升级及完整应用验收仍未完成，目标 active。
+
+## 2026-10-06 指定会话的执行归属与产物版本修复
+
+- 对会话 01a10cbb-f0e9-73af-8dd5-c43e08120952 读取真实输入、运行、call/attempt、版本和事件，确认三轮运行不重叠，最新五次文档修改使用连续 baseVersion；未发现并发覆盖。失败来自旧版模型无有效输出，v6 仍是未完成研究文档。
+- 修复历史回执的轮次归属、重复文件通知、旧卡片被全局最新版本替换、点击丢失版本、迟到镜像回退、终态孤立工具草稿；历史 Office 文件明确固定版本下载，不伪装成实时编辑器预览。
+- 后端改为相邻版本修复和独立关系事件，原链接不再被未来版本覆盖；模型 call 时间线保存 ledger 引用和 usage，避免重复传输累计上下文，完整请求/回执仍在权威账本。
+- 真实数据回放从 10 个回复分组收敛为 3 轮，6 个散落版本收敛为 v1/v6 两张本轮卡，11 条重复文件通知折叠。真实账号浏览器验收确认历史 v1 4.3 KB 与当前 v6 23 KB 各自打开。客户端 5 文件 120 项、后端 6 文件 33 项通过，PG 使用临时 schema；最终检查日志与边界见 docs/reviews/2026-10-06-session-artifact-execution-repair.md。
+- 仅源码和本地修复版前端验收，旧服务发布物未切换，未迁移共享数据库或修改原文档；供应商空回复及未发布的其他恢复改动不由本次签收。
+
+## 2026-10-06 真实复杂业务流程复验（进行中）
+
+- 按用户要求，本轮不新增或运行 `.test` 文件。使用真实登录、实际 API/数据库、sophnet/GLM-5.2、复杂多租户 Agent OS 研究及持续 Word 修订；独立 schema 与文件目录保留，原远端会话未修改、旧发布物未切换。
+- 真实发现并修复普通循环提问后继续执行：问题已显示等待回答但模型仍创建文件。成功 session.question 的 awaitingHuman 回执现在结束执行段；新问题等待近三分钟及 API 换进程后保持不执行，回答经原 Session 输入账本恢复。
+- 真实发现并修复「其他回答」被后端拒绝：有 input.submit 权限的成员可提交非空补充文字，受限回答者仍仅能选预设项；浏览器同一回答已提交成功并开始原文档续写。
+- DOCX v3 实际正文出现批量同锚点插入逆序；补充工具和 capabilities 的顺序/追加契约。v8 章节 30 段已保存，但完成状态又被明确延期的历史待办挡住，最终 task_blocked；补充当前请求计划与延期项的区分说明，未放宽未完成计划的校验。恢复运行已真实 inspect → transact → inspect，保存同一文档 v9（36 段，5,258 字符），最终 succeeded 并保留延期待办；业务内容仍有矛盾，不能据此签收整份研究。
+- 产物审阅额外发现模型错误地以版本递增推断本次写入成功，已通过真实用户评审输入要求修正操作身份、原子回执、fencing 和未知结果处理；工具成功不等于正文正确。完整一手资料研究仍受本机代理 DNS 解析为保留地址后被 SSRF 拒绝影响，未绕过保护。详见 docs/reviews/2026-10-06-session-business-flow.md。
+
+- 追加发现并修复真实最终答复消失：前端原先按 run 是否存在任意模型消息隐藏最终回复，现仅隐藏同运行正文确实重复的答复。同一已完成会话刷新后恢复完整正文和延期待办，无需重跑模型或重写文件。截图 .local/session-business-20261006/final-reply-restored.png。
+- 长会话仍有未解决问题：实际模型请求携带约 11 万字符历史正文，多版完整 Office 回执重复；真实模型曾超过六分钟反复推演而未写入，需中断恢复。新提示并未证明解决上下文增长或模型反复推演；完整业务内容与原地址更新未验收。
+
+## 2026-10-06 会话全链路追加联调
+
+- 真实 `sophnet/GLM-5.2` 原失败请求重放发现流式工具身份合并错误：首片段有有效 ID，后续 569 个片段使用空 ID，解析器覆盖身份后丢弃完整工具调用，报成空回复。修复为保留非空身份，参数仍按 index 拼接；没有放宽执行或重试权限。同一真实失败响应在修复后恢复完整调用，新的供应商请求也一次成功。此证据不能推断三次历史失败全部同因。
+- 完整 API + PostgreSQL + Office 测试发现文件交付仅在时间线读取时修复，后台完成后无读取就下载 404。API 和 CLI worker 的 SessionAdvance 现接入既有产物回执修复器，文件交付参与收敛，交付失败重试投影而不重复执行写入。
+- 新端到端覆盖重复提交、真实 SSE 空 ID 片段、写入后空回复重试、准确 v1/v2 下载、应用重建恢复、旧 token 重放、新轮沿用已保存文档及越权拒绝。独立 Office 服务同时写同一基础版本只有一方成功，另一方冲突；成功回执跨服务重放不产生新版本。并发 dispatch 测试改用独立 schema，移除共享表 TRUNCATE。
+- 在随机 schema 中使用真实供应商完成 API → 模型 → Office → 后台交付 → 重启下载：一个输入、一个成功运行，Office 两次成功调用各一个 attempt，文档 v2 正文 28 字节、v1 为 1 字节；无需读取时间线即可下载。临时 schema/文件已清理，原会话及文档未改写。
+- 验证包括客户端 Session 33 文件 323 项、后端核心 20 文件 211 项、修复后模型/调度/完整链路 5 文件 74 项及 Office 12 项等（批次有重叠）；服务端构建、tools 类型检查、定向 lint/format 通过。详见 docs/reviews/2026-10-06-session-fullflow-repair.md。当前仍是工作区源码和隔离联调结果，原 URL 的旧发布物未切换，未签收线上更新或不同 PID 强杀恢复。

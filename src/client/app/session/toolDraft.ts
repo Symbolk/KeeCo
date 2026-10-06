@@ -199,7 +199,9 @@ export function describeToolDraft(
     facts.name ?? (facts.documentId ? nameOf?.(facts.documentId) : undefined) ?? facts.query;
   const writing = facts.body !== undefined && facts.body.length > 0;
   return {
-    headline: writing ? '正在写入' : `正在${/^[\u3400-\u9fff]/u.test(label) ? '' : '使用 '}${label}`,
+    headline: writing
+      ? '正在写入'
+      : `正在${/^[\u3400-\u9fff]/u.test(label) ? '' : '使用 '}${label}`,
     category: writing ? 'edit' : category,
     ...(target ? { target } : {}),
     ...(writing

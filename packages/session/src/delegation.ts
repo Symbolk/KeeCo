@@ -4,7 +4,7 @@ import type { SessionActorRef, SessionAdmissionStore, SessionInputRecord } from 
 import { effectiveRole, roleAllows, SessionError } from './domain.js';
 import { canonicalActionParams } from './surfaces.js';
 import type { PrincipalType } from './domain.js';
-import type { SessionStore, SessionTenantScope } from './ports.js';
+import type { AppendEventInput, SessionStore, SessionTenantScope } from './ports.js';
 import type { SessionExecutionOptions, SessionExecutionPort, SessionService } from './service.js';
 import { promptOfRecord } from './service.js';
 
@@ -167,6 +167,7 @@ export interface SessionQuestionRecord {
 // ---- Store port ---------------------------------------------------------------------------
 
 export interface CreateDelegationInput {
+  maxChildren?: number;
   delegationId: string;
   parentRunId: string;
   kind: DelegationKind;
@@ -184,6 +185,7 @@ export interface CreateDelegationInput {
 }
 
 export type CreateDelegationOutcome =
+  | { outcome: 'max_children' }
   | { outcome: 'created' }
   | { outcome: 'replay' }
   | {
@@ -354,6 +356,13 @@ export interface SessionDelegationStore {
       questionId: string;
     }[]
   >;
+
+  refuseQuestionFollowUp(
+    scope: SessionTenantScope,
+    sessionId: string,
+    questionId: string,
+    event: AppendEventInput
+  ): Promise<boolean>;
 
   markQuestionEffects(
     scope: SessionTenantScope,
@@ -555,6 +564,26 @@ export class SessionDelegation {
       };
     if (JSON.stringify(input.contextInputs ?? {}).length > 60_000)
       return { outcome: 'refused', code: 'invalid_request', message: '子任务输入超过上下文上限。' };
+    const visiting = new Set<string>([input.delegationId]);
+    const checked = new Set<string>();
+    const validDependency = async (id: string): Promise<boolean> => {
+      if (visiting.has(id)) return false;
+      if (checked.has(id)) return true;
+      const dependency = await this.delegations.getDelegation(scope, sessionId, id);
+      if (!dependency) return false;
+      visiting.add(id);
+      for (const next of dependency.waitFor) if (!(await validDependency(next))) return false;
+      visiting.delete(id);
+      checked.add(id);
+      return true;
+    };
+    for (const id of input.waitFor ?? [])
+      if (!(await validDependency(id)))
+        return {
+          outcome: 'refused',
+          code: 'invalid_request',
+          message: '等待的委托不存在或依赖成环。'
+        };
     // A child inherits the parent's admitted publication, never fresh workspace
     // defaults. Its principal must be the same current delegating principal.
     // G1: a fan-out child instead resolves its OWN agent binding here — the
@@ -575,6 +604,7 @@ export class SessionDelegation {
     childCeiling = {
       ...(childCeiling && typeof childCeiling === 'object' ? childCeiling : {}),
       ...(parent.executionBinding ? { executionBinding: parent.executionBinding } : {}),
+      ...(parent.executionOptions ? { executionOptions: parent.executionOptions } : {}),
       ...(parent.historyFromInputSeq !== undefined
         ? { historyFromInputSeq: parent.historyFromInputSeq }
         : {}),
@@ -583,7 +613,9 @@ export class SessionDelegation {
       // come from the durable input ceiling (a user's submission), so this
       // narrows authority; it never widens.
       ...(input.agent ? { agentSelection: [input.agent] } : {}),
-      ...(input.agent?.executionOptions ? { executionOptions: input.agent.executionOptions } : {})
+      ...(input.agent?.executionOptions
+        ? { executionOptions: { ...parent.executionOptions, ...input.agent.executionOptions } }
+        : {})
     };
 
     // Depth ladder: a delegation whose parent run is ITSELF a child run sits
@@ -601,7 +633,10 @@ export class SessionDelegation {
         message: `委托深度超过上限 ${this.limits.maxDepth}。`
       };
     }
-    const maxChildren = input.maxChildRuns ?? this.limits.maxChildRuns;
+    const maxChildren = Math.min(
+      input.maxChildRuns ?? this.limits.maxChildRuns,
+      this.limits.maxChildRuns
+    );
     const active = await this.delegations.countActiveByParent(scope, sessionId, input.parentRunId);
     if (
       active >= maxChildren &&
@@ -615,6 +650,7 @@ export class SessionDelegation {
     }
 
     const created = await this.delegations.createDelegation(scope, sessionId, {
+      maxChildren,
       delegationId: input.delegationId,
       parentRunId: input.parentRunId,
       kind,
@@ -634,6 +670,8 @@ export class SessionDelegation {
       const existing = await this.delegations.getDelegation(scope, sessionId, input.delegationId);
       return { outcome: 'replay', delegation: existing! };
     }
+    if (created.outcome === 'max_children')
+      return { outcome: 'refused', code: 'max_children', message: '父运行累计子任务数已达上限。' };
     if (created.outcome === 'resource_conflict') {
       // R10: conflicts serialize through refusal — the caller retries (or
       // waits); the holder's claim is never stolen.
@@ -700,6 +738,17 @@ export class SessionDelegation {
     const session = await this.store.getSession(scope, sessionId);
     if (!session || session.lifecycle !== 'open') return;
     const fullScope = { ...scope, workspaceId: session.workspaceId };
+    const refused = new Set<string>();
+    for (let afterSeq = -1; ;) {
+      const page = await this.store.listEvents(scope, sessionId, { afterSeq, limit: 1000 });
+      for (const event of page.events) {
+        const payload = event.payload as { delegationId?: string };
+        if (event.type === 'delegation.agent_refused' && payload.delegationId)
+          refused.add(payload.delegationId);
+      }
+      if (page.events.length < 1000) break;
+      afterSeq = page.events[page.events.length - 1]!.seq;
+    }
     const candidates: SessionInputRecord[] = [];
     if (hint?.inputId) {
       const record = await this.admission.getInput(scope, sessionId, hint.inputId);
@@ -736,6 +785,7 @@ export class SessionDelegation {
       };
       for (const entry of selection) {
         const delegationId = `agent:${record.id}:${entry.agentId}`;
+        if (refused.has(delegationId)) continue;
         if (await this.delegations.getDelegation(scope, sessionId, delegationId)) continue;
         try {
           const result = await this.delegate(fullScope, actor, sessionId, {
@@ -758,6 +808,7 @@ export class SessionDelegation {
                 actor: { type: actor.type, id: actor.id },
                 payload: {
                   delegationId,
+                  terminal: true,
                   inputId: record.id,
                   agentId: entry.agentId,
                   code: result.code,
@@ -1027,11 +1078,19 @@ export class SessionDelegation {
     if (!question) return { outcome: 'not_found', message: '问题不存在。' };
     if (!position || !contentVisible(position, 'members', question.sourceInputSeq ?? null))
       return { outcome: 'permission_denied', message: '无权访问问题来源。' };
+    if (
+      !roleAllows(role, 'input.submit') &&
+      (typeof input.answer !== 'string' || !question.options?.includes(input.answer))
+    )
+      return { outcome: 'invalid_answer', message: '当前权限仅允许选择问题预设的选项。' };
     if (question.options !== null) {
-      const valid = typeof input.answer === 'string' && question.options.includes(input.answer);
+      // Options are suggestions for members who may submit conversation input.
+      // The composer also offers a free-text answer; reviewer-only members
+      // remain restricted to the exact choices by the permission gate above
+      // and the transactional store check.
+      const valid = typeof input.answer === 'string' && input.answer.trim().length > 0;
       if (!valid) {
-        // Not recorded — an off-option answer never binds the question.
-        return { outcome: 'invalid_answer', message: '回答不在候选范围内。' };
+        return { outcome: 'invalid_answer', message: '请选择一个选项或输入补充回答。' };
       }
     }
     const outcome = await this.delegations.answerQuestion(
@@ -1074,6 +1133,18 @@ export class SessionDelegation {
       return question.followUpInputId;
     const sessionId = question.sessionId;
     const questionId = question.questionId;
+    if (!question.answerEffectsPending) return question.followUpInputId;
+    if (
+      question.followUpRequested &&
+      !question.followUpInputId &&
+      this.now().getTime() - question.answeredAt.getTime() >= 5 * 60_000
+    ) {
+      await this.refuseFollowUp(scope, sessionId, questionId, {
+        reason: 'follow_up_deadline',
+        message: '回答已记录，续行重试超过期限，可继续提交新输入。'
+      });
+      return null;
+    }
     // Back off before attempting effects, including when a process dies here.
     await this.delegations.markQuestionEffects(
       scope,
@@ -1100,7 +1171,7 @@ export class SessionDelegation {
       }
     ]);
     const session = await this.store.getSession(scope, sessionId);
-    if (!session || session.lifecycle !== 'open') {
+    if (!session || session.lifecycle !== 'open' || session.dispatchPaused) {
       await this.delegations.markQuestionEffects(scope, sessionId, questionId, true, null);
       return question.followUpInputId;
     }
@@ -1170,7 +1241,10 @@ export class SessionDelegation {
         // state): retrying repeats the same refusal forever. Record the
         // honest terminal fact and stop — the answer itself stands above.
         await this.refuseFollowUp(scope, sessionId, questionId, {
-          reason: submitted.code,
+          reason:
+            this.now().getTime() - question.answeredAt.getTime() >= 300_000
+              ? 'follow_up_deadline'
+              : submitted.code,
           message: `回答已记录，但后续输入提交被拒绝（${submitted.code}），已停止续行。`
         });
         return null;
@@ -1271,23 +1345,77 @@ export class SessionDelegation {
     sessionId: string,
     questionId: string,
     failure: { reason: string; message: string }
-  ): Promise<void> {
-    await this.store.appendEvents(scope, sessionId, [
+  ): Promise<boolean> {
+    return this.delegations.refuseQuestionFollowUp(scope, sessionId, questionId, {
+      eventId: `question:${questionId}:follow-up-refused`,
+      type: 'question.follow_up_refused',
+      source: {
+        kind: 'question',
+        id: questionId,
+        eventId: `question:${questionId}:follow-up-refused`
+      },
+      actor: { type: 'service', id: 'delegation' },
+      itemId: `question:${questionId}`,
+      payload: { questionId, reason: failure.reason, message: failure.message },
+      occurredAt: this.now()
+    });
+  }
+
+  /** Explicit human exit for an answer whose continuation remains pending. */
+  async abandonFollowUp(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    questionId: string
+  ): Promise<boolean> {
+    const role = effectiveRole(
+      await this.store.listMemberships(scope, sessionId),
+      actor.type,
+      actor.id
+    );
+    if (!role || !roleAllows(role, 'input.submit')) return false;
+    const question = await this.delegations.getQuestion(scope, sessionId, questionId);
+    if (
+      !question ||
+      question.status !== 'answered' ||
+      !question.answerEffectsPending ||
+      !question.followUpRequested ||
+      question.followUpInputId !== null
+    )
+      return false;
+    return this.refuseFollowUp(scope, sessionId, questionId, {
+      reason: 'user_abandoned',
+      message: '用户已放弃本次回答的续行。'
+    });
+  }
+
+  async abandonDelegation(
+    scope: SessionTenantScope,
+    actor: SessionActorRef,
+    sessionId: string,
+    delegationId: string
+  ): Promise<boolean> {
+    const role = effectiveRole(
+      await this.store.listMemberships(scope, sessionId),
+      actor.type,
+      actor.id
+    );
+    if (!role || !roleAllows(role, 'control.stop')) return false;
+    const record = await this.delegations.getDelegation(scope, sessionId, delegationId);
+    if (!record || !['awaiting_resolution', 'waiting_question'].includes(record.state))
+      return false;
+    if (record.childRunId) await this.execution.cancelRun(scope.tenantId, record.childRunId);
+    const settled = await this.delegations.settleDelegation(
+      scope,
+      sessionId,
+      delegationId,
       {
-        eventId: `question:${questionId}:follow-up-refused`,
-        type: 'question.follow_up_refused',
-        source: {
-          kind: 'question',
-          id: questionId,
-          eventId: `question:${questionId}:follow-up-refused`
-        },
-        actor: { type: 'service', id: 'delegation' },
-        itemId: `question:${questionId}`,
-        payload: { questionId, reason: failure.reason, message: failure.message },
-        occurredAt: this.now()
-      }
-    ]);
-    await this.delegations.markQuestionEffects(scope, sessionId, questionId, true, null);
+        status: 'canceled',
+        failure: { code: 'user_abandoned', message: '用户放弃了等待中的委托。' }
+      },
+      this.now()
+    );
+    return settled !== null;
   }
 
   /** Called by the existing API/worker pump, independently of child scans:
@@ -1512,6 +1640,7 @@ export class SessionDelegation {
       actor.authorityCeiling = {
         ...((actor.authorityCeiling as Record<string, unknown> | null) ?? {}),
         executionBinding: preflight.executionBinding,
+        ...(preflight.executionOptions ? { executionOptions: preflight.executionOptions } : {}),
         ...(preflight.historyFromInputSeq !== undefined
           ? { historyFromInputSeq: preflight.historyFromInputSeq }
           : {})

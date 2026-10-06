@@ -108,6 +108,74 @@ export class HarnessInstallationService {
     });
   }
 
+  /** Promotion requires durable platform authority and an operator-provisioned byte whitelist. */
+  async promoteTrustedPackage(
+    actor: { tenantId: string; userId: string },
+    packageId: string
+  ): Promise<void> {
+    const promoted = await this.options.pool.query(
+      `UPDATE plugin_packages p SET trust='trusted'
+       WHERE p.id=$1 AND p.tenant_id=$2 AND p.status='available'
+         AND EXISTS (SELECT 1 FROM identity_users u
+           JOIN identity_tenants t ON t.id=u.tenant_id
+           JOIN identity_user_roles ur ON ur.user_id=u.id
+           JOIN identity_roles r ON r.id=ur.role_id
+           WHERE u.id=$3 AND u.tenant_id=$2 AND u.status='active' AND t.status='active'
+             AND t.kind NOT IN ('personal','team') AND r.code='system_admin' AND NOT r.deleted)
+         AND EXISTS (SELECT 1 FROM plugin_trusted_content w
+           WHERE w.name=CASE WHEN p.source_namespace='keeco' THEN '@keeco/'||p.package_key ELSE p.package_key END
+             AND w.version=p.version AND w.content_digest=p.content_digest)`,
+      [packageId, actor.tenantId, actor.userId]
+    );
+    if (promoted.rowCount !== 1)
+      throw new HarnessOperationError({
+        code: HarnessErrorCode.policyRejected,
+        phase: 'validate',
+        retryable: false,
+        reason:
+          'Trusted promotion requires a platform administrator and an approved first-party content digest'
+      });
+  }
+
+  /** Each process publishes liveness independently of potentially slow reconciliation. */
+  async heartbeatOwner(): Promise<void> {
+    await this.options.pool.query(
+      `INSERT INTO plugin_harness_owners(owner_id,owner_fence,heartbeat_at)
+      VALUES($1,$2,now()) ON CONFLICT(owner_id) DO UPDATE SET owner_fence=$2,heartbeat_at=now()`,
+      [this.options.ownerId, this.options.fence]
+    );
+  }
+
+  startMaintenance(onFailure: (error: unknown) => void): () => Promise<void> {
+    let heartbeat: Promise<void> | undefined;
+    let reconciliation: Promise<unknown> | undefined;
+    const tick = setInterval(() => {
+      if (!heartbeat)
+        heartbeat = this.heartbeatOwner()
+          .catch(onFailure)
+          .finally(() => {
+            heartbeat = undefined;
+          });
+      if (!reconciliation)
+        reconciliation = this.reconcileInstallations({
+          assetOf: (id) => this.readConfigurationAsset(id, 'effective')
+        })
+          .then((results) => {
+            for (const result of results)
+              if (result.action === 'failed') onFailure(new Error(result.reason));
+          })
+          .catch(onFailure)
+          .finally(() => {
+            reconciliation = undefined;
+          });
+    }, 10_000);
+    tick.unref();
+    return async () => {
+      clearInterval(tick);
+      await Promise.all([heartbeat, reconciliation]);
+    };
+  }
+
   private get claimTtlMs(): number {
     return this.options.recoveryClaimTtlMs ?? 120_000;
   }
@@ -286,8 +354,38 @@ export class HarnessInstallationService {
     }[]
   > {
     const bootstrap = this.options.bootstrap;
-    const rows = await this.options.pool.query<{ id: string; tenant_id: string }>(
-      `SELECT id, tenant_id FROM plugin_installations WHERE desired_state = 'enabled'`
+    await this.heartbeatOwner();
+    const stale = await this.options.pool.query<{
+      installation_id: string;
+      owner_id: string;
+      generation_id: string | null;
+      tenant_id: string;
+    }>(
+      `UPDATE plugin_instance_associations a SET state='stale'
+       FROM plugin_installations i WHERE i.id=a.installation_id AND a.state IN ('active','retiring')
+         AND a.owner_id<>$1 AND a.updated_at < now() - ($2::bigint * interval '1 millisecond')
+         AND NOT EXISTS (SELECT 1 FROM plugin_harness_owners h WHERE h.owner_id=a.owner_id
+           AND h.owner_fence=a.owner_fence AND h.heartbeat_at >= now() - ($2::bigint * interval '1 millisecond'))
+       RETURNING a.installation_id,a.owner_id,a.generation_id,i.tenant_id`,
+      [this.options.ownerId, this.claimTtlMs]
+    );
+    for (const association of stale.rows)
+      await this.gate.recordCleanupTask({
+        ownerId: association.owner_id,
+        resourceKey: `generation:${association.generation_id ?? 'unknown'}`,
+        stage: 'release',
+        lastError: 'Owner heartbeat expired; release requires confirmation',
+        tenantId: association.tenant_id,
+        installationId: association.installation_id
+      });
+    const rows = await this.options.pool.query<{
+      id: string;
+      tenant_id: string;
+      desired_state: string;
+    }>(
+      `SELECT i.id, i.tenant_id, i.desired_state FROM plugin_installations i
+       JOIN plugin_packages p ON p.id=i.package_id AND p.tenant_id=i.tenant_id
+       WHERE p.source_namespace <> 'agent-plugins'`
     );
     const results: {
       installationId: string;
@@ -297,6 +395,26 @@ export class HarnessInstallationService {
     for (const row of rows.rows) {
       const running = bootstrap.installationGeneration(row.id);
       try {
+        if (row.desired_state !== 'enabled') {
+          const report = await bootstrap.releaseInstallation(row.id);
+          if (report && !report.released) {
+            await this.gate.recordCleanupTask({
+              ownerId: this.options.ownerId,
+              resourceKey: `generation:${running?.id ?? row.id}`,
+              stage: 'release',
+              lastError: report.errors.join('; '),
+              tenantId: row.tenant_id,
+              installationId: row.id
+            });
+            throw new Error(report.errors.join('; '));
+          }
+          await this.options.pool.query(
+            "UPDATE plugin_instance_associations SET state='released',updated_at=now() WHERE installation_id=$1 AND owner_id=$2 AND state IN ('active','retiring')",
+            [row.id, this.options.ownerId]
+          );
+          results.push({ installationId: row.id, action: 'current' });
+          continue;
+        }
         const effective = await this.effectiveRevisionOf(row.id);
         if (!effective) {
           results.push({
@@ -799,7 +917,7 @@ export class HarnessInstallationService {
     return this.coordinator.run(management, async (context) => {
       await context.enter('validate');
       const association = await this.loadInstanceAssociation(request.installationId);
-      if (!association) {
+      if (!association && !this.options.bootstrap.installationGeneration(request.installationId)) {
         // Nothing ran here; the durable desired state still follows the
         // intent (R06) — without touching the control version we hold.
         const outcome: ManagementOutcome = {
@@ -956,6 +1074,18 @@ export class HarnessInstallationService {
     // R07.2: content locates by its SEALED full identity (name, version,
     // tree digest) — the import digest in `record.digest` is a different
     // domain and never addresses content.
+    const tenant = await this.options.pool.query(
+      "SELECT 1 FROM identity_tenants WHERE id=$1 AND status='active' AND kind NOT IN ('personal','team')",
+      [installation.tenantId]
+    );
+    if (tenant.rowCount !== 1)
+      throw new HarnessOperationError({
+        code: HarnessErrorCode.policyRejected,
+        phase: 'validate',
+        installationId: installation.id,
+        reason: 'This tenant cannot host in-process plugins',
+        retryable: false
+      });
     const resolver = new ModuleResolver({ mode: this.mode });
     const closure: PackageDescriptor[] = [];
     const layers: ProfileLayer[] = [];
@@ -1048,6 +1178,18 @@ export class HarnessInstallationService {
     const graph = await buildClosure(this.options.packageStore, closure);
     const platformNames = new Set(closure.map((member) => member.name));
     for (const member of graph) {
+      const approval = await this.options.pool.query(
+        'SELECT 1 FROM plugin_trusted_content WHERE name=$1 AND version=$2 AND content_digest=$3',
+        [member.name, member.version, member.contentDigest]
+      );
+      if (approval.rowCount !== 1)
+        throw new HarnessOperationError({
+          code: HarnessErrorCode.policyRejected,
+          phase: 'validate',
+          installationId: installation.id,
+          reason: 'Package content is not in the first-party digest whitelist',
+          retryable: false
+        });
       if (platformNames.has(member.name)) continue;
       await resolver.add(member, this.options.packageStore.contentDir(member));
     }
@@ -1314,10 +1456,10 @@ export class HarnessInstallationService {
       );
       await client.query(
         `INSERT INTO plugin_instance_associations
-        (id,installation_id,publication_id,entry_id,role,owner_id,owner_fence,scope_description,generation_id,state)
-        VALUES ($1,$2,$3,'(installation)',$4,$5,$6,$7,$8,'active')
+        (id,installation_id,publication_id,entry_id,role,owner_id,owner_fence,scope_description,generation_id,state,effective_version)
+        VALUES ($1,$2,$3,'(installation)',$4,$5,$6,$7,$8,'active',(SELECT effective_version FROM plugin_installations WHERE id=$2))
         ON CONFLICT (installation_id,publication_id,entry_id,owner_id) DO UPDATE SET
-          generation_id = $8, owner_fence = $6, state = 'active', updated_at = now()`,
+          generation_id = $8, owner_fence = $6, state = 'active', effective_version=EXCLUDED.effective_version, updated_at = now()`,
         [
           randomUUID(),
           installation.id,

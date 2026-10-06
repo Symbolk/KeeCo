@@ -31,7 +31,23 @@ export interface SessionForkOptions {
     throughSeq: number,
     position: ReadingPosition
   ) => Promise<NonNullable<SessionRecord['forkOrigin']>['context'] | null>;
+  /** Boundary and inherited conversation for a fork that starts at one turn. */
+  turnContext?: (
+    scope: SessionTenantScope,
+    sessionId: string,
+    position: ReadingPosition,
+    at: ForkTurn
+  ) => Promise<{
+    throughSeq: number;
+    context: NonNullable<SessionRecord['forkOrigin']>['context'];
+  } | null>;
   now?: () => Date;
+}
+
+/** Start a fork after a turn's reply, or before its input so the message can be rewritten. */
+export interface ForkTurn {
+  inputSeq: number;
+  placement: 'after' | 'before';
 }
 
 export type ForkResult =
@@ -47,11 +63,13 @@ export class SessionFork {
   private readonly store: SessionStore;
   private readonly now: () => Date;
   private readonly contextReader: SessionForkOptions['contextReader'];
+  private readonly turnContext: SessionForkOptions['turnContext'];
 
   constructor(options: SessionForkOptions) {
     this.store = options.store;
     this.now = options.now ?? (() => new Date());
     this.contextReader = options.contextReader;
+    this.turnContext = options.turnContext;
   }
 
   async snapshots(
@@ -114,9 +132,23 @@ export class SessionFork {
       throughSeq?: number;
       /** Explicit minimal context: a snapshot digest reference (optional). */
       contextRef?: string;
+      /** Start at one turn; the server derives the boundary and the inherited conversation. */
+      fromTurn?: ForkTurn;
       creationToken?: string;
     }
   ): Promise<ForkResult> {
+    if (
+      input.fromTurn &&
+      (input.throughSeq !== undefined ||
+        input.contextRef !== undefined ||
+        !Number.isSafeInteger(input.fromTurn.inputSeq) ||
+        input.fromTurn.inputSeq < 1)
+    ) {
+      return { outcome: 'refused', code: 'invalid_request', message: '分支起点不合法。' };
+    }
+    const contextRef = input.fromTurn
+      ? `turn:${input.fromTurn.placement}:${input.fromTurn.inputSeq}`
+      : input.contextRef;
     const source = await this.store.getSession(scope, sessionId);
     if (!source || source.lifecycle === 'tombstoned') {
       return { outcome: 'refused', code: 'session_not_found', message: '会话不存在。' };
@@ -154,7 +186,7 @@ export class SessionFork {
           origin.sourceSessionId !== sessionId ||
           (input.throughSeq !== undefined && input.throughSeq !== origin.throughSeq) ||
           (input.title !== undefined && input.title !== origin.requestTitle) ||
-          (input.contextRef ?? null) !== origin.contextRef
+          (contextRef ?? null) !== origin.contextRef
         )
           return {
             outcome: 'refused',
@@ -164,12 +196,26 @@ export class SessionFork {
         return { outcome: 'replay', fork: existing, boundary: { throughSeq: origin.throughSeq } };
       }
     }
-    const throughSeq = input.throughSeq ?? (await this.store.eventHead(scope, sessionId));
-    if (throughSeq > (await this.store.eventHead(scope, sessionId)))
-      return { outcome: 'refused', code: 'invalid_request', message: '分支边界尚未存在。' };
-    const context = input.contextRef
-      ? await this.contextReader?.(scope, sessionId, input.contextRef, throughSeq, position)
-      : [];
+    let throughSeq: number;
+    let context: NonNullable<SessionRecord['forkOrigin']>['context'] | null | undefined;
+    if (input.fromTurn) {
+      const turn = await this.turnContext?.(scope, sessionId, position, input.fromTurn);
+      if (!turn)
+        return {
+          outcome: 'refused',
+          code: 'invalid_request',
+          message: '这条消息不能作为分支起点。'
+        };
+      throughSeq = turn.throughSeq;
+      context = turn.context;
+    } else {
+      throughSeq = input.throughSeq ?? (await this.store.eventHead(scope, sessionId));
+      if (throughSeq > (await this.store.eventHead(scope, sessionId)))
+        return { outcome: 'refused', code: 'invalid_request', message: '分支边界尚未存在。' };
+      context = input.contextRef
+        ? await this.contextReader?.(scope, sessionId, input.contextRef, throughSeq, position)
+        : [];
+    }
     if (!context)
       return {
         outcome: 'refused',
@@ -188,7 +234,7 @@ export class SessionFork {
           sourceSessionId: sessionId,
           throughSeq,
           requestTitle: input.title ?? `${source.title} (fork)`,
-          contextRef: input.contextRef ?? null,
+          contextRef: contextRef ?? null,
           context
         },
         expectedPolicyRevision: source.policyRevision,

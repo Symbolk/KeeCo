@@ -716,38 +716,45 @@ describe('SkillsHubPage', () => {
     expect(await screen.findByText(/name: word-processor/)).toBeTruthy();
   });
 
-  it('discover: acquisition preview → confirm installs through the server exchange', async () => {
-    renderSkillsHub('/skills?tab=discover');
-    fireEvent.click((await screen.findAllByRole('button', { name: '查看详情' }))[0]!);
-    fireEvent.click(await screen.findByRole('button', { name: '获取 v1.2.0' }));
-    await waitFor(() =>
-      expect(transport.command).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions/preview', {
-        sourceKey: 'community',
-        remoteAssetId: HUB_ASSET_ID,
-        version: '1.2.0'
-      })
-    );
-    // The preflight verdict is shown, findings included.
-    expect(await screen.findByText('安装预检')).toBeTruthy();
-    expect(screen.getByText('unrelated_file')).toBeTruthy();
-    expect(screen.getByText(/共 1 个文件/)).toBeTruthy();
-    expect(screen.getByText(/完整性依据：源站快照摘要/)).toBeTruthy();
-    expect(await screen.findByText(/name: word-processor/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '确认安装' }));
-    await waitFor(() =>
-      expect(transport.command).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions', {
-        acquisitionId: 'acq_0000000001',
-        token: 'tok_preview00000001'
-      })
-    );
-    expect(await screen.findByText('已安装 v1.2.0；可在「已安装」中使用。')).toBeTruthy();
-    // Confirming invalidates the live search so install badges refresh.
-    await waitFor(() =>
-      expect(
-        transport.command.mock.calls.filter(([path]) => path === '/api/v1/skills/hub/search')
-      ).toHaveLength(2)
-    );
-  });
+  it.each([
+    ['snapshot', '未声明发布摘要，仅记录下载快照'],
+    ['declared', '声明的发布摘要']
+  ] as const)(
+    'discover: %s preview → confirm installs through the server exchange',
+    async (integrity, label) => {
+      hub.preview = hubPreview({ integrity });
+      renderSkillsHub('/skills?tab=discover');
+      fireEvent.click((await screen.findAllByRole('button', { name: '查看详情' }))[0]!);
+      fireEvent.click(await screen.findByRole('button', { name: '获取 v1.2.0' }));
+      await waitFor(() =>
+        expect(transport.command).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions/preview', {
+          sourceKey: 'community',
+          remoteAssetId: HUB_ASSET_ID,
+          version: '1.2.0'
+        })
+      );
+      // The preflight verdict is shown, findings included.
+      expect(await screen.findByText('安装预检')).toBeTruthy();
+      expect(screen.getByText('unrelated_file')).toBeTruthy();
+      expect(screen.getByText(/共 1 个文件/)).toBeTruthy();
+      expect(screen.getByText(new RegExp(`完整性依据：${label}`))).toBeTruthy();
+      expect(await screen.findByText(/name: word-processor/)).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: '确认安装' }));
+      await waitFor(() =>
+        expect(transport.command).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions', {
+          acquisitionId: 'acq_0000000001',
+          token: 'tok_preview00000001'
+        })
+      );
+      expect(await screen.findByText('已安装 v1.2.0；可在「已安装」中使用。')).toBeTruthy();
+      // Confirming invalidates the live search so install badges refresh.
+      await waitFor(() =>
+        expect(
+          transport.command.mock.calls.filter(([path]) => path === '/api/v1/skills/hub/search')
+        ).toHaveLength(2)
+      );
+    }
+  );
 
   it('discover: an uninstallable preview keeps 确认安装 disabled and says why', async () => {
     hub.preview = hubPreview({

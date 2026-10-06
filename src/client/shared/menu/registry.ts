@@ -10,7 +10,6 @@ import {
   Network,
   ShieldCheck,
   Tags,
-  UserRound,
   UserRoundCog,
   WalletCards
 } from 'lucide-react';

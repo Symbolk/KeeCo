@@ -45,8 +45,8 @@ export type { LegacyOutputDelta } from './collaboration-legacy-view.js';
  * frame reaches this router, and hands the verified principal plus the raw
  * session token down on the raw request — runtime commands then act as the
  * session user. Without a database these endpoints are not registered (the
- * unified session surface is pool-gated); the trusted-local placeholder
- * author applies only when identity is inactive but the pool exists.
+ * unified session surface is pool-gated). Both endpoints additionally require
+ * the verified principal themselves; missing identity always closes 1008.
  *
  * Connection-lifetime revocation (P01/P06): a session that was valid at
  * upgrade can be revoked at any moment (logout, password change, TTL expiry,
@@ -55,8 +55,8 @@ export type { LegacyOutputDelta } from './collaboration-legacy-view.js';
  * budget, worst case 10s to close an idle revoked socket) and every runtime
  * command is gated by a check that started after the command arrived; a
  * revoked session is closed 1008 and an unhealthy or hung check closes 1011
- * (fail closed). Without the hook connections keep the legacy ungated
- * semantics and no timers exist.
+ * (fail closed). Without the hook there is no background timer, but principal
+ * and active-membership checks still apply to every connection.
  */
 
 const CHANNEL_PATH = '/api/self/v1/collaboration-channel';
@@ -144,9 +144,8 @@ export interface CollaborationWebSocketOptions {
   /** Concurrent websocket connections across both endpoints; excess closed. */
   maxConnections?: number;
   /**
-   * Present only when identity is active (wired by app.ts). Absent means no
-   * session watches, no pre-command checks, exactly the legacy ungated
-   * behavior.
+   * Wired by app.ts for connection-lifetime revalidation. Its absence never
+   * removes the mandatory principal and active-membership gates.
    */
   sessionRevalidation?: SessionRevalidation;
 }
@@ -502,6 +501,7 @@ function tailEvents(
   compat: CollaborationCompat,
   resolved: LegacyCollaborationHandle,
   afterSequence: number,
+  readerId: string | undefined,
   emit: (event: LegacyCollaborationEvent, replay: boolean) => void
 ): { unsubscribe: () => void; started: Promise<boolean> } {
   let cursor = afterSequence;
@@ -522,15 +522,20 @@ function tailEvents(
   const started = (async () => {
     for (;;) {
       if (cancelled) return false;
-      const page = await compat.events(resolved, { after: cursor, limit: REPLAY_PAGE });
+      const page = await compat.events(resolved, { after: cursor, limit: REPLAY_PAGE, readerId });
       if (cancelled) return false;
       for (const event of page.events) deliver(event, true);
       if (page.events.length < REPLAY_PAGE) break;
     }
     if (cancelled) return false;
-    detach = compat.subscribe(resolved, cursor, (events) => {
-      for (const event of events) deliver(event, false);
-    });
+    detach = compat.subscribe(
+      resolved,
+      cursor,
+      (events) => {
+        for (const event of events) deliver(event, false);
+      },
+      { readerId }
+    );
     if (cancelled) {
       // Cancelled while the last replay page was in flight: release the tail
       // this call just created instead of leaking it past the dead socket.
@@ -547,17 +552,16 @@ export function registerCollaborationWebSockets(
   app: FastifyInstance,
   options: CollaborationWebSocketOptions
 ): void {
-  const { compat, monitor, kickExecution, tenantId, workspaceId = 'default' } = options;
+  const { compat, monitor, kickExecution, workspaceId = 'default' } = options;
   /**
-   * Resolve a wire handle under THIS connection's tenant — the principal's
-   * tenant when identity verified, the deployment tenant for the
-   * trusted-local profile. Null is the honest unknown handle.
+   * Resolve a wire handle only under the verified principal's tenant.
+   * A missing tenant or unknown handle fails closed.
    */
   const resolveHandle = async (
     principalTenantId: string | null,
     handle: string
   ): Promise<LegacyCollaborationHandle | null> => {
-    const tenant = principalTenantId ?? tenantId;
+    const tenant = principalTenantId;
     if (!tenant) return null;
     return compat.resolve(tenant, handle);
   };
@@ -567,7 +571,7 @@ export function registerCollaborationWebSockets(
     resolved?: LegacyCollaborationHandle
   ): Promise<boolean> => {
     const principal = request.sessionPrincipal;
-    if (!principal) return options.sessionRevalidation === undefined;
+    if (!principal) return false;
     const found = resolved ?? (await resolveHandle(principal.user.tenantId, collaborationId));
     if (!found) return false;
     const workspace =
@@ -618,9 +622,8 @@ export function registerCollaborationWebSockets(
   };
 
   /**
-   * Connection-lifetime session watchdog, or null for trusted-local
-   * connections — the legacy profile stays ungated and carries no
-   * revalidation timer at all.
+   * Connection-lifetime session watchdog, or null when the composition has
+   * no revalidation hook. Principal and membership checks remain mandatory.
    *
    * Fail closed: when the revalidation hook is wired (identity active) but a
    * connection arrives without its session token, the connection's
@@ -677,7 +680,10 @@ export function registerCollaborationWebSockets(
     for (const channel of live) channel.close(1001, 'server shutdown');
   });
 
-  const parseCursor = (raw: string | undefined): number | null => {
+  const parseCursor = (raw: unknown): number | null => {
+    // Runtime commands carry JSON numbers; channel query strings carry text.
+    if (typeof raw === 'number') return Number.isSafeInteger(raw) && raw >= 0 ? raw : null;
+    if (raw !== undefined && typeof raw !== 'string') return null;
     if (raw === undefined || raw === '') return 0;
     if (!/^\d{1,10}$/.test(raw)) return null;
     return Number(raw);
@@ -698,6 +704,10 @@ export function registerCollaborationWebSockets(
     const offered = offeredProtocols(request.headers['sec-websocket-protocol']);
     const channel = track(socket);
     if (!channel) return;
+    if (!request.raw.sessionPrincipal) {
+      channel.close(1008, 'authentication required');
+      return;
+    }
     if (!collaborationId || afterSequence === null || !offered.includes(CHANNEL_PROTOCOL)) {
       channel.close(1008, 'invalid collaboration channel request');
       return;
@@ -731,30 +741,36 @@ export function registerCollaborationWebSockets(
       // different stamp closes with 'membership changed' so the client
       // re-syncs under the new policy instead of trusting the old view.
       const admittedStamp = await membershipStamp(request.raw, collaborationId, resolved);
-      const tail = tailEvents(compat, resolved, afterSequence, (event) => {
-        channel.serialize(async () => {
-          if (!(await canRead(request.raw, collaborationId))) {
-            channel.close(1008, 'membership revoked');
-            return;
-          }
-          if ((await membershipStamp(request.raw, collaborationId)) !== admittedStamp) {
-            channel.close(1008, 'membership changed');
-            return;
-          }
-          // The legacy client drops any frame whose actor is absent.
-          channel.send(
-            JSON.stringify({
-              eventId: `${event.collaborationId}:${event.seq}`,
-              collaborationId: event.collaborationId,
-              sequence: event.seq,
-              type: event.type,
-              actor: event.actor,
-              payload: event.payload,
-              occurredAt: event.occurredAt.toISOString()
-            })
-          );
-        });
-      });
+      const tail = tailEvents(
+        compat,
+        resolved,
+        afterSequence,
+        request.raw.sessionPrincipal?.user.id,
+        (event) => {
+          channel.serialize(async () => {
+            if (!(await canRead(request.raw, collaborationId))) {
+              channel.close(1008, 'membership revoked');
+              return;
+            }
+            if ((await membershipStamp(request.raw, collaborationId)) !== admittedStamp) {
+              channel.close(1008, 'membership changed');
+              return;
+            }
+            // The legacy client drops any frame whose actor is absent.
+            channel.send(
+              JSON.stringify({
+                eventId: `${event.collaborationId}:${event.seq}`,
+                collaborationId: event.collaborationId,
+                sequence: event.seq,
+                type: event.type,
+                actor: event.actor,
+                payload: event.payload,
+                occurredAt: event.occurredAt.toISOString()
+              })
+            );
+          });
+        }
+      );
       if (!subscriptions.add(collaborationId, tail.unsubscribe)) {
         // The socket died while the handle was resolving; unwind the tail
         // this handler created instead of leaking it.
@@ -772,18 +788,20 @@ export function registerCollaborationWebSockets(
     const offered = offeredProtocols(request.headers['sec-websocket-protocol']);
     const channel = track(socket);
     if (!channel) return;
+    if (!request.raw.sessionPrincipal) {
+      channel.close(1008, 'authentication required');
+      return;
+    }
     if (!offered.includes(RUNTIME_PROTOCOL)) {
       channel.close(1002, 'subprotocol not accepted');
       return;
     }
-    // Verified at upgrade by the arbiter when identity is active; the trusted
-    // local profile falls back to the legacy placeholder author.
+    // The upgrade arbiter must supply a verified principal; no placeholder actor.
     const principal = request.raw.sessionPrincipal;
-    const actorId = principal?.user.id ?? 'legacy-web';
-    const connectionTenantId = principal?.user.tenantId ?? null;
-    // Connection-lifetime revocation: null on trusted-local connections, which
-    // keep the legacy ungated semantics with no timers and no checks. With
-    // identity active, null means the connection was rejected (closed 1011).
+    const actorId = principal.user.id;
+    const connectionTenantId = principal.user.tenantId;
+    // With revalidation configured, a missing watch means rejection (1011).
+    // Otherwise the explicit principal/membership gates remain in force.
     const sessionWatch = startSessionWatch(
       channel,
       request.raw.sessionToken,
@@ -803,14 +821,13 @@ export function registerCollaborationWebSockets(
     /**
      * Role gate (S2), same matrix as the compat REST routes. With a
      * verified session the command actor must be an active member whose
-     * role admits the action; trusted-local connections (no identity) stay
-     * ungated.
+     * role admits the action. No anonymous command lane exists.
      */
     const gateAction = async (
       resolved: LegacyCollaborationHandle,
       action: LegacyCollaborationAction
     ): Promise<string | null> => {
-      if (!principal) return null;
+      if (!principal) return 'authentication required';
       const workspace =
         resolved.disposition === 'translated'
           ? resolved.session.workspaceId
@@ -901,7 +918,7 @@ export function registerCollaborationWebSockets(
     ): Promise<void> => {
       const payload: Record<string, unknown> = { ...event.payload };
       const runId = text(payload['runId']);
-      if (runId) {
+      if (runId && (await compat.canReadHistoricalSnapshot(resolved, principal?.user.id))) {
         let projected = replayRunViews?.get(runId);
         if (!projected) {
           projected = compat.runView(resolved, runId);
@@ -961,7 +978,13 @@ export function registerCollaborationWebSockets(
           await forwardEvent(resolved, event, replay ? replayRunViews : undefined);
         });
       if (!subscriptions.has(collaborationId)) {
-        const tail = tailEvents(compat, resolved, afterSequence, emit);
+        const tail = tailEvents(
+          compat,
+          resolved,
+          afterSequence,
+          request.raw.sessionPrincipal?.user.id,
+          emit
+        );
         if (!subscriptions.add(collaborationId, tail.unsubscribe)) {
           tail.unsubscribe();
           return 'limit';
@@ -974,7 +997,11 @@ export function registerCollaborationWebSockets(
       // the client drops rows at or below its own cursor.
       let cursor = afterSequence;
       for (;;) {
-        const page = await compat.events(resolved, { after: cursor, limit: REPLAY_PAGE });
+        const page = await compat.events(resolved, {
+          after: cursor,
+          limit: REPLAY_PAGE,
+          readerId: request.raw.sessionPrincipal?.user.id
+        });
         for (const event of page.events) {
           if (event.seq > cursor) {
             emit(event, true);
@@ -1137,7 +1164,7 @@ export function registerCollaborationWebSockets(
         const results: Array<{ collaborationId: string; subscribed: boolean }> = [];
         for (const sub of subs) {
           const subId = text(sub['collaborationId']).trim();
-          const after = parseCursor(text(sub['afterSequence']) || undefined) ?? 0;
+          const after = parseCursor(sub['afterSequence']) ?? 0;
           const outcome = subId ? await replayAndTail(subId, after) : 'missing';
           results.push({ collaborationId: subId, subscribed: outcome === 'ok' });
         }
@@ -1156,7 +1183,7 @@ export function registerCollaborationWebSockets(
           ack(command, { collaborationId, subscribed: false });
           return;
         }
-        const after = parseCursor(text(payload['afterSequence']) || undefined) ?? 0;
+        const after = parseCursor(payload['afterSequence']) ?? 0;
         const outcome = await replayAndTail(collaborationId, after);
         if (outcome === 'missing') {
           rejectCommand(command, 'collaboration_not_found', 'no such collaboration');
@@ -1217,13 +1244,11 @@ export function registerCollaborationWebSockets(
           // run.start and message.send share the same session-bound,
           // idempotent first-turn admission. The deterministic legacy dedup
           // alias makes a retried first turn converge on ONE session.
-          const identity = principal
-            ? `${principal.user.tenantId}:${principal.user.id}`
-            : `trusted-local:${actorId}`;
+          const identity = `${principal.user.tenantId}:${principal.user.id}`;
           const characters = Array.from(prompt);
           const title = characters.length > 42 ? `${characters.slice(0, 42).join('')}…` : prompt;
           const minted = await compat.mintImplicit({
-            tenantId: principal?.user.tenantId ?? tenantId,
+            tenantId: principal.user.tenantId,
             workspaceId,
             ownerId: actorId,
             identityKey: identity,
@@ -1243,17 +1268,11 @@ export function registerCollaborationWebSockets(
           rejectCommand(command, 'forbidden', deniedSubmit);
           return;
         }
-        // Unified admission represents the submitting user: an authenticated
-        // principal (already membership-gated by gateAction above) by their
-        // own id, the trusted-local placeholder by the session OWNER — the
-        // S03 membership gate admits roster principals only, and 'legacy-web'
-        // is never on one. Readonly handles retire inside submitRun before
-        // any admission, so their actor stays the untranslated id.
+        // Unified admission acts as the verified, membership-gated user.
         const submitted = await compat.submitRun(resolved, {
           requestKey,
           prompt,
-          actorId:
-            principal || resolved.disposition !== 'translated' ? actorId : resolved.session.ownerId
+          actorId
         });
         if (submitted.outcome === 'retired') {
           rejectCommand(
@@ -1445,11 +1464,7 @@ export function registerCollaborationWebSockets(
         const submitted = await compat.submitRun(resolved, {
           requestKey,
           prompt: appendText,
-          // Same representation rule as run.start: authenticated principals by
-          // id, trusted-local by the session owner (S03 roster gate); readonly
-          // handles retire inside submitRun before any admission.
-          actorId:
-            principal || resolved.disposition !== 'translated' ? actorId : resolved.session.ownerId,
+          actorId,
           // Mode-faithful semantics: auto keeps the mainline-advance meaning
           // (idle → scheduled, busy → queued); an explicit queue append stays
           // queued for the scheduler, never an eager run intent.

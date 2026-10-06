@@ -3,6 +3,7 @@
 > **统一入口：** 产品流程、自动配置补齐、持续同步、共享及协作、工程交付与验收以[多端统一产品及实施规格](2026-09-22-multi-device-product-spec.md)为准。本篇保留为专题依据；此前分轮追加的优先级或阶段描述与统一规格冲突时不再生效。
 >
 > **2026-10-01 已被取代的条目（正文保留为历史依据，实施时不得照做）：**
+>
 > - 1.1 节“优先复用现有 collaboration 的成员、消息、运行和共享上下文”、第 4 节“适配 Agent conversation/协作会话”和源码依据中的 `packages/collaboration`、`collaboration-ws.ts`：改为统一 Session（participants / admission / events / delegation），见 [Harness Session 总设计](2026-09-29-harness-session-system-design.md)。
 > - “官方 Cordis 受信插件”：改为仓库本地内核与 `packages/plugins` 预注册装配。
 > - “原 `src/client` 保持不变”：统一 Session 范围内允许按 `CLAUDE.md` 调整数据流。

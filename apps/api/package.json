@@ -17,6 +17,7 @@
     "@keeco/channels": "0.1.0",
     "@keeco/config": "0.1.0",
     "@keeco/contracts": "0.1.0",
+    "@keeco/credentials": "0.1.0",
     "@keeco/document": "0.1.0",
     "@keeco/execution-plane": "0.1.0",
     "@keeco/identity": "0.1.0",

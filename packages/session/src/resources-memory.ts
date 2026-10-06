@@ -73,6 +73,9 @@ export class InMemorySessionResourceStore
       sourceRef: input.sourceRef,
       audience: input.audience,
       ...(input.sourceInputSeq !== undefined ? { sourceInputSeq: input.sourceInputSeq } : {}),
+      ...(input.answeringInputSeq !== undefined
+        ? { answeringInputSeq: input.answeringInputSeq }
+        : {}),
       linkedAt: input.now.toISOString(),
       unlinkedAt: null
     };
@@ -187,6 +190,7 @@ export class InMemorySessionResourceStore
     components: SessionSurface['components'];
     sourceCallId?: string;
     sourceInputSeq?: number;
+    answeringInputSeq?: number;
     audience?: SessionSurface['audience'];
     actions: SessionSurface['actions'];
     now: Date;
@@ -207,6 +211,7 @@ export class InMemorySessionResourceStore
       components: row.components,
       ...(row.sourceCallId !== undefined ? { sourceCallId: row.sourceCallId } : {}),
       ...(row.sourceInputSeq !== undefined ? { sourceInputSeq: row.sourceInputSeq } : {}),
+      ...(row.answeringInputSeq !== undefined ? { answeringInputSeq: row.answeringInputSeq } : {}),
       audience: row.audience ?? 'members',
       actions: row.actions
     } satisfies SessionSurface & { tenantId: string };
@@ -336,6 +341,7 @@ export class InMemorySessionResourceStore
     items: DeliveryManifest['items'];
     targets: DeliveryManifest['targets'];
     sourceInputSeq?: number | null;
+    answeringInputSeq?: number | null;
     now: Date;
   }): Promise<DeliveryManifest> {
     const existing = this.manifests.get(row.manifestId);
@@ -354,6 +360,7 @@ export class InMemorySessionResourceStore
       tenantId: row.tenantId,
       sessionId: row.sessionId,
       sourceInputSeq: row.sourceInputSeq ?? null,
+      answeringInputSeq: row.answeringInputSeq ?? null,
       items: row.items,
       targets: row.targets,
       status: 'draft' as const,

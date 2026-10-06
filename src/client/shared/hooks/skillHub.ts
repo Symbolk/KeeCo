@@ -124,11 +124,15 @@ export function useSkillHubUseFacts(
  *  version's package) then confirm (re-download + digest equality). */
 export function useSkillHubAcquisition() {
   const queryClient = useQueryClient();
-  const preview = useMutation<SkillHubAcquisitionPreview, ApiError, {
-    sourceKey: string;
-    remoteAssetId: string;
-    version: string;
-  }>({
+  const preview = useMutation<
+    SkillHubAcquisitionPreview,
+    ApiError,
+    {
+      sourceKey: string;
+      remoteAssetId: string;
+      version: string;
+    }
+  >({
     mutationFn: async (input) => unwrap(await skillHubApi.previewAcquisition(input))
   });
   const confirm = useMutation<
@@ -148,11 +152,15 @@ export function useSkillHubAcquisition() {
 }
 
 export function useRecordSkillDiscovery() {
-  return useMutation<{ result: 'created' | 'replayed' }, ApiError, {
-    skillId: string;
-    revisionId?: string;
-    sessionId?: string;
-  }>({
+  return useMutation<
+    { result: 'created' | 'replayed' },
+    ApiError,
+    {
+      skillId: string;
+      revisionId?: string;
+      sessionId?: string;
+    }
+  >({
     mutationFn: async (input) => unwrap(await skillHubApi.recordDiscovery(input))
   });
 }

@@ -12,6 +12,7 @@ import {
   OutboundService,
   type OutboundOptions
 } from './outbound.js';
+import type { ChannelContent } from './content.js';
 
 /**
  * Channel run completion (P15 batch 2), ported from the legacy Go
@@ -26,6 +27,7 @@ export interface RunOutcome {
   readonly state: string;
   readonly answer: string;
   readonly failureCode: string;
+  readonly content?: ChannelContent;
 }
 
 /** Legacy RunLaunchRequest: one admitted channel run plus provider routing. */
@@ -110,7 +112,10 @@ export class OutboundRunCompletion implements RunCompletion {
       accountId: request.accountId,
       providerConversation: request.providerConversation,
       kind,
-      text
+      text,
+      ...((outcome.state === 'succeeded' || outcome.state === 'partial') && outcome.content
+        ? { content: outcome.content }
+        : {})
     });
     return true;
   }

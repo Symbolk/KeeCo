@@ -16,6 +16,7 @@ import {
   applyModelResponse,
   applyToolReceipts,
   prepareToolInput,
+  coerceToolArguments,
   receiptAdvances,
   recoveryDecision,
   retryDecision,
@@ -150,6 +151,29 @@ describe('domain rules', () => {
     expect(validateToolArguments(schema, { count: 3 })).toContain('required');
     expect(validateToolArguments(schema, { text: 42 })).toContain('text');
     expect(validateToolArguments(schema, { text: 'hi', count: 'many' })).toContain('count');
+    expect(validateToolArguments(schema, { text: 'hi', count: 'many' })).toContain(
+      'Supply correct parameters before retrying'
+    );
+    const coerced = coerceToolArguments(
+      {
+        type: 'object',
+        properties: {
+          count: { type: 'integer' },
+          ready: { type: 'boolean' },
+          commands: { type: 'array' }
+        }
+      },
+      { count: '3', ready: 'true', commands: '[{"type":"insertSlide"}]', note: 'kept' }
+    );
+    expect(coerced).toEqual({
+      count: 3,
+      ready: true,
+      commands: [{ type: 'insertSlide' }],
+      note: 'kept'
+    });
+    expect(
+      validateToolArguments({ type: 'object', properties: { count: { type: 'integer' } } }, coerced)
+    ).toBeNull();
   });
 });
 

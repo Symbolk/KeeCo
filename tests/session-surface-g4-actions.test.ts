@@ -213,7 +213,10 @@ describe('G4 surface actions reuse their owners (WRITTEN, NOT RUN)', () => {
       baseDataRevision: admitted.revision,
       params: { forkSessionId, note: '采纳这一版' }
     });
-    expect(first).toMatchObject({ outcome: 'accepted', inputRef: `branch:${forkSessionId}:adopted` });
+    expect(first).toMatchObject({
+      outcome: 'accepted',
+      inputRef: `branch:${forkSessionId}:adopted`
+    });
 
     // Same token replays the recorded outcome; the event log stays at one row.
     const replay = await w.surfaces.act(scope, owner, admitted.surfaceId, {
@@ -454,9 +457,13 @@ describe('G4 surface actions reuse their owners (WRITTEN, NOT RUN)', () => {
       baseDataRevision: admitted.revision,
       params
     });
-    expect(result).toMatchObject({ outcome: 'accepted', inputRef: 'validation:document:report:v1' });
-    expect(await w.resources.validation({ tenantId: TENANT }, sessionId, 'document:report', 'v1'))
-      .toMatchObject({ state: 'verified' });
+    expect(result).toMatchObject({
+      outcome: 'accepted',
+      inputRef: 'validation:document:report:v1'
+    });
+    expect(
+      await w.resources.validation({ tenantId: TENANT }, sessionId, 'document:report', 'v1')
+    ).toMatchObject({ state: 'verified' });
 
     // A second token with the SAME semantic validation converges on one row
     // (deterministic event id), a different state is a new fact.

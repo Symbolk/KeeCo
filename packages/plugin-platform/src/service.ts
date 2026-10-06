@@ -469,7 +469,7 @@ export class PluginPlatformService {
       version: input.version,
       digest: input.digest,
       kind: input.kind,
-      trust: input.trust ?? 'untrusted',
+      trust: 'untrusted',
       manifest: input.manifest ?? {},
       dependencies: input.dependencies ?? [],
       status: 'available',

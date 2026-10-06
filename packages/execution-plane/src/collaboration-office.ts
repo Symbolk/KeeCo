@@ -331,6 +331,20 @@ function safeFailureCode(cause: unknown): string {
   return 'office_unavailable';
 }
 
+/** Argument guidance is returned to the model. Other failures stay on their code. */
+function failureMessage(cause: unknown, code: string): string {
+  if (
+    !(cause instanceof OfficeServiceError) ||
+    (cause.code !== 'invalid_request' && !(cause instanceof OfficeArgumentError))
+  )
+    return code;
+  const message = cause.message.replace(/\s+/g, ' ').trim();
+  if (!message || message === cause.code) return code;
+  const retry = 'Supply correct parameters before retrying.';
+  const guided = message.includes(retry) ? message : `${message.replace(/[.]+$/, '')}. ${retry}`;
+  return guided.length > 500 ? guided.slice(0, 500) : guided;
+}
+
 function validInvocation(value: unknown): value is InvocationContext {
   if (!isRecord(value) || !isRecord(value['principal']) || !isRecord(value['tool'])) return false;
   const principal = value['principal'];
@@ -684,7 +698,7 @@ export function createSessionOfficeTarget(
         return {
           ...base,
           outcome: 'failed',
-          error: { code, message: cause instanceof OfficeArgumentError ? cause.message : code },
+          error: { code, message: failureMessage(cause, code) },
           effectReport: {
             sideEffect: capability.sideEffectForInput!(command.input),
             completed: false

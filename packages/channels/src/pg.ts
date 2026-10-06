@@ -101,37 +101,46 @@ export class PgOutboundStore implements OutboundStore {
 
   /** Legacy claimDueChannelOutboundSQL: atomic lease with SKIP LOCKED. */
   async claimDue(now: Date, batchSize: number, staleBefore: Date): Promise<OutboundMessage[]> {
+    // An expired send may already have reached the provider. Record uncertainty;
+    // it is not safe to turn it back into a send without provider reconciliation.
+    await this.pool.query(`UPDATE channel_outbound_messages SET state='dead', updated_at=$1,
+        last_failure_code=CASE WHEN state='delivering' THEN 'delivery_outcome_unknown' ELSE 'retry_budget_exhausted' END
+      WHERE keeco_owns_execution(execution_scope) AND
+        ((state='delivering' AND updated_at<$2) OR (state='pending' AND attempt_count>=max_attempts))`,
+      [now, staleBefore]);
     const result = await this.pool.query<OutboundRow>(
-      `UPDATE channel_outbound_messages SET state=$3, attempt_count=attempt_count+1, updated_at=$1
+      `UPDATE channel_outbound_messages SET state=$2, attempt_count=attempt_count+1, updated_at=$1
        WHERE id IN (
          SELECT id FROM channel_outbound_messages
-         WHERE (state=$4 AND next_attempt_at<=$1)
-            OR (state=$3 AND updated_at<$2)
-         ORDER BY next_attempt_at LIMIT $5
+         WHERE keeco_owns_execution(execution_scope) AND state=$3 AND next_attempt_at<=$1
+           AND attempt_count<max_attempts
+         ORDER BY next_attempt_at LIMIT $4
          FOR UPDATE SKIP LOCKED
        ) RETURNING ${OUTBOUND_COLUMNS}`,
-      [now, staleBefore, 'delivering', 'pending', batchSize]
+      [now, 'delivering', 'pending', batchSize]
     );
     return result.rows.map(toOutbound);
   }
 
   /** Legacy markChannelOutboundSentSQL. */
-  async markSent(id: string, sentAt: Date): Promise<void> {
+  async markSent(id: string, sentAt: Date, attemptCount?: number): Promise<void> {
     await this.pool.query(
       `UPDATE channel_outbound_messages SET state=$3, sent_at=$2, updated_at=$2
-       WHERE id=$1 AND state=$4`,
-      [id, sentAt, 'sent', 'delivering']
+       WHERE id=$1 AND state=$4 AND keeco_owns_execution(execution_scope)
+         AND ($5::int IS NULL OR attempt_count=$5)`,
+      [id, sentAt, 'sent', 'delivering', attemptCount ?? null]
     );
   }
 
   /** Legacy markChannelOutboundFailedSQL. */
-  async markFailed(id: string, failureCode: string, retryAt: Date, dead: boolean): Promise<void> {
+  async markFailed(id: string, failureCode: string, retryAt: Date, dead: boolean, attemptCount?: number): Promise<void> {
     await this.pool.query(
       `UPDATE channel_outbound_messages SET
          state=CASE WHEN $4 THEN $5 ELSE $6 END,
          last_failure_code=$2, next_attempt_at=$3, updated_at=$3
-       WHERE id=$1 AND state=$7`,
-      [id, failureCode, retryAt, dead, 'dead', 'pending', 'delivering']
+       WHERE id=$1 AND state=$7 AND keeco_owns_execution(execution_scope)
+         AND ($8::int IS NULL OR attempt_count=$8)`,
+      [id, failureCode, retryAt, dead, 'dead', 'pending', 'delivering', attemptCount ?? null]
     );
   }
 }
@@ -221,8 +230,8 @@ export class PgRunCompletionRouteStore implements RunCompletionRouteStore {
          state=$3, fence_token=fence_token+1, updated_at=$1
        WHERE run_id IN (
          SELECT run_id FROM channel_run_completion_routes
-         WHERE (state=$4 AND next_check_at<=$1)
-            OR (state=$3 AND updated_at<$2)
+         WHERE keeco_owns_execution(execution_scope) AND ((state=$4 AND next_check_at<=$1)
+            OR (state=$3 AND updated_at<$2))
          ORDER BY next_check_at, run_id LIMIT $5
          FOR UPDATE SKIP LOCKED
        ) RETURNING ${ROUTE_COLUMNS}`,

@@ -41,3 +41,5 @@ export * from './session-run-port.js';
 // definitions, trusted invocation binding, prompt contributors, agent loop.
 export * from './harness/index.js';
 export { sanitizeSnapshot } from '@keeco/harness';
+
+export * from './session-title-generation.js';

@@ -30,6 +30,11 @@ RUN npm ci
 COPY public public
 COPY migrations migrations
 COPY deploy/container.yaml deploy/container.yaml
+COPY deploy/Dockerfile deploy/Dockerfile
+COPY .dockerignore .dockerignore
+COPY scripts/release-manifest.mjs scripts/release-manifest.mjs
+COPY release-manifest.json release-manifest.json
+RUN node scripts/release-manifest.mjs --verify-source
 # Build server + client, prune dev dependencies, then remove workspace
 # symlinks that would dangle in the runtime stage: the runtime copies
 # node_modules/apps/packages/dist/migrations/deploy but NOT src/ or vendor/,
@@ -38,6 +43,8 @@ COPY deploy/container.yaml deploy/container.yaml
 # exists inside the copied roots (verified again inside the running container
 # during delivery).
 RUN npm run build && npm prune --omit=dev && node -e "const fs=require('node:fs'),p=require('node:path');const base=process.cwd();const roots=['node_modules','apps','packages','dist','migrations','deploy','package.json','package-lock.json'].map((r)=>p.resolve(base,r));const allowed=(t)=>roots.some((r)=>t===r||t.startsWith(r+p.sep));const walk=(dir)=>{let entries;try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}for(const e of entries){const full=p.join(dir,e.name);if(e.isSymbolicLink()){let target;try{target=p.resolve(p.dirname(full),fs.readlinkSync(full))}catch{target=''}if(!target||!fs.existsSync(target)||!allowed(target)){fs.rmSync(full);console.log('removed link',full)}}else if(e.isDirectory()){walk(full)}}};walk(p.join(base,'node_modules'));walk(p.join(base,'apps'));walk(p.join(base,'packages'))"
+
+RUN node scripts/release-manifest.mjs
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
@@ -52,10 +59,11 @@ COPY --from=build --chown=node:node /app/packages ./packages
 COPY --from=build --chown=node:node /app/dist ./dist
 COPY --from=build --chown=node:node /app/migrations ./migrations
 COPY --from=build --chown=node:node /app/deploy/container.yaml ./deploy/container.yaml
+COPY --from=build --chown=node:node /app/release-manifest.json ./release-manifest.json
 USER node
 EXPOSE 4310
 # /health/live is process truth; /health/ready reports database state and is
 # expected to answer 503 (fail closed) when started without a database.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:4310/health/live').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:4310/health/ready').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 CMD ["node", "apps/api/dist/index.js", "--config", "deploy/container.yaml"]

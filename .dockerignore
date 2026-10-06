@@ -10,8 +10,11 @@
 !package.json
 !package-lock.json
 !.npmrc
+!.dockerignore
 !tsconfig.json
 !tsconfig.base.json
+!release-manifest.json
+!scripts
 
 # 3) Trees the build actually consumes.
 !apps

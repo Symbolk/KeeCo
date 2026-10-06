@@ -19,9 +19,12 @@ export interface AddressResolver {
   resolve(host: string, signal: AbortSignal): Promise<string[]>;
 }
 export class DNSAddressResolver implements AddressResolver {
+  constructor(private readonly servers: readonly string[] = []) {}
+
   async resolve(host: string, signal: AbortSignal): Promise<string[]> {
     signal.throwIfAborted();
     const resolver = new Resolver({ timeout: 2000, tries: 2 });
+    if (this.servers.length) resolver.setServers([...this.servers]);
     const abort = (): void => resolver.cancel();
     signal.addEventListener('abort', abort, { once: true });
     try {

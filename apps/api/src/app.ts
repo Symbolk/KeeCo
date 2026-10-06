@@ -1,3 +1,5 @@
+import { sessionActivityIsSettled } from './session-activity-read.js';
+import { SharedSessionPreviewHub } from './shared-session-preview.js';
 import {
   PgDocumentCollaboration,
   registerDocumentCollaborationRoutes
@@ -95,6 +97,7 @@ import { systemStatusSchema, type SystemStatus } from '@keeco/contracts';
 import {
   createPool,
   databaseStatus,
+  releaseIdentity,
   InMemoryObjectStore,
   S3ObjectStore,
   type ObjectStore
@@ -134,6 +137,7 @@ import {
   QueuedRunClaimError,
   scanBridgeRecoverableRuns,
   SessionAdvance,
+  SessionTitleGeneration,
   PgSessionModelMessages,
   PgSessionArtifacts,
   sessionModelMessageItemId,
@@ -515,9 +519,10 @@ import {
   SessionGoalContinuation,
   SessionItemProjection,
   SessionParticipants,
-  SessionPreviewHub,
   SessionResources,
   SessionService,
+  SessionTitles,
+  firstInputTextOf,
   SessionContextService,
   SessionSurfaces,
   createSessionSurfaceHandlers,
@@ -540,7 +545,7 @@ import {
 import { createAgentRunSessionExecutionPort, registerSessionRoutes } from './sessions.js';
 import { createSessionKnowledgePort } from '@keeco/execution-plane';
 import { registerSessionEventRoutes } from './session-events.js';
-import { hydrateSessionItems } from './session-item-hydration.js';
+import { hydratePgSessionItems } from './session-item-hydration.js';
 import { registerSessionSurfaceRoutes } from './session-surfaces.js';
 import { registerSessionGoalRoutes } from './session-goals.js';
 import { registerSessionSkillRoutes } from './session-skills.js';
@@ -727,7 +732,7 @@ async function buildAppCore(
           name: 'connection.failed',
           message: 'Database connection failed; details withheld'
         });
-      })
+      }, config.runtime.authority)
     : null;
   if (pool) startupCleanup.ownPool(() => pool.end());
   // F01 (§28.2): attach the production session-persistence backend BEFORE the
@@ -1246,7 +1251,7 @@ async function buildAppCore(
   // Product Session binding from the run ledger row (cached — a binding is
   // immutable) and drops frames for unbound runs: preview is opt-in by
   // binding, never fabricated.
-  const sessionPreviewHub = new SessionPreviewHub();
+  const sessionPreviewHub = new SharedSessionPreviewHub();
   const previewRunBindings = new Map<string, string | null>();
   const sessionPreviewPort: SessionPreviewPort | undefined = pool
     ? {
@@ -2545,6 +2550,8 @@ async function buildAppCore(
       })
     : null;
   if (redisConnection) startupCleanup.borrow('redis', () => redisConnection.close());
+  // Transient previews stay with the accepting API. Shared durable events
+  // remain readable; Redis does not implicitly route execution output.
   const rateWindows = redisConnection
     ? createRateLimiter(redisConnection, new RedisNamespace(config.redis!.keyPrefix))
     : pool
@@ -4432,7 +4439,9 @@ async function buildAppCore(
     const infrastructureRelease = await Promise.allSettled([
       releaseOwner('cordis-runtime', () => runtime.close()),
       releaseOwner('sandbox', () => sandbox?.close()),
-      releaseOwner('redis', () => redisConnection?.close())
+      releaseOwner('redis', async () => {
+        await redisConnection?.close();
+      })
     ]);
     const resourcesReleased =
       preCloseErrors.length === 0 &&
@@ -4484,7 +4493,7 @@ async function buildAppCore(
     const memory = process.memoryUsage();
     return systemStatusSchema.parse({
       name: 'KeeCo',
-      version: '0.1.0',
+      version: await releaseIdentity(),
       profile: 'foundation',
       ui: devUi ? 'dev-proxy' : hasUI ? 'bundled' : 'not-imported',
       ready: (database === 'ready' || database === 'disabled') && admissionReady,
@@ -4676,7 +4685,7 @@ async function buildAppCore(
       const current = await status();
       return reply
         .code(current.ready ? 200 : 503)
-        .send({ ready: current.ready, database: current.database });
+        .send({ ready: current.ready, database: current.database, release: current.version });
     });
     app.get('/api/v1/system', async (request) => {
       monitor.record({
@@ -5049,12 +5058,58 @@ async function buildAppCore(
             ...(run.input.sessionContext
               ? { sourceInputSeq: run.input.sessionContext.sourceInputSeq }
               : {}),
+            ...(run.input.principal?.subject.kind === 'user' ? { principalUserId: run.input.principal.subject.id } : {}),
+            ...(run.binding?.model ? { modelIdentifier: run.binding.model.identifier } : {}),
             output: run.output,
             failure: run.failure
           };
         }
       };
+      const sessionTitles = new SessionTitles({
+        store: unifiedSessionStore,
+        firstInputText: firstInputTextOf(unifiedSessionAdmission)
+      });
+      const sessionTitleGeneration = sessionModelCall
+        ? new SessionTitleGeneration({
+            titles: sessionTitles,
+            store: unifiedSessionStore,
+            admission: unifiedSessionAdmission,
+            complete: async ({
+              tenantId,
+              userId,
+              modelIdentifier,
+              instruction,
+              prompt,
+              signal
+            }) => {
+              const response = await sessionModelCall({
+                tenantId,
+                userId,
+                modelIdentifier,
+                generate: {
+                  transcript: [{ role: 'user', content: prompt }],
+                  tools: [],
+                  instructions: [instruction],
+                  stream: false,
+                  signal
+                }
+              });
+              return typeof response.content === 'string' ? response.content : null;
+            },
+            onError: (sessionId, error) =>
+              monitor.record({
+                layer: 'L3',
+                level: 'warn',
+                component: 'session',
+                name: 'session_title.generation_failed',
+                message: error instanceof Error ? error.message : 'title generation failed',
+                sessionId
+              } as Parameters<typeof monitor.record>[0])
+          })
+        : undefined;
+      if (sessionTitleGeneration) app.addHook('onClose', () => sessionTitleGeneration.close());
       const sessionAdvance = new SessionAdvance({
+        ...(sessionTitleGeneration ? { titles: sessionTitleGeneration } : {}),
         service: unifiedSessions,
         admission: unifiedSessionAdmission,
         store: unifiedSessionStore,
@@ -5082,6 +5137,7 @@ async function buildAppCore(
           } as Parameters<typeof monitor.record>[0])
       });
       registerSessionRoutes(app, {
+        titles: sessionTitles,
         context: new SessionContextService({
           store: unifiedSessionStore,
           admission: unifiedSessionAdmission,
@@ -5117,8 +5173,10 @@ async function buildAppCore(
         reader: sessionEventReader,
         projection: sessionItemProjection,
         hub: sessionPreviewHub,
-        refreshActivity: (tenantScope, sessionId) =>
-          sessionAdvance.refreshActivity(tenantScope, sessionId),
+        refreshActivity: async (tenantScope, sessionId) => {
+          if (!(await sessionActivityIsSettled(pool, tenantScope.tenantId, sessionId)))
+            await sessionAdvance.refreshActivity(tenantScope, sessionId);
+        },
         reconcileMessages: async (tenantScope, sessionId) => {
           await sessionMessages.reconcile(tenantScope, sessionId);
           await sessionArtifacts.reconcile(tenantScope, sessionId);
@@ -5144,18 +5202,9 @@ async function buildAppCore(
           );
         },
         hydrateItems: (scope, items) =>
-          hydrateSessionItems(scope, items, {
-            runs: runStore!,
-            ledger: apiRunLedger!,
+          hydratePgSessionItems(pool, scope, items, {
             admission: unifiedSessionAdmission,
-            resources: new PgSessionResourceStore(pool),
-            runBelongsToSession: async (runId, sessionId) =>
-              !!(
-                await pool.query(
-                  'SELECT 1 FROM agent_runs WHERE id=$1 AND tenant_id=$2 AND session_id=$3',
-                  [runId, scope.tenantId, sessionId]
-                )
-              ).rowCount
+            resources: new PgSessionResourceStore(pool)
           }),
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
@@ -5697,6 +5746,7 @@ async function buildAppCore(
     if (pool && secretsBox && nonModelUsage) {
       await composition.mount(
         webSearchRegistration({
+          dnsServers: config.websearch.dnsServers,
           store: new PgPolicyStore(pool, dbSchema),
           audit: new PgWebSearchAudit(pool, dbSchema),
           credentials: new BoundCredentialCodec(secretsBox),

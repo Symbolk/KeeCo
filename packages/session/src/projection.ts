@@ -136,6 +136,33 @@ const inputItemPayload = (row: SessionEventRow): Record<string, unknown> => {
   return payload;
 };
 
+/** Old event logs may embed the entire model transcript. Keep its ledger
+ * references in the timeline, just as current model call events do. */
+export function compactModelCallPayload(payload: Record<string, unknown>): Record<string, unknown> {
+  if (
+    payload['tool'] !== 'model.generate' ||
+    typeof payload['detail'] !== 'string' ||
+    typeof payload['callId'] !== 'string'
+  )
+    return payload;
+  try {
+    const detail: unknown = JSON.parse(payload['detail']);
+    if (!detail || typeof detail !== 'object' || Array.isArray(detail)) return payload;
+    return {
+      ...payload,
+      detail: JSON.stringify({
+        ...detail,
+        parameters: null,
+        output: null,
+        inputRef: `call:${payload['callId']}:input`,
+        outputRef: `call:${payload['callId']}:result`
+      })
+    };
+  } catch {
+    return payload;
+  }
+}
+
 /**
  * The folder itself. `advance` is the steady-state entry (fold whatever is
  * new); `rebuild` proves derivability by resetting and refolding from zero.
@@ -215,7 +242,7 @@ export class SessionItemProjection {
         parentItemId: typeof payload['parentItemId'] === 'string' ? payload['parentItemId'] : null,
         audience,
         throughSeq: row.seq,
-        payload
+        payload: kind === 'call' ? compactModelCallPayload(payload) : payload
       };
     }
     if (NOTICE_EVENT_TYPES.has(row.type)) {

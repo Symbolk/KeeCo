@@ -305,7 +305,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     }
   };
   const bootstrapPool = config.database
-    ? createPool(config.database, () => console.error('Database connection lost'))
+    ? createPool(config.database, () => console.error('Database connection lost'), config.runtime.authority)
     : null;
   // F01 (§28.2): the production session-persistence backend, attached BEFORE
   // any generation mounts (the lifecycle surface's remount below, and the

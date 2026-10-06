@@ -87,6 +87,7 @@ export type AcceptSubmissionResult =
   | { outcome: 'draft_invalid' }
   | { outcome: 'session_not_found' }
   | { outcome: 'session_not_writable' }
+  | { outcome: 'execution_service_conflict' }
   | { outcome: 'permission_denied' }
   | { outcome: 'target_settled' }
   | { outcome: 'control_revision_conflict' };
@@ -218,6 +219,9 @@ export interface SessionAdmissionStore {
   ): Promise<SubmissionStatusView | null>;
 
   accept(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult>;
+
+  /** Shared reads never grant execution to a different logical service. */
+  canExecuteSession?(scope: { tenantId: string }, sessionId: string): Promise<boolean>;
 
   getInput(
     scope: { tenantId: string },

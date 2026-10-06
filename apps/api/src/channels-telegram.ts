@@ -168,6 +168,7 @@ export async function sendTelegramMessage(
   let response: Response;
   try {
     response = await fetch(`${base}/bot${token}/sendMessage`, {
+      signal: AbortSignal.timeout(30_000),
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ chat_id: chatId, text })

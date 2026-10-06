@@ -69,9 +69,13 @@ async function consumeOpenAiSse(
   let reasoning = '';
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
   let finishRaw: string | undefined;
+  let done = false;
   let usage = usageFromUnknown(undefined, 'openai');
   for await (const frame of frames) {
-    if (frame.data === '[DONE]') break;
+    if (frame.data === '[DONE]') {
+      done = true;
+      break;
+    }
     const payload = parseJsonData(frame.data);
     if (!payload) continue;
     usage = usageFromUnknown(payload['usage'], 'openai') ?? usage;
@@ -96,8 +100,12 @@ async function consumeOpenAiSse(
         const fn = asRecord(call?.['function']);
         const index = typeof call?.['index'] === 'number' ? (call['index'] as number) : 0;
         const current = calls.get(index) ?? { id: '', name: '', arguments: '' };
-        if (typeof call?.['id'] === 'string') current.id = call['id'] as string;
-        if (typeof fn?.['name'] === 'string') current.name = restoreToolName(fn['name'] as string);
+        // Some compatible providers send empty identity fields on argument-only
+        // continuation chunks. They do not revoke the identity from the first
+        // chunk: clearing it here silently discards a complete tool call below.
+        if (typeof call?.['id'] === 'string' && call['id']) current.id = call['id'];
+        if (typeof fn?.['name'] === 'string' && fn['name'])
+          current.name = restoreToolName(fn['name']);
         if (typeof fn?.['arguments'] === 'string') current.arguments += fn['arguments'];
         calls.set(index, current);
         onDelta?.({
@@ -115,13 +123,17 @@ async function consumeOpenAiSse(
     .sort((a, b) => a[0] - b[0])
     .map(([, call]) => call)
     .filter((call) => call.id && call.name);
-  return settleTurn({
-    content: content || null,
-    ...(reasoning ? { reasoning } : {}),
-    toolCalls,
-    finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
-    ...(usage ? { usage } : {})
-  });
+  return settleTurn(
+    {
+      content: content || null,
+      ...(reasoning ? { reasoning } : {}),
+      toolCalls,
+      finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
+      ...(usage ? { usage } : {})
+    },
+    undefined,
+    done || finishRaw !== undefined
+  );
 }
 
 /** OpenAI Chat Completions adapter: Bearer auth, {base}/v1/chat/completions. */

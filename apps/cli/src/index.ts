@@ -6,6 +6,7 @@ import {
   migrate,
   acquireRuntimeAdmission,
   assertTrialEntrypoint,
+  assertReleaseSchema,
   RuntimeAdmissionError
 } from '@keeco/storage';
 import { PgRunStore } from '@keeco/agent-runtime';
@@ -125,9 +126,10 @@ async function main() {
   if (args[0] === 'acp') {
     assertTrialEntrypoint(config, 'acp');
     const admission = config.database
-      ? await acquireRuntimeAdmission(config.database, false, () => process.exit(1))
+      ? await acquireRuntimeAdmission(config.database, false, () => process.exit(1), config.runtime.authority)
       : null;
     try {
+      if (config.database) await assertReleaseSchema(config.database);
       await acpCommand(args.slice(1), config);
     } finally {
       await admission?.release();
@@ -137,9 +139,10 @@ async function main() {
   if (args[0] === 'worker') {
     assertTrialEntrypoint(config, 'worker');
     const admission = config.database
-      ? await acquireRuntimeAdmission(config.database, false, () => process.exit(1))
+      ? await acquireRuntimeAdmission(config.database, false, () => process.exit(1), config.runtime.authority)
       : null;
     try {
+      if (config.database) await assertReleaseSchema(config.database);
       await workerCommand(args.slice(1), config);
     } finally {
       await admission?.release();

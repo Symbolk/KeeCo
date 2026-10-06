@@ -349,8 +349,9 @@ export class PgSessionResourceStore
         await client.query('ROLLBACK');
         return 'rejected';
       }
-      const prior = await client.query<{ same: boolean; outcome: string }>(
-        `SELECT (tenant_id=$2 AND surface_id=$3 AND action_key=$4 AND draft_params=$5::jsonb) AS same, outcome
+      const prior = await client.query<{ same: boolean; outcome: string; local_execution: boolean }>(
+        `SELECT (tenant_id=$2 AND surface_id=$3 AND action_key=$4 AND draft_params=$5::jsonb) AS same, outcome,
+                keeco_owns_execution(execution_scope) AS local_execution
          FROM surface_action_executions WHERE action_token=$1`,
         [
           input.actionToken,
@@ -362,7 +363,7 @@ export class PgSessionResourceStore
       );
       if (prior.rows[0]) {
         await client.query('COMMIT');
-        return prior.rows[0].same && prior.rows[0].outcome === 'pending' ? 'claimed' : 'rejected';
+        return prior.rows[0].local_execution && prior.rows[0].same && prior.rows[0].outcome === 'pending' ? 'claimed' : 'rejected';
       }
       // bigint arrives from pg as a STRING — compare numerically or every
       // first action conflicts ("0" !== 0) and no claim ever succeeds.
@@ -413,7 +414,7 @@ export class PgSessionResourceStore
   async claimPendingActions(now: Date, limit: number): Promise<SurfaceActionClaim[]> {
     const result = await this.pool.query<ActionIntentRow>(
       `WITH batch AS (SELECT action_token FROM surface_action_executions
-         WHERE (outcome='pending' OR projected_at IS NULL) AND draft_params IS NOT NULL
+         WHERE keeco_owns_execution(execution_scope) AND (outcome='pending' OR projected_at IS NULL) AND draft_params IS NOT NULL
            AND executed_at<=$2 ORDER BY executed_at,action_token
          LIMIT $3 FOR UPDATE SKIP LOCKED)
        UPDATE surface_action_executions e SET executed_at=$1 FROM batch
@@ -535,7 +536,7 @@ export class PgSessionResourceStore
     const result = await this.pool.query<{ tenant_id: string; id: string; target_id: string }>(
       `SELECT m.tenant_id,m.id,t.target_id
       FROM session_delivery_manifests m CROSS JOIN LATERAL unnest(m.executing_targets) t(target_id)
-      WHERE m.status IN ('executing','partial','completed','failed') AND
+      WHERE keeco_owns_execution(m.execution_scope) AND m.status IN ('executing','partial','completed','failed') AND
         (NOT EXISTS (SELECT 1 FROM jsonb_array_elements(m.receipts) r WHERE r->>'targetId'=t.target_id)
          OR EXISTS (SELECT 1 FROM jsonb_array_elements(m.receipts) r WHERE r->>'targetId'=t.target_id AND r->>'outcome'='unknown')
          OR NOT EXISTS (SELECT 1 FROM session_events e JOIN LATERAL jsonb_array_elements(m.receipts) r ON true
@@ -549,6 +550,14 @@ export class PgSessionResourceStore
       manifestId: row.id,
       targetId: row.target_id
     }));
+  }
+
+  async canExecuteManifest(scope: SessionTenantScope, manifestId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      'SELECT 1 FROM session_delivery_manifests WHERE id=$1 AND tenant_id=$2 AND keeco_owns_execution(execution_scope)',
+      [manifestId, scope.tenantId]
+    );
+    return result.rowCount === 1;
   }
 
   async getManifest(
@@ -585,7 +594,7 @@ export class PgSessionResourceStore
     const updated = await this.pool.query(
       `UPDATE session_delivery_manifests
          SET executing_targets = array_append(executing_targets, $3), status = 'executing', updated_at = now()
-        WHERE id = $1 AND tenant_id = $2 AND NOT ($3 = ANY(executing_targets))`,
+        WHERE id = $1 AND tenant_id = $2 AND keeco_owns_execution(execution_scope) AND NOT ($3 = ANY(executing_targets))`,
       [input.manifestId, input.scope.tenantId, input.targetId]
     );
     return (updated.rowCount ?? 0) === 1;

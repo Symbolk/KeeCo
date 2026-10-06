@@ -165,7 +165,8 @@ export interface SessionStore {
     sessionId: string,
     title: string,
     expectedRevision: number,
-    now: Date
+    now: Date,
+    source?: 'manual' | 'requested' | 'auto'
   ): Promise<RenameOutcome>;
 
   setLifecycle(

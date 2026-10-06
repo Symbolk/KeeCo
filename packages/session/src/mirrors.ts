@@ -40,6 +40,7 @@ export async function reconcileSessionDocumentVersions(options: {
     FROM session_resource_links l JOIN document_revisions r
       ON l.tenant_id=r.tenant_id AND l.resource_id='document:' || r.document_id
     WHERE l.unlinked_at IS NULL AND l.source_input_seq IS NOT NULL
+      AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=l.session_id AND keeco_owns_execution(s.execution_scope))
       AND l.version_ref ~ '^v[1-9][0-9]{0,15}$'
       AND r.version > CASE WHEN l.version_ref ~ '^v[1-9][0-9]{0,15}$' THEN substring(l.version_ref FROM 2)::bigint ELSE NULL END
       AND (NOT EXISTS (SELECT 1 FROM session_events e WHERE e.session_id=l.session_id

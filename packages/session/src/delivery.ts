@@ -73,6 +73,7 @@ export interface SessionDeliveryStore {
     now: Date;
   }): Promise<DeliveryManifest>;
   getManifest(scope: SessionTenantScope, manifestId: string): Promise<DeliveryManifest | null>;
+  canExecuteManifest?(scope: SessionTenantScope, manifestId: string): Promise<boolean>;
   pendingTargets(
     limit: number
   ): Promise<Array<{ tenantId: string; manifestId: string; targetId: string }>>;
@@ -279,6 +280,8 @@ export class SessionDelivery {
     | { outcome: 'already_executed'; manifest: DeliveryManifest }
     | { outcome: 'no_channel' }
   > {
+    if (this.deliveries.canExecuteManifest && !(await this.deliveries.canExecuteManifest(scope, manifestId)))
+      return { outcome: 'not_found' };
     const manifest = await this.deliveries.getManifest(scope, manifestId);
     if (!manifest) return { outcome: 'not_found' };
     if (caller) {

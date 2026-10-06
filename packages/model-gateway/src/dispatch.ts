@@ -1,4 +1,5 @@
 import {
+  generateWithEmptyCompletionRetry,
   modelSemanticDigest,
   parameterProfileOf,
   parameterProfileDigest,
@@ -32,6 +33,9 @@ import type { ProviderCredentialResolver } from './credentials.js';
  *   before the wire: any route/provider/grant change between dispatch
  *   revalidation and this call refuses with ZERO upstream requests. This
  *   closes the revalidator↔client window without trusting either side alone.
+ *
+ * An empty or cut-off completion is asked again a bounded number of times;
+ * every attempt repeats the resolution, quota and metering above.
  */
 export interface DispatchModelClientDeps {
   readonly store: ModelCatalogStore;
@@ -56,73 +60,72 @@ export interface DispatchModelClientDeps {
 }
 
 export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelClient {
+  const attempt = async (request: ModelGenerateRequest) => {
+    const invocation = request.invocation ?? null;
+    const principal: ModelPrincipal = invocation
+      ? { tenantId: invocation.principal.tenantId, userId: invocation.principal.subjectId }
+      : deps.fallbackPrincipal;
+    if (
+      invocation &&
+      (!invocation.modelIdentifier || !invocation.modelCatalogId || !invocation.modelSemanticDigest)
+    ) {
+      throw new Error(
+        'model_route_drift: dispatched invocation requires sealed model identity and digest; call refused'
+      );
+    }
+    const identifier =
+      invocation?.modelIdentifier ?? (await deps.resolveDefaultIdentifier(deps.store, principal));
+    const binding = invocation
+      ? await resolveAuthorizedModelById(
+          deps.store,
+          deps.policy,
+          principal,
+          invocation.modelCatalogId!
+        )
+      : await resolveAuthorizedModel(deps.store, deps.policy, principal, identifier);
+    if (invocation) {
+      if (
+        parameterProfileDigest(
+          parameterProfileOf(binding.route.protocol, binding.model.protocolCapabilities)
+        ) !== invocation.modelParameterProfileDigest
+      )
+        throw new Error(
+          'model_parameter_profile_drift: catalog profile differs from the sealed binding'
+        );
+      const fresh = modelSemanticDigest({
+        identifier,
+        modelCatalogId: binding.model.id,
+        routeId: binding.route.id,
+        providerId: binding.provider.id,
+        routeProtocol: binding.route.protocol,
+        upstreamModelId: binding.route.upstreamModelId,
+        providerBaseUrl: binding.provider.baseUrl
+      });
+      if (fresh !== invocation.modelSemanticDigest)
+        throw new Error(
+          `model_route_drift: model ${identifier} resolved to different route/provider semantics than the sealed binding; call refused with zero requests`
+        );
+    }
+    resolveModelParameters(
+      parameterProfileOf(binding.route.protocol, binding.model.protocolCapabilities),
+      invocation?.modelParameters
+    );
+    await deps.onQuota?.(binding);
+    const inner = createBoundModelClient({
+      binding,
+      credentials: deps.credentials,
+      // Fail-closed credential authority (E01 round-3): rotation absorbed;
+      // lookup failure, deletion, disablement, cleared credential or
+      // tenant/baseUrl drift refuses with zero requests.
+      currentProvider: (providerId: string) =>
+        deps.store.getProvider(principal.tenantId, providerId)
+    });
+    const client = deps.wrap ? deps.wrap(inner, binding, principal, request) : inner;
+    return client.generate(request);
+  };
   return {
     id: 'db:catalog-dispatch',
-    generate: async (request) => {
-      const invocation = request.invocation ?? null;
-      const principal: ModelPrincipal = invocation
-        ? { tenantId: invocation.principal.tenantId, userId: invocation.principal.subjectId }
-        : deps.fallbackPrincipal;
-      if (
-        invocation &&
-        (!invocation.modelIdentifier ||
-          !invocation.modelCatalogId ||
-          !invocation.modelSemanticDigest)
-      ) {
-        throw new Error(
-          'model_route_drift: dispatched invocation requires sealed model identity and digest; call refused'
-        );
-      }
-      const identifier =
-        invocation?.modelIdentifier ?? (await deps.resolveDefaultIdentifier(deps.store, principal));
-      const binding = invocation
-        ? await resolveAuthorizedModelById(
-            deps.store,
-            deps.policy,
-            principal,
-            invocation.modelCatalogId!
-          )
-        : await resolveAuthorizedModel(deps.store, deps.policy, principal, identifier);
-      if (invocation) {
-        if (
-          parameterProfileDigest(
-            parameterProfileOf(binding.route.protocol, binding.model.protocolCapabilities)
-          ) !== invocation.modelParameterProfileDigest
-        )
-          throw new Error(
-            'model_parameter_profile_drift: catalog profile differs from the sealed binding'
-          );
-        const fresh = modelSemanticDigest({
-          identifier,
-          modelCatalogId: binding.model.id,
-          routeId: binding.route.id,
-          providerId: binding.provider.id,
-          routeProtocol: binding.route.protocol,
-          upstreamModelId: binding.route.upstreamModelId,
-          providerBaseUrl: binding.provider.baseUrl
-        });
-        if (fresh !== invocation.modelSemanticDigest)
-          throw new Error(
-            `model_route_drift: model ${identifier} resolved to different route/provider semantics than the sealed binding; call refused with zero requests`
-          );
-      }
-      resolveModelParameters(
-        parameterProfileOf(binding.route.protocol, binding.model.protocolCapabilities),
-        invocation?.modelParameters
-      );
-      await deps.onQuota?.(binding);
-      const inner = createBoundModelClient({
-        binding,
-        credentials: deps.credentials,
-        // Fail-closed credential authority (E01 round-3): rotation absorbed;
-        // lookup failure, deletion, disablement, cleared credential or
-        // tenant/baseUrl drift refuses with zero requests.
-        currentProvider: (providerId: string) =>
-          deps.store.getProvider(principal.tenantId, providerId)
-      });
-      const client = deps.wrap ? deps.wrap(inner, binding, principal, request) : inner;
-      return client.generate(request);
-    }
+    generate: (request) => generateWithEmptyCompletionRetry(attempt, request)
   };
 }
 

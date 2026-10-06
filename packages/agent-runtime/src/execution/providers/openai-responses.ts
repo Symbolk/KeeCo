@@ -123,12 +123,16 @@ async function consumeResponsesSse(
     }
   }
   const toolCalls = [...calls.values()].filter((call) => call.id && call.name);
-  return settleTurn({
-    content: content || null,
-    toolCalls,
-    finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
-    ...(usage ? { usage } : {})
-  });
+  return settleTurn(
+    {
+      content: content || null,
+      toolCalls,
+      finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
+      ...(usage ? { usage } : {})
+    },
+    undefined,
+    false
+  );
 }
 
 /** OpenAI Responses adapter: Bearer auth, {base}/v1/responses. */

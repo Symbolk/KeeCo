@@ -644,7 +644,8 @@ export class InMemorySessionStore
     sessionId: string,
     title: string,
     expectedRevision: number,
-    now: Date
+    now: Date,
+    source: 'manual' | 'requested' | 'auto' = 'manual'
   ): Promise<RenameOutcome> {
     return this.core.lock(sessionId, async () => {
       const record = this.require(scope, sessionId);
@@ -652,6 +653,7 @@ export class InMemorySessionStore
         return { outcome: 'revision_conflict', session: { ...record } };
       }
       record.title = title;
+      record.titleSource = source;
       record.revision += 1;
       record.updatedAt = now;
       return { outcome: 'renamed', session: { ...record } };

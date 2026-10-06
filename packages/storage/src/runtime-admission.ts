@@ -66,7 +66,8 @@ export async function assertTrialSchema(database: DatabaseConfig): Promise<void>
 export async function acquireRuntimeAdmission(
   database: DatabaseConfig,
   exclusive: boolean,
-  onLost: () => void
+  onLost: () => void,
+  executionAuthority?: string
 ): Promise<{ release(): Promise<void> }> {
   const client = new pg.Client({
     connectionString: database.connectionString,
@@ -92,6 +93,13 @@ export async function acquireRuntimeAdmission(
       [database.schema]
     );
     if (!result.rows[0]?.acquired) throw new RuntimeAdmissionError('runtime_owner_present');
+    if (executionAuthority !== undefined) {
+      const owner = await client.query<{ acquired: boolean }>(
+        "SELECT pg_try_advisory_lock(hashtext('keeco:execution-owner'),hashtext($1)) AS acquired",
+        [JSON.stringify([database.schema, executionAuthority])]
+      );
+      if (!owner.rows[0]?.acquired) throw new RuntimeAdmissionError('runtime_owner_present');
+    }
   } catch (error) {
     releasing = true;
     await client.end().catch(() => {});

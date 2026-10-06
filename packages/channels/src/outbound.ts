@@ -37,6 +37,10 @@ export interface OutboundSender {
   send(delivery: OutboundDelivery): Promise<void>;
 }
 
+/** Only a confirmed rejection permits an automatic resend. Transport failures
+ * may follow provider acceptance and must remain externally uncertain. */
+export class ConfirmedDeliveryRejection extends Error {}
+
 /**
  * Legacy OutboundStore: the durable outbox contract. Enqueue is idempotent by
  * delivery key; claimDue atomically leases due rows for one dispatcher pass.
@@ -44,8 +48,8 @@ export interface OutboundSender {
 export interface OutboundStore {
   enqueue(message: OutboundMessage): Promise<boolean>;
   claimDue(now: Date, batchSize: number, staleBefore: Date): Promise<OutboundMessage[]>;
-  markSent(id: string, sentAt: Date): Promise<void>;
-  markFailed(id: string, failureCode: string, retryAt: Date, dead: boolean): Promise<void>;
+  markSent(id: string, sentAt: Date, attemptCount?: number): Promise<void>;
+  markFailed(id: string, failureCode: string, retryAt: Date, dead: boolean, attemptCount?: number): Promise<void>;
 }
 
 export interface OutboundOptions {
@@ -267,32 +271,39 @@ export class OutboundDispatcher {
     }
     const sender = this.senders.get(message.provider);
     if (!sender) {
-      await this.finish(message, 'sender_unavailable', false);
+      await this.finish(message, 'sender_unavailable', message.attemptCount >= message.maxAttempts);
       return;
     }
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      await sender.send({
+      const sending = sender.send({
         tenantId: message.tenantId,
         provider: message.provider,
         accountId: message.accountId,
         providerConversation: message.providerConversation,
         text: plaintext.toString('utf8')
       });
+      await Promise.race([sending, new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Error('delivery_timeout')), Math.max(1, Math.floor(this.options.leaseMs / 2)));
+        timer.unref();
+      })]);
     } catch (error) {
       await this.finish(
         message,
-        outboundFailureCode(error),
-        message.attemptCount >= message.maxAttempts
+        error instanceof ConfirmedDeliveryRejection ? outboundFailureCode(error) : 'delivery_outcome_unknown',
+        !(error instanceof ConfirmedDeliveryRejection) || message.attemptCount >= message.maxAttempts
       );
       return;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
-    await this.store.markSent(message.id, this.options.now());
+    await this.store.markSent(message.id, this.options.now(), message.attemptCount);
   }
 
   private async finish(message: OutboundMessage, code: string, dead: boolean): Promise<void> {
     const now = this.options.now();
     const retryAt = dead ? now : new Date(now.getTime() + this.retryDelayMs(message.attemptCount));
-    await this.store.markFailed(message.id, code, retryAt, dead);
+    await this.store.markFailed(message.id, code, retryAt, dead, message.attemptCount);
   }
 
   /** Legacy retryDelay: backoff << (attempts-1), shift clamped to [0, 5]. */

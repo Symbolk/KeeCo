@@ -1503,10 +1503,10 @@ export class PgWorkflowRuntime {
     const result = await this.options.pool.query<QueryResultRow>(
       `WITH candidate AS (
          SELECT id FROM workflow_executions
-         WHERE (status = 'pending' AND agent_run_id = '')
+         WHERE keeco_owns_execution(execution_scope) AND ((status = 'pending' AND agent_run_id = '')
             OR (status = 'running' AND agent_run_id = ''
                 AND claimed_at IS NOT NULL
-                AND claimed_at < now() - make_interval(secs => $1::double precision))
+                AND claimed_at < now() - make_interval(secs => $1::double precision)))
          ORDER BY created_at
          LIMIT $2
          FOR UPDATE SKIP LOCKED
@@ -1778,7 +1778,7 @@ export class PgWorkflowRuntime {
     const rows = (
       await this.options.pool.query<QueryResultRow>(
         `SELECT * FROM workflow_executions
-         WHERE agent_run_id <> '' AND status IN ('pending', 'running')
+         WHERE keeco_owns_execution(execution_scope) AND agent_run_id <> '' AND status IN ('pending', 'running')
          ORDER BY updated_at LIMIT $1`,
         [limit]
       )
@@ -1824,7 +1824,7 @@ export class PgWorkflowRuntime {
     const rows = (
       await this.options.pool.query<QueryResultRow>(
         `SELECT * FROM workflow_executions
-         WHERE agent_run_id <> '' AND status IN ('pending', 'running')
+         WHERE keeco_owns_execution(execution_scope) AND agent_run_id <> '' AND status IN ('pending', 'running')
            AND cancel_requested_at IS NOT NULL
          ORDER BY cancel_requested_at LIMIT $1`,
         [limit]

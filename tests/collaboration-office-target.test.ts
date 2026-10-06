@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { describe, expect, it, vi } from 'vitest';
 import type { ExecutionCommand } from '@keeco/contracts';
-import { parseInvocation, type OfficeInvocationContext } from '@keeco/office';
+import { OfficeServiceError, parseInvocation, type OfficeInvocationContext } from '@keeco/office';
 import { SLIDE_LAYOUTS } from '@keeco/office-kernel';
 import {
   COLLABORATION_OFFICE_CAPABILITY,
@@ -57,6 +57,14 @@ function command(attemptId = 'attempt-1'): ExecutionCommand {
 }
 
 describe('Session Cordis Office dispatch gate', () => {
+  it('preserves text overflow guidance so the model can correct the next request', async () => {
+    const pool={query:vi.fn(async()=>({rowCount:1,rows:[]}))} as unknown as Pool;
+    const target=createCollaborationOfficeTarget({pool,invoke:async()=>{throw new OfficeServiceError('invalid_request','文字内容超出当前文本框：新文字约 12 行，当前容纳 9 行。缩短文字、减少换行。本次修改未写入文档。');}});
+    const result=await target.execute(command());
+    expect(result.error).toMatchObject({code:'invalid_request',message:expect.stringContaining('当前容纳 9 行')});
+    expect(result.error?.message).toContain('缩短文字');
+  });
+
   it('returns actual argument guidance without echoing unknown field values', async () => {
     const target = createCollaborationOfficeTarget({
       pool: { query: vi.fn(async () => ({ rowCount: 1, rows: [] })) } as unknown as Pool,

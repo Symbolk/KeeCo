@@ -354,7 +354,7 @@ export class AgentRunService {
   constructor(options: AgentRunServiceOptions) {
     this.contextReader = options.contextReader ?? null;
     this.store = options.store;
-    this.canServeRun = options.canServeRun ?? (() => true);
+    this.canServeRun = (run) => run.authority === options.authority && (options.canServeRun?.(run) ?? true);
     this.targets = options.targets;
     this.authority = options.authority;
     this.scopeValue = options.scope;
@@ -991,7 +991,7 @@ export class AgentRunService {
           }
           if (created.reason === 'run-missing') return;
           if (created.reason === 'duplicate') {
-            const existing = (await this.store.listCalls(runId)).find(
+            const existing = (await this.store.listCalls(runId, undefined, {kind:'model',generation:run.leaseGeneration,round:action.iteration})).find(
               (call) =>
                 call.kind === 'model' &&
                 call.generation === run.leaseGeneration &&
@@ -1035,7 +1035,7 @@ export class AgentRunService {
           return;
         }
         const existingKeys = new Set(
-          (await this.store.listCalls(runId)).map((call) => call.idempotencyKey)
+          (await this.store.listCalls(runId, undefined, {kind:'tool',generation:run.leaseGeneration,round:state.iteration})).map((call) => call.idempotencyKey)
         );
         const pending = action.tools
           .map((tool) => ({
@@ -2277,7 +2277,7 @@ export class AgentRunService {
     if (state.phase !== 'tools' || state.pendingTools.length === 0) return;
     const open = await this.store.listCalls(runId, ['intended', 'dispatched']);
     if (open.length > 0) return;
-    const roundCalls = (await this.store.listCalls(runId)).filter(
+    const roundCalls = (await this.store.listCalls(runId, undefined, {kind:'tool',generation:run.leaseGeneration,round:state.iteration})).filter(
       (call) =>
         call.kind === 'tool' &&
         call.generation === run.leaseGeneration &&

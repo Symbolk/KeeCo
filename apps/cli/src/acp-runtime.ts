@@ -246,7 +246,7 @@ export function createAcpCliStores(config: AppConfig, onLost: () => void): AcpCl
       pool: null
     };
   }
-  const pool = createPool(config.database, onLost);
+  const pool = createPool(config.database, onLost, config.runtime.authority);
   return {
     runStore: new PgRunStore(pool),
     protocolStore: new PgAcpProtocolStore(pool, { schema: config.database.schema }),

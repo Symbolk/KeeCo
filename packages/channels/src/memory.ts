@@ -26,11 +26,17 @@ export class InMemoryOutboundStore implements OutboundStore {
 
   /** Legacy ClaimDue: lease due pending rows and reclaim stale delivering rows. */
   claimDue(now: Date, batchSize: number, staleBefore: Date): Promise<OutboundMessage[]> {
+    for (const row of this.rows.values()) {
+      if ((row.state === 'delivering' && row.updatedAt < staleBefore) ||
+          (row.state === 'pending' && row.attemptCount >= row.maxAttempts)) {
+        this.rows.set(row.id, { ...row, state: 'dead', updatedAt: now,
+          lastFailureCode: row.state === 'delivering' ? 'delivery_outcome_unknown' : 'retry_budget_exhausted' });
+      }
+    }
     const due = [...this.rows.values()]
       .filter(
         (row) =>
-          (row.state === 'pending' && row.nextAttemptAt.getTime() <= now.getTime()) ||
-          (row.state === 'delivering' && row.updatedAt.getTime() < staleBefore.getTime())
+          row.state === 'pending' && row.nextAttemptAt.getTime() <= now.getTime() && row.attemptCount < row.maxAttempts
       )
       .sort((left, right) => left.nextAttemptAt.getTime() - right.nextAttemptAt.getTime())
       .slice(0, batchSize);
@@ -46,17 +52,17 @@ export class InMemoryOutboundStore implements OutboundStore {
   }
 
   /** Legacy MarkSent: only a delivering row can become sent. */
-  markSent(id: string, sentAt: Date): Promise<void> {
+  markSent(id: string, sentAt: Date, attemptCount?: number): Promise<void> {
     const row = this.rows.get(id);
-    if (!row || row.state !== 'delivering') return Promise.resolve();
+    if (!row || row.state !== 'delivering' || (attemptCount !== undefined && row.attemptCount !== attemptCount)) return Promise.resolve();
     this.rows.set(id, { ...row, state: 'sent', sentAt, updatedAt: sentAt });
     return Promise.resolve();
   }
 
   /** Legacy MarkFailed: delivering → pending (retry) or dead. */
-  markFailed(id: string, failureCode: string, retryAt: Date, dead: boolean): Promise<void> {
+  markFailed(id: string, failureCode: string, retryAt: Date, dead: boolean, attemptCount?: number): Promise<void> {
     const row = this.rows.get(id);
-    if (!row || row.state !== 'delivering') return Promise.resolve();
+    if (!row || row.state !== 'delivering' || (attemptCount !== undefined && row.attemptCount !== attemptCount)) return Promise.resolve();
     this.rows.set(id, {
       ...row,
       state: dead ? 'dead' : 'pending',

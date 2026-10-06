@@ -453,7 +453,7 @@ export async function composeExecutionWorker(
   if (!options.context) throw new Error('Execution worker requires the application Cordis Context');
   const log = options.onLog ?? (() => undefined);
   const ownsPool = options.pool === undefined;
-  const pool = options.pool ?? createPool(config.database, () => log('Database connection lost'));
+  const pool = options.pool ?? createPool(config.database, () => log('Database connection lost'), config.runtime.authority);
   const preparationReleases: { name: string; close: () => Promise<unknown> }[] = ownsPool
     ? [{ name: 'pool', close: () => pool.end() }]
     : [];
@@ -1076,6 +1076,7 @@ async function composeExecutionWorkerWithPool(
     websearchService = consumeWebsearch;
   } else if (secretsBox && webAuthorization) {
     const plugin = createWebSearchPlugin({
+      dnsServers: config.websearch.dnsServers,
       store: new PgPolicyStore(pool, databaseConfig.schema),
       audit: new PgWebSearchAudit(pool, databaseConfig.schema),
       credentials: new BoundCredentialCodec(secretsBox),

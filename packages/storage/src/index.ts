@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFile, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import type { DatabaseConfig } from '@keeco/config';
 
@@ -11,7 +12,13 @@ export {
   RuntimeAdmissionError
 } from './runtime-admission.js';
 
-export function createPool(config: DatabaseConfig, onError: (error?: Error) => void): pg.Pool {
+export function createPool(
+  config: DatabaseConfig,
+  onError: (error?: Error) => void,
+  executionScope?: string
+): pg.Pool {
+  if (executionScope !== undefined && !/^[a-zA-Z0-9._:-]{1,200}$/.test(executionScope))
+    throw new Error('Invalid logical execution authority');
   const pool = new pg.Pool({
     connectionString: config.connectionString,
     max: config.maxConnections,
@@ -23,7 +30,7 @@ export function createPool(config: DatabaseConfig, onError: (error?: Error) => v
     application_name: 'keeco',
     // Every table we manage lives in the configured schema, so unqualified SQL
     // never resolves into a co-tenant's tables in a shared database.
-    options: `-c search_path=${config.schema}`
+    options: `-c search_path=${config.schema}${executionScope ? ` -c keeco.execution_scope=${executionScope}` : ''}`
   });
   // pg-pool owns the error listener only while a client is idle. It removes
   // that listener while the client is checked out, so a socket failure during
@@ -53,17 +60,53 @@ export async function databaseStatus(
     );
     if (!objects.rows[0]?.metadata || !objects.rows[0].ledger || !objects.rows[0].firstTurn)
       return 'migration-required';
-    // The current collaboration first-turn path writes this table. A schema
-    // stopped at 0109 used to report ready despite rejecting every new turn.
-    // Later UUID v7 data rewrites are deliberately not required for readiness.
-    const required = await pool.query<{ applied: boolean }>(
-      `SELECT EXISTS (SELECT 1 FROM ${quoteSchema(schema)}.keeco_schema_migrations WHERE name = $1) AS applied`,
-      ['0111_collaboration_initial_request_ids.sql']
+    const expected = await releaseMigrations();
+    const applied = await pool.query<{ name: string; checksum: string }>(
+      `SELECT name, checksum FROM ${quoteSchema(schema)}.keeco_schema_migrations`
     );
-    return required.rows[0]?.applied ? 'ready' : 'migration-required';
+    const actual = new Map(applied.rows.map((row) => [row.name, row.checksum]));
+    if (!expected.length || actual.size !== expected.length || expected.some((row) => actual.get(row.name) !== row.checksum))
+      return 'migration-required';
+    const columns = await pool.query<{ present: number }>(
+      `SELECT count(*)::int AS present FROM information_schema.columns
+       WHERE table_schema=$1 AND ((table_name='sessions' AND column_name IN ('title_source','memory','execution_scope'))
+         OR (table_name IN ('agent_runs','workflow_executions','automation_tasks','automation_runs',
+             'channel_outbound_messages','channel_run_completion_routes','session_delivery_manifests',
+             'surface_action_executions','session_goals','session_delegations') AND column_name='execution_scope'))`,
+      [schema]
+    );
+    return columns.rows[0]?.present === 13 ? 'ready' : 'migration-required';
   } catch {
     return 'unavailable';
   }
+}
+
+let migrationManifest: Promise<{ name: string; checksum: string }[]> | undefined;
+function releaseMigrations() {
+  return migrationManifest ??= (async () => {
+    const directory = fileURLToPath(new URL('../../../migrations/', import.meta.url));
+    const names = (await readdir(directory)).filter((name) => /^\d{4}_[a-z0-9_]+\.sql$/.test(name)).sort();
+    return Promise.all(names.map(async (name) => ({ name,
+      checksum: createHash('sha256').update(await readFile(join(directory, name))).digest('hex') })));
+  })();
+}
+
+/** Check before mounting writers, not only when a readiness probe eventually arrives. */
+export async function assertReleaseSchema(config: DatabaseConfig): Promise<void> {
+  const pool = createPool(config, () => {});
+  try {
+    if (await databaseStatus(pool, config.schema) !== 'ready')
+      throw new Error('Database is incompatible with this release; apply its complete migration manifest before startup');
+  } finally { await pool.end(); }
+}
+
+export async function releaseIdentity(): Promise<string> {
+  try {
+    const value: unknown = JSON.parse(await readFile(new URL('../../../release-manifest.json', import.meta.url), 'utf8'));
+    if (typeof value === 'object' && value !== null && 'release' in value &&
+        typeof value.release === 'string' && /^[a-zA-Z0-9._:-]{1,160}$/.test(value.release)) return value.release;
+  } catch { /* Source checkouts identify themselves explicitly as development. */ }
+  return 'development';
 }
 
 function quoteSchema(schema: string): string {

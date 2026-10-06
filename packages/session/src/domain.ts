@@ -50,6 +50,8 @@ export interface SessionRecord {
   ownerId: string;
   lifecycle: SessionLifecycle;
   title: string;
+  /** Durable provenance, including a manual choice identical to a default title. */
+  titleSource?: 'manual' | 'requested' | 'auto' | null;
   /** Optimistic concurrency for product edits (rename/archive). */
   revision: number;
   /** Control-surface revision: stop/continue/cancel-queued CAS. */

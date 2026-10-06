@@ -1,3 +1,4 @@
+import type { SessionTitleGeneration } from './session-title-generation.js';
 import type { SessionAdmissionStore, SessionService, SessionStore } from '@keeco/session';
 import { SessionRunProjection, type RunSettlementFacts } from '@keeco/session';
 import {
@@ -21,6 +22,9 @@ export interface RunFacts {
   readonly runRole: string;
   readonly output: string | null;
   readonly sourceInputSeq?: number;
+  readonly answeringInputSeq?: number;
+  readonly principalUserId?: string;
+  readonly modelIdentifier?: string;
   readonly adoptedSteerInputIds?: readonly string[];
   readonly calls?: readonly import('@keeco/agent-runtime').CallRecord[];
   readonly nativeCalls?: readonly import('@keeco/harness').CallCorrelationRecord[];
@@ -68,6 +72,7 @@ export interface SteerDeliveryPort {
 }
 
 export interface SessionAdvanceOptions {
+  readonly titles?: Pick<SessionTitleGeneration, 'afterTurn'>;
   readonly service: SessionService;
   readonly admission: SessionAdmissionStore;
   readonly store: SessionStore;
@@ -225,6 +230,7 @@ export class SessionAdvance {
   private readonly steer: SteerDeliveryPort | undefined;
   private readonly delegations: SessionAdvanceOptions['delegations'];
   private readonly fanoutAgents: SessionAdvanceOptions['fanoutAgents'];
+  private readonly titles: SessionAdvanceOptions['titles'];
   private readonly projection: SessionRunProjection;
   private readonly requeueGraceMs: number;
   private readonly now: () => Date;
@@ -241,6 +247,7 @@ export class SessionAdvance {
     this.steer = options.steer;
     this.delegations = options.delegations;
     this.fanoutAgents = options.fanoutAgents;
+    this.titles = options.titles;
     this.projection = new SessionRunProjection({
       store: options.store,
       admission: options.admission
@@ -263,6 +270,8 @@ export class SessionAdvance {
     steersDelivered: number;
     resumed: boolean;
   }> {
+    if (this.admission.canExecuteSession && !(await this.admission.canExecuteSession(scope, sessionId)))
+      return { projected: false, steersDelivered: 0, resumed: false };
     await this.service.reconcileControls(scope, sessionId);
     await this.service.reconcileAuthorization(scope, sessionId);
     const session = await this.store.getSession(scope, sessionId);
@@ -313,6 +322,7 @@ export class SessionAdvance {
           this.now()
         );
         projected = result.projected;
+        if (projected && run.runRole !== 'child') this.titles?.afterTurn(scope, sessionId, run);
       }
     }
     // 1.5 Open-evidence runs that are no longer the mainline: under burst
@@ -344,6 +354,7 @@ export class SessionAdvance {
         this.now()
       );
       projected = projected || result.projected;
+      if (result.projected && run.runRole !== 'child') this.titles?.afterTurn(scope, sessionId, run);
     }
     // 1.6 G1 multi-agent convergence: inputs whose inline fan-out was lost
     //     (a crash between run submit and delegation create) get their

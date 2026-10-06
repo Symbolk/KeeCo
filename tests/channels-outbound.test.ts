@@ -6,6 +6,7 @@ import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
   ChannelError,
+  ConfirmedDeliveryRejection,
   ChannelHostTokenSigner,
   InMemoryOutboundStore,
   InMemoryRunCompletionRouteStore,
@@ -167,7 +168,7 @@ function contractSuite(label: string, make: () => Promise<Stores>): void {
       let now = new Date('2026-09-18T10:00:00Z');
       const clock = () => now;
       const service = new OutboundService(outbound, stubCipher, { now: clock, maxAttempts: 3 });
-      const sender = new SenderSpy(new Error('provider_500'));
+      const sender = new SenderSpy(new ConfirmedDeliveryRejection('provider_500'));
       const dispatcher = new OutboundDispatcher(
         outbound,
         stubCipher,
@@ -194,6 +195,20 @@ function contractSuite(label: string, make: () => Promise<Stores>): void {
       await dispatcher.dispatchDue();
       expect(await ownClaims(new Date(now.getTime() + 3_600_000), now)).toHaveLength(0);
       expect(sender.deliveries).toHaveLength(0);
+    });
+
+    it('does not replay a transport error or a timed-out send with an unknown outcome', async () => {
+      const { outbound } = await make();
+      let calls=0;
+      for (const failure of ['transport','timeout']) {
+        const request=enqueueRequest({runId:`unknown-${failure}-${RUN}-${testSeq}`});
+        await new OutboundService(outbound,stubCipher).enqueue(request);
+        const sender:OutboundSender={send:()=>{calls++;return failure==='transport'?Promise.reject(new Error('lost_ack')):new Promise(()=>{});}};
+        const dispatcher=new OutboundDispatcher(outbound,stubCipher,new Map([['feishu',sender]]),{leaseMs:20});
+        await dispatcher.dispatchDue();
+        expect((await outbound.claimDue(new Date(Date.now()+3600000),50,new Date())).filter(r=>r.runId===request.runId)).toEqual([]);
+      }
+      expect(calls).toBe(2);
     });
 
     it('bounds the durable failure taxonomy (no credential-shaped codes)', async () => {
@@ -403,9 +418,11 @@ describePg('channel stores (PostgreSQL)', () => {
   async function makePg(): Promise<Stores> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
+    const schema = `channel_${RUN}_${testSeq}`;
+    const pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    cleanup.push(() => pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`));
+    await migrate(pool, resolve('migrations'), schema);
     return { outbound: new PgOutboundStore(pool), routes: new PgRunCompletionRouteStore(pool) };
   }
 

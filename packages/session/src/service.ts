@@ -821,6 +821,9 @@ export class SessionService {
   // ---- Helpers -------------------------------------------------------------------------
 
   private mapAccept(accepted: AcceptSubmissionResult): ServiceSubmitResult {
+    if (accepted.outcome === 'execution_service_conflict')
+      return { ok: false, code: 'execution_service_conflict', status: 409,
+        message: '此会话仍有其他服务负责的任务，当前服务不会自动接管。请在任务结束后重试。' };
     if (accepted.outcome === 'permission_denied') {
       return {
         ok: false,

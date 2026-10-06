@@ -285,7 +285,7 @@ export interface RunStore {
 
   createCall(input: CreateCallInput): Promise<CreateCallResult>;
 
-  listCalls(runId: string, statuses?: CallRecord['status'][]): Promise<CallRecord[]>;
+  listCalls(runId: string, statuses?: CallRecord['status'][], filter?: { kind: CallRecord['kind']; generation: number; round: number }): Promise<CallRecord[]>;
   /** Read-only successful native dispatch receipts from the same Run ledger. */
   listNativeToolResults?(runId: string): Promise<
     Array<{

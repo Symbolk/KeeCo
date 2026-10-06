@@ -136,7 +136,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
       // settled dispatches still return their receipts (the external effect
       // happened); only fresh intents are refused.
       const runStatus = await client.query<{ status: string }>(
-        'SELECT status FROM agent_runs WHERE id = $1',
+        'SELECT status FROM agent_runs WHERE id = $1 AND keeco_owns_execution(execution_scope)',
         [ownership.runId]
       );
       if (runStatus.rows[0]?.status !== 'running') {
@@ -326,7 +326,7 @@ export class PgRunLedgerPort implements RunLedgerPort {
       // Serialize against claimDispatch/loadRunForUpdate/settlement — all
       // take this row lock, so "check then act" windows collapse (F02.2).
       const run = await client.query<{ status: string; composition_publication_id: string | null }>(
-        'SELECT status, composition_publication_id FROM agent_runs WHERE id = $1 FOR UPDATE',
+        'SELECT status, composition_publication_id FROM agent_runs WHERE id = $1 AND keeco_owns_execution(execution_scope) FOR UPDATE',
         [record.runId]
       );
       const row = run.rows[0];
@@ -447,7 +447,8 @@ export class PgRunLedgerPort implements RunLedgerPort {
            (tenant_id, conversation_id, run_id, runtime_session_id, parent_session_id,
             publication_id, generation_id, writer_fence, lease_expires_at,
             released_at, created_at, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9::float8), NULL, now(), now())
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, now() + make_interval(secs => $9::float8), NULL, now(), now()
+         WHERE EXISTS (SELECT 1 FROM agent_runs r WHERE r.id=$3 AND keeco_owns_execution(r.execution_scope))
          ON CONFLICT (run_id, runtime_session_id) DO UPDATE
            SET writer_fence = EXCLUDED.writer_fence,
                lease_expires_at = EXCLUDED.lease_expires_at,
@@ -466,7 +467,10 @@ export class PgRunLedgerPort implements RunLedgerPort {
        SELECT FALSE, m.writer_fence, m.lease_expires_at
        FROM agent_session_mappings m
        WHERE m.run_id = $3 AND m.runtime_session_id = $4
-         AND NOT EXISTS (SELECT 1 FROM claim)`,
+         AND NOT EXISTS (SELECT 1 FROM claim)
+       UNION ALL SELECT FALSE, NULL::text, NULL::timestamptz
+         WHERE NOT EXISTS (SELECT 1 FROM claim)
+           AND NOT EXISTS (SELECT 1 FROM agent_session_mappings WHERE run_id=$3 AND runtime_session_id=$4)`,
       params: [
         record.tenantId,
         record.conversationId,

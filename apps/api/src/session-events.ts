@@ -178,6 +178,13 @@ export function registerSessionEventRoutes(
   // ---- Items: the semantic timeline (rebuildable projection) --------------------------
 
   app.get('/api/v1/sessions/:sessionId/items', async (request, reply) => {
+    const started = performance.now();
+    const stages: Record<string, number> = {};
+    const measure = async <T>(name: string, read: () => Promise<T>): Promise<T> => {
+      const at = performance.now();
+      try { return await read(); } finally { stages[name] = Math.round(performance.now() - at); }
+    };
+    try {
     const principal = resolveActor(request);
     if (!principal) {
       return failure(request, reply, {
@@ -188,25 +195,25 @@ export function registerSessionEventRoutes(
     }
     const { sessionId } = request.params as { sessionId: string };
     const scope: SessionTenantScope = { tenantId: principal.tenantId };
-    const probed = await accessFor(scope, principal.userId, sessionId);
+    const probed = await measure('authorize', () => accessFor(scope, principal.userId, sessionId));
     if (!('ok' in probed)) return failure(request, reply, probed);
     // Catch the fold up before reading: items must never trail the log the
     // client just paged through.
     await Promise.all([
-      reconcileMessages(scope, sessionId),
-      options.refreshActivity?.(scope, sessionId)
+      measure('reconcile', () => reconcileMessages(scope, sessionId)),
+      measure('activity', () => options.refreshActivity?.(scope, sessionId) ?? Promise.resolve())
     ]);
-    const projected = await projection.advance(scope, sessionId);
+    const projected = await measure('projection', () => projection.advance(scope, sessionId));
     const query = request.query as Record<string, string | undefined>;
     const after = Number(query['after']);
     const before = Number(query['before']);
     const limit = Number(query['limit']);
-    const page = await reader.items(scope, sessionId, probed.access, store, {
+    const page = await measure('page', () => reader.items(scope, sessionId, probed.access, store, {
       ...(Number.isInteger(after) && after >= 0 ? { afterSeq: after } : {}),
       ...(Number.isSafeInteger(before) && before >= 0 ? { beforeSeq: before } : {}),
       ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
-    });
-    const items = options.hydrateItems ? await options.hydrateItems(scope, page.items) : page.items;
+    }));
+    const items = await measure('hydrate', () => options.hydrateItems ? options.hydrateItems(scope, page.items) : Promise.resolve(page.items));
     const current = await accessFor(scope, principal.userId, sessionId);
     if (!('ok' in current)) return failure(request, reply, current);
     if (
@@ -227,6 +234,9 @@ export function registerSessionEventRoutes(
       policyRevision: (await store.getSession(scope, sessionId))?.policyRevision,
       cursor: await reader.cursorAt(scope, sessionId, probed.access, projected.throughSeq)
     });
+    } finally {
+      request.log.info({ metric: 'session.items.read', elapsedMs: Math.round(performance.now() - started), stages }, 'Session items read');
+    }
   });
 
   // ---- SSE stream ---------------------------------------------------------------------

@@ -16,6 +16,7 @@ import type {
 import { answerContinuationOf, inputExcerptOf, sameControlIntent } from './admission.js';
 import { roleAllows } from './domain.js';
 import type { PrincipalType, SessionInputKind, SessionInputStatus } from './domain.js';
+import { deriveSessionTitle } from './title.js';
 
 /**
  * PG implementation of the T1/T2 admission store (migration 0164 tables).
@@ -81,6 +82,13 @@ function mapInput(row: InputRow): SessionInputRecord {
 }
 
 export class PgSessionAdmission implements SessionAdmissionStore {
+  async canExecuteSession(scope: { tenantId: string }, sessionId: string): Promise<boolean> {
+    const result = await this.pool.query(
+      'SELECT 1 FROM sessions WHERE id=$1 AND tenant_id=$2 AND keeco_owns_execution(execution_scope)',
+      [sessionId, scope.tenantId]
+    );
+    return result.rowCount === 1;
+  }
   async applyControl(input: SessionControlIntent): Promise<SessionControlReceipt> {
     const client = await this.pool.connect();
     const rejected: SessionControlReceipt = {
@@ -421,7 +429,8 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       if (input.sessionId) {
         const locked = (
           await client.query<QueryResultRow>(
-            `SELECT id, lifecycle, control_revision, next_input_seq, next_event_seq, dispatch_paused
+            `SELECT id, lifecycle, control_revision, next_input_seq, next_event_seq, dispatch_paused,
+                    keeco_owns_execution(execution_scope) AS local_execution
              FROM sessions WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
             [input.sessionId, input.tenantId]
           )
@@ -448,6 +457,28 @@ export class PgSessionAdmission implements SessionAdmissionStore {
             return { outcome: 'permission_denied' };
           }
         }
+        if (!locked['local_execution']) {
+          // Only an explicit human submission may move an idle session. Never
+          // transfer live work, queued input, a goal, or an unresolved question.
+          const adopted = input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind)
+            ? await client.query(`UPDATE sessions s SET execution_scope=keeco_execution_scope()
+                WHERE id=$1 AND tenant_id=$2
+                  AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=s.id AND r.status IN ('pending','running','canceling'))
+                  AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND
+                    (i.status IN ('queued','accepted','attached') OR (i.status IN ('runtime_received','applied') AND NOT EXISTS (
+                      SELECT 1 FROM agent_runs settled WHERE settled.session_id=s.id
+                        AND settled.id IN (i.claim->>'claimedByRun',i.claim->>'adoptedByRun')
+                        AND settled.status IN ('succeeded','failed','canceled')))))
+                  AND NOT EXISTS (SELECT 1 FROM session_goals g WHERE g.session_id=s.id AND g.status IN ('active','paused'))
+                  AND NOT EXISTS (SELECT 1 FROM session_delegations d WHERE d.session_id=s.id AND d.state IN ('pending','dispatched'))
+                  AND NOT session_has_blocking_question(s.id,s.tenant_id)
+                RETURNING id`, [sessionId, input.tenantId])
+            : null;
+          if (!adopted?.rowCount) {
+            await client.query('ROLLBACK');
+            return { outcome: 'execution_service_conflict' };
+          }
+        }
         controlRevision = Number(locked['control_revision']);
         nextInputSeq = Number(locked['next_input_seq']);
         nextEventSeq = Number(locked['next_event_seq']);
@@ -455,15 +486,16 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         sessionId = newEntityId();
         await client.query(
           `INSERT INTO sessions (id, tenant_id, workspace_id, owner_type, owner_id,
-                                 lifecycle, created_at, updated_at)
-           VALUES ($1, $2, $3, $4, $5, 'open', $6, $6)`,
+                                 lifecycle, title, created_at, updated_at)
+           VALUES ($1, $2, $3, $4, $5, 'open', $7, $6, $6)`,
           [
             sessionId,
             input.tenantId,
             input.workspaceId,
             input.actor.type,
             input.actor.id,
-            input.now
+            input.now,
+            deriveSessionTitle(inputExcerptOf(input.content).excerpt ?? '')
           ]
         );
         await client.query(
@@ -762,7 +794,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       await client.query('BEGIN');
       // Lock the session row first, then claim the head of the queue.
       const session = await client.query(
-        `SELECT id, lifecycle, dispatch_paused FROM sessions WHERE id = $1 AND tenant_id = $2 FOR UPDATE`,
+        `SELECT id, lifecycle, dispatch_paused FROM sessions WHERE id = $1 AND tenant_id = $2 AND keeco_owns_execution(execution_scope) FOR UPDATE`,
         [sessionId, scope.tenantId]
       );
       if (
@@ -893,7 +925,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
       `SELECT DISTINCT s.id AS session_id, s.tenant_id
        FROM sessions s
        LEFT JOIN session_inputs i ON i.session_id = s.id AND i.tenant_id = s.tenant_id
-       WHERE s.id > $2 AND (
+       WHERE keeco_owns_execution(s.execution_scope) AND s.id > $2 AND (
            EXISTS (SELECT 1 FROM session_controls c WHERE c.session_id=s.id AND c.tenant_id=s.tenant_id
              AND c.intent IS NOT NULL AND c.result IS NOT NULL AND c.settled_at IS NULL)
            OR EXISTS (SELECT 1 FROM session_delegations d WHERE d.session_id=s.id AND d.tenant_id=s.tenant_id

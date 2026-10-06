@@ -72,6 +72,7 @@ interface SessionRow extends QueryResultRow {
   owner_id: string;
   lifecycle: string;
   title: string;
+  title_source?: SessionRecord['titleSource'];
   revision: string | number;
   control_revision: string | number;
   policy_revision: string | number;
@@ -170,6 +171,7 @@ function mapSession(row: SessionRow): SessionRecord {
     ownerId: row.owner_id,
     lifecycle: row.lifecycle as SessionLifecycle,
     title: row.title,
+    titleSource: row.title_source ?? null,
     revision: num(row.revision),
     controlRevision: num(row.control_revision),
     policyRevision: num(row.policy_revision),
@@ -753,14 +755,15 @@ export class PgSessionStore
     sessionId: string,
     title: string,
     expectedRevision: number,
-    now: Date
+    now: Date,
+    source: 'manual' | 'requested' | 'auto' = 'manual'
   ): Promise<RenameOutcome> {
     const result = await this.revisionCas(scope, sessionId, expectedRevision, now, (client) =>
       client.query<SessionRow>(
-        `UPDATE sessions SET title = $4, revision = revision + 1, updated_at = $5
+        `UPDATE sessions SET title = $4, title_source = $6, revision = revision + 1, updated_at = $5
          WHERE id = $1 AND tenant_id = $2 AND revision = $3
          RETURNING *`,
-        [sessionId, scope.tenantId, expectedRevision, title, now]
+        [sessionId, scope.tenantId, expectedRevision, title, now, source]
       )
     );
     return result.outcome === 'ok'
@@ -1683,7 +1686,7 @@ export class PgSessionStore
   ): Promise<Array<{ tenantId: string; sessionId: string; goal: SessionGoalRecord }>> {
     const result = await this.pool.query<GoalRow>(
       `SELECT * FROM session_goals
-       WHERE status = 'active' AND next_wake IS NOT NULL AND next_wake <= $1
+       WHERE keeco_owns_execution(execution_scope) AND status = 'active' AND next_wake IS NOT NULL AND next_wake <= $1
        ORDER BY next_wake ASC
        LIMIT $2`,
       [now, limit]
@@ -1823,7 +1826,7 @@ export class PgSessionStore
       `SELECT DISTINCT d.session_id, d.tenant_id
        FROM session_delegations d
        JOIN sessions s ON s.id = d.session_id AND s.tenant_id = d.tenant_id
-       WHERE s.lifecycle = 'open' AND d.state IN ('pending', 'dispatched')
+       WHERE keeco_owns_execution(d.execution_scope) AND keeco_owns_execution(s.execution_scope) AND s.lifecycle = 'open' AND d.state IN ('pending', 'dispatched')
          AND d.session_id > $2
        ORDER BY d.session_id
        LIMIT $1`,
@@ -2136,6 +2139,7 @@ export class PgSessionStore
     }>(
       `SELECT q.session_id, q.tenant_id, q.question_id FROM session_questions q
        WHERE q.status='answered' AND q.answer_effects_pending
+         AND EXISTS (SELECT 1 FROM sessions s WHERE s.id=q.session_id AND keeco_owns_execution(s.execution_scope))
          AND (q.answer_recovery_after IS NULL OR q.answer_recovery_after<=$2)
        ORDER BY q.answer_recovery_after NULLS FIRST, q.answered_at, q.session_id, q.question_id LIMIT $1`,
       [limit, now]

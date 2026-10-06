@@ -451,9 +451,10 @@ export class InMemoryRunStore implements RunStore {
     throw new Error(`Run ${runId} has no task`);
   }
 
-  async listCalls(runId: string, statuses?: CallRecord['status'][]): Promise<CallRecord[]> {
+  async listCalls(runId: string, statuses?: CallRecord['status'][], filter?: { kind: CallRecord['kind']; generation: number; round: number }): Promise<CallRecord[]> {
     return [...this.calls.values()]
       .filter((call) => call.runId === runId && (!statuses || statuses.includes(call.status)))
+      .filter((call) => !filter || (call.kind === filter.kind && call.generation === filter.generation && call.input.round === filter.round))
       .map(clone);
   }
 

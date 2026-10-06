@@ -4,6 +4,7 @@ import {
   acquireRuntimeAdmission,
   assertTrialEntrypoint,
   assertTrialSchema,
+  assertReleaseSchema,
   RuntimeAdmissionError
 } from '@keeco/storage';
 
@@ -22,11 +23,13 @@ async function main() {
         () => {
           console.error('Runtime admission connection lost; terminating this execution owner');
           process.exit(1);
-        }
+        },
+        config.runtime.authority
       )
     : null;
   let built: Awaited<ReturnType<typeof buildApp>>;
   try {
+    if (config.database) await assertReleaseSchema(config.database);
     if (config.runtime.deploymentMode === 'single-process-trial')
       await assertTrialSchema(config.database!);
     built = await buildApp(config, {

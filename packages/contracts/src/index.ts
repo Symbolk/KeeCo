@@ -1,3 +1,4 @@
+export * from './session-office-scenario.js';
 import { z } from 'zod';
 export * from './execution-options.js';
 import {
@@ -477,3 +478,5 @@ export * from './session-activity.js';
 export * from './session-a2ui.js';
 
 export * from './session-document.js';
+
+export * from './session-office-scenario.js';

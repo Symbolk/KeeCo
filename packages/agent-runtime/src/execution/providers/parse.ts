@@ -1,4 +1,4 @@
-import { ProviderHttpError, providerError } from './errors.js';
+import { providerError } from './errors.js';
 import type { ProviderFinishReason, ProviderTurn, ProviderUsage } from './types.js';
 
 export function numberField(value: unknown): number {
@@ -115,7 +115,16 @@ export function classifyGeminiFinish(
   return 'stop';
 }
 
-export function settleTurn(turn: ProviderTurn, usage?: ProviderUsage): ProviderTurn {
+/**
+ * `streamFinished` is false when a streamed response ended without its
+ * terminal marker (finish reason, `[DONE]`, `message_stop`); an empty turn is
+ * then an interrupted stream rather than a model that chose to say nothing.
+ */
+export function settleTurn(
+  turn: ProviderTurn,
+  usage?: ProviderUsage,
+  streamFinished = true
+): ProviderTurn {
   const next: ProviderTurn = {
     content: turn.content,
     ...(turn.reasoning ? { reasoning: turn.reasoning } : {}),
@@ -141,10 +150,18 @@ export function settleTurn(turn: ProviderTurn, usage?: ProviderUsage): ProviderT
   if (next.finishReason === 'cancelled')
     throw providerError('provider_cancelled', 0, 'model provider call cancelled', next.usage);
   if (!next.content && next.toolCalls.length === 0)
-    throw new ProviderHttpError(
-      'provider_invalid_response',
-      200,
-      'model provider response carried no message'
-    );
+    throw streamFinished
+      ? providerError(
+          'provider_empty_completion',
+          200,
+          'model provider finished without an answer or tool call',
+          next.usage
+        )
+      : providerError(
+          'provider_stream_interrupted',
+          200,
+          'model provider stream ended before the completion finished',
+          next.usage
+        );
   return next;
 }

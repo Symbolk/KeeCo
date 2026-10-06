@@ -197,9 +197,9 @@ export const configSchema = z.strictObject({
    *  consumer of the artifact plane follow the same choice. */
   artifacts: z
     .strictObject({
-      /** Filesystem blob root; mutually exclusive with s3. */
+      /** Local root for harness packages; also stores blobs when s3 is absent. */
       directory: z.string().trim().min(1).max(1024).nullable().default(null),
-      /** S3-compatible blob backend; mutually exclusive with directory.
+      /** S3-compatible blob backend; takes precedence for all artifact bytes.
        *  partSizeBytes floors at 5 MiB, the provider minimum for non-final
        *  multipart parts. */
       s3: s3Connection('artifacts')
@@ -209,8 +209,8 @@ export const configSchema = z.strictObject({
         .nullable()
         .default(null)
     })
-    .refine((value) => (value.directory === null) !== (value.s3 === null), {
-      message: 'exactly one of artifacts.directory or artifacts.s3 is required'
+    .refine((value) => value.directory !== null || value.s3 !== null, {
+      message: 'artifacts.directory or artifacts.s3 is required'
     })
     .nullable()
     .default(null),
@@ -583,6 +583,7 @@ export const configSchema = z.strictObject({
       archive: s3Connection('traces').nullable().default(null)
     })
     .prefault({}),
+  websearch: z.strictObject({ dnsServers: z.array(z.union([z.ipv4(), z.ipv6()])).max(8).default([]) }).prefault({}),
   /** Development conveniences; never set in production deployments. */
   dev: z
     .strictObject({

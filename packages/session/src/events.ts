@@ -155,9 +155,10 @@ export class SessionEventReader {
       let before = options.beforeSeq;
       let hasMore = false;
       while (items.length <= limit) {
+        const batchSize = Math.min(200, limit + 1 - items.length);
         const batch = await projection.listItems(scope, sessionId, {
           beforeSeq: before,
-          limit: 200
+          limit: batchSize
         });
         if (!batch.length) break;
         for (const item of batch) {
@@ -170,7 +171,7 @@ export class SessionEventReader {
           }
           before = Number(item.throughCursor);
         }
-        if (hasMore || batch.length < 200) break;
+        if (hasMore || batch.length < batchSize) break;
       }
       const through = Math.max(-1, ...items.map((item) => Number(item.throughCursor)));
       // Old unanswered questions/approvals must remain reachable even when
@@ -201,7 +202,11 @@ export class SessionEventReader {
     }
     let through = options.afterSeq ?? -1;
     for (;;) {
-      const batch = await projection.listItems(scope, sessionId, { afterSeq: through, limit: 200 });
+      const batchSize = Math.min(200, limit - items.length);
+      const batch = await projection.listItems(scope, sessionId, {
+        afterSeq: through,
+        limit: batchSize
+      });
       if (!batch.length) return { items, through, hasMore: false };
       for (const item of batch) {
         through = Number(item.throughCursor);
@@ -209,7 +214,7 @@ export class SessionEventReader {
           items.push(item);
         if (items.length === limit) return { items, through, hasMore: true };
       }
-      if (batch.length < 200) return { items, through, hasMore: false };
+      if (batch.length < batchSize) return { items, through, hasMore: false };
     }
   }
 

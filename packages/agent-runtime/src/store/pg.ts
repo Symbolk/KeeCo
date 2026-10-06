@@ -953,12 +953,17 @@ export class PgRunStore implements RunStore {
     });
   }
 
-  async listCalls(runId: string, statuses?: CallRecord['status'][]): Promise<CallRecord[]> {
+  async listCalls(runId: string, statuses?: CallRecord['status'][], filter?: { kind: CallRecord['kind']; generation: number; round: number }): Promise<CallRecord[]> {
     const values: unknown[] = [runId];
     let clause = '';
     if (statuses?.length) {
       values.push(statuses);
       clause = 'AND status = ANY($2)';
+    }
+    if (filter) {
+      values.push(filter.kind, filter.generation, filter.round);
+      const n = values.length;
+      clause += ` AND kind=$${n-2} AND generation=$${n-1} AND input->>'round'=$${n}::text`;
     }
     const result = await this.pool.query<CallRow>(
       `SELECT * FROM agent_calls WHERE run_id = $1 ${clause} ORDER BY created_at, id`,
@@ -1039,7 +1044,7 @@ export class PgRunStore implements RunStore {
         const claimed = await client.query<{ id: string; call_id: string; run_id: string }>(
           `SELECT o.id, o.call_id, o.run_id FROM agent_outbox o
            JOIN agent_runs r ON r.id = o.run_id
-           WHERE o.claimed = false AND NOT (o.id::text = ANY($1::text[]))
+           WHERE keeco_owns_execution(r.execution_scope) AND o.claimed = false AND NOT (o.id::text = ANY($1::text[]))
              ${this.compositionWhere('r.', 2)}
              ${this.bridgeExclusion('r.')}
            ORDER BY o.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`,
@@ -1506,7 +1511,7 @@ export class PgRunStore implements RunStore {
   async listActiveRunIds(limit: number): Promise<string[]> {
     await this.assertReadyCompositionOwner(this.pool, false, true);
     const result = await this.pool.query<{ id: string }>(
-      `SELECT id FROM agent_runs WHERE status IN ('pending', 'running', 'canceling')
+      `SELECT id FROM agent_runs WHERE keeco_owns_execution(execution_scope) AND status IN ('pending', 'running', 'canceling')
          ${this.compositionWhere('', 2)}
          ${this.bridgeExclusion('')}
        ORDER BY created_at, id LIMIT $1`,
@@ -1524,7 +1529,7 @@ export class PgRunStore implements RunStore {
     const candidates = await this.pool.query<{ id: string; run_id: string }>(
       `SELECT a.id, a.run_id FROM agent_attempts a
        JOIN agent_runs r ON r.id = a.run_id
-       WHERE a.status = 'in-flight' AND a.lease_expires_at <= $1
+       WHERE keeco_owns_execution(r.execution_scope) AND a.status = 'in-flight' AND a.lease_expires_at <= $1
          ${this.compositionWhere('r.', 3)}
          ${this.bridgeExclusion('r.')}
        ORDER BY a.dispatched_at LIMIT $2`,

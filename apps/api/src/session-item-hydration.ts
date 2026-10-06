@@ -1,23 +1,93 @@
-import type { RunStore } from '@keeco/agent-runtime';
+import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
+import type { Pool } from 'pg';
 import type { SessionItemView } from '@keeco/contracts';
 import {
   readLegacySessionModelMessage,
   readSessionModelMessage,
   sessionModelMessageItemId
 } from '@keeco/execution-plane';
-import type { RunLedgerPort } from '@keeco/harness';
+import type { CallCorrelationRecord } from '@keeco/harness';
 import type {
   SessionAdmissionStore,
   SessionSurfaceStore,
   SessionTenantScope
 } from '@keeco/session';
 
+type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'failure'> & {
+  input: { sessionContext?: { sessionId: string } };
+};
+type LegacyMessageCall = Pick<CallRecord, 'id' | 'kind' | 'status' | 'result' | 'error'>;
+type NativeMessageCall = Pick<
+  CallCorrelationRecord,
+  'callId' | 'kind' | 'dispatchState' | 'receipt'
+>;
+
 interface HydrationSources {
-  runs: Pick<RunStore, 'getRun' | 'listCalls'>;
-  ledger: Pick<RunLedgerPort, 'loadCorrelations'>;
+  runs: {
+    getRun(id: string): Promise<MessageRun | null>;
+    listCalls(id: string): Promise<readonly LegacyMessageCall[]>;
+  };
+  ledger: { loadCorrelations(id: string): Promise<readonly NativeMessageCall[]> };
   admission: Pick<SessionAdmissionStore, 'getInput'>;
   resources: Pick<SessionSurfaceStore, 'getSurface'>;
   runBelongsToSession: (runId: string, sessionId: string) => Promise<boolean>;
+}
+
+/** Read only this page's message receipts, never model prompts, bindings or
+ * driver transcripts. Every batch is fenced by tenant and session binding. */
+export async function hydratePgSessionItems(
+  pool: Pool,
+  scope: SessionTenantScope,
+  items: SessionItemView[],
+  sources: Pick<HydrationSources, 'admission' | 'resources'>
+): Promise<SessionItemView[]> {
+  const requested = items.flatMap((item) => {
+    const payload = item.payload as Record<string, unknown> | null;
+    return item.kind === 'agent_message' && typeof payload?.['runId'] === 'string'
+      ? [{ runId: payload['runId'], sessionId: item.sessionId, callId: payload['callId'] ?? null }]
+      : [];
+  });
+  if (!requested.length)
+    return hydrateSessionItems(scope, items, {
+      ...sources,
+      runs: { getRun: async () => null, listCalls: async () => [] },
+      ledger: { loadCorrelations: async () => [] },
+      runBelongsToSession: async () => false
+    });
+  const bound = `r.tenant_id=$1 AND EXISTS (
+    SELECT 1 FROM jsonb_to_recordset($2::jsonb) q("runId" text, "sessionId" text, "callId" text)
+    WHERE q."runId"=r.id AND (r.session_id=q."sessionId" OR r.input#>>'{sessionContext,sessionId}'=q."sessionId")`;
+  const args = [scope.tenantId, JSON.stringify(requested)];
+  const [runs, native, legacy] = await Promise.all([
+    pool.query<MessageRun & { sessionId: string | null }>(
+      `SELECT r.id, r.tenant_id AS "tenantId", r.session_id AS "sessionId", r.output, r.status, r.failure,
+       jsonb_build_object('sessionContext', jsonb_build_object('sessionId', r.input#>>'{sessionContext,sessionId}')) AS input
+       FROM agent_runs r WHERE ${bound})`,
+      args
+    ),
+    pool.query<NativeMessageCall & { runId: string }>(
+      `SELECT c.run_id AS "runId", c.call_id AS "callId", c.kind, c.dispatch_state AS "dispatchState", c.receipt
+       FROM agent_call_correlations c JOIN agent_runs r ON r.id=c.run_id
+       WHERE ${bound} AND q."callId"=c.call_id)`,
+      args
+    ),
+    pool.query<LegacyMessageCall & { runId: string }>(
+      `SELECT c.run_id AS "runId", c.id, c.kind, c.status, c.result, c.error
+       FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id
+       WHERE ${bound} AND q."callId"=c.id)`,
+      args
+    )
+  ]);
+  return hydrateSessionItems(scope, items, {
+    ...sources,
+    runs: {
+      getRun: async (id) => runs.rows.find((run) => run.id === id) ?? null,
+      listCalls: async (id) => legacy.rows.filter((call) => call.runId === id)
+    },
+    ledger: { loadCorrelations: async (id) => native.rows.filter((call) => call.runId === id) },
+    runBelongsToSession: async (id, sessionId) =>
+      runs.rows.some((run) => run.id === id && run.sessionId === sessionId)
+  });
 }
 
 /** Cache promises only within one authorized read, never across users or refreshes. */

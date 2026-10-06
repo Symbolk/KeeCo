@@ -1,3 +1,4 @@
+import type { SessionTitles } from '@keeco/session';
 import { readingPositionOf } from '@keeco/session';
 import { sessionSubmissionRequestSchema } from '@keeco/contracts';
 import { z } from 'zod';
@@ -45,6 +46,7 @@ const sessionPatchRequestSchema = z.strictObject({
 });
 
 export interface SessionRouteOptions {
+  titles?: SessionTitles;
   context?: SessionContextService;
   service: SessionService;
   store: SessionStore;
@@ -457,13 +459,34 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       }
       return reply.send({ lifecycle: result.session.lifecycle, revision: result.session.revision });
     }
-    const result = await store.renameSession(
-      scope,
-      sessionId,
-      parsed.data.title!,
-      parsed.data.expectedRevision,
-      new Date()
-    );
+    const result = options.titles
+      ? await options.titles.rename(scope, actor, sessionId, {
+          title: parsed.data.title!,
+          source: 'manual',
+          expectedRevision: parsed.data.expectedRevision,
+          eventId: `manual:${sessionId}:${parsed.data.expectedRevision}`
+        })
+      : await store.renameSession(
+          scope,
+          sessionId,
+          parsed.data.title!,
+          parsed.data.expectedRevision,
+          new Date()
+        );
+    if (result.outcome === 'refused') {
+      return sendError(request, reply, {
+        status:
+          result.code === 'invalid_title'
+            ? 400
+            : result.code === 'session_not_found'
+              ? 404
+              : result.code === 'session_not_writable'
+                ? 409
+                : 403,
+        code: result.code,
+        message: result.message
+      });
+    }
     if (result.outcome === 'revision_conflict') {
       return sendError(request, reply, {
         status: 409,

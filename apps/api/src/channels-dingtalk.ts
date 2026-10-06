@@ -48,6 +48,7 @@ async function postJSON(
   body: unknown
 ): Promise<Record<string, unknown>> {
   const response = await fetch(`${apiBase}${path}`, {
+    signal: AbortSignal.timeout(25_000),
     method: 'POST',
     headers: {
       'content-type': 'application/json',

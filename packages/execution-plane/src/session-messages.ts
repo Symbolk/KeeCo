@@ -231,7 +231,7 @@ export async function projectLegacySessionModelMessage(
   ]);
 }
 
-export function readSessionModelMessage(call: CallCorrelationRecord): {
+export function readSessionModelMessage(call: Pick<CallCorrelationRecord, 'kind' | 'dispatchState' | 'receipt'>): {
   text: string;
   reasoning?: string;
   status: 'succeeded' | 'failed' | 'cancelled';

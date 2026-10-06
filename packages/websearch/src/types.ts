@@ -158,12 +158,26 @@ export type WebSearchErrorCode =
   | 'cancelled'
   | 'deadline_exceeded'
   | 'queue_full';
+// Only fixed, non-sensitive diagnostics cross the tool/HTTP boundary. Never
+// include an upstream response, resolved private address or credential here.
+const PUBLIC_REASON_MESSAGES: Readonly<Record<string, string>> = {
+  ssrf_blocked:
+    'policy_denied: ssrf_blocked. The destination resolves to a restricted address; check the execution host DNS/network configuration before retrying.',
+  dns_unavailable:
+    'policy_denied: dns_unavailable. The execution host could not resolve the destination.',
+  acl_denied: 'policy_denied: acl_denied. The destination is not allowed by the network policy.',
+  redirect_blocked:
+    'policy_denied: redirect_blocked. The redirect is not allowed by the network policy.',
+  provider_disabled:
+    'upstream_error: provider_disabled. Enable an authorized search provider before retrying.'
+};
+
 export class WebSearchError extends Error {
   constructor(
     readonly code: WebSearchErrorCode,
     readonly reason: string = code
   ) {
-    super(code);
+    super(PUBLIC_REASON_MESSAGES[reason] ?? code);
     this.name = 'WebSearchError';
   }
 }

@@ -16,6 +16,7 @@ export * from './delegation-pump.js';
 export * from './participants.js';
 export * from './policy.js';
 export * from './fork.js';
+export * from './title.js';
 export * from './resources.js';
 export * from './surfaces.js';
 export * from './surface-handlers.js';

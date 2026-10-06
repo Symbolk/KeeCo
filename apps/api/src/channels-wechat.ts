@@ -307,7 +307,8 @@ export async function sendWechatMessage(
   const openId = delivery.providerConversation.trim().replace(/^user:/, '');
   if (openId === '' || delivery.text.trim() === '') throw new Error('invalid_request');
   const tokenResponse = await fetch(
-    `${apiBase}/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(credentials.appId)}&secret=${encodeURIComponent(credentials.appSecret)}`
+    `${apiBase}/cgi-bin/token?grant_type=client_credential&appid=${encodeURIComponent(credentials.appId)}&secret=${encodeURIComponent(credentials.appSecret)}`,
+    { signal: AbortSignal.timeout(25_000) }
   );
   let tokenEnvelope: Record<string, unknown>;
   try {
@@ -322,6 +323,7 @@ export async function sendWechatMessage(
     `${apiBase}/cgi-bin/message/custom/send?access_token=${encodeURIComponent(accessToken)}`,
     {
       method: 'POST',
+      signal: AbortSignal.timeout(25_000),
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ touser: openId, msgtype: 'text', text: { content: delivery.text } })
     }

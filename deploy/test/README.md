@@ -16,32 +16,64 @@ optionally `KEECO_EDGE_IMAGE` (the pinned Caddy image ID). The shared directory
 contains `config.yaml` and `artifacts/`; neither belongs in the image or Git.
 
 The configuration must bind the API to `0.0.0.0:4310`, use
-`runtime.deploymentMode: single-process-trial` and `maxConcurrentAttempts: 1`,
+`runtime.deploymentMode: standard` and `maxConcurrentAttempts: 1`,
 set `identity.cookieSecure: true`, and point artifacts at `/app/.local/artifacts`.
 Remove the local Vite upstream (`dev.ui: null`). Use Docker-reachable database,
 Redis, and object-storage addresses while retaining existing encryption keys.
+Set a distinct `runtime.authority` for each independent service (for example
+`keeco-api-test` and `keeco-api-local`). This is a persistent logical service
+name, not an IP address, machine identifier or secret. A restarted/moved
+service retains its authority; two live processes cannot own the same one.
+`runtime.workerId` identifies diagnostic receipts only. Development and test
+share business data in the same database/schema, existing encryption keys,
+and rate-limit infrastructure; they do not share execution ownership.
+Keep both APIs enabled: test deployment does not replace local development.
+Standard mode takes a shared schema admission lock plus an exclusive lock
+for its logical execution authority. Do not bypass either lock.
+
+New attachment bytes use the same test RustFS S3 bucket `keeco-artifacts`,
+prefix `artifacts`, configured under `artifacts.s3` on both instances. With S3
+configured, `artifacts.directory` retains local harness package files; local
+working directories need not match. Migrating old local attachments is not
+required. Live session previews remain in the accepting API. Other APIs can
+read durable shared events without consuming that API's execution work.
+
 The image runs as UID 1000, which must own the artifact directory and be able
 to read the private configuration.
 
 ## Release and cutover
 
-1. Build `deploy/Dockerfile` from the committed `test` revision. Check the
+1. Build `deploy/Dockerfile` from a recorded, immutable source snapshot. Check the
    frontend and server build and record any failing test cases.
    If the host has slow access to npm, supply a reachable registry with
    `--build-arg NPM_CONFIG_REGISTRY=https://registry.npmmirror.com`; `npm ci`
    still enforces the committed lockfile and package integrity hashes.
+   If Docker injects a host-only proxy such as `127.0.0.1`, explicitly clear
+   `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and their lowercase variants with
+   empty `--build-arg` values; a container cannot use the host loopback proxy.
+   Before building, run `npm run release:manifest` in the exact source snapshot.
+   The image verifies that source digest, builds all artifacts, and embeds its
+   actual release manifest. Use a new immutable release directory and image
+   tag; never replace the contents of an older named release.
 2. Record the old application containers and restart policies. Back up the
    old Caddy configuration and current deployment metadata.
-3. Stop all KeeCo API/worker writers, including the local `com.keeco.api`
-   LaunchAgent. Back up the `keeco` schema using a custom-format `pg_dump`,
+3. For database migrations, temporarily stop all KeeCo API/worker writers,
+   including the local `com.keeco.api` LaunchAgent: migrations require the
+   exclusive schema admission lock. Do not disable local development.
+   Back up the `keeco` schema using a custom-format `pg_dump`,
    validate its archive list, and copy the artifact directory. Archive-list
    validation is not a full restore drill.
 4. Run the image's CLI `db migrate --config /app/config/test.yaml` using the
    private configuration. An identity-rename cutover additionally requires
    its explicit migration flag after writers have stopped and backup exists.
-5. Start only the new API and verify `/health/live`, `/health/ready`, the SPA,
+5. Start the new test API and restore the local development API. Verify
+   `/health/live`, `/health/ready`, the SPA,
    and unauthenticated API behavior. A published composition requires its
    exact publication ID; do not discard existing publication state.
+   Startup and readiness require the complete release migration history and
+   checksums. Verify the returned `release` identity and a real session/tool
+   flow while both services are online. Confirm all claims stay with the
+   accepting service. Readiness alone is not business-flow acceptance.
 6. Stop the old edge, start the new edge, and verify HTTPS through the public
    domain, including a built JS asset and the health endpoints.
 7. Stop the recorded old platform application containers and set their restart

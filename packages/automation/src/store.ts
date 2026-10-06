@@ -307,7 +307,7 @@ export class PgAutomationStore {
     return this.transaction(async (client) => {
       const now = this.now();
       const due = await client.query<TaskRow>(
-        `SELECT * FROM automation_tasks WHERE enabled AND deleted_at IS NULL AND next_due_at <= $1 ORDER BY next_due_at,id LIMIT $2 FOR UPDATE SKIP LOCKED`,
+        `SELECT * FROM automation_tasks WHERE keeco_owns_execution(execution_scope) AND enabled AND deleted_at IS NULL AND next_due_at <= $1 ORDER BY next_due_at,id LIMIT $2 FOR UPDATE SKIP LOCKED`,
         [now, boundedLimit(limit)]
       );
       for (const row of due.rows) {
@@ -342,7 +342,7 @@ export class PgAutomationStore {
     const now = this.now();
     const result = await this.pool.query<RunRow>(
       `WITH candidate AS (
-         SELECT id FROM automation_runs WHERE status IN ('pending','running') AND available_at <= $1
+         SELECT id FROM automation_runs WHERE keeco_owns_execution(execution_scope) AND status IN ('pending','running') AND available_at <= $1
          AND (lease_until IS NULL OR lease_until <= $1) ORDER BY available_at,id LIMIT 1 FOR UPDATE SKIP LOCKED
        ) UPDATE automation_runs r SET lease_until=$2,fence=fence+1,attempts=attempts+1
          FROM candidate c WHERE r.id=c.id RETURNING r.*`,

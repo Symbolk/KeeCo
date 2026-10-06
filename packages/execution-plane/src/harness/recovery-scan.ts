@@ -52,7 +52,7 @@ export async function scanBridgeRecoverableRuns(
   const result = await pool.query<{ id: string; tenant_id: string }>(
     `SELECT r.id, r.tenant_id
      FROM agent_runs r
-     WHERE r.execution_kind = 'harness'
+     WHERE keeco_owns_execution(r.execution_scope) AND r.execution_kind = 'harness'
        AND (r.composition_publication_id IS NULL OR r.composition_publication_id = $1)
        AND (
          r.status = 'pending'

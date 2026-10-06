@@ -62,6 +62,11 @@ function parseGeminiBody(body: Record<string, unknown>): ProviderTurn {
   });
 }
 
+function geminiFinishOf(payload: Record<string, unknown>): string | undefined {
+  const finish = asRecord(asArray(payload['candidates'])?.[0])?.['finishReason'];
+  return typeof finish === 'string' ? finish : undefined;
+}
+
 async function consumeGeminiSse(
   frames: AsyncIterable<{ event: string; data: string }>,
   onDelta?: AdapterGenerateRequest['onDelta']
@@ -105,22 +110,28 @@ async function consumeGeminiSse(
           }
         });
       }
-      finishRaw =
-        typeof asRecord(asArray(payload['candidates'])?.[0])?.['finishReason'] === 'string'
-          ? (asRecord(asArray(payload['candidates'])?.[0])!['finishReason'] as string)
-          : finishRaw;
+      finishRaw = geminiFinishOf(payload) ?? finishRaw;
     } catch (error) {
-      if (error instanceof ProviderHttpError && error.code === 'provider_invalid_response')
+      if (
+        error instanceof ProviderHttpError &&
+        (error.code === 'provider_invalid_response' || error.code === 'provider_empty_completion')
+      ) {
+        finishRaw = geminiFinishOf(payload) ?? finishRaw;
         continue;
+      }
       throw error;
     }
   }
-  return settleTurn({
-    content: text || null,
-    toolCalls,
-    finishReason: classifyGeminiFinish(finishRaw, toolCalls.length > 0),
-    ...(usage ? { usage } : {})
-  });
+  return settleTurn(
+    {
+      content: text || null,
+      toolCalls,
+      finishReason: classifyGeminiFinish(finishRaw, toolCalls.length > 0),
+      ...(usage ? { usage } : {})
+    },
+    undefined,
+    finishRaw !== undefined
+  );
 }
 
 /** Gemini generateContent adapter: x-goog-api-key, {base}/v1beta/models/{id}:generateContent. */

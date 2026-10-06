@@ -21,7 +21,7 @@ import type {
 } from './types.js';
 import { policyView, SECURITY_MODULES, WebSearchError } from './types.js';
 import { checkContent, cleanBody, normalizeHosts, parseTarget } from './security.js';
-import { SafeWebTransport, type NetworkObservation } from './network.js';
+import { DNSAddressResolver, SafeWebTransport, type NetworkObservation } from './network.js';
 import { parseSearchResults } from './providers.js';
 
 const hostList = z.array(z.string().max(253)).max(256);
@@ -56,6 +56,8 @@ export interface WebSearchOptions {
   credentials: CredentialCodec | null;
   /** Ownership transfers to this service; do not share a transport with unrelated services. */
   transport?: SafeWebTransport;
+  /** Deployment-owned DNS servers; all resolved addresses still pass the transport ACL. */
+  dnsServers?: readonly string[];
   /** Authenticates the configured tenant notification destination, never a manufactured user. */
   siemAuthorization?: {
     authorize(tenantId: string, url: string, signal: AbortSignal): Promise<boolean>;
@@ -83,7 +85,9 @@ export class WebSearchService {
   private closing: Promise<void> | null = null;
   private flushing = false;
   constructor(private readonly options: WebSearchOptions) {
-    this.transport = options.transport ?? new SafeWebTransport();
+    this.transport = options.transport ?? new SafeWebTransport({
+      resolver: new DNSAddressResolver(options.dnsServers)
+    });
     this.maxConcurrent = options.maxConcurrent ?? 8;
     this.queueLimit = options.queueLimit ?? 64;
     this.timeoutMs = options.timeoutMs ?? 30000;

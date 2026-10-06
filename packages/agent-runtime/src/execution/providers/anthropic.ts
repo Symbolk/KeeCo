@@ -64,6 +64,7 @@ async function consumeAnthropicSse(
     { type: string; id: string; name: string; arguments: string; text: string }
   >();
   let stop: string | undefined;
+  let stopped = false;
   let usage = usageFromUnknown(undefined, 'anthropic');
   // Anthropic splits usage across frames: message_start carries input_tokens,
   // message_delta carries only cumulative output_tokens. Merge field-wise so
@@ -133,6 +134,7 @@ async function consumeAnthropicSse(
       if (typeof delta?.['stop_reason'] === 'string') stop = delta['stop_reason'] as string;
       mergeAnthropicUsage(payload['usage']);
     }
+    if (type === 'message_stop') stopped = true;
   }
   const toolCalls = [...blocks.values()]
     .filter((block) => block.type === 'tool_use' && block.id && block.name)
@@ -142,12 +144,16 @@ async function consumeAnthropicSse(
       arguments: block.arguments || '{}'
     }));
   const joinedText = text || [...blocks.values()].map((block) => block.text).join('');
-  return settleTurn({
-    content: joinedText || null,
-    toolCalls,
-    finishReason: classifyFinishReason(stop, toolCalls.length > 0),
-    ...(usage ? { usage } : {})
-  });
+  return settleTurn(
+    {
+      content: joinedText || null,
+      toolCalls,
+      finishReason: classifyFinishReason(stop, toolCalls.length > 0),
+      ...(usage ? { usage } : {})
+    },
+    undefined,
+    stopped || stop !== undefined
+  );
 }
 
 /** Anthropic Messages adapter: X-Api-Key + version header, {base}/v1/messages. */

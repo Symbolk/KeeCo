@@ -27,7 +27,10 @@ function failure(reply: FastifyReply, error: unknown): FastifyReply {
   return reply.code(STATUS[failure.code]).send({
     error: {
       code: failure.code,
-      message: failure.code === 'upstream_error' ? 'upstream request failed' : failure.code
+      message:
+        failure.code === 'upstream_error' && failure.message === failure.code
+          ? 'upstream request failed'
+          : failure.message
     }
   });
 }

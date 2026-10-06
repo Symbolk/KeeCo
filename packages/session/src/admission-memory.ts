@@ -15,6 +15,7 @@ import type {
 import { answerContinuationOf, inputExcerptOf, sameControlIntent } from './admission.js';
 import type { PrincipalType, SessionInputStatus } from './domain.js';
 import { effectiveRole, roleAllows } from './domain.js';
+import { deriveSessionTitle } from './title.js';
 import type { MemorySessionCore, MemoryDraftRow as DraftRow } from './memory.js';
 
 /**
@@ -377,7 +378,7 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
           ownerType: input.actor.type,
           ownerId: input.actor.id,
           lifecycle: 'open',
-          title: '',
+          title: deriveSessionTitle(inputExcerptOf(input.content).excerpt ?? ''),
           revision: 0,
           controlRevision: 0,
           policyRevision: 0,

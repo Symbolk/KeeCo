@@ -231,11 +231,11 @@ for (const backend of ['memory', 'pg'] as const) {
       expect(f.bodies[0]).toMatchObject({
         temperature: 0,
         top_p: 0.75,
-        max_tokens: 128,
         frequency_penalty: -0.25,
         presence_penalty: 0.1,
         response_format: { type: 'json_object' }
       });
+      expect(f.bodies[0]).not.toHaveProperty('max_tokens');
       expect(f.bodies[1]).not.toHaveProperty('temperature');
       expect(f.bodies[1]).not.toHaveProperty('response_format');
       expect(f.bodies[1]?.max_tokens).toBeUndefined();

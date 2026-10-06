@@ -86,6 +86,8 @@ import {
   composerCommandToken,
   composerModeToken,
   composerSkillToken,
+  composerTokenIndex,
+  removeComposerToken,
   insertComposerToken
 } from './composerTags';
 import { useResponsiveModalWidth } from './responsiveOverlay';
@@ -933,6 +935,23 @@ export function AgentInputComposer({
     }
     return [...chips.values()];
   });
+  const inlineSkills = selectedCapabilities.filter(({ group }) => group.id === 'skill');
+  const chromeCapabilities = selectedCapabilities.filter(({ group }) => group.id !== 'skill');
+  const skillTokens = inlineSkills.map(({ item }) => composerSkillToken(item.name));
+  const skillSelectionKey = JSON.stringify(inlineSkills.map(({ item }) => [item.id, item.name]));
+  const previousSkillTokens = useRef<string[]>([]);
+  useEffect(() => {
+    let next = value;
+    for (const token of previousSkillTokens.current) {
+      if (!skillTokens.includes(token)) next = removeComposerToken(next, token);
+    }
+    const missing = skillTokens.filter((token) => composerTokenIndex(next, token) < 0);
+    if (missing.length) next = insertComposerToken(next, caretRef.current, missing.join(' ')).value;
+    previousSkillTokens.current = skillTokens;
+    if (next !== value) onValueChange(next);
+    // External drafts and prefills must retain selected tags. Text edits remove
+    // their selection in onValueChange before this reconciliation runs.
+  }, [skillSelectionKey, value]);
   const capabilitiesRef = useRef(capabilities);
   capabilitiesRef.current = capabilities;
   const browsingCapabilities = composerPaletteKind === 'slash' || composerPaletteKind === 'plus';
@@ -947,7 +966,11 @@ export function AgentInputComposer({
   ) {
     if (!capabilityPickable(group, item)) return;
     group.onToggle(item, !item.selected);
-    if (closePalette) dismissComposerTrigger();
+    if (group.id === 'skill') {
+      const token = composerSkillToken(item.name);
+      if (!item.selected) applyComposerToken(token);
+      else onValueChange(removeComposerToken(value, token));
+    } else if (closePalette) dismissComposerTrigger();
   }
 
   /** Enter inside an open palette picks its first match, as typing a name implies. */
@@ -1160,6 +1183,28 @@ export function AgentInputComposer({
   }
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (!event.nativeEvent.isComposing && (event.key === 'Backspace' || event.key === 'Delete')) {
+      const { selectionStart, selectionEnd } = event.currentTarget;
+      for (const { group, item, members } of inlineSkills) {
+        const token = composerSkillToken(item.name);
+        const start = composerTokenIndex(value, token);
+        const end = start + token.length;
+        if (start < 0) continue;
+        if (
+          selectionStart === selectionEnd &&
+          ((event.key === 'Backspace' && selectionStart > start && selectionStart <= end) ||
+            (event.key === 'Delete' && selectionStart >= start && selectionStart < end))
+        ) {
+          event.preventDefault();
+          members.forEach((member) => group.onToggle(member, false));
+          const next = value.slice(0, start) + value.slice(end);
+          onValueChange(next);
+          focusComposerAt(next, start);
+          return;
+        }
+      }
+    }
+
     if (composerTrigger && event.key === 'Escape') {
       event.preventDefault();
       const nextValue = `${value.slice(0, composerTrigger.start)}${value.slice(composerTrigger.end)}`;
@@ -1487,17 +1532,18 @@ export function AgentInputComposer({
               submitOnEnter={false}
               value={value}
               wrapperClassName="agent-home-composer-input-stack"
+              inlineTags={skillTokens}
               before={
                 visibleRuntimeMode ||
-                selectedCapabilities.length ||
+                chromeCapabilities.length ||
                 selectedParticipants.length ||
                 contentReferences.length ||
                 messageReferences.length ||
                 attachments.length ? (
                   <>
-                    {selectedCapabilities.length || visibleRuntimeMode ? (
+                    {chromeCapabilities.length || visibleRuntimeMode ? (
                       <div className="agent-home-composer-context" aria-label="本轮使用的能力">
-                        {selectedCapabilities.map(({ group, item, members }) => {
+                        {chromeCapabilities.map(({ group, item, members }) => {
                           const GroupIcon = group.icon;
                           return (
                             <span
@@ -1717,7 +1763,15 @@ export function AgentInputComposer({
               onKeyDown={handleComposerKeyDown}
               onKeyUp={rememberComposerCaret}
               onSelect={rememberComposerCaret}
-              onValueChange={onValueChange}
+              onValueChange={(next) => {
+                caretRef.current = composerInputRef.current?.selectionStart ?? next.length;
+                for (const { group, item, members } of inlineSkills) {
+                  const token = composerSkillToken(item.name);
+                  if (composerTokenIndex(value, token) >= 0 && composerTokenIndex(next, token) < 0)
+                    members.forEach((member) => group.onToggle(member, false));
+                }
+                onValueChange(next);
+              }}
             />
             {composerPaletteKind ? (
               <ComposerPalettePortal>

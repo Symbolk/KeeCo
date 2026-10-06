@@ -57,6 +57,7 @@ export interface TurnEntry {
   startedAt?: number;
   /** The input this turn answers, when its runs recorded one. */
   inputSeq?: number;
+  runIds?: string[];
 }
 export type PresentationEntry = TimelineEntry | TurnEntry;
 
@@ -373,6 +374,7 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
     return {
       kind: 'turn',
       key,
+      runIds,
       ...(Number.isSafeInteger(inputSeq) && inputSeq > 0 ? { inputSeq } : {}),
       ...(process ? { process } : {}),
       inline: process ? [] : steps,

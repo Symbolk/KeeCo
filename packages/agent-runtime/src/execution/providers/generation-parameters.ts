@@ -54,9 +54,6 @@ export function compileGenerationParameters(
     : output;
   if (params.temperatureMilli !== undefined) fields.temperature = params.temperatureMilli / 1000;
   if (params.topPMilli !== undefined) fields[gemini ? 'topP' : 'top_p'] = params.topPMilli / 1000;
-  if (params.maxOutputTokens !== undefined)
-    fields[gemini ? 'maxOutputTokens' : responses ? 'max_output_tokens' : 'max_tokens'] =
-      params.maxOutputTokens;
   if (params.frequencyPenaltyMilli !== undefined)
     fields[gemini ? 'frequencyPenalty' : 'frequency_penalty'] = params.frequencyPenaltyMilli / 1000;
   if (params.presencePenaltyMilli !== undefined)

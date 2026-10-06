@@ -255,3 +255,27 @@
     display: none;
   }
 }
+
+.agent-composer__text-surface {
+  position: relative;
+  min-width: 0;
+}
+.agent-composer__text-surface > textarea {
+  position: relative;
+}
+.agent-composer__tag-mirror {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  color: transparent;
+}
+.agent-composer__tag-mirror mark {
+  color: transparent;
+  background: color-mix(in srgb, var(--agent-composer-accent) 14%, transparent);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--agent-composer-accent) 22%, transparent);
+}

@@ -27,23 +27,20 @@ describe('live status', () => {
     expect(elapsedLabel(65_000)).toBe('1 分 05 秒');
     expect(elapsedLabel(3_725_000)).toBe('1 小时 02 分');
   });
-  it('says what is happening now, with the call target as detail', () => {
-    const state = initialSessionViewState;
-    expect(liveLabel({ kind: 'thinking' }, state, [])).toEqual({ label: '正在思考' });
-    expect(liveLabel({ kind: 'reply', itemId: 'm' }, state, [])).toEqual({ label: '正在回复' });
+  it('shows only the process state without call details', () => {
+    expect(liveLabel({ kind: 'thinking' })).toEqual({ label: '正在思考' });
+    expect(liveLabel({ kind: 'reply', itemId: 'm' })).toEqual({ label: '正在回复' });
     const running = call({
       tool: 'web.search',
       status: 'running',
       receipt: { parameters: { query: '上海' } }
     });
-    const search = liveLabel({ kind: 'call', item: running }, state, []);
-    expect(search.label).toMatch(/^正在/);
-    expect(search.detail).toContain('上海');
-    expect(
-      liveLabel({ kind: 'approval', item: call({ tool: 'files.write' }) }, state, []).label
-    ).toBe('等待你的确认');
+    expect(liveLabel({ kind: 'call', item: running })).toEqual({ label: '正在执行' });
+    expect(liveLabel({ kind: 'approval', item: call({ tool: 'files.write' }) }).label).toBe(
+      '等待确认'
+    );
   });
-  it('describes a file being written with its name and size', () => {
+  it('keeps draft filenames and content out of the status line', () => {
     const state: SessionViewState = {
       ...initialSessionViewState,
       previews: {
@@ -57,10 +54,37 @@ describe('live status', () => {
         }
       }
     };
-    expect(liveLabel({ kind: 'draft', itemId: 'd' }, state, [])).toEqual({
-      label: '正在写入',
-      detail: '行程.html · 4 B'
-    });
+    render(<TurnLiveStatus live={{ kind: 'draft', itemId: 'd' }} state={state} items={[]} />);
+    expect(screen.getByRole('status').textContent).toBe('正在准备');
+    expect(document.body.textContent).not.toContain('行程.html');
+    expect(screen.getByText('— tokens')).toBeTruthy();
+  });
+  it('shows the actual model and sums only model receipts from this turn', () => {
+    const receipt = (runId: string, modelName: string, totalTokens: number) =>
+      call({
+        runId,
+        kind: 'model',
+        modelName,
+        tool: 'provider-route',
+        detail: JSON.stringify({ usage: { totalTokens } })
+      });
+    render(
+      <TurnLiveStatus
+        live={{ kind: 'thinking' }}
+        state={initialSessionViewState}
+        runIds={['current']}
+        items={[
+          receipt('previous', 'old-model', 9000),
+          receipt('current', 'DeepSeek-V3', 1000),
+          receipt('current', 'DeepSeek-V3', 234),
+          call({ runId: 'current', kind: 'tool', receipt: { usage: { totalTokens: 500 } } })
+        ]}
+      />
+    );
+    expect(screen.getByText('DeepSeek-V3')).toBeTruthy();
+    expect(screen.getByText('1,234 tokens')).toBeTruthy();
+    expect(document.body.textContent).not.toContain('provider-route');
+    expect(document.body.textContent).not.toContain('old-model');
   });
   it('counts up from when the user asked', () => {
     vi.useFakeTimers();

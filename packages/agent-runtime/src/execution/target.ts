@@ -205,6 +205,10 @@ export class LocalTrustedTarget implements ExecutionTarget {
       const receivedReasoning: string[] = [];
       const onDelta = runtime?.onModelDelta
         ? (delta: ModelStreamDelta) => {
+            if (delta.reset) {
+              streamedContent = streamedText = streamedReasoning = false;
+              receivedText.length = receivedReasoning.length = 0;
+            }
             if (delta.text || delta.reasoning) streamedContent = true;
             if (delta.text) streamedText = true;
             if (delta.reasoning) streamedReasoning = true;

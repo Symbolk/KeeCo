@@ -38,6 +38,8 @@ export interface RunFacts {
   readonly principalUserId?: string;
   /** Catalog identifier of the run's sealed model. */
   readonly modelIdentifier?: string;
+  /** Actual upstream model name, without provider routing metadata. */
+  readonly modelName?: string;
 }
 
 /** Read-only run facts from the single execution authority (the ledger). */
@@ -280,7 +282,10 @@ export class SessionAdvance {
     steersDelivered: number;
     resumed: boolean;
   }> {
-    if (this.admission.canExecuteSession && !(await this.admission.canExecuteSession(scope, sessionId)))
+    if (
+      this.admission.canExecuteSession &&
+      !(await this.admission.canExecuteSession(scope, sessionId))
+    )
       return { projected: false, steersDelivered: 0, resumed: false };
     await this.service.reconcileControls(scope, sessionId);
     await this.service.reconcileAuthorization(scope, sessionId);
@@ -564,6 +569,7 @@ export class SessionAdvance {
             runId: run.runId,
             callId: call.id,
             tool: call.capabilityId,
+            ...(call.kind === 'model' && run.modelName ? { modelName: run.modelName } : {}),
             status: call.status,
             attemptCount: call.attemptCount,
             timelineAt: call.createdAt.toISOString(),
@@ -649,6 +655,7 @@ export class SessionAdvance {
             runId: run.runId,
             callId: call.callId,
             tool: call.providerOrTool,
+            ...(call.kind === 'model' && run.modelName ? { modelName: run.modelName } : {}),
             status,
             kind: call.kind,
             attemptCount: 1,

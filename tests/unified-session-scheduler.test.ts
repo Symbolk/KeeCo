@@ -358,6 +358,7 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
       runRole: 'root',
       output: null,
       failure: null,
+      modelName: 'DeepSeek-V3',
       calls: [call]
     });
     await h.scheduler.pump();
@@ -365,6 +366,7 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
       .events;
     const projected = events.find((event) => event.type === 'call.updated')!;
     const detail = JSON.parse((projected.payload as { detail: string }).detail);
+    expect(projected.payload).toMatchObject({ modelName: 'DeepSeek-V3' });
     expect(detail).toMatchObject({
       parameters: null,
       output: null,
@@ -391,6 +393,7 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
       runRole: 'root',
       output: null,
       failure: null,
+      modelName: 'DeepSeek-V3',
       nativeCalls: [
         {
           runId: 'run-1',
@@ -414,6 +417,7 @@ describe('US04 session convergence (projection, advance, scheduler)', () => {
     const events = (await h.store.listEvents({ tenantId: TENANT }, sessionId, { afterSeq: -1 }))
       .events;
     const projected = events.find((event) => event.type === 'call.updated')!;
+    expect(projected.payload).toMatchObject({ modelName: 'DeepSeek-V3' });
     expect(JSON.parse((projected.payload as { detail: string }).detail)).toMatchObject({
       parameters: null,
       output: null,

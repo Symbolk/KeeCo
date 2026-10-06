@@ -132,14 +132,6 @@ export class AgentContextService extends Service implements AgentContextComposer
           instructions: result.instructions,
           tools: request.tools ?? []
         });
-      const maximum = this.config.maxInputTokens;
-      if (maximum !== undefined) {
-        const available = maximum - this.config.reservedOutputTokens;
-        if (count() > available)
-          throw new Error(
-            'Complete context exceeds the input token budget; no content was truncated'
-          );
-      }
       return { ...result, contributions, estimatedInputTokens: count() };
     } finally {
       clearTimeout(timer);

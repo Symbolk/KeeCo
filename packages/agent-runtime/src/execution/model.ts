@@ -16,6 +16,8 @@ export interface ModelToolSpec {
 
 /** Incremental SSE text or tool-call fragment. Adapters omit unused fields. */
 export interface ModelStreamDelta {
+  /** Retract the failed attempt preview before retrying the unchanged request. */
+  reset?: boolean;
   text?: string;
   reasoning?: string;
   toolCall?: {
@@ -27,6 +29,9 @@ export interface ModelStreamDelta {
 }
 
 export interface ModelGenerateRequest {
+  /** Internal provider recovery ordinal; never supplied by the end user. Keeps
+   * additional HTTP generations separately metered under one durable attempt. */
+  recoveryAttempt?: number;
   transcript: DriverTranscriptEntry[];
   tools: ModelToolSpec[];
   /**

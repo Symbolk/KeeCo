@@ -138,7 +138,7 @@ const generate = (client: ReturnType<typeof createDatabaseModelClient>) =>
   client.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] });
 
 describe('database/bound model clients over a loopback provider', () => {
-  it('forwards caller maxTokens/timeoutMs — the outgoing max_tokens is the caller value', async () => {
+  it('omits application output caps even when legacy maxTokens is configured', async () => {
     const { service, store, credentials } = await makeCatalog();
     const provider = await loopbackProvider();
     await seed(service, { baseUrl: provider.baseUrl, apiKey: 'sk-loop-0001' });
@@ -153,9 +153,7 @@ describe('database/bound model clients over a loopback provider', () => {
     const response = await generate(client);
     expect(response.content).toBe('loopback says hi');
     expect(provider.requests).toHaveLength(1);
-    // Round-2 regression: the refactored path dropped maxTokens/timeoutMs and
-    // silently sent the 8192 default. The caller's value must reach the wire.
-    expect(provider.requests[0]!.body['max_tokens']).toBe(777);
+    expect(provider.requests[0]!.body).not.toHaveProperty('max_tokens');
     expect(provider.requests[0]!.body['model']).toBe('gpt-loopback-upstream');
   });
 

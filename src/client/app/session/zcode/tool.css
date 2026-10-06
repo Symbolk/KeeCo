@@ -333,3 +333,32 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+.sess-tool-lines {
+  margin: 6px 0 10px;
+  font-size: 13px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.sess-tool-result-line {
+  margin: 4px 0;
+}
+.sess-tool-text {
+  display: inline;
+  white-space: pre-wrap;
+}
+.sess-tool-field {
+  color: var(--app-text-muted, #77808d);
+}
+.sess-tool-source {
+  display: inline;
+}
+.sess-tool-expand {
+  display: block;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-accent, #7854d8);
+  cursor: pointer;
+  font: inherit;
+}

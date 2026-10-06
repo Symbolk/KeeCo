@@ -1,7 +1,7 @@
 /** What a running turn is doing right now: the call the model is still
  * writing, and one status line at the bottom of the turn. */
 import { useEffect, useMemo, useState, type JSX } from 'react';
-import { officeDocumentName, officeTargetName, presentCall } from './callPresentation';
+import { officeDocumentName, record } from './callPresentation';
 import { previewText, type SessionViewState } from './sessionReducer';
 import type { LiveActivity } from './timelinePresentation';
 import { describeToolDraft, type ToolDraftView } from './toolDraft';
@@ -88,29 +88,14 @@ function useNow(intervalMs: number): number {
   return now;
 }
 
-export function liveLabel(
-  live: LiveActivity,
-  state: SessionViewState,
-  items: readonly SessionItemView[]
-): { label: string; detail?: string } {
+export function liveLabel(live: LiveActivity): { label: string } {
   switch (live.kind) {
-    case 'approval': {
-      const view = presentCall(live.item.payload);
-      return { label: '等待你的确认', detail: view.label };
-    }
-    case 'draft': {
-      const view = draftView(state, live.itemId, items);
-      const detail = [view.target, view.size].filter(Boolean).join(' · ');
-      return { label: view.headline, ...(detail ? { detail } : {}) };
-    }
-    case 'call': {
-      const view = presentCall(live.item.payload);
-      const subject = view.subject ?? officeTargetName(live.item, items) ?? view.summary;
-      return {
-        label: `正在${/^[\u3400-\u9fff]/u.test(view.label) ? '' : '使用 '}${view.label}`,
-        ...(subject ? { detail: subject } : {})
-      };
-    }
+    case 'approval':
+      return { label: '等待确认' };
+    case 'draft':
+      return { label: '正在准备' };
+    case 'call':
+      return { label: '正在执行' };
     case 'reply':
       return { label: '正在回复' };
     case 'thinking':
@@ -118,15 +103,43 @@ export function liveLabel(
   }
 }
 
+function runtimeInfo(items: readonly SessionItemView[], runIds: readonly string[]) {
+  let modelName: string | undefined;
+  let tokens: number | undefined;
+  for (const item of items) {
+    const payload = record(item.payload);
+    if (item.kind !== 'call' || !runIds.includes(String(payload?.runId))) continue;
+    let detail = record(payload?.receipt ?? payload?.detail);
+    if (!detail && typeof payload?.detail === 'string') {
+      try {
+        detail = record(JSON.parse(payload.detail));
+      } catch {
+        // Old or incomplete receipts need not contain usage.
+      }
+    }
+    if (payload?.kind !== 'model' && detail?.kind !== 'model' && payload?.tool !== 'model.generate')
+      continue;
+    if (typeof payload?.modelName === 'string' && payload.modelName.trim())
+      modelName = payload.modelName;
+    const usage = record(detail?.usage);
+    const total = usage?.totalTokens;
+    if (typeof total === 'number' && Number.isFinite(total) && total >= 0)
+      tokens = (tokens ?? 0) + total;
+  }
+  return { modelName, tokens };
+}
+
 /** The single runtime indicator of a running turn, kept at its bottom. */
 export function TurnLiveStatus({
   live,
   startedAt,
+  runIds,
   state,
   items
 }: {
   live: LiveActivity;
   startedAt?: number;
+  runIds?: readonly string[];
   state: SessionViewState;
   items: readonly SessionItemView[];
 }): JSX.Element {
@@ -139,19 +152,22 @@ export function TurnLiveStatus({
   const [changedAt, setChangedAt] = useState(() => Date.now());
   useEffect(() => setChangedAt(Date.now()), [progress]);
   const stalled = live.kind === 'reply' && now - changedAt >= REPLY_STALL_MS;
-  const { label, detail } = stalled
-    ? { label: '正在准备下一步', detail: undefined }
-    : liveLabel(live, state, items);
+  const { label } = stalled ? { label: '正在准备下一步' } : liveLabel(live);
+  const { modelName, tokens } = runtimeInfo(
+    items,
+    runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
+  );
   return (
     <div className="sess-live" data-kind={live.kind}>
       <span className="sess-live-dot" aria-hidden />
       <span role="status" className="sess-live-text">
         <span className="sess-live-label">{label}</span>
-        {detail ? <span className="sess-live-detail">{detail}</span> : null}
       </span>
-      <span className="sess-live-elapsed" aria-hidden>
+      <span className="sess-live-elapsed">
         {elapsedLabel(now - Math.min(startedAt ?? mountedAt, now))}
       </span>
+      <span className="sess-live-model">{modelName ?? '—'}</span>
+      <span className="sess-live-tokens">{tokens?.toLocaleString('en-US') ?? '—'} tokens</span>
     </div>
   );
 }

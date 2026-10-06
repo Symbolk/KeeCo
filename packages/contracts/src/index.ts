@@ -365,7 +365,7 @@ export const messagePostSchema = z.strictObject({
   authorType: principalTypeSchema,
   authorId: z.string().min(1).max(128),
   replyTo: collaborationIdsSchema.shape.messageId.nullable().optional(),
-  content: z.string().min(1).max(65_536)
+  content: z.string().min(1)
 });
 export type MessagePost = z.infer<typeof messagePostSchema>;
 

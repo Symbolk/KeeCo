@@ -16,7 +16,6 @@ export { ProviderHttpError, isProviderHttpError } from './providers/errors.js';
 export * from './providers/parameters.js';
 export type { ProviderErrorCode } from './providers/errors.js';
 export {
-  EMPTY_COMPLETION_RETRIES,
   generateWithEmptyCompletionRetry,
   withEmptyCompletionRetry
 } from './providers/recovery.js';

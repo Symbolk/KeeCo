@@ -156,7 +156,8 @@ const officeAddressFields = new Set([
   'proposalId',
   'reviewScopes',
   'reviewAnnotations',
-  'tenantId'
+  'tenantId',
+  'cordisScope'
 ]);
 function officeContent(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(officeContent);

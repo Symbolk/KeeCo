@@ -76,6 +76,7 @@ export interface AgentComposerInputProps extends Omit<
   wrapperClassName?: string;
   before?: ReactNode;
   after?: ReactNode;
+  inlineTags?: readonly string[];
   minRows?: number;
   maxRows?: number;
   submitOnEnter?: boolean;
@@ -108,6 +109,7 @@ export const AgentComposerInput = forwardRef<HTMLTextAreaElement, AgentComposerI
       before,
       className,
       disabled,
+      inlineTags = [],
       inputAriaLabel = '消息输入',
       maxRows = 7,
       minRows = 2,
@@ -122,6 +124,7 @@ export const AgentComposerInput = forwardRef<HTMLTextAreaElement, AgentComposerI
     },
     forwardedRef
   ) {
+    const mirrorRef = useRef<HTMLDivElement>(null);
     const inputRef = useRef<HTMLTextAreaElement>(null);
     const setInputRef = useCallback(
       (element: HTMLTextAreaElement | null) => {
@@ -138,27 +141,43 @@ export const AgentComposerInput = forwardRef<HTMLTextAreaElement, AgentComposerI
     return (
       <div className={joinClassNames('agent-composer__input-stack', wrapperClassName)}>
         {before}
-        <textarea
-          {...props}
-          ref={setInputRef}
-          aria-label={inputAriaLabel}
-          className={joinClassNames('agent-composer__input', className)}
-          data-agent-composer-input=""
-          disabled={disabled}
-          rows={minRows}
-          value={value}
-          onChange={(event) => {
-            resizeTextarea(event.currentTarget, minRows, maxRows);
-            onValueChange(event.currentTarget.value);
-          }}
-          onKeyDown={(event) => {
-            onKeyDown?.(event);
-            if (event.defaultPrevented || !submitOnEnter || !onSubmit) return;
-            if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-            event.preventDefault();
-            if (!disabled && !submitDisabled) onSubmit();
-          }}
-        />
+        <div className="agent-composer__text-surface">
+          {inlineTags.length ? (
+            <div
+              ref={mirrorRef}
+              aria-hidden="true"
+              className="agent-composer__input agent-composer__tag-mirror"
+            >
+              {highlightInlineTags(value, inlineTags)}
+              {'\n'}
+            </div>
+          ) : null}
+          <textarea
+            {...props}
+            ref={setInputRef}
+            aria-label={inputAriaLabel}
+            className={joinClassNames('agent-composer__input', className)}
+            data-agent-composer-input=""
+            disabled={disabled}
+            onScroll={(event) => {
+              if (mirrorRef.current) mirrorRef.current.scrollTop = event.currentTarget.scrollTop;
+              props.onScroll?.(event);
+            }}
+            rows={minRows}
+            value={value}
+            onChange={(event) => {
+              resizeTextarea(event.currentTarget, minRows, maxRows);
+              onValueChange(event.currentTarget.value);
+            }}
+            onKeyDown={(event) => {
+              onKeyDown?.(event);
+              if (event.defaultPrevented || !submitOnEnter || !onSubmit) return;
+              if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              if (!disabled && !submitDisabled) onSubmit();
+            }}
+          />
+        </div>
         {after}
       </div>
     );
@@ -284,4 +303,24 @@ export function AgentComposerStatus({
       title={label}
     />
   );
+}
+
+function highlightInlineTags(value: string, tags: readonly string[]): ReactNode[] {
+  const parts: ReactNode[] = [];
+  const tokens = [...tags].sort((a, b) => b.length - a.length);
+  let start = 0;
+  for (let at = 0; at < value.length; at++) {
+    const token = tokens.find(
+      (tag) =>
+        value.startsWith(tag, at) &&
+        (at === 0 || /\s/u.test(value[at - 1])) &&
+        (at + tag.length === value.length || /\s/u.test(value[at + tag.length]))
+    );
+    if (!token) continue;
+    parts.push(value.slice(start, at), <mark key={at}>{token}</mark>);
+    at += token.length - 1;
+    start = at + 1;
+  }
+  parts.push(value.slice(start));
+  return parts;
 }

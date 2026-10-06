@@ -1370,52 +1370,38 @@ function CapabilityHarness({ onOpen }: { onOpen: () => void }) {
 describe('AgentInputComposer capabilities', () => {
   afterEach(cleanup);
 
-  it('picks skills and tools from +, finds them with /, and shows them as removable chips', () => {
-    const onOpen = vi.fn();
-    render(<CapabilityHarness onOpen={onOpen} />);
-
-    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
-    expect(onOpen).toHaveBeenCalled();
-    const panel = screen.getByRole('menu', { name: '添加内容' });
-    expect(within(panel).getByRole('menuitem', { name: '技能' })).toBeTruthy();
-    expect(within(panel).getByRole('menuitem', { name: '工具' })).toBeTruthy();
-
-    // Multi-select: the menu stays open and the category counts selections.
-    fireEvent.mouseEnter(within(panel).getByRole('menuitem', { name: '技能' }));
-    const skills = screen.getByRole('listbox', { name: '技能' });
-    expect(skills.getAttribute('aria-multiselectable')).toBe('true');
-    fireEvent.click(within(skills).getByRole('option', { name: /Word processor/ }));
-    fireEvent.click(within(skills).getByRole('option', { name: /表格整理/ }));
-    expect(screen.getByRole('menu', { name: '添加内容' })).toBeTruthy();
-    expect(
-      within(skills)
-        .getByRole('option', { name: /Word processor/ })
-        .getAttribute('aria-selected')
-    ).toBe('true');
-    // The limit disables further picks but never blocks removal.
-    expect(
-      (within(skills).getByRole('option', { name: /演示文稿/ }) as HTMLButtonElement).disabled
-    ).toBe(true);
-    expect(within(panel).getByRole('menuitem', { name: /^技能/ }).textContent).toContain('2');
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('menu', { name: '添加内容' })).toBeNull();
-    expect(screen.getByRole('button', { name: '移除技能 Word processor' })).toBeTruthy();
-
-    // `/` searches every group by name; Enter picks the first match.
-    const input = screen.getByRole('textbox', { name: '消息输入' });
-    fireEvent.change(input, { target: { value: '/大写' } });
-    const palette = screen.getByRole('listbox', { name: '选择快捷指令' });
-    expect(within(palette).getByRole('region', { name: '工具' })).toBeTruthy();
-    expect(within(palette).queryByRole('region', { name: '技能' })).toBeNull();
+  it('inserts skills at the caret as inline tags and deletes a tag with Backspace', () => {
+    render(<CapabilityHarness onOpen={vi.fn()} />);
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '请用 /Word' } });
     fireEvent.keyDown(input, { key: 'Enter' });
-    expect(screen.queryByRole('listbox', { name: '选择快捷指令' })).toBeNull();
-    expect((input as HTMLTextAreaElement).value).toBe('');
-    expect(screen.getByRole('button', { name: '移除工具 转换为大写' })).toBeTruthy();
-
-    // Chips remove exactly their own selection.
-    fireEvent.click(screen.getByRole('button', { name: '移除技能 Word processor' }));
+    expect(input.value).toBe('请用 /Word processor ');
+    expect(document.querySelector('.agent-composer__tag-mirror mark')?.textContent).toBe(
+      '/Word processor'
+    );
     expect(screen.queryByRole('button', { name: '移除技能 Word processor' })).toBeNull();
-    expect(screen.getByRole('button', { name: '移除技能 表格整理' })).toBeTruthy();
+    fireEvent.change(input, { target: { value: input.value + '完成报告' } });
+    expect(input.value).toBe('请用 /Word processor 完成报告');
+    input.setSelectionRange('请用 /Word processor'.length, '请用 /Word processor'.length);
+    fireEvent.keyDown(input, { key: 'Backspace' });
+    expect(input.value).toBe('请用  完成报告');
+    expect(document.querySelector('.agent-composer__tag-mirror mark')).toBeNull();
+  });
+
+  it('inserts skills from + and retains independent tool selections', () => {
+    render(<CapabilityHarness onOpen={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: '打开扩展菜单' }));
+    fireEvent.mouseEnter(screen.getByRole('menuitem', { name: '技能' }));
+    fireEvent.click(screen.getByRole('option', { name: /Word processor/ }));
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    expect(input.value).toBe('/Word processor ');
+    fireEvent.change(input, { target: { value: input.value + '/大写' } });
+    input.setSelectionRange(input.value.length, input.value.length);
+    fireEvent.select(input);
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(screen.getByRole('button', { name: '移除工具 转换为大写' })).toBeTruthy();
+    fireEvent.change(input, { target: { value: '只保留工具' } });
+    expect(document.querySelector('.agent-composer__tag-mirror mark')).toBeNull();
     expect(screen.getByRole('button', { name: '移除工具 转换为大写' })).toBeTruthy();
   });
 

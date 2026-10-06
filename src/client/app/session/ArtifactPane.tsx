@@ -230,6 +230,7 @@ function ArtifactDetail({
             historical={historical}
             mode={artifactHasSource(kind) ? mode : 'preview'}
             onClose={onBack ?? (() => undefined)}
+            onOfficeOpen={onClose}
           />
         )}
       </div>

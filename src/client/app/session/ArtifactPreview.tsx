@@ -10,12 +10,7 @@ import remarkGfm from 'remark-gfm';
 import { File, FileCode2, FileImage, FileSpreadsheet, FileText, Presentation } from 'lucide-react';
 import { HtmlArtifactFrame } from './HtmlArtifactPreview';
 import { OfficePreviewSurface, useOfficePreview } from '../../shared/agent/OfficePreview';
-import {
-  artifactImageType,
-  artifactKind,
-  artifactTypeLabel,
-  type ArtifactKind
-} from './artifactPayload';
+import { artifactImageType, artifactKind, type ArtifactKind } from './artifactPayload';
 import {
   describeSessionResource,
   readSessionResourceBlob,
@@ -236,15 +231,21 @@ function PdfPreview({
 function DocumentPreview({
   documentId,
   name,
-  kind,
+  onOfficeOpen,
   onClose
 }: {
   documentId: string;
   name: string;
-  kind: ArtifactKind;
+  onOfficeOpen?: () => void;
   onClose: () => void;
 }) {
   const { openOfficePreview, officeWorkspaceAvailable } = useOfficePreview();
+  useEffect(() => {
+    if (officeWorkspaceAvailable) {
+      openOfficePreview({ documentId, name });
+      onOfficeOpen?.();
+    }
+  }, [documentId, name, officeWorkspaceAvailable, openOfficePreview, onOfficeOpen]);
   if (!officeWorkspaceAvailable)
     return (
       <div className="sess-artifact-office">
@@ -256,22 +257,7 @@ function DocumentPreview({
         />
       </div>
     );
-  return (
-    <div className="sess-artifact-placeholder" data-tone="document">
-      <span className="sess-artifact-glyph">
-        <ArtifactIcon kind={kind} size={28} />
-      </span>
-      <strong>{name}</strong>
-      <span>{artifactTypeLabel(kind)}在文档区中预览和编辑。</span>
-      <button
-        type="button"
-        className="sess-artifact-primary"
-        onClick={() => openOfficePreview({ documentId, name })}
-      >
-        在文档区打开
-      </button>
-    </div>
-  );
+  return <Loading />;
 }
 
 export function ArtifactPreview({
@@ -281,6 +267,7 @@ export function ArtifactPreview({
   description,
   mode,
   historical = false,
+  onOfficeOpen,
   onClose
 }: {
   sessionId: string;
@@ -289,6 +276,7 @@ export function ArtifactPreview({
   description: SessionResourceDescription;
   mode: 'preview' | 'source';
   historical?: boolean;
+  onOfficeOpen?: () => void;
   onClose: () => void;
 }): JSX.Element {
   const name = description.name || '文件';
@@ -325,8 +313,8 @@ export function ArtifactPreview({
       <DocumentPreview
         documentId={description.documentId}
         name={name}
-        kind={kind}
         onClose={onClose}
+        onOfficeOpen={onOfficeOpen}
       />
     );
   if (kind === 'pdf')

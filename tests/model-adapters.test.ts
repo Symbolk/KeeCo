@@ -191,7 +191,7 @@ describe('openai chat adapter', () => {
     });
     await adapter.generate({ transcript: [{ role: 'user', content: 'hi' }], tools: [] });
     expect(mock.requests[0]!.url).toBe('/v3/chat/completions');
-    expect(mock.requests[0]!.body?.['max_tokens']).toBe(1234);
+    expect(mock.requests[0]!.body).not.toHaveProperty('max_tokens');
   });
 
   it('rebuilds v1 assistant tool_calls with empty arguments from the flat transcript', async () => {
@@ -327,7 +327,7 @@ describe('openai chat adapter', () => {
 });
 
 describe('anthropic messages adapter', () => {
-  it('fails explicitly if model capacity is unavailable and honors an explicit setting', async () => {
+  it('requires provider capacity rather than inventing or honoring an application cap', async () => {
     const mock = await mockServer(
       (_request, response) => respondJson(response, ANTHROPIC_BODY),
       {}
@@ -338,9 +338,11 @@ describe('anthropic messages adapter', () => {
       new AnthropicMessagesModelAdapter(options).generate(request)
     ).rejects.toMatchObject({ code: 'provider_invalid_response' });
     expect(mock.requests).toHaveLength(0);
-    await new AnthropicMessagesModelAdapter({ ...options, maxTokens: 20_000 }).generate(request);
-    expect(mock.requests[0]?.body?.max_tokens).toBe(20_000);
-    expect(mock.modelRequests).toHaveLength(1);
+    await expect(
+      new AnthropicMessagesModelAdapter({ ...options, maxTokens: 20_000 }).generate(request)
+    ).rejects.toMatchObject({ code: 'provider_invalid_response' });
+    expect(mock.requests).toHaveLength(0);
+    expect(mock.modelRequests).toHaveLength(2);
   });
 
   it('posts to {base}/v1/messages with x-api-key and version headers', async () => {
@@ -668,7 +670,7 @@ describe('provider failure behavior', () => {
     ).rejects.toMatchObject({ code: 'provider_invalid_response' });
   });
 
-  it('rejects oversized responses without copying the body into the error', async () => {
+  it('preserves the complete response despite legacy response size settings', async () => {
     const blob = 'SECRET-PAYLOAD-' + 'x'.repeat(200);
     const mock = await mockServer((_request, response) => {
       response.writeHead(200, { 'content-type': 'application/json' });
@@ -680,14 +682,11 @@ describe('provider failure behavior', () => {
       apiKey: 'k',
       maxResponseBytes: 64
     });
-    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
-      () => {
-        throw new Error('expected size failure');
-      },
-      (error: unknown) => {
-        expectPublicFailure(error, 'provider_response_too_large', ['SECRET-PAYLOAD']);
-      }
-    );
+    const result = await adapter.generate({
+      transcript: [{ role: 'user', content: 'x' }],
+      tools: []
+    });
+    expect(result.content).toBe(blob);
   });
 
   it('surfaces timeouts as status 0', async () => {

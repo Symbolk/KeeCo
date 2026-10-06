@@ -1863,6 +1863,8 @@
 .sess-live {
   display: flex;
   align-items: center;
+  justify-content: flex-start;
+  flex-wrap: wrap;
   gap: 9px;
   min-width: 0;
   min-height: 24px;
@@ -1884,16 +1886,20 @@
   inset: 0;
   border-radius: 50%;
   background: inherit;
-  animation: sess-live-ping 1.6s cubic-bezier(0, 0, 0.2, 1) infinite;
+  animation: sess-live-breathe 1.8s ease-in-out infinite;
 }
 .sess-live[data-kind='approval'] .sess-live-dot {
   background: #c8932c;
 }
-@keyframes sess-live-ping {
-  75%,
+@keyframes sess-live-breathe {
+  0%,
   100% {
-    transform: scale(2.4);
-    opacity: 0;
+    transform: scale(1);
+    opacity: 0.25;
+  }
+  50% {
+    transform: scale(1.8);
+    opacity: 0.5;
   }
 }
 .sess-live-text {
@@ -1927,18 +1933,17 @@
     background-position: 0 0;
   }
 }
-.sess-live-detail {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  color: var(--sess-text);
-}
-.sess-live-elapsed {
+.sess-live-elapsed,
+.sess-live-model,
+.sess-live-tokens {
   flex-shrink: 0;
-  margin-left: auto;
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+.sess-live-model {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  flex-shrink: 1;
 }
 @media (prefers-reduced-motion: reduce) {
   .sess-draft,

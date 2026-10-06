@@ -15,7 +15,7 @@ const compositionPatchSchema = z.strictObject({
   isolate: z.record(z.string().min(1), z.union([z.literal(true), z.string().min(1)])).optional()
 });
 
-/** Validated infrastructure limits shared by API and worker context plugins. */
+/** Context contribution deadlines. Legacy length fields are accepted for config compatibility only; model input is never capped or compacted. */
 export const agentContextSettingsSchema = z
   .strictObject({
     maxCharacters: z.number().int().min(256).max(2_000_000).default(65_536),

@@ -18,7 +18,7 @@ import { productSessionIdSchema, sessionRunRefSchema } from './session.js';
 export const sessionContentBlockSchema = z.discriminatedUnion('type', [
   z.strictObject({
     type: z.literal('text'),
-    text: z.string().min(1).max(65_536)
+    text: z.string().min(1)
   }),
   z.strictObject({
     type: z.literal('attachment'),
@@ -102,11 +102,11 @@ export const sessionSubmissionRequestSchema = z
     runtimeMode: z
       .strictObject({ id: z.string().min(1).max(200), revision: z.string().min(1).max(200) })
       .optional(),
-    text: z.string().max(20_000).optional(),
+    text: z.string().optional(),
     content: z
       .union([
-        z.array(sessionContentBlockSchema).min(1).max(64),
-        z.strictObject({ text: z.string().min(1).max(20_000) })
+        z.array(sessionContentBlockSchema).min(1),
+        z.strictObject({ text: z.string().min(1) })
       ])
       .optional(),
     /** Real uploaded, currently readable attachment version ids. */

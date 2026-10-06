@@ -328,6 +328,21 @@ class StreamingBlocks {
   /** Chunks for one live delta — block-start on first sight of a block. */
   onDelta(delta: ModelStreamDelta): StreamChunk[] {
     const chunks: StreamChunk[] = [];
+    if (delta.reset) {
+      if (this.text)
+        chunks.push({
+          type: 'block-end',
+          index: this.text.index,
+          block: { type: 'text', text: '' }
+        });
+      if (this.reasoning)
+        chunks.push({
+          type: 'block-end',
+          index: this.reasoning.index,
+          block: { type: 'reasoning', text: '' }
+        });
+      this.text = this.reasoning = null;
+    }
     if (delta.text !== undefined) {
       if (!this.text) {
         this.text = { index: this.nextIndex++, streamed: '' };

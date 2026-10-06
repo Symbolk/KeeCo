@@ -5112,7 +5112,12 @@ async function buildAppCore(
             ...(run.input.principal?.subject.kind === 'user'
               ? { principalUserId: run.input.principal.subject.id }
               : {}),
-            ...(run.binding?.model ? { modelIdentifier: run.binding.model.identifier } : {}),
+            ...(run.binding?.model
+              ? {
+                  modelIdentifier: run.binding.model.identifier,
+                  modelName: run.binding.model.upstreamModelId
+                }
+              : {}),
             output: run.output,
             failure: run.failure
           };

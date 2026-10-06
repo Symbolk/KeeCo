@@ -212,3 +212,20 @@ function tagFromToken(token: string): ComposerTag | undefined {
   }
   return undefined;
 }
+
+/** Locate a complete capability token, including names containing spaces. */
+export function composerTokenIndex(value: string, token: string): number {
+  for (let start = value.indexOf(token); start >= 0; start = value.indexOf(token, start + 1)) {
+    const end = start + token.length;
+    if (
+      (start === 0 || /\s/u.test(value[start - 1])) &&
+      (end === value.length || /\s/u.test(value[end]))
+    )
+      return start;
+  }
+  return -1;
+}
+export function removeComposerToken(value: string, token: string): string {
+  const start = composerTokenIndex(value, token);
+  return start < 0 ? value : value.slice(0, start) + value.slice(start + token.length);
+}

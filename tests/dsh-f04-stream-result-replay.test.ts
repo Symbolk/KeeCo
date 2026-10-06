@@ -245,6 +245,26 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     expect(finish?.reason?.kind).toBe('stop');
   });
 
+  it('replaces failed attempt previews without contaminating the saved answer', async () => {
+    client.script = {
+      kind: 'stream',
+      deltas: [
+        { text: 'failed fragment' },
+        { reasoning: 'failed reasoning' },
+        { reset: true },
+        { text: 'full answer' }
+      ],
+      response: { content: 'full answer', toolCalls: [] }
+    };
+    await bridgeRun('retry');
+    const result = await collect(streamOptions('retry'));
+    expect(result.error).toBeUndefined();
+    const row = rowOf('retry', dispatchCallId(streamOptions('retry')));
+    expect(row?.receipt?.result).toMatchObject({ text: 'full answer' });
+    expect(JSON.stringify(row?.receipt?.result)).not.toContain('failed');
+    expect(textBlocksOf(result.chunks)).toBe('full answer');
+  });
+
   it('a divergent multi-block stream (reasoning + two text blocks + tool call) assembles per block with no cross-concatenation', async () => {
     client.script = {
       kind: 'stream',

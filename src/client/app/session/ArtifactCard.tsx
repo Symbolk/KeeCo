@@ -75,7 +75,7 @@ export function ArtifactCard({
       type="button"
       className="sess-file-card"
       data-visual={url ? true : undefined}
-      title="在产物面板中预览"
+      title="打开文件内容"
       onClick={() => onOpen(resourceId, versionRef)}
     >
       {content}

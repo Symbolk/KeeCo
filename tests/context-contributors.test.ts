@@ -80,19 +80,19 @@ describe('Cordis context contributors', () => {
     await fiber.dispose();
   });
 
-  it('includes tools and immutable skill bytes in its conservative token budget', async () => {
+  it('preserves full context even with legacy token budget settings', async () => {
     const ctx = new Context();
     const fiber = ctx.plugin(agentContextPlugin, {
       maxInputTokens: 512,
       reservedOutputTokens: 128
     });
     await fiber;
-    await expect(
-      ctx.agentContext.assemble({
-        ...request,
-        skills: [{ revisionId: 'skill', text: 'x'.repeat(2000) }]
-      })
-    ).rejects.toThrow('input token budget');
+    const result = await ctx.agentContext.assemble({
+      ...request,
+      skills: [{ revisionId: 'skill', text: 'x'.repeat(2000) }]
+    });
+    expect(result.instructions).toEqual(['x'.repeat(2000)]);
+    expect(result.estimatedInputTokens).toBeGreaterThan(512);
     expect((await ctx.agentContext.assemble(request)).estimatedInputTokens).toBeLessThanOrEqual(
       384
     );

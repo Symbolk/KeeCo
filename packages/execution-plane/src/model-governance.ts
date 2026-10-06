@@ -20,7 +20,10 @@ import type { UsageMeter, UsageRecorder } from '@keeco/usage';
 export function governedModelRequestId(request: ModelGenerateRequest): string {
   const attemptId = request.invocation?.attemptId;
   if (!attemptId) return newEntityId();
-  return `attempt:${attemptId}`;
+  const recovery = request.recoveryAttempt;
+  return Number.isSafeInteger(recovery) && Number(recovery) > 0
+    ? `attempt:${attemptId}:recovery:${recovery}`
+    : `attempt:${attemptId}`;
 }
 
 const TPM_WINDOW_MS = 60_000;

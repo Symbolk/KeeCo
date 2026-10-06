@@ -1,21 +1,23 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import type { ModelResponse } from '../../domain/driver.js';
 import type { ModelClient, ModelGenerateRequest, ModelStreamDelta } from '../model.js';
-import { isProviderHttpError, providerError, type ProviderErrorCode } from './errors.js';
+import { isProviderHttpError, providerError, type ProviderHttpError } from './errors.js';
 import type { ProviderUsage } from './types.js';
 
-/**
- * Completions that ended with nothing to act on: the model only reasoned, or
- * the stream closed before its terminal marker. Asking again is the only
- * useful response, and it is safe while nothing visible has been produced.
- */
-const RECOVERABLE: ReadonlySet<ProviderErrorCode> = new Set([
-  'provider_empty_completion',
-  'provider_stream_interrupted'
-]);
-
-export const EMPTY_COMPLETION_RETRIES = 2;
-
-const ATTEMPT_SEPARATOR = '\n\n';
+function recoverable(error: ProviderHttpError): boolean {
+  switch (error.code) {
+    case 'provider_empty_completion':
+    case 'provider_stream_interrupted':
+    case 'provider_truncated':
+    case 'provider_timeout':
+    case 'provider_unreachable':
+      return true;
+    case 'provider_http_error':
+      return error.status === 408 || error.status === 429 || error.status >= 500;
+    default:
+      return false;
+  }
+}
 
 function addUsage(left?: ProviderUsage, right?: ProviderUsage): ProviderUsage | undefined {
   if (!left) return right;
@@ -27,78 +29,72 @@ function addUsage(left?: ProviderUsage, right?: ProviderUsage): ProviderUsage | 
   };
 }
 
+async function waitBeforeRetry(attempt: number, signal?: AbortSignal): Promise<void> {
+  // Backoff controls request frequency, never input/output length or retry count.
+  await delay(Math.min(30_000, 1000 * 2 ** Math.min(attempt, 5)), undefined, { signal });
+}
+
 /**
- * Re-asks the same request when a completion comes back empty, inside ONE
- * logical model call: durable dispatch keys calls by request content, so a
- * retry above this layer would replay the recorded failure instead.
- *
- * A retry is refused once any answer text or tool-call delta has streamed —
- * the consumer already showed it. Streamed reasoning is different: it stays,
- * and the final response's reasoning starts with everything that streamed,
- * so live previews and the committed message agree. Usage of abandoned
- * attempts is added to the result, because those tokens were spent.
+ * Retry provider failures inside one durable dispatch. Every attempt sends the
+ * original transcript/instructions/tools unchanged. No continuation prompts,
+ * shortening or application-selected retry ceiling. Cancellation stops both
+ * generation and backoff; permanent configuration/auth/refusal failures surface.
+ * Incomplete tool fragments never execute. Text previews are reset on failure;
+ * only the successful generation becomes the answer, with all usage accounted.
  */
 export async function generateWithEmptyCompletionRetry(
   generate: (request: ModelGenerateRequest) => Promise<ModelResponse>,
   request: ModelGenerateRequest,
-  retries = EMPTY_COMPLETION_RETRIES
+  wait: (attempt: number, signal?: AbortSignal) => Promise<void> = waitBeforeRetry
 ): Promise<ModelResponse> {
-  let carriedReasoning = '';
   let carriedUsage: ProviderUsage | undefined;
   for (let attempt = 0; ; attempt += 1) {
-    let answered = false;
-    let reasoning = '';
-    const forward = request.onDelta;
-    const onDelta = forward
+    if (request.signal?.aborted)
+      throw providerError('provider_cancelled', 0, 'model provider call cancelled', carriedUsage);
+    const toolDeltas: ModelStreamDelta[] = [];
+    let previewed = false;
+    const onDelta = request.onDelta
       ? (delta: ModelStreamDelta) => {
-          if (delta.text || delta.toolCall) answered = true;
-          if (delta.reasoning) reasoning += delta.reasoning;
-          forward(delta);
+          if (delta.toolCall) toolDeltas.push({ toolCall: delta.toolCall });
+          if (delta.text || delta.reasoning) {
+            previewed = true;
+            request.onDelta!({
+              ...(delta.text ? { text: delta.text } : {}),
+              ...(delta.reasoning ? { reasoning: delta.reasoning } : {})
+            });
+          }
         }
       : undefined;
     try {
-      const response = await generate(onDelta ? { ...request, onDelta } : request);
-      if (!carriedReasoning && !carriedUsage) return response;
-      const usage = addUsage(carriedUsage, response.usage);
-      const joinedReasoning = carriedReasoning + (response.reasoning ?? '');
-      return {
-        ...response,
-        ...(joinedReasoning ? { reasoning: joinedReasoning } : {}),
-        ...(usage ? { usage } : {})
-      };
+      const response = await generate({
+        ...request,
+        ...(attempt > 0 ? { recoveryAttempt: attempt } : {}),
+        ...(onDelta ? { onDelta } : {})
+      });
+      for (const delta of toolDeltas) request.onDelta?.(delta);
+      if (!carriedUsage) return response;
+      return { ...response, usage: addUsage(carriedUsage, response.usage)! };
     } catch (error) {
-      if (
-        !isProviderHttpError(error) ||
-        !RECOVERABLE.has(error.code) ||
-        answered ||
-        attempt >= retries ||
-        request.signal?.aborted
-      ) {
-        if (isProviderHttpError(error) && carriedUsage)
-          throw providerError(
-            error.code,
-            error.status,
-            error.message,
-            addUsage(carriedUsage, error.usage)
-          );
-        throw error;
-      }
-      carriedUsage = addUsage(carriedUsage, error.usage);
-      if (reasoning) {
-        carriedReasoning += reasoning + ATTEMPT_SEPARATOR;
-        forward?.({ reasoning: ATTEMPT_SEPARATOR });
+      if (!isProviderHttpError(error)) throw error;
+      const usage = addUsage(carriedUsage, error.usage);
+      if (!recoverable(error) || request.signal?.aborted)
+        throw providerError(error.code, error.status, error.message, usage);
+      carriedUsage = usage;
+      if (previewed) request.onDelta?.({ reset: true });
+      try {
+        await wait(attempt, request.signal);
+      } catch (waitError) {
+        if (!request.signal?.aborted) throw waitError;
+        throw providerError('provider_cancelled', 0, 'model provider call cancelled', carriedUsage);
       }
     }
   }
 }
 
-export function withEmptyCompletionRetry(
-  client: ModelClient,
-  retries = EMPTY_COMPLETION_RETRIES
-): ModelClient {
+export function withEmptyCompletionRetry(client: ModelClient): ModelClient {
   return {
     id: client.id,
     generate: (request) =>
-      generateWithEmptyCompletionRetry((next) => client.generate(next), request, retries)
+      generateWithEmptyCompletionRetry((next) => client.generate(next), request)
   };
 }

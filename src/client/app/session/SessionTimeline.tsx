@@ -571,6 +571,7 @@ function AgentTurn({
         <TurnLiveStatus
           live={turn.live ?? { kind: 'thinking' }}
           startedAt={turn.startedAt}
+          runIds={turn.runIds}
           state={state}
           items={items}
         />

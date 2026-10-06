@@ -60,8 +60,9 @@ export interface ProviderModelOptions {
   model: string;
   apiKey: string;
   timeoutMs?: number;
+  /** Legacy setting accepted for compatibility; model output capacity is provider-owned. */
   maxTokens?: number | undefined;
-  /** Optional explicit cap on the upstream response body; absent means unbounded. */
+  /** Legacy setting accepted for compatibility; response bodies are unbounded. */
   maxResponseBytes?: number;
   id?: string;
 }
@@ -85,6 +86,7 @@ export interface ResolvedProviderOptions {
   model: string;
   apiKey: string;
   timeoutMs: number;
+  /** Legacy setting accepted for compatibility; model output capacity is provider-owned. */
   maxTokens?: number | undefined;
   maxResponseBytes: number;
 }
@@ -102,8 +104,7 @@ export function resolveProviderOptions(options: ProviderModelOptions): ResolvedP
     model: options.model,
     apiKey: options.apiKey,
     timeoutMs: options.timeoutMs ?? DEFAULT_TIMEOUT_MS,
-    ...(options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens }),
-    maxResponseBytes: options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES
+    maxResponseBytes: DEFAULT_MAX_RESPONSE_BYTES
   };
 }
 

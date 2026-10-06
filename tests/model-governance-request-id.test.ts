@@ -25,6 +25,15 @@ describe('governed model request identity', () => {
     expect(governedModelRequestId(request(attemptId))).toBe(`attempt:${attemptId}`);
   });
 
+  it('meters each additional HTTP generation once under its own stable ordinal', () => {
+    const next = { ...request('original'), recoveryAttempt: 1 };
+    expect(governedModelRequestId(next)).toBe('attempt:original:recovery:1');
+    expect(governedModelRequestId(next)).toBe(governedModelRequestId(next));
+    expect(governedModelRequestId({ ...next, recoveryAttempt: 2 })).not.toBe(
+      governedModelRequestId(next)
+    );
+  });
+
   it('retains historical attempt keys so recovery does not double-bill', () => {
     expect(governedModelRequestId(request('legacy-attempt'))).toBe('attempt:legacy-attempt');
   });

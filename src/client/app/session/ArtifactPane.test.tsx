@@ -291,15 +291,17 @@ describe('ArtifactPane', () => {
       contentLength: 1234,
       digest: 'digest'
     });
-    render(<ArtifactPane artifacts={[artifact('v1')]} />);
-    const open = await screen.findAllByRole('button', { name: '在文档区打开' });
-    expect(open).toHaveLength(1);
-    fireEvent.click(open[0]!);
-    expect(officeWorkspace.open).toHaveBeenCalledExactlyOnceWith({
-      documentId: 'saved-doc',
-      name: '真实文档.docx'
-    });
+    const onClose = vi.fn();
+    render(<ArtifactPane artifacts={[artifact('v1')]} onClose={onClose} />);
+    await waitFor(() =>
+      expect(officeWorkspace.open).toHaveBeenCalledExactlyOnceWith({
+        documentId: 'saved-doc',
+        name: '真实文档.docx'
+      })
+    );
+    expect(screen.queryByRole('button', { name: '在文档区打开' })).toBeNull();
     expect(screen.queryByRole('region', { name: '文档编辑器' })).toBeNull();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
   it('never invents a filename or document opening target when metadata is unavailable', async () => {
     vi.mocked(describeSessionResource).mockRejectedValue(new Error('not found'));

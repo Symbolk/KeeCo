@@ -443,7 +443,8 @@ describe('SessionTimeline', () => {
     expect(live.previousElementSibling).toBe(plan);
     const status = within(live as HTMLElement).getByRole('status').textContent;
     expect(status).toMatch(/^正在/);
-    expect(status).toContain('上海 三日游');
+    expect(status).toBe('正在执行');
+    expect(live.textContent).not.toContain('上海 三日游');
     expect(within(turn).getAllByRole('status')).toHaveLength(1);
   });
   it('shows a file as it is being written, then hands over to the recorded call', () => {
@@ -493,7 +494,7 @@ describe('SessionTimeline', () => {
     expect(card.textContent).toMatch(/\d+ B · 3 行/);
     const turn = screen.getByRole('article', { name: 'KeeCo 的回复' });
     expect(within(turn).getByRole('region', { name: '处理过程' }).contains(card)).toBe(true);
-    expect(within(turn).getByRole('status').textContent).toContain('正在写入');
+    expect(within(turn).getByRole('status').textContent).toBe('正在准备');
     const recorded = sessionViewReducer(state, {
       type: 'itemsLoaded',
       items: [

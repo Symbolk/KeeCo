@@ -1124,15 +1124,6 @@ export function ModelParametersControl({
         onChange={(topPMilli) => patch({ topPMilli })}
       />
       <NumberControl
-        label="最大输出 token 数"
-        hint="留空跟随模型默认"
-        min={1}
-        max={1_000_000}
-        step={128}
-        value={value?.maxOutputTokens}
-        onChange={(maxOutputTokens) => patch({ maxOutputTokens })}
-      />
-      <NumberControl
         label="频率惩罚 frequency_penalty"
         hint="-2000–2000，相当于 -2.0–2.0；负值更容易重复用词"
         min={-2000}

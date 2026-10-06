@@ -196,8 +196,6 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
   /** Messages requires max_tokens. Use the provider's advertised model capacity,
    * never an invented application default such as 8192. */
   private async outputCapacity(signal?: AbortSignal): Promise<number> {
-    const configured = this.options.generationParameters?.maxOutputTokens ?? this.options.maxTokens;
-    if (configured !== undefined) return configured;
     if (this.modelMaxTokens !== undefined) return this.modelMaxTokens;
     const timeout = AbortSignal.timeout(this.options.timeoutMs);
     const active = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -215,7 +213,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
         throw new ProviderHttpError(
           'provider_invalid_response',
           response.status,
-          'Cannot resolve the model output capacity; configure maxTokens for this provider.'
+          'Cannot resolve the provider-advertised model output capacity.'
         );
       }
       const body = asRecord(await response.json());
@@ -224,7 +222,7 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
         throw new ProviderHttpError(
           'provider_invalid_response',
           200,
-          'Provider did not advertise a model output capacity; configure maxTokens explicitly.'
+          'Provider did not advertise a model output capacity.'
         );
       this.modelMaxTokens = capacity;
       return capacity;

@@ -36,6 +36,17 @@ export async function completeProviderTurn(input: {
         url: input.url
       })
     : { ...input, body };
+  // Length is owned by the provider, never by application defaults, graph
+  // settings or catalog parameter mappings. Anthropic requires max_tokens;
+  // its adapter supplies the capacity advertised by the provider itself.
+  wire.body = { ...wire.body };
+  for (const key of ['max_tokens', 'max_completion_tokens', 'max_output_tokens'])
+    delete wire.body[key];
+  if (input.protocol === 'anthropic.messages') wire.body.max_tokens = input.body.max_tokens;
+  if (wire.body.generationConfig && typeof wire.body.generationConfig === 'object') {
+    wire.body.generationConfig = { ...wire.body.generationConfig };
+    delete (wire.body.generationConfig as Record<string, unknown>).maxOutputTokens;
+  }
   const posted = await postProvider({
     url: wire.url,
     headers: wire.headers,

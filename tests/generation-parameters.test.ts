@@ -18,7 +18,6 @@ const cases: { protocol: string; parameters: ModelParameters; expected: object; 
       expected: {
         temperature: 0.25,
         top_p: 0.8,
-        max_tokens: 123,
         frequency_penalty: 0,
         presence_penalty: -0.25,
         response_format: { type: 'json_object' }
@@ -31,7 +30,6 @@ const cases: { protocol: string; parameters: ModelParameters; expected: object; 
       expected: {
         temperature: 0.25,
         top_p: 0.8,
-        max_output_tokens: 123,
         text: { format: { type: 'json_object' } }
       },
       reply: {
@@ -44,7 +42,7 @@ const cases: { protocol: string; parameters: ModelParameters; expected: object; 
     {
       protocol: 'anthropic.messages',
       parameters: { ...params, topK: 20, responseFormat: 'text' },
-      expected: { temperature: 0.25, top_p: 0.8, max_tokens: 123, top_k: 20 },
+      expected: { temperature: 0.25, top_p: 0.8, max_tokens: 200_000, top_k: 20 },
       reply: { content: [{ type: 'text', text: '{}' }], stop_reason: 'end_turn' }
     },
     {
@@ -60,7 +58,6 @@ const cases: { protocol: string; parameters: ModelParameters; expected: object; 
         generationConfig: {
           temperature: 0.25,
           topP: 0.8,
-          maxOutputTokens: 123,
           topK: 20,
           frequencyPenalty: 0,
           presencePenalty: -0.25,
@@ -77,6 +74,11 @@ describe('sealed graph generation parameters', () => {
     async ({ protocol, parameters, expected, reply }) => {
       const requests: unknown[] = [];
       const server = createServer(async (request, response) => {
+        if (request.method === 'GET') {
+          response.writeHead(200, { 'content-type': 'application/json' });
+          response.end(JSON.stringify({ max_tokens: 200_000 }));
+          return;
+        }
         const chunks: Buffer[] = [];
         for await (const chunk of request) chunks.push(Buffer.from(chunk));
         requests.push(JSON.parse(Buffer.concat(chunks).toString('utf8')));
@@ -99,6 +101,10 @@ describe('sealed graph generation parameters', () => {
         });
         expect(requests).toHaveLength(1);
         expect(requests[0]).toMatchObject(expected);
+        if (protocol !== 'anthropic.messages') expect(requests[0]).not.toHaveProperty('max_tokens');
+        expect(requests[0]).not.toHaveProperty('max_output_tokens');
+        expect(requests[0]).not.toHaveProperty('max_completion_tokens');
+        expect(requests[0]).not.toHaveProperty('generationConfig.maxOutputTokens');
       } finally {
         server.closeAllConnections();
         await new Promise<void>((done) => server.close(() => done()));

@@ -1393,6 +1393,8 @@ function attachDurableDispatch(
       let usage: StreamChunk | undefined;
       // US06: preview frame ordinal within THIS dispatch (attempt = epoch).
       let previewChunkIndex = 0;
+      let previewEpoch = attemptId;
+      let clearedBlocks = 0;
       // Tool arguments the model is still writing (a whole file can take
       // minutes) preview under the call item they become. Deltas are batched
       // per call so a long write is a steady, readable stream of frames.
@@ -1488,6 +1490,16 @@ function attachDurableDispatch(
             continue;
           }
           if (
+            chunk.type === 'block-end' &&
+            (chunk.block.type === 'text' || chunk.block.type === 'reasoning') &&
+            chunk.block.text === ''
+          ) {
+            // A provider retry retracts failed textual blocks. A fresh epoch
+            // also replaces their live preview instead of appending the retry.
+            previewEpoch = `${attemptId}:retry:${++clearedBlocks}`;
+            previewChunkIndex = 0;
+          }
+          if (
             (chunk.type === 'text-delta' || chunk.type === 'reasoning-delta') &&
             preview !== undefined
           ) {
@@ -1500,7 +1512,7 @@ function attachDurableDispatch(
                   itemId: sessionModelMessageItemId(ownership.runId, callId),
                   anchorItemId: `native-call:${ownership.runId}:${callId}`,
                   attemptId,
-                  streamEpoch: attemptId,
+                  streamEpoch: previewEpoch,
                   chunkIndex: previewChunkIndex++,
                   contentKind: chunk.type === 'reasoning-delta' ? 'reasoning' : 'text',
                   delta: chunk.text.slice(offset, offset + 8192)

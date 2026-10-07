@@ -308,7 +308,11 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     }
   };
   const bootstrapPool = config.database
-    ? createPool(config.database, () => console.error('Database connection lost'), config.runtime.authority)
+    ? createPool(
+        config.database,
+        () => console.error('Database connection lost'),
+        config.runtime.authority
+      )
     : null;
   // F01 (§28.2): the production session-persistence backend, attached BEFORE
   // any generation mounts (the lifecycle surface's remount below, and the
@@ -554,6 +558,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         // Pass cadence bounds follow-up latency here; the evented kick is
         // the API's HTTP lane. Nothing is lost — every fact is durable.
         kick: () => undefined,
+        onInputAccepted: (...args) => titles?.afterInput(...args),
         fanoutAgents: (scope, sessionId, hint) =>
           delegationsRef.current
             ? delegationsRef.current.fanoutAgentSelections(scope, sessionId, hint)

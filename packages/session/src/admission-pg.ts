@@ -16,7 +16,7 @@ import type {
 import { answerContinuationOf, inputExcerptOf, sameControlIntent } from './admission.js';
 import { roleAllows } from './domain.js';
 import type { PrincipalType, SessionInputKind, SessionInputStatus } from './domain.js';
-import { deriveSessionTitle } from './title.js';
+import { DEFAULT_SESSION_TITLE } from './title.js';
 
 /**
  * PG implementation of the T1/T2 admission store (migration 0164 tables).
@@ -472,8 +472,10 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         if (!locked['local_execution']) {
           // Only an explicit human submission may move an idle session. Never
           // transfer live work, queued input, a goal, or an unresolved question.
-          const adopted = input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind)
-            ? await client.query(`UPDATE sessions s SET execution_scope=keeco_execution_scope()
+          const adopted =
+            input.actor.type === 'human' && ['advance', 'queue'].includes(input.kind)
+              ? await client.query(
+                  `UPDATE sessions s SET execution_scope=keeco_execution_scope()
                 WHERE id=$1 AND tenant_id=$2
                   AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.session_id=s.id AND r.status IN ('pending','running','canceling'))
                   AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND
@@ -484,8 +486,10 @@ export class PgSessionAdmission implements SessionAdmissionStore {
                   AND NOT EXISTS (SELECT 1 FROM session_goals g WHERE g.session_id=s.id AND g.status IN ('active','paused'))
                   AND NOT EXISTS (SELECT 1 FROM session_delegations d WHERE d.session_id=s.id AND d.state IN ('pending','dispatched'))
                   AND NOT session_has_blocking_question(s.id,s.tenant_id)
-                RETURNING id`, [sessionId, input.tenantId])
-            : null;
+                RETURNING id`,
+                  [sessionId, input.tenantId]
+                )
+              : null;
           if (!adopted?.rowCount) {
             await client.query('ROLLBACK');
             return { outcome: 'execution_service_conflict' };
@@ -507,7 +511,7 @@ export class PgSessionAdmission implements SessionAdmissionStore {
             input.actor.type,
             input.actor.id,
             input.now,
-            deriveSessionTitle(inputExcerptOf(input.content).excerpt ?? '')
+            DEFAULT_SESSION_TITLE
           ]
         );
         await client.query(

@@ -4,8 +4,16 @@ import type { SessionStore, SessionTenantScope } from './ports.js';
 
 const TITLE_MAX_RUNES = 60;
 const MANUAL_TITLE_MAX_RUNES = 200;
+export const DEFAULT_SESSION_TITLE = '新的会话';
 /** Titles written by earlier entry adapters before the derived title existed. */
-const AUTOMATIC_DEFAULTS = new Set(['', 'New conversation', '新会话', '新的协作', '新建对话']);
+const AUTOMATIC_DEFAULTS = new Set([
+  '',
+  DEFAULT_SESSION_TITLE,
+  'New conversation',
+  '新会话',
+  '新的协作',
+  '新建对话'
+]);
 
 function oneLineTitle(text: string, maxRunes: number): string {
   const title = text
@@ -90,6 +98,8 @@ export class SessionTitles {
       source: SessionTitleSource;
       /** Manual edits name the revision they saw; agent writes use the current one. */
       expectedRevision?: number;
+      /** Server-only conditional replacement, used when sending under the default title. */
+      expectedTitle?: string;
       /** Idempotency of the announcement (e.g. the tool call id). */
       eventId: string;
       /** Server-only evidence of an explicit user rename action. Never model arguments. */
@@ -122,6 +132,8 @@ export class SessionTitles {
         };
       if (input.source !== 'manual' && session.lifecycle !== 'open')
         return { outcome: 'refused', code: 'session_not_writable', message: '会话不可写入。' };
+      if (input.expectedTitle !== undefined && session.title !== input.expectedTitle)
+        return { outcome: 'kept', reason: 'chosen_by_person', session };
       if (session.title === title && (source === 'auto' || session.titleSource === source)) {
         // Repair a crash after the title CAS but before its announcement.
         await this.announce(scope, actor, session, source, input.eventId);
@@ -129,6 +141,7 @@ export class SessionTitles {
       }
       if (
         (input.source === 'auto' || (input.source === 'requested' && !input.userRequested)) &&
+        input.expectedTitle === undefined &&
         !(await this.isAutomatic(scope, session))
       )
         return { outcome: 'kept', reason: 'chosen_by_person', session };

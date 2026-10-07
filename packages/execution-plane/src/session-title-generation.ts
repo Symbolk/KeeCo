@@ -1,5 +1,7 @@
 import {
+  DEFAULT_SESSION_TITLE,
   inputExcerptOf,
+  type SessionServiceOptions,
   type SessionAdmissionStore,
   type SessionStore,
   type SessionTitleResult,
@@ -29,10 +31,11 @@ export interface TitleTurnFacts {
   readonly answeringInputSeq?: number;
   readonly principalUserId?: string;
   readonly modelIdentifier?: string;
+  readonly inputText?: string;
 }
 
-/** Titles are written while a conversation is young; later turns keep the topic. */
-export const TITLE_GENERATION_TURNS = 3;
+/** Bound the fallback context; eligibility depends on the title, never turn count. */
+const TITLE_CONTEXT_INPUTS = 3;
 
 const EXCERPT_RUNES = 1_500;
 const DEFAULT_TIMEOUT_MS = 30_000;
@@ -68,9 +71,8 @@ export function cleanGeneratedTitle(raw: string): string {
 }
 
 /**
- * Replaces a conversation's automatic title (its first message) with a short
- * model-written topic after an early turn settles. It never touches a title a
- * person chose: {@link SessionTitles.rename} re-checks that under the write.
+ * Replace only the default title, asynchronously after a send is accepted.
+ * Settlement is a recovery path for inputs accepted by other composition roots.
  */
 export class SessionTitleGeneration {
   private readonly attempted = new Set<string>();
@@ -80,7 +82,7 @@ export class SessionTitleGeneration {
 
   constructor(
     private readonly options: {
-      titles: Pick<SessionTitles, 'rename' | 'isAutomatic'>;
+      titles: Pick<SessionTitles, 'rename'>;
       store: Pick<SessionStore, 'getSession'>;
       admission: Pick<SessionAdmissionStore, 'listInputs'>;
       complete: SessionTitleModelCall;
@@ -89,11 +91,35 @@ export class SessionTitleGeneration {
     }
   ) {}
 
-  /** Starts at most one background attempt per settled run; never blocks the caller. */
+  afterInput(
+    ...[scope, sessionId, input]: Parameters<NonNullable<SessionServiceOptions['onInputAccepted']>>
+  ): void {
+    const authority = input.actor.authorityCeiling as
+      | {
+          executionBinding?: { model?: { identifier?: string } };
+          parentRunId?: string;
+        }
+      | undefined;
+    const modelIdentifier = authority?.executionBinding?.model?.identifier;
+    if (input.actor.type !== 'human' || authority?.parentRunId || !modelIdentifier) return;
+    this.afterTurn(scope, sessionId, {
+      runId: `input:${input.inputId}`,
+      status: 'succeeded',
+      runRole: 'root',
+      output: null,
+      sourceInputSeq: input.inputSeq,
+      principalUserId: input.actor.id,
+      modelIdentifier,
+      inputText: input.text
+    });
+  }
+
+  /** Send and settlement recovery share one attempt per input; neither blocks execution. */
   afterTurn(scope: { tenantId: string }, sessionId: string, run: TitleTurnFacts): void {
-    if (this.closed || !this.eligible(run) || this.attempted.has(run.runId)) return;
+    const key = `${scope.tenantId}:${sessionId}:${run.answeringInputSeq ?? run.sourceInputSeq}`;
+    if (this.closed || !this.eligible(run) || this.attempted.has(key)) return;
     if (this.attempted.size >= MAX_TRACKED_RUNS) this.attempted.clear();
-    this.attempted.add(run.runId);
+    this.attempted.add(key);
     const job: Promise<void> = this.generate(scope, sessionId, run)
       .then(
         () => undefined,
@@ -110,15 +136,19 @@ export class SessionTitleGeneration {
   ): Promise<SessionTitleResult | null> {
     if (this.closed || !this.eligible(run)) return null;
     const session = await this.options.store.getSession(scope, sessionId);
-    if (!session || session.lifecycle !== 'open') return null;
-    if (!(await this.options.titles.isAutomatic(scope, session))) return null;
-    const inputs = await this.options.admission.listInputs(scope, sessionId, {
-      afterSeq: 0,
-      limit: TITLE_GENERATION_TURNS
-    });
-    const questions = inputs
-      .map((input) => inputExcerptOf(input.content).excerpt?.trim())
-      .filter((text): text is string => !!text);
+    if (!session || session.lifecycle !== 'open' || session.title !== DEFAULT_SESSION_TITLE)
+      return null;
+    const inputs = run.inputText
+      ? []
+      : await this.options.admission.listInputs(scope, sessionId, {
+          afterSeq: 0,
+          limit: TITLE_CONTEXT_INPUTS
+        });
+    const questions = run.inputText
+      ? [run.inputText]
+      : inputs
+          .map((input) => inputExcerptOf(input.content).excerpt?.trim())
+          .filter((text): text is string => !!text);
     // close() can run during any of the reads above, before a controller exists.
     if (this.closed || !questions.length) return null;
     const lines = questions.map((text) => `User: ${excerpt(text)}`);
@@ -142,12 +172,18 @@ export class SessionTitleGeneration {
       this.controllers.delete(controller);
     }
     const title = cleanGeneratedTitle(raw ?? '');
-    if (!title || this.closed) return null;
+    if (!title || title === DEFAULT_SESSION_TITLE || this.closed) return null;
     return this.options.titles.rename(
       scope,
       { type: 'human', id: run.principalUserId! },
       sessionId,
-      { title, source: 'auto', eventId: `generated:${run.runId}` }
+      {
+        title,
+        source: 'auto',
+        eventId: `generated:${run.runId}`,
+        expectedTitle: DEFAULT_SESSION_TITLE,
+        expectedRevision: session.revision
+      }
     );
   }
 
@@ -163,7 +199,7 @@ export class SessionTitleGeneration {
       (run.status === 'succeeded' || run.status === 'failed') &&
       run.runRole !== 'child' &&
       turn !== undefined &&
-      turn <= TITLE_GENERATION_TURNS &&
+      turn > 0 &&
       !!run.principalUserId &&
       !!run.modelIdentifier
     );

@@ -117,6 +117,17 @@ export interface SessionServiceOptions {
   now?: () => Date;
   /** Kicked after a run intent lands (the app wires this to the pump). */
   kick?: () => void;
+  /** Nonblocking background work after a new human input is durably accepted. */
+  onInputAccepted?: (
+    scope: { tenantId: string },
+    sessionId: string,
+    input: {
+      inputId: string;
+      inputSeq: number;
+      actor: SessionActorRef;
+      text: string;
+    }
+  ) => void;
   /** G1: fan a multi-agent input's selection out to per-agent delegations
    *  once its mainline run intent is durable (wired to SessionDelegation's
    *  fanoutAgentSelections, which derives workspaceId from the session row).
@@ -190,6 +201,7 @@ export class SessionService {
   private readonly now: () => Date;
   private readonly kick: () => void;
   private readonly fanoutAgents: SessionServiceOptions['fanoutAgents'];
+  private readonly onInputAccepted: SessionServiceOptions['onInputAccepted'];
 
   constructor(options: SessionServiceOptions) {
     this.store = options.store;
@@ -199,6 +211,7 @@ export class SessionService {
     this.now = options.now ?? (() => new Date());
     this.kick = options.kick ?? (() => undefined);
     this.fanoutAgents = options.fanoutAgents;
+    this.onInputAccepted = options.onInputAccepted;
   }
 
   // ---- Drafts and submission status (T1 entry) --------------------------------
@@ -500,6 +513,12 @@ export class SessionService {
     });
     const mapped = this.mapAccept(accepted);
     if (!mapped.ok || accepted.outcome === 'replay') return mapped;
+    this.onInputAccepted?.(scope, mapped.sessionId, {
+      inputId: mapped.inputId,
+      inputSeq: mapped.inputSeq,
+      actor: acceptedActor,
+      text: prompt
+    });
 
     // Delivery happens AFTER the durable accept: submit the run intent and
     // bind it as the session's mainline run.
@@ -875,8 +894,12 @@ export class SessionService {
 
   private mapAccept(accepted: AcceptSubmissionResult): ServiceSubmitResult {
     if (accepted.outcome === 'execution_service_conflict')
-      return { ok: false, code: 'execution_service_conflict', status: 409,
-        message: '此会话仍有其他服务负责的任务，当前服务不会自动接管。请在任务结束后重试。' };
+      return {
+        ok: false,
+        code: 'execution_service_conflict',
+        status: 409,
+        message: '此会话仍有其他服务负责的任务，当前服务不会自动接管。请在任务结束后重试。'
+      };
     if (accepted.outcome === 'permission_denied') {
       return {
         ok: false,

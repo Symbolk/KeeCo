@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initialSessionViewState } from './sessionReducer';
@@ -95,6 +95,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   vi.clearAllMocks();
 });
 const open = () =>
@@ -184,6 +185,8 @@ it('saves a renamed title through the session owner and refreshes history', asyn
 });
 
 it('shows regenerated titles and refreshes history on each live title change', () => {
+  vi.useFakeTimers();
+  mocks.view.state.session!.title = '新的会话';
   const page = () => (
     <MemoryRouter initialEntries={['/session/session-one']}>
       <Routes>
@@ -192,6 +195,7 @@ it('shows regenerated titles and refreshes history on each live title change', (
     </MemoryRouter>
   );
   const view = render(page());
+  expect(screen.getByRole('heading').textContent).toBe('新的会话');
   expect(mocks.refreshHistory).not.toHaveBeenCalled();
   for (const [index, title] of ['季度复盘', '季度收入与成本复盘'].entries()) {
     mocks.view.state = {
@@ -200,6 +204,11 @@ it('shows regenerated titles and refreshes history on each live title change', (
     };
     view.rerender(page());
     expect(screen.getByRole('heading', { name: title })).toBeTruthy();
+    expect(screen.getByRole('heading').textContent).not.toBe(title);
+    act(() => vi.advanceTimersByTime(35));
+    expect(screen.getByRole('heading').textContent).toBe('季');
+    act(() => vi.advanceTimersByTime(1000));
+    expect(screen.getByRole('heading').textContent).toBe(title);
     expect(mocks.refreshHistory).toHaveBeenCalledTimes(index + 1);
   }
 });

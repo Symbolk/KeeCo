@@ -34,6 +34,7 @@ import {
   forkSession
 } from './sessionApi';
 import SessionComposerAdapter from './SessionComposerAdapter';
+import { CollaborationTitle } from '../pages/CollaborationTitle';
 import SessionTimeline, { type BranchFrom } from './SessionTimeline';
 import WorkflowSessionActions, { workflowExecutionOf } from './WorkflowSessionActions';
 import InputQueue from './InputQueue';
@@ -300,8 +301,11 @@ function SessionPageContent() {
       ) : null}
       <div className="sess-header-main">
         {state.session || sessionId ? (
-          <h1 key={state.session?.title} title={state.session?.title}>
-            {state.session ? state.session.title.trim() || '未命名会话' : '会话'}
+          <h1 title={state.session?.title}>
+            <CollaborationTitle
+              key={state.session?.id ?? sessionId}
+              title={state.session ? state.session.title.trim() || '新的会话' : '新的会话'}
+            />
           </h1>
         ) : null}
         {state.session?.lifecycle === 'archived' ? (

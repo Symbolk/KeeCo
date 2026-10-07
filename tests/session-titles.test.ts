@@ -1,6 +1,6 @@
 /**
- * Session titles (2026-10-05): a new session is named after its first
- * message; the agent may replace that automatic name once the topic is clear
+ * New sessions start as 新的会话; accepting a message generates a topic
+ * only while that default remains
  * but never a name a person chose (unless the user asked for it); only the
  * owner renames; every change is announced as one `session.renamed` fact.
  *
@@ -11,6 +11,7 @@ import {
   InMemorySessionStore,
   SessionService,
   SessionTitles,
+  DEFAULT_SESSION_TITLE,
   createMemorySessionCore,
   deriveSessionTitle,
   firstInputTextOf,
@@ -20,7 +21,6 @@ import {
 } from '@keeco/session';
 import {
   SessionTitleGeneration,
-  TITLE_GENERATION_TURNS,
   cleanGeneratedTitle,
   type SessionTitleModelCall,
   type TitleTurnFacts
@@ -99,9 +99,9 @@ describe('SessionTitles', () => {
       })
     ).resolves.toMatchObject({ outcome: 'kept', reason: 'chosen_by_person' });
   });
-  it('names a new session after its first message', async () => {
+  it('starts a new session with the default title', async () => {
     const { store, sessionId } = await started('帮我\n写一份季度复盘');
-    expect((await store.getSession(scope, sessionId))?.title).toBe('帮我 写一份季度复盘');
+    expect((await store.getSession(scope, sessionId))?.title).toBe(DEFAULT_SESSION_TITLE);
   });
 
   it('lets the agent replace the automatic title and announces it once', async () => {
@@ -207,8 +207,7 @@ describe('SessionTitles', () => {
 });
 
 /**
- * 2026-10-05: after an early turn settles, the automatic title is replaced by
- * a short model-written topic — as the run's own user, on the run's model.
+ * Default titles are replaced as the submitting user on the admitted model.
  */
 describe('SessionTitleGeneration', () => {
   const settled = (overrides: Partial<TitleTurnFacts> = {}): TitleTurnFacts => ({
@@ -261,35 +260,20 @@ describe('SessionTitleGeneration', () => {
     expect((await store.getSession(scope, sessionId))?.title).toBe('季度复盘');
   });
 
-  it('regenerates automatic titles through the early turns, then preserves the topic', async () => {
-    const { store, sessionId, complete, generation, renamedEvents } = await generator('季度复盘');
-    for (let turn = 1; turn <= TITLE_GENERATION_TURNS; turn++) {
-      complete.mockResolvedValueOnce(`季度复盘计划${turn}`);
-      await expect(
-        generation.generate(
-          scope,
-          sessionId,
-          settled({ runId: `run-${turn}`, sourceInputSeq: turn })
-        )
-      ).resolves.toMatchObject({ outcome: 'renamed' });
-    }
+  it('only generates while the title is the default, with no turn limit', async () => {
+    const { store, sessionId, complete, generation } = await generator('季度复盘');
     await expect(
-      generation.generate(
-        scope,
-        sessionId,
-        settled({ runId: 'run-late', sourceInputSeq: TITLE_GENERATION_TURNS + 1 })
-      )
+      generation.generate(scope, sessionId, settled({ sourceInputSeq: 8 }))
+    ).resolves.toMatchObject({ outcome: 'renamed' });
+    await expect(
+      generation.generate(scope, sessionId, settled({ sourceInputSeq: 9 }))
     ).resolves.toBeNull();
-    expect(complete).toHaveBeenCalledTimes(TITLE_GENERATION_TURNS);
-    expect((await store.getSession(scope, sessionId))?.title).toBe(
-      `季度复盘计划${TITLE_GENERATION_TURNS}`
-    );
-    expect(await renamedEvents()).toHaveLength(TITLE_GENERATION_TURNS);
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect((await store.getSession(scope, sessionId))?.title).toBe('季度复盘');
   });
 
-  it('preserves a manual rename made while regeneration is in flight', async () => {
+  it('protects manual renames made during generation', async () => {
     const { store, titles, sessionId, complete, generation } = await generator('季度复盘');
-    await generation.generate(scope, sessionId, settled());
     complete.mockImplementationOnce(async () => {
       await titles.rename(scope, owner, sessionId, {
         title: '我的季度复盘',
@@ -298,18 +282,43 @@ describe('SessionTitleGeneration', () => {
       });
       return '模型的新标题';
     });
-    await expect(
-      generation.generate(scope, sessionId, settled({ runId: 'run-2', sourceInputSeq: 2 }))
-    ).resolves.toMatchObject({ outcome: 'kept', reason: 'chosen_by_person' });
-    expect(complete).toHaveBeenCalledTimes(2);
+    await expect(generation.generate(scope, sessionId, settled())).resolves.toMatchObject({
+      outcome: 'kept',
+      reason: 'chosen_by_person'
+    });
     expect((await store.getSession(scope, sessionId))?.title).toBe('我的季度复盘');
   });
 
-  it('leaves a person’s title, late turns, stopped and child runs, and unbound runs alone', async () => {
+  it('can generate again when a person resets the title to the default', async () => {
+    const { titles, sessionId, generation, complete } = await generator('季度复盘');
+    await generation.generate(scope, sessionId, settled());
+    await titles.rename(scope, owner, sessionId, {
+      title: DEFAULT_SESSION_TITLE,
+      source: 'manual',
+      eventId: 'manual:reset'
+    });
+    complete.mockResolvedValueOnce('新的复盘计划');
+    await expect(
+      generation.generate(scope, sessionId, settled({ sourceInputSeq: 10 }))
+    ).resolves.toMatchObject({ outcome: 'renamed', session: { title: '新的复盘计划' } });
+  });
+
+  it.each(['', DEFAULT_SESSION_TITLE])(
+    'keeps the default for an unusable reply %j and retries on the next send',
+    async (reply) => {
+      const { store, sessionId, generation, complete } = await generator(reply);
+      await generation.generate(scope, sessionId, settled());
+      expect((await store.getSession(scope, sessionId))?.title).toBe(DEFAULT_SESSION_TITLE);
+      complete.mockResolvedValueOnce('季度复盘');
+      await expect(
+        generation.generate(scope, sessionId, settled({ sourceInputSeq: 2 }))
+      ).resolves.toMatchObject({ outcome: 'renamed' });
+    }
+  );
+
+  it('leaves a person’s title, stopped and child runs, and unbound runs alone', async () => {
     const { store, titles, sessionId, complete, generation } = await generator('季度复盘');
     for (const run of [
-      settled({ sourceInputSeq: TITLE_GENERATION_TURNS + 1 }),
-      settled({ sourceInputSeq: 1, answeringInputSeq: TITLE_GENERATION_TURNS + 1 }),
       settled({ status: 'canceled' }),
       settled({ runRole: 'child' }),
       settled({ principalUserId: '' }),

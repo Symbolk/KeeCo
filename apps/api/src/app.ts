@@ -5049,6 +5049,7 @@ async function buildAppCore(
         admission: unifiedSessionAdmission,
         execution: sessionExecutionPort,
         kick: kickExecution,
+        onInputAccepted: (...args) => sessionTitleGeneration?.afterInput(...args),
         fanoutAgents: (scope, sessionId, hint) =>
           sessionDelegationRef.current
             ? sessionDelegationRef.current.fanoutAgentSelections(scope, sessionId, hint)

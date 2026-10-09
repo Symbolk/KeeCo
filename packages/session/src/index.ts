@@ -29,3 +29,5 @@ export { InMemorySessionResourceStore } from './resources-memory.js';
 
 export * from './activity.js';
 export { sessionA2uiToolGuidance } from './a2ui.js';
+
+export * from './recovery/model.js';

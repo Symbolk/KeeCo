@@ -229,11 +229,15 @@ export class SessionFork {
         workspaceId: source.workspaceId,
         ownerType: actor.type,
         ownerId: actor.id,
-        title: input.title ?? `${source.title} (fork)`,
+        title:
+          `分支• ${(input.title ?? source.title).replace(/^(?:分支\s*•\s*)+/, '').trim() || '未命名会话'}`.slice(
+            0,
+            200
+          ),
         origin: {
           sourceSessionId: sessionId,
           throughSeq,
-          requestTitle: input.title ?? `${source.title} (fork)`,
+          requestTitle: input.title ?? source.title,
           contextRef: contextRef ?? null,
           context
         },

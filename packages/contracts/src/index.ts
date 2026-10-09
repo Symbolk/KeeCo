@@ -482,4 +482,5 @@ export * from './session-activity.js';
 export * from './session-a2ui.js';
 
 export * from './session-document.js';
+export * from './session-feedback.js';
 export * from './scoped-memory.js';

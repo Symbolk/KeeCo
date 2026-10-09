@@ -19,6 +19,7 @@ const REFERENCES_PREFIX = 'keeco.session.references';
 const SKILLS_PREFIX = 'keeco.session.skills';
 const CAPABILITIES_PREFIX = 'keeco.session.capabilities';
 const ATTACHMENTS_PREFIX = 'keeco.session.attachments';
+const RECOVERY_PREFIX = 'keeco.session.recovery';
 
 export type SessionDraftScope = 'new' | `session:${string}`;
 
@@ -136,7 +137,8 @@ export function clearAllSessionDrafts(userId: string | undefined): void {
           REFERENCES_PREFIX,
           SKILLS_PREFIX,
           CAPABILITIES_PREFIX,
-          ATTACHMENTS_PREFIX
+          ATTACHMENTS_PREFIX,
+          RECOVERY_PREFIX
         ].some((prefix) => key.startsWith(`${prefix}.${userId}.`))
       )
         doomed.push(key);
@@ -518,4 +520,42 @@ export function saveSessionAttachmentRefs(
   } catch {
     /* Unsaved refs only mean re-adding the file after a reload. */
   }
+}
+
+/** Apply an authoritative checkpoint once; reloading must preserve later draft edits. */
+export function applySessionRecoveryDraft(
+  userId: string | undefined,
+  scope: SessionDraftScope,
+  recovery: import('./types').SessionRecoveryView | undefined
+): boolean {
+  if (!userId || !recovery) return false;
+  const marker = 'keeco.session.recovery.' + userId + '.' + scope;
+  try {
+    if (safeStorage()?.getItem(marker) === recovery.id) return false;
+  } catch {
+    /* best effort */
+  }
+  saveSessionDraft(userId, scope, recovery.draft.text);
+  saveSessionCapabilities(userId, scope, {
+    ...loadSessionCapabilities(userId, scope),
+    runtimeMode: recovery.draft.runtimeMode
+  });
+  saveSessionReferences(userId, scope, []);
+  saveSessionDocumentReferences(userId, scope, []);
+  saveSessionAttachmentRefs(
+    userId,
+    scope,
+    recovery.draft.attachmentVersionIds.map((fileId) => ({
+      fileId,
+      name: '正在恢复附件',
+      mimeType: 'application/octet-stream',
+      sizeBytes: 0
+    }))
+  );
+  try {
+    safeStorage()?.setItem(marker, recovery.id);
+  } catch {
+    /* in-memory editor still works */
+  }
+  return true;
 }

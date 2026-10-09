@@ -7,6 +7,8 @@ import type { UseSessionViewResult } from './useSessionView';
 const mocks = vi.hoisted(() => ({
   view: {} as UseSessionViewResult,
   restore: vi.fn(),
+  recover: vi.fn(),
+  fork: vi.fn(),
   archive: vi.fn(),
   refreshHistory: vi.fn()
 }));
@@ -27,6 +29,8 @@ vi.mock('react-router-dom', async (original) => ({
 vi.mock('./sessionApi', () => ({
   archiveSession: mocks.archive,
   restoreSession: mocks.restore,
+  recoverSessionConversation: mocks.recover,
+  forkSession: mocks.fork,
   answerSessionQuestions: vi.fn(),
   decideRunApproval: vi.fn(),
   compactSessionContext: vi.fn()
@@ -60,7 +64,14 @@ vi.mock('./SessionComposerAdapter', () => ({
     </>
   )
 }));
-vi.mock('./SessionTimeline', () => ({ default: () => <p>既有正文</p> }));
+vi.mock('./SessionTimeline', () => ({
+  default: ({ onRestore }: { onRestore?: (seq: number) => void }) => (
+    <>
+      <p>既有正文</p>
+      {onRestore ? <button onClick={() => onRestore(2)}>回到此检查点</button> : null}
+    </>
+  )
+}));
 vi.mock('./InputQueue', () => ({ default: () => null }));
 vi.mock('./ArtifactPane', () => ({ default: () => null }));
 vi.mock('./ParticipantPane', () => ({ default: () => null }));
@@ -70,6 +81,8 @@ import SessionPage from './SessionPage';
 
 beforeEach(() => {
   mocks.view = {
+    inheritedMessages: [],
+    showForkOrigin: false,
     state: {
       ...initialSessionViewState,
       status: 'ready',
@@ -256,4 +269,44 @@ it('hides owner-only lifecycle edits from a viewer', async () => {
   expect(screen.queryByRole('menuitem', { name: '重命名会话' })).toBeNull();
   expect(screen.queryByRole('menuitem', { name: '归档会话' })).toBeNull();
   expect(screen.queryByRole('menuitem', { name: '恢复会话' })).toBeNull();
+});
+
+it('confirms recovery in this session and never creates a branch', async () => {
+  mocks.recover.mockResolvedValue({
+    id: 'recovery-one',
+    inputSeq: 2,
+    draft: { text: '原消息', attachmentVersionIds: [], runtimeMode: null }
+  });
+  open();
+  fireEvent.click(screen.getByRole('button', { name: '回到此检查点' }));
+  expect(screen.getByText(/文件、产物以及工具已经产生的影响不会撤销/)).toBeTruthy();
+  expect(mocks.recover).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /^取\s*消$/ }));
+  expect(mocks.recover).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '回到此检查点' }));
+  fireEvent.click(screen.getByRole('button', { name: '回到检查点' }));
+  await waitFor(() =>
+    expect(mocks.recover).toHaveBeenCalledWith('session-one', {
+      inputSeq: 2,
+      expectedRevision: 7,
+      expectedControlRevision: 0,
+      expectedPolicyRevision: 1,
+      expectedEventHead: mocks.view.state.eventHead
+    })
+  );
+  await waitFor(() => expect(mocks.view.refresh).toHaveBeenCalled());
+  expect(mocks.fork).not.toHaveBeenCalled();
+  expect(screen.getByText('既有正文')).toBeTruthy();
+});
+
+it('keeps the recovery error visible and never forks when a checkpoint is stale', async () => {
+  mocks.recover.mockRejectedValue(new Error('会话已变化，请刷新后重新选择检查点。'));
+  open();
+  fireEvent.click(screen.getByRole('button', { name: '回到此检查点' }));
+  fireEvent.click(screen.getByRole('button', { name: '回到检查点' }));
+  expect(await screen.findByRole('alert')).toHaveProperty(
+    'textContent',
+    '会话已变化，请刷新后重新选择检查点。'
+  );
+  expect(mocks.fork).not.toHaveBeenCalled();
 });

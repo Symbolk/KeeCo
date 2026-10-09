@@ -3,6 +3,7 @@ import { SkillError, type SkillImportService, type SkillImportRequest } from '@k
 import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
 import { z } from 'zod';
+import { REPLY_FEEDBACK_SOURCE } from './session-feedback.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import {
@@ -186,7 +187,12 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     title: z.string().min(1).max(200),
     description: z.string().min(1).max(10000),
     category: z.string().min(1).max(120).optional(),
-    source: z.string().min(1).max(120).optional(),
+    source: z
+      .string()
+      .min(1)
+      .max(120)
+      .refine((value) => value !== REPLY_FEEDBACK_SOURCE)
+      .optional(),
     contactEmail: z.string().email().max(320).optional()
   });
   app.post('/api/self/v1/aaas/requests', async (request, reply) => {

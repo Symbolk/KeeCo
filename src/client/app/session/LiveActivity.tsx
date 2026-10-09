@@ -105,7 +105,8 @@ export function liveLabel(live: LiveActivity): { label: string } {
 
 export function turnRuntimeInfo(items: readonly SessionItemView[], runIds: readonly string[]) {
   let modelName: string | undefined;
-  let tokens: number | undefined;
+  let inputTokens: number | undefined;
+  let outputTokens: number | undefined;
   for (const item of items) {
     const payload = record(item.payload);
     if (item.kind !== 'call' || !runIds.includes(String(payload?.runId))) continue;
@@ -122,11 +123,36 @@ export function turnRuntimeInfo(items: readonly SessionItemView[], runIds: reado
     if (typeof payload?.modelName === 'string' && payload.modelName.trim())
       modelName = payload.modelName;
     const usage = record(detail?.usage);
-    const total = usage?.totalTokens;
-    if (typeof total === 'number' && Number.isFinite(total) && total >= 0)
-      tokens = (tokens ?? 0) + total;
+    const input = usage?.promptTokens;
+    const output = usage?.completionTokens;
+    if (typeof input === 'number' && Number.isFinite(input) && input >= 0)
+      inputTokens = (inputTokens ?? 0) + input;
+    if (typeof output === 'number' && Number.isFinite(output) && output >= 0)
+      outputTokens = (outputTokens ?? 0) + output;
   }
-  return { modelName, tokens };
+  return { modelName, inputTokens, outputTokens };
+}
+
+export function TurnTokenUsage({
+  inputTokens,
+  outputTokens
+}: {
+  inputTokens?: number;
+  outputTokens?: number;
+}) {
+  const input = inputTokens?.toLocaleString('en-US') ?? '—';
+  const output = outputTokens?.toLocaleString('en-US') ?? '—';
+  return (
+    <span className="sess-live-tokens">
+      <span aria-label={`输入 ${input} tokens`} title={`输入 ${input} tokens`}>
+        ↑ {input}
+      </span>
+      <span aria-label={`输出 ${output} tokens`} title={`输出 ${output} tokens`}>
+        ↓ {output}
+      </span>
+      <span>tokens</span>
+    </span>
+  );
 }
 
 /** The single runtime indicator of a running turn, kept at its bottom. */
@@ -153,7 +179,7 @@ export function TurnLiveStatus({
   useEffect(() => setChangedAt(Date.now()), [progress]);
   const stalled = live.kind === 'reply' && now - changedAt >= REPLY_STALL_MS;
   const { label } = stalled ? { label: '正在准备下一步' } : liveLabel(live);
-  const { modelName, tokens } = turnRuntimeInfo(
+  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(
     items,
     runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
   );
@@ -167,7 +193,7 @@ export function TurnLiveStatus({
         {elapsedLabel(now - Math.min(startedAt ?? mountedAt, now))}
       </span>
       <span className="sess-live-model">{modelName ?? '—'}</span>
-      <span className="sess-live-tokens">{tokens?.toLocaleString('en-US') ?? '—'} tokens</span>
+      <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
     </div>
   );
 }

@@ -134,11 +134,17 @@ html[data-system-style]
 }
 
 /* Shared keyboard affordance for native controls, including body portals. */
-/* Ant inputs paint focus on their own field/wrapper; a second inner outline
+/* Ant inputs and the shared composer paint focus on their field/wrapper; a second inner outline
    competes with that boundary, especially in search and password fields. */
 html[data-system-style]
   :where(button, a, input, select, textarea, [role='button']):focus-visible:not(
-    :where(.ant-input, .ant-select input, .ant-picker input, .ant-input-number-input)
+    :where(
+      .ant-input,
+      .ant-select input,
+      .ant-picker input,
+      .ant-input-number-input,
+      .agent-composer__input
+    )
   ) {
   outline: 2px solid var(--tlaic-color-primary);
   outline-offset: 3px;

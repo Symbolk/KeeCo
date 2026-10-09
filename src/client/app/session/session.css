@@ -984,11 +984,6 @@
   bottom: auto;
   transform: translateY(-50%);
 }
-.sess-round-pin-undo .sess-message-action {
-  background: var(--tlaic-color-bg-container, #fff);
-  border: 1px solid #eceef1;
-  box-shadow: 0 1px 2px #22252b14;
-}
 /* User actions appear on hover/focus; reply actions and usage remain visible. */
 .sess-message-actions,
 .sess-turn-actions {
@@ -1052,6 +1047,10 @@
   background: #eceef1;
   color: var(--sess-text);
 }
+.sess-message-action:focus-visible {
+  outline: 2px solid var(--sess-muted);
+  outline-offset: 2px;
+}
 .sess-message-action:disabled {
   cursor: default;
   opacity: 0.5;
@@ -1066,88 +1065,46 @@
   color: #b2434b;
 }
 
-/* A fork names its source and what it carried over, above its own history. */
+/* The source divider follows the active system theme. */
 .sess-fork-origin {
   display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 14px;
-  border: 1px dashed #dcdfe4;
-  border-radius: 10px;
-  color: var(--sess-muted);
-  font-size: 13px;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+  color: var(--sess-accent);
+  font-size: 12px;
 }
-.sess-fork-origin-head {
+.sess-fork-origin::before,
+.sess-fork-origin::after {
+  content: '';
+  flex: 1;
+  min-width: 16px;
+  border-top: 1px solid color-mix(in srgb, var(--sess-accent) 45%, transparent);
+}
+.sess-fork-origin > span {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
-}
-.sess-fork-origin-head > span {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.sess-fork-origin-head strong {
-  color: var(--sess-text);
-  font-weight: 500;
 }
 .sess-fork-origin-source {
   border: 0;
-  padding: 0;
+  padding: 6px 0;
   background: none;
-  color: var(--sess-text);
+  color: inherit;
   font: inherit;
-  font-weight: 500;
-  text-decoration: underline;
-  text-decoration-color: #c9cdd3;
-  text-underline-offset: 3px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
 }
 .sess-fork-origin-source:hover {
-  text-decoration-color: currentColor;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
-.sess-fork-origin-history > summary {
-  width: fit-content;
-  cursor: pointer;
-  font-size: 12px;
-}
-.sess-fork-origin-history > ol {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  max-height: 320px;
-  margin: 8px 0 2px;
-  padding: 0 4px 0 0;
-  overflow-y: auto;
-  list-style: none;
-}
-.sess-fork-origin-history li {
-  display: grid;
-  gap: 2px;
-}
-.sess-fork-origin-role {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-.sess-fork-origin-history li p {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  overflow: hidden;
-  margin: 0;
-  color: var(--sess-text);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.sess-fork-origin-history li[data-role='agent'] p {
-  color: #4a4f57;
-}
-.sess-fork-origin-note {
-  margin: 0;
-  font-size: 12px;
+.sess-fork-origin-source:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
   .sess-new-content,
@@ -1640,14 +1597,6 @@
   font-weight: 600;
   color: var(--sess-text);
 }
-.sess-turn > .sess-notice-item[role='status'] {
-  margin: 0;
-  padding: 8px 12px;
-  border-radius: 8px;
-  background: #fdf3f3;
-  color: #9a3b41;
-  font-size: 13px;
-}
 .sess-turn-files {
   display: flex;
   flex-direction: column;
@@ -1930,6 +1879,12 @@
   min-width: 0;
   overflow-wrap: anywhere;
   flex-shrink: 1;
+}
+.sess-live-tokens {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  white-space: nowrap;
 }
 @media (prefers-reduced-motion: reduce) {
   .sess-draft,

@@ -32,6 +32,7 @@ export type SessionAliasSourceKind =
 export type CurrentSessionAliasSourceKind = Exclude<SessionAliasSourceKind, 'assistant'>;
 
 export interface SessionRecord {
+  conversationRecovery?: import('./recovery/model.js').ConversationRecovery;
   forkOrigin?: {
     sourceSessionId: string;
     throughSeq: number;
@@ -334,7 +335,8 @@ export type SessionErrorCode =
   | 'goal_revision_conflict'
   | 'goal_authorization_required'
   | 'question_not_found'
-  | 'retired_alias_source';
+  | 'retired_alias_source'
+  | 'recovery_busy';
 
 export class SessionError extends Error {
   readonly code: SessionErrorCode;

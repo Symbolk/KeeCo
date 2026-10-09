@@ -352,6 +352,43 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     });
   });
 
+  app.post('/api/v1/sessions/:sessionId/recovery', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const parsed = z
+      .strictObject({
+        inputSeq: z.number().int().positive(),
+        expectedRevision: z.number().int().nonnegative(),
+        expectedControlRevision: z.number().int().nonnegative(),
+        expectedPolicyRevision: z.number().int().nonnegative(),
+        expectedEventHead: z.number().int().nonnegative()
+      })
+      .safeParse(request.body);
+    if (!parsed.success)
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '检查点请求不合法。'
+      });
+    try {
+      const result = await admission.recoverConversation({
+        ...parsed.data,
+        tenantId: tenantOf(actor),
+        actorId: actor.id,
+        sessionId: (request.params as { sessionId: string }).sessionId
+      });
+      return reply.send({ id: result.id, inputSeq: result.inputSeq, draft: result.draft });
+    } catch (error) {
+      if (!(error instanceof SessionError)) throw error;
+      return sendError(request, reply, {
+        status:
+          error.code === 'permission_denied' ? 403 : error.code === 'session_not_found' ? 404 : 409,
+        code: error.code,
+        message: error.message
+      });
+    }
+  });
+
   // ---- Read projections --------------------------------------------------------------
 
   // Historical URLs translate identity only. They never create a Session or
@@ -449,6 +486,18 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         policyRevision: session.policyRevision,
         stopEpoch: session.stopEpoch,
         dispatchPaused: session.dispatchPaused ?? false,
+        ...(probed.role === 'owner' &&
+        position.historyFromInputSeq <= 1 &&
+        session.conversationRecovery?.latest?.actorId === actor.id &&
+        session.nextInputSeq - 1 === session.conversationRecovery.latest.throughInputSeq
+          ? {
+              recovery: {
+                id: session.conversationRecovery.latest.id,
+                inputSeq: session.conversationRecovery.latest.inputSeq,
+                draft: session.conversationRecovery.latest.draft
+              }
+            }
+          : {}),
         mainRunId: session.mainRunId,
         createdAt: session.createdAt.toISOString(),
         updatedAt: session.updatedAt.toISOString(),
@@ -486,7 +535,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     });
   });
 
-  // A fork's inherited conversation, shown read-only above its own history.
+  // Immutable inherited messages use the same backwards page size as the timeline.
   app.get('/api/v1/sessions/:sessionId/fork-origin', async (request, reply) => {
     const actor = requireActor(request, reply);
     if ('status' in actor) return reply;
@@ -508,7 +557,32 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         code: 'fork_origin_not_found',
         message: '该会话不是分支。'
       });
-    return reply.send(origin);
+    const query = request.query as Record<string, string | undefined>;
+    const limit = query['limit'] === undefined ? 40 : Number(query['limit']);
+    const before = query['before'] === undefined ? origin.messages.length : Number(query['before']);
+    if (
+      !Number.isSafeInteger(limit) ||
+      limit < 1 ||
+      limit > 200 ||
+      !Number.isSafeInteger(before) ||
+      before < 0
+    )
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '分页参数无效。'
+      });
+    const end = Math.min(before, origin.messages.length);
+    const start = Math.max(0, end - limit);
+    return reply.send({
+      ...origin,
+      messages: origin.messages
+        .slice(start, end)
+        .map((message, index) => ({ ...message, index: start + index })),
+      before: start,
+      hasMore: start > 0,
+      policyRevision: session.policyRevision
+    });
   });
 
   // The durable event tail route lives in session-events.ts (US06): opaque

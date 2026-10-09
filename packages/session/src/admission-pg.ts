@@ -1,3 +1,5 @@
+import { recoverConversationPg } from './recovery/pg.js';
+import type { RecoverConversationCommand } from './recovery/model.js';
 import type { Pool, QueryResultRow } from 'pg';
 import { newEntityId } from '@keeco/ids';
 import type {
@@ -82,6 +84,9 @@ function mapInput(row: InputRow): SessionInputRecord {
 }
 
 export class PgSessionAdmission implements SessionAdmissionStore {
+  recoverConversation(command: RecoverConversationCommand) {
+    return recoverConversationPg(this.pool, command);
+  }
   async canExecuteSession(scope: { tenantId: string }, sessionId: string): Promise<boolean> {
     const result = await this.pool.query(
       'SELECT 1 FROM sessions WHERE id=$1 AND tenant_id=$2 AND keeco_owns_execution(execution_scope)',
@@ -748,6 +753,10 @@ export class PgSessionAdmission implements SessionAdmissionStore {
     const result = await this.pool.query<InputRow>(
       `SELECT * FROM session_inputs
        WHERE session_id = $1 AND tenant_id = $2 AND input_seq > $3
+       AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements(COALESCE((
+         SELECT e.payload->'recovery'->'ranges' FROM session_events e WHERE e.session_id=session_inputs.session_id
+           AND e.type='session.conversation_restored' ORDER BY e.seq DESC LIMIT 1), '[]'::jsonb)) r
+         WHERE to_jsonb(session_inputs.input_seq) >= r->'fromInputSeq' AND to_jsonb(session_inputs.input_seq) <= r->'throughInputSeq')
        AND (NOT $5::boolean OR status IN ('queued','accepted','attached','runtime_received','applied'))
        ORDER BY input_seq ASC LIMIT $4`,
       [sessionId, scope.tenantId, options?.afterSeq ?? 0, limit, options?.pendingOnly ?? false]

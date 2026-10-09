@@ -288,14 +288,15 @@ export interface AgentInputComposerExecution {
   stop?: AgentInputComposerExecutionAction;
 }
 
-export interface AgentInputComposerPluginControl {
+export type AgentInputComposerPluginControl = {
   count: number;
   accessibleLabel?: string;
   label?: string;
   detail?: string;
   disabled?: boolean;
-  onOpen: () => void;
-}
+} & (
+  { onOpen: () => void; capabilityGroupId?: never } | { capabilityGroupId: string; onOpen?: never }
+);
 
 export interface AgentInputComposerCommand {
   id: string;
@@ -534,6 +535,7 @@ export function AgentInputComposer({
   const [fileDropActive, setFileDropActive] = useState(false);
   const [plusCascadeKey, setPlusCascadeKey] = useState<PlusCascadeKey | null>(null);
   const [permissionOpen, setPermissionOpen] = useState(false);
+  const [pluginMenuOpen, setPluginMenuOpen] = useState(false);
   const [fullAccessConfirmOpen, setFullAccessConfirmOpen] = useState(false);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [modelMenuView, setModelMenuView] = useState<ModelMenuView>('root');
@@ -953,6 +955,9 @@ export function AgentInputComposer({
     // their selection in onValueChange before this reconciliation runs.
   }, [skillSelectionKey, value]);
   const capabilitiesRef = useRef(capabilities);
+  const pluginCapability = capabilities.find(
+    (group) => group.id === pluginControl?.capabilityGroupId
+  );
   capabilitiesRef.current = capabilities;
   const browsingCapabilities = composerPaletteKind === 'slash' || composerPaletteKind === 'plus';
   useEffect(() => {
@@ -2144,19 +2149,48 @@ export function AgentInputComposer({
                 <>
                   {usageMeter}
                   {pluginControl ? (
-                    <button
-                      type="button"
-                      className="agent-home-circle-action agent-home-plugin-control"
-                      aria-label={
-                        pluginControl.accessibleLabel ??
-                        `${pluginControl.label ?? '插件'}，当前 ${pluginControl.count} 项`
+                    <Popover
+                      open={Boolean(pluginCapability) && pluginMenuOpen}
+                      onOpenChange={(open) => {
+                        setPluginMenuOpen(open);
+                        if (open) pluginCapability?.onOpen?.();
+                      }}
+                      trigger="click"
+                      placement="topLeft"
+                      arrow={false}
+                      getPopupContainer={() => document.body}
+                      content={
+                        pluginCapability ? (
+                          <div
+                            className="agent-home-plugin-picker"
+                            role="listbox"
+                            aria-label="本轮插件工具"
+                            aria-multiselectable
+                          >
+                            <ComposerCapabilityList
+                              group={pluginCapability}
+                              onPick={(item) => pickCapability(pluginCapability, item, false)}
+                            />
+                          </div>
+                        ) : null
                       }
-                      title={pluginControl.detail}
-                      disabled={pluginControl.disabled}
-                      onClick={pluginControl.onOpen}
                     >
-                      <Blocks size={16} aria-hidden />
-                    </button>
+                      <button
+                        type="button"
+                        className="agent-home-circle-action agent-home-plugin-control"
+                        aria-label={
+                          pluginControl.accessibleLabel ??
+                          `${pluginControl.label ?? '插件'}，当前 ${pluginControl.count} 项`
+                        }
+                        title={pluginControl.detail}
+                        disabled={pluginControl.disabled}
+                        onClick={pluginControl.onOpen}
+                        aria-haspopup={pluginCapability ? 'listbox' : undefined}
+                        aria-expanded={pluginCapability ? pluginMenuOpen : undefined}
+                      >
+                        <Blocks size={16} aria-hidden />
+                      </button>
+                    </Popover>
                   ) : null}
                   {enabled.model ? (
                     <Popover

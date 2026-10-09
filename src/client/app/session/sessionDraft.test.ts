@@ -4,6 +4,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  applySessionRecoveryDraft,
   clearAllSessionDrafts,
   clearSessionDraft,
   loadSessionDraft,
@@ -169,4 +170,39 @@ describe('session draft storage', () => {
     clearAllSessionDrafts('user-a');
     expect(loadSessionAttachmentRefs('user-a', 'session:s1')).toEqual([]);
   });
+});
+
+it('restores input and runtime mode once, retains later edits, and clears stale resource references', () => {
+  saveSessionDraft('user-a', 'session:s1', '未发送草稿');
+  saveSessionReferences('user-a', 'session:s1', [
+    { resourceId: 'later-file', versionRef: 'later-version' }
+  ]);
+  const recovery = {
+    id: 'checkpoint-one',
+    inputSeq: 2,
+    draft: {
+      text: '原消息',
+      attachmentVersionIds: ['attachment-one'],
+      runtimeMode: { id: 'mode-a', revision: 'r1' }
+    }
+  };
+  expect(applySessionRecoveryDraft('user-a', 'session:s1', recovery)).toBe(true);
+  expect(loadSessionDraft('user-a', 'session:s1')).toBe('原消息');
+  expect(loadSessionCapabilities('user-a', 'session:s1').runtimeMode).toEqual({
+    id: 'mode-a',
+    revision: 'r1'
+  });
+  expect(loadSessionAttachmentRefs('user-a', 'session:s1').map((a) => a.fileId)).toEqual([
+    'attachment-one'
+  ]);
+  expect(loadSessionReferences('user-a', 'session:s1')).toEqual([]);
+  saveSessionDraft('user-a', 'session:s1', '修改后的原消息');
+  expect(applySessionRecoveryDraft('user-a', 'session:s1', recovery)).toBe(false);
+  expect(loadSessionDraft('user-a', 'session:s1')).toBe('修改后的原消息');
+  expect(
+    applySessionRecoveryDraft('user-a', 'session:s1', { ...recovery, id: 'checkpoint-two' })
+  ).toBe(true);
+  expect(loadSessionDraft('user-a', 'session:s1')).toBe('原消息');
+  clearAllSessionDrafts('user-a');
+  expect(applySessionRecoveryDraft('user-a', 'session:s1', recovery)).toBe(true);
 });

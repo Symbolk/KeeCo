@@ -6,6 +6,7 @@ import { ApiError } from '@tlaic/shared/api';
 const mocks = vi.hoisted(() => ({
   detail: vi.fn(),
   items: vi.fn(),
+  origin: vi.fn(),
   stream: vi.fn(),
   navigate: vi.fn(),
   location: { search: '' },
@@ -21,6 +22,7 @@ vi.mock('react-router-dom', () => ({
 vi.mock('./sessionApi', () => ({
   getSessionDetail: mocks.detail,
   getSessionItems: mocks.items,
+  getSessionForkOrigin: mocks.origin,
   streamSessionEvents: mocks.stream,
   archiveSession: vi.fn(),
   renameSession: vi.fn(),
@@ -548,6 +550,143 @@ describe('bounded Session history loading', () => {
     expect(mocks.items.mock.calls[1][1]).toMatchObject({ before: 81, limit: 40 });
     expect(result.current.state.itemOrder).toEqual(['older', 'recent']);
     expect(result.current.hasOlder).toBe(false);
+  });
+
+  it('fills a normal 40-item page across the fork boundary and pages inherited messages backwards', async () => {
+    const value = detail();
+    value.session.forkOrigin = {
+      sourceSessionId: 'source',
+      sourceTitle: '来源',
+      throughSeq: 100,
+      inheritedMessages: 85
+    };
+    mocks.detail.mockResolvedValue(value);
+    mocks.items.mockResolvedValue({
+      items: [item('own', 100)],
+      through: 100,
+      before: 0,
+      hasMore: false,
+      policyRevision: 1
+    });
+    mocks.origin.mockImplementation((_id, options) => {
+      const end = options.before ?? 85;
+      const start = Math.max(0, end - options.limit);
+      return Promise.resolve({
+        messages: Array.from({ length: end - start }, (_, i) => ({
+          index: start + i,
+          role: 'input',
+          text: `历史 ${start + i}`
+        })),
+        before: start,
+        hasMore: start > 0,
+        policyRevision: 1
+      });
+    });
+    const { result, rerender } = renderHook(({ id }) => useSessionView(id), {
+      initialProps: { id: 's1' }
+    });
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    expect(mocks.origin.mock.calls[0][1]).toMatchObject({ limit: 39 });
+    expect(result.current.inheritedMessages).toHaveLength(39);
+    expect(result.current.inheritedMessages[0]?.index).toBe(46);
+    expect(result.current.showForkOrigin).toBe(true);
+    await act(() => result.current.loadOlder());
+    expect(mocks.origin.mock.calls[1][1]).toMatchObject({ before: 46, limit: 40 });
+    expect(result.current.inheritedMessages).toHaveLength(79);
+    await act(() => result.current.loadOlder());
+    expect(result.current.inheritedMessages.map((m) => m.index)).toEqual(
+      Array.from({ length: 85 }, (_, i) => i)
+    );
+    expect(result.current.hasOlder).toBe(false);
+    expect(mocks.items).toHaveBeenCalledTimes(1);
+    mocks.detail.mockResolvedValue(detail());
+    rerender({ id: 's2' });
+    await waitFor(() => expect(result.current.inheritedMessages).toEqual([]));
+  });
+
+  it('waits for own history to reach the boundary before loading inherited messages', async () => {
+    const value = detail();
+    value.session.forkOrigin = {
+      sourceSessionId: 'source',
+      sourceTitle: '来源',
+      throughSeq: 100,
+      inheritedMessages: 1
+    };
+    mocks.detail.mockResolvedValue(value);
+    mocks.items.mockResolvedValueOnce({
+      items: [item('recent', 100)],
+      through: 100,
+      before: 80,
+      hasMore: true,
+      policyRevision: 1
+    });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    expect(result.current.showForkOrigin).toBe(false);
+    expect(mocks.origin).not.toHaveBeenCalled();
+    mocks.items.mockResolvedValueOnce({
+      items: [item('first', 2)],
+      through: 100,
+      before: 0,
+      hasMore: false,
+      policyRevision: 1
+    });
+    mocks.origin.mockResolvedValue({
+      messages: [{ index: 0, role: 'input', text: '历史' }],
+      before: 0,
+      hasMore: false,
+      policyRevision: 1
+    });
+    await act(() => result.current.loadOlder());
+    expect(mocks.origin.mock.calls[0][1]).toMatchObject({ before: 1, limit: 39 });
+    expect(result.current.showForkOrigin).toBe(true);
+    expect(result.current.hasOlder).toBe(false);
+  });
+
+  it('discards inherited history when a pagination response reports a new access policy', async () => {
+    const value = detail();
+    value.session.forkOrigin = {
+      sourceSessionId: 'source',
+      sourceTitle: '来源',
+      throughSeq: 100,
+      inheritedMessages: 50
+    };
+    mocks.detail.mockResolvedValue(value);
+    mocks.items.mockResolvedValue({
+      items: [],
+      through: 100,
+      before: 0,
+      hasMore: false,
+      policyRevision: 1
+    });
+    mocks.origin.mockResolvedValue({
+      messages: [{ index: 10, role: 'input', text: '旧权限消息' }],
+      before: 10,
+      hasMore: true,
+      policyRevision: 1
+    });
+    const { result } = renderHook(() => useSessionView('s1'));
+    await waitFor(() => expect(result.current.state.status).toBe('ready'));
+    expect(result.current.inheritedMessages).toHaveLength(1);
+    mocks.origin.mockResolvedValue({ messages: [], before: 0, hasMore: false, policyRevision: 2 });
+    mocks.detail.mockResolvedValue({
+      ...detail(2),
+      session: {
+        ...detail(2).session,
+        forkOrigin: { ...value.session.forkOrigin, inheritedMessages: 0 }
+      }
+    });
+    mocks.items.mockResolvedValue({
+      items: [],
+      through: 100,
+      before: 0,
+      hasMore: false,
+      policyRevision: 2
+    });
+    await act(() => result.current.loadOlder());
+    expect(result.current.inheritedMessages).toEqual([]);
+    expect(result.current.hasOlder).toBe(false);
+    expect(result.current.state.session?.policyRevision).toBe(2);
   });
 
   it('refreshes changed items from the watermark and keeps already loaded history', async () => {

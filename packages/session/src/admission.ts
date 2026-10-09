@@ -190,6 +190,9 @@ export interface ClaimQueuedInput {
  * semantics; the service layer composes this with SessionStore.
  */
 export interface SessionAdmissionStore {
+  recoverConversation(
+    command: import('./recovery/model.js').RecoverConversationCommand
+  ): Promise<import('./recovery/model.js').RecoveryReceipt>;
   /** Effect and receipt share the same token/session transaction. */
   applyControl(input: SessionControlIntent): Promise<SessionControlReceipt>;
   getControl(

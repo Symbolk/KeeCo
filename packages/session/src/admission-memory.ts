@@ -1,3 +1,5 @@
+import { recoverConversationMemory } from './recovery/memory.js';
+import { inputInRecovery, type RecoverConversationCommand } from './recovery/model.js';
 import { newEntityId } from '@keeco/ids';
 import type {
   AcceptSubmissionInput,
@@ -61,6 +63,9 @@ const EVIDENCE_ALLOWED: Record<InputEvidenceStep, readonly SessionInputStatus[]>
 };
 
 export class InMemorySessionAdmission implements SessionAdmissionStore {
+  recoverConversation(command: RecoverConversationCommand) {
+    return recoverConversationMemory(this.core, this.inputs, command);
+  }
   async applyControl(input: SessionControlIntent): Promise<SessionControlReceipt> {
     return this.core.lock(input.sessionId, async () => {
       const rejected: SessionControlReceipt = {
@@ -609,6 +614,10 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     return (this.inputs.get(sessionId) ?? [])
       .filter((row) => row.tenantId === scope.tenantId && row.inputSeq > (options?.afterSeq ?? 0))
+      .filter(
+        (row) =>
+          !inputInRecovery(this.core.sessions.get(sessionId)?.conversationRecovery, row.inputSeq)
+      )
       .filter(
         (row) =>
           !options?.pendingOnly ||

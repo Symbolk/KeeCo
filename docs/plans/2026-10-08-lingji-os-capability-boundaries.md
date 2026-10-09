@@ -1,10 +1,10 @@
 # 灵玑 OS：能力归属与服务边界
 
-当前主图为 [v19：按职责关联排列](2026-10-09-lingji-os-affinity-layout-v19.md)。取消“共性基础服务”标题与总框，能力转化独立成区；智能体运行、协议和能力靠上，执行环境与设备资源靠近底部 OS。位置不表示调用层级。以下保留本文件对应版本的说明。
+当前主图为 [v23：操作系统目标范围调整](2026-10-09-lingji-os-host-targets-v23.md)。操作系统适配区暂时移除 iOS，保留 Android、Linux、Windows、macOS；其他内容沿用 v22。以下保留本文件对应版本的说明。
 
 2026-10-08。最新主图为 [v12 图](2026-10-08-lingji-os-layout-v12.md)，核心定义见 [v10：通用智能体共性基础设施](2026-10-08-lingji-os-core-v10.md)。v11 移除小字，将顶部改为左右双区，并连接 AtomUI 与客户端。下文保留 v9 系列的模块定义供历史对照，最新模块名称和归属以 v10 文档为准。此前[边界复核提案](2026-10-08-lingji-os-core-boundary-review.md)中的独立讨论图未被采用为主图布局。各版本均是职责设计，不是 KeeCo 已实现能力清单。
 
-[当前架构图 PNG](../research/lingji-os-2026-10-08/lingji-os-structure-v19.png) · [可编辑 SVG](../research/lingji-os-2026-10-08/lingji-os-structure-v19.svg) · [绘图源文件](../research/lingji-os-2026-10-08/draw-structure-v19.mjs)
+[当前架构图 PNG](../research/lingji-os-2026-10-08/lingji-os-structure-v23.png) · [可编辑 SVG](../research/lingji-os-2026-10-08/lingji-os-structure-v23.svg) · [绘图源文件](../research/lingji-os-2026-10-08/draw-structure-v23.mjs)
 
 ## 1. 我们如何定义 Agent OS
 

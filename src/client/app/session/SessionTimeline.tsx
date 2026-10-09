@@ -19,13 +19,13 @@ import {
   Lightbulb,
   ListChecks,
   Loader2,
-  PencilLine,
+  Undo2,
   User
 } from 'lucide-react';
 import RunTree from './RunTree';
 import { parallelDelegations } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
-import { ToolDraftCard, TurnLiveStatus, turnRuntimeInfo } from './LiveActivity';
+import { ToolDraftCard, TurnLiveStatus, TurnTokenUsage, turnRuntimeInfo } from './LiveActivity';
 import {
   presentationEntries,
   timeOf,
@@ -35,6 +35,7 @@ import {
 } from './timelinePresentation';
 import SurfaceRenderer from './SurfaceRenderer';
 import SkillUpgradeItem from './SkillUpgradeItem';
+import ReplyFeedback from './ReplyFeedback';
 import SessionMessageText from './SessionMessageText';
 import { SessionAttachment } from './SessionAttachment';
 import { ArtifactCard } from './ArtifactCard';
@@ -42,7 +43,6 @@ import { SessionResourceName } from './SessionResourceName';
 import { resourceVersionLabel } from './artifactPayload';
 import { useStreamReveal } from './useStreamReveal';
 import { orderedItems, previewText, previewPhase, type SessionViewState } from './sessionReducer';
-import { getSessionForkOrigin } from './sessionApi';
 import { resolveBrandingAsset, useBranding } from '../../shared/branding';
 import type {
   SessionForkOriginView,
@@ -64,6 +64,8 @@ interface SessionTimelineProps {
   draft: boolean;
   sessionKey?: string;
   bottomRequest?: number;
+  inheritedMessages?: SessionForkOriginView['messages'];
+  showForkOrigin?: boolean;
   hasOlder?: boolean;
   loadingOlder?: boolean;
   onLoadOlder?: () => Promise<void>;
@@ -71,6 +73,9 @@ interface SessionTimelineProps {
   /** Opens a file in the artifact panel. */
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
   onBranch?: (from: BranchFrom) => void;
+  onRestore?: (inputSeq: number) => void;
+  restoring?: number;
+  restoreDisabled?: boolean;
   /** The branch being created, as `${placement}:${inputSeq}`. */
   branching?: string;
   onOpenSession?: (sessionId: string) => void;
@@ -195,19 +200,21 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
 
 function UserMessageItem({
   item,
+  text,
   actions
 }: {
-  item: SessionItemView;
+  item?: SessionItemView;
+  text?: string;
   actions?: ReactNode;
 }): JSX.Element {
-  const payload = payloadOf(item);
+  const payload = item ? payloadOf(item) : {};
   return (
     <div className="sess-message" data-role="user">
       <span className="sess-message-role">
         <User size={12} aria-hidden /> 我
       </span>
       <div className="sess-message-bubble">
-        {messageTextOf(item) ?? `输入 #${payload.inputSeq ?? '—'}`}
+        {text ?? (item ? messageTextOf(item) : undefined) ?? `输入 #${payload.inputSeq ?? '—'}`}
       </div>
       {Array.isArray(payload.attachmentVersionIds) && payload.attachmentVersionIds.length ? (
         <div className="sess-attachments" aria-label="消息附件">
@@ -242,14 +249,14 @@ function TimelineRound({
   children
 }: {
   anchor: string;
-  head?: { item: SessionItemView; actions?: ReactNode; undo?: ReactNode };
+  head?: { item?: SessionItemView; text?: string; actions?: ReactNode; undo?: ReactNode };
   showPin: boolean;
   children: ReactNode;
 }): JSX.Element {
   const messageRef = useRef<HTMLDivElement>(null);
   const pinTextRef = useRef<HTMLSpanElement>(null);
   const [overflow, setOverflow] = useState(false);
-  const text = head ? messageTextOf(head.item) : undefined;
+  const text = head?.text ?? (head?.item ? messageTextOf(head.item) : undefined);
   useLayoutEffect(() => {
     const node = pinTextRef.current;
     if (!showPin || !node) {
@@ -292,7 +299,7 @@ function TimelineRound({
       ) : null}
       {head ? (
         <div className="sess-round-question" ref={messageRef}>
-          <UserMessageItem item={head.item} actions={head.actions} />
+          <UserMessageItem item={head.item} text={head.text} actions={head.actions} />
         </div>
       ) : null}
       {children}
@@ -300,107 +307,64 @@ function TimelineRound({
   );
 }
 
-/** Where a fork came from, and what it carried over, above its own history. */
+/** The boundary between inherited messages and this session's own conversation. */
 function ForkOrigin({
-  sessionId,
   origin,
   onOpenSession
 }: {
-  sessionId: string;
   origin: NonNullable<SessionView['forkOrigin']>;
   onOpenSession?: (sessionId: string) => void;
 }): JSX.Element {
-  const [messages, setMessages] = useState<SessionForkOriginView['messages']>();
-  const [failed, setFailed] = useState(false);
-  const loading = useRef(false);
-  const load = () => {
-    if (messages || loading.current) return;
-    loading.current = true;
-    setFailed(false);
-    getSessionForkOrigin(sessionId)
-      .then(
-        (view) => setMessages(view.messages),
-        () => setFailed(true)
-      )
-      .finally(() => {
-        loading.current = false;
-      });
-  };
   const source = origin.sourceSessionId;
-  const sourceName = origin.sourceTitle?.trim() || '未命名会话';
+  const name = origin.sourceTitle?.trim() || '未命名会话';
   return (
-    <section className="sess-fork-origin" aria-label="分支来源">
-      <div className="sess-fork-origin-head">
-        <GitBranch size={14} aria-hidden />
-        <span>
-          分支自{' '}
-          {source && onOpenSession ? (
-            <button
-              type="button"
-              className="sess-fork-origin-source"
-              onClick={() => onOpenSession(source)}
-            >
-              {sourceName}
-            </button>
-          ) : source ? (
-            <strong>{sourceName}</strong>
-          ) : (
-            '一个你无法查看的会话'
-          )}
-        </span>
-      </div>
-      {origin.inheritedMessages ? (
-        <details
-          className="sess-fork-origin-history"
-          onToggle={(event) => {
-            if (event.currentTarget.open) load();
-          }}
-        >
-          <summary>带入了此前的 {origin.inheritedMessages} 条消息</summary>
-          {messages ? (
-            <ol>
-              {messages.map((message, index) => (
-                <li key={index} data-role={message.role}>
-                  <span className="sess-fork-origin-role">
-                    {message.role === 'input' ? '用户' : 'KeeCo'}
-                  </span>
-                  <p>{message.text}</p>
-                </li>
-              ))}
-            </ol>
-          ) : failed ? (
-            <p className="sess-fork-origin-note" role="status">
-              暂时无法读取带入的对话。{' '}
-              <button type="button" className="sess-fork-origin-source" onClick={load}>
-                重试
-              </button>
-            </p>
-          ) : (
-            <p className="sess-fork-origin-note" role="status">
-              正在读取…
-            </p>
-          )}
-        </details>
-      ) : (
-        <p className="sess-fork-origin-note">没有带入此前的消息。</p>
-      )}
-    </section>
+    <div className="sess-fork-origin" role="separator" aria-label="分支来源">
+      <span>
+        分支来自{' '}
+        {source && onOpenSession ? (
+          <button
+            type="button"
+            className="sess-fork-origin-source"
+            onClick={() => onOpenSession(source)}
+            title={name}
+          >
+            {name}
+          </button>
+        ) : source ? (
+          name
+        ) : (
+          '一个你无法查看的会话'
+        )}
+      </span>
+    </div>
+  );
+}
+
+function AgentHeading(): JSX.Element {
+  const { profile: branding } = useBranding();
+  return (
+    <div className="sess-turn-head">
+      <img className="sess-turn-mark" src={resolveBrandingAsset(branding, 'logo_mark')} alt="" />
+      <span className="sess-turn-name">KeeCo</span>
+    </div>
   );
 }
 
 function AgentMessageItem({
   item,
+  text: savedText,
   preview,
   previewReasoning,
   phase
 }: {
   item?: SessionItemView;
+  text?: string;
   preview?: string;
   previewReasoning?: string;
   phase?: ReturnType<typeof previewPhase>;
 }): JSX.Element {
   const payload = item ? payloadOf(item) : {};
-  const text = preview ?? payload.text ?? payload.summary;
+  const text = savedText ?? preview ?? payload.text ?? payload.summary;
   const reasoning = previewReasoning ?? payload.reasoning;
   const streaming = preview !== undefined && phase === 'streaming';
   return (
@@ -523,7 +487,6 @@ function AgentTurn({
   actions?: ReactNode;
   latest?: boolean;
 }): JSX.Element {
-  const { profile: branding } = useBranding();
   const answer = turn.answer ? renderEntry(turn.answer) : null;
   const body =
     !!turn.process ||
@@ -540,10 +503,7 @@ function AgentTurn({
       data-running={turn.running || undefined}
       data-latest={latest || undefined}
     >
-      <div className="sess-turn-head">
-        <img className="sess-turn-mark" src={resolveBrandingAsset(branding, 'logo_mark')} alt="" />
-        <span className="sess-turn-name">KeeCo</span>
-      </div>
+      <AgentHeading />
       {turn.process ? (
         <ProcessDisclosure process={turn.process}>
           {turn.process.entries.map(renderEntry)}
@@ -579,6 +539,8 @@ export default function SessionTimeline({
   draft,
   sessionKey = state.session?.id ?? 'new',
   bottomRequest = 0,
+  inheritedMessages = [],
+  showForkOrigin = true,
   hasOlder = false,
   loadingOlder = false,
   onLoadOlder,
@@ -586,6 +548,9 @@ export default function SessionTimeline({
   onOpenArtifact,
   onBranch,
   branching,
+  onRestore,
+  restoring,
+  restoreDisabled,
   onOpenSession,
   children
 }: SessionTimelineProps): JSX.Element {
@@ -637,6 +602,7 @@ export default function SessionTimeline({
     items: SessionItemView[];
     previews: Record<string, string>;
     ready: boolean;
+    inheritedCount: number;
   }>(undefined);
   const followThreshold = 96;
 
@@ -655,6 +621,7 @@ export default function SessionTimeline({
   );
   const visiblePreviews = useStreamReveal(previewTargets);
   const contentSignature = JSON.stringify([
+    inheritedMessages.length,
     items.length,
     items.map((item) => [item.itemId, item.revision]),
     Object.values(visiblePreviews).map((preview) => [preview.epoch, preview.text.length]),
@@ -723,7 +690,11 @@ export default function SessionTimeline({
     const firstKnownIndex = previous?.items.length
       ? items.findIndex((item) => item.itemId === previous.items[0].itemId)
       : -1;
-    if (firstKnownIndex > 0 && position && !pinnedRef.current) {
+    if (
+      (firstKnownIndex > 0 || inheritedMessages.length > (previous?.inheritedCount ?? 0)) &&
+      position &&
+      !pinnedRef.current
+    ) {
       // Use the existing round's position: a reply may also grow at the bottom
       // while history loads, and the browser may already have anchored the scroll.
       moveTo(
@@ -757,9 +728,10 @@ export default function SessionTimeline({
     previousContent.current = {
       items,
       previews: receivedPreviews,
-      ready: state.status === 'ready'
+      ready: state.status === 'ready',
+      inheritedCount: inheritedMessages.length
     };
-  }, [items, receivedPreviews, state.status, state.previews, pinned]);
+  }, [items, receivedPreviews, state.status, state.previews, pinned, inheritedMessages]);
 
   useLayoutEffect(() => {
     followBottom();
@@ -799,9 +771,27 @@ export default function SessionTimeline({
     return grouped;
   }, [entries]);
 
+  const inheritedRounds = useMemo(() => {
+    const grouped: {
+      key: string;
+      head?: SessionForkOriginView['messages'][number];
+      replies: SessionForkOriginView['messages'];
+    }[] = [];
+    for (const message of inheritedMessages) {
+      if (message.role === 'input' || grouped.length === 0)
+        grouped.push({
+          key: `inherited:${message.index}`,
+          ...(message.role === 'input' ? { head: message } : {}),
+          replies: []
+        });
+      if (message.role === 'agent') grouped[grouped.length - 1]!.replies.push(message);
+    }
+    return grouped;
+  }, [inheritedMessages]);
+
   const [pinnedQuestion, setPinnedQuestion] = useState<string>();
   const questionKeys = JSON.stringify(
-    rounds.filter((round) => round.head).map((round) => round.key)
+    [...inheritedRounds, ...rounds].filter((round) => round.head).map((round) => round.key)
   );
   useEffect(() => {
     setPinnedQuestion(undefined);
@@ -844,7 +834,7 @@ export default function SessionTimeline({
         className="sess-message-action"
         aria-label={busy ? `${label}中` : label}
         title={hint}
-        disabled={!!branching}
+        disabled={!!branching || restoring !== undefined}
         aria-busy={busy || undefined}
         onClick={() => onBranch?.(from)}
       >
@@ -853,21 +843,36 @@ export default function SessionTimeline({
         ) : from.placement === 'after' ? (
           <GitBranch size={14} aria-hidden />
         ) : (
-          <PencilLine size={14} aria-hidden />
+          <Undo2 size={14} aria-hidden />
         )}
       </button>
     );
   };
-  const rewriteButton = (item: SessionItemView): ReactNode => {
+  const restoreButton = (item: SessionItemView): ReactNode => {
     const payload = payloadOf(item);
     const text = messageTextOf(item);
     const inputSeq = payload.inputSeq;
-    if (!text || payload.rejected || !onBranch || draft || typeof inputSeq !== 'number')
+    if (!text || payload.rejected || !onRestore || draft || typeof inputSeq !== 'number')
       return null;
-    return branchButton(
-      { inputSeq, placement: 'before', text },
-      '重新编辑',
-      '在新会话中修改这条消息并重新开始，当前会话保持不变'
+    const busy = restoring === inputSeq;
+    return (
+      <button
+        type="button"
+        className="sess-message-action"
+        aria-label={busy ? '正在回到检查点' : '回到此检查点'}
+        title={
+          restoreDisabled ? '请先停止当前任务并处理排队输入' : '回到这条消息发送前，恢复对话和输入'
+        }
+        disabled={restoreDisabled || !!branching || restoring !== undefined}
+        aria-busy={busy || undefined}
+        onClick={() => onRestore(inputSeq)}
+      >
+        {busy ? (
+          <Loader2 size={14} className="sess-spinner" aria-hidden />
+        ) : (
+          <Undo2 size={14} aria-hidden />
+        )}
+      </button>
     );
   };
   const userActions = (item: SessionItemView): ReactNode => {
@@ -877,20 +882,28 @@ export default function SessionTimeline({
     return (
       <div className="sess-message-actions" role="group" aria-label="消息操作">
         <CopyButton text={text} label="复制消息" />
-        {rewriteButton(item)}
+        {restoreButton(item)}
       </div>
     );
   };
   const turnActions = (turn: TurnEntry): ReactNode => {
     const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
     const text = answer?.text ?? answer?.summary;
-    const { modelName, tokens } = turnRuntimeInfo(items, turn.runIds ?? []);
-    const hasUsage = modelName !== undefined || tokens !== undefined;
+    const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.runIds ?? []);
+    const hasUsage =
+      modelName !== undefined || inputTokens !== undefined || outputTokens !== undefined;
     if (!text && !hasUsage) return null;
     const canBranch = !!text && !!onBranch && !draft && turn.inputSeq !== undefined;
     return (
       <div className="sess-turn-actions" role="group" aria-label="回复操作">
         {text ? <CopyButton text={text} label="复制回复" /> : null}
+        {text && !draft && turn.answer?.kind === 'item' ? (
+          <ReplyFeedback
+            key={`${turn.answer.item.sessionId}:${turn.answer.item.itemId}`}
+            sessionId={turn.answer.item.sessionId}
+            itemId={turn.answer.item.itemId}
+          />
+        ) : null}
         {canBranch
           ? branchButton(
               { inputSeq: turn.inputSeq!, placement: 'after' },
@@ -901,9 +914,7 @@ export default function SessionTimeline({
         {hasUsage ? (
           <span className="sess-turn-usage" aria-label="模型与 token 用量">
             <span className="sess-live-model">{modelName ?? '—'}</span>
-            <span className="sess-live-tokens">
-              {tokens?.toLocaleString('en-US') ?? '—'} tokens
-            </span>
+            <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
           </span>
         ) : null}
       </div>
@@ -944,10 +955,13 @@ export default function SessionTimeline({
       ['failed', 'canceled', 'cancelled'].includes(payload.status ?? '')
     )
       return (
-        <p key={item.itemId} className="sess-notice-item" role="status">
-          {payload.status === 'failed' ? failureText(payload) : '已停止。'}
-        </p>
+        <div key={item.itemId} className="sess-message-bubble" role="status">
+          <SessionMessageText
+            text={payload.status === 'failed' ? failureText(payload) : '已停止。'}
+          />
+        </div>
       );
+    if (state.session?.forkOrigin && payloadOf(item).lastEventType === 'fork.created') return null;
     switch (item.kind) {
       case 'user_message':
         return <UserMessageItem key={item.itemId} item={item} actions={userActions(item)} />;
@@ -1150,9 +1164,11 @@ export default function SessionTimeline({
         if (payloadOf(item).modelMessageProjection) {
           const payload = payloadOf(item);
           return payload.status === 'failed' || payload.status === 'canceled' ? (
-            <p key={item.itemId} className="sess-notice-item" role="status">
-              {payload.status === 'canceled' ? '已停止。' : failureText(payload)}
-            </p>
+            <div key={item.itemId} className="sess-message-bubble" role="status">
+              <SessionMessageText
+                text={payload.status === 'canceled' ? '已停止。' : failureText(payload)}
+              />
+            </div>
           ) : null;
         }
         if (payloadOf(item).skillUpgradeId)
@@ -1215,12 +1231,39 @@ export default function SessionTimeline({
           </p>
         ) : null}
 
-        {state.session?.forkOrigin && !draft ? (
-          <ForkOrigin
-            sessionId={state.session.id}
-            origin={state.session.forkOrigin}
-            onOpenSession={onOpenSession}
-          />
+        {!draft
+          ? inheritedRounds.map((round) => (
+              <TimelineRound
+                key={round.key}
+                anchor={round.key}
+                showPin={pinnedQuestion === round.key}
+                head={
+                  round.head
+                    ? {
+                        text: round.head.text,
+                        actions: (
+                          <div className="sess-message-actions">
+                            <CopyButton text={round.head.text} label="复制消息" />
+                          </div>
+                        )
+                      }
+                    : undefined
+                }
+              >
+                {round.replies.map((message) => (
+                  <article className="sess-turn" key={message.index}>
+                    <AgentHeading />
+                    <AgentMessageItem text={message.text} />
+                    <div className="sess-turn-actions">
+                      <CopyButton text={message.text} label="复制回复" />
+                    </div>
+                  </article>
+                ))}
+              </TimelineRound>
+            ))
+          : null}
+        {state.session?.forkOrigin && showForkOrigin && !draft ? (
+          <ForkOrigin origin={state.session.forkOrigin} onOpenSession={onOpenSession} />
         ) : null}
         {rounds.map((round, index) => (
           <TimelineRound
@@ -1232,7 +1275,7 @@ export default function SessionTimeline({
                 ? {
                     item: round.head,
                     actions: userActions(round.head),
-                    undo: rewriteButton(round.head)
+                    undo: restoreButton(round.head)
                   }
                 : undefined
             }

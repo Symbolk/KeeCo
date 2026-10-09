@@ -32,6 +32,7 @@ import type {
   ExecutionPluginEffect
 } from '@tlaic/shared/api/types';
 import {
+  applySessionRecoveryDraft,
   loadSessionDocumentReferences,
   saveSessionDocumentReferences,
   loadSessionDraft,
@@ -132,13 +133,23 @@ export default function SessionComposerAdapter({
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
   const userId = user?.id;
-  const operationScope = `${userId ?? 'guest'}:${scope}`;
+  const operationScope = (userId ?? 'guest') + ':' + scope;
+  // The parent remounts on the server-issued recovery ID. The local marker
+  // prevents a later reload from overwriting edits to this recovered draft.
+  const [recoveryApplied] = useState(() =>
+    applySessionRecoveryDraft(userId, scope, session.state.session?.recovery)
+  );
   const [value, setValue] = useState('');
   const [attachments, setAttachments] = useState<AgentInputComposerAttachment[]>([]);
   const [previewAttachment, setPreviewAttachment] = useState<AgentAttachmentView>();
   // Capability selections load once per (user, scope) and persist as one
   // draft — refresh recovery for everything admission re-verifies anyway.
-  const [initialCapabilities] = useState(() => loadSessionCapabilities(userId, scope));
+  const [initialCapabilities] = useState(() => ({
+    ...loadSessionCapabilities(userId, scope),
+    ...(recoveryApplied
+      ? { runtimeMode: session.state.session?.recovery?.draft.runtimeMode ?? null }
+      : {})
+  }));
   const [capabilitiesScope, setCapabilitiesScope] = useState(operationScope);
   // Attachment refs restore asynchronously (server views re-fetched below).
   // Until that restore settles for THIS scope, the in-memory attachment list
@@ -283,10 +294,16 @@ export default function SessionComposerAdapter({
 
   // Load once per user+scope; save on every change (best-effort).
   useEffect(() => {
-    setValue(loadSessionDraft(userIdRef.current, scope));
+    setValue(
+      recoveryApplied && session.state.session?.recovery
+        ? session.state.session.recovery.draft.text
+        : loadSessionDraft(userIdRef.current, scope)
+    );
     setAttachments([]);
     setPreviewAttachment(undefined);
     const restored = loadSessionCapabilities(userId, scope);
+    if (recoveryApplied)
+      restored.runtimeMode = session.state.session?.recovery?.draft.runtimeMode ?? null;
     setCapabilitiesScope(operationScope);
     setModelId(restored.modelId);
     setKnowledgeBaseIds(restored.knowledgeBaseIds);
@@ -788,7 +805,15 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     const restoreScope = operationScope;
     setAttachmentRestoreSettled(false);
-    const refs = loadSessionAttachmentRefs(userId, scope);
+    const refs =
+      recoveryApplied && session.state.session?.recovery
+        ? session.state.session.recovery.draft.attachmentVersionIds.map((fileId) => ({
+            fileId,
+            name: '正在恢复附件',
+            mimeType: 'application/octet-stream',
+            sizeBytes: 0
+          }))
+        : loadSessionAttachmentRefs(userId, scope);
     if (!refs.length) {
       setAttachmentRestoreSettled(true);
       return;
@@ -822,6 +847,9 @@ export default function SessionComposerAdapter({
                     ...item,
                     state: view.status === 'ready' ? 'ready' : 'error',
                     attachment: view,
+                    name: view.name,
+                    mediaType: view.mediaType,
+                    sizeBytes: view.sizeBytes,
                     error:
                       view.status === 'ready' ? undefined : '附件尚未解析完成，恢复后请重试发送'
                   }
@@ -1194,6 +1222,12 @@ export default function SessionComposerAdapter({
             }
           ]}
           capabilities={[skillGroup, toolGroup]}
+          pluginControl={{
+            count: selectedPlugins.length,
+            capabilityGroupId: toolGroup.id,
+            detail: '选择本轮使用的插件工具',
+            disabled: Boolean(locked)
+          }}
           actionLayout="single"
           inputRef={composerInput}
           value={value}

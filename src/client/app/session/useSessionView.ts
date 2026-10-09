@@ -26,6 +26,7 @@ import {
 import {
   archiveSession,
   getSessionDetail,
+  getSessionForkOrigin,
   getSessionItems,
   renameSession,
   sessionControl,
@@ -36,7 +37,12 @@ import {
   sessionViewReducer,
   type SessionViewState
 } from './sessionReducer';
-import type { SessionAttachmentRef, SessionPluginSelection, SessionStreamEnvelope } from './types';
+import type {
+  SessionForkOriginView,
+  SessionAttachmentRef,
+  SessionPluginSelection,
+  SessionStreamEnvelope
+} from './types';
 import { seedSessionPreferences } from './sessionDraft';
 
 const TIMELINE_PAGE_SIZE = 40;
@@ -95,6 +101,8 @@ export interface UseSessionViewResult {
   loadOlder: () => Promise<void>;
   hasOlder: boolean;
   loadingOlder: boolean;
+  inheritedMessages: SessionForkOriginView['messages'];
+  showForkOrigin: boolean;
 }
 
 export function useSessionView(sessionId: string | null): UseSessionViewResult {
@@ -126,6 +134,10 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
   const loadedPolicy = useRef<number | undefined>(undefined);
   const initialSnapshotReady = useRef(false);
   const initialEnvelopes = useRef<SessionStreamEnvelope[]>([]);
+  const [inheritedMessages, setInheritedMessages] = useState<SessionForkOriginView['messages']>([]);
+  const [showForkOrigin, setShowForkOrigin] = useState(false);
+  const nativeHasOlder = useRef(false);
+  const originBefore = useRef(0);
   const [hasOlder, setHasOlder] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const olderLoad = useRef<AbortController | null>(null);
@@ -204,6 +216,12 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
       if (!current()) return;
       const replace =
         watermark.current === undefined || loadedPolicy.current !== detail.session.policyRevision;
+      if (replace) {
+        olderLoad.current?.abort();
+        olderLoad.current = null;
+        setLoadingOlder(false);
+        setInheritedMessages([]);
+      }
       const items: import('./types').SessionItemView[] = [];
       let after = watermark.current;
       let nextWatermark = after;
@@ -226,8 +244,26 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
         items.push(...page.items);
         nextWatermark = Math.max(nextWatermark ?? -1, page.through);
         if (replace) {
+          const remaining = TIMELINE_PAGE_SIZE - page.items.length;
+          let inherited: SessionForkOriginView | undefined;
+          const count = detail.session.forkOrigin?.inheritedMessages ?? 0;
+          if (!page.hasMore && remaining > 0 && count > 0) {
+            inherited = await getSessionForkOrigin(sessionId, {
+              limit: remaining,
+              signal: controller.signal
+            });
+            if (!current()) return;
+            if (inherited.policyRevision !== detail.session.policyRevision) {
+              reloadRequested.current = true;
+              return;
+            }
+          }
           oldest.current = page.before;
-          setHasOlder(page.hasMore === true);
+          nativeHasOlder.current = page.hasMore === true;
+          originBefore.current = inherited?.before ?? count;
+          setInheritedMessages(inherited?.messages ?? []);
+          setShowForkOrigin(!page.hasMore);
+          setHasOlder(nativeHasOlder.current || originBefore.current > 0);
           break;
         }
         if (!page.hasMore) break;
@@ -303,6 +339,10 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
     olderLoad.current = null;
     itemsLoad.current?.abort();
     itemsLoad.current = null;
+    setInheritedMessages([]);
+    setShowForkOrigin(false);
+    nativeHasOlder.current = false;
+    originBefore.current = 0;
     setHasOlder(false);
     setLoadingOlder(false);
     setControlError(undefined);
@@ -383,18 +423,29 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
   }, [state.needsResync, state.itemsBehind, state.status, sessionId, loadDetail, loadItems]);
 
   const loadOlder = useCallback(async () => {
-    if (!sessionId || oldest.current === undefined || olderLoad.current || !hasOlder) return;
+    if (!sessionId || olderLoad.current || !hasOlder) return;
     const controller = new AbortController();
     olderLoad.current = controller;
     setLoadingOlder(true);
     const before = oldest.current;
     const policy = loadedPolicy.current;
     try {
-      const page = await getSessionItems(sessionId, {
-        before,
-        limit: TIMELINE_PAGE_SIZE,
-        signal: controller.signal
-      });
+      const page = nativeHasOlder.current
+        ? await getSessionItems(sessionId, {
+            before,
+            limit: TIMELINE_PAGE_SIZE,
+            signal: controller.signal
+          })
+        : { items: [], before, hasMore: false, policyRevision: policy };
+      const remaining = TIMELINE_PAGE_SIZE - page.items.length;
+      const inherited =
+        !page.hasMore && remaining > 0 && originBefore.current > 0
+          ? await getSessionForkOrigin(sessionId, {
+              before: originBefore.current,
+              limit: remaining,
+              signal: controller.signal
+            })
+          : undefined;
       if (
         controller.signal.aborted ||
         activeSession.current !== sessionId ||
@@ -403,13 +454,21 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
         return;
       if (
         policy !== loadedPolicy.current ||
-        (page.policyRevision !== undefined && page.policyRevision !== policy)
+        (page.policyRevision !== undefined && page.policyRevision !== policy) ||
+        (inherited !== undefined && inherited.policyRevision !== policy)
       ) {
         await loadDetail();
         return;
       }
       oldest.current = page.before;
-      setHasOlder(page.hasMore === true);
+      nativeHasOlder.current = page.hasMore === true;
+      if (inherited) {
+        originBefore.current = inherited.before;
+        setInheritedMessages((previous) => [...inherited.messages, ...previous]);
+      }
+      setShowForkOrigin(!page.hasMore);
+      setHasOlder(nativeHasOlder.current || originBefore.current > 0);
+      setControlError(undefined);
       dispatch({ type: 'olderItemsLoaded', items: page.items });
     } catch {
       if (!controller.signal.aborted) setControlError('旧消息加载失败，请重试。');
@@ -717,6 +776,9 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
       loadOlder,
       hasOlder,
       loadingOlder,
+      inheritedMessages:
+        state.connection === 'revoked' || state.needsResync ? [] : inheritedMessages,
+      showForkOrigin,
       refresh: loadDetail
     }),
     [
@@ -733,7 +795,9 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
       loadDetail,
       loadOlder,
       hasOlder,
-      loadingOlder
+      loadingOlder,
+      inheritedMessages,
+      showForkOrigin
     ]
   );
 }

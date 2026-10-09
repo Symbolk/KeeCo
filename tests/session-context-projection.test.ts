@@ -752,11 +752,12 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
         turnContext: (tenant, id, position, at) => c.context.forkContext(tenant, id, position, at)
       });
       const result = await fork.fork(scope, actor, sessionId, {
-        title: '问题一 · 分支',
+        title: '分支• 问题一',
         fromTurn: { inputSeq: 1, placement: 'after' }
       });
       expect(result.outcome).toBe('forked');
       if (result.outcome !== 'forked') return;
+      expect(result.fork.title).toBe('分支• 问题一');
       expect(result.boundary.throughSeq).toBeLessThan(secondInputSeq);
       expect(result.fork.forkOrigin).toMatchObject({
         sourceSessionId: sessionId,

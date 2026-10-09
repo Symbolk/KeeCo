@@ -539,6 +539,7 @@ import {
   type SteerDeliveryPort
 } from '@keeco/execution-plane';
 import { createAgentRunSessionExecutionPort, registerSessionRoutes } from './sessions.js';
+import { registerSessionFeedbackRoutes } from './session-feedback.js';
 import { createSessionKnowledgePort, createSessionAgentResolver } from '@keeco/execution-plane';
 import { registerSessionEventRoutes } from './session-events.js';
 import { hydratePgSessionItems } from './session-item-hydration.js';
@@ -5150,6 +5151,14 @@ async function buildAppCore(
       // the EARLY preview hub the orchestrator already publishes into — one
       // hub, one channel, no second preview path.
       const sessionEventReader = new SessionEventReader({ store: unifiedSessionStore });
+      registerSessionFeedbackRoutes(app, {
+        pool,
+        store: unifiedSessionStore,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
+        }
+      });
       const sessionItemProjection = new SessionItemProjection({ store: unifiedSessionStore });
       registerSessionEventRoutes(app, {
         store: unifiedSessionStore,

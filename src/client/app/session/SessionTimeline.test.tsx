@@ -435,6 +435,7 @@ describe('SessionTimeline', () => {
           draft={false}
           onSurfaceApplied={vi.fn()}
           onBranch={vi.fn()}
+          onRestore={vi.fn()}
         />
       );
       expect(screen.getByRole('status').textContent).toMatch(/请重新发送/);
@@ -442,7 +443,7 @@ describe('SessionTimeline', () => {
       expect(screen.queryByText(message)).toBeNull();
       expect(screen.queryByRole('group', { name: '回复操作' })).toBeNull();
       expect(screen.queryByRole('button', { name: '从这里分支' })).toBeNull();
-      expect(screen.getByRole('button', { name: '重新编辑' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: '回到此检查点' })).toBeTruthy();
     }
   );
   it('preserves a specific unknown failure message and a recorded stop beside partial output', () => {
@@ -1000,12 +1001,14 @@ describe('SessionTimeline rounds and branching', () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal('navigator', { clipboard: { writeText } });
     const onBranch = vi.fn();
+    const onRestore = vi.fn();
     render(
       <SessionTimeline
         state={settledRound()}
         draft={false}
         onSurfaceApplied={vi.fn()}
         onBranch={onBranch}
+        onRestore={onRestore}
       />
     );
     const reply = within(screen.getByRole('group', { name: '回复操作' }));
@@ -1015,12 +1018,9 @@ describe('SessionTimeline rounds and branching', () => {
     fireEvent.click(reply.getByRole('button', { name: '从这里分支' }));
     expect(onBranch).toHaveBeenCalledWith({ inputSeq: 5, placement: 'after' });
     const question = within(screen.getByRole('group', { name: '消息操作' }));
-    fireEvent.click(question.getByRole('button', { name: '重新编辑' }));
-    expect(onBranch).toHaveBeenLastCalledWith({
-      inputSeq: 5,
-      placement: 'before',
-      text: '写一份季度复盘'
-    });
+    fireEvent.click(question.getByRole('button', { name: '回到此检查点' }));
+    expect(onRestore).toHaveBeenCalledWith(5);
+    expect(onBranch).toHaveBeenCalledTimes(1);
   });
 
   it('moves model usage from the live row to the persistent reply toolbar after settlement', () => {
@@ -1033,7 +1033,9 @@ describe('SessionTimeline rounds and branching', () => {
         tool: 'model.generate',
         modelName: 'DeepSeek-V3.2',
         status: 'succeeded',
-        detail: JSON.stringify({ usage: { totalTokens: 1234 } })
+        detail: JSON.stringify({
+          usage: { promptTokens: 1000, completionTokens: 234, totalTokens: 1234 }
+        })
       }),
       item('message:r1', 'agent_message', {
         runId: 'r1',
@@ -1051,7 +1053,8 @@ describe('SessionTimeline rounds and branching', () => {
         })}
       />
     );
-    expect(document.querySelector('.sess-live')?.textContent).toContain('1,234 tokens');
+    expect(screen.getByLabelText('输入 1,000 tokens')).toBeTruthy();
+    expect(screen.getByLabelText('输出 234 tokens')).toBeTruthy();
     expect(screen.queryByRole('group', { name: '回复操作' })).toBeNull();
 
     const settled = [
@@ -1068,7 +1071,8 @@ describe('SessionTimeline rounds and branching', () => {
     expect(document.querySelector('.sess-live')).toBeNull();
     const toolbar = screen.getByRole('group', { name: '回复操作' });
     expect(within(toolbar).getByText('DeepSeek-V3.2')).toBeTruthy();
-    expect(within(toolbar).getByText('1,234 tokens')).toBeTruthy();
+    expect(within(toolbar).getByLabelText('输入 1,000 tokens')).toBeTruthy();
+    expect(within(toolbar).getByLabelText('输出 234 tokens')).toBeTruthy();
     expect(within(toolbar).getByRole('button', { name: '复制回复' })).toBeTruthy();
 
     view.rerender(
@@ -1087,7 +1091,8 @@ describe('SessionTimeline rounds and branching', () => {
     );
     const previous = screen.getAllByRole('group', { name: '回复操作' })[0];
     expect(previous.textContent).toContain('DeepSeek-V3.2');
-    expect(previous.textContent).toContain('1,234 tokens');
+    expect(within(previous).getByLabelText('输入 1,000 tokens')).toBeTruthy();
+    expect(within(previous).getByLabelText('输出 234 tokens')).toBeTruthy();
   });
 
   it('reports a refused clipboard instead of claiming a copy', async () => {
@@ -1102,16 +1107,18 @@ describe('SessionTimeline rounds and branching', () => {
 
   it('holds every branch action while one is being created, and offers none without a handler', () => {
     const props = { state: settledRound(), draft: false, onSurfaceApplied: vi.fn() };
-    const view = render(<SessionTimeline {...props} onBranch={vi.fn()} branching="after:5" />);
+    const view = render(
+      <SessionTimeline {...props} onBranch={vi.fn()} onRestore={vi.fn()} branching="after:5" />
+    );
     const busy = screen.getByRole('button', { name: '从这里分支中' }) as HTMLButtonElement;
     expect(busy.disabled).toBe(true);
     expect(busy.getAttribute('aria-busy')).toBe('true');
-    expect((screen.getByRole('button', { name: '重新编辑' }) as HTMLButtonElement).disabled).toBe(
-      true
-    );
+    expect(
+      (screen.getByRole('button', { name: '回到此检查点' }) as HTMLButtonElement).disabled
+    ).toBe(true);
     view.rerender(<SessionTimeline {...props} />);
     expect(screen.queryByRole('button', { name: '从这里分支' })).toBeNull();
-    expect(screen.queryByRole('button', { name: '重新编辑' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '回到此检查点' })).toBeNull();
     expect(screen.getByRole('button', { name: '复制回复' })).toBeTruthy();
   });
 
@@ -1255,6 +1262,7 @@ describe('SessionTimeline rounds and branching', () => {
     const scrollHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollHeight');
     const clientHeight = Object.getOwnPropertyDescriptor(Element.prototype, 'clientHeight');
     const onBranch = vi.fn();
+    const onRestore = vi.fn();
     const scrollIntoView = vi.fn();
     const original = Object.getOwnPropertyDescriptor(Element.prototype, 'scrollIntoView');
     try {
@@ -1277,6 +1285,7 @@ describe('SessionTimeline rounds and branching', () => {
           draft={false}
           onSurfaceApplied={vi.fn()}
           onBranch={onBranch}
+          onRestore={onRestore}
         />
       );
       act(() =>
@@ -1292,12 +1301,8 @@ describe('SessionTimeline rounds and branching', () => {
       const undo = document.querySelector('.sess-round-pin-undo');
       expect(undo).toBeTruthy();
       expect(document.querySelector('.sess-round-pin-mask')).toBeTruthy();
-      fireEvent.click(within(undo as HTMLElement).getByRole('button', { name: '重新编辑' }));
-      expect(onBranch).toHaveBeenCalledWith({
-        inputSeq: 5,
-        placement: 'before',
-        text: '写一份季度复盘'
-      });
+      fireEvent.click(within(undo as HTMLElement).getByRole('button', { name: '回到此检查点' }));
+      expect(onRestore).toHaveBeenCalledWith(5);
       expect(scrollIntoView).not.toHaveBeenCalled();
     } finally {
       if (scrollHeight) Object.defineProperty(Element.prototype, 'scrollHeight', scrollHeight);
@@ -1307,16 +1312,7 @@ describe('SessionTimeline rounds and branching', () => {
     }
   });
 
-  it('names the fork source and loads the carried-over conversation only when opened', async () => {
-    const origin = vi.spyOn(sessionApi, 'getSessionForkOrigin').mockResolvedValue({
-      sourceSessionId: 'source',
-      sourceTitle: '季度复盘',
-      throughSeq: 9,
-      messages: [
-        { role: 'input', text: '写一份复盘' },
-        { role: 'agent', text: '复盘如下。' }
-      ]
-    });
+  it('renders inherited messages normally before the source divider without a disclosure', () => {
     const onOpenSession = vi.fn();
     render(
       <SessionTimeline
@@ -1331,21 +1327,27 @@ describe('SessionTimeline rounds and branching', () => {
             }
           }
         })}
+        inheritedMessages={[
+          { index: 0, role: 'input', text: '写一份复盘' },
+          { index: 1, role: 'agent', text: '**复盘如下。**' }
+        ]}
         draft={false}
         onSurfaceApplied={vi.fn()}
         onOpenSession={onOpenSession}
       />
     );
-    const card = screen.getByRole('region', { name: '分支来源' });
-    fireEvent.click(within(card).getByRole('button', { name: '季度复盘' }));
+    const divider = screen.getByRole('separator', { name: '分支来源' });
+    expect(divider.textContent).toContain('分支来自');
+    fireEvent.click(within(divider).getByRole('button', { name: '季度复盘' }));
     expect(onOpenSession).toHaveBeenCalledWith('source');
-    expect(within(card).getByText('带入了此前的 2 条消息')).toBeTruthy();
-    expect(origin).not.toHaveBeenCalled();
-    const history = card.querySelector('details')!;
-    history.open = true;
-    fireEvent(history, new Event('toggle'));
-    expect(await within(card).findByText('复盘如下。')).toBeTruthy();
-    expect(origin).toHaveBeenCalledWith('s1');
+    expect(screen.getByText('写一份复盘').closest('[data-role="user"]')).toBeTruthy();
+    expect(screen.getByText('复盘如下。').tagName).toBe('STRONG');
+    expect(
+      screen.getByText('复盘如下。').compareDocumentPosition(divider) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+    expect(document.querySelector('.sess-fork-origin details')).toBeNull();
+    expect(screen.getByRole('button', { name: '复制回复' })).toBeTruthy();
   });
 
   it('does not name a source the reader cannot open', () => {
@@ -1367,9 +1369,8 @@ describe('SessionTimeline rounds and branching', () => {
         onOpenSession={vi.fn()}
       />
     );
-    const card = screen.getByRole('region', { name: '分支来源' });
+    const card = screen.getByRole('separator', { name: '分支来源' });
     expect(card.textContent).toContain('一个你无法查看的会话');
     expect(within(card).queryByRole('button')).toBeNull();
-    expect(card.textContent).toContain('没有带入此前的消息。');
   });
 });

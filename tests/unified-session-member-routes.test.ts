@@ -272,6 +272,60 @@ describe('US11 session member/fork/question routes', () => {
     await app.close();
   });
 
+  it('pages the inherited snapshot backwards and keeps nested fork titles and retries stable', async () => {
+    const stack = await makeApp();
+    try {
+      const source = await startSession(stack);
+      const fork = new SessionFork({
+        store: stack.store,
+        contextReader: async () =>
+          Array.from({ length: 85 }, (_, index) => ({
+            role: index % 2 ? ('agent' as const) : ('input' as const),
+            text: `消息 ${index}`,
+            inputId: null
+          }))
+      });
+      const credential = await stack.service.createDraft(TENANT, owner);
+      const request = {
+        creationToken: credential.submissionToken,
+        contextRef: 'snapshot',
+        title: '分支• 原会话'
+      };
+      const result = await fork.fork(scope, owner, source, request);
+      expect(result.outcome).toBe('forked');
+      if (result.outcome !== 'forked') return;
+      expect(result.fork.title).toBe('分支• 原会话');
+      expect((await fork.fork(scope, owner, source, request)).outcome).toBe('replay');
+      const nested = await fork.fork(scope, owner, result.fork.id, {});
+      if (nested.outcome === 'refused') throw new Error(nested.message);
+      expect(nested.fork.title).toBe('分支• 原会话');
+      const url = `/api/v1/sessions/${result.fork.id}/fork-origin`;
+      const first = await stack.app.inject({ method: 'GET', url });
+      expect(first.statusCode).toBe(200);
+      expect(first.json().messages).toHaveLength(40);
+      expect(first.json()).toMatchObject({
+        before: 45,
+        hasMore: true,
+        policyRevision: result.fork.policyRevision
+      });
+      expect(first.json().messages[0]).toMatchObject({ index: 45, text: '消息 45' });
+      const second = await stack.app.inject({ method: 'GET', url: `${url}?before=45&limit=40` });
+      expect(second.json().messages).toHaveLength(40);
+      expect(second.json().before).toBe(5);
+      const last = await stack.app.inject({ method: 'GET', url: `${url}?before=5&limit=40` });
+      expect(last.json()).toMatchObject({ before: 0, hasMore: false });
+      expect(last.json().messages).toHaveLength(5);
+      expect((await stack.app.inject({ method: 'GET', url: `${url}?before=-1` })).statusCode).toBe(
+        400
+      );
+      expect((await stack.app.inject({ method: 'GET', url: `${url}?limit=201` })).statusCode).toBe(
+        400
+      );
+    } finally {
+      await stack.app.close();
+    }
+  });
+
   it('branches: lineage lists forks; adoption is idempotent and role-gated (G3)', async () => {
     const stack = await makeApp();
     const { app } = stack;
@@ -314,7 +368,7 @@ describe('US11 session member/fork/question routes', () => {
     }[];
     expect(branches).toHaveLength(1);
     expect(branches[0]!.sessionId).toBe(forkSessionId);
-    expect(branches[0]!.title).toBe('branch-1');
+    expect(branches[0]!.title).toBe('分支• branch-1');
     expect(branches[0]!.lifecycle).toBe('open');
     expect(branches[0]!.throughSeq).toBeGreaterThanOrEqual(0);
 
@@ -366,7 +420,7 @@ describe('US11 session member/fork/question routes', () => {
       summary: string;
     };
     expect(payload.forkSessionId).toBe(forkSessionId);
-    expect(payload.forkTitle).toBe('branch-1');
+    expect(payload.forkTitle).toBe('分支• branch-1');
     expect(payload.adoptedBy).toBe('human:u1');
     expect(payload.note).toBe('take it');
     expect(payload.summary).toContain('分支已采纳');

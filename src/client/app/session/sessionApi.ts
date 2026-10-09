@@ -39,6 +39,22 @@ import type {
 
 const BASE = '/api/v1';
 
+const replyFeedbackPath = (sessionId: string, itemId: string) =>
+  `${BASE}/sessions/${encodeURIComponent(sessionId)}/items/${encodeURIComponent(itemId)}/feedback`;
+export function getReplyFeedback(
+  sessionId: string,
+  itemId: string
+): Promise<{ feedback: import('@keeco/contracts').ReplyFeedbackView | null }> {
+  return apiGet(replyFeedbackPath(sessionId, itemId));
+}
+export function saveReplyFeedback(
+  sessionId: string,
+  itemId: string,
+  input: import('@keeco/contracts').ReplyFeedbackInput
+): Promise<{ feedback: import('@keeco/contracts').ReplyFeedbackView }> {
+  return apiCommand(replyFeedbackPath(sessionId, itemId), input);
+}
+
 export interface SessionSkillUpgradeView {
   id: string;
   sessionId: string | null;
@@ -81,9 +97,19 @@ export function forkSession(
 ): Promise<{ forkSessionId: string }> {
   return apiCommand(`${BASE}/sessions/${encodeURIComponent(sessionId)}/fork`, input);
 }
-export function getSessionForkOrigin(sessionId: string): Promise<SessionForkOriginView> {
+export function getSessionForkOrigin(
+  sessionId: string,
+  options: { before?: number; limit?: number; signal?: AbortSignal } = {}
+): Promise<SessionForkOriginView> {
   return apiGet<SessionForkOriginView>(
-    `${BASE}/sessions/${encodeURIComponent(sessionId)}/fork-origin`
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/fork-origin`,
+    {
+      signal: options.signal,
+      query: {
+        ...(options.before === undefined ? {} : { before: String(options.before) }),
+        ...(options.limit === undefined ? {} : { limit: String(options.limit) })
+      }
+    }
   );
 }
 export function listSessionSnapshots(
@@ -598,4 +624,18 @@ export async function downloadDeliveryContent(
   anchor.click();
   anchor.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Restore this session's effective conversation, without creating a branch. */
+export function recoverSessionConversation(
+  sessionId: string,
+  input: {
+    inputSeq: number;
+    expectedRevision: number;
+    expectedControlRevision: number;
+    expectedPolicyRevision: number;
+    expectedEventHead: number;
+  }
+): Promise<import('./types').SessionRecoveryView> {
+  return apiCommand(BASE + '/sessions/' + encodeURIComponent(sessionId) + '/recovery', input);
 }

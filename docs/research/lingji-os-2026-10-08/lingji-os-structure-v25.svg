@@ -1,0 +1,428 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="3840" height="2784" viewBox="0 0 3840 2784" role="img" aria-labelledby="title desc">
+<title id="title">灵玑 OS 架构：智能体服务、能力转化与操作系统适配</title>
+<desc id="desc">灵玑 OS 向下管理资源，向上提供应用接口。灵玑 Hub 统一管理 Agent、Skill、Plugin、Workflow、GenUI，候选产物评测通过后发布。内部组件发现接口连接组件注册与发现，应用组件服务接口连接整个通用智能体应用层。开发与执行关系见第二页。</desc>
+<defs>
+ <pattern id="hatch-up" width="26" height="26" patternUnits="userSpaceOnUse"><rect width="26" height="26" fill="#EEF4FC"/><path d="M-5,26 L26,-5 M21,31 L31,21" stroke="#B2C6E1" stroke-width="1.5"/></pattern>
+ <pattern id="hatch-down" width="26" height="26" patternUnits="userSpaceOnUse"><rect width="26" height="26" fill="#FBF4E6"/><path d="M-5,-5 L31,31" stroke="#D7BF96" stroke-width="1.5"/></pattern>
+ <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#59738F"/></marker>
+ <marker id="service-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#35679C"/></marker>
+ <marker id="host-arrow" viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64768C"/></marker>
+ <marker id="skill-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#396D58"/></marker>
+ <marker id="compile-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#986519"/></marker>
+</defs>
+<g font-family="PingFang SC, Noto Sans CJK SC, Microsoft YaHei, sans-serif">
+<rect x="0" y="0" width="3840" height="2784" rx="0" fill="#FFFFFF" stroke="none" stroke-width="2" />
+<rect x="80" y="40" width="1816" height="230" rx="14" fill="#FFFCF6" stroke="#996D2E" stroke-width="2" data-client-region="true" stroke-dasharray="18 12"/>
+<text x="988" y="95" font-size="44" font-weight="600" text-anchor="middle" fill="#996D2E">灵玑OS客户端形态</text>
+<g id="client-0" data-box="112,120,236.57142857142858,122" >
+<rect x="112" y="120" width="236.57142857142858" height="122" rx="14" fill="#FFFFFF" stroke="#E3D1AF" stroke-width="2" />
+<g transform="translate(230.28571428571428 156)" fill="none" stroke="#996D2E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<rect x="-30" y="-19" width="60" height="40" rx="4"/><path d="M-30,-7 H30 M-20,-13 H-18 M-10,-13 H-8 M0,-13 H2"/>
+</g>
+<text x="230.28571428571428" y="222" font-size="34" font-weight="500" text-anchor="middle" fill="#21354D">Web</text>
+</g>
+<g id="client-1" data-box="364.57142857142856,120,236.57142857142858,122" >
+<rect x="364.57142857142856" y="120" width="236.57142857142858" height="122" rx="14" fill="#FFFFFF" stroke="#E3D1AF" stroke-width="2" />
+<g transform="translate(482.85714285714283 156)" fill="none" stroke="#996D2E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<rect x="-30" y="-22" width="60" height="38" rx="3"/><path d="M0,16 V24 M-16,24 H16"/>
+</g>
+<text x="482.85714285714283" y="222" font-size="34" font-weight="500" text-anchor="middle" fill="#21354D">Desktop</text>
+</g>
+<g id="client-2" data-box="617.1428571428571,120,236.57142857142858,122" >
+<rect x="617.1428571428571" y="120" width="236.57142857142858" height="122" rx="14" fill="#FFFFFF" stroke="#E3D1AF" stroke-width="2" />
+<g transform="translate(735.4285714285714 156)" fill="none" stroke="#996D2E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<rect x="-13" y="-25" width="26" height="50" rx="5"/><path d="M-5,-18 H5 M-4,18 H4"/>
+</g>
+<text x="735.4285714285714" y="222" font-size="34" font-weight="500" text-anchor="middle" fill="#21354D">手机</text>
+</g>
+<g id="client-3" data-box="869.7142857142858,120,236.57142857142858,122" >
+<rect x="869.7142857142858" y="120" width="236.57142857142858" height="122" rx="14" fill="#FFFFFF" stroke="#E3D1AF" stroke-width="2" />
+<g transform="translate(988.0000000000001 156)" fill="none" stroke="#996D2E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<rect x="-23" y="-25" width="46" height="50" rx="4"/><path d="M-5,18 H5"/>
+</g>
+<text x="988.0000000000001" y="222" font-size="34" font-weight="500" text-anchor="middle" fill="#21354D">Pad</text>
+</g>
+<g id="client-4" data-box="1122.2857142857142,120,236.57142857142858,122" >
+<rect x="1122.2857142857142" y="120" width="236.57142857142858" height="122" rx="14" fill="#FFFFFF" stroke="#E3D1AF" stroke-width="2" />
+<g transform="translate(1240.5714285714284 156)" fill="none" stroke="#996D2E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<path d="M-34,17 V2 L-23,-5 L-15,-20 H16 L24,-5 L34,2 V17 Z M-23,-5 H24 M-21,17 V23 M21,17 V23 M-24,7 H-15 M15,7 H24"/>
+</g>
+<text x="1240.5714285714284" y="222" font-size="34" font-weight="500" text-anchor="middle" fill="#21354D">车载设备</text>
+</g>
+<g id="client-5" data-box="1374.857142857143,120,236.57142857142858,122" >
+<rect x="1374.857142857143" y="120" width="236.57142857142858" height="122" rx="14" fill="#FFFFFF" stroke="#E3D1AF" stroke-width="2" />
+<g transform="translate(1493.142857142857 156)" fill="none" stroke="#996D2E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<path d="M-9,-16 V-28 H9 V-16 M-9,16 V28 H9 V16"/><rect x="-17" y="-16" width="34" height="32" rx="7"/><path d="M0,-8 V1 L7,6"/>
+</g>
+<text x="1493.142857142857" y="222" font-size="34" font-weight="500" text-anchor="middle" fill="#21354D">穿戴设备</text>
+</g>
+<g id="client-6" data-box="1627.4285714285716,120,236.57142857142858,122" >
+<rect x="1627.4285714285716" y="120" width="236.57142857142858" height="122" rx="14" fill="#FFFFFF" stroke="#E3D1AF" stroke-width="2" />
+<g transform="translate(1745.7142857142858 156)" fill="none" stroke="#996D2E" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
+<circle cx="-16" cy="0" r="3"/><circle cx="0" cy="0" r="3"/><circle cx="16" cy="0" r="3"/>
+</g>
+<text x="1745.7142857142858" y="222" font-size="34" font-weight="500" text-anchor="middle" fill="#21354D">……</text>
+</g>
+<rect x="1944" y="40" width="1816" height="230" rx="14" fill="#EAF4EE" stroke="#BED5C8" stroke-width="2" data-applications-region="true"/>
+<text x="2852" y="95" font-size="44" font-weight="600" text-anchor="middle" fill="#407760">通用智能体应用</text>
+<g id="application-0" data-box="1976,120,257.2307692307692,122" >
+<rect x="1976" y="120" width="257.2307692307692" height="122" rx="14" fill="#F5FAF7" stroke="#BED5C8" stroke-width="2" />
+<text x="2104.6153846153848" y="194.3" font-size="38" font-weight="600" text-anchor="middle" fill="#21354D">MiClaw</text>
+</g>
+<g id="application-1" data-box="2249.230769230769,120,257.2307692307692,122" >
+<rect x="2249.230769230769" y="120" width="257.2307692307692" height="122" rx="14" fill="#F5FAF7" stroke="#BED5C8" stroke-width="2" />
+<text x="2377.846153846154" y="194.3" font-size="38" font-weight="600" text-anchor="middle" fill="#21354D">CoClaw</text>
+</g>
+<g id="application-2" data-box="2522.461538461538,120,257.2307692307692,122" >
+<rect x="2522.461538461538" y="120" width="257.2307692307692" height="122" rx="14" fill="#F5FAF7" stroke="#BED5C8" stroke-width="2" />
+<text x="2651.076923076923" y="194.3" font-size="38" font-weight="600" text-anchor="middle" fill="#21354D">OpenClaw</text>
+</g>
+<g id="application-3" data-box="2795.692307692307,120,385.8461538461538,122" >
+<rect x="2795.692307692307" y="120" width="385.8461538461538" height="122" rx="14" fill="#F5FAF7" stroke="#BED5C8" stroke-width="2" />
+<text x="2988.615384615384" y="194.3" font-size="38" font-weight="600" text-anchor="middle" fill="#21354D">自建 Agent / 应用</text>
+</g>
+<g id="external-agent-consumer" data-box="3197.538461538461,120,385.8461538461538,122" >
+<rect x="3197.538461538461" y="120" width="385.8461538461538" height="122" rx="14" fill="#F5FAF7" stroke="#BED5C8" stroke-width="2" />
+<text x="3390.461538461538" y="194.3" font-size="38" font-weight="600" text-anchor="middle" fill="#21354D">外部智能体服务</text>
+</g>
+<g id="application-5" data-box="3599.384615384615,120,128.6153846153846,122" >
+<rect x="3599.384615384615" y="120" width="128.6153846153846" height="122" rx="14" fill="#F5FAF7" stroke="#BED5C8" stroke-width="2" />
+<text x="3663.692307692307" y="194.3" font-size="38" font-weight="600" text-anchor="middle" fill="#21354D">……</text>
+</g>
+<path d="M40,508 H3800 V2574 H40 Z" fill="#FDFCF9"/>
+<rect x="80" y="326" width="3680" height="150" rx="14" fill="#EAF1FA" stroke="none" stroke-width="2" />
+<text x="268" y="416" font-size="42" font-weight="600" text-anchor="middle" fill="#21354D">Agent Harness</text>
+<g id="harness-0" data-box="480,352,520,98" data-grid="harness" data-column="0">
+<rect x="480" y="352" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="740" y="415" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">决策推进</text>
+</g>
+<g id="harness-1" data-box="1024,352,520,98" data-grid="harness" data-column="1">
+<rect x="1024" y="352" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="1284" y="415" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">上下文策略</text>
+</g>
+<g id="harness-2" data-box="1568,352,520,98" data-grid="harness" data-column="2">
+<rect x="1568" y="352" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="1828" y="415" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">工具与技能策略</text>
+</g>
+<g id="harness-3" data-box="2112,352,520,98" data-grid="harness" data-column="3">
+<rect x="2112" y="352" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="2372" y="415" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">协作编排</text>
+</g>
+<g id="harness-4" data-box="2656,352,520,98" data-grid="harness" data-column="4">
+<rect x="2656" y="352" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="2916" y="415" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">领域流程</text>
+</g>
+<g id="harness-5" data-box="3200,352,520,98" data-grid="harness" data-column="5">
+<rect x="3200" y="352" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="3460" y="415" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">恢复语义</text>
+</g>
+<rect x="80" y="516" width="3680" height="344" rx="18" fill="#F0F5FB" stroke="#B9CEE5" stroke-width="2" data-application-interface-layer="true"/>
+<circle data-interface="provided" data-interface-name="application-layer" cx="1920" cy="494" r="12" fill="white" stroke="#35679C" stroke-width="3"/>
+<path d="M1920,506 V516" fill="none" stroke="#35679C" stroke-width="3" />
+<g id="application-interface-layer-label" data-box="112,540,344,296" >
+<rect x="112" y="540" width="344" height="296" rx="14" fill="#EAF1FA" stroke="none" stroke-width="2" />
+<text x="284" y="704" font-size="42" font-weight="600" text-anchor="middle" fill="#35679C">应用接口</text>
+</g>
+<rect x="472" y="532" width="536" height="308" rx="14" fill="#EAF1FA" stroke="none" stroke-width="2" data-access-surface="interaction"/>
+<text x="740" y="560" font-size="34" font-weight="600" text-anchor="middle" fill="#35679C">交互接口</text>
+<rect x="1016" y="532" width="2168" height="308" rx="14" fill="#EAF1FA" stroke="none" stroke-width="2" data-access-surface="resource"/>
+<text x="2100" y="560" font-size="34" font-weight="600" text-anchor="middle" fill="#35679C">资源服务接口</text>
+<rect x="3192" y="532" width="536" height="308" rx="14" fill="#EAF1FA" stroke="none" stroke-width="2" data-access-surface="management"/>
+<text x="3460" y="560" font-size="34" font-weight="600" text-anchor="middle" fill="#35679C">管理接口</text>
+<circle data-interface="provided" data-interface-name="AtomUI" cx="740" cy="576" r="10" fill="white" stroke="#35679C" stroke-width="3"/>
+<path d="M740,586 V596" fill="none" stroke="#35679C" stroke-width="3" data-atomui-stem="true"/>
+<g id="protocol-atomui" data-box="480,596,520,104" data-grid="interfaces-0" data-column="0" data-protocol-point="atomui" data-access-group="interaction">
+<rect x="480" y="596" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="740" y="662" font-size="40" font-weight="600" text-anchor="middle" fill="#35679C">AtomUI</text>
+</g>
+<g id="protocol-task-session" data-box="1024,596,520,104" data-grid="interfaces-0" data-column="1" data-protocol-point="task-session" data-access-group="resource">
+<rect x="1024" y="596" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="1284" y="662" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">任务与会话</text>
+</g>
+<g id="protocol-agent-communication" data-box="1568,596,520,104" data-grid="interfaces-0" data-column="2" data-protocol-point="agent-communication" data-access-group="resource">
+<rect x="1568" y="596" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="1828" y="662" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">智能体通信</text>
+</g>
+<g id="protocol-model-inference" data-box="2112,596,520,104" data-grid="interfaces-0" data-column="3" data-protocol-point="model-inference" data-access-group="resource">
+<rect x="2112" y="596" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="2372" y="662" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">模型推理</text>
+</g>
+<g id="protocol-tools-skills" data-box="2656,596,520,104" data-grid="interfaces-0" data-column="4" data-protocol-point="tools-skills" data-access-group="resource">
+<rect x="2656" y="596" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="2916" y="662" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">工具与技能</text>
+</g>
+<g id="protocol-identity-authorization" data-box="3200,596,520,104" data-grid="interfaces-0" data-column="5" data-protocol-point="identity-authorization" data-access-group="management">
+<rect x="3200" y="596" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="3460" y="662" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">身份与授权</text>
+</g>
+<g id="protocol-agent-ui" data-box="480,728,520,104" data-grid="interfaces-1" data-column="0" data-protocol-point="agent-ui" data-access-group="interaction">
+<rect x="480" y="728" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="740" y="794" font-size="40" font-weight="600" text-anchor="middle" fill="#35679C">Agent-UI</text>
+</g>
+<g id="protocol-memory-search" data-box="1024,728,520,104" data-grid="interfaces-1" data-column="1" data-protocol-point="memory-search" data-access-group="resource">
+<rect x="1024" y="728" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="1284" y="794" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">记忆与检索</text>
+</g>
+<g id="protocol-workspace-artifact" data-box="1568,728,520,104" data-grid="interfaces-1" data-column="2" data-protocol-point="workspace-artifact" data-access-group="resource">
+<rect x="1568" y="728" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="1828" y="794" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">工作区与产物</text>
+</g>
+<g id="protocol-environment-device" data-box="2112,728,520,104" data-grid="interfaces-1" data-column="3" data-protocol-point="environment-device" data-access-group="resource">
+<rect x="2112" y="728" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="2372" y="794" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">环境与设备</text>
+</g>
+<g id="protocol-event-subscription" data-box="2656,728,520,104" data-grid="interfaces-1" data-column="4" data-protocol-point="event-subscription" data-access-group="resource">
+<rect x="2656" y="728" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="2916" y="794" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">事件订阅</text>
+</g>
+<g id="protocol-audit-usage" data-box="3200,728,520,104" data-grid="interfaces-1" data-column="5" data-protocol-point="audit-usage" data-access-group="management">
+<rect x="3200" y="728" width="520" height="104" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="3460" y="794" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">审计与用量</text>
+</g>
+<text x="135" y="1402" font-size="52" font-weight="600" text-anchor="middle" fill="#996D2E">灵玑</text>
+<text x="135" y="1480" font-size="52" font-weight="600" text-anchor="middle" fill="#996D2E">OS</text>
+<g id="runtime-label" data-box="236,916,220,112" >
+<rect x="236" y="916" width="220" height="112" rx="14" fill="#F8F0E1" stroke="#E3D1AF" stroke-width="2" />
+<text x="346" y="984" font-size="34" font-weight="600" text-anchor="middle" fill="#996D2E">运行与控制</text>
+</g>
+<g id="runtime-0" data-box="480,916,520,112" data-grid="runtime" data-column="0">
+<rect x="480" y="916" width="520" height="112" rx="14" fill="#FFFDFA" stroke="#E3D1AF" stroke-width="2" />
+<text x="740" y="986" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">Agent 实例管理</text>
+</g>
+<g id="runtime-1" data-box="1024,916,520,112" data-grid="runtime" data-column="1">
+<rect x="1024" y="916" width="520" height="112" rx="14" fill="#FFFDFA" stroke="#E3D1AF" stroke-width="2" />
+<text x="1284" y="986" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">任务调度与唤醒</text>
+</g>
+<g id="runtime-2" data-box="1568,916,520,112" data-grid="runtime" data-column="2">
+<rect x="1568" y="916" width="520" height="112" rx="14" fill="#FFFDFA" stroke="#E3D1AF" stroke-width="2" />
+<text x="1828" y="986" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">执行状态与检查点</text>
+</g>
+<g id="runtime-3" data-box="2112,916,520,112" data-grid="runtime" data-column="3">
+<rect x="2112" y="916" width="520" height="112" rx="14" fill="#FFFDFA" stroke="#E3D1AF" stroke-width="2" />
+<text x="2372" y="986" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">消息与事件</text>
+</g>
+<g id="component-management-label" data-box="236,1100,220,136" >
+<rect x="236" y="1100" width="220" height="136" rx="14" fill="#EAF1FA" stroke="#B9CEE5" stroke-width="2" />
+<text x="346" y="1154" font-size="34" font-weight="600" text-anchor="middle" fill="#35679C">协议与组件</text>
+<text x="346" y="1206" font-size="34" font-weight="600" text-anchor="middle" fill="#35679C">管理</text>
+</g>
+<g id="component-management-0" data-box="480,1100,520,136" data-grid="component-management" data-column="0">
+<rect x="480" y="1100" width="520" height="136" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="740" y="1148" font-size="38" font-weight="600" text-anchor="middle" fill="#21354D">协议适配</text>
+<text x="740" y="1204" font-size="38" font-weight="600" text-anchor="middle" fill="#21354D">A2A · MCP · ACP 兼容</text>
+</g>
+<g id="component-management-1" data-box="1024,1100,520,136" data-grid="component-management" data-column="1">
+<rect x="1024" y="1100" width="520" height="136" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="1284" y="1148" font-size="38" font-weight="600" text-anchor="middle" fill="#21354D">Agent Plugins</text>
+<text x="1284" y="1204" font-size="38" font-weight="600" text-anchor="middle" fill="#21354D">装载与生命周期</text>
+</g>
+<g id="component-management-2" data-box="1568,1100,520,136" data-grid="component-management" data-column="2">
+<rect x="1568" y="1100" width="520" height="136" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="1828" y="1182" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">版本与依赖管理</text>
+</g>
+<g id="component-management-3" data-box="2112,1100,520,136" data-grid="component-management" data-column="3">
+<rect x="2112" y="1100" width="520" height="136" rx="14" fill="#FFFFFF" stroke="#B9CEE5" stroke-width="2" />
+<text x="2372" y="1182" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">组件注册与发现</text>
+</g>
+<g id="model-tools-label" data-box="236,1308,220,112" >
+<rect x="236" y="1308" width="220" height="112" rx="14" fill="#F8F0E1" stroke="#E3D1AF" stroke-width="2" />
+<text x="346" y="1376" font-size="34" font-weight="600" text-anchor="middle" fill="#996D2E">模型与能力</text>
+</g>
+<g id="model-gateway" data-box="480,1308,1064,112" >
+<rect x="480" y="1308" width="1064" height="112" rx="14" fill="#FFFDFA" stroke="#E3D1AF" stroke-width="2" />
+<text x="1012" y="1378" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">模型访问网关</text>
+</g>
+<g id="tool-skill-service" data-box="1568,1308,1064,112" >
+<rect x="1568" y="1308" width="1064" height="112" rx="14" fill="#FFFDFA" stroke="#E3D1AF" stroke-width="2" />
+<text x="2100" y="1378" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">工具与技能服务</text>
+</g>
+<g id="capability-conversion-area" data-independent-area="conversion">
+<rect x="224" y="1476" width="2420" height="200" rx="18" fill="#FFF8EC" stroke="#E3D1AF" stroke-width="2" />
+<g id="engine-label" data-box="236,1516,220,112" >
+<rect x="236" y="1516" width="220" height="112" rx="14" fill="#F8F0E1" stroke="#E3D1AF" stroke-width="2" />
+<text x="346" y="1558" font-size="34" font-weight="600" text-anchor="middle" fill="#996D2E">能力转化</text>
+<text x="346" y="1610" font-size="34" font-weight="600" text-anchor="middle" fill="#996D2E">引擎</text>
+</g>
+<g id="engine-0" data-box="480,1516,520,112" data-grid="engine" data-column="0">
+<rect x="480" y="1516" width="520" height="112" rx="14" fill="#FFFDFA" stroke="#E3D1AF" stroke-width="2" />
+<text x="740" y="1586" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">存量业务系统</text>
+</g>
+<g id="engine-1" data-box="1024,1516,520,112" data-grid="engine" data-column="1">
+<rect x="1024" y="1516" width="520" height="112" rx="14" fill="#FFFDFA" stroke="#E3D1AF" stroke-width="2" />
+<text x="1284" y="1586" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">静态编译</text>
+</g>
+<g id="engine-2" data-box="1568,1516,520,112" data-grid="engine" data-column="2">
+<rect x="1568" y="1516" width="520" height="112" rx="14" fill="#FFFDFA" stroke="#E3D1AF" stroke-width="2" />
+<text x="1828" y="1586" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">动态编译</text>
+</g>
+<g id="engine-3" data-box="2112,1516,520,112" data-grid="engine" data-column="3">
+<rect x="2112" y="1516" width="520" height="112" rx="14" fill="#FFFDFA" stroke="#E3D1AF" stroke-width="2" />
+<text x="2372" y="1586" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">Skill 封装</text>
+</g>
+<path d="M740,1516 V1500 H1828 V1513" fill="none" stroke="#996D2E" stroke-width="3" marker-end="url(#compile-arrow)"/>
+<path d="M1284,1500 V1513" fill="none" stroke="#996D2E" stroke-width="3" marker-end="url(#compile-arrow)"/>
+<path d="M1284,1628 V1648 H2372 V1631" fill="none" stroke="#996D2E" stroke-width="3" marker-end="url(#compile-arrow)"/>
+<path d="M1828,1628 V1648" fill="none" stroke="#996D2E" stroke-width="3" />
+</g>
+<g id="information-label" data-box="236,1740,220,112" >
+<rect x="236" y="1740" width="220" height="112" rx="14" fill="#F0EAF8" stroke="#D7CDE7" stroke-width="2" />
+<text x="346" y="1808" font-size="34" font-weight="600" text-anchor="middle" fill="#796399">数据与资产</text>
+</g>
+<g id="information-0" data-box="480,1740,520,112" data-grid="information" data-column="0">
+<rect x="480" y="1740" width="520" height="112" rx="14" fill="#FBF9FE" stroke="#D7CDE7" stroke-width="2" />
+<text x="740" y="1810" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">会话记录管理</text>
+</g>
+<g id="information-1" data-box="1024,1740,520,112" data-grid="information" data-column="1">
+<rect x="1024" y="1740" width="520" height="112" rx="14" fill="#FBF9FE" stroke="#D7CDE7" stroke-width="2" />
+<text x="1284" y="1810" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">记忆存取与治理</text>
+</g>
+<g id="information-2" data-box="1568,1740,520,112" data-grid="information" data-column="2">
+<rect x="1568" y="1740" width="520" height="112" rx="14" fill="#FBF9FE" stroke="#D7CDE7" stroke-width="2" />
+<text x="1828" y="1810" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">资源检索接入</text>
+</g>
+<g id="information-3" data-box="2112,1740,520,112" data-grid="information" data-column="3">
+<rect x="2112" y="1740" width="520" height="112" rx="14" fill="#FBF9FE" stroke="#D7CDE7" stroke-width="2" />
+<text x="2372" y="1810" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">工作区与产物管理</text>
+</g>
+<g id="governance-label" data-box="236,1924,220,112" >
+<rect x="236" y="1924" width="220" height="112" rx="14" fill="#F7EBEF" stroke="#E3C9D0" stroke-width="2" />
+<text x="346" y="1992" font-size="34" font-weight="600" text-anchor="middle" fill="#9C6679">安全与治理</text>
+</g>
+<g id="governance-0" data-box="480,1924,520,112" data-grid="governance" data-column="0">
+<rect x="480" y="1924" width="520" height="112" rx="14" fill="#FFF9FA" stroke="#E3C9D0" stroke-width="2" />
+<text x="740" y="1994" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">身份与空间</text>
+</g>
+<g id="governance-1" data-box="1024,1924,520,112" data-grid="governance" data-column="1">
+<rect x="1024" y="1924" width="520" height="112" rx="14" fill="#FFF9FA" stroke="#E3C9D0" stroke-width="2" />
+<text x="1284" y="1994" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">授权与委托</text>
+</g>
+<g id="governance-2" data-box="1568,1924,520,112" data-grid="governance" data-column="2">
+<rect x="1568" y="1924" width="520" height="112" rx="14" fill="#FFF9FA" stroke="#E3C9D0" stroke-width="2" />
+<text x="1828" y="1994" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">凭据与数据保护</text>
+</g>
+<g id="governance-3" data-box="2112,1924,520,112" data-grid="governance" data-column="3">
+<rect x="2112" y="1924" width="520" height="112" rx="14" fill="#FFF9FA" stroke="#E3C9D0" stroke-width="2" />
+<text x="2372" y="1994" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">审计与可观测性</text>
+</g>
+<g id="execution-label" data-box="236,2108,220,112" >
+<rect x="236" y="2108" width="220" height="112" rx="14" fill="#EFF3F7" stroke="#CBD5E0" stroke-width="2" />
+<text x="346" y="2176" font-size="34" font-weight="600" text-anchor="middle" fill="#64768C">执行与资源</text>
+</g>
+<g id="sandbox-environment" data-box="480,2108,1064,112" >
+<rect x="480" y="2108" width="1064" height="112" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="1012" y="2178" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">沙箱与执行环境</text>
+</g>
+<g id="device-resources" data-box="1568,2108,1064,112" >
+<rect x="1568" y="2108" width="1064" height="112" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="2100" y="2178" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">设备与资源管理</text>
+</g>
+<rect x="2656" y="890" width="1064" height="1346" rx="14" fill="#F5FAF7" stroke="#BED5C8" stroke-width="2" />
+<text x="3188" y="954" font-size="44" font-weight="600" text-anchor="middle" fill="#407760">灵玑 Hub 与评测</text>
+<g id="lingji-hub" data-box="2864,1150,760,204">
+<rect x="2864" y="1150" width="760" height="204" rx="14" fill="#F5FAF7" stroke="#BED5C8" stroke-width="2"/>
+<text x="3244" y="1208" font-size="40" font-weight="600" text-anchor="middle" fill="#407760">灵玑 Hub</text>
+</g>
+<g id="hub-type-0" data-box="2874,1236,138,80"><rect x="2874" y="1236" width="138" height="80" rx="10" fill="white" stroke="#BED5C8" stroke-width="2"/><text x="2943" y="1287" font-size="30" font-weight="600" text-anchor="middle" fill="#21354D">Agent</text></g>
+<g id="hub-type-1" data-box="3018,1236,122,80"><rect x="3018" y="1236" width="122" height="80" rx="10" fill="white" stroke="#BED5C8" stroke-width="2"/><text x="3079" y="1287" font-size="30" font-weight="600" text-anchor="middle" fill="#21354D">Skill</text></g>
+<g id="hub-type-2" data-box="3146,1236,140,80"><rect x="3146" y="1236" width="140" height="80" rx="10" fill="white" stroke="#BED5C8" stroke-width="2"/><text x="3216" y="1287" font-size="30" font-weight="600" text-anchor="middle" fill="#21354D">Plugin</text></g>
+<g id="hub-type-3" data-box="3292,1236,170,80"><rect x="3292" y="1236" width="170" height="80" rx="10" fill="white" stroke="#BED5C8" stroke-width="2"/><text x="3377" y="1287" font-size="30" font-weight="600" text-anchor="middle" fill="#21354D">Workflow</text></g>
+<g id="hub-type-4" data-box="3468,1236,146,80"><rect x="3468" y="1236" width="146" height="80" rx="10" fill="white" stroke="#BED5C8" stroke-width="2"/><text x="3541" y="1287" font-size="30" font-weight="600" text-anchor="middle" fill="#21354D">GenUI</text></g>
+<g id="skill-evaluation" data-box="2864,1580,760,204" >
+<rect x="2864" y="1580" width="760" height="204" rx="14" fill="#F5FAF7" stroke="#BED5C8" stroke-width="2" />
+<text x="3244" y="1696" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">产物评测平台</text>
+</g>
+<g id="skill-candidate" data-box="2864,2010,760,204" >
+<rect x="2864" y="2010" width="760" height="204" rx="14" fill="#F5FAF7" stroke="#BED5C8" stroke-width="2" />
+<text x="3244" y="2126" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">候选产物</text>
+</g>
+<path d="M3244,1992 V1804" fill="none" stroke="#407760" stroke-width="3" data-skill-flow="candidate-evaluation" marker-end="url(#skill-arrow)"/>
+<path d="M3244,1562 V1374" fill="none" stroke="#407760" stroke-width="3" data-skill-flow="evaluation-hub" marker-end="url(#skill-arrow)"/>
+<text x="3302" y="1908" font-size="34" font-weight="400" text-anchor="start" fill="#407760">提交评测</text>
+<text x="3302" y="1478" font-size="34" font-weight="400" text-anchor="start" fill="#407760">通过后发布</text>
+<path d="M2632,972 H2700 V2112 H2856" fill="none" stroke="#407760" stroke-width="3" data-skill-source="runtime" marker-end="url(#skill-arrow)"/>
+<text x="2748" y="944" font-size="34" font-weight="400" text-anchor="middle" fill="#407760">经验沉淀</text>
+<path d="M2632,1572 H2700" fill="none" stroke="#407760" stroke-width="3" data-skill-source="conversion"/>
+<circle cx="2700" cy="1572" r="5" fill="#407760"/>
+<text x="3036" y="1040" font-size="34" font-weight="600" text-anchor="middle" fill="#35679C">内部组件发现接口</text>
+<circle data-interface="provided" data-interface-name="skill-discovery" cx="3036" cy="1080" r="12" fill="white" stroke="#35679C" stroke-width="3"/>
+<path d="M3036,1092 V1150" fill="none" stroke="#35679C" stroke-width="3" data-hub-interface-stem="skill-discovery"/>
+<text x="3452" y="1040" font-size="34" font-weight="600" text-anchor="middle" fill="#35679C">应用组件服务接口</text>
+<circle data-interface="provided" data-interface-name="skill-external" cx="3452" cy="1080" r="12" fill="white" stroke="#35679C" stroke-width="3"/>
+<path d="M3452,1092 V1150" fill="none" stroke="#35679C" stroke-width="3" data-hub-interface-stem="skill-external"/>
+<path d="M3024,1080 H2798 V1168 H2712 Q2700,1146 2688,1168 H2632" fill="none" stroke="#FFFFFF" stroke-width="3" style="stroke-width:9" stroke-linejoin="round"/>
+<path d="M3024,1080 H2798 V1168 H2712 Q2700,1146 2688,1168 H2632" fill="none" stroke="#35679C" stroke-width="3" data-hub-consumer="internal" stroke-linejoin="round" marker-end="url(#service-arrow)"/>
+<rect x="80" y="2294" width="3680" height="250" rx="12" fill="#F1F4F7" stroke="#CBD5E0" stroke-width="2" />
+<g id="os-adaptation-label" data-box="236,2312,220,214" >
+<rect x="236" y="2312" width="220" height="214" rx="14" fill="#EFF3F7" stroke="#CBD5E0" stroke-width="2" />
+<text x="346" y="2405" font-size="34" font-weight="600" text-anchor="middle" fill="#64768C">操作系统</text>
+<text x="346" y="2457" font-size="34" font-weight="600" text-anchor="middle" fill="#64768C">适配层</text>
+</g>
+<g id="os-capability-0" data-box="480,2312,792,82" >
+<rect x="480" y="2312" width="792" height="82" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="876" y="2367" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">执行环境适配</text>
+</g>
+<g id="os-capability-1" data-box="1296,2312,792,82" >
+<rect x="1296" y="2312" width="792" height="82" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="1692" y="2367" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">文件与工作区适配</text>
+</g>
+<g id="os-capability-2" data-box="2112,2312,792,82" >
+<rect x="2112" y="2312" width="792" height="82" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="2508" y="2367" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">设备与系统操作适配</text>
+</g>
+<g id="os-capability-3" data-box="2928,2312,792,82" >
+<rect x="2928" y="2312" width="792" height="82" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="3324" y="2367" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">系统授权与凭据适配</text>
+</g>
+<rect x="480" y="2436" width="3240" height="82" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" data-host-target-region="true"/>
+<path d="M2100,2394 V2436" fill="none" stroke="#64768C" stroke-width="3" data-host-adaptation="true" marker-end="url(#host-arrow)"/>
+<g id="os-adapter-0" data-box="480,2436,792,82" >
+<text x="876" y="2491" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">Android</text>
+</g>
+<path d="M1284,2454 V2500" fill="none" stroke="#CBD5E0" stroke-width="3" />
+<g id="os-adapter-1" data-box="1296,2436,792,82" >
+<text x="1692" y="2491" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">Linux</text>
+</g>
+<path d="M2100,2454 V2500" fill="none" stroke="#CBD5E0" stroke-width="3" />
+<g id="os-adapter-2" data-box="2112,2436,792,82" >
+<text x="2508" y="2491" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">Windows</text>
+</g>
+<path d="M2916,2454 V2500" fill="none" stroke="#CBD5E0" stroke-width="3" />
+<g id="os-adapter-3" data-box="2928,2436,792,82" >
+<text x="3324" y="2491" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">macOS</text>
+</g>
+<rect x="80" y="2604" width="3680" height="150" rx="14" fill="#EFF3F7" stroke="#64768C" stroke-width="2" />
+<text x="268" y="2696" font-size="46" font-weight="600" text-anchor="middle" fill="#21354D">传统 OS</text>
+<g id="os-0" data-box="480,2630,520,98" data-grid="os" data-column="0">
+<rect x="480" y="2630" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="740" y="2693" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">进程与线程</text>
+</g>
+<g id="os-1" data-box="1024,2630,520,98" data-grid="os" data-column="1">
+<rect x="1024" y="2630" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="1284" y="2693" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">CPU 调度</text>
+</g>
+<g id="os-2" data-box="1568,2630,520,98" data-grid="os" data-column="2">
+<rect x="1568" y="2630" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="1828" y="2693" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">内存管理</text>
+</g>
+<g id="os-3" data-box="2112,2630,520,98" data-grid="os" data-column="3">
+<rect x="2112" y="2630" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="2372" y="2693" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">文件与存储</text>
+</g>
+<g id="os-4" data-box="2656,2630,520,98" data-grid="os" data-column="4">
+<rect x="2656" y="2630" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="2916" y="2693" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">网络与 IPC</text>
+</g>
+<g id="os-5" data-box="3200,2630,520,98" data-grid="os" data-column="5">
+<rect x="3200" y="2630" width="520" height="98" rx="14" fill="#FFFFFF" stroke="#CBD5E0" stroke-width="2" />
+<text x="3460" y="2693" font-size="40" font-weight="600" text-anchor="middle" fill="#21354D">设备与系统保护</text>
+</g>
+<rect data-region="harness" x="80" y="326" width="3680" height="150" rx="10" fill="none" stroke="#8CAACB" stroke-width="2"/>
+<rect data-region="os" x="80" y="2604" width="3680" height="150" rx="10" fill="none" stroke="#9AAABB" stroke-width="2"/>
+<path data-region="lingji" d="M40,508 H3800 V2574 H40 Z" fill="none" stroke="#C09A61" stroke-width="2" stroke-dasharray="18 12"/>
+<path d="M3464,1080 H3820 V296 H2852 V270" fill="none" stroke="#35679C" stroke-width="3" data-hub-consumer="external" stroke-linejoin="round" marker-end="url(#service-arrow)"/>
+<path d="M730,576 H488 Q468,576 468,556 V514 Q468,494 448,494 H44 Q24,494 24,474 V175 Q24,155 44,155 H80" fill="none" stroke="#35679C" stroke-width="3" data-client-connection="atomui" stroke-linejoin="round"/>
+<rect x="71" y="146" width="18" height="18" rx="0" fill="#FFFFFF" stroke="#35679C" stroke-width="2" data-client-port="atomui"/>
+<g transform="translate(62 326) rotate(-90)">
+<text x="0" y="0" font-size="34" font-weight="400" text-anchor="middle" fill="#35679C">界面渲染 · 交互事件</text>
+</g>
+</g></svg>

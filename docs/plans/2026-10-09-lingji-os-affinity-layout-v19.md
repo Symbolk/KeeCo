@@ -1,5 +1,7 @@
 # 灵玑 OS：按职责关联排列
 
+当前主图为 [v23：操作系统目标范围调整](2026-10-09-lingji-os-host-targets-v23.md)。操作系统适配区暂时移除 iOS，保留 Android、Linux、Windows、macOS；其他内容沿用 v22。以下保留本文件对应版本的说明。
+
 2026-10-09，v19 图稿修订。
 
 [架构图 PNG](../research/lingji-os-2026-10-08/lingji-os-structure-v19.png) · [可编辑 SVG](../research/lingji-os-2026-10-08/lingji-os-structure-v19.svg) · [绘图源文件](../research/lingji-os-2026-10-08/draw-structure-v19.mjs)

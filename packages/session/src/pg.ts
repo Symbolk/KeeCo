@@ -1,3 +1,4 @@
+import { RECOVERY_ITEM_SQL } from './recovery/model.js';
 import { membershipEvent } from './membership-events.js';
 import { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.js';
 import type { MembershipChangeAudit } from './ports.js';
@@ -66,6 +67,7 @@ import type {
 
 interface SessionRow extends QueryResultRow {
   fork_origin?: SessionRecord['forkOrigin'];
+  conversation_recovery?: SessionRecord['conversationRecovery'];
   id: string;
   tenant_id: string;
   workspace_id: string;
@@ -163,6 +165,7 @@ const num = (value: string | number | null | undefined): number =>
 function mapSession(row: SessionRow): SessionRecord {
   return {
     id: row.id,
+    conversationRecovery: row.conversation_recovery ?? { version: 1, ranges: [] },
     forkOrigin: row.fork_origin
       ? { ...row.fork_origin, context: readHistoricalContext(row.fork_origin.context) }
       : null,
@@ -662,7 +665,10 @@ export class PgSessionStore
 
   async getSession(scope: SessionTenantScope, sessionId: string): Promise<SessionRecord | null> {
     const result = await this.pool.query<SessionRow>(
-      `SELECT * FROM sessions WHERE id = $1 AND tenant_id = $2`,
+      `SELECT sessions.*, (SELECT e.payload->'recovery' FROM session_events e
+         WHERE e.session_id=sessions.id AND e.type='session.conversation_restored'
+         ORDER BY e.seq DESC LIMIT 1) AS conversation_recovery
+       FROM sessions WHERE id = $1 AND tenant_id = $2`,
       [sessionId, scope.tenantId]
     );
     return result.rowCount === 1 ? mapSession(requiredRow(result.rows[0])) : null;
@@ -1475,6 +1481,7 @@ export class PgSessionStore
     const result = await this.pool.query<ItemRow>(
       `SELECT * FROM session_items
        WHERE session_id = $1 AND tenant_id = $2 AND through_seq > $3 AND through_seq < $5
+         AND ${RECOVERY_ITEM_SQL}
          AND ($7::text[] IS NULL OR id = ANY($7::text[]))
          AND (NOT $6::boolean OR (kind='question' AND payload->>'status'='open')
            OR (kind='call' AND payload->'approval'->>'status'='pending'))

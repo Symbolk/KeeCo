@@ -1345,6 +1345,10 @@ function CapabilityHarness({ onOpen }: { onOpen: () => void }) {
         onValueChange={setValue}
         onSubmit={vi.fn()}
         features={{ quickCommands: false }}
+        pluginControl={{
+          count: selected.filter((id) => id.includes('|')).length,
+          capabilityGroupId: 'tool'
+        }}
         capabilities={[
           group(
             'skill',
@@ -1369,6 +1373,30 @@ function CapabilityHarness({ onOpen }: { onOpen: () => void }) {
 
 describe('AgentInputComposer capabilities', () => {
   afterEach(cleanup);
+
+  it('opens plugin tools without changing the draft and shares selections with the slash picker', async () => {
+    const onOpen = vi.fn();
+    render(<CapabilityHarness onOpen={onOpen} />);
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '保留这段草稿' } });
+    expect(onOpen).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '插件，当前 0 项' }));
+    const picker = await screen.findByRole('listbox', { name: '本轮插件工具' });
+    expect(onOpen).toHaveBeenCalledTimes(1);
+    fireEvent.click(within(picker).getByRole('option', { name: '转换为大写' }));
+    expect(input.value).toBe('保留这段草稿');
+    expect(screen.getByRole('button', { name: '插件，当前 1 项' })).toBeTruthy();
+    expect(
+      within(picker).getByRole('option', { name: '转换为大写' }).getAttribute('aria-selected')
+    ).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: '插件，当前 1 项' }));
+    fireEvent.change(input, { target: { value: '保留这段草稿 /大写' } });
+    const slash = screen.getByRole('listbox', { name: '选择快捷指令' });
+    const selected = within(slash).getByRole('option', { name: '转换为大写' });
+    expect(selected.getAttribute('aria-selected')).toBe('true');
+    fireEvent.click(selected);
+    expect(screen.queryByRole('button', { name: '移除工具 转换为大写' })).toBeNull();
+  });
 
   it('inserts skills at the caret as inline tags and deletes a tag with Backspace', () => {
     render(<CapabilityHarness onOpen={vi.fn()} />);

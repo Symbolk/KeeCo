@@ -34,7 +34,18 @@ export interface SessionGoalView {
   authorization?: { principalId: string } | null;
 }
 
+export interface SessionRecoveryView {
+  id: string;
+  inputSeq: number;
+  draft: {
+    text: string;
+    attachmentVersionIds: string[];
+    runtimeMode: { id: string; revision: string } | null;
+  };
+}
+
 export interface SessionView {
+  recovery?: SessionRecoveryView;
   id: string;
   title: string;
   lifecycle: SessionLifecycle;
@@ -60,7 +71,10 @@ export interface SessionForkOriginView {
   sourceSessionId: string | null;
   sourceTitle: string | null;
   throughSeq: number;
-  messages: { role: 'input' | 'agent'; text: string }[];
+  messages: { role: 'input' | 'agent'; text: string; index: number }[];
+  before: number;
+  hasMore: boolean;
+  policyRevision: number;
 }
 
 export type SessionInputKind = 'advance' | 'steer' | 'queue' | 'context';

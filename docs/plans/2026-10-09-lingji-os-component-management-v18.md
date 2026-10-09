@@ -1,6 +1,6 @@
 # 灵玑 OS：协议与组件的统一管理
 
-当前主图为 [v19：按职责关联排列](2026-10-09-lingji-os-affinity-layout-v19.md)。取消内部总框，能力转化引擎独立成区；本文件保留原版本的职责设计，布局以 v19 为准。
+当前主图为 [v23：操作系统目标范围调整](2026-10-09-lingji-os-host-targets-v23.md)。操作系统适配区暂时移除 iOS，保留 Android、Linux、Windows、macOS；其他内容沿用 v22。以下保留本文件对应版本的说明。
 
 2026-10-09，v18 设计提案。用户确认 ACP 指 **Agent Communication Protocol**。
 

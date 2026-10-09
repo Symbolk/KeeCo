@@ -1,6 +1,6 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TurnLiveStatus, elapsedLabel, liveLabel } from './LiveActivity';
+import { TurnLiveStatus, elapsedLabel, liveLabel, turnRuntimeInfo } from './LiveActivity';
 import { initialSessionViewState, type SessionViewState } from './sessionReducer';
 import type { SessionItemView } from './types';
 
@@ -57,16 +57,24 @@ describe('live status', () => {
     render(<TurnLiveStatus live={{ kind: 'draft', itemId: 'd' }} state={state} items={[]} />);
     expect(screen.getByRole('status').textContent).toBe('正在准备');
     expect(document.body.textContent).not.toContain('行程.html');
-    expect(screen.getByText('— tokens')).toBeTruthy();
+    expect(screen.getByLabelText('输入 — tokens')).toBeTruthy();
+    expect(screen.getByLabelText('输出 — tokens')).toBeTruthy();
   });
   it('shows the actual model and sums only model receipts from this turn', () => {
-    const receipt = (runId: string, modelName: string, totalTokens: number) =>
+    const receipt = (
+      runId: string,
+      modelName: string,
+      promptTokens: number,
+      completionTokens: number
+    ) =>
       call({
         runId,
         kind: 'model',
         modelName,
         tool: 'provider-route',
-        detail: JSON.stringify({ usage: { totalTokens } })
+        detail: JSON.stringify({
+          usage: { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens }
+        })
       });
     render(
       <TurnLiveStatus
@@ -74,17 +82,39 @@ describe('live status', () => {
         state={initialSessionViewState}
         runIds={['current']}
         items={[
-          receipt('previous', 'old-model', 9000),
-          receipt('current', 'DeepSeek-V3', 1000),
-          receipt('current', 'DeepSeek-V3', 234),
-          call({ runId: 'current', kind: 'tool', receipt: { usage: { totalTokens: 500 } } })
+          receipt('previous', 'old-model', 9000, 1000),
+          receipt('current', 'DeepSeek-V3', 1000, 100),
+          receipt('current', 'DeepSeek-V3', 234, 134),
+          call({
+            runId: 'current',
+            kind: 'tool',
+            receipt: { usage: { promptTokens: 500, completionTokens: 500 } }
+          })
         ]}
       />
     );
     expect(screen.getByText('DeepSeek-V3')).toBeTruthy();
-    expect(screen.getByText('1,234 tokens')).toBeTruthy();
+    expect(screen.getByLabelText('输入 1,234 tokens').textContent).toBe('↑ 1,234');
+    expect(screen.getByLabelText('输出 234 tokens').textContent).toBe('↓ 234');
     expect(document.body.textContent).not.toContain('provider-route');
     expect(document.body.textContent).not.toContain('old-model');
+  });
+  it('keeps missing usage unknown and preserves reported zeroes', () => {
+    const receipt = (usage: unknown) => call({ runId: 'r', kind: 'model', receipt: { usage } });
+    expect(turnRuntimeInfo([receipt({ totalTokens: 100 })], ['r'])).toMatchObject({
+      inputTokens: undefined,
+      outputTokens: undefined
+    });
+    expect(
+      turnRuntimeInfo(
+        [
+          receipt({ promptTokens: 0, completionTokens: 0 }),
+          receipt({ promptTokens: -1, completionTokens: Number.NaN }),
+          receipt({ promptTokens: 120, completionTokens: Infinity })
+        ],
+        ['r']
+      )
+    ).toMatchObject({ inputTokens: 120, outputTokens: 0 });
   });
   it('counts up from when the user asked', () => {
     vi.useFakeTimers();

@@ -31,7 +31,8 @@ import {
   decideRunApproval,
   compactSessionContext,
   createSessionDraft,
-  forkSession
+  forkSession,
+  recoverSessionConversation
 } from './sessionApi';
 import SessionComposerAdapter from './SessionComposerAdapter';
 import { CollaborationTitle } from '../pages/CollaborationTitle';
@@ -155,6 +156,11 @@ function SessionPageContent() {
   const [summaryText, setSummaryText] = useState('');
   const [savingSummary, setSavingSummary] = useState(false);
   const [summaryError, setSummaryError] = useState<string>();
+  const [recoveryRequest, setRecoveryRequest] =
+    useState<Parameters<typeof recoverSessionConversation>[1]>();
+  const [recovering, setRecovering] = useState(false);
+  const recoveryInFlight = useRef(false);
+  const [recoveryError, setRecoveryError] = useState<string>();
   const [branching, setBranching] = useState<string>();
   const [branchError, setBranchError] = useState<string>();
   // A retry after a lost acknowledgement reuses the token, so it lands on the same fork.
@@ -176,6 +182,9 @@ function SessionPageContent() {
     setSummaryError(undefined);
     setBranching(undefined);
     setBranchError(undefined);
+    setRecoveryRequest(undefined);
+    setRecoveryError(undefined);
+    setRecovering(false);
   }, [sessionId]);
   const state = session.state;
   // Titles also change by agent or by another member; the history list follows.
@@ -196,14 +205,11 @@ function SessionPageContent() {
     setBranching(position);
     setBranchError(undefined);
     try {
-      const baseTitle = state.session?.title.trim() || '未命名会话';
-      const suffix = from.placement === 'after' ? '分支' : '重新编辑';
       const body =
         branchIntent.current?.key === key
           ? branchIntent.current.body
           : {
               creationToken: (await createSessionDraft()).submissionToken,
-              title: `${baseTitle.slice(0, 190)} · ${suffix}`,
               fromTurn: { inputSeq: from.inputSeq, placement: from.placement }
             };
       branchIntent.current = { key, body };
@@ -478,6 +484,8 @@ function SessionPageContent() {
                 bottomRequest={bottomRequest}
                 state={state}
                 draft={!sessionId}
+                inheritedMessages={session.inheritedMessages}
+                showForkOrigin={session.showForkOrigin}
                 hasOlder={session.hasOlder}
                 loadingOlder={session.loadingOlder}
                 onLoadOlder={session.loadOlder}
@@ -494,6 +502,26 @@ function SessionPageContent() {
                   user && state.connection !== 'revoked' ? (from) => void branch(from) : undefined
                 }
                 branching={branching}
+                onRestore={
+                  user &&
+                  state.role === 'owner' &&
+                  state.session?.lifecycle === 'open' &&
+                  state.connection !== 'revoked'
+                    ? (inputSeq) => {
+                        if (!state.session) return;
+                        setRecoveryError(undefined);
+                        setRecoveryRequest({
+                          inputSeq,
+                          expectedRevision: state.session.revision,
+                          expectedControlRevision: state.session.controlRevision,
+                          expectedPolicyRevision: state.session.policyRevision,
+                          expectedEventHead: state.eventHead
+                        });
+                      }
+                    : undefined
+                }
+                restoring={recovering ? recoveryRequest?.inputSeq : undefined}
+                restoreDisabled={!!state.liveRun || queuedInputs(state).length > 0}
                 onOpenSession={(id) => navigate(`/session/${id}`)}
               >
                 {user && sessionId && workflowExecutionId && state.connection !== 'revoked' ? (
@@ -523,7 +551,7 @@ function SessionPageContent() {
               ) : null}
             </div>
             <SessionComposerAdapter
-              key={sessionId ?? 'new'}
+              key={`${sessionId ?? 'new'}:${state.session?.recovery?.id ?? 'current'}`}
               scope={sessionId ? `session:${sessionId}` : 'new'}
               session={session}
               onSubmitted={() => setBottomRequest((request) => request + 1)}
@@ -540,7 +568,11 @@ function SessionPageContent() {
                       ? { text: launchPrompt, key: location.key }
                       : undefined
               }
-              locked={state.session?.lifecycle === 'archived' || state.connection === 'revoked'}
+              locked={
+                recovering ||
+                state.session?.lifecycle === 'archived' ||
+                state.connection === 'revoked'
+              }
               attachedTop={
                 user && state.connection !== 'revoked' && (questions.length || approvals.length) ? (
                   <InteractionDock
@@ -617,6 +649,49 @@ function SessionPageContent() {
           ) : null}
         </div>
       </section>
+      <Modal
+        title="回到此检查点？"
+        open={!!recoveryRequest}
+        okText="回到检查点"
+        cancelText="取消"
+        confirmLoading={recovering}
+        closable={!recovering}
+        mask={{ closable: !recovering }}
+        keyboard={!recovering}
+        cancelButtonProps={{ disabled: recovering }}
+        onCancel={() => {
+          if (!recovering) setRecoveryRequest(undefined);
+        }}
+        onOk={async () => {
+          if (!sessionId || !recoveryRequest || recoveryInFlight.current) return;
+          recoveryInFlight.current = true;
+          setRecovering(true);
+          setRecoveryError(undefined);
+          try {
+            await recoverSessionConversation(sessionId, recoveryRequest);
+            if (activeSession.current !== sessionId) return;
+            setRecoveryRequest(undefined);
+            setArtifactPrefill(undefined);
+            setAgentSelection({ locationKey: location.key, agent: undefined });
+            await session.refresh();
+            layout?.refreshHistory();
+          } catch (error) {
+            if (activeSession.current === sessionId) {
+              setRecoveryError(error instanceof Error ? error.message : '恢复未完成，请重试。');
+              await session.refresh();
+            }
+          } finally {
+            recoveryInFlight.current = false;
+            if (activeSession.current === sessionId) setRecovering(false);
+          }
+        }}
+      >
+        <p>
+          将回到这条消息发送前，移除当前对话中的这条消息及后续内容，并将原消息、附件引用和运行模式恢复到输入框。当前未发送的草稿会被替换。
+        </p>
+        <p>本次仅恢复对话和输入。文件、产物以及工具已经产生的影响不会撤销。</p>
+        {recoveryError ? <p role="alert">{recoveryError}</p> : null}
+      </Modal>
       <Modal
         title="重命名会话"
         open={editingTitle}

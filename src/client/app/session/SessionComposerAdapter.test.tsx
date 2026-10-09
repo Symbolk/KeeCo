@@ -1196,3 +1196,53 @@ it('keeps subsequent document requests scoped, and ordinary conversation resumes
   await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
   expect(submit.mock.calls[1]?.[0]).not.toHaveProperty('documentReferences');
 });
+
+it('restores checkpoint text, mode and real attachment views without sending, preserving edits on reload', async () => {
+  runtimeModes.current = runtimeModeCatalog([runtimeModeItem()]);
+  attachmentsApi.get.mockResolvedValue({
+    id: 'attachment-checkpoint',
+    name: 'original.pdf',
+    mediaType: 'application/pdf',
+    sizeBytes: 12,
+    status: 'ready'
+  });
+  get.mockResolvedValue({ items: [] });
+  const submit = okSubmit();
+  const hook = hookWith(submit, {
+    session: {
+      id: 's1',
+      recovery: {
+        id: 'recovery-one',
+        inputSeq: 2,
+        draft: {
+          text: '检查点输入',
+          attachmentVersionIds: ['attachment-checkpoint'],
+          runtimeMode: { id: 'mode-fast', revision: 'r1' }
+        }
+      }
+    }
+  });
+  localStorage.setItem('keeco.session.draft.user.new', '后来的草稿');
+  renderComposer(hook);
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe('检查点输入');
+  expect(await screen.findByText('original.pdf:ready')).toBeTruthy();
+  expect(loadSessionCapabilities('user', 'new').runtimeMode).toEqual({
+    id: 'mode-fast',
+    revision: 'r1'
+  });
+  expect(submit).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '我修改过的检查点输入' } });
+  cleanup();
+  renderComposer(hook);
+  expect((screen.getByLabelText('message') as HTMLTextAreaElement).value).toBe(
+    '我修改过的检查点输入'
+  );
+  await screen.findByText('original.pdf:ready');
+  fireEvent.click(screen.getByRole('button', { name: 'send' }));
+  await waitFor(() => expect(submit).toHaveBeenCalledOnce());
+  expect(submit.mock.calls[0]?.[0]).toMatchObject({
+    text: '我修改过的检查点输入',
+    runtimeMode: { id: 'mode-fast', revision: 'r1' },
+    attachments: [{ fileId: 'attachment-checkpoint' }]
+  });
+});

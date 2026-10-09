@@ -1,3 +1,4 @@
+import { itemInRecovery } from './recovery/model.js';
 import { membershipEvent } from './membership-events.js';
 import { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.js';
 import type { MembershipChangeAudit } from './ports.js';
@@ -1065,6 +1066,14 @@ export class InMemorySessionStore
     this.require(scope, sessionId);
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     return (this.core.items.get(sessionId) ?? [])
+      .filter(
+        (row) =>
+          !itemInRecovery(
+            this.core.sessions.get(sessionId)?.conversationRecovery,
+            row.payload,
+            row.throughSeq
+          )
+      )
       .filter(
         (row) =>
           (options?.itemIds === undefined || options.itemIds.includes(row.itemId)) &&

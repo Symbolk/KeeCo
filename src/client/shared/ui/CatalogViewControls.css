@@ -15,9 +15,13 @@
   color: var(--app-heading, #202024);
   font: inherit;
   font-size: 13px;
-  background: var(--app-surface, #fff);
-  border: 1px solid var(--app-border-soft, #e9e9ed);
+  background: transparent;
+  border: 0;
   border-radius: 8px;
+}
+
+.catalog-view-controls select:hover {
+  background: var(--app-surface-soft, #fafafa);
 }
 
 .catalog-view-controls button:focus-visible,

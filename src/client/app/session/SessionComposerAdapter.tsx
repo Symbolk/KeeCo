@@ -468,8 +468,7 @@ export default function SessionComposerAdapter({
   const choices = (pluginCatalog.data?.items ?? []).filter(
     (p) => p.selectable && p.installationHandle && p.installationControlVersion
   );
-  // A selection keeps the control version it was made against while any of
-  // that plugin's operations stays selected; drift is surfaced, never healed.
+  // Keep the selected operations; new runs follow the effective installation.
   const toggleOperation = (operationId: string, selected: boolean) => {
     const [installationId, ...parts] = operationId.split('|');
     const operation = parts.join('|');
@@ -623,13 +622,19 @@ export default function SessionComposerAdapter({
       );
     });
   const toolDrift =
+    Boolean(pluginCatalog.data) &&
     !pluginCatalog.isLoading &&
     !pluginCatalog.error &&
-    selectedPlugins.some(
-      (p) =>
-        choices.find((c) => c.installationHandle === p.installationId)
-          ?.installationControlVersion !== p.controlVersion
-    );
+    selectedPlugins.some((p) => {
+      const current = choices.find((c) => c.installationHandle === p.installationId);
+      return !current || p.operations.some((op) => !current.abilities.some((a) => a.id === op));
+    });
+  const currentPlugins = selectedPlugins.map((selection) => ({
+    ...selection,
+    controlVersion:
+      choices.find((item) => item.installationHandle === selection.installationId)
+        ?.installationControlVersion ?? selection.controlVersion
+  }));
 
   const openCatalogs = useCallback(() => setCatalogsWanted(true), []);
   const selectedSkillById = new Map(selectedSkills.map((entry) => [entry.skillId, entry]));
@@ -702,9 +707,6 @@ export default function SessionComposerAdapter({
       ...choices.flatMap((p) =>
         p.abilities.map((ability, index) => {
           const id = `${p.installationHandle}|${ability.id}`;
-          const selection = selectedPlugins.find(
-            (entry) => entry.installationId === p.installationHandle
-          );
           const selected = selectedOperationIds.has(id);
           return {
             id,
@@ -715,24 +717,27 @@ export default function SessionComposerAdapter({
               [ability.effect ? toolEffectLabels[ability.effect] : undefined, p.summary]
                 .filter(Boolean)
                 .join(' · ') || undefined,
-            selected,
-            warning:
-              selected && selection?.controlVersion !== p.installationControlVersion
-                ? '工具配置已变更，请移除后重新选择'
-                : undefined
+            selected
           };
         })
       ),
-      ...selectedPlugins
-        .filter((entry) => !choices.some((p) => p.installationHandle === entry.installationId))
-        .flatMap((entry) =>
-          entry.operations.map((operation) => ({
+      ...selectedPlugins.flatMap((entry) =>
+        entry.operations
+          .filter(
+            (operation) =>
+              !choices.some(
+                (p) =>
+                  p.installationHandle === entry.installationId &&
+                  p.abilities.some((ability) => ability.id === operation)
+              )
+          )
+          .map((operation) => ({
             id: `${entry.installationId}|${operation}`,
             name: operation,
             selected: true,
             warning: toolCatalogReady ? '该工具已不可用，请移除' : undefined
           }))
-        )
+      )
     ]
   };
 
@@ -915,7 +920,7 @@ export default function SessionComposerAdapter({
       kind: sendMode,
       ...(sendMode === 'advance'
         ? {
-            plugins: documentReferences.length ? [] : selectedPlugins,
+            plugins: documentReferences.length ? [] : currentPlugins,
             executionOptions: agentId
               ? { approvalMode: executionOptions.approvalMode }
               : submittedExecutionOptions
@@ -1126,7 +1131,7 @@ export default function SessionComposerAdapter({
             ) : null}
             {toolDrift ? (
               <p className="sess-notice" role="alert">
-                所选工具已变更，请重新选择
+                所选工具或操作当前不可用，请检查是否已启用
               </p>
             ) : null}
             {agents.error ? (

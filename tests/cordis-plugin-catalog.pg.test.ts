@@ -18,6 +18,8 @@ import {
   cordisPluginAuthority
 } from '../apps/api/src/cordis-native-text.js';
 import { registerCollaborationPluginRoutes } from '../apps/api/src/collaboration-plugins.js';
+import { resolveSessionPlugins } from '../apps/api/src/cordis-session-binding.js';
+import { nativeExecutorResolver } from '../apps/api/src/cordis-native-executor.js';
 import { registerPluginMarketLifecycle } from '../apps/api/src/plugin-market-lifecycle.js';
 import { registerAgentPluginRoutes } from '../apps/api/src/agent-plugins.js';
 import {
@@ -128,6 +130,56 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
       });
     return { pool, database, root, runtime, lifecycle, installation, catalog };
   }
+
+  it('follows the effective installation for new session inputs without expanding selected operations', async () => {
+    const s = await setup();
+    const options = { pool: s.pool, lifecycle: s.lifecycle, bootstrap: s.runtime.harness };
+    const targets = [createPluginTarget([], undefined, [nativeExecutorResolver(options)])];
+    const principal = {
+      tenantId: 'local',
+      workspaceId: 'default',
+      subject: { kind: 'user' as const, id: 'reader' },
+      source: 'http-session' as const,
+      delegatedBy: null
+    };
+    const before = (await s.lifecycle.store.findInstallation('local', s.installation.id))!;
+    const selection = {
+      installationId: before.id,
+      controlVersion: before.effectiveVersion ?? before.controlVersion,
+      operations: ['text.normalize']
+    };
+    const original = await resolveSessionPlugins(options, targets, principal, [selection]);
+    await s.lifecycle.service.configure({
+      tenantId: 'local',
+      installationId: before.id,
+      expectedControlVersion: before.controlVersion,
+      idempotencyKey: 'session-update',
+      configurationAsset: '- id: keeco-text-tools\n  config:\n    casing: upper\n'
+    });
+    const current = (await s.lifecycle.store.findInstallation('local', before.id))!;
+    const updated = await resolveSessionPlugins(options, targets, principal, [selection]);
+    expect(updated[0]?.plugin?.installationControlVersion).toBe(current.effectiveVersion);
+    expect(updated[0]?.publicationId).not.toBe(original[0]?.publicationId);
+    expect(updated[0]?.operations).toEqual(['text.normalize']);
+    expect(original[0]?.plugin?.installationControlVersion).toBe(selection.controlVersion);
+    await expect(
+      resolveSessionPlugins(options, targets, principal, [
+        { ...selection, operations: ['removed.operation'] }
+      ])
+    ).rejects.toThrow('unavailable');
+    await expect(
+      resolveSessionPlugins(options, targets, { ...principal, tenantId: 'other' }, [selection])
+    ).rejects.toThrow('unavailable');
+    await s.lifecycle.service.disable({
+      tenantId: 'local',
+      installationId: before.id,
+      expectedControlVersion: current.controlVersion,
+      idempotencyKey: 'session-disable'
+    });
+    await expect(resolveSessionPlugins(options, targets, principal, [selection])).rejects.toThrow(
+      'unavailable'
+    );
+  });
 
   it('lists actual core plugins and native entries; excludes protocol packages and metadata-only rows', async () => {
     const s = await setup();

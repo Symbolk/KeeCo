@@ -22,6 +22,7 @@ import { useState, type ReactNode } from 'react';
 import './pluginVisual.css';
 
 const categories: Record<string, string> = {
+  runtime: '系统能力',
   model: '模型',
   planner: '规划',
   agent: '智能体',
@@ -45,6 +46,7 @@ const categories: Record<string, string> = {
 };
 
 const glyphs = {
+  runtime: Layers,
   model: Sparkles,
   planner: Compass,
   agent: Bot,

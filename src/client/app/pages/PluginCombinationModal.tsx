@@ -285,7 +285,7 @@ function DirectCollaborationPluginDirectory({
                 key={plugin.id}
                 item={executionPluginCatalogItemData(
                   plugin,
-                  plugin.selectable ? '工具已就绪' : 'Cordis 已装载'
+                  plugin.selectable ? '工具已就绪' : '已启用'
                 )}
               />
             ))}

@@ -142,7 +142,9 @@ export default function DesktopHome({
   const [pluginsOpen, setPluginsOpen] = useState(false);
   const [pluginSelection, setPluginSelection] = useState<PluginCombinationView>();
   const pluginCombination = pluginSelection ?? {
-    collaborationPluginIds: defaults.pluginIds,
+    // Legacy collaboration defaults contain catalog IDs, not installed
+    // capabilities. Direct sessions discover their tools through the runtime.
+    collaborationPluginIds: [],
     agentOverrides: []
   };
   const [capabilityMode, setCapabilityMode] = useState<'auto' | 'manual'>('auto');
@@ -239,7 +241,7 @@ export default function DesktopHome({
       return;
     }
     if (sendingRef.current) return;
-    if (pluginCombination.agentOverrides.length) {
+    if (participants.length && pluginCombination.agentOverrides.length) {
       // Structural, not pending work: an installed agent's publication owns
       // its plugin set, so per-agent plugin overrides cannot apply — the
       // server refuses them for agent-bound runs by design. Session-level
@@ -253,14 +255,14 @@ export default function DesktopHome({
     setSending(true);
     setSendError(undefined);
     try {
-      const selected = pluginCombination.collaborationPluginIds;
+      const selected = participants.length ? pluginCombination.collaborationPluginIds : [];
       const catalog = selected.length
         ? await apiGet<{ items: ExecutionPluginCatalogItemView[] }>('/api/v1/session-plugins')
         : { items: [] };
       const plugins = selected.map((id) => {
         const item = catalog.items.find((entry) => entry.id === id);
         if (!item?.selectable || !item.installationHandle || !item.installationControlVersion)
-          throw new Error('所选插件已变更或不可用，请重新选择。');
+          throw new Error(`${item?.name ?? '所选插件'}当前不可用，请检查是否已启用。`);
         return {
           installationId: item.installationHandle,
           controlVersion: item.installationControlVersion,

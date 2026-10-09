@@ -178,6 +178,28 @@ afterEach(() => {
 });
 
 describe('application desktop', () => {
+  it('starts direct sessions with runtime capabilities despite obsolete saved plugin IDs', async () => {
+    localStorage.setItem(
+      'tlaic.app.collaboration-defaults',
+      JSON.stringify({
+        pluginIds: ['obsolete-plugin-catalog-id'],
+        permission: 'always_ask'
+      })
+    );
+    setup();
+    fireEvent.change(screen.getByRole('textbox', { name: '桌面消息输入' }), {
+      target: { value: '帮我查找资料' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: '发送' }));
+    await screen.findByLabelText('会话交接');
+    expect(mocks.handoff).toHaveBeenCalledWith(
+      '帮我查找资料',
+      expect.objectContaining({
+        plugins: [],
+        executionOptions: expect.objectContaining({ approvalMode: 'always_ask' })
+      })
+    );
+  });
   it.each(['web', 'macos', 'windows'])(
     'keeps unopened applications off the signed-in %s desktop',
     (style) => {

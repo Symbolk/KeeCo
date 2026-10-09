@@ -231,11 +231,13 @@ describe('desktop application windows', () => {
   it('keeps multiple desktop windows visible, raises the selected window and retains drafts', async () => {
     const router = setup('/knowledge');
     const knowledge = await screen.findByRole('region', { name: '知识库窗口' });
+    fireEvent.click(within(knowledge).getByRole('button', { name: '还原窗口' }));
     const editor = screen.getByRole('textbox', { name: '知识库草稿' }) as HTMLInputElement;
     fireEvent.change(editor, { target: { value: '并排保留的草稿' } });
     await act(async () => {
       await router.navigate('/settings');
     });
+    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
     const settings = screen.getByRole('region', { name: '系统设置窗口' });
     expect(knowledge.hidden).toBe(false);
     expect(settings.hidden).toBe(false);
@@ -270,9 +272,11 @@ describe('desktop application windows', () => {
   it('raises a background application when its maximize control is used', async () => {
     const router = setup('/knowledge');
     const knowledge = await screen.findByRole('region', { name: '知识库窗口' });
+    fireEvent.click(within(knowledge).getByRole('button', { name: '还原窗口' }));
     await act(async () => {
       await router.navigate('/settings');
     });
+    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
     fireEvent.click(within(knowledge).getByRole('button', { name: '最大化窗口' }));
     expect(router.state.location.pathname).toBe('/knowledge');
     expect(knowledge.dataset.windowState).toBe('maximized');
@@ -288,6 +292,7 @@ describe('desktop application windows', () => {
     fireEvent.click(screen.getByRole('button', { name: '收起系统设置窗口' }));
     expect(router.state.location.pathname).toBe('/knowledge');
     expect(screen.getByRole('textbox', { name: '知识库草稿' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
     expect(screen.getByRole('region', { name: '系统设置最小化卡片' })).toBeTruthy();
   });
 
@@ -321,7 +326,7 @@ describe('desktop application windows', () => {
     });
     expect(screen.getByRole('textbox', { name: '知识库草稿' })).toBe(editor);
     expect(editor.value).toBe('自己的工作内容');
-    expect(screen.getByRole('textbox', { name: '桌面消息输入' })).toBeTruthy();
+    expect(screen.queryByRole('textbox', { name: '桌面消息输入' })).toBeNull();
   });
 
   it.each(['ios', 'android'])(
@@ -347,6 +352,7 @@ describe('desktop application windows', () => {
   );
   it('enables UX sizing without a toolbar and preserves the mounted business editor', async () => {
     setup('/knowledge', true);
+    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
     const input = await screen.findByRole('textbox', { name: '知识库草稿' });
     fireEvent.change(input, { target: { value: '保留真实编辑状态' } });
     expect(screen.queryByRole('switch', { name: '窗口实验' })).toBeNull();
@@ -380,8 +386,9 @@ describe('desktop application windows', () => {
     expect(screen.getByRole('textbox', { name: '知识库草稿' })).toBe(input);
     expect((input as HTMLInputElement).value).toBe('保留真实编辑状态');
   });
-  it('enables shared resizing in production without an experiment toolbar', async () => {
+  it('enables shared resizing after restoring the default maximized window', async () => {
     setup('/knowledge');
+    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
     await screen.findByRole('textbox', { name: '知识库草稿' });
     expect(screen.queryByRole('switch', { name: '窗口实验' })).toBeNull();
     expect(screen.getByRole('button', { name: '调整窗口右边缘' })).toBeTruthy();
@@ -456,10 +463,11 @@ describe('desktop application windows', () => {
       setup('/knowledge');
       const panel = await screen.findByRole('region', { name: '知识库窗口' });
       const titlebar = panel.querySelector('.desktop-window-titlebar')!;
-      fireEvent.doubleClick(titlebar);
       expect(panel.className).toContain('is-maximized');
       fireEvent.doubleClick(titlebar);
       expect(panel.className).not.toContain('is-maximized');
+      fireEvent.doubleClick(titlebar);
+      expect(panel.className).toContain('is-maximized');
     }
   );
   it('keeps the macOS app dock available to open and restore running applications', async () => {
@@ -470,6 +478,9 @@ describe('desktop application windows', () => {
     expect(within(dock).queryByRole('button', { name: '打开会话' })).toBeNull();
     const knowledge = within(dock).getByRole('button', { name: '打开知识库' });
     fireEvent.click(knowledge);
+    expect(screen.getByRole('region', { name: '知识库窗口' }).dataset.windowState).toBe(
+      'maximized'
+    );
     fireEvent.change(await screen.findByRole('textbox', { name: '知识库草稿' }), {
       target: { value: '从应用栏恢复的草稿' }
     });
@@ -495,6 +506,7 @@ describe('desktop application windows', () => {
     fireEvent.change(await screen.findByRole('textbox', { name: '任务草稿' }), {
       target: { value: '任务草稿' }
     });
+    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '桌面应用栏' })).getByRole('button', {
         name: '打开知识库'
@@ -505,6 +517,7 @@ describe('desktop application windows', () => {
     ).toBe('尚未保存的知识草稿');
     expect(screen.getByLabelText('知识库地址').textContent).toBe('/knowledge');
     expect(screen.queryByRole('textbox', { name: '任务草稿' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '还原窗口' }));
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '桌面应用栏' })).getByRole('button', {
         name: '打开自动化任务'
@@ -518,7 +531,6 @@ describe('desktop application windows', () => {
     setup('/knowledge?id=first');
     const panel = await screen.findByRole('region', { name: '知识库窗口' });
     expect(screen.getByLabelText('知识库地址').textContent).toBe('/knowledge?id=first');
-    fireEvent.click(screen.getByRole('button', { name: '最大化窗口' }));
     expect(panel.className).toContain('is-maximized');
     expect(screen.queryByRole('navigation', { name: '桌面应用栏' })).toBeNull();
     expect(screen.queryByRole('main', { name: '桌面' })).toBeNull();
@@ -542,7 +554,7 @@ describe('desktop application windows', () => {
         name: '打开知识库'
       })
     );
-    expect(panel.className).not.toContain('is-maximized');
+    expect(panel.className).toContain('is-maximized');
     expect((screen.getByRole('textbox', { name: '知识库草稿' }) as HTMLInputElement).value).toBe(
       '保留内容'
     );

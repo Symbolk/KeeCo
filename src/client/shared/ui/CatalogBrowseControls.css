@@ -1,5 +1,6 @@
 .catalog-browse-controls {
   display: grid;
+  flex: none;
   gap: 12px;
   width: 100%;
   min-width: 0;
@@ -54,6 +55,13 @@
 
 .catalog-browse-controls__search input::placeholder {
   color: var(--app-muted, #8b8b95);
+}
+
+/* The enclosing search field owns the focus indicator, including when the
+   application's global keyboard-focus rules apply to the input. */
+.catalog-browse-controls .catalog-browse-controls__search input:focus-visible {
+  outline: none;
+  box-shadow: none;
 }
 
 .catalog-browse-controls__actions {

@@ -623,21 +623,26 @@ describe('unified session composer', () => {
     get.mockResolvedValue({ items: [{ ...plugin, installationControlVersion: 2 }] });
     await client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
-    expect(await screen.findByText('所选工具已变更，请重新选择')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '移除工具 转换为大写' }).title).toBe(
-      '工具配置已变更，请移除后重新选择'
-    );
+    expect(screen.queryByText('所选工具已变更，请重新选择')).toBeNull();
+    expect(screen.getByRole('button', { name: '移除工具 转换为大写' }).title).toBe('');
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '下一次转换' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() =>
       expect(submit).toHaveBeenLastCalledWith(
         expect.objectContaining({
           plugins: [
-            { installationId: 'installed-text-tools', controlVersion: 1, operations: ['uppercase'] }
+            { installationId: 'installed-text-tools', controlVersion: 2, operations: ['uppercase'] }
           ]
         })
       )
     );
+    get.mockResolvedValue({ items: [{ ...plugin, installationControlVersion: 3, abilities: [] }] });
+    await client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
+    expect(await screen.findByText('所选工具或操作当前不可用，请检查是否已启用')).toBeTruthy();
+    // A removed operation stays visible and removable instead of disappearing
+    // from the UI while its stale authorization remains in the draft.
+    fireEvent.click(screen.getByRole('button', { name: '移除工具 uppercase' }));
+    expect(screen.queryByText('所选工具或操作当前不可用，请检查是否已启用')).toBeNull();
     client.clear();
   });
 

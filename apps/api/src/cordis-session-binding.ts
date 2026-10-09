@@ -23,13 +23,15 @@ export async function resolveSessionPlugins(
     if (
       !owned ||
       !native ||
-      (owned.installation.effectiveVersion ?? owned.installation.controlVersion) !==
-        selection.controlVersion ||
+      native.generation.id !== owned.generation.id ||
       !selection.operations.length ||
       new Set(selection.operations).size !== selection.operations.length ||
       selection.operations.some((op) => !native.operations.some((v) => v.name === op))
     )
-      throw new Error('Native plugin selection changed');
+      throw new Error('Native plugin or selected operation unavailable');
+    // New runs follow the installation's effective version. The browser's
+    // observed controlVersion may predate an update; it is not a version pin.
+    // The resulting binding seals this generation for the lifetime of the run.
     const capabilityId = `plugin.${nativePluginKey(selection.installationId)}`;
     const capability = targets.map((t) => t.describeCapability?.(capabilityId)).find(Boolean);
     if (!capability) throw new Error('Native plugin executor unavailable');

@@ -103,7 +103,7 @@ function synchronize(windows: ApplicationWindow[], location: Location): Applicat
         contentKey,
         history: [],
         forwardHistory: [],
-        maximized: maximizeRequested,
+        maximized: true,
         minimized: false,
         x: Math.min(windows.length, 4) * 18,
         y: Math.min(windows.length, 4) * 18
@@ -276,10 +276,14 @@ export default function DesktopWorkspace({
     );
   }, [location, user]);
 
-  function activate(item: ApplicationWindow) {
+  function activate(item: ApplicationWindow, maximize = false) {
     navigate(
       { pathname: item.location.pathname, search: item.location.search, hash: item.location.hash },
-      { state: item.location.state }
+      {
+        state: maximize
+          ? { ...item.location.state, desktopWindowMaximized: true }
+          : item.location.state
+      }
     );
     setSwitcherOpen(false);
   }
@@ -592,7 +596,7 @@ export default function DesktopWorkspace({
                   catalogPreview: uxReview,
                   activateApplication: (id, fallback) => {
                     const running = windows.find((window) => window.id === id);
-                    if (running) activate(running);
+                    if (running) activate(running, true);
                     else navigate(fallback);
                   },
                   foreground: item.id === activeId,
@@ -655,7 +659,7 @@ export default function DesktopWorkspace({
                   aria-label={`打开${application.name}`}
                   aria-pressed={activeId === application.id}
                   className={running ? 'is-running' : ''}
-                  onClick={() => (running ? activate(running) : navigate(application.href))}
+                  onClick={() => (running ? activate(running, true) : navigate(application.href))}
                 >
                   <ApplicationGlyph application={application} />
                   <span>{application.name}</span>
@@ -689,7 +693,7 @@ export default function DesktopWorkspace({
               <div key={application.id} className="workspace-application-choice">
                 <button
                   onClick={() => {
-                    if (running) activate(running);
+                    if (running) activate(running, true);
                     else {
                       navigate(application.href);
                       setSwitcherOpen(false);

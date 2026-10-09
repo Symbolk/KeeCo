@@ -27,7 +27,8 @@ afterEach(async () => {
 export async function fixture(
   pg: boolean,
   principal = 'owner',
-  runRole: 'root' | 'child' = 'root'
+  runRole: 'root' | 'child' = 'root',
+  migrationThroughVersion?: string
 ) {
   let clock = new Date('2026-10-01T00:00:00Z');
   const now = () => clock;
@@ -46,7 +47,7 @@ export async function fixture(
         await database.end();
       }
     });
-    await migrate(pool, 'migrations', schema);
+    await migrate(pool, 'migrations', schema, { throughVersion: migrationThroughVersion });
   }
   const store = pool ? new PgSessionStore(pool) : new InMemorySessionStore(core);
   const admission = pool ? new PgSessionAdmission(pool) : new InMemorySessionAdmission(core);

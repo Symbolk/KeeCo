@@ -21,7 +21,7 @@ vi.mock('@tlaic/shared/api', async (original) => ({
 }));
 vi.mock('@tlaic/shared/hooks', async (original) => ({
   ...(await original<typeof import('@tlaic/shared/hooks')>()),
-  useAaasAgents: () => ({
+  useAgentCatalog: () => ({
     data: mocks.agents,
     isLoading: false
   }),

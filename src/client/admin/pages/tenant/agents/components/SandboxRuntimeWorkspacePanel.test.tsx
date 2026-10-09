@@ -1,13 +1,13 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type {
-  AaaSAvailableGrant,
+  AvailableAgentGrant,
   AgentExecutionResultView,
   AgentExecutionView,
   AgentLaunchResult
 } from '@tlaic/shared/api';
 
-const grant: AaaSAvailableGrant = {
+const grant: AvailableAgentGrant = {
   grant: {
     grantId: 'grant-1',
     tenantId: 'tenant-1',

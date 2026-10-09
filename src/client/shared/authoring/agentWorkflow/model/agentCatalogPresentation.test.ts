@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AaaSAvailableGrant } from '@tlaic/shared/api';
+import type { AvailableAgentGrant } from '@tlaic/shared/api';
 import {
   agentMatchesKeyword,
   presentAgentAuthorization,
@@ -63,7 +63,7 @@ describe('agentCatalogPresentation', () => {
         status: 'published',
         publishedAt: '2026-01-01T00:00:00Z'
       }
-    } satisfies AaaSAvailableGrant;
+    } satisfies AvailableAgentGrant;
     expect(presentAgentAuthorization('agent-a', [grant])).toEqual({
       label: '已授权',
       color: 'success',

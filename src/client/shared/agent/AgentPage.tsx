@@ -43,7 +43,7 @@ import { ApiError, isAbortError, setActiveTenantScope } from '../api';
 import { useCurrentUser } from '../auth';
 import { splitThinkTaggedContent } from '../api/thinkTags';
 import {
-  useAaasAgents,
+  useAgentCatalog,
   useAgentConversation,
   useAgentConversations,
   useAgentRuntimeConfig,
@@ -1221,7 +1221,7 @@ export default function AgentPage({
   // Employee surface only: the conversation switcher lists enabled tenant
   // agents inline in the composer tool menu. Studio preview keeps its host
   // authoring scope and never loads the tenant agent directory.
-  const tenantAgentsQuery = useAaasAgents(undefined, {
+  const tenantAgentsQuery = useAgentCatalog(undefined, {
     enabled: Boolean(runtimeExecution) && !studioPreview
   });
   const switchableAgents = useMemo(

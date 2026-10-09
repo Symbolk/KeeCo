@@ -24,7 +24,7 @@ const tenant = {
 const refetchTasks = vi.fn();
 
 vi.mock('@tlaic/shared/hooks', () => ({
-  useAaasAgents: () => ({
+  useAgentCatalog: () => ({
     data: [{ id: 'agent-existing', name: '验收执行智能体', status: 'enabled' }],
     isLoading: false
   }),

@@ -2,7 +2,7 @@ import { App, Button, Form, Input, Modal, QRCode, Select } from 'antd';
 import { QrCode } from 'lucide-react';
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
-import { useCreateAaasAgentRequest } from '@tlaic/shared/hooks';
+import { useSubmitFeedback } from '@tlaic/shared/hooks';
 
 type PlatformFeedbackVariant = 'card' | 'host';
 
@@ -51,7 +51,7 @@ export default function PlatformFeedback({
   const { message } = App.useApp();
   const [form] = Form.useForm<PlatformFeedbackForm>();
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
-  const createFeedback = useCreateAaasAgentRequest();
+  const createFeedback = useSubmitFeedback();
   const platformExperienceUrl = getPlatformExperienceUrl(location.pathname, location.search);
   const controlled = typeof open === 'boolean';
   const modalOpen = controlled ? open : uncontrolledOpen;
@@ -167,7 +167,7 @@ export default function PlatformFeedback({
         <strong>平台功能反馈</strong>
         <span>扫码体验平台并反馈产品建议。</span>
         <Button
-          className="aaas-soft-button app-feedback-button"
+          className="app-soft-button app-feedback-button"
           icon={<QrCode size={15} />}
           onClick={openModal}
         >

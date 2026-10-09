@@ -2,12 +2,12 @@
 import { App } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AaaSReleaseProjection } from '@tlaic/shared/api';
+import type { AgentReleaseProjection } from '@tlaic/shared/api';
 
 const mocks = vi.hoisted(() => ({
   create: vi.fn(),
   refetch: vi.fn(),
-  query: { data: [] as AaaSReleaseProjection[], error: null as Error | null, isLoading: false }
+  query: { data: [] as AgentReleaseProjection[], error: null as Error | null, isLoading: false }
 }));
 vi.mock('@tlaic/shared/hooks', () => ({
   useAgentReleaseCatalog: () => ({ ...mocks.query, refetch: mocks.refetch }),
@@ -16,7 +16,7 @@ vi.mock('@tlaic/shared/hooks', () => ({
 }));
 import { AgentGrantCreatePanel } from './AgentGrantCreatePanel';
 
-const release: AaaSReleaseProjection = {
+const release: AgentReleaseProjection = {
   releaseId: 'release-1',
   agentId: 'agent-1',
   revisionId: 'revision-1',

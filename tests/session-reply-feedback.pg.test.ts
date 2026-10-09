@@ -65,7 +65,7 @@ suite('durable reply feedback (isolated PostgreSQL)', () => {
       expect(
         (
           await h.pool!.query(
-            "SELECT count(*) FROM aaas_agent_requests WHERE source='session-reply-feedback/v1'"
+            "SELECT count(*) FROM feedback_records WHERE source='session-reply-feedback/v1'"
           )
         ).rows[0].count
       ).toBe('1');
@@ -180,7 +180,7 @@ suite('durable reply feedback (isolated PostgreSQL)', () => {
       expect(
         (
           await h.pool!.query(
-            "SELECT count(*) FROM aaas_agent_requests WHERE source='session-reply-feedback/v1'"
+            "SELECT count(*) FROM feedback_records WHERE source='session-reply-feedback/v1'"
           )
         ).rows[0].count
       ).toBe('0');

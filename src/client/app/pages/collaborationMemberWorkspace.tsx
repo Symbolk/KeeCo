@@ -1,5 +1,5 @@
 import { Dropdown, Empty, Select, Skeleton } from 'antd';
-import type { AaasAgentView, CollaboratorView, MatterView, UserDTO } from '@tlaic/shared/api';
+import type { AgentCatalogView, CollaboratorView, MatterView, UserDTO } from '@tlaic/shared/api';
 import {
   CatalogBrowseControls,
   CatalogItem,
@@ -70,7 +70,7 @@ export function CollaborationMemberWorkspace({
   collaborationId?: string;
   members?: CollaboratorView[];
   membersLoading?: boolean;
-  agentsById: ReadonlyMap<string, AaasAgentView>;
+  agentsById: ReadonlyMap<string, AgentCatalogView>;
   users: UserDTO[];
   currentUserId?: string;
   currentUserName?: string;

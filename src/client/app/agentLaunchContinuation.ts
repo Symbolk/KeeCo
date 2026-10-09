@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import type { AaasAgentView, AgentLaunchContext } from '@tlaic/shared/api';
+import type { AgentCatalogView, AgentLaunchContext } from '@tlaic/shared/api';
 
 const agentLaunchContinuationTtlMs = 30_000;
 
@@ -70,7 +70,7 @@ export function removeAgentLaunchContinuation(state: unknown): unknown {
 
 export function matchesAgentLaunchContinuation(
   continuation: AgentLaunchContinuation | undefined,
-  agent: Pick<AaasAgentView, 'id' | 'tenantAgentId'> | undefined
+  agent: Pick<AgentCatalogView, 'id' | 'tenantAgentId'> | undefined
 ): boolean {
   if (!continuation || !agent) return false;
   return continuation.agentId === agent.id || continuation.agentId === agent.tenantAgentId;

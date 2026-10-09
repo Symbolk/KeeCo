@@ -598,7 +598,7 @@
   :where(
     .app-console-nav-item,
     .app-mobile-nav-link,
-    .aaas-filter-button,
+    .market-filter-button,
     .core-module-left-rail button,
     .usage-side-nav-item,
     .profile-side-nav-item,
@@ -616,8 +616,8 @@
     .app-console-nav-item-active,
     .app-mobile-nav-link:hover,
     .app-mobile-nav-link-active,
-    .aaas-filter-button:hover,
-    .aaas-filter-button-active,
+    .market-filter-button:hover,
+    .market-filter-button-active,
     .core-module-left-rail button:hover,
     .core-module-rail-active,
     .usage-side-nav-item:hover,
@@ -636,7 +636,7 @@
 .self-theme
   :where(
     .app-console-nav-item-active,
-    .aaas-filter-button-active,
+    .market-filter-button-active,
     .core-module-rail-active,
     .usage-side-nav-item-active,
     .profile-side-nav-item-active
@@ -673,7 +673,7 @@
 
 .self-theme
   :where(
-    .aaas-left-rail,
+    .market-left-rail,
     .core-module-left-rail,
     .usage-left-rail,
     .profile-side-panel,
@@ -714,9 +714,9 @@
     .core-module-left-card,
     .core-module-catalog,
     .core-module-catalog-card,
-    .aaas-demand-card,
-    .aaas-agent-card,
-    .aaas-featured-agent-entry,
+    .market-demand-card,
+    .market-agent-card,
+    .market-featured-agent-entry,
     .agent-chat-composer-inner
   ) {
   background: var(--app-surface);
@@ -726,7 +726,7 @@
 }
 
 .self-theme
-  :where(.aaas-category-tabs button, .core-module-filter-row button, .aaas-hot-searches button) {
+  :where(.market-category-tabs button, .core-module-filter-row button, .market-hot-searches button) {
   min-height: 32px;
   padding: 0 12px;
   color: var(--app-muted);
@@ -738,11 +738,11 @@
 
 .self-theme
   :where(
-    .aaas-category-tabs button:hover,
-    .aaas-category-tab-active,
+    .market-category-tabs button:hover,
+    .market-category-tab-active,
     .core-module-filter-row button:hover,
     .core-module-filter-active,
-    .aaas-hot-searches button:hover
+    .market-hot-searches button:hover
   ) {
   color: var(--app-primary);
   background: var(--app-primary-soft);
@@ -1004,9 +1004,9 @@
     .core-module-left-card,
     .core-module-catalog,
     .core-module-catalog-card,
-    .aaas-demand-card,
-    .aaas-agent-card,
-    .aaas-featured-agent-entry,
+    .market-demand-card,
+    .market-agent-card,
+    .market-featured-agent-entry,
     .agent-chat-composer-inner,
     .agent-collaboration-panel,
     .usage-right-rail,
@@ -1019,7 +1019,7 @@
 
 .self-theme.theme-dark
   :where(
-    .aaas-left-rail,
+    .market-left-rail,
     .core-module-left-rail,
     .usage-left-rail,
     .profile-side-panel,
@@ -1055,8 +1055,8 @@
     .app-console-nav-item-active,
     .app-mobile-nav-link:hover,
     .app-mobile-nav-link-active,
-    .aaas-filter-button:hover,
-    .aaas-filter-button-active,
+    .market-filter-button:hover,
+    .market-filter-button-active,
     .core-module-left-rail button:hover,
     .core-module-rail-active,
     .usage-side-nav-item:hover,
@@ -1736,14 +1736,14 @@
   overflow: visible;
 }
 
-.app-header-shell :where(.aaas-page, .core-module-page, .profile-center-page, .usage-center-page) {
+.app-header-shell :where(.market-page, .core-module-page, .profile-center-page, .usage-center-page) {
   height: auto;
   min-height: calc(100dvh - var(--app-header-height));
   align-items: start;
   overflow: visible;
 }
 
-.app-header-shell :where(.aaas-main, .core-module-main, .profile-main-column, .usage-main-column) {
+.app-header-shell :where(.market-main, .core-module-main, .profile-main-column, .usage-main-column) {
   overflow: visible;
   overscroll-behavior: auto;
 }
@@ -1769,7 +1769,7 @@
   }
 
   .app-header-shell
-    :where(.aaas-page, .core-module-page, .profile-center-page, .usage-center-page) {
+    :where(.market-page, .core-module-page, .profile-center-page, .usage-center-page) {
     height: 100%;
     min-height: 0;
     align-items: stretch;
@@ -1777,7 +1777,7 @@
   }
 
   .app-header-shell
-    :where(.aaas-main, .core-module-main, .profile-main-column, .usage-main-column) {
+    :where(.market-main, .core-module-main, .profile-main-column, .usage-main-column) {
     min-height: 0;
     max-height: 100%;
     overflow-x: hidden;
@@ -1789,8 +1789,8 @@
 
   .app-header-shell
     :where(
-      .aaas-left-rail,
-      .aaas-right-rail,
+      .market-left-rail,
+      .market-right-rail,
       .core-module-left-rail,
       .core-module-right-rail,
       .profile-side-panel,
@@ -1808,7 +1808,7 @@
 
 .self-theme
   :where(
-    .aaas-left-rail .aaas-filter-button,
+    .market-left-rail .market-filter-button,
     .core-module-left-rail button,
     .usage-side-nav-item,
     .profile-side-nav-item,
@@ -1825,8 +1825,8 @@
 
 .self-theme
   :where(
-    .aaas-left-rail .aaas-filter-button:hover,
-    .aaas-left-rail .aaas-filter-button-active,
+    .market-left-rail .market-filter-button:hover,
+    .market-left-rail .market-filter-button-active,
     .core-module-left-rail button:hover,
     .core-module-left-rail .core-module-rail-active,
     .usage-side-nav-item:hover,
@@ -1843,7 +1843,7 @@
 
 .self-theme
   :where(
-    .aaas-left-rail .aaas-filter-button-active,
+    .market-left-rail .market-filter-button-active,
     .core-module-left-rail .core-module-rail-active,
     .usage-side-nav-item-active,
     .profile-side-nav-item-active,
@@ -1863,30 +1863,30 @@
   box-shadow: none;
 }
 
-/* AaaS is a single-column Pro page; do not reserve left/right rails. */
+/* Market is a single-column Pro page; do not reserve left/right rails. */
 @media (min-width: 1281px) {
-  .self-theme .aaas-page {
+  .self-theme .market-page {
     grid-template-columns: none;
   }
 }
 
 @media (min-width: 901px) and (max-width: 1280px) {
-  .self-theme .aaas-page {
+  .self-theme .market-page {
     grid-template-columns: none;
   }
 }
 
-.app-header-shell .aaas-page {
+.app-header-shell .market-page {
   gap: 0;
   padding: var(--app-page-padding-y) var(--app-page-padding-x);
 }
 
-.app-header-shell .aaas-main,
-.app-header-shell .aaas-right-rail {
+.app-header-shell .market-main,
+.app-header-shell .market-right-rail {
   padding-block: var(--app-page-padding-y) calc(var(--app-page-padding-y) + 16px);
 }
 
-.self-theme .aaas-left-rail {
+.self-theme .market-left-rail {
   gap: 10px;
   align-self: stretch;
   height: 100%;
@@ -1898,7 +1898,7 @@
   box-shadow: none;
 }
 
-.self-theme .aaas-left-rail .aaas-rail-section {
+.self-theme .market-left-rail .market-rail-section {
   display: grid;
   gap: 10px;
   padding: 0 0 18px;
@@ -1909,15 +1909,15 @@
   box-shadow: none;
 }
 
-.self-theme .aaas-left-rail .aaas-rail-section:first-child {
+.self-theme .market-left-rail .market-rail-section:first-child {
   padding-top: 0;
 }
 
-.self-theme .aaas-left-rail .aaas-rail-section:last-of-type {
+.self-theme .market-left-rail .market-rail-section:last-of-type {
   border-bottom: 0;
 }
 
-.self-theme .aaas-left-rail .aaas-rail-section > strong {
+.self-theme .market-left-rail .market-rail-section > strong {
   display: flex;
   align-items: center;
   min-height: 18px;
@@ -1929,13 +1929,13 @@
   line-height: 1.2;
 }
 
-.self-theme .aaas-left-rail .aaas-rail-list {
+.self-theme .market-left-rail .market-rail-list {
   display: grid;
   gap: 2px;
   min-width: 0;
 }
 
-.self-theme .aaas-left-rail .aaas-filter-button {
+.self-theme .market-left-rail .market-filter-button {
   position: relative;
   display: grid;
   grid-template-columns: 24px minmax(0, 1fr);
@@ -1956,7 +1956,7 @@
   box-shadow: none;
 }
 
-.self-theme .aaas-left-rail .aaas-filter-button::before {
+.self-theme .market-left-rail .market-filter-button::before {
   position: absolute;
   top: 8px;
   bottom: 8px;
@@ -1967,23 +1967,23 @@
   border-radius: 999px;
 }
 
-.self-theme .aaas-left-rail .aaas-filter-icon {
+.self-theme .market-left-rail .market-filter-icon {
   display: inline-grid;
   place-items: center;
   width: 22px;
   height: 22px;
-  color: var(--aaas-agent-accent, var(--app-primary));
+  color: var(--market-agent-accent, var(--app-primary));
   overflow: visible;
   background: transparent;
   border: 0;
   border-radius: 7px;
 }
 
-.self-theme .aaas-left-rail .aaas-filter-icon svg {
+.self-theme .market-left-rail .market-filter-icon svg {
   color: currentColor;
 }
 
-.self-theme .aaas-left-rail .aaas-filter-label {
+.self-theme .market-left-rail .market-filter-label {
   justify-self: start;
   min-width: 0;
   overflow: hidden;
@@ -1992,26 +1992,26 @@
   white-space: nowrap;
 }
 
-.self-theme .aaas-left-rail .aaas-filter-button:hover,
-.self-theme .aaas-left-rail .aaas-filter-button-active {
+.self-theme .market-left-rail .market-filter-button:hover,
+.self-theme .market-left-rail .market-filter-button-active {
   color: var(--app-primary);
   background: var(--app-primary-soft);
   border-color: rgba(124, 58, 237, 0.2);
   box-shadow: none;
 }
 
-.self-theme .aaas-left-rail .aaas-filter-button-active::before {
+.self-theme .market-left-rail .market-filter-button-active::before {
   background: var(--app-primary);
 }
 
-.self-theme .aaas-left-rail .aaas-filter-button:hover .aaas-filter-icon,
-.self-theme .aaas-left-rail .aaas-filter-button-active .aaas-filter-icon {
+.self-theme .market-left-rail .market-filter-button:hover .market-filter-icon,
+.self-theme .market-left-rail .market-filter-button-active .market-filter-icon {
   color: var(--app-primary);
   background: transparent;
   border-color: transparent;
 }
 
-.self-theme .aaas-left-rail .aaas-demand-card {
+.self-theme .market-left-rail .market-demand-card {
   margin: 0;
   padding: 12px;
   color: var(--app-text);
@@ -2021,18 +2021,18 @@
   box-shadow: none;
 }
 
-.self-theme.theme-dark .aaas-left-rail {
+.self-theme.theme-dark .market-left-rail {
   background: transparent;
   border-color: transparent;
   border-right: 0;
 }
 
-.self-theme.theme-dark .aaas-left-rail .aaas-filter-icon {
+.self-theme.theme-dark .market-left-rail .market-filter-icon {
   background: var(--app-surface-soft);
   border-color: var(--app-border-soft);
 }
 
-.self-theme .aaas-page .aaas-page-title.ant-typography {
+.self-theme .market-page .market-page-title.ant-typography {
   max-width: 620px;
   margin: 0 !important;
   color: var(--app-heading);
@@ -2041,7 +2041,7 @@
   line-height: 1.35 !important;
 }
 
-.self-theme .aaas-page .aaas-page-subtitle.ant-typography {
+.self-theme .market-page .market-page-subtitle.ant-typography {
   max-width: 620px;
   color: var(--app-muted);
   font-size: 14px;
@@ -2049,21 +2049,21 @@
   line-height: 1.65;
 }
 
-.self-theme .aaas-page :where(.aaas-section-head h2, .aaas-directory-head h2) {
+.self-theme .market-page :where(.market-section-head h2, .market-directory-head h2) {
   color: var(--app-heading);
   font-size: 15px;
   font-weight: 500;
   line-height: 1.35;
 }
 
-.self-theme .aaas-page :where(.aaas-featured-agent-copy > div:first-child strong) {
+.self-theme .market-page :where(.market-featured-agent-copy > div:first-child strong) {
   color: var(--app-heading);
   font-size: 20px;
   font-weight: 500;
   line-height: 1.35;
 }
 
-.self-theme .aaas-page :where(.aaas-featured-agent-copy > div:first-child span) {
+.self-theme .market-page :where(.market-featured-agent-copy > div:first-child span) {
   color: var(--app-muted);
   font-size: 14px;
   font-weight: 400;
@@ -2071,44 +2071,44 @@
 }
 
 .self-theme
-  .aaas-page
+  .market-page
   :where(
-    .aaas-agent-title-block strong,
-    .aaas-entrance-card strong,
-    .aaas-insight-panel header strong,
-    .aaas-demand-card strong
+    .market-agent-title-block strong,
+    .market-entrance-card strong,
+    .market-insight-panel header strong,
+    .market-demand-card strong
   ) {
   font-weight: 500;
 }
 
-.self-theme .aaas-page .aaas-featured-agent-tags .aaas-agent-chip.ant-tag {
+.self-theme .market-page .market-featured-agent-tags .market-agent-chip.ant-tag {
   font-size: 13px;
   font-weight: 500;
 }
 
-.self-theme .aaas-page .aaas-featured-agent-tags .aaas-agent-chip.ant-tag svg {
+.self-theme .market-page .market-featured-agent-tags .market-agent-chip.ant-tag svg {
   stroke-width: 2.2;
 }
 
-.self-theme .aaas-page .aaas-featured-agent-status .aaas-primary-button.ant-btn {
+.self-theme .market-page .market-featured-agent-status .market-primary-button.ant-btn {
   font-size: 14px;
   font-weight: 500;
 }
 
 @media (max-width: 900px) {
-  .app-header-shell .aaas-page {
+  .app-header-shell .market-page {
     gap: 12px;
     /* Equal inline inset — match header / page token so cards are not left/right skewed. */
     padding-block: 12px;
     padding-inline: var(--app-page-padding-x, 16px);
   }
 
-  .app-header-shell .aaas-main,
-  .app-header-shell .aaas-right-rail {
+  .app-header-shell .market-main,
+  .app-header-shell .market-right-rail {
     padding-block: 0;
   }
 
-  .self-theme .aaas-left-rail {
+  .self-theme .market-left-rail {
     gap: 8px;
     padding: 0;
     background: transparent;
@@ -2117,7 +2117,7 @@
     box-shadow: none;
   }
 
-  .self-theme .aaas-left-rail .aaas-rail-section {
+  .self-theme .market-left-rail .market-rail-section {
     display: flex;
     padding: 0;
     overflow-x: auto;
@@ -2125,20 +2125,20 @@
     scrollbar-width: none;
   }
 
-  .self-theme .aaas-left-rail .aaas-rail-section::-webkit-scrollbar {
+  .self-theme .market-left-rail .market-rail-section::-webkit-scrollbar {
     display: none;
   }
 
-  .self-theme .aaas-left-rail .aaas-rail-section > strong {
+  .self-theme .market-left-rail .market-rail-section > strong {
     display: none;
   }
 
-  .self-theme .aaas-left-rail .aaas-rail-list {
+  .self-theme .market-left-rail .market-rail-list {
     display: flex;
     gap: 8px;
   }
 
-  .self-theme .aaas-left-rail .aaas-filter-button {
+  .self-theme .market-left-rail .market-filter-button {
     flex: 0 0 auto;
     grid-template-columns: 24px max-content;
     justify-content: start;
@@ -2151,7 +2151,7 @@
     white-space: nowrap;
   }
 
-  .self-theme .aaas-left-rail .aaas-filter-icon {
+  .self-theme .market-left-rail .market-filter-icon {
     width: 24px;
     height: 24px;
   }

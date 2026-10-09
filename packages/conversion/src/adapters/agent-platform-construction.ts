@@ -5,7 +5,7 @@ import { ConversionError } from '../types.js';
 
 /**
  * Real `constructionAgents` port over agent-platform (P21e round 2). The
- * legacy module resolved the construction agent from user-scoped aaas grants;
+ * legacy module resolved the construction agent from user-scoped agent grants;
  * this repo has NO grant domain (no agent_grants table/API), so the truthful
  * authority is the tenant-scoped verified installation chain:
  * `resolveInstalledConfig` proves release-not-revoked, digest match and a

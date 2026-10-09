@@ -1,7 +1,7 @@
 import { Button, Flex, Tabs } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import type { AaaSAvailableGrant } from '@tlaic/shared/api';
+import type { AvailableAgentGrant } from '@tlaic/shared/api';
 import {
   tryResolveExperienceSurfaces,
   type ExperienceResolution,
@@ -120,7 +120,7 @@ function AgentWorkspaceRuntime({
   resolution,
   hasCompletedLaunchContext
 }: {
-  installation: AaaSAvailableGrant;
+  installation: AvailableAgentGrant;
   resolution: ExperienceResolution;
   hasCompletedLaunchContext: boolean;
 }) {

@@ -6,7 +6,7 @@ import MarketWorkflowDetailPage from './MarketWorkflowDetailPage';
 
 vi.mock('../guestAccess', () => ({ useSignedIn: () => true, GuestAccessEmpty: () => null }));
 vi.mock('@tlaic/shared/hooks', () => ({
-  useAaasAgents: () => ({
+  useAgentCatalog: () => ({
     data: [
       {
         id: 'agent-1',

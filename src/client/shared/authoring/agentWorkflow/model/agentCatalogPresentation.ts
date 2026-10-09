@@ -1,4 +1,4 @@
-import type { AaaSAvailableGrant, Agent } from '@tlaic/shared/api';
+import type { AvailableAgentGrant, Agent } from '@tlaic/shared/api';
 
 export type AgentSourceKind = NonNullable<Agent['sourceKind']>;
 export type AgentInspectionStatus = NonNullable<Agent['inspectionStatus']>;
@@ -82,14 +82,14 @@ export function presentAgentReleaseStatus(status: Agent['releaseStatus']): {
 
 export function findAgentGrant(
   agentId: string,
-  grants: AaaSAvailableGrant[] | undefined
-): AaaSAvailableGrant | undefined {
+  grants: AvailableAgentGrant[] | undefined
+): AvailableAgentGrant | undefined {
   return (grants ?? []).find((entry) => entry.grant.agentId === agentId);
 }
 
 export function presentAgentAuthorization(
   agentId: string,
-  grants: AaaSAvailableGrant[] | undefined
+  grants: AvailableAgentGrant[] | undefined
 ): { label: string; color?: string; detail?: string } {
   const grant = findAgentGrant(agentId, grants);
   if (!grant) {

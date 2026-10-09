@@ -920,7 +920,8 @@ async function buildAppCore(
     '/api/self/v1/entry',
     '/api/self/v1/entry-capabilities',
     '/api/self/v1/entry-context',
-    '/api/self/v1/aaas',
+    '/api/self/v1/feedback',
+    '/api/self/v1/aaas', // Legacy feedback URL, retained for older clients.
     '/api/self/v1/channel-bindings',
     '/api/self/v1/external-identities',
     '/api/self/v1/collaboration-activities',

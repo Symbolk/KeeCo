@@ -6,7 +6,7 @@ import {
 import { apiGet } from '@tlaic/shared/api/client';
 import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api/types';
 import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
-import { useAaasAgents, useRuntimeModes, useSelfExecutionModels } from '@tlaic/shared/hooks';
+import { useAgentCatalog, useRuntimeModes, useSelfExecutionModels } from '@tlaic/shared/hooks';
 import {
   AgentInputComposer,
   removeComposerModeTags,
@@ -126,7 +126,7 @@ export default function DesktopHome({
   const { requestLogin } = useAuthChallenge();
   const signedIn = status === 'authenticated';
   const queryOptions = { enabled: signedIn, retry: false };
-  const agents = useAaasAgents(undefined, queryOptions);
+  const agents = useAgentCatalog(undefined, queryOptions);
   const models = useSelfExecutionModels({ enabled: signedIn, includePersonalProviders: true });
   const runtimeModes = useRuntimeModes(signedIn);
   const [defaults] = useCollaborationDefaults();

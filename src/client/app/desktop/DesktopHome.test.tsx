@@ -49,7 +49,7 @@ vi.mock('@tlaic/shared/hooks', () => ({
   useAutomationTasks: mocks.automations,
   useAutomationRuns: () => query([]),
   useKnowledgeBases: mocks.knowledge,
-  useAaasAgents: mocks.agents,
+  useAgentCatalog: mocks.agents,
   useCollaborationRuns: mocks.recent,
   useSelfExecutionModels: mocks.models,
   useRuntimeModes: mocks.runtimeModes,

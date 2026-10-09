@@ -1,12 +1,12 @@
-import type { AaasAgentView } from '@tlaic/shared/api';
+import type { AgentCatalogView } from '@tlaic/shared/api';
 
-export function isEnabledAgent(agent: Pick<AaasAgentView, 'status' | 'tenantStatus'>): boolean {
+export function isEnabledAgent(agent: Pick<AgentCatalogView, 'status' | 'tenantStatus'>): boolean {
   return (agent.tenantStatus ?? agent.status) === 'enabled';
 }
 
 export function isCollaborationVisibleAgent(
   agent: Pick<
-    AaasAgentView,
+    AgentCatalogView,
     | 'id'
     | 'tenantAgentId'
     | 'agentDefinitionId'

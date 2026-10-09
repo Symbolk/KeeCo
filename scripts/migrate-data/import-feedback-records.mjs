@@ -1,4 +1,4 @@
-// Import legacy AaaS agent requests (product feedback / agent requests) as
+// Import legacy product feedback and feature requests as
 // historical rows. The legacy table carried tenant and requester identity plus
 // triage status; imported rows keep their original id (deep-link continuity)
 // and status, and are never re-activated or re-notified by this import.
@@ -7,7 +7,7 @@
 // reasons). --apply inserts with ON CONFLICT DO NOTHING and never overwrites
 // an existing Node row. It prints counts only — no row values, no credentials.
 //
-// node scripts/migrate-data/import-aaas-agent-requests.mjs \
+// node scripts/migrate-data/import-feedback-records.mjs \
 //   --config config/local.yaml --source public --target keeco [--apply]
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from '../../packages/config/dist/index.js';
@@ -15,7 +15,7 @@ import { createPool } from '../../packages/storage/dist/index.js';
 
 // The legacy chain renamed aaas_agent_requests → agent_requests; probe both.
 const SOURCE_TABLE_CANDIDATES = ['agent_requests', 'aaas_agent_requests'];
-const TARGET_TABLE = 'aaas_agent_requests';
+const TARGET_TABLE = 'feedback_records';
 const IDENTIFIER = /^[a-z_][a-z0-9_]{0,62}$/;
 const VALID_STATUS = new Set(['pending', 'triaged', 'closed']);
 
@@ -84,7 +84,7 @@ async function tableExists(client, schema, table) {
   return result.rows.length > 0;
 }
 
-export async function importAaasAgentRequests(client, source, target, apply) {
+export async function importFeedbackRecords(client, source, target, apply) {
   if (!IDENTIFIER.test(source) || !IDENTIFIER.test(target) || source === target) {
     throw new Error('Invalid or identical schemas');
   }
@@ -226,7 +226,7 @@ if (isMain) {
   const pool = createPool({ ...config.database, maxConnections: 1 }, () => undefined);
   const client = await pool.connect();
   try {
-    const report = await importAaasAgentRequests(client, args.source, args.target, args.apply);
+    const report = await importFeedbackRecords(client, args.source, args.target, args.apply);
     console.log(JSON.stringify(report, null, 2));
   } finally {
     client.release();

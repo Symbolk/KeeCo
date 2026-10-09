@@ -19,7 +19,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { discoveredComposerModel, type ComposerExecutionModel } from './composerModelDiscovery';
 import {
-  aaasApi,
+  feedbackApi,
   agentExecutionsApi,
   channelBindingsApi,
   agentCenterApi,
@@ -162,16 +162,16 @@ import type {
   WorkflowHumanTaskView,
   WorkflowWaitSubscriptionView,
   APIKeyGovernanceView,
-  AaaSAvailableGrant,
-  AaaSAgentGrant,
-  AaaSReleaseProjection,
+  AvailableAgentGrant,
+  AgentGrant,
+  AgentReleaseProjection,
   CreateAgentGrantRequest,
   UpdateAgentGrantRequest,
   UpgradeAgentGrantRequest,
   InstallSandboxAgentPackageRequest,
   InstallSandboxAgentPackageResult,
-  AaasAgentView,
-  AaasAgentRequestView,
+  AgentCatalogView,
+  FeedbackRecordView,
   ApiError,
   AuditEntry,
   AuditQueryParams,
@@ -188,7 +188,7 @@ import type {
   CreateGatewayAPIKeyResponse,
   CreateTenantAPIKeyRequest,
   CreateGrantRequest,
-  CreateAaasAgentRequest,
+  SubmitFeedbackRequest,
   CreateProviderRequest,
   CreateTenantRequest,
   CreateUserRequest,
@@ -417,32 +417,32 @@ export function useSelfProfile(options?: QueryOpts<MeResponse>) {
   });
 }
 
-// ---- AaaS self-service ----
+// ---- Agent catalog and grants ----
 
 export function useAgentReleaseCatalog(
   search?: string,
-  options?: QueryOpts<AaaSReleaseProjection[]>
+  options?: QueryOpts<AgentReleaseProjection[]>
 ) {
   const params = { search: search?.trim() || undefined };
-  return useQuery<AaaSReleaseProjection[], ApiError>({
+  return useQuery<AgentReleaseProjection[], ApiError>({
     queryKey: queryKeys.agentCenter.releaseCatalog(params),
     queryFn: async () => unwrap(await agentCenterApi.listReleaseCatalog(params)),
     ...options
   });
 }
 
-export function useTenantAgentGrants(search?: string, options?: QueryOpts<AaaSAvailableGrant[]>) {
+export function useTenantAgentGrants(search?: string, options?: QueryOpts<AvailableAgentGrant[]>) {
   const params = { search: search?.trim() || undefined };
-  return useQuery<AaaSAvailableGrant[], ApiError>({
+  return useQuery<AvailableAgentGrant[], ApiError>({
     queryKey: queryKeys.agentCenter.tenantGrants(params),
     queryFn: async () => unwrap(await agentCenterApi.listTenantGrants(params)),
     ...options
   });
 }
 
-export function useSelfAgentGrants(search?: string, options?: QueryOpts<AaaSAvailableGrant[]>) {
+export function useSelfAgentGrants(search?: string, options?: QueryOpts<AvailableAgentGrant[]>) {
   const params = { search: search?.trim() || undefined };
-  return useQuery<AaaSAvailableGrant[], ApiError>({
+  return useQuery<AvailableAgentGrant[], ApiError>({
     queryKey: queryKeys.agentCenter.selfGrants(params),
     queryFn: async () => unwrap(await agentCenterApi.listSelfGrants(params)),
     ...options
@@ -483,14 +483,14 @@ export function useInstallSandboxAgentPackage(
 
 export function useCreateAgentGrant(
   options?: UseMutationOptions<
-    AaaSAgentGrant,
+    AgentGrant,
     ApiError,
     { releaseId: string; body: CreateAgentGrantRequest }
   >
 ) {
   const qc = useQueryClient();
   return useMutation<
-    AaaSAgentGrant,
+    AgentGrant,
     ApiError,
     { releaseId: string; body: CreateAgentGrantRequest }
   >({
@@ -509,13 +509,13 @@ export const useInstallAgentRelease = useCreateAgentGrant;
 
 export function useUpdateAgentGrant(
   options?: UseMutationOptions<
-    AaaSAgentGrant,
+    AgentGrant,
     ApiError,
     { grantId: string; body: UpdateAgentGrantRequest }
   >
 ) {
   const qc = useQueryClient();
-  return useMutation<AaaSAgentGrant, ApiError, { grantId: string; body: UpdateAgentGrantRequest }>({
+  return useMutation<AgentGrant, ApiError, { grantId: string; body: UpdateAgentGrantRequest }>({
     ...options,
     mutationFn: ({ grantId, body }) => agentCenterApi.updateGrant(grantId, body),
     onSuccess: (data, variables, context, mutationContext) => {
@@ -528,13 +528,13 @@ export function useUpdateAgentGrant(
 
 export function useUpgradeAgentGrant(
   options?: UseMutationOptions<
-    AaaSAgentGrant,
+    AgentGrant,
     ApiError,
     { grantId: string; body: UpgradeAgentGrantRequest }
   >
 ) {
   const qc = useQueryClient();
-  return useMutation<AaaSAgentGrant, ApiError, { grantId: string; body: UpgradeAgentGrantRequest }>(
+  return useMutation<AgentGrant, ApiError, { grantId: string; body: UpgradeAgentGrantRequest }>(
     {
       ...options,
       mutationFn: ({ grantId, body }) => agentCenterApi.upgradeGrant(grantId, body),
@@ -550,14 +550,14 @@ export function useUpgradeAgentGrant(
 /** @deprecated Use useUpdateAgentGrant. */
 export function useUpdateAgentInstallation(
   options?: UseMutationOptions<
-    AaaSAgentGrant,
+    AgentGrant,
     ApiError,
     { installationId: string; body: UpdateAgentGrantRequest }
   >
 ) {
   const qc = useQueryClient();
   return useMutation<
-    AaaSAgentGrant,
+    AgentGrant,
     ApiError,
     { installationId: string; body: UpdateAgentGrantRequest }
   >({
@@ -571,9 +571,9 @@ export function useUpdateAgentInstallation(
   });
 }
 
-export function useAaasAgents(search?: string, options?: QueryOpts<AaasAgentView[]>) {
+export function useAgentCatalog(search?: string, options?: QueryOpts<AgentCatalogView[]>) {
   const params = { search: search?.trim() || undefined };
-  return useQuery<AaasAgentView[], ApiError>({
+  return useQuery<AgentCatalogView[], ApiError>({
     queryKey: queryKeys.agentCenter.selfAgents(params),
     queryFn: async () => unwrap(await agentCenterApi.listSelfAgents(params)),
     ...options
@@ -2662,14 +2662,14 @@ export function useImportOpenSkill(
   });
 }
 
-export function useCreateAaasAgentRequest(
-  options?: UseMutationOptions<AaasAgentRequestView, ApiError, CreateAaasAgentRequest>
+export function useSubmitFeedback(
+  options?: UseMutationOptions<FeedbackRecordView, ApiError, SubmitFeedbackRequest>
 ) {
   const qc = useQueryClient();
-  return useMutation<AaasAgentRequestView, ApiError, CreateAaasAgentRequest>({
-    mutationFn: (body) => aaasApi.createRequest(body),
+  return useMutation<FeedbackRecordView, ApiError, SubmitFeedbackRequest>({
+    mutationFn: (body) => feedbackApi.submit(body),
     onSuccess: (...args) => {
-      qc.invalidateQueries({ queryKey: queryKeys.aaas.requests });
+      qc.invalidateQueries({ queryKey: queryKeys.feedback.all });
       options?.onSuccess?.(...args);
     },
     ...options

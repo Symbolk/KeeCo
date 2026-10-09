@@ -4,6 +4,7 @@ import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
 import { z } from 'zod';
 import { REPLY_FEEDBACK_SOURCE } from './session-feedback.js';
+import { feedbackTable } from './feedback-store.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import {
@@ -181,9 +182,9 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
   });
 
   // ==================== misc self surface ====================
-  // AaaS agent request: durable product-feedback / agent-request record. The
+  // Product feedback record: durable product-feedback / agent-request record. The
   // row is the request itself; no execution authority is implied.
-  const aaasRequestBodySchema = z.strictObject({
+  const feedbackBodySchema = z.strictObject({
     title: z.string().min(1).max(200),
     description: z.string().min(1).max(10000),
     category: z.string().min(1).max(120).optional(),
@@ -195,19 +196,20 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       .optional(),
     contactEmail: z.string().email().max(320).optional()
   });
-  app.post('/api/self/v1/aaas/requests', async (request, reply) => {
+  const submitFeedback = async (request: FastifyRequest, reply: FastifyReply) => {
     const actor = await auth(request, reply);
     if (!actor) return reply;
-    const body = aaasRequestBodySchema.safeParse(request.body ?? {});
+    const body = feedbackBodySchema.safeParse(request.body ?? {});
     if (!body.success) {
       return reply.code(400).send({
         error: { code: 'invalid_request', message: 'A title and description are required.' }
       });
     }
     const id = newEntityId();
+    const table = await feedbackTable(pool);
     const row = (
       await pool.query<QueryResultRow>(
-        `INSERT INTO aaas_agent_requests
+        `INSERT INTO ${table}
            (id, tenant_id, user_id, title, description, category, source, contact_email)
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
          RETURNING *`,
@@ -234,6 +236,13 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
       createdAt: new Date(String(row['created_at'])).toISOString(),
       updatedAt: new Date(String(row['updated_at'])).toISOString()
     });
+  };
+  app.post('/api/self/v1/feedback', submitFeedback);
+  // Existing bookmarked clients keep working; current clients use /feedback.
+  app.post('/api/self/v1/aaas/requests', async (request, reply) => {
+    reply.header('Deprecation', 'true');
+    reply.header('Link', '</api/self/v1/feedback>; rel="successor-version"');
+    return submitFeedback(request, reply);
   });
 
   app.post('/api/self/v1/agent-center/agents/launch', async (request, reply) => {

@@ -54,7 +54,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { resolveModelParameterProfile } from '@tlaic/shared/modelParameters';
 import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
 import {
-  useAaasAgents,
+  useAgentCatalog,
   useRuntimeModes,
   useSelfExecutionModels,
   useSelfSkills
@@ -288,7 +288,7 @@ export default function SessionComposerAdapter({
     []
   );
   const models = useSelfExecutionModels({ enabled: signedIn, includePersonalProviders: true });
-  const agents = useAaasAgents(undefined, { enabled: signedIn });
+  const agents = useAgentCatalog(undefined, { enabled: signedIn });
   const userIdRef = useRef<string | undefined>(userId);
   userIdRef.current = userId;
 

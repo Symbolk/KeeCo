@@ -25,7 +25,7 @@ const sharedMock = vi.hoisted(() => ({
   useSelfProfile: vi.fn(),
   useSelfQuota: vi.fn(),
   useSelfUsage: vi.fn(),
-  useAaasAgents: vi.fn(),
+  useAgentCatalog: vi.fn(),
   useLaunchAgent: vi.fn(),
   useAppNotifications: vi.fn(),
   useSelfModels: vi.fn(),
@@ -38,7 +38,7 @@ const sharedMock = vi.hoisted(() => ({
   useCreateSelfMaasModel: vi.fn(),
   useUpdateSelfMaasModel: vi.fn(),
   useDeleteSelfMaasModel: vi.fn(),
-  useCreateAaasAgentRequest: vi.fn(),
+  useSubmitFeedback: vi.fn(),
   useGatewayAPIKeys: vi.fn(),
   useCreateGatewayAPIKey: vi.fn(),
   useDeleteGatewayAPIKey: vi.fn()
@@ -51,7 +51,7 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
     useSelfProfile: sharedMock.useSelfProfile,
     useSelfQuota: sharedMock.useSelfQuota,
     useSelfUsage: sharedMock.useSelfUsage,
-    useAaasAgents: sharedMock.useAaasAgents,
+    useAgentCatalog: sharedMock.useAgentCatalog,
     useLaunchAgent: sharedMock.useLaunchAgent,
     useAppNotifications: sharedMock.useAppNotifications,
     useSelfModels: sharedMock.useSelfModels,
@@ -64,7 +64,7 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
     useCreateSelfMaasModel: sharedMock.useCreateSelfMaasModel,
     useUpdateSelfMaasModel: sharedMock.useUpdateSelfMaasModel,
     useDeleteSelfMaasModel: sharedMock.useDeleteSelfMaasModel,
-    useCreateAaasAgentRequest: sharedMock.useCreateAaasAgentRequest,
+    useSubmitFeedback: sharedMock.useSubmitFeedback,
     useGatewayAPIKeys: sharedMock.useGatewayAPIKeys,
     useCreateGatewayAPIKey: sharedMock.useCreateGatewayAPIKey,
     useDeleteGatewayAPIKey: sharedMock.useDeleteGatewayAPIKey
@@ -137,7 +137,7 @@ describe('ProfilePage', () => {
       data: {
         id: 'user-12345678',
         tenantId: 'tenant-a',
-        email: 'zhangxiaoming@aaas.com',
+        email: 'zhangxiaoming@example.test',
         displayName: '张小明',
         status: 'active',
         roles: ['member'],
@@ -381,7 +381,7 @@ describe('ProfilePage', () => {
         return monthlyUsageQuery;
       }
     );
-    sharedMock.useAaasAgents.mockReturnValue({
+    sharedMock.useAgentCatalog.mockReturnValue({
       data: [],
       isLoading: false,
       isFetching: false,
@@ -399,7 +399,7 @@ describe('ProfilePage', () => {
       data: { data: [], unreadCount: 0 },
       refetch: vi.fn()
     });
-    sharedMock.useCreateAaasAgentRequest.mockReturnValue({
+    sharedMock.useSubmitFeedback.mockReturnValue({
       mutateAsync: submitFeedback,
       isPending: false
     });
@@ -454,7 +454,7 @@ describe('ProfilePage', () => {
     const postcard = screen.getByLabelText('个人明信片');
     expect(postcard).toBeTruthy();
     expect(container.querySelector('.profile-postcard-avatar')?.textContent).toBe('小明');
-    expect(within(postcard).getByText('zhangxiaoming@aaas.com')).toBeTruthy();
+    expect(within(postcard).getByText('zhangxiaoming@example.test')).toBeTruthy();
     expect(within(postcard).getByText('成员')).toBeTruthy();
     expect(within(postcard).getByText('KeeCo/技术研发部')).toBeTruthy();
     expect(within(postcard).queryByText('个人明信片')).toBeNull();

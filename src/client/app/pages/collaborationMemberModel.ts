@@ -1,4 +1,4 @@
-import type { AaasAgentView, CollaboratorView, MatterView, UserDTO } from '@tlaic/shared/api';
+import type { AgentCatalogView, CollaboratorView, MatterView, UserDTO } from '@tlaic/shared/api';
 import { COLLABORATION_HOST_NAME } from './collaborationHost';
 
 export type CollaborationMemberFilter = 'all' | 'human' | 'agent' | 'ondemand';
@@ -30,7 +30,7 @@ export interface CollaborationMemberDisplay {
   bio: string;
   joinedAtLabel: string;
   lastActiveLabel?: string;
-  agent?: AaasAgentView;
+  agent?: AgentCatalogView;
   user?: UserDTO;
   removable: boolean;
   isCurrentUser: boolean;
@@ -157,7 +157,7 @@ export function describeCollaborationMemberLastActive(
 export function resolveCollaborationMemberDisplay(
   member: CollaboratorView,
   context: {
-    agentsById?: ReadonlyMap<string, AaasAgentView>;
+    agentsById?: ReadonlyMap<string, AgentCatalogView>;
     usersById?: ReadonlyMap<string, UserDTO>;
     currentUserId?: string;
     currentUserName?: string;

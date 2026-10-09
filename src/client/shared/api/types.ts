@@ -1,3 +1,4 @@
+import type { AgentReleaseChannel } from './agentLifecycle';
 /**
  * Wire DTOs — exact JSON shapes returned by the Go handlers. Platform-owned
  * APIs use lowerCamelCase. Third-party compatibility contracts (OpenAI,
@@ -540,31 +541,31 @@ export interface CreateGatewayAPIKeyResponse extends GatewayAPIKeyView {
   token: string;
 }
 
-// ---- AaaS self-service ----
+// ---- Agent catalog and grants ----
 
-export type AaaSVisibilityScope = 'tenant' | 'private' | 'users';
-export type AaaSGrantStatus = 'enabled' | 'disabled' | 'suspended';
-/** @deprecated Use AaaSGrantStatus. */
-export type AaaSInstallationStatus = AaaSGrantStatus;
-export type AaaSReleaseStatus = 'published' | 'revoked';
-export type AaaSReleaseChannel = 'stable' | 'beta' | 'canary';
-export type AaaSExperienceSurfaceKind =
+export type AgentVisibilityScope = 'tenant' | 'private' | 'users';
+export type AgentGrantStatus = 'enabled' | 'disabled' | 'suspended';
+/** @deprecated Use AgentGrantStatus. */
+export type AgentInstallationStatus = AgentGrantStatus;
+export type AgentReleaseStatus = 'published' | 'revoked';
+// Release channels use the same vocabulary as agent authoring.
+export type AgentExperienceSurfaceKind =
   'chat' | 'workspace' | 'api' | 'files' | 'terminal' | 'logs' | 'metrics';
 
-export interface AaaSVisibilityPolicy {
-  scope: AaaSVisibilityScope;
+export interface AgentGrantVisibilityPolicy {
+  scope: AgentVisibilityScope;
   userIds: string[];
 }
 
-export interface AaaSExperienceSurface {
+export interface AgentExperienceSurface {
   id: string;
-  kind: AaaSExperienceSurfaceKind;
+  kind: AgentExperienceSurfaceKind;
   title: string;
   serviceName: string;
   path: string;
 }
 
-export interface AaaSReleaseProjection {
+export interface AgentReleaseProjection {
   releaseId: string;
   agentId: string;
   revisionId: string;
@@ -573,44 +574,44 @@ export interface AaaSReleaseProjection {
   name: string;
   description: string;
   tags: string[];
-  channel: AaaSReleaseChannel;
+  channel: AgentReleaseChannel;
   plugins: string[];
-  surfaces: AaaSExperienceSurface[];
+  surfaces: AgentExperienceSurface[];
   sandbox: boolean;
-  status: AaaSReleaseStatus;
+  status: AgentReleaseStatus;
   publishedAt: string;
 }
 
-export interface AaaSAgentGrant {
+export interface AgentGrant {
   grantId: string;
   tenantId: string;
   agentId: string;
   currentReleaseId: string;
   ownerUserId: string;
   displayName: string;
-  status: AaaSGrantStatus;
-  visibility: AaaSVisibilityPolicy;
+  status: AgentGrantStatus;
+  visibility: AgentGrantVisibilityPolicy;
   pinned: boolean;
   grantedAt: string;
   createdAt: string;
   updatedAt: string;
 }
 
-export interface AaaSAvailableGrant {
-  grant: AaaSAgentGrant;
-  release: AaaSReleaseProjection;
+export interface AvailableAgentGrant {
+  grant: AgentGrant;
+  release: AgentReleaseProjection;
 }
 
 export interface CreateAgentGrantRequest {
   displayName?: string;
-  visibility: AaaSVisibilityPolicy;
+  visibility: AgentGrantVisibilityPolicy;
   pinned?: boolean;
 }
 
 export interface UpdateAgentGrantRequest {
-  status?: AaaSGrantStatus;
+  status?: AgentGrantStatus;
   displayName?: string;
-  visibility?: AaaSVisibilityPolicy;
+  visibility?: AgentGrantVisibilityPolicy;
   pinned?: boolean;
 }
 
@@ -990,21 +991,21 @@ export interface InstallSandboxAgentPackageResult {
   agentId: string;
   releaseId: string;
   grantId: string;
-  grant: AaaSAgentGrant;
+  grant: AgentGrant;
   replayed: boolean;
   artifactReference: string;
 }
 
-/** @deprecated Use AaaSAgentGrant. */
-export type AaaSTenantInstallation = AaaSAgentGrant;
-/** @deprecated Use AaaSAvailableGrant. */
-export type AaaSAvailableInstallation = AaaSAvailableGrant;
+/** @deprecated Use AgentGrant. */
+export type TenantAgentInstallation = AgentGrant;
+/** @deprecated Use AvailableAgentGrant. */
+export type AvailableAgentInstallation = AvailableAgentGrant;
 /** @deprecated Use CreateAgentGrantRequest. */
 export type CreateTenantInstallationRequest = CreateAgentGrantRequest;
 /** @deprecated Use UpdateAgentGrantRequest. */
 export type UpdateTenantInstallationRequest = UpdateAgentGrantRequest;
 
-export interface AaasAgentView {
+export interface AgentCatalogView {
   id: string;
   tenantId?: string;
   tenantAgentId?: string;
@@ -1055,7 +1056,7 @@ export interface AaasAgentView {
   updatedAt: string;
 }
 
-export interface TenantAgentAdminView extends AaasAgentView {
+export interface TenantAgentAdminView extends AgentCatalogView {
   visibilityPolicy: AgentVisibilityPolicy;
   runtimePolicy: AgentRuntimePolicy;
   launchPolicy: AgentLaunchPolicy;
@@ -1294,7 +1295,7 @@ export interface AgentLaunchResult {
   status: 'ready';
 }
 
-export interface AaasAgentRequestView {
+export interface FeedbackRecordView {
   id: string;
   tenantId?: string;
   userId?: string;
@@ -1306,7 +1307,7 @@ export interface AaasAgentRequestView {
   updatedAt: string;
 }
 
-export interface CreateAaasAgentRequest {
+export interface SubmitFeedbackRequest {
   title: string;
   description: string;
   category?: string;

@@ -3,7 +3,7 @@ import { Bot } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAaasAgents } from '@tlaic/shared/hooks';
+import { useAgentCatalog } from '@tlaic/shared/hooks';
 import { ProPageContainer, QueryState } from '@tlaic/shared/ui';
 import { formatFullDateTime, resolveAgentEffectiveProfile } from '@tlaic/shared/domain';
 import { useSignedIn, GuestAccessEmpty } from '../guestAccess';
@@ -15,7 +15,7 @@ export default function MarketAgentDetailPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const signedIn = useSignedIn();
-  const query = useAaasAgents(undefined, { enabled: signedIn });
+  const query = useAgentCatalog(undefined, { enabled: signedIn });
   const agent = query.data?.find((item) => item.id === params.get('id'));
   return (
     <ProPageContainer className="market-skill-detail-page" scrollable>

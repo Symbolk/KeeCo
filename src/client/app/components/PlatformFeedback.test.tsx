@@ -5,14 +5,14 @@ import { MemoryRouter } from 'react-router-dom';
 import PlatformFeedback from './PlatformFeedback';
 
 const sharedMock = vi.hoisted(() => ({
-  useCreateAaasAgentRequest: vi.fn()
+  useSubmitFeedback: vi.fn()
 }));
 
 vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
   return {
     ...actual,
-    useCreateAaasAgentRequest: sharedMock.useCreateAaasAgentRequest
+    useSubmitFeedback: sharedMock.useSubmitFeedback
   };
 });
 
@@ -34,7 +34,7 @@ describe('PlatformFeedback', () => {
       }))
     );
     mutateAsync.mockResolvedValue({});
-    sharedMock.useCreateAaasAgentRequest.mockReturnValue({
+    sharedMock.useSubmitFeedback.mockReturnValue({
       mutateAsync,
       isPending: false
     });

@@ -12,9 +12,9 @@ import { DesktopWindowProvider } from '../../shared/workspace/DesktopWindowConte
 const sharedMock = vi.hoisted(() => ({
   useAuth: vi.fn(),
   useSelfQuota: vi.fn(),
-  useCreateAaasAgentRequest: vi.fn(),
+  useSubmitFeedback: vi.fn(),
   useCollaborationRuns: vi.fn(),
-  useAaasAgents: vi.fn(),
+  useAgentCatalog: vi.fn(),
   useSelfSkills: vi.fn(),
   useSelfPluginCatalog: vi.fn(),
   usePluginMarketOffers: vi.fn(),
@@ -29,9 +29,9 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
   return {
     ...actual,
     useSelfQuota: sharedMock.useSelfQuota,
-    useCreateAaasAgentRequest: sharedMock.useCreateAaasAgentRequest,
+    useSubmitFeedback: sharedMock.useSubmitFeedback,
     useCollaborationRuns: sharedMock.useCollaborationRuns,
-    useAaasAgents: sharedMock.useAaasAgents,
+    useAgentCatalog: sharedMock.useAgentCatalog,
     useSelfSkills: sharedMock.useSelfSkills,
     useSelfPluginCatalog: sharedMock.useSelfPluginCatalog,
     usePluginMarketOffers: sharedMock.usePluginMarketOffers,
@@ -61,7 +61,7 @@ vi.mock('../../shared/auth/useCurrentUser', () => {
   const fixtureUser = {
     id: 'u1',
     name: '张小明',
-    email: 'zhangxiaoming@aaas.com',
+    email: 'zhangxiaoming@example.test',
     roles: ['member'],
     tenantId: 'tenant-a'
   };
@@ -112,7 +112,7 @@ describe('AppLayout', () => {
       user: {
         id: 'u1',
         name: '张小明',
-        email: 'zhangxiaoming@aaas.com',
+        email: 'zhangxiaoming@example.test',
         roles: ['member'],
         tenantId: 'tenant-a'
       },
@@ -139,7 +139,7 @@ describe('AppLayout', () => {
       isError: false,
       refetch: vi.fn()
     });
-    sharedMock.useCreateAaasAgentRequest.mockReturnValue({
+    sharedMock.useSubmitFeedback.mockReturnValue({
       mutateAsync: vi.fn().mockResolvedValue({}),
       isPending: false
     });
@@ -148,7 +148,7 @@ describe('AppLayout', () => {
       isLoading: false,
       isError: false
     });
-    sharedMock.useAaasAgents.mockReturnValue({ data: [], isLoading: false });
+    sharedMock.useAgentCatalog.mockReturnValue({ data: [], isLoading: false });
     sharedMock.useSelfSkills.mockReturnValue({ data: [], isLoading: false });
     sharedMock.useSelfPluginCatalog.mockReturnValue({ data: [], isLoading: false });
     sharedMock.usePluginMarketOffers.mockReturnValue({ data: { items: [] }, isLoading: false });
@@ -741,7 +741,7 @@ describe('AppLayout', () => {
 
     fireEvent.click(within(nav).getByRole('button', { name: '账号与安全' }));
     expect(within(page).getByText('张小明')).toBeTruthy();
-    expect(within(page).getAllByText('zhangxiaoming@aaas.com').length).toBeGreaterThan(0);
+    expect(within(page).getAllByText('zhangxiaoming@example.test').length).toBeGreaterThan(0);
     expect(within(page).queryByRole('form', { name: '修改密码' })).toBeNull();
     fireEvent.click(within(page).getByRole('button', { name: /修\s*改/ }));
     expect(within(page).getByRole('form', { name: '修改密码' })).toBeTruthy();

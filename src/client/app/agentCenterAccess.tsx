@@ -1,15 +1,15 @@
 import { Button } from 'antd';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type AaasAgentView } from '@tlaic/shared/api';
-import { useAaasAgents } from '@tlaic/shared/hooks';
+import { type AgentCatalogView } from '@tlaic/shared/api';
+import { useAgentCatalog } from '@tlaic/shared/hooks';
 import type { AgentLaunchContinuation } from './agentLaunchContinuation';
 import { AgentLaunchStage } from './components/AgentLaunchStage';
 import { useSignedIn } from './guestAccess';
 
 export function useAgentAvailability(key: string) {
   const signedIn = useSignedIn();
-  const agentsQuery = useAaasAgents(undefined, { enabled: signedIn });
+  const agentsQuery = useAgentCatalog(undefined, { enabled: signedIn });
   const agent = useMemo(
     () => (agentsQuery.data ?? []).find((item) => isEnabledAgent(item, key)),
     [key, agentsQuery.data]
@@ -69,7 +69,7 @@ export function AgentAccessLoading({
   const copy = resolveAgentEntryLoadingCopy(phase, t);
   return (
     <AgentLaunchStage
-      className="aaas-agent-access-loading"
+      className="agent-access-loading"
       agentName={agentName || continuation?.agentName || '智能体'}
       title={copy.title}
       description={copy.description}
@@ -103,7 +103,7 @@ function resolveAgentEntryLoadingCopy(
   }
 }
 
-function isEnabledAgent(agent: AaasAgentView, key: string) {
+function isEnabledAgent(agent: AgentCatalogView, key: string) {
   return (
     (agent.key === key || agent.id === key || agent.tenantAgentId === key) &&
     (agent.tenantStatus ?? agent.status) === 'enabled'

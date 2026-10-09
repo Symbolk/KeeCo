@@ -53,7 +53,7 @@ interface AppHeaderNavItem {
 
 const headerNavCatalog: AppHeaderNavItem[] = [
   {
-    key: 'aaas',
+    key: 'market',
     to: '/market',
     label: applicationCatalog.market.name,
     description: applicationCatalog.market.description,
@@ -767,7 +767,7 @@ function HeaderNavLink({ item, active, onNavigate, variant = 'desktop' }: AppHea
 
 function computeHeaderNavKey(pathname: string) {
   if (pathname === '/' || pathname === '') return '';
-  if (pathname.startsWith('/workspace')) return 'aaas';
+  if (pathname.startsWith('/workspace')) return 'market';
   const exactMatch = headerNavCatalog.find((item) => pathname === item.to);
   if (exactMatch) return exactMatch.key;
   return (

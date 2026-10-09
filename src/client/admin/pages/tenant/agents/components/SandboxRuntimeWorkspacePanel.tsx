@@ -7,7 +7,7 @@ import {
   WorkspaceEmbeddedFrame,
   type ResolvedExperienceSurface
 } from '@tlaic/shared/agent';
-import type { AaaSAvailableGrant, PlatformJsonValue } from '@tlaic/shared/api';
+import type { AvailableAgentGrant, PlatformJsonValue } from '@tlaic/shared/api';
 import { createClientCorrelationToken, getActiveTenantScope } from '@tlaic/shared/api';
 import {
   useAgentExecution,
@@ -22,7 +22,7 @@ const { Text } = Typography;
 const terminalStatuses = new Set(['succeeded', 'failed', 'cancelled', 'dead_letter']);
 
 export interface SandboxRuntimeWorkspacePanelProps {
-  grant: AaaSAvailableGrant;
+  grant: AvailableAgentGrant;
   onReadyChange?: (ready: boolean) => void;
 }
 

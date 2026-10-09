@@ -5,7 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MarketPage from './MarketPage';
 import type {
-  AaasAgentView,
+  AgentCatalogView,
   AgentLaunchContext,
   AgentLaunchResult,
   TenantSkillView,
@@ -20,7 +20,7 @@ const authMock = vi.hoisted(() => ({
 }));
 
 const sharedMock = vi.hoisted(() => ({
-  useAaasAgents: vi.fn(),
+  useAgentCatalog: vi.fn(),
   useLaunchAgent: vi.fn(),
   useSelfSkills: vi.fn(),
   useSelfSkillRevision: vi.fn(),
@@ -61,7 +61,7 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
   return {
     ...actual,
-    useAaasAgents: sharedMock.useAaasAgents,
+    useAgentCatalog: sharedMock.useAgentCatalog,
     useLaunchAgent: sharedMock.useLaunchAgent,
     useSelfSkills: sharedMock.useSelfSkills,
     useSelfSkillRevision: sharedMock.useSelfSkillRevision,
@@ -158,7 +158,7 @@ describe('MarketPage', () => {
     );
 
     const agents = [baseAgent, tlClawAgent, customAgent];
-    sharedMock.useAaasAgents.mockImplementation((search?: string) => {
+    sharedMock.useAgentCatalog.mockImplementation((search?: string) => {
       const keyword = (search ?? '').trim().toLowerCase();
       const filtered =
         keyword.length === 0
@@ -252,7 +252,7 @@ describe('MarketPage', () => {
 
     expect(screen.getByRole('searchbox', { name: '搜索智能体' })).toBeTruthy();
     expect(
-      container.querySelector('.aaas-page')?.classList.contains('workspace-market-shell')
+      container.querySelector('.market-page')?.classList.contains('workspace-market-shell')
     ).toBe(true);
     expect(screen.queryByText('我的')).toBeNull();
     expect(screen.queryByRole('heading', { name: '我创建的' })).toBeNull();
@@ -275,7 +275,7 @@ describe('MarketPage', () => {
 
   it('sorts agents and switches the shared catalog layout', () => {
     const { container } = renderPage();
-    const grid = container.querySelector('.aaas-agent-grid');
+    const grid = container.querySelector('.market-agent-grid');
 
     expect(grid?.getAttribute('data-layout')).toBe('list');
     fireEvent.change(screen.getByRole('combobox', { name: '智能体目录排序' }), {
@@ -327,9 +327,9 @@ describe('MarketPage', () => {
     expect(screen.getByText('报销审批流')).toBeTruthy();
     expect(screen.getByText('4 个节点')).toBeTruthy();
     expect(screen.getByText('已发布')).toBeTruthy();
-    expect(container.querySelector('.aaas-plugin-grid')?.getAttribute('data-layout')).toBe('list');
+    expect(container.querySelector('.market-plugin-grid')?.getAttribute('data-layout')).toBe('list');
     fireEvent.click(screen.getByRole('button', { name: '网格' }));
-    expect(container.querySelector('.aaas-plugin-grid')?.getAttribute('data-layout')).toBe('grid');
+    expect(container.querySelector('.market-plugin-grid')?.getAttribute('data-layout')).toBe('grid');
     expect(sharedMock.useSelfWorkflows).toHaveBeenCalledWith({ enabled: true });
   });
 
@@ -380,7 +380,7 @@ describe('MarketPage', () => {
   it('applies the marketplace search query to the agent list', () => {
     renderPage('/market/agents?keyword=Custom');
 
-    expect(sharedMock.useAaasAgents).toHaveBeenCalledWith('Custom', { enabled: true });
+    expect(sharedMock.useAgentCatalog).toHaveBeenCalledWith('Custom', { enabled: true });
     expect(screen.getAllByText('Custom Worker').length).toBeGreaterThan(0);
     expect(screen.queryByText('TL-Claw')).toBeNull();
     expect(screen.queryByText('BaseAgent')).toBeNull();
@@ -389,7 +389,7 @@ describe('MarketPage', () => {
 
   it('shows a guest empty state instead of a load failure when unsigned', () => {
     authMock.status = 'unauthenticated';
-    sharedMock.useAaasAgents.mockReturnValue({
+    sharedMock.useAgentCatalog.mockReturnValue({
       data: undefined,
       isLoading: false,
       isFetching: false,
@@ -404,7 +404,7 @@ describe('MarketPage', () => {
     expect(screen.getByText('登录后查看智能体')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '去登录' })).toBeNull();
     expect(screen.queryByRole('button', { name: '创建' })).toBeNull();
-    expect(sharedMock.useAaasAgents).toHaveBeenCalledWith('', { enabled: false });
+    expect(sharedMock.useAgentCatalog).toHaveBeenCalledWith('', { enabled: false });
   });
 
   it('does not load skill or plugin catalogs while unsigned', () => {
@@ -445,10 +445,10 @@ describe('MarketPage', () => {
 
     const card = screen
       .getAllByText('BaseAgent')
-      .map((element) => element.closest('.aaas-agent-card'))
+      .map((element) => element.closest('.market-agent-card'))
       .find((element): element is HTMLElement => element instanceof HTMLElement);
     if (!card) throw new Error('BaseAgent card not found');
-    const actions = card.querySelector('.aaas-agent-actions');
+    const actions = card.querySelector('.market-agent-actions');
     expect(actions).toBeTruthy();
     expect(
       [...(actions?.querySelectorAll('button') ?? [])].map((button) => button.textContent)
@@ -491,7 +491,7 @@ describe('MarketPage', () => {
 
     const card = screen
       .getAllByText('Custom Worker')
-      .map((element) => element.closest('.aaas-agent-card'))
+      .map((element) => element.closest('.market-agent-card'))
       .find((element): element is HTMLElement => element instanceof HTMLElement);
     if (!card) throw new Error('Custom Worker card not found');
     fireEvent.click(card);
@@ -504,7 +504,7 @@ describe('MarketPage', () => {
     renderPage();
     const card = screen
       .getAllByText('Custom Worker')
-      .map((element) => element.closest('.aaas-agent-card'))
+      .map((element) => element.closest('.market-agent-card'))
       .find((element): element is HTMLElement => element instanceof HTMLElement);
     if (!card) throw new Error('Custom Worker card not found');
     expect(within(card).queryByRole('button', { name: /收藏/ })).toBeNull();
@@ -523,7 +523,7 @@ describe('MarketPage', () => {
 
     const card = screen
       .getAllByText('BaseAgent')
-      .map((element) => element.closest('.aaas-agent-card'))
+      .map((element) => element.closest('.market-agent-card'))
       .find((element): element is HTMLElement => element instanceof HTMLElement);
     if (!card) throw new Error('BaseAgent card not found');
     fireEvent.click(card);
@@ -565,7 +565,7 @@ describe('MarketPage', () => {
 
     fireEvent.click(within(filter).getByRole('option', { name: 'summarize' }));
 
-    expect(container.querySelectorAll('.aaas-plugin-card')).toHaveLength(1);
+    expect(container.querySelectorAll('.market-plugin-card')).toHaveLength(1);
     expect(screen.getByText('周报摘要技能')).toBeTruthy();
     expect(screen.queryByText('多语翻译技能')).toBeNull();
 
@@ -619,7 +619,7 @@ describe('MarketPage', () => {
 
     fireEvent.click(within(filter).getByRole('option', { name: '人工审批' }));
 
-    expect(container.querySelectorAll('.aaas-plugin-card')).toHaveLength(1);
+    expect(container.querySelectorAll('.market-plugin-card')).toHaveLength(1);
     expect(screen.getByText('人工审批工作流')).toBeTruthy();
     expect(screen.queryByText('内容生成工作流')).toBeNull();
 
@@ -677,7 +677,7 @@ function launchContext(overrides: Partial<AgentLaunchContext> = {}): AgentLaunch
   };
 }
 
-function agentView(overrides: Partial<AaasAgentView>): AaasAgentView {
+function agentView(overrides: Partial<AgentCatalogView>): AgentCatalogView {
   return {
     id: 'ta-agent',
     tenantAgentId: 'ta-agent',

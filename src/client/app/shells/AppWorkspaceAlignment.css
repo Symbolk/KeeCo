@@ -1,5 +1,5 @@
-/* Final app workspace alignment: carry the AaaS layout rules into core pages. */
-.self-theme .aaas-page .aaas-featured-agent-entry {
+/* Final app workspace alignment: carry the Market layout rules into core pages. */
+.self-theme .market-page .market-featured-agent-entry {
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr) minmax(220px, 300px) auto;
   align-items: center;
@@ -9,18 +9,18 @@
   overflow: hidden;
 }
 
-.self-theme .aaas-page .aaas-product-mark {
+.self-theme .market-page .market-product-mark {
   width: 88px;
   height: 88px;
   border-radius: 18px;
 }
 
-.self-theme .aaas-page .aaas-featured-agent-copy {
+.self-theme .market-page .market-featured-agent-copy {
   align-content: center;
   gap: 10px;
 }
 
-.self-theme .aaas-page .aaas-featured-agent-title.ant-typography {
+.self-theme .market-page .market-featured-agent-title.ant-typography {
   margin: 0 !important;
   color: var(--app-heading);
   font-size: 22px;
@@ -28,18 +28,18 @@
   line-height: 1.35;
 }
 
-.self-theme .aaas-page .aaas-featured-agent-description.ant-typography {
+.self-theme .market-page .market-featured-agent-description.ant-typography {
   color: var(--app-muted);
   font-size: 14px;
   font-weight: 400;
   line-height: 1.55;
 }
 
-.self-theme .aaas-page .aaas-featured-agent-tags {
+.self-theme .market-page .market-featured-agent-tags {
   gap: 10px;
 }
 
-.self-theme .aaas-page .aaas-featured-agent-visual {
+.self-theme .market-page .market-featured-agent-visual {
   position: static;
   justify-self: end;
   width: min(100%, 300px);
@@ -49,11 +49,11 @@
   transform: none;
 }
 
-.self-theme .aaas-page .aaas-featured-agent-status {
+.self-theme .market-page .market-featured-agent-status {
   justify-content: end;
 }
 
-.self-theme .aaas-page .aaas-featured-agent-status .aaas-primary-button.ant-btn {
+.self-theme .market-page .market-featured-agent-status .market-primary-button.ant-btn {
   min-width: 168px;
   height: 46px;
   font-size: 14px;
@@ -446,12 +446,12 @@
 }
 
 @container app-content (max-width: 1400px) and (min-width: 901px) {
-  .self-theme .aaas-page .aaas-featured-agent-entry {
+  .self-theme .market-page .market-featured-agent-entry {
     grid-template-columns: 82px minmax(0, 1fr) auto;
     min-height: 164px;
   }
 
-  .self-theme .aaas-page .aaas-featured-agent-visual {
+  .self-theme .market-page .market-featured-agent-visual {
     position: absolute;
     top: 50%;
     right: clamp(178px, 18vw, 248px);
@@ -462,17 +462,17 @@
 }
 
 @container app-content (max-width: 900px) {
-  .self-theme .aaas-page .aaas-featured-agent-entry,
+  .self-theme .market-page .market-featured-agent-entry,
   .self-theme .core-module-hero {
     grid-template-columns: 1fr;
   }
 
-  .self-theme .aaas-page .aaas-featured-agent-entry {
+  .self-theme .market-page .market-featured-agent-entry {
     min-height: 0;
     padding: 20px;
   }
 
-  .self-theme .aaas-page .aaas-featured-agent-visual {
+  .self-theme .market-page .market-featured-agent-visual {
     display: none;
   }
 
@@ -526,30 +526,30 @@
   }
 }
 
-/* AaaS directory state must not reflow or compress the featured agent entry above it. */
-.app-header-shell :where(.aaas-main, .core-module-main, .profile-main-column, .usage-main-column) {
+/* Market directory state must not reflow or compress the featured agent entry above it. */
+.app-header-shell :where(.market-main, .core-module-main, .profile-main-column, .usage-main-column) {
   align-content: start;
   grid-auto-rows: max-content;
 }
 
-.self-theme .aaas-page .aaas-featured-agent-entry {
+.self-theme .market-page .market-featured-agent-entry {
   align-self: start;
   flex: 0 0 auto;
 }
 
-.self-theme .aaas-page .aaas-directory-section {
+.self-theme .market-page .market-directory-section {
   align-self: start;
   min-height: 0;
   grid-template-rows: max-content max-content;
 }
 
-.self-theme .aaas-page .aaas-directory-body {
+.self-theme .market-page .market-directory-body {
   min-width: 0;
   min-height: 0;
   overflow: visible;
 }
 
-.self-theme .aaas-page .aaas-directory-body > :where(.aaas-loading-state, .aaas-empty) {
+.self-theme .market-page .market-directory-body > :where(.market-loading-state, .market-empty) {
   box-sizing: border-box;
   width: 100%;
   min-height: 260px;
@@ -557,7 +557,7 @@
   align-self: start;
 }
 
-.self-theme .aaas-page .aaas-directory-body > .aaas-loading-state {
+.self-theme .market-page .market-directory-body > .market-loading-state {
   display: grid;
   align-content: center;
   justify-items: center;
@@ -567,7 +567,7 @@
   border: 1px solid var(--app-border-soft);
 }
 
-.self-theme .aaas-page .aaas-directory-body > .aaas-empty {
+.self-theme .market-page .market-directory-body > .market-empty {
   display: grid;
   place-items: center;
   padding: 32px 16px;
@@ -587,7 +587,7 @@
   display: none;
 }
 
-/* Catalog MaaS uses ProPageContainer.maas-page (AaaS-like).
+/* Catalog MaaS uses ProPageContainer.maas-page (Market-like).
    Coding Agent keeps .maas-page.coding-agent-page with a page-local left rail. */
 .app-header-shell .maas-page:not(.coding-agent-page) {
   display: flex;
@@ -941,7 +941,7 @@
 }
 
 /* Fixed left-rail feedback cards across app capability pages. */
-.self-theme :where(.aaas-left-rail, .core-module-left-rail, .maas-left-rail) {
+.self-theme :where(.market-left-rail, .core-module-left-rail, .maas-left-rail) {
   grid-template-rows: minmax(0, 1fr) auto;
   align-content: stretch;
   min-height: 0;
@@ -962,7 +962,7 @@
   display: grid;
 }
 
-.self-theme :where(.aaas-left-rail-menu, .core-module-left-rail-menu, .maas-left-rail-menu) {
+.self-theme :where(.market-left-rail-menu, .core-module-left-rail-menu, .maas-left-rail-menu) {
   display: grid;
   align-content: start;
   min-height: 0;
@@ -977,7 +977,7 @@
 
 .self-theme
   :where(
-    .aaas-left-rail-menu,
+    .market-left-rail-menu,
     .core-module-left-rail-menu,
     .maas-left-rail-menu
   )::-webkit-scrollbar {
@@ -987,7 +987,7 @@
 
 .self-theme
   :where(
-    .aaas-left-rail-menu,
+    .market-left-rail-menu,
     .core-module-left-rail-menu,
     .maas-left-rail-menu
   )::-webkit-scrollbar-thumb {
@@ -1084,20 +1084,20 @@
   line-height: inherit;
 }
 
-.aaas-right-rail-create.ant-btn {
+.market-right-rail-create.ant-btn {
   justify-content: center;
   width: 100%;
   min-width: 0;
 }
 
-.self-theme .aaas-right-rail-create.ant-btn {
+.self-theme .market-right-rail-create.ant-btn {
   height: 44px !important;
   font-size: 14px !important;
   font-weight: 700 !important;
   border-radius: 8px !important;
 }
 
-.self-theme .aaas-right-rail-create.ant-btn .ant-btn-icon {
+.self-theme .market-right-rail-create.ant-btn .ant-btn-icon {
   display: inline-grid;
   place-items: center;
 }
@@ -1116,12 +1116,12 @@
 }
 
 @container app-content (max-width: 900px) {
-  .self-theme :where(.aaas-left-rail, .core-module-left-rail, .maas-left-rail) {
+  .self-theme :where(.market-left-rail, .core-module-left-rail, .maas-left-rail) {
     display: flex;
     overflow: visible;
   }
 
-  .self-theme :where(.aaas-left-rail-menu, .core-module-left-rail-menu, .maas-left-rail-menu) {
+  .self-theme :where(.market-left-rail-menu, .core-module-left-rail-menu, .maas-left-rail-menu) {
     display: flex;
     overflow: visible;
     padding-right: 0;
@@ -1147,29 +1147,29 @@
   }
 }
 
-/* AaaS section rhythm: separate section titles from their content without adding heavy chrome. */
-.self-theme .aaas-page .aaas-section {
+/* Market section rhythm: separate section titles from their content without adding heavy chrome. */
+.self-theme .market-page .market-section {
   gap: 18px;
 }
 
-.self-theme .aaas-page .aaas-directory-head {
+.self-theme .market-page .market-directory-head {
   padding-bottom: 12px;
   margin-bottom: 2px;
   border-bottom: 1px solid var(--app-border-soft, rgba(201, 227, 238, 0.82));
 }
 
-.self-theme .aaas-page .aaas-section-head {
+.self-theme .market-page .market-section-head {
   padding-bottom: 0;
   margin-bottom: 0;
   border-bottom: 0;
 }
 
-.self-theme .aaas-page :where(.aaas-directory-head h2, .aaas-section-head h2) {
+.self-theme .market-page :where(.market-directory-head h2, .market-section-head h2) {
   letter-spacing: 0;
 }
 
-/* AaaS directory density fix: keep catalog cards compact on large displays. */
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-grid {
+/* Market directory density fix: keep catalog cards compact on large displays. */
+.self-theme .market-page .market-directory-section .market-agent-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 460px));
   justify-content: start;
@@ -1177,7 +1177,7 @@
   gap: 16px;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-card {
+.self-theme .market-page .market-directory-section .market-agent-card {
   grid-template-rows: auto minmax(42px, 1fr) auto auto;
   min-height: 260px;
   max-width: 460px;
@@ -1189,35 +1189,35 @@
   box-shadow: 0 8px 20px rgba(16, 94, 145, 0.05);
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-card::before {
+.self-theme .market-page .market-directory-section .market-agent-card::before {
   display: none;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-card-head {
+.self-theme .market-page .market-directory-section .market-agent-card-head {
   grid-template-columns: 48px minmax(0, 1fr) 32px;
   gap: 10px;
   align-items: center;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-card .aaas-agent-mark {
+.self-theme .market-page .market-directory-section .market-agent-card .market-agent-mark {
   width: 48px;
   height: 48px;
   border-radius: 8px;
   box-shadow: 0 8px 18px rgba(7, 87, 217, 0.08);
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-card .aaas-agent-mark svg {
+.self-theme .market-page .market-directory-section .market-agent-card .market-agent-mark svg {
   width: 23px;
   height: 23px;
   stroke-width: 2.3;
   filter: none;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-title-block {
+.self-theme .market-page .market-directory-section .market-agent-title-block {
   gap: 3px;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-card-head strong {
+.self-theme .market-page .market-directory-section .market-agent-card-head strong {
   overflow: hidden;
   color: var(--app-heading);
   font-size: 18px;
@@ -1227,11 +1227,11 @@
   white-space: nowrap;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-subline {
+.self-theme .market-page .market-directory-section .market-agent-subline {
   gap: 6px 8px;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-card-head small {
+.self-theme .market-page .market-directory-section .market-agent-card-head small {
   overflow: hidden;
   color: var(--app-muted);
   font-size: 13px;
@@ -1241,7 +1241,7 @@
   white-space: nowrap;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-badges span {
+.self-theme .market-page .market-directory-section .market-agent-badges span {
   height: 22px;
   padding: 0 8px;
   font-size: 12px;
@@ -1250,19 +1250,19 @@
   border-radius: 7px;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-favorite-button {
+.self-theme .market-page .market-directory-section .market-favorite-button {
   width: 32px !important;
   min-width: 32px !important;
   height: 32px !important;
   margin-top: 0;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-favorite-button svg {
+.self-theme .market-page .market-directory-section .market-favorite-button svg {
   width: 22px;
   height: 22px;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-card p {
+.self-theme .market-page .market-directory-section .market-agent-card p {
   max-width: 100%;
   margin: 0;
   color: var(--app-muted);
@@ -1272,11 +1272,11 @@
   -webkit-line-clamp: 2;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-card .aaas-agent-tags {
+.self-theme .market-page .market-directory-section .market-agent-card .market-agent-tags {
   gap: 6px;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-card .aaas-agent-chip.ant-tag {
+.self-theme .market-page .market-directory-section .market-agent-card .market-agent-chip.ant-tag {
   min-width: 0;
   height: 28px;
   gap: 6px;
@@ -1286,53 +1286,53 @@
   border-radius: 7px;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-card .aaas-agent-chip.ant-tag svg {
+.self-theme .market-page .market-directory-section .market-agent-card .market-agent-chip.ant-tag svg {
   width: 14px;
   height: 14px;
   stroke-width: 2.25;
 }
 
-.self-theme.theme-dark .aaas-page {
-  --aaas-dark-border: color-mix(in srgb, var(--app-border-soft) 68%, transparent);
-  --aaas-dark-border-strong: color-mix(in srgb, var(--app-primary) 24%, var(--app-border-soft));
-  --aaas-dark-surface: color-mix(in srgb, var(--app-surface) 94%, transparent);
+.self-theme.theme-dark .market-page {
+  --market-dark-border: color-mix(in srgb, var(--app-border-soft) 68%, transparent);
+  --market-dark-border-strong: color-mix(in srgb, var(--app-primary) 24%, var(--app-border-soft));
+  --market-dark-surface: color-mix(in srgb, var(--app-surface) 94%, transparent);
 }
 
-.self-theme.theme-dark .aaas-page .aaas-agent-card,
-.self-theme.theme-dark .aaas-page .aaas-featured-card,
-.self-theme.theme-dark .aaas-page .aaas-insight-panel,
-.self-theme.theme-dark .aaas-page .aaas-entrance-card,
-.self-theme.theme-dark .aaas-page .aaas-recent-card,
-.self-theme.theme-dark .aaas-page .aaas-featured-agent-entry {
-  background: var(--aaas-dark-surface) !important;
-  border-color: var(--aaas-dark-border) !important;
+.self-theme.theme-dark .market-page .market-agent-card,
+.self-theme.theme-dark .market-page .market-featured-card,
+.self-theme.theme-dark .market-page .market-insight-panel,
+.self-theme.theme-dark .market-page .market-entrance-card,
+.self-theme.theme-dark .market-page .market-recent-card,
+.self-theme.theme-dark .market-page .market-featured-agent-entry {
+  background: var(--market-dark-surface) !important;
+  border-color: var(--market-dark-border) !important;
 }
 
-.self-theme.theme-dark .aaas-page .aaas-ranking-item,
-.self-theme.theme-dark .aaas-page .aaas-collection-item {
-  background: var(--aaas-dark-surface);
-  border-color: var(--aaas-dark-border) !important;
+.self-theme.theme-dark .market-page .market-ranking-item,
+.self-theme.theme-dark .market-page .market-collection-item {
+  background: var(--market-dark-surface);
+  border-color: var(--market-dark-border) !important;
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--app-primary) 12%, transparent);
 }
 
-.self-theme.theme-dark .aaas-page .aaas-agent-mark,
-.self-theme.theme-dark .aaas-page .aaas-collection-item > span {
-  color: var(--aaas-agent-accent, var(--app-primary-hover));
+.self-theme.theme-dark .market-page .market-agent-mark,
+.self-theme.theme-dark .market-page .market-collection-item > span {
+  color: var(--market-agent-accent, var(--app-primary-hover));
   background: color-mix(
     in srgb,
-    var(--aaas-agent-accent, var(--app-primary)) 14%,
+    var(--market-agent-accent, var(--app-primary)) 14%,
     var(--app-surface)
   );
   border-color: color-mix(
     in srgb,
-    var(--aaas-agent-accent, var(--app-primary)) 24%,
+    var(--market-agent-accent, var(--app-primary)) 24%,
     var(--app-border-soft)
   ) !important;
   box-shadow: 0 8px 18px
-    color-mix(in srgb, var(--aaas-agent-accent, var(--app-primary)) 8%, transparent);
+    color-mix(in srgb, var(--market-agent-accent, var(--app-primary)) 8%, transparent);
 }
 
-.self-theme.theme-dark .aaas-page .aaas-product-mark {
+.self-theme.theme-dark .market-page .market-product-mark {
   color: var(--app-primary-hover);
   background: color-mix(in srgb, var(--app-primary) 10%, var(--app-surface));
   border-color: color-mix(in srgb, var(--app-primary) 20%, var(--app-border-soft)) !important;
@@ -1341,32 +1341,32 @@
     inset 0 1px 0 color-mix(in srgb, var(--app-primary) 10%, transparent);
 }
 
-.self-theme.theme-dark .aaas-page .aaas-directory-section .aaas-agent-card .aaas-agent-chip.ant-tag,
-.self-theme.theme-dark .aaas-page .aaas-featured-agent-tags .aaas-agent-chip.ant-tag {
+.self-theme.theme-dark .market-page .market-directory-section .market-agent-card .market-agent-chip.ant-tag,
+.self-theme.theme-dark .market-page .market-featured-agent-tags .market-agent-chip.ant-tag {
   color: var(--app-primary-hover);
   background: color-mix(in srgb, var(--app-primary) 13%, var(--app-surface)) !important;
-  border-color: var(--aaas-dark-border-strong) !important;
+  border-color: var(--market-dark-border-strong) !important;
   box-shadow:
     0 12px 26px color-mix(in srgb, var(--app-primary) 8%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--app-primary) 16%, transparent);
 }
 
-.self-theme.theme-dark .aaas-page .aaas-directory-section .aaas-agent-badges span {
+.self-theme.theme-dark .market-page .market-directory-section .market-agent-badges span {
   color: var(--app-primary-hover);
   background: color-mix(in srgb, var(--app-primary) 12%, var(--app-surface));
-  border: 1px solid var(--aaas-dark-border-strong);
+  border: 1px solid var(--market-dark-border-strong);
   box-shadow:
     0 10px 24px color-mix(in srgb, var(--app-primary) 8%, transparent),
     inset 0 1px 0 color-mix(in srgb, var(--app-primary) 14%, transparent);
 }
 
-.self-theme.theme-dark .aaas-page .aaas-department-rank span {
+.self-theme.theme-dark .market-page .market-department-rank span {
   color: var(--app-primary-hover);
   background: color-mix(in srgb, var(--app-primary) 14%, var(--app-surface));
-  border: 1px solid var(--aaas-dark-border-strong);
+  border: 1px solid var(--market-dark-border-strong);
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-footer {
+.self-theme .market-page .market-directory-section .market-agent-footer {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
   justify-content: space-between;
@@ -1377,28 +1377,28 @@
   box-shadow: none;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-meta {
+.self-theme .market-page .market-directory-section .market-agent-meta {
   flex-wrap: nowrap;
   justify-content: flex-start;
   font-size: 12px;
   font-weight: 600;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-meta span {
+.self-theme .market-page .market-directory-section .market-agent-meta span {
   gap: 6px;
   padding: 0 10px;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-meta span:first-child {
+.self-theme .market-page .market-directory-section .market-agent-meta span:first-child {
   padding-left: 0;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-agent-meta svg {
+.self-theme .market-page .market-directory-section .market-agent-meta svg {
   width: 16px;
   height: 16px;
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-card-action.ant-btn {
+.self-theme .market-page .market-directory-section .market-card-action.ant-btn {
   justify-self: end;
   min-width: 108px;
   height: 36px;
@@ -1409,38 +1409,38 @@
   box-shadow: 0 8px 16px rgba(48, 105, 255, 0.16);
 }
 
-.self-theme .aaas-page .aaas-directory-section .aaas-card-action.ant-btn .ant-btn-icon svg {
+.self-theme .market-page .market-directory-section .market-card-action.ant-btn .ant-btn-icon svg {
   width: 15px;
   height: 15px;
 }
 
 @container app-content (min-width: 1600px) {
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-grid {
+  .self-theme .market-page .market-directory-section .market-agent-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
     gap: 18px;
   }
 
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-card {
+  .self-theme .market-page .market-directory-section .market-agent-card {
     max-width: none;
   }
 }
 
 @container app-content (min-width: 901px) and (max-width: 1320px) {
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-grid {
+  .self-theme .market-page .market-directory-section .market-agent-grid {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr));
   }
 
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-card {
+  .self-theme .market-page .market-directory-section .market-agent-card {
     max-width: none;
   }
 }
 
 @container app-content (max-width: 760px) {
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-grid {
+  .self-theme .market-page .market-directory-section .market-agent-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-card {
+  .self-theme .market-page .market-directory-section .market-agent-card {
     min-height: 0;
     max-width: none;
     gap: 12px;
@@ -1448,35 +1448,35 @@
     border-radius: 8px !important;
   }
 
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-card-head {
+  .self-theme .market-page .market-directory-section .market-agent-card-head {
     grid-template-columns: 48px minmax(0, 1fr) 32px;
     gap: 10px;
   }
 
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-card .aaas-agent-mark {
+  .self-theme .market-page .market-directory-section .market-agent-card .market-agent-mark {
     width: 48px;
     height: 48px;
     border-radius: 8px;
   }
 
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-card .aaas-agent-mark svg {
+  .self-theme .market-page .market-directory-section .market-agent-card .market-agent-mark svg {
     width: 23px;
     height: 23px;
   }
 
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-card-head strong {
+  .self-theme .market-page .market-directory-section .market-agent-card-head strong {
     font-size: 20px;
   }
 
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-card-head small {
+  .self-theme .market-page .market-directory-section .market-agent-card-head small {
     font-size: 13px;
   }
 
-  .self-theme .aaas-page .aaas-directory-section .aaas-agent-footer {
+  .self-theme .market-page .market-directory-section .market-agent-footer {
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .self-theme .aaas-page .aaas-directory-section .aaas-card-action.ant-btn {
+  .self-theme .market-page .market-directory-section .market-card-action.ant-btn {
     justify-self: stretch;
     width: 100%;
   }

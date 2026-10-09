@@ -446,7 +446,7 @@
   border-color: var(--os-line);
   background: var(--os-inner);
 }
-.aaas-page.workspace-market-page.workspace-market-shell {
+.market-page.workspace-market-page.workspace-market-shell {
   padding: 0;
   overflow: hidden;
 }

@@ -1,6 +1,6 @@
 import { App, Button, Col, Divider, Form, Row, Select, Switch } from 'antd';
 import { useMemo, useState } from 'react';
-import type { AaaSAvailableGrant } from '@tlaic/shared/api';
+import type { AvailableAgentGrant } from '@tlaic/shared/api';
 import {
   useAgentReleaseCatalog,
   useUpdateAgentGrant,
@@ -11,7 +11,7 @@ import { VISIBILITY_SCOPE_OPTIONS } from './sandboxManifestConstants';
 import { SandboxInstallationConfigurationPanel } from './SandboxInstallationConfigurationPanel';
 
 export interface SandboxManifestGrantsTabProps {
-  grantEntry?: AaaSAvailableGrant;
+  grantEntry?: AvailableAgentGrant;
   packageKey?: string;
   disabled?: boolean;
 }

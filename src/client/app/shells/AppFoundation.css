@@ -155,7 +155,7 @@ body {
   background: var(--app-surface) !important;
 }
 
-.aaas-agent-access-loading {
+.agent-access-loading {
   display: grid;
   place-items: center;
   width: 100%;
@@ -164,7 +164,7 @@ body {
   padding: 24px;
 }
 
-.aaas-agent-access-loading .brand-loading-inline {
+.agent-access-loading .brand-loading-inline {
   min-height: 0;
   padding: 0;
 }

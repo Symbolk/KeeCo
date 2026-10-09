@@ -21,16 +21,16 @@ import type {
   AgentLaunchResult,
   ActivateLoginRequest,
   APIKeyGovernanceView,
-  AaaSAvailableGrant,
-  AaaSAgentGrant,
-  AaaSReleaseProjection,
+  AvailableAgentGrant,
+  AgentGrant,
+  AgentReleaseProjection,
   CreateAgentGrantRequest,
   UpdateAgentGrantRequest,
   UpgradeAgentGrantRequest,
   InstallSandboxAgentPackageRequest,
   InstallSandboxAgentPackageResult,
-  AaasAgentRequestView,
-  AaasAgentView,
+  FeedbackRecordView,
+  AgentCatalogView,
   AuthorizedModel,
   AuthorizedModelAuthoringView,
   AuthorizedModelRevisionView,
@@ -46,7 +46,7 @@ import type {
   CreateGlobalTagRequest,
   CreateTenantAPIKeyRequest,
   CreateGrantRequest,
-  CreateAaasAgentRequest,
+  SubmitFeedbackRequest,
   CreateProviderRequest,
   DiscoverProviderModelsRequest,
   DiscoverProviderModelsResponse,
@@ -380,31 +380,31 @@ export const channelBindingsApi = {
     )
 };
 
-// ---- AaaS self-service ----
+// ---- Agent catalog and grants ----
 
 export const agentCenterApi = {
   listReleaseCatalog: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AaaSReleaseProjection>>('/api/v1/agent-center/releases', {
+    apiQuery<ListResponse<AgentReleaseProjection>>('/api/v1/agent-center/releases', {
       query: asQuery(params)
     }),
   listTenantGrants: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AaaSAvailableGrant>>('/api/v1/agent-center/grants', {
+    apiQuery<ListResponse<AvailableAgentGrant>>('/api/v1/agent-center/grants', {
       query: asQuery(params)
     }),
   listSelfGrants: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AaaSAvailableGrant>>('/api/self/v1/agent-center/grants', {
+    apiQuery<ListResponse<AvailableAgentGrant>>('/api/self/v1/agent-center/grants', {
       query: asQuery(params)
     }),
   createGrant: (releaseId: string, body: CreateAgentGrantRequest) =>
-    apiCommand<AaaSAgentGrant>('/api/v1/agent-center/releases/grants', body, {
+    apiCommand<AgentGrant>('/api/v1/agent-center/releases/grants', body, {
       query: { releaseId: releaseId }
     }),
   updateGrant: (grantId: string, body: UpdateAgentGrantRequest) =>
-    apiUpdate<AaaSAgentGrant>('/api/v1/agent-center/grants/update', body, {
+    apiUpdate<AgentGrant>('/api/v1/agent-center/grants/update', body, {
       query: { grantId: grantId }
     }),
   upgradeGrant: (grantId: string, body: UpgradeAgentGrantRequest) =>
-    apiCommand<AaaSAgentGrant>('/api/v1/agent-center/grants/upgrade', body, {
+    apiCommand<AgentGrant>('/api/v1/agent-center/grants/upgrade', body, {
       query: { grantId: grantId }
     }),
   installSandboxPackage: (packageKey: string, body: InstallSandboxAgentPackageRequest) =>
@@ -415,26 +415,26 @@ export const agentCenterApi = {
     ),
   /** @deprecated Use listTenantGrants. */
   listTenantInstallations: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AaaSAvailableGrant>>('/api/v1/agent-center/grants', {
+    apiQuery<ListResponse<AvailableAgentGrant>>('/api/v1/agent-center/grants', {
       query: asQuery(params)
     }),
   /** @deprecated Use listSelfGrants. */
   listEmployeeInstallations: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AaaSAvailableGrant>>('/api/self/v1/agent-center/grants', {
+    apiQuery<ListResponse<AvailableAgentGrant>>('/api/self/v1/agent-center/grants', {
       query: asQuery(params)
     }),
   /** @deprecated Use createGrant. */
   installRelease: (releaseId: string, body: CreateAgentGrantRequest) =>
-    apiCommand<AaaSAgentGrant>('/api/v1/agent-center/releases/grants', body, {
+    apiCommand<AgentGrant>('/api/v1/agent-center/releases/grants', body, {
       query: { releaseId: releaseId }
     }),
   /** @deprecated Use updateGrant. */
   updateInstallation: (grantId: string, body: UpdateAgentGrantRequest) =>
-    apiUpdate<AaaSAgentGrant>('/api/v1/agent-center/grants/update', body, {
+    apiUpdate<AgentGrant>('/api/v1/agent-center/grants/update', body, {
       query: { grantId: grantId }
     }),
   listSelfAgents: (params?: { search?: string }) =>
-    apiQuery<ListResponse<AaasAgentView>>('/api/self/v1/agent-center/agents', {
+    apiQuery<ListResponse<AgentCatalogView>>('/api/self/v1/agent-center/agents', {
       query: asQuery(params)
     }),
   launch: (id: string) =>
@@ -447,9 +447,9 @@ export const agentCenterApi = {
     })
 };
 
-export const aaasApi = {
-  createRequest: (body: CreateAaasAgentRequest) =>
-    apiCommand<AaasAgentRequestView>('/api/self/v1/aaas/requests', body)
+export const feedbackApi = {
+  submit: (body: SubmitFeedbackRequest) =>
+    apiCommand<FeedbackRecordView>('/api/self/v1/feedback', body)
 };
 
 // ---- Employee notifications ----

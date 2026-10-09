@@ -188,7 +188,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
     >
       {(data) => (
         <div
-          className={embedded ? 'aaas-plugin-grid' : 'skills-hub-grid'}
+          className={embedded ? 'market-plugin-grid' : 'skills-hub-grid'}
           data-layout={embedded ? catalogLayout : 'list'}
         >
           {data.map((entry) =>
@@ -196,7 +196,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
               <MarketProductCard
                 key={entry.item.id}
                 kind="skill"
-                className={embedded ? 'aaas-plugin-card' : 'skills-hub-card'}
+                className={embedded ? 'market-plugin-card' : 'skills-hub-card'}
                 product={entry.item}
                 onOpen={() =>
                   embedded ? navigate(marketSkillHref(entry.item.id)) : setSelected(entry.item)
@@ -206,7 +206,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
               <StandardPackageSkillCard
                 key={`${entry.item.packageId}:${entry.item.componentId}`}
                 skill={entry.item}
-                className={embedded ? 'aaas-plugin-card' : 'skills-hub-card'}
+                className={embedded ? 'market-plugin-card' : 'skills-hub-card'}
                 onOpen={() => {
                   const id = entry.item.skillId;
                   if (entry.item.availability !== 'published' || !id) {
@@ -253,7 +253,7 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
   if (embedded) {
     return (
       <>
-        <section className="aaas-section" aria-label="技能目录">
+        <section className="market-section" aria-label="技能目录">
           <Segmented
             aria-label="技能范围"
             value={tab}

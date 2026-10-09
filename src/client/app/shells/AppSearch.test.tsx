@@ -11,7 +11,7 @@ const authMock = vi.hoisted(() => ({
 
 const sharedMock = vi.hoisted(() => ({
   useSessions: vi.fn(),
-  useAaasAgents: vi.fn(),
+  useAgentCatalog: vi.fn(),
   useSelfSkills: vi.fn(),
   usePluginMarketOffers: vi.fn()
 }));
@@ -38,7 +38,7 @@ vi.mock('@tanstack/react-query', () => ({
 vi.mock('../session/sessionApi', () => ({ listSessions: vi.fn() }));
 
 vi.mock('@tlaic/shared/hooks', () => ({
-  useAaasAgents: (...args: unknown[]) => sharedMock.useAaasAgents(...args),
+  useAgentCatalog: (...args: unknown[]) => sharedMock.useAgentCatalog(...args),
   useSelfSkills: (...args: unknown[]) => sharedMock.useSelfSkills(...args),
   usePluginMarketOffers: (...args: unknown[]) => sharedMock.usePluginMarketOffers(...args)
 }));
@@ -86,7 +86,7 @@ describe('AppSearch', () => {
       },
       isLoading: false
     });
-    sharedMock.useAaasAgents.mockReturnValue({
+    sharedMock.useAgentCatalog.mockReturnValue({
       data: [
         { id: 'agent-1', name: '周报助手', subtitle: '整理本周进展', description: '' },
         { id: 'agent-2', name: '会议助理', subtitle: '', description: '整理纪要' }
@@ -186,7 +186,7 @@ describe('AppSearch', () => {
     expect(sharedMock.useSessions.mock.calls.every(([options]) => options.enabled === false)).toBe(
       true
     );
-    expect(sharedMock.useAaasAgents).toHaveBeenCalledWith('周报', { enabled: false });
+    expect(sharedMock.useAgentCatalog).toHaveBeenCalledWith('周报', { enabled: false });
   });
 
   it('opens a plugin result in its detail page', async () => {

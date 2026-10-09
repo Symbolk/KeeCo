@@ -21,7 +21,7 @@ import {
   useKnowledgeBases,
   useMatters,
   usePluginCatalogPreview,
-  useAaasAgents,
+  useAgentCatalog,
   useSelfWorkflows,
   useSelfSkills,
   useStandardPackageSkills
@@ -165,7 +165,7 @@ export function MarketPanel({
     user?.tenantId ?? '',
     options.enabled && section === 'plugins'
   );
-  const agents = useAaasAgents(undefined, {
+  const agents = useAgentCatalog(undefined, {
     ...options,
     enabled: options.enabled && section === 'agents'
   });

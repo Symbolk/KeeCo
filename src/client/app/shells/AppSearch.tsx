@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom';
 import { useResponsiveModalWidth } from '@tlaic/shared/ui';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
-import { useAaasAgents, usePluginMarketOffers, useSelfSkills } from '@tlaic/shared/hooks';
+import { useAgentCatalog, usePluginMarketOffers, useSelfSkills } from '@tlaic/shared/hooks';
 import {
   appSearchLimits,
   appPluginSearchHref,
@@ -51,7 +51,7 @@ export function AppSearch({
     queryFn: () => listSessions({ limit: 100 }),
     enabled: signedIn && open
   });
-  const agentsQuery = useAaasAgents(query, { enabled: marketplaceEnabled });
+  const agentsQuery = useAgentCatalog(query, { enabled: marketplaceEnabled });
   const skillsQuery = useSelfSkills({ enabled: marketplaceEnabled });
   const pluginsQuery = usePluginMarketOffers({ pageSize: 200 }, { enabled: marketplaceEnabled });
 

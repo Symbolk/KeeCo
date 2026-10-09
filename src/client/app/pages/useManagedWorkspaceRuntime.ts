@@ -8,7 +8,7 @@ import {
 
 // Shared app client for the installation launch contract. Runtime state
 // and ServiceRoute authority come from AgentExecution -> Sandbox, never from
-// the retired AAAS managed-runtime status endpoint.
+// the retired managed-agent runtime status endpoint.
 export function useManagedWorkspaceRuntime(
   agentID: string | undefined,
   _runtimePrefix: string | undefined,
@@ -43,7 +43,7 @@ export function useManagedWorkspaceRuntime(
         if (!active) return;
         if (result.targetKind !== 'installation' && result.context.targetKind !== 'installation') {
           setFailed(true);
-          setFailureCode('aaas_installation_launch_required');
+          setFailureCode('agent_installation_launch_required');
           return;
         }
         setLaunchResult(result);

@@ -15,7 +15,7 @@ import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  useAaasAgents,
+  useAgentCatalog,
   useAutomationRuns,
   useAutomationTasks,
   useCreateAutomationTask,
@@ -97,7 +97,7 @@ export default function AutomationPage() {
     : automationId
       ? 'edit'
       : undefined;
-  const agentsQuery = useAaasAgents();
+  const agentsQuery = useAgentCatalog();
   const tasksQuery = useAutomationTasks();
   const agentNames = useMemo(() => {
     const names = new Map<string, string>();

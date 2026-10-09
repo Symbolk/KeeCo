@@ -1,4 +1,4 @@
-// One-off rehearsal for the runtime-session / AaaS-request import pair.
+// One-off rehearsal for the runtime-session / feedback-record import pair.
 // Builds scratch source/target schemas on the configured database, seeds mock
 // LEGACY-SHAPED tables, runs both importers in read-only and apply modes,
 // prints a PASS/FAIL summary, and always drops the scratch schemas.
@@ -7,12 +7,12 @@
 // invented fixtures, never real legacy data, and never claim production
 // semantics. Run against a disposable local database.
 //
-// node scripts/migrate-data/rehearse-legacy-imports.mjs --config config/local.yaml
+// node scripts/migrate-data/rehearse-legacy-imports.mjs --config .local/test-database.yaml
 import { pathToFileURL } from 'node:url';
 import { loadConfig } from '../../packages/config/dist/index.js';
 import { createPool } from '../../packages/storage/dist/index.js';
 import { importRuntimeSessions } from './import-runtime-sessions.mjs';
-import { importAaasAgentRequests } from './import-aaas-agent-requests.mjs';
+import { importFeedbackRecords } from './import-feedback-records.mjs';
 
 function parseArgs(argv) {
   const args = {};
@@ -85,7 +85,7 @@ export async function rehearse(client, source, target) {
       last_seen_at timestamptz
     )`);
   await client.query(`
-    CREATE TABLE "${target}".aaas_agent_requests (
+    CREATE TABLE "${target}".feedback_records (
       id text PRIMARY KEY,
       tenant_id text NOT NULL,
       user_id text NOT NULL,
@@ -145,21 +145,21 @@ export async function rehearse(client, source, target) {
     rsIdempotent.imported === 0 && rsIdempotent.skipped.alreadyPresent === 1
   );
 
-  // ---- aaas requests: unknown status refused ----
-  const rqReport = await importAaasAgentRequests(client, source, target, false);
+  // ---- feedback records: unknown status refused ----
+  const rqReport = await importFeedbackRecords(client, source, target, false);
   check(
     'rq read-only counts importable + refused status',
     rqReport.imported === 1 && rqReport.skipped.unknownStatus === 1,
     JSON.stringify(rqReport)
   );
 
-  const rqApply = await importAaasAgentRequests(client, source, target, true);
+  const rqApply = await importFeedbackRecords(client, source, target, true);
   check(
     'rq apply imports 1, refuses mystery status',
     rqApply.imported === 1 && rqApply.skipped.unknownStatus === 1
   );
   const rqRows = await client.query(
-    `SELECT id, status, user_id, updated_at, created_at FROM "${target}".aaas_agent_requests`
+    `SELECT id, status, user_id, updated_at, created_at FROM "${target}".feedback_records`
   );
   check(
     'rq persisted row keeps original id',

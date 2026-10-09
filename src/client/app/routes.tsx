@@ -11,7 +11,7 @@ import { AuthProcessingPage, RequireAnyPermission } from '@tlaic/shared/auth/cor
 import { BrandingProvider } from '@tlaic/shared/branding/provider';
 import { RouteErrorBoundary } from '@tlaic/shared/ui/errors';
 import { adminRouteChildren } from '../admin/routes';
-import { useAaasAgents } from '@tlaic/shared/hooks';
+import { useAgentCatalog } from '@tlaic/shared/hooks';
 import { readManagementSurfaceMode } from '../shared/menu/preferences';
 import App from './App';
 import { legacyManagementSurfaceHref } from './adminConsoleRedirect';
@@ -115,7 +115,7 @@ export const applicationRoutes: RouteObject[] = [
   },
   { path: '/market/agents/launch', element: <LegacyAgentLaunchRedirect /> },
   { path: '/market/agents/launch/:agentId', element: <LegacyAgentLaunchRedirect /> },
-  { path: '/aaas', element: <LegacyAaasRedirect /> },
+  { path: '/aaas', element: <LegacyAgentCatalogRedirect /> },
   { path: '/aaas/launch', element: <LegacyAgentLaunchRedirect /> },
   { path: '/workspace', element: <AgentWorkspacePage /> },
   { path: '/maas', element: <Navigate to={marketModelsPath} replace /> },
@@ -268,7 +268,7 @@ function LegacyAutomationConversationRedirect() {
   );
 }
 
-function LegacyAaasRedirect() {
+function LegacyAgentCatalogRedirect() {
   const [params] = useSearchParams();
   return <Navigate to={marketPathForTab(marketplaceTabFromKey(params.get('tab')))} replace />;
 }
@@ -289,7 +289,7 @@ function LegacyAgentLaunchRedirect() {
   const { agentId: routeId } = useParams<'agentId'>();
   const agentId = params.get('id')?.trim() || routeId?.trim() || '';
   const signedIn = useSignedIn();
-  const agents = useAaasAgents(undefined, { enabled: signedIn && Boolean(agentId) });
+  const agents = useAgentCatalog(undefined, { enabled: signedIn && Boolean(agentId) });
   if (!agentId) return <Navigate to={marketAgentsPath} replace />;
   if (!signedIn) return <Navigate to="/" replace />;
   if (agents.isLoading) return null;

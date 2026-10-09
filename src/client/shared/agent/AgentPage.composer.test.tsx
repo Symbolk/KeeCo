@@ -13,7 +13,7 @@ const hooksMock = vi.hoisted(() => ({
   useUpdateAgentConversation: vi.fn(),
   useDeleteAgentConversation: vi.fn(),
   useSelfModels: vi.fn(),
-  useAaasAgents: vi.fn()
+  useAgentCatalog: vi.fn()
 }));
 
 vi.mock('../hooks', async (importOriginal) => {
@@ -28,7 +28,7 @@ vi.mock('../hooks', async (importOriginal) => {
     useUpdateAgentConversation: hooksMock.useUpdateAgentConversation,
     useDeleteAgentConversation: hooksMock.useDeleteAgentConversation,
     useSelfModels: hooksMock.useSelfModels,
-    useAaasAgents: hooksMock.useAaasAgents
+    useAgentCatalog: hooksMock.useAgentCatalog
   };
 });
 
@@ -118,7 +118,7 @@ describe('AgentPage composer capability boundary', () => {
       error: null,
       refetch: vi.fn()
     });
-    hooksMock.useAaasAgents.mockReturnValue({
+    hooksMock.useAgentCatalog.mockReturnValue({
       data: [],
       isLoading: false,
       error: null,
@@ -144,7 +144,7 @@ describe('AgentPage composer capability boundary', () => {
   });
 
   it('lists switchable tenant agents inline on the employee runtime surface', async () => {
-    hooksMock.useAaasAgents.mockReturnValue({
+    hooksMock.useAgentCatalog.mockReturnValue({
       data: [
         {
           id: 'agent-1',

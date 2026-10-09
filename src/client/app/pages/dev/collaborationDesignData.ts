@@ -1,5 +1,5 @@
 import type {
-  AaasAgentView,
+  AgentCatalogView,
   CollaboratorView,
   ExecutionPluginCatalogItemView,
   MatterFactView,
@@ -22,7 +22,7 @@ export const designUsers: UserDTO[] = designPeople.map((displayName, index) => (
   updatedAt: designDate
 }));
 const agentNames = ['产品助手', '研发助手', '数据分析助手'];
-export const designAgents: AaasAgentView[] = agentNames.map((name, index) => ({
+export const designAgents: AgentCatalogView[] = agentNames.map((name, index) => ({
   id: `design-agent-${index}`,
   ownerUserId: designUsers[0]!.id,
   name,

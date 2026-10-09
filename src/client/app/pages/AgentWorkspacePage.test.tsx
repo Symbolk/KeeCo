@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { vi } from 'vitest';
 import type {
-  AaaSExperienceSurface,
+  AgentExperienceSurface,
   AgentLaunchResult,
   AgentExecutionResultView,
   AgentExecutionView,
@@ -48,7 +48,7 @@ let mockRuntimeResult: AgentExecutionResultView | undefined;
 let triggerRequests: TriggerAgentExecutionRequest[] = [];
 
 function installationWithSurfaces(
-  surfaces: AaaSExperienceSurface[],
+  surfaces: AgentExperienceSurface[],
   identity: { key?: string; name?: string; displayName?: string } = {}
 ) {
   return [

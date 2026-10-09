@@ -514,18 +514,18 @@
 }
 
 @container app-content (max-width: 900px) {
-  :where(.aaas-left-rail, .core-module-left-rail, .profile-side-panel, .usage-left-rail) {
+  :where(.market-left-rail, .core-module-left-rail, .profile-side-panel, .usage-left-rail) {
     gap: 10px;
   }
 
-  .aaas-left-rail,
+  .market-left-rail,
   .core-module-left-rail,
   .profile-side-panel,
   .usage-left-rail {
     min-height: 0;
   }
 
-  :where(.aaas-rail-section, .core-module-rail-section, .profile-side-nav, .usage-side-nav) {
+  :where(.market-rail-section, .core-module-rail-section, .profile-side-nav, .usage-side-nav) {
     display: flex;
     gap: 8px;
     overflow-x: auto;
@@ -540,12 +540,12 @@
     padding-bottom: 2px;
   }
 
-  :where(.aaas-rail-section > strong, .core-module-rail-section > strong) {
+  :where(.market-rail-section > strong, .core-module-rail-section > strong) {
     display: none;
   }
 
   :where(
-    .aaas-filter-button,
+    .market-filter-button,
     .core-module-rail-section button,
     .profile-side-nav-item,
     .usage-side-nav-item
@@ -570,7 +570,7 @@
     white-space: nowrap;
   }
 
-  .aaas-demand-card,
+  .market-demand-card,
   .core-module-left-card,
   .usage-left-card {
     display: none;
@@ -607,14 +607,14 @@
 }
 
 @container app-shell (min-width: 901px) {
-  :where(.aaas-page, .core-module-page, .profile-center-page, .usage-center-page) {
+  :where(.market-page, .core-module-page, .profile-center-page, .usage-center-page) {
     height: calc(100dvh - var(--app-header-height));
     min-height: 0;
     align-items: stretch;
     overflow: hidden;
   }
 
-  :where(.aaas-main, .core-module-main, .profile-main-column, .usage-main-column) {
+  :where(.market-main, .core-module-main, .profile-main-column, .usage-main-column) {
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -623,8 +623,8 @@
   }
 
   :where(
-    .aaas-left-rail,
-    .aaas-right-rail,
+    .market-left-rail,
+    .market-right-rail,
     .core-module-left-rail,
     .core-module-right-rail,
     .profile-side-panel,

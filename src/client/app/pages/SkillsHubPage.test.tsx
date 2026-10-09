@@ -507,9 +507,9 @@ describe('SkillsHubPage', () => {
     const { container } = renderSkillsHub('/market/skills', true);
     expect(screen.getByText('研究技能')).toBeTruthy();
     expect(screen.getByText('已导入 · 尚不可加载')).toBeTruthy();
-    expect(container.querySelectorAll('.aaas-plugin-card')).toHaveLength(3);
+    expect(container.querySelectorAll('.market-plugin-card')).toHaveLength(3);
     fireEvent.click(screen.getByRole('option', { name: 'Agent Plugins' }));
-    expect(container.querySelectorAll('.aaas-plugin-card')).toHaveLength(1);
+    expect(container.querySelectorAll('.market-plugin-card')).toHaveLength(1);
   });
 
   it('shows one source-aware card for a published package skill and opens its skill revision', async () => {
@@ -571,7 +571,7 @@ describe('SkillsHubPage', () => {
 
   it('sorts and switches the embedded market catalog layout', () => {
     const { container } = renderSkillsHub('/market/skills', true);
-    const grid = container.querySelector('.aaas-plugin-grid');
+    const grid = container.querySelector('.market-plugin-grid');
 
     expect(grid?.getAttribute('data-layout')).toBe('list');
     fireEvent.change(screen.getByRole('combobox', { name: '技能目录排序' }), {

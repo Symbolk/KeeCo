@@ -23,7 +23,7 @@ vi.mock('@tlaic/shared/auth', async (importOriginal) => {
 });
 
 const sharedMock = vi.hoisted(() => ({
-  useAaasAgents: vi.fn(),
+  useAgentCatalog: vi.fn(),
   useCreateGatewayAPIKey: vi.fn(),
   useDeleteGatewayAPIKey: vi.fn(),
   useCreateSelfMaasModel: vi.fn(),
@@ -48,7 +48,7 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
   return {
     ...actual,
-    useAaasAgents: sharedMock.useAaasAgents,
+    useAgentCatalog: sharedMock.useAgentCatalog,
     useCreateGatewayAPIKey: sharedMock.useCreateGatewayAPIKey,
     useDeleteGatewayAPIKey: sharedMock.useDeleteGatewayAPIKey,
     useCreateSelfMaasModel: sharedMock.useCreateSelfMaasModel,
@@ -179,7 +179,7 @@ describe('CoreModulePage feedback cards', () => {
       isLoading: false,
       error: null
     });
-    sharedMock.useAaasAgents.mockReturnValue({
+    sharedMock.useAgentCatalog.mockReturnValue({
       data: [
         {
           id: 'ta-base',

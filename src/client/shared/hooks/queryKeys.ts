@@ -7,9 +7,8 @@ export const queryKeys = {
     me: ['auth', 'me'] as const,
     selfProfile: ['auth', 'selfProfile'] as const
   },
-  aaas: {
-    agents: (params?: unknown) => ['self', 'aaas', 'agents', params ?? 'all'] as const,
-    requests: ['self', 'aaas', 'requests'] as const
+  feedback: {
+    all: ['self', 'feedback'] as const
   },
   agentCenter: {
     all: ['agentCenter'] as const,

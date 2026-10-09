@@ -12,7 +12,7 @@ import {
 import { Bot, ShieldCheck, Sparkles } from 'lucide-react';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { useAaasAgents, useSelfModels } from '@tlaic/shared/hooks';
+import { useAgentCatalog, useSelfModels } from '@tlaic/shared/hooks';
 import { useResponsiveModalWidth } from '@tlaic/shared/ui';
 import {
   defaultAutomationFrequency,
@@ -63,7 +63,7 @@ export function AutomationEditorModal({
 }: AutomationEditorModalProps) {
   const modalWidth = useResponsiveModalWidth('54vw');
   const { TextArea } = Input;
-  const agentsQuery = useAaasAgents();
+  const agentsQuery = useAgentCatalog();
   const modelsQuery = useSelfModels();
   const source: AutomationSource = task?.source ?? initialValues.source ?? 'manual';
   const [name, setName] = useState(task?.name ?? initialValues.name ?? '');

@@ -15,13 +15,13 @@ import {
 } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { type AaasAgentView, type Workflow } from '@tlaic/shared/api';
+import { type AgentCatalogView, type Workflow } from '@tlaic/shared/api';
 import { workflowNodeKindTitle } from '@tlaic/shared/agent';
 import { EnterpriseCatalogSurface } from '@tlaic/shared/pluginMarket';
 import { WorkflowCreateModal } from '@tlaic/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
 import { hasPermission, useAuth } from '@tlaic/shared/auth';
 import { formatFullDateTime, resolveAgentEffectiveProfile } from '@tlaic/shared/domain';
-import { useAaasAgents, useSelfWorkflows } from '@tlaic/shared/hooks';
+import { useAgentCatalog, useSelfWorkflows } from '@tlaic/shared/hooks';
 import {
   CreateActionsDropdown,
   CatalogBrowseControls,
@@ -49,7 +49,7 @@ import './PluginLibraryPage.css';
 
 type AgentListTagId = 'all' | 'popular' | 'official' | 'selfBuilt';
 
-interface AaasAgent {
+interface MarketAgent {
   id: string;
   name: string;
   subtitle: string;
@@ -150,7 +150,7 @@ function MarketPageContent() {
 
   return (
     <main
-      className="aaas-page workspace-app-page workspace-market-page workspace-market-shell"
+      className="market-page workspace-app-page workspace-market-page workspace-market-shell"
       aria-label="应用商店"
     >
       <MarketPanel
@@ -158,7 +158,7 @@ function MarketPageContent() {
         section={activeTab}
         onChange={(section) => navigate(marketPanelHref(section))}
         actions={
-          <CreateActionsDropdown actions={createActions} buttonClassName="aaas-create-button" />
+          <CreateActionsDropdown actions={createActions} buttonClassName="market-create-button" />
         }
       >
         {activeTab === 'models' ? (
@@ -241,7 +241,7 @@ function AgentMarketplacePanel() {
   const [layout, setLayout] = useState<'list' | 'grid'>('list');
   const deferredSearch = useDeferredValue(searchParams.get('keyword')?.trim() ?? '');
 
-  const agentsQuery = useAaasAgents(deferredSearch, { enabled: signedIn });
+  const agentsQuery = useAgentCatalog(deferredSearch, { enabled: signedIn });
 
   const catalogAgents = useMemo(() => {
     const items = (agentsQuery.data ?? []).map((view) =>
@@ -260,17 +260,17 @@ function AgentMarketplacePanel() {
     );
   }, [activeListTag, agentsQuery.data, sort]);
 
-  function openAgent(agent: AaasAgent) {
+  function openAgent(agent: MarketAgent) {
     navigate(`/market/agents/detail?id=${encodeURIComponent(agent.id)}`);
   }
 
-  function editAgent(agent: AaasAgent) {
+  function editAgent(agent: MarketAgent) {
     if (!agent.authoringId) return;
     navigate(marketAgentEditorHref(agent.authoringId));
   }
 
   return (
-    <Flex vertical gap={20} className="aaas-workspace">
+    <Flex vertical gap={20} className="market-workspace">
       <CatalogBrowseControls
         searchLabel="搜索智能体"
         searchPlaceholder="搜索智能体名称、描述或标签"
@@ -319,7 +319,7 @@ function AgentMarketplacePanel() {
           skeleton={<AgentGridSkeleton count={4} />}
         >
           {(data) => (
-            <section className="aaas-section" aria-label="智能体目录">
+            <section className="market-section" aria-label="智能体目录">
               <AgentCardGrid
                 agents={data}
                 layout={layout}
@@ -340,13 +340,13 @@ function AgentCardGrid({
   onLaunch,
   onEdit
 }: {
-  agents: AaasAgent[];
+  agents: MarketAgent[];
   layout: 'list' | 'grid';
-  onLaunch: (agent: AaasAgent) => void;
-  onEdit: (agent: AaasAgent) => void;
+  onLaunch: (agent: MarketAgent) => void;
+  onEdit: (agent: MarketAgent) => void;
 }) {
   return (
-    <Row gutter={[16, 16]} className="aaas-agent-grid" data-layout={layout}>
+    <Row gutter={[16, 16]} className="market-agent-grid" data-layout={layout}>
       {agents.map((agent) => (
         <Col key={agent.id} xs={24} sm={12} lg={8} xl={6} xxl={6}>
           <AgentCard agent={agent} onLaunch={onLaunch} onEdit={onEdit} />
@@ -401,7 +401,7 @@ function WorkflowMarketplacePanel() {
   }, [activeTag, keyword, sort, workflowsQuery.data]);
 
   return (
-    <section className="aaas-section" aria-label="工作流目录">
+    <section className="market-section" aria-label="工作流目录">
       <CatalogBrowseControls
         searchLabel="搜索工作流"
         searchPlaceholder="搜索工作流名称、描述或节点"
@@ -445,7 +445,7 @@ function WorkflowMarketplacePanel() {
         }}
       >
         {(data) => (
-          <div className="aaas-plugin-grid" data-layout={layout}>
+          <div className="market-plugin-grid" data-layout={layout}>
             {data.map((workflow) => (
               <WorkflowMarketCard
                 key={workflow.id}
@@ -467,7 +467,7 @@ function WorkflowMarketCard({ workflow, onOpen }: { workflow: Workflow; onOpen: 
   const nodeCount = workflow.graph?.nodeCount ?? 0;
   return (
     <CatalogItem
-      className="aaas-plugin-card market-plugin-card"
+      className="market-plugin-card market-plugin-card"
       actionsClassName="market-plugin-actions"
       item={{
         title: workflow.name,
@@ -537,11 +537,11 @@ function workflowReleaseStatusView(status: Workflow['releaseStatus']): {
 
 function AgentGridSkeleton({ count }: { count: number }) {
   return (
-    <Row gutter={[16, 16]} className="aaas-agent-grid" aria-busy="true" role="status">
+    <Row gutter={[16, 16]} className="market-agent-grid" aria-busy="true" role="status">
       {Array.from({ length: count }, (_, index) => (
         <Col key={`skeleton-${index}`} xs={24} sm={12} lg={8} xl={6} xxl={6}>
           <Card
-            className="aaas-agent-card aaas-agent-card-skeleton"
+            className="market-agent-card market-agent-card-skeleton"
             variant="outlined"
             styles={{ body: { padding: 16 } }}
           >
@@ -550,7 +550,7 @@ function AgentGridSkeleton({ count }: { count: number }) {
               <Skeleton active title={{ width: '68%' }} paragraph={{ rows: 1, width: ['42%'] }} />
             </Flex>
             <Skeleton
-              className="aaas-agent-skeleton-body"
+              className="market-agent-skeleton-body"
               active
               title={false}
               paragraph={{ rows: 3, width: ['100%', '92%', '76%'] }}
@@ -568,15 +568,15 @@ function AgentCard({
   onLaunch,
   onEdit
 }: {
-  agent: AaasAgent;
-  onLaunch: (agent: AaasAgent) => void;
-  onEdit: (agent: AaasAgent) => void;
+  agent: MarketAgent;
+  onLaunch: (agent: MarketAgent) => void;
+  onEdit: (agent: MarketAgent) => void;
 }) {
   const Icon = agent.icon;
   return (
     <CatalogItem
-      className="aaas-agent-card"
-      actionsClassName="aaas-agent-actions"
+      className="market-agent-card"
+      actionsClassName="market-agent-actions"
       ariaLabel={`${agent.name}，查看详情`}
       item={{
         title: agent.name,
@@ -594,7 +594,7 @@ function AgentCard({
         <>
           {agent.authoringId ? (
             <Button
-              className="aaas-edit-button"
+              className="market-edit-button"
               type="text"
               size="small"
               icon={<Pencil size={14} />}
@@ -610,7 +610,7 @@ function AgentCard({
 }
 
 function resolveStatusBadge(
-  agent: AaasAgent
+  agent: MarketAgent
 ): { label: string; tone: 'official' | 'self' | 'mine' } | null {
   if (agent.listTags.includes('official')) return { label: '官方', tone: 'official' };
   if (agent.listTags.includes('selfBuilt')) return { label: '自研', tone: 'self' };
@@ -633,7 +633,7 @@ function formatCompactNumber(value: number) {
   return String(value);
 }
 
-function agentFromView(view: AaasAgentView, owned = false): AaasAgent {
+function agentFromView(view: AgentCatalogView, owned = false): MarketAgent {
   const profile = resolveAgentEffectiveProfile(view);
   const listTags = resolveListTags(view);
   return {
@@ -654,7 +654,7 @@ function agentFromView(view: AaasAgentView, owned = false): AaasAgent {
   };
 }
 
-function resolveListTags(view: AaasAgentView): Exclude<AgentListTagId, 'all'>[] {
+function resolveListTags(view: AgentCatalogView): Exclude<AgentListTagId, 'all'>[] {
   const tags = new Set<Exclude<AgentListTagId, 'all'>>();
   for (const tag of view.listTags ?? []) {
     if (isListTag(tag)) tags.add(tag);
@@ -678,7 +678,7 @@ function resolveListTags(view: AaasAgentView): Exclude<AgentListTagId, 'all'>[] 
 function resolveSourceLabel(
   source: string | undefined,
   listTags: Exclude<AgentListTagId, 'all'>[],
-  view: AaasAgentView
+  view: AgentCatalogView
 ): string {
   switch ((source ?? '').toLowerCase()) {
     case 'official':

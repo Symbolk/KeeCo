@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { AaasAgentView, CollaboratorView, UserDTO } from '@tlaic/shared/api';
+import type { AgentCatalogView, CollaboratorView, UserDTO } from '@tlaic/shared/api';
 import {
   buildCollaborationMemberStats,
   canManageCollaborationMembers,
@@ -35,7 +35,7 @@ function member(
   };
 }
 
-function agent(id: string, name: string, overrides: Partial<AaasAgentView> = {}): AaasAgentView {
+function agent(id: string, name: string, overrides: Partial<AgentCatalogView> = {}): AgentCatalogView {
   return {
     id,
     name,
@@ -56,7 +56,7 @@ function agent(id: string, name: string, overrides: Partial<AaasAgentView> = {})
     createdAt: '2026-06-01T00:00:00Z',
     updatedAt: '2026-06-01T00:00:00Z',
     ...overrides
-  } as AaasAgentView;
+  } as AgentCatalogView;
 }
 
 function user(id: string, overrides: Partial<UserDTO> = {}): UserDTO {

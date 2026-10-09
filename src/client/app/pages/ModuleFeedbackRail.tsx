@@ -1,7 +1,7 @@
 import { App, Button, Form, Input, Modal, Select } from 'antd';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
-import { useCreateAaasAgentRequest } from '@tlaic/shared/hooks';
+import { useSubmitFeedback } from '@tlaic/shared/hooks';
 
 export interface FeedbackCategoryOption {
   label: string;
@@ -34,15 +34,15 @@ interface ModuleDemandForm {
 }
 
 /**
- * The left-rail demand card shared by the core module pages: files an
- * AaaS agent request so plugin asks land in the same review pipeline
+ * The left-rail demand card shared by the core module pages: files a
+ * product feedback record so plugin asks land in the same review pipeline
  * regardless of which module surface collected them.
  */
 export default function ModuleFeedbackRail({ card }: { card: ModuleFeedbackCard }) {
   const { message } = App.useApp();
   const [requestForm] = Form.useForm<ModuleDemandForm>();
   const [requestOpen, setRequestOpen] = useState(false);
-  const createModuleRequest = useCreateAaasAgentRequest();
+  const createModuleRequest = useSubmitFeedback();
 
   async function submitModuleDemand() {
     try {
@@ -81,7 +81,7 @@ export default function ModuleFeedbackRail({ card }: { card: ModuleFeedbackCard 
         <strong>{card.title}</strong>
         <span>{card.description}</span>
         <Button
-          className="aaas-soft-button app-feedback-button"
+          className="app-soft-button app-feedback-button"
           icon={<Plus size={15} />}
           onClick={() => setRequestOpen(true)}
         >

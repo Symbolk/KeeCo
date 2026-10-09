@@ -1,4 +1,4 @@
-import type { AaaSExperienceSurface, AaaSExperienceSurfaceKind } from '../api/types';
+import type { AgentExperienceSurface, AgentExperienceSurfaceKind } from '../api/types';
 
 /** Live workspace runtime states (non-terminal). */
 export type UnifiedWorkspaceRuntimeState =
@@ -10,7 +10,7 @@ export type UnifiedWorkspaceRuntimeState =
  */
 export type UnifiedObservationStatus = UnifiedWorkspaceRuntimeState | 'succeeded';
 
-export type ExperienceSurfaceKind = AaaSExperienceSurfaceKind;
+export type ExperienceSurfaceKind = AgentExperienceSurfaceKind;
 
 export type ExperiencePresentationMode =
   | 'chat_panel'
@@ -145,7 +145,7 @@ export function appWorkspacePath(installationId: string, surfaceId?: string): st
 /** Fail-closed ExperienceSpec resolution; never rewrites product SPA paths. */
 export function resolveExperienceSurfaces(
   installationId: string,
-  surfaces: AaaSExperienceSurface[],
+  surfaces: AgentExperienceSurface[],
   preferredSurfaceId?: string
 ): ExperienceResolution {
   const result = tryResolveExperienceSurfaces(installationId, surfaces, preferredSurfaceId);
@@ -157,7 +157,7 @@ export function resolveExperienceSurfaces(
 
 export function tryResolveExperienceSurfaces(
   installationId: string,
-  surfaces: AaaSExperienceSurface[],
+  surfaces: AgentExperienceSurface[],
   preferredSurfaceId?: string
 ): ExperienceResolutionResult {
   const id = installationId.trim();
@@ -397,7 +397,7 @@ type NormalizeResult =
   | { ok: true; value: ResolvedExperienceSurface }
   | { ok: false; code: ExperienceResolutionErrorCode; message: string };
 
-function normalizeSurface(surface: AaaSExperienceSurface): NormalizeResult {
+function normalizeSurface(surface: AgentExperienceSurface): NormalizeResult {
   if (!surface || typeof surface !== 'object') {
     return {
       ok: false,

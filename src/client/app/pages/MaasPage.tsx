@@ -114,7 +114,7 @@ import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 
 const { Paragraph, Text } = Typography;
 
-/** Common publishers shown as shared-pool filters (AaaS-style chips). */
+/** Common publishers shown as shared-pool filters (agent catalog filter chips). */
 const FEATURED_MODEL_AUTHORS = [
   { id: 'openai', label: 'OpenAI', match: ['openai', 'gpt'] },
   { id: 'anthropic', label: 'Anthropic', match: ['anthropic', 'claude'] },
@@ -1288,7 +1288,7 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
         aria-label="回到顶部"
         onClick={() => {
           const page = document.querySelector(
-            '.maas-page.app-page-container-scrollable, .aaas-page.app-page-container-scrollable'
+            '.maas-page.app-page-container-scrollable, .market-page.app-page-container-scrollable'
           ) as HTMLElement | null;
           if (page) {
             page.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1934,7 +1934,7 @@ function gatewayAuthDescription(mode: ApiGatewayMode) {
   if (mode === 'self-session') {
     return '应用和 BaseAgent 使用当前登录会话鉴权。复制示例到本地调试时，可用平台 session token 填充 TL_SESSION_TOKEN。';
   }
-  return 'Claude Code、Codex 等外部客户端使用 API Key 或 OAuth token；AAAS 托管运行时使用平台签发的专用凭证。';
+  return 'Claude Code、Codex 等外部客户端使用 API Key 或 OAuth token；智能体运行时使用平台签发的专用凭证。';
 }
 
 function gatewayTokenEnvName(mode: ApiGatewayMode) {

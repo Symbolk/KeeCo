@@ -68,7 +68,7 @@ export interface NativeProductBuilder {
 }
 
 /** The authoring grant a conversion pins as the collaboration's backing
- * agent (legacy aaas grant resolution). */
+ * agent (legacy agent grant resolution). */
 export interface ConstructionAgent {
   agentId: string;
   grantId: string;

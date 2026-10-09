@@ -1,6 +1,6 @@
-import type { AaasAgentView } from './api';
+import type { AgentCatalogView } from './api';
 
-type AgentProfileSource = Partial<AaasAgentView>;
+type AgentProfileSource = Partial<AgentCatalogView>;
 
 export interface AgentEffectiveProfile {
   name: string;

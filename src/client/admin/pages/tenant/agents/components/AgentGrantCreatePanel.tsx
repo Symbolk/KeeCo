@@ -1,12 +1,12 @@
 import { Alert, App, Button, Form, Select, Space } from 'antd';
 import { useState } from 'react';
-import type { Agent, AaaSVisibilityScope } from '@tlaic/shared/api';
+import type { Agent, AgentVisibilityScope } from '@tlaic/shared/api';
 import { useAgentReleaseCatalog, useCreateAgentGrant, useUsers } from '@tlaic/shared/hooks';
 import { VISIBILITY_SCOPE_OPTIONS } from './sandboxManifestConstants';
 
 interface GrantValues {
   releaseId: string;
-  scope: AaaSVisibilityScope;
+  scope: AgentVisibilityScope;
   userIds?: string[];
 }
 

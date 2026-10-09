@@ -85,7 +85,7 @@ vi.mock('@tlaic/shared/auth', () => ({
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));
 vi.mock('@tlaic/shared/hooks', () => ({
-  useAaasAgents: () => ({
+  useAgentCatalog: () => ({
     data: [{ id: 'published-agent', name: '已发布智能体' }],
     isLoading: false
   }),

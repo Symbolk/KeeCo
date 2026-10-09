@@ -49,7 +49,7 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
       // child participates directly in the parent's layout. Several layouts
       // (e.g. the employee shell) rely on a `height: 100%` chain flowing from
       // `.app-site-content` down through the page root to an inner
-      // scroll region (`.aaas-main`, `.core-module-main`, ...). A plain
+      // scroll region (`.market-main`, `.core-module-main`, ...). A plain
       // block wrapper would break that chain — its `height: auto` would
       // collapse the percentage resolution and silently disable scrolling.
       // `contents` keeps the key-based remount behavior while staying

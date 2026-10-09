@@ -11,7 +11,7 @@ import {
  * consumed by the imported frontend (home, market, agent launch).
  *
  * Honesty rule: this projects the KeeCo agent-authoring domain, which is a
- * different (finer-grained) model than the legacy AaaS catalog. Until the
+ * different (finer-grained) model than the legacy agent catalog. Until the
  * legacy agent catalog is migrated into KeeCo, the projection lists only
  * installed agents with a live execution pin and its public metadata — no ratings,
  * no fake usage counts, no launch routes that cannot work. Grants have no

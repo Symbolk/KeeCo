@@ -8,7 +8,7 @@ interface Props {
   failureCode?: string;
 }
 
-const launchUnwiredCode = 'aaas_installation_launch_unwired';
+const launchUnwiredCode = 'agent_installation_launch_unwired';
 
 export default function FailedView({ degraded, failureCode }: Props) {
   const { t } = useTranslation();

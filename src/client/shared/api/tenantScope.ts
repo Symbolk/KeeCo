@@ -57,7 +57,7 @@ export function useActiveTenantScope(): string | null {
  * Query-key prefixes that hold tenant-scoped data (rows belonging to a single
  * tenant). When a center operator switches tenants these must be purged so the
  * new tenant's pages don't flash the previous tenant's cached rows during the
- * 30s staleTime window. The `auth`, `self`, `aaas`, `notifications`, `agent`,
+ * 30s staleTime window. The `auth`, `self`, `feedback`, `notifications`, `agent`,
  * `gatewayAPIKeys`, `selfModels`, `selfMaas`, `tenants`, and
  * `billing` prefixes are intentionally excluded — they are user/center scoped,
  * not tenant scoped, and clearing them would needlessly refetch /me or the

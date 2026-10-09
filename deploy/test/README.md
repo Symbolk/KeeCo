@@ -53,7 +53,9 @@ to read the private configuration.
    empty `--build-arg` values; a container cannot use the host loopback proxy.
    Before building, run `npm run release:manifest` in the exact source snapshot.
    The image verifies that source digest, builds all artifacts, and embeds its
-   actual release manifest. Use a new immutable release directory and image
+   actual release manifest. Dependency pruning must not rewrite the committed
+   lockfile; the image verifies the source digest again after build/pruning.
+   Use a new immutable release directory and image
    tag; never replace the contents of an older named release.
 2. Record the old application containers and restart policies. Back up the
    old Caddy configuration and current deployment metadata.

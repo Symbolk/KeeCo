@@ -42,9 +42,11 @@ RUN node scripts/release-manifest.mjs --verify-source
 # ship. The walk never follows symlinks and keeps every link whose target
 # exists inside the copied roots (verified again inside the running container
 # during delivery).
-RUN npm run build && npm prune --omit=dev && node -e "const fs=require('node:fs'),p=require('node:path');const base=process.cwd();const roots=['node_modules','apps','packages','dist','migrations','deploy','package.json','package-lock.json'].map((r)=>p.resolve(base,r));const allowed=(t)=>roots.some((r)=>t===r||t.startsWith(r+p.sep));const walk=(dir)=>{let entries;try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}for(const e of entries){const full=p.join(dir,e.name);if(e.isSymbolicLink()){let target;try{target=p.resolve(p.dirname(full),fs.readlinkSync(full))}catch{target=''}if(!target||!fs.existsSync(target)||!allowed(target)){fs.rmSync(full);console.log('removed link',full)}}else if(e.isDirectory()){walk(full)}}};walk(p.join(base,'node_modules'));walk(p.join(base,'apps'));walk(p.join(base,'packages'))"
+# Keep the committed lockfile intact during pruning; the post-build source
+# check below rejects any build step that rewrites a release input.
+RUN npm run build && npm prune --omit=dev --no-save && node -e "const fs=require('node:fs'),p=require('node:path');const base=process.cwd();const roots=['node_modules','apps','packages','dist','migrations','deploy','package.json','package-lock.json'].map((r)=>p.resolve(base,r));const allowed=(t)=>roots.some((r)=>t===r||t.startsWith(r+p.sep));const walk=(dir)=>{let entries;try{entries=fs.readdirSync(dir,{withFileTypes:true})}catch{return}for(const e of entries){const full=p.join(dir,e.name);if(e.isSymbolicLink()){let target;try{target=p.resolve(p.dirname(full),fs.readlinkSync(full))}catch{target=''}if(!target||!fs.existsSync(target)||!allowed(target)){fs.rmSync(full);console.log('removed link',full)}}else if(e.isDirectory()){walk(full)}}};walk(p.join(base,'node_modules'));walk(p.join(base,'apps'));walk(p.join(base,'packages'))"
 
-RUN node scripts/release-manifest.mjs
+RUN node scripts/release-manifest.mjs --verify-source && node scripts/release-manifest.mjs
 
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app

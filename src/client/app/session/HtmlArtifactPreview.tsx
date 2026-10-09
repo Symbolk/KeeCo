@@ -18,7 +18,15 @@ addEventListener('unhandledrejection', function(event) {
 }
 
 /** Renders already-read file source in an isolated frame without network access. */
-export function HtmlArtifactFrame({ source, name }: { source: string; name: string }) {
+export function HtmlArtifactFrame({
+  source,
+  name,
+  onFailure
+}: {
+  source: string;
+  name: string;
+  onFailure?: (message: string) => void;
+}) {
   const [runtimeError, setRuntimeError] = useState('');
   const frame = useRef<HTMLIFrameElement>(null);
   useEffect(() => {
@@ -33,10 +41,11 @@ export function HtmlArtifactFrame({ source, name }: { source: string; name: stri
       )
         return;
       setRuntimeError(event.data.message.slice(0, 1000));
+      onFailure?.('网页运行失败，无法渲染。');
     };
     window.addEventListener('message', receive);
     return () => window.removeEventListener('message', receive);
-  }, []);
+  }, [onFailure]);
   const srcDoc = useMemo(() => htmlArtifactDocument(source), [source]);
   return (
     <div className="sess-artifact-frame">

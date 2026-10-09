@@ -8,7 +8,7 @@ import type {
   ProviderUsage,
   ResolvedProviderOptions
 } from './types.js';
-import { mergeUsage } from './parse.js';
+import { asRecord, mergeUsage, usageFromUnknown } from './parse.js';
 import { compileProviderRequest } from './request-input.js';
 import { ModelCallBudgetError, validateModelCallBudget } from '@keeco/agent-protocol';
 
@@ -19,10 +19,11 @@ export async function completeProviderTurn(input: {
   body: Record<string, unknown>;
   options: ResolvedProviderOptions;
   request: AdapterGenerateRequest;
-  parseJson: (body: Record<string, unknown>) => ProviderTurn;
+  parseJson: (body: Record<string, unknown>, wireBody: Record<string, unknown>) => ProviderTurn;
   consumeSse?: (
     frames: AsyncIterable<{ event: string; data: string }>,
-    onDelta?: (delta: ModelStreamDelta) => void
+    onDelta?: (delta: ModelStreamDelta) => void,
+    wireBody?: Record<string, unknown>
   ) => Promise<ProviderTurn>;
 }): Promise<ProviderTurn> {
   const wire = compileProviderRequest(input);
@@ -60,7 +61,7 @@ export async function completeProviderTurn(input: {
     maxResponseBytes: input.options.maxResponseBytes,
     request: input.request
   });
-  if (posted.kind === 'json') return input.parseJson(posted.body);
+  if (posted.kind === 'json') return input.parseJson(posted.body, wire.body);
   if (!input.consumeSse) {
     posted.done();
     throw new ProviderHttpError(
@@ -80,19 +81,25 @@ export async function completeProviderTurn(input: {
       ),
       (usage) => {
         seenUsage = mergeUsage(seenUsage, usage);
-      }
+      },
+      input.protocol,
+      posted.touch
     );
-    return await input.consumeSse(frames, (delta) => {
-      if (
-        delta.text ||
-        delta.reasoning ||
-        delta.toolCall?.arguments ||
-        delta.toolCall?.name ||
-        delta.toolCall?.id
-      )
-        posted.touch();
-      input.request.onDelta?.(delta);
-    });
+    return await input.consumeSse(
+      frames,
+      (delta) => {
+        if (
+          delta.text ||
+          delta.reasoning ||
+          delta.toolCall?.arguments ||
+          delta.toolCall?.name ||
+          delta.toolCall?.id
+        )
+          posted.touch();
+        input.request.onDelta?.(delta);
+      },
+      wire.body
+    );
   } catch (error) {
     if (error instanceof ProviderHttpError) {
       if (error.code === 'provider_cancelled' || error.code === 'provider_timeout')
@@ -107,45 +114,33 @@ export async function completeProviderTurn(input: {
 
 async function* annotateUsage(
   frames: AsyncIterable<{ event: string; data: string }>,
-  observe: (usage: ProviderUsage) => void
+  observe: (usage: ProviderUsage) => void,
+  protocol: string,
+  touch: () => void
 ): AsyncGenerator<{ event: string; data: string }> {
   for await (const frame of frames) {
+    // Media chunks carry no text delta but still represent upstream progress.
+    touch();
     const parsed = parseJsonData(frame.data);
-    const usage = parsed ? extractLooseUsage(parsed) : undefined;
+    const usage = parsed ? extractLooseUsage(parsed, protocol) : undefined;
     if (usage) observe(usage);
     yield frame;
   }
 }
 
-function extractLooseUsage(record: Record<string, unknown>): ProviderUsage | undefined {
-  const direct = record['usage'];
-  const nested =
+function extractLooseUsage(
+  record: Record<string, unknown>,
+  protocol: string
+): ProviderUsage | undefined {
+  return usageFromUnknown(
     record['usageMetadata'] ??
-    (direct && typeof direct === 'object' && !Array.isArray(direct)
-      ? direct
-      : record['message'] &&
-          typeof record['message'] === 'object' &&
-          !Array.isArray(record['message'])
-        ? (record['message'] as Record<string, unknown>)['usage']
-        : undefined);
-  const source = nested && typeof nested === 'object' && !Array.isArray(nested) ? nested : direct;
-  if (!source || typeof source !== 'object' || Array.isArray(source)) return undefined;
-  const values = source as Record<string, unknown>;
-  const promptTokens =
-    num(values['prompt_tokens']) || num(values['input_tokens']) || num(values['promptTokenCount']);
-  const completionTokens =
-    num(values['completion_tokens']) ||
-    num(values['output_tokens']) ||
-    num(values['candidatesTokenCount']);
-  const totalTokens = num(values['total_tokens']) || num(values['totalTokenCount']);
-  if (!promptTokens && !completionTokens && !totalTokens) return undefined;
-  return {
-    promptTokens,
-    completionTokens,
-    totalTokens: totalTokens || promptTokens + completionTokens
-  };
-}
-
-function num(value: unknown): number {
-  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
+      record['usage'] ??
+      asRecord(record['message'])?.['usage'] ??
+      asRecord(record['response'])?.['usage'],
+    protocol === 'anthropic.messages'
+      ? 'anthropic'
+      : protocol === 'gemini.generate_content'
+        ? 'gemini'
+        : 'openai'
+  );
 }

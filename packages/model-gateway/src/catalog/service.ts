@@ -1,3 +1,4 @@
+import { lookupProtocol } from '@keeco/model-adapters';
 import { newEntityId } from '@keeco/ids';
 import type { ProviderProbe, DiscoveredModel } from '../discovery.js';
 import type { ProviderCredentialResolver, CredentialStatus } from '../credentials.js';
@@ -383,6 +384,47 @@ export class ModelCatalogService {
     return this.modelView(row);
   }
 
+  /** Separate configured routes, model declarations, and implemented gateway transport. */
+  async operationCapabilities(actor: CatalogActor, id: string) {
+    const model = await this.getAvailableModel(actor, id);
+    const declared =
+      model.protocolCapabilities && typeof model.protocolCapabilities === 'object'
+        ? (model.protocolCapabilities as Record<string, unknown>)
+        : {};
+    const operations = [];
+    for (const route of await this.store.listRoutes(actor.tenantId, id)) {
+      const descriptor = lookupProtocol(route.protocol);
+      const provider = await this.store.getProvider(actor.tenantId, route.providerId);
+      const configured =
+        model.status === 'enabled' &&
+        route.status === 'enabled' &&
+        provider?.status === 'active' &&
+        Boolean(provider.credentialRef);
+      operations.push({
+        protocol: route.protocol,
+        configured,
+        modelDeclaration: declared[route.protocol] ?? null,
+        modelVerification: 'not-probed' as const,
+        gateway: descriptor
+          ? {
+              native: true,
+              internalLanguage: descriptor.modelClient,
+              operations: descriptor.operations.map((operation) => ({
+                name: operation.name,
+                billable: operation.billable
+              })),
+              requestEncoding: descriptor.encoding,
+              responseEncoding: descriptor.response,
+              inputModalities: descriptor.modalities,
+              websocket: false,
+              providerFileLifecycle: false
+            }
+          : null
+      });
+    }
+    return { modelId: model.id, operations };
+  }
+
   /**
    * Self-facing view filter: 'authoring' shows the user's own models;
    * 'execution' shows every enabled model this user is authorized to run
@@ -390,7 +432,8 @@ export class ModelCatalogService {
    */
   async listModelsForUser(
     actor: CatalogActor,
-    view: 'full' | 'authoring' | 'execution'
+    view: 'full' | 'authoring' | 'execution',
+    operation: 'language' | 'embedding' | 'all' = 'language'
   ): Promise<ModelView[]> {
     const userId = requireUserId(actor);
     const principal: ModelPrincipal = { tenantId: actor.tenantId, userId };
@@ -399,6 +442,19 @@ export class ModelCatalogService {
       if (view === 'authoring') return row.ownerUserId === userId;
       if (view === 'full') return row.ownerUserId === userId || this.policy.canUse(principal, row);
       if (row.status !== 'enabled') return false;
+      if (operation !== 'all') {
+        const routes = await this.store.listRoutes(actor.tenantId, row.id);
+        if (
+          !routes.some(
+            (route) =>
+              route.status === 'enabled' &&
+              (operation === 'embedding'
+                ? route.protocol === 'openai.embeddings'
+                : lookupProtocol(route.protocol)?.modelClient)
+          )
+        )
+          return false;
+      }
       return this.policy.canUse(principal, row);
     };
     const visible: ModelView[] = [];

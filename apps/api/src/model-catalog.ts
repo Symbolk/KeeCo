@@ -693,12 +693,34 @@ export function registerModelCatalogRoutes(
     const view =
       query['view'] === 'authoring' || query['view'] === 'execution' ? query['view'] : 'full';
     return handle(request, reply, async () => {
-      const rows = await service.listModelsForUser(who, view);
+      const operation =
+        query['operation'] === 'embedding' || query['operation'] === 'all'
+          ? query['operation']
+          : 'language';
+      const rows = await service.listModelsForUser(who, view, operation);
       return envelope<ModelView>(rows, query);
     });
   };
   app.get('/api/v1/models/available', { preValidation: mapCatalogQuery() }, onGETModelsAvailable);
   app.get('/api/self/v1/models', { preValidation: mapCatalogQuery() }, onGETModelsAvailable);
+
+  const onGETModelCapabilities: RouteHandlerMethod = async (request, reply) => {
+    const who = await actor(request);
+    const query = request.query as QueryParams;
+    return handle(request, reply, async () => ({
+      data: await service.operationCapabilities(who, String(query['id'] ?? ''))
+    }));
+  };
+  app.get(
+    '/api/v1/models/capabilities',
+    { preValidation: mapCatalogQuery() },
+    onGETModelCapabilities
+  );
+  app.get(
+    '/api/self/v1/models/capabilities',
+    { preValidation: mapCatalogQuery() },
+    onGETModelCapabilities
+  );
 
   const onGETModelsDetail: RouteHandlerMethod = async (request, reply) => {
     const who = await actor(request);

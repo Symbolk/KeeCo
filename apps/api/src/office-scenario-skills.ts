@@ -1,6 +1,7 @@
 import type { SessionOfficeScenario } from '@keeco/contracts';
 import type { SkillService } from '@keeco/skills';
 import { upsertInstructionSkill } from './builtin-skill-upsert.js';
+import { extendedLibraryDefinitions, LIBRARY_SKILL_ACTOR } from './skill-library-content.js';
 
 interface ScenarioSkill {
   key: string;
@@ -74,6 +75,10 @@ const intake: ScenarioSkill = {
 - 不要输出本技能说明、内部清单，或要求用户先写一份任务简报。`
 };
 
+// Authoring grouping ONLY — definitions are filed next to the scenario that
+// primarily recommends them for review convenience. At runtime the catalog is
+// flat (see officeCatalog below) and scenarios own nothing: they are ordered
+// recommendation lists over catalog keys.
 const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill[]> = {
   document: [
     {
@@ -900,34 +905,86 @@ const scenarioSkills: Record<SessionOfficeScenario['id'], readonly ScenarioSkill
 
 const OFFICE_SKILL_ACTOR = 'system:office-scenarios';
 
-/** Publish instruction-only skills through the ordinary immutable revision owner.
- * Pins then use the same admission, prompt loading and adoption evidence as
- * manually selected skills. No second execution path and no tool grants. */
-export async function ensureOfficeScenarioSkills(
+/** The flat builtin catalog: one entry per standalone skill, no owner. */
+const officeCatalog: readonly ScenarioSkill[] = [intake, ...Object.values(scenarioSkills).flat()];
+
+interface CatalogEntry {
+  /** Stable tenant skill key (the v1 segment is key stability, not ownership). */
+  skillKey: string;
+  actor: string;
+  definition: ScenarioSkill;
+}
+
+/** One registry over the builtin catalog and the extended library. */
+const catalogEntries: ReadonlyMap<string, CatalogEntry> = (() => {
+  const entries = new Map<string, CatalogEntry>();
+  const add = (definition: ScenarioSkill, skillKey: string, actor: string): void => {
+    if (entries.has(definition.key))
+      throw new Error(`Duplicate skill catalog key ${definition.key}`);
+    entries.set(definition.key, { skillKey, actor, definition });
+  };
+  for (const definition of officeCatalog)
+    add(definition, `builtin.office.v1.${definition.key}`, OFFICE_SKILL_ACTOR);
+  for (const definition of extendedLibraryDefinitions())
+    add(definition, `library.${definition.key}`, LIBRARY_SKILL_ACTOR);
+  return entries;
+})();
+
+/** A scenario is a recommendation list over the catalog — nothing more. The
+ *  intake skill opens every scenario; each scenario adds its core pair plus
+ *  one extended-library pick. Order is display order. */
+const scenarioRecommendedSkills: Record<SessionOfficeScenario['id'], readonly string[]> = {
+  document: ['task-understanding', 'document-compose', 'document-review', 'doc-coauthoring'],
+  research: [
+    'task-understanding',
+    'research-evidence',
+    'research-synthesis',
+    'research-paper-writer'
+  ],
+  analysis: [
+    'task-understanding',
+    'data-quality-computation',
+    'data-explanation',
+    'discernment-nudge'
+  ],
+  meeting: ['task-understanding', 'meeting-decisions', 'meeting-followup', 'internal-comms'],
+  project: ['task-understanding', 'project-breakdown', 'project-progress', 'brainstorming'],
+  presentation: [
+    'task-understanding',
+    'presentation-story',
+    'presentation-delivery',
+    'theme-factory'
+  ]
+};
+
+export function recommendedSkillKeys(scenario: SessionOfficeScenario['id']): readonly string[] {
+  return scenarioRecommendedSkills[scenario];
+}
+
+/** Ensure the recommended catalog skills exist and are current for this
+ *  tenant, then return their pins. Publishing goes through the ordinary
+ *  immutable revision owner, so pins use the same admission, prompt loading
+ *  and adoption evidence as manually selected skills — a scenario recommends
+ *  nothing a user could not have picked by hand. No tool grants. */
+export async function ensureRecommendedSkills(
   service: SkillService,
   tenantId: string,
   scenario: SessionOfficeScenario
 ): Promise<{ skillId: string; revisionId: string }[]> {
   const pins: { skillId: string; revisionId: string }[] = [];
-  for (const definition of [intake, ...scenarioSkills[scenario.id]]) {
+  for (const key of scenarioRecommendedSkills[scenario.id]) {
+    const entry = catalogEntries.get(key);
+    if (!entry) throw new Error(`Scenario recommends unknown catalog skill ${key}`);
     const skill = await upsertInstructionSkill(service, {
       tenantId,
-      actor: OFFICE_SKILL_ACTOR,
-      key: `builtin.office.v${scenario.revision}.${definition.key}`,
-      name: definition.name,
-      description: definition.description,
-      instruction: definition.instruction
+      actor: entry.actor,
+      key: entry.skillKey,
+      name: entry.definition.name,
+      description: entry.definition.description,
+      instruction: entry.definition.instruction
     });
-    if (!skill.latestRevisionId) throw new Error('Office scenario skill has no ready revision');
+    if (!skill.latestRevisionId) throw new Error('Recommended skill has no ready revision');
     pins.push({ skillId: skill.id, revisionId: skill.latestRevisionId });
   }
   return pins;
-}
-
-/** The shipped builtin definitions, for tooling that seeds or verifies tenant
- *  libraries outside the session flow. */
-export function officeScenarioSkillDefinitions(
-  scenario: SessionOfficeScenario['id']
-): readonly ScenarioSkill[] {
-  return [intake, ...scenarioSkills[scenario]];
 }

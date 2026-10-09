@@ -10,9 +10,34 @@ export interface ModelToolCall {
   arguments: string;
 }
 
+export type ModelMediaSource =
+  | { kind: 'inline'; data: string; mediaType: string }
+  | { kind: 'url'; url: string; mediaType: string }
+  | {
+      kind: 'attachment';
+      attachmentId: string;
+      digest?: string;
+      mediaType: string;
+      name?: string;
+      byteSize?: number;
+    }
+  | { kind: 'provider-file'; id: string; protocol: string; providerId: string; mediaType: string };
+
+/** Ordered authoritative content. `content` remains a text preview for old readers. */
+export type ModelContentPart =
+  | { type: 'text'; text: string; source?: Extract<ModelMediaSource, { kind: 'attachment' }> }
+  | {
+      type: 'image' | 'audio' | 'video' | 'file';
+      source: ModelMediaSource;
+      name?: string;
+      detail?: 'auto' | 'low' | 'high' | 'original';
+    }
+  | { type: 'native'; protocol: string; value: Record<string, unknown> };
+
 export interface ModelMessage {
   role: 'user' | 'assistant' | 'tool';
   content: string;
+  contentParts?: readonly ModelContentPart[];
   toolCallId?: string;
   toolName?: string;
   /**
@@ -26,13 +51,22 @@ export interface ModelMessage {
 
 export interface ModelResponse {
   content: string | null;
+  contentParts?: readonly ModelContentPart[];
   /** Provider-supplied reasoning, never part of the public answer transcript. */
   reasoning?: string;
   toolCalls: { id: string; name: string; arguments: string }[];
   /** Token accounting when the provider adapter knows it (P09 metering
    *  consumes this; cancelled/truncated calls still carry what they burned).
    *  Absent for echo/scripted models; the driver loop itself ignores it. */
-  usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+  usage?: {
+    /** All input tokens, including cache reads and writes. */
+    promptTokens: number;
+    completionTokens: number;
+    totalTokens: number;
+    /** Absent when the provider did not report cache usage. */
+    cacheReadTokens?: number;
+    cacheWriteTokens?: number;
+  };
 }
 
 /** Historical names preserve the same serialized messages for existing callers. */

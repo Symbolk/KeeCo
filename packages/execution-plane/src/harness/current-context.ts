@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import {
   assertHistoryAdoption,
+  sessionContextTranscript,
   referenceRequestFacts,
   type AgentHistoryComposer,
   type ExecutionPrincipal,
@@ -45,6 +46,11 @@ export function nativeCurrentRunContext(
             ...(run.input.sessionContext ? { sessionId: run.input.sessionContext.sessionId } : {}),
             ...(run.input.context ? { reference: run.input.context } : {})
           }),
+          media: sessionContextTranscript(
+            run.input.sessionContext?.sections.filter((section) =>
+              section.contentParts?.some((part) => part.type !== 'text' || part.source)
+            ) ?? []
+          ),
           modelCatalogId: run.binding.model?.modelCatalogId ?? null,
           principal: (run.input.principal ?? null) as ExecutionPrincipal | null
         };
@@ -72,7 +78,7 @@ export function nativeCurrentRunContext(
       const projected = await composer.projectHistory({
         ...facts,
         iteration: 0,
-        transcript: request.transcript,
+        transcript: [...sealed.media, ...request.transcript],
         tools: request.tools,
         ...(capacity ? { capacity } : {}),
         ...(request.signal ? { signal: request.signal } : {})
@@ -93,7 +99,11 @@ export function nativeCurrentRunContext(
         ...(adoption ? { adoption } : {}),
         async validate(signal) {
           const rechecked = await current(signal);
-          if (resolveComposer() !== composer || !isDeepStrictEqual(rechecked.facts, facts))
+          if (
+            resolveComposer() !== composer ||
+            !isDeepStrictEqual(rechecked.facts, facts) ||
+            !isDeepStrictEqual(rechecked.media, sealed.media)
+          )
             throw new Error('native_current_context_changed');
           if (adoption)
             await composer.validateHistory({ ...facts, ...(signal ? { signal } : {}) }, adoption);

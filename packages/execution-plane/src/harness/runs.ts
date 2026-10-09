@@ -20,7 +20,12 @@
  */
 
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
-import { replayBlocks, type StreamResult } from './native-model-receipt.js';
+import {
+  receiptUsageToRuntime,
+  runtimeUsageToReceipt,
+  replayBlocks,
+  type StreamResult
+} from './native-model-receipt.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { nativeTurnRecoveryPlan, finishRecoveredTurn } from './native-turn-recovery.js';
 import { nativeInputRecoveryPlan } from './native-model-recovery.js';
@@ -1779,11 +1784,7 @@ function attachDurableDispatch(
         if (receipt.usage) {
           yield {
             type: 'usage',
-            usage: {
-              inputTokens: receipt.usage.promptTokens,
-              outputTokens: receipt.usage.completionTokens,
-              totalTokens: receipt.usage.totalTokens
-            }
+            usage: receiptUsageToRuntime(receipt.usage)
           };
         }
         if (receipt.outcome === 'cancelled') {
@@ -2097,11 +2098,7 @@ function attachDurableDispatch(
         if (!receiptRecorded) {
           const burned = (
             error as {
-              usage?: {
-                promptTokens: number;
-                completionTokens: number;
-                totalTokens: number;
-              } | null;
+              usage?: DispatchReceipt['usage'] | null;
             }
           ).usage;
           const outcome: DispatchReceipt['outcome'] =
@@ -2149,7 +2146,8 @@ class StreamAssembler {
   private readonly blocks = new Map<
     number,
     {
-      kind: 'text' | 'reasoning' | 'tool-call';
+      kind: 'text' | 'reasoning' | 'tool-call' | 'image' | 'file';
+      media?: Extract<ReceiptBlock, { type: 'image' | 'file' }>;
       text: string;
       toolCall: { id: string; name: string; arguments: string };
     }
@@ -2162,7 +2160,9 @@ class StreamAssembler {
         if (
           chunk.blockType === 'text' ||
           chunk.blockType === 'reasoning' ||
-          chunk.blockType === 'tool-call'
+          chunk.blockType === 'tool-call' ||
+          chunk.blockType === 'image' ||
+          chunk.blockType === 'file'
         )
           this.open(chunk.index, chunk.blockType);
         return;
@@ -2194,6 +2194,8 @@ class StreamAssembler {
             arguments: chunk.block.arguments
           };
         }
+        if (chunk.block.type === 'image' || chunk.block.type === 'file')
+          this.open(chunk.index, chunk.block.type).media = structuredClone(chunk.block);
         return;
       }
       default:
@@ -2201,7 +2203,7 @@ class StreamAssembler {
     }
   }
 
-  private open(index: number, kind: 'text' | 'reasoning' | 'tool-call') {
+  private open(index: number, kind: 'text' | 'reasoning' | 'tool-call' | 'image' | 'file') {
     let block = this.blocks.get(index);
     if (!block) {
       block = { kind, text: '', toolCall: { id: '', name: '', arguments: '' } };
@@ -2212,12 +2214,13 @@ class StreamAssembler {
   }
 
   /** The assembled aggregates in first-seen block order (never interleaved). */
-  result(): Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls'> {
+  result(): Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls' | 'media'> {
     const assembled: StreamResult = { text: '', reasoning: '', toolCalls: [] };
     for (const index of this.order) {
       const block = this.blocks.get(index)!;
       if (block.kind === 'text') assembled.text += block.text;
       else if (block.kind === 'reasoning') assembled.reasoning += block.text;
+      else if (block.media) (assembled.media ??= []).push(block.media);
       else assembled.toolCalls.push({ ...block.toolCall });
     }
     return assembled;
@@ -2231,6 +2234,14 @@ class StreamAssembler {
    * saw instead of one concatenated aggregate.
    */
   receiptBlocks(): ReceiptBlock[] {
+    if ([...this.blocks.values()].some((block) => block.media))
+      return this.order.flatMap<ReceiptBlock>((index) => {
+        const block = this.blocks.get(index)!;
+        if (block.media) return [block.media];
+        if (block.kind === 'text' || block.kind === 'reasoning')
+          return block.text ? [{ type: block.kind, text: block.text }] : [];
+        return block.kind === 'tool-call' ? [{ type: 'tool-call', ...block.toolCall }] : [];
+      }) as ReceiptBlock[];
     const recorded: ReceiptBlock[] = [];
     const texts: ReceiptBlock[] = [];
     const calls: ReceiptBlock[] = [];
@@ -2248,26 +2259,16 @@ class StreamAssembler {
   }
 }
 
-function usageChunkToUsage(chunk: StreamChunk): {
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-} {
+function usageChunkToUsage(chunk: StreamChunk): NonNullable<DispatchReceipt['usage']> {
   if (chunk.type !== 'usage') throw new Error('usage chunk expected');
-  return {
-    promptTokens: chunk.usage.inputTokens,
-    completionTokens: chunk.usage.outputTokens,
-    // Upstream totalTokens is optional (adapters omit it when inconsistent);
-    // the authoritative aggregate counters derive it.
-    totalTokens: chunk.usage.totalTokens ?? chunk.usage.inputTokens + chunk.usage.outputTokens
-  };
+  return runtimeUsageToReceipt(chunk.usage);
 }
 
 function receiptOf(
   outcome: DispatchReceipt['outcome'],
   assembled: Pick<StreamResult, 'text' | 'reasoning' | 'toolCalls'>,
   reason?: string,
-  usage?: { promptTokens: number; completionTokens: number; totalTokens: number },
+  usage?: DispatchReceipt['usage'],
   blocks?: readonly ReceiptBlock[]
 ): DispatchReceipt {
   return {

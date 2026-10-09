@@ -1,6 +1,7 @@
+import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -785,26 +786,41 @@ catalogContract('model catalog (in-memory)', async () => new InMemoryModelCatalo
 
 const databaseConfig = resolve('.local/test-database.yaml');
 if (existsSync(databaseConfig)) {
-  catalogContract(
-    'model catalog (PostgreSQL)',
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) throw new Error('Integration database is not configured');
-      const pool: Pool = createPool(config.database, () => {});
-      await migrate(pool, resolve('migrations'));
-      return new PgModelCatalogStore(pool);
-    },
-    async () => {
-      const config = await loadConfig(databaseConfig);
-      if (!config.database) return;
-      const pool = createPool(config.database, () => {});
+  const schema = `model_catalog_${randomBytes(8).toString('hex')}`;
+  let pool: Pool | undefined;
+  let migrated = false;
+  const isolatedPool = async () => {
+    if (pool) return pool;
+    const config = await loadConfig(databaseConfig);
+    if (!config.database) throw new Error('Integration database is not configured');
+    pool = createPool({ ...config.database, schema }, () => {});
+    return pool;
+  };
+  afterAll(async () => {
+    if (pool) {
       try {
-        await pool.query(
-          'TRUNCATE model_providers, models, model_routes, model_grants, provider_protocol_checks, model_preferences'
-        );
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       } finally {
         await pool.end();
       }
+    }
+  });
+  catalogContract(
+    'model catalog (PostgreSQL isolated schema)',
+    async () => {
+      const db = await isolatedPool();
+      if (!migrated) {
+        await migrate(db, resolve('migrations'), schema);
+        migrated = true;
+      }
+      return new PgModelCatalogStore(db);
+    },
+    async () => {
+      // These tables exist only in the schema created by this test process.
+      if (pool && migrated)
+        await pool.query(
+          'TRUNCATE model_providers, models, model_routes, model_grants, provider_protocol_checks, model_preferences'
+        );
     }
   );
 }

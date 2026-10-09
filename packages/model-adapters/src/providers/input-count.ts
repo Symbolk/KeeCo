@@ -1,3 +1,4 @@
+import { materializeModelInput } from './content.js';
 import type { ContextTokenCount, ModelGenerateRequest } from '@keeco/agent-protocol';
 import { postProvider, versionedBase } from './http.js';
 import { anthropicInput, compileProviderRequest, responsesInput } from './request-input.js';
@@ -21,6 +22,7 @@ export async function countProviderInput(
   request: ModelGenerateRequest
 ): Promise<ContextTokenCount> {
   if (!supportsProviderInputCount(binding.protocol)) throw new ProviderInputCountError();
+  const rendered = await materializeModelInput(request);
   const anthropic = binding.protocol === 'anthropic.messages';
   const options = resolveProviderOptions(binding);
   const path = anthropic ? '/messages/count_tokens' : '/responses/input_tokens';
@@ -31,8 +33,8 @@ export async function countProviderInput(
       ? { 'x-api-key': binding.apiKey, 'anthropic-version': '2023-06-01' }
       : { authorization: `Bearer ${binding.apiKey}` },
     body: anthropic
-      ? anthropicInput(request, binding.model)
-      : responsesInput(request, binding.model),
+      ? anthropicInput(rendered, binding.model)
+      : responsesInput(rendered, binding.model),
     options
   });
   // Sampling and service tier do not describe the input and the count API does not accept them.

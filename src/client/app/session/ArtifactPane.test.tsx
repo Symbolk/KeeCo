@@ -191,10 +191,11 @@ describe('ArtifactPane', () => {
     const list = screen.getByRole('region', { name: '产物列表' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(2);
     const workbook = await within(list).findByRole('button', { name: /数据\.xlsx/ });
-    expect(workbook.textContent).toContain('表格 · 10 B');
+    expect(workbook.textContent).toContain('表格');
+    expect(workbook.textContent).toContain('10 B');
     expect(workbook.textContent).not.toContain('版本');
     expect(await within(list).findByRole('button', { name: /演示\.pptx/ })).toBeTruthy();
-    fireEvent.click(workbook);
+    fireEvent.doubleClick(workbook);
     const detail = await screen.findByRole('region', { name: '数据.xlsx' });
     expect(within(detail).queryByRole('group', { name: '版本' })).toBeNull();
     fireEvent.click(within(detail).getByRole('button', { name: '下载' }));

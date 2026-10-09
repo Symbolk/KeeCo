@@ -14,6 +14,15 @@ import type {
 import { sessionA2uiToolGuidance } from '@keeco/session';
 
 export interface NativeSessionCapabilities {
+  media?: ReturnType<typeof import('./session-model-operations.js').createSessionMediaOperations>;
+  embeddings?: (
+    run: RunRecord,
+    model: string,
+    request: import('@keeco/model-gateway').EmbeddingRequest
+  ) => Promise<import('@keeco/model-gateway').EmbeddingResponse>;
+  attachments?: ReturnType<
+    typeof import('./session-attachment-reader.js').createSessionAttachmentReader
+  >;
   delegations: SessionDelegation;
   resources: SessionResources;
   surfaces: SessionSurfaces;
@@ -139,6 +148,94 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
     };
   };
   return [
+    {
+      id: 'session.model.media',
+      sideEffect: 'external-unknown',
+      description:
+        'Call an explicitly selected authorized media model: image generation/editing, speech, transcription/translation, or rerank. Use provider-native JSON parameters and owned attachment references for multipart file/image/mask fields. Generated binary media returns durable attachment references. Never replaces the conversation model. A failed uncertain generation must not be blindly repeated.',
+      schema: z.strictObject({
+        model: z.string().min(1),
+        protocol: z.enum([
+          'openai.images.generations',
+          'openai.images.edits',
+          'openai.images.variations',
+          'openai.audio.speech',
+          'openai.audio.transcriptions',
+          'openai.audio.translations',
+          'cohere.rerank'
+        ]),
+        parameters: z.record(z.string(), z.unknown()),
+        files: z
+          .array(
+            z.strictObject({
+              field: z.enum(['file', 'image', 'image[]', 'mask']),
+              attachmentId: z.string().min(1),
+              digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+              mediaType: z.string().min(1)
+            })
+          )
+          .optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const { owners } = context(run, dispatch);
+        if (!owners.media) throw new Error('media_gateway_unavailable');
+        return owners.media(
+          run,
+          input as unknown as import('./session-model-operations.js').SessionMediaRequest,
+          signal
+        );
+      }
+    },
+    {
+      id: 'session.model.embed',
+      sideEffect: 'none',
+      description:
+        'Generate embeddings with an explicitly selected, authorized embedding model for indexing, retrieval or vector comparison. Requires a separate embedding route; never replaces the agent conversation model. Returns indexed vectors and provider-reported usage.',
+      schema: z.strictObject({
+        model: z.string().min(1),
+        input: z.union([
+          z.string().min(1),
+          z.array(z.string().min(1)).min(1),
+          z.array(z.number().int().nonnegative()).min(1),
+          z.array(z.array(z.number().int().nonnegative()).min(1)).min(1)
+        ]),
+        dimensions: z.number().int().positive().optional(),
+        encodingFormat: z.enum(['float', 'base64']).optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const { owners } = context(run, dispatch);
+        if (!owners.embeddings) throw new Error('embedding_gateway_unavailable');
+        const { model, ...request } = input as unknown as {
+          model: string;
+        } & import('@keeco/model-gateway').EmbeddingRequest;
+        return {
+          ...(await owners.embeddings(run, model, { ...request, ...(signal ? { signal } : {}) }))
+        };
+      }
+    },
+    {
+      id: 'session.attachment.read',
+      sideEffect: 'none',
+      description:
+        'Read an authorized attachment at its exact content digest. structure returns Document/Office blocks, cells, page scope and coverage. pages renders one to four PDF pages as images for visual reading of scans, layout and charts; nextPage identifies remaining pages. Use original attachmentId/contentDigest from the supplied attachment. Does not edit the document.',
+      schema: z.strictObject({
+        attachmentId: z.string().min(1),
+        digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+        mode: z.enum(['structure', 'pages']).default('structure'),
+        target: z.record(z.string(), z.unknown()).optional(),
+        fromPage: z.number().int().min(1).optional(),
+        count: z.number().int().min(1).max(4).optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const { owners } = context(run, dispatch);
+        if (!owners.attachments) throw new Error('attachment_reader_unavailable');
+        return owners.attachments(
+          run,
+          input as Parameters<NonNullable<NativeSessionCapabilities['attachments']>>[1],
+          signal
+        );
+      }
+    },
     {
       id: 'session.evidence.read',
       sideEffect: 'none',

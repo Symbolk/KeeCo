@@ -10,8 +10,48 @@
 - `node scripts/acceptance/published-agent-browser.mjs`
 - `node scripts/acceptance/reply-feedback-browser.mjs`：4315 端口的回复反馈验收，预置已完成回复；使用输出的测试账号登录，验证评价菜单、原因多选、提交和刷新回读，结束时发送 SIGINT/SIGTERM 清理。
 - `node scripts/acceptance/session-recovery-browser.mjs`（检查点恢复：已结束对话种子、独立 cookie/附件目录，退出自动清理）
+- `node scripts/acceptance/file-system-browser.mjs`：4319 端口的文件系统验收，预置 SVG、HTML、Markdown、CSV 与未知格式；验证面包屑、右键菜单、新建、复制粘贴及可视化预览，退出时自动清理。
 - `tests/` 中自行创建并清理独立 schema 的集成测试。
+- `node node_modules/vitest/vitest.mjs run tests/model-native-api-isolated.pg.test.ts`：实际 API 组装下的个人模型、多模态请求、embedding、附件与计量验收；使用临时 schema、附件目录、cookie 和本地模拟上游，不调用真实供应商。
+- `node node_modules/vitest/vitest.mjs run tests/model-catalog.test.ts`：模型目录内存/数据库契约；PostgreSQL 分支已改为随机临时 schema，不再清理测试配置中的固定 schema。
 
 以上浏览器入口读取 `.local/test-database.yaml`，为每轮创建随机 schema，并在退出时删除。新增验收必须拥有完整生命周期：独立 schema、独立附件目录、独立 cookie 名称、关闭模拟服务、成功/失败/信号退出时清理。不能将 `config/local.yaml` 或共享 `keeco` schema 作为写入目标。
 
 清理存量数据应先备份，再核验来源与关联关系，并通过精确记录清单执行；不能仅凭“测试”等关键词删除用户的真实内容。
+
+## 只读目录的真实供应商诊断
+
+`model-provider-capabilities.mjs` 是显式付费的上游兼容性诊断，不是向日常 API 写验收数据的入口。它在单连接 `BEGIN READ ONLY` 事务内读取指定共享模型及解密凭据，不修改模型、账号、品牌、配置或用量表。Key 身份、Fastify 实例和回执仅在进程内；只发送脚本生成的图片，不读取用户附件。它不替代隔离环境的完整治理验收，且拒绝带 spend cap 的供应商。
+
+先编译当前工作区：`node node_modules/typescript/bin/tsc -b apps/api`。使用 Node 24。下列示例中的模型 ID 必须确实存在并获得授权；省略 `--execute` 仅打印帮助。
+
+```sh
+node scripts/acceptance/model-provider-capabilities.mjs --execute \
+  --config config/local.yaml --tenant local \
+  --models sophnet/qwen3.5-flash,sophnet/gpt-5.3-codex,sophnet/claude-sonnet-4-6 \
+  --report .local/model-provider-capabilities.json
+
+node scripts/acceptance/model-provider-capabilities.mjs --execute \
+  --models sophnet/gpt-5.3-codex --only-upstream --websocket-inference \
+  --report .local/model-provider-websocket.json
+
+node scripts/acceptance/model-provider-capabilities.mjs --execute \
+  --models deepseek/deepseek-flash --only-upstream --files \
+  --file-reference-format deepseek-chat --report .local/model-provider-files.json
+```
+
+`--websocket-inference` 验证首轮和 `previous_response_id` 续轮；没有该开关时只检查握手与立即关闭。`--codex-wire` 另测本地 Codex 检出的 `stream:true` 消息格式，默认使用省略该字段的标准格式。只得到 101 不代表推理通过。
+
+只有 `--files` 才上传合成 PNG，使用 1 小时过期策略，在 finally 删除本轮拿到的远端 ID。该探测是 Bearer `/files` 的 OpenAI/DeepSeek 形状；不代表所有 Files 协议通用。`--file-reference-format deepseek-chat` 使用 DeepSeek 的扁平文件引用块，其他协议不应套用。脚本不记录账户文件列表，清理失败会在权限 0600 的报告记录 `pendingCleanupFileId`，须按该精确 ID 处理。进程被强制杀死、机器断电和网络失败不能保证即时删除，供应商有效期是第二层保障。
+
+脚本退出码 0 仅表示诊断完成，是否通过应读取每项结果；错误状态不能由退出码或模型目录标签替代。每次真实推理可能由供应商计费，不写入 KeeCo 日常账本。
+
+## 独立 OCR 可行性诊断
+
+```sh
+node scripts/acceptance/ocr-local.mjs --execute --report .local/ocr-local.json
+```
+
+需要本机 `tesseract`，默认使用 macOS 的 Hiragino Sans GB；其他环境通过 `--font /absolute/path/to/chinese-font` 指定覆盖测试文字的字体。脚本下载官方固定版本中英文语言包并校验摘要，使用临时目录，不修改系统语言包或产品配置，结束清理。英文或中文不匹配时退出码为 1，报告保留实际结果、坐标和置信度。它验证独立进程能力与合成样例，不代表扫描件、表格或生产 OCR 已验收。
+
+本轮真实结果与接入要求见[四项核查](../../docs/reviews/2026-10-09-model-gateway-followup-assessment.md)。

@@ -1,3 +1,8 @@
+import { createSessionMediaOperations } from './session-model-operations.js';
+import { createEmbeddingClient } from '@keeco/model-gateway';
+import { createGovernedNativeModelCall } from './model-operation-governance.js';
+import { createSessionAttachmentReader } from './session-attachment-reader.js';
+import { documentModelMediaReader, documentModelOutputWriter } from './model-media.js';
 import { PgCoreMemoryProvider } from './core-memory-provider.js';
 import { scopedMemoryLineageGuard } from './scoped-memory-lineage.js';
 import { createSessionAgentResolver } from './session-agent-resolver.js';
@@ -643,6 +648,22 @@ async function composeExecutionWorkerWithPool(
   const sessionModelCall =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
+          readMedia: (principal, source, signal) => {
+            if (!artifacts || !artifactMeta) throw new Error('model_attachment_reader_unavailable');
+            return documentModelMediaReader(new DocumentHostAttachments(artifacts, artifactMeta))(
+              principal,
+              source,
+              signal
+            );
+          },
+          writeOutput: (principal, response, signal) => {
+            if (!artifacts || !artifactMeta) throw new Error('model_attachment_writer_unavailable');
+            return documentModelOutputWriter(new DocumentHostAttachments(artifacts, artifactMeta))(
+              principal,
+              response,
+              signal
+            );
+          },
           contextBudget,
           store: catalogStore,
           policy: modelPolicy,
@@ -660,6 +681,20 @@ async function composeExecutionWorkerWithPool(
         governed:
           catalogStore && catalogCredentials && modelPolicy
             ? createGovernedDispatchModelClient({
+                readMedia: (principal, source, signal) => {
+                  if (!artifacts || !artifactMeta)
+                    throw new Error('model_attachment_reader_unavailable');
+                  return documentModelMediaReader(
+                    new DocumentHostAttachments(artifacts, artifactMeta)
+                  )(principal, source, signal);
+                },
+                writeOutput: (principal, response, signal) => {
+                  if (!artifacts || !artifactMeta)
+                    throw new Error('model_attachment_writer_unavailable');
+                  return documentModelOutputWriter(
+                    new DocumentHostAttachments(artifacts, artifactMeta)
+                  )(principal, response, signal);
+                },
                 contextBudget,
                 quotaGuard,
                 usageMeter,
@@ -1492,7 +1527,49 @@ async function composeExecutionWorkerWithPool(
       workspaceId: scope.workspaceId
     })
   });
-  const capabilities = {
+  const nativeModelCall =
+    catalogStore && catalogCredentials && modelPolicy
+      ? createGovernedNativeModelCall({
+          store: catalogStore,
+          credentials: catalogCredentials,
+          policy: modelPolicy,
+          quotaGuard,
+          usageMeter,
+          traceSink,
+          onError: log
+        })
+      : null;
+  const capabilities: import('./native-agent-tools.js').NativeSessionCapabilities = {
+    ...(nativeModelCall && artifacts && artifactMeta
+      ? {
+          media: createSessionMediaOperations(
+            nativeModelCall,
+            new DocumentHostAttachments(artifacts, artifactMeta)
+          )
+        }
+      : {}),
+    ...(nativeModelCall
+      ? {
+          embeddings: async (run, modelIdentifier, request) => {
+            const principal = run.input.principal;
+            if (!principal || principal.subject.kind !== 'user')
+              throw new Error('embedding_user_required');
+            return createEmbeddingClient(nativeModelCall, {
+              tenantId: principal.tenantId,
+              userId: principal.subject.id,
+              modelIdentifier
+            }).embed(request);
+          }
+        }
+      : {}),
+    ...(artifacts && artifactMeta && officeMount
+      ? {
+          attachments: createSessionAttachmentReader(
+            new DocumentHostAttachments(artifacts, artifactMeta),
+            officeMount.host
+          )
+        }
+      : {}),
     evidence: sessionEvidence,
     officeRunEvidence: officeRunEvidenceAuthorizer(pool, documentHost.store, runStore),
     delegations: nativeDelegations,

@@ -35,6 +35,7 @@ export interface ComputeJob {
     | 'export'
     | 'create'
     | 'render'
+    | 'render-pages'
     | 'capabilities'
     | 'validate-image'
     | '__spin';
@@ -148,6 +149,10 @@ async function run(job) {
   }
   if (job.operation === 'render') {
     return { document: content, metadata: await engine.render(content, job.target ?? '', baseHost) };
+  }
+  if (job.operation === 'render-pages') {
+    if (format !== 'pdf') throw new Error('Page image rendering requires PDF');
+    return { document: null, metadata: await engine.renderPages(content, JSON.parse(job.target ?? '{}')) };
   }
   const assets = Object.fromEntries(
     Object.entries(job.assets ?? {}).map(([id, base64]) => [id, Buffer.from(base64, 'base64')])

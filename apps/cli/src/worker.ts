@@ -538,6 +538,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
             : null,
           ...(lane.office
             ? {
+                understandAttachment: (actor, id) => lane.office!.understandAttachment(actor, id),
                 extractAttachmentText: (
                   actor: import('@keeco/document').DocumentActor,
                   id: string

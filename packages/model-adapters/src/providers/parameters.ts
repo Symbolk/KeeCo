@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
 const scalar = z.union([z.string().max(1024), z.number().finite(), z.boolean()]);
+// UI selections remain scalar; a selected modality preset may compile to a wire array.
+const wireValue = z.union([scalar, z.array(scalar).min(1).max(16)]);
 const parameterId = z
   .string()
   .max(96)
@@ -37,7 +39,7 @@ const profileSchema = z.strictObject({
           .array(
             z.strictObject({
               ...destination,
-              values: z.record(z.string().max(64), scalar).optional()
+              values: z.record(z.string().max(64), wireValue).optional()
             })
           )
           .min(1)
@@ -50,7 +52,7 @@ const profileSchema = z.strictObject({
       z.strictObject({
         when: z.literal('forced_tool_choice'),
         actions: z
-          .array(z.strictObject({ ...destination, value: scalar.optional() }))
+          .array(z.strictObject({ ...destination, value: wireValue.optional() }))
           .min(1)
           .max(8)
       })
@@ -120,14 +122,21 @@ const BODY_PATHS: Readonly<Record<string, readonly string[]>> = {
     'thinking.type',
     'enable_thinking',
     'thinking_budget',
-    'chat_template_kwargs.enable_thinking'
+    'chat_template_kwargs.enable_thinking',
+    'modalities',
+    'audio.format',
+    'audio.voice'
   ],
   'openai.responses': ['reasoning.effort', 'reasoning.summary', 'text.verbosity', 'service_tier'],
   'anthropic.messages': ['thinking.type', 'thinking.budget_tokens', 'output_config.effort'],
   'gemini.generate_content': [
     'generationConfig.thinkingConfig.thinkingLevel',
     'generationConfig.thinkingConfig.thinkingBudget',
-    'generationConfig.thinkingConfig.includeThoughts'
+    'generationConfig.thinkingConfig.includeThoughts',
+    'generationConfig.responseModalities',
+    'generationConfig.speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName',
+    'generationConfig.imageConfig.aspectRatio',
+    'generationConfig.imageConfig.imageSize'
   ],
   'ark.chat': ['thinking.type']
 };
@@ -180,6 +189,7 @@ function validateValue(control: ModelParameterProfile['controls'][number], value
 }
 
 function validateWireValue(target: string, value: unknown): void {
+  if (target !== 'body' && Array.isArray(value)) invalid();
   if (
     target !== 'body' &&
     typeof value === 'string' &&

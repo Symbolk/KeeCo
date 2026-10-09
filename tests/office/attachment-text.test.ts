@@ -14,7 +14,7 @@ describe('attachment extraction using the existing Office host', () => {
     const text = '资料'.repeat(110_000) + '完整结尾';
     expect(attachmentTextFromInspection('pdf', { text })).toEqual({ text, truncated: false });
   });
-  it('parses a real DOCX, persists the digest-bound cache and keeps it owner-scoped', async () => {
+  it('parses a real DOCX, memoizes digest-bound extraction without new hash-ID artifacts and keeps it owner-scoped', async () => {
     const created = new DocxFormatEngine().create('项目资料', '');
     const files = new Map<string, { name: string; content: Uint8Array }>([
       ['tenant:alice:source', { name: '资料.docx', content: created.document }]
@@ -47,7 +47,7 @@ describe('attachment extraction using the existing Office host', () => {
       expect(first.text).toContain('项目资料');
       expect(first.contentDigest).toMatch(/^sha256:/);
       expect(await root.office.extractAttachmentText(actor, 'source')).toEqual(first);
-      expect(published).toBe(1);
+      expect(published).toBe(0);
       await expect(
         root.office.extractAttachmentText({ ...actor, userId: 'bob' }, 'source')
       ).rejects.toMatchObject({ code: 'document_not_found' });

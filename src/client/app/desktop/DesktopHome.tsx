@@ -7,6 +7,7 @@ import { apiGet } from '@tlaic/shared/api/client';
 import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api/types';
 import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
 import { useAgentCatalog, useRuntimeModes, useSelfExecutionModels } from '@tlaic/shared/hooks';
+import { useQuery } from '@tanstack/react-query';
 import {
   AgentInputComposer,
   removeComposerModeTags,
@@ -15,8 +16,10 @@ import {
 import {
   Bell,
   BookOpen,
+  ChevronRight,
   FileText,
   LayoutGrid,
+  MessageSquare,
   Plug,
   Search,
   Settings2,
@@ -35,6 +38,7 @@ import type { ComposerLaunchOptions } from '../pages/composerLaunchOptions';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
 import { PluginCombinationModal } from '../pages/PluginCombinationModal';
 import { submitSessionOneShot } from '../session/handoff';
+import { listSessions } from '../session/sessionApi';
 import SubmissionRecovery from '../session/SubmissionRecovery';
 import { ApplicationIcon } from '../workspace/applications';
 import './DesktopHome.css';
@@ -167,6 +171,13 @@ export default function DesktopHome({
   const composerSequence = useRef(0);
   const mobile = style === 'ios' || style === 'android';
   const centered = !background && minimizedApplicationIds.length === 0;
+  const recent = useQuery({
+    queryKey: ['sessions', user?.tenantId, user?.id, 'desktop-recent'],
+    queryFn: () => listSessions({ limit: 4 }),
+    enabled: signedIn && centered,
+    retry: false
+  });
+  const recentSessions = recent.data?.sessions.slice(0, 4) ?? [];
   useEffect(() => {
     if (mobile) {
       setDockHost(null);
@@ -677,6 +688,40 @@ export default function DesktopHome({
         )}
         <div ref={composerDock} className="os-desktop-compose-dock" hidden={composerHidden}>
           {sessionComposeCard}
+          {signedIn && centered && (recentSessions.length > 0 || recent.error) && (
+            <section className="os-recent-sessions" aria-label="最近会话">
+              <h2>最近会话</h2>
+              {recent.error && (
+                <p className="os-recent-sessions-error" role="status">
+                  暂时无法加载最近会话
+                  <button type="button" onClick={() => void recent.refetch()}>
+                    重试
+                  </button>
+                </p>
+              )}
+              <ul>
+                {recentSessions.map((session) => (
+                  <li key={session.id}>
+                    <Link to={`/session/${encodeURIComponent(session.id)}`}>
+                      <MessageSquare size={16} aria-hidden="true" />
+                      <span className="os-recent-session-title">
+                        {session.title.trim() || '未命名会话'}
+                      </span>
+                      {session.updatedAt && (
+                        <time dateTime={session.updatedAt}>
+                          {new Date(session.updatedAt).toLocaleDateString('zh-CN', {
+                            month: 'numeric',
+                            day: 'numeric'
+                          })}
+                        </time>
+                      )}
+                      <ChevronRight size={14} aria-hidden="true" />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
         </div>
       </div>
       {dockOverlayHost ? createPortal(searchPanel, dockOverlayHost) : searchPanel}

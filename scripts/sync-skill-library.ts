@@ -12,7 +12,7 @@
 import { configPath, loadConfig } from '@keeco/config';
 import { createPool } from '@keeco/storage';
 import { PgSkillStore, SkillService, type SkillRecord } from '@keeco/skills';
-import { ensureOfficeScenarioSkills } from '../apps/api/src/office-scenario-skills.js';
+import { ensureRecommendedSkills } from '../apps/api/src/office-scenario-skills.js';
 import { ensureExtendedSkillLibrary } from '../apps/api/src/skill-library-content.js';
 
 const args = process.argv.slice(2);
@@ -42,7 +42,7 @@ const report = (label: string, skill: SkillRecord): void => {
 
 let failures = 0;
 try {
-  console.log(`Syncing office scenario skills for tenant ${tenantId}:`);
+  console.log(`Syncing scenario-recommended skills for tenant ${tenantId}:`);
   for (const id of [
     'document',
     'research',
@@ -52,10 +52,10 @@ try {
     'presentation'
   ] as const) {
     try {
-      const pins = await ensureOfficeScenarioSkills(service, tenantId, { id, revision: 1 });
+      const pins = await ensureRecommendedSkills(service, tenantId, { id, revision: 1 });
       for (const pin of pins) {
         const skill = await service.getSkill(tenantId, { id: pin.skillId });
-        report(`builtin.office.v1@${id}`, skill);
+        report(`${skill.key} (via ${id})`, skill);
       }
     } catch (error) {
       failures += 1;

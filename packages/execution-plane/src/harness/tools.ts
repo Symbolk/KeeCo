@@ -1,3 +1,4 @@
+import { ownedToolMediaBlocks } from './tool-media.js';
 /**
  * KeeCo plugin operations as native DSH tools (handoff C07, B05).
  *
@@ -123,7 +124,8 @@ export function defineOperationTool(
     output: {
       schema: { type: 'object' } as ToolDefinition['output']['schema'],
       render: (_args: unknown, value: unknown): ContentBlock[] => [
-        { type: 'text', text: safeText(value) }
+        { type: 'text', text: safeText(value) },
+        ...ownedToolMediaBlocks(value)
       ]
     },
     async execute(args: unknown, exec: ToolRunContext): Promise<unknown> {

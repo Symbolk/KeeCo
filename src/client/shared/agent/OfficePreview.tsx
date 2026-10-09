@@ -1024,6 +1024,7 @@ export function OfficePreviewSurface({
   registerCloseGuard,
   ...props
 }: PreviewFile & {
+  onLoadFailure?: (message: string) => void;
   onClose: () => void;
   docked?: boolean;
   agentEditing?: boolean;

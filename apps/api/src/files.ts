@@ -2,6 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
+import { fileOperation, runFileOperation } from './file-operations.js';
 
 type Actor = { tenantId: string; userId: string };
 const id = z.string().trim().min(1).max(128);
@@ -34,7 +35,7 @@ const entry = z.object({ kind: z.enum(['attachment', 'document']), id });
 
 // Only user-owned Document attachments and working documents are discoverable.
 // Internal plugin bundles, trace archives and raw bucket keys are not files.
-const sources = `WITH latest_documents AS (
+export const fileSources = `WITH latest_documents AS (
   SELECT DISTINCT ON (document_id) document_id, source_name, format, version,
     octet_length(content)::bigint AS size_bytes, created_at
   FROM document_revisions WHERE tenant_id=$1 AND owner_user_id=$2
@@ -51,12 +52,20 @@ const sources = `WITH latest_documents AS (
     CASE format WHEN 'docx' THEN 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
       WHEN 'xlsx' THEN 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
       WHEN 'pptx' THEN 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
-      WHEN 'pdf' THEN 'application/pdf' WHEN 'md' THEN 'text/markdown'
-      WHEN 'txt' THEN 'text/plain' ELSE 'application/octet-stream' END,
+      WHEN 'pdf' THEN 'application/pdf' WHEN 'markdown' THEN 'text/markdown' WHEN 'md' THEN 'text/markdown'
+      WHEN 'text' THEN 'text/plain' WHEN 'code' THEN 'text/plain' WHEN 'txt' THEN 'text/plain' ELSE 'application/octet-stream' END,
     size_bytes, version, created_at FROM latest_documents
 )`;
 
-class FileError extends Error {
+const visibleSources = (trashReady: boolean) =>
+  trashReady
+    ? fileSources.replace('), sources AS (', '), raw_sources AS (') +
+      `, sources AS (
+      SELECT s.* FROM raw_sources s WHERE NOT EXISTS (
+        SELECT 1 FROM file_catalog_trash t WHERE t.tenant_id=$1 AND t.owner_user_id=$2
+          AND t.source_kind=s.kind AND t.source_id=s.id))`
+    : fileSources;
+export class FileError extends Error {
   constructor(
     readonly status: number,
     message: string
@@ -67,6 +76,26 @@ class FileError extends Error {
 
 export class PgFileCatalog {
   constructor(private readonly pool: Pick<Pool, 'query'>) {}
+
+  async operate(actor: Actor, input: z.infer<typeof fileOperation>) {
+    const pool = this.pool as Pool;
+    if (!pool.connect) throw new FileError(503, '文件操作需要事务支持');
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [
+        JSON.stringify(actor)
+      ]);
+      const result = await runFileOperation(client, actor, input);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
 
   async ancestors(actor: Actor, parentId?: string | null) {
     if (!parentId) return [];
@@ -90,10 +119,11 @@ export class PgFileCatalog {
   }
 
   async list(actor: Actor, input: z.infer<typeof browse>) {
-    const readiness = await this.pool.query<{ ready: boolean }>(
-      "SELECT to_regclass('file_directories') IS NOT NULL AND to_regclass('file_placements') IS NOT NULL AS ready"
+    const readiness = await this.pool.query<{ ready: boolean; trash_ready: boolean }>(
+      "SELECT to_regclass('file_directories') IS NOT NULL AND to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
     );
     const directoriesReady = readiness.rows[0]?.ready === true;
+    const sources = visibleSources(readiness.rows[0]?.trash_ready === true);
     if (!directoriesReady && input.parentId) throw new FileError(503, '文件夹管理等待服务升级');
     const ancestors = await this.ancestors(actor, input.parentId);
     const result = await this.pool.query<{
@@ -139,9 +169,10 @@ export class PgFileCatalog {
   }
 
   async get(actor: Actor, input: z.infer<typeof entry>) {
-    const readiness = await this.pool.query<{ ready: boolean }>(
-      "SELECT to_regclass('file_placements') IS NOT NULL AS ready"
+    const readiness = await this.pool.query<{ ready: boolean; trash_ready: boolean }>(
+      "SELECT to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
     );
+    const sources = visibleSources(readiness.rows[0]?.trash_ready === true);
     const result = await this.pool.query<{
       id: string;
       name: string;
@@ -206,7 +237,7 @@ export class PgFileCatalog {
     await this.ancestors(actor, input.parentId);
     // Source authorization is checked in the same statement as the placement.
     const result = await this.pool.query(
-      `${sources}
+      `${fileSources}
       INSERT INTO file_placements (tenant_id,owner_user_id,source_kind,source_id,parent_id,name)
       SELECT $1,$2,kind,id,$5,$6 FROM sources WHERE kind=$3 AND id=$4
       ON CONFLICT (tenant_id,owner_user_id,source_kind,source_id) DO UPDATE
@@ -273,6 +304,11 @@ export function registerFileRoutes(
     );
     routes.post('/api/v1/files/placement', (request) =>
       execute(request, (catalog, actor) => catalog.place(actor, placement.parse(request.body)))
+    );
+    routes.post('/api/v1/files/operations', (request) =>
+      execute(request, (catalog, actor) =>
+        catalog.operate(actor, fileOperation.parse(request.body))
+      )
     );
   });
 }

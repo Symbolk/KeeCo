@@ -9,7 +9,7 @@
  */
 
 export type ProtocolRole = 'language' | 'embeddings' | 'rerank' | 'image' | 'audio';
-export type ContentModality = 'text' | 'image' | 'audio' | 'document';
+export type ContentModality = 'text' | 'image' | 'audio' | 'video' | 'document';
 export type RequestEncoding = 'json' | 'multipart';
 export type ResponseEncoding = 'json' | 'sse' | 'binary';
 
@@ -65,7 +65,7 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
     streaming: true,
     nonStreaming: true,
     tools: true,
-    modalities: ['text', 'image', 'audio'],
+    modalities: ['text', 'image', 'audio', 'video', 'document'],
     modelClient: true,
     ingress: languageIngress('/chat/completions'),
     operations: [{ name: 'inference', path: '/chat/completions', billable: true }],
@@ -95,10 +95,13 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
     streaming: true,
     nonStreaming: true,
     tools: true,
-    modalities: ['text', 'image'],
+    modalities: ['text', 'image', 'audio', 'document'],
     modelClient: true,
     ingress: languageIngress('/responses'),
-    operations: [{ name: 'inference', path: '/responses', billable: true }],
+    operations: [
+      { name: 'inference', path: '/responses', billable: true },
+      { name: 'count_tokens', path: '/responses/input_tokens', billable: false }
+    ],
     nativeClients: ['codex']
   },
   {
@@ -131,7 +134,7 @@ export const PROTOCOL_CATALOG: readonly ProtocolDescriptor[] = [
     streaming: true,
     nonStreaming: true,
     tools: true,
-    modalities: ['text', 'image', 'audio'],
+    modalities: ['text', 'image', 'audio', 'video', 'document'],
     modelClient: true,
     ingress: [
       { name: 'gateway', pathPrefix: GATEWAY_V1, path: '/models/{model}:generateContent' },

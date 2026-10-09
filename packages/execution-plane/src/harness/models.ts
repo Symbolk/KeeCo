@@ -42,12 +42,13 @@ import {
   type GenerateOptions,
   type LlmProviderInfo,
   type StreamChunk,
-  type TokenUsage,
   type LlmModelInfo,
   type LlmResolvedModelInfo,
   type ContentBlock
 } from '@keeco/harness/runtime/types';
+import { receiptUsageToRuntime } from './native-model-receipt.js';
 import type {
+  ModelContentPart,
   DriverTranscriptEntry,
   DriverTranscriptToolCall,
   InvocationContext,
@@ -456,7 +457,39 @@ class StreamingBlocks {
    */
   settle(response: ModelResponse): StreamChunk[] {
     const chunks: StreamChunk[] = [];
-    chunks.push(...this.closeTextual(this.text, response.content ?? null, 'text'));
+    const hasMedia = response.contentParts?.some((part) => part.type !== 'text');
+    if (hasMedia) {
+      // Replace the streamed text preview with the authoritative ordered blocks.
+      if (this.text)
+        chunks.push({
+          type: 'block-end',
+          index: this.text.index,
+          block: { type: 'text', text: '' }
+        });
+      for (const part of response.contentParts ?? []) {
+        let block: ContentBlock;
+        if (part.type === 'text') block = { type: 'text', text: part.text };
+        else {
+          if (part.type === 'native' || part.source.kind !== 'attachment')
+            throw new UnsupportedContentError(part.type, 'unpersisted assistant output');
+          block = {
+            type: part.type === 'image' ? 'image' : 'file',
+            attachment: {
+              attachmentId: part.source.attachmentId,
+              name: part.name ?? 'model-output',
+              mimeType: part.source.mediaType,
+              byteSize: part.source.byteSize ?? 0,
+              ...(part.source.digest ? { digest: part.source.digest } : {})
+            }
+          };
+        }
+        const index = this.nextIndex++;
+        chunks.push(
+          { type: 'block-start', index, blockType: block.type },
+          { type: 'block-end', index, block }
+        );
+      }
+    } else chunks.push(...this.closeTextual(this.text, response.content ?? null, 'text'));
     chunks.push(...this.closeTextual(this.reasoning, response.reasoning ?? null, 'reasoning'));
     const streamedIds = new Set<string>();
     for (const [ordinal, entry] of [...this.toolCalls].sort((a, b) => a[0] - b[0])) {
@@ -494,12 +527,7 @@ class StreamingBlocks {
       });
     }
     if (response.usage) {
-      const usage: TokenUsage = {
-        inputTokens: response.usage.promptTokens,
-        outputTokens: response.usage.completionTokens,
-        totalTokens: response.usage.totalTokens
-      };
-      chunks.push({ type: 'usage', usage });
+      chunks.push({ type: 'usage', usage: receiptUsageToRuntime(response.usage) });
     }
     chunks.push({
       type: 'finish',
@@ -593,7 +621,7 @@ function mapRequest(options: GenerateOptions): {
         break;
       }
       case 'user': {
-        transcript.push({ role: 'user', content: joinText(blocks, 'user') });
+        transcript.push({ role: 'user', ...mapContent(blocks, 'user') });
         break;
       }
       case 'assistant': {
@@ -607,6 +635,7 @@ function mapRequest(options: GenerateOptions): {
               name: block.name,
               arguments: block.arguments
             });
+          else if (block.type === 'image' || block.type === 'file') continue;
           else if (block.type === 'reasoning') {
             // Assistant reasoning in history matches the provider contract
             // (providers drop prior-turn reasoning); the durable session
@@ -617,7 +646,10 @@ function mapRequest(options: GenerateOptions): {
         }
         transcript.push({
           role: 'assistant',
-          content: text.join(''),
+          ...mapContent(
+            blocks.filter((block) => block.type !== 'tool-call' && block.type !== 'reasoning'),
+            'assistant'
+          ),
           ...(toolCalls.length ? { toolCalls } : {})
         });
         break;
@@ -628,7 +660,7 @@ function mapRequest(options: GenerateOptions): {
           (message as { source?: { callId?: unknown } }).source?.callId;
         transcript.push({
           role: 'tool',
-          content: joinText(blocks, 'tool'),
+          ...mapContent(blocks, 'tool'),
           ...(typeof callId === 'string' ? { toolCallId: callId } : {})
         });
         break;
@@ -654,16 +686,57 @@ function contentBlocks(message: unknown): readonly ContentBlock[] {
   return [];
 }
 
-/** Join the text of carried blocks; uncarriable blocks refuse (R03.5). */
-function joinText(blocks: readonly ContentBlock[], role: string): string {
-  const text: string[] = [];
+/** Keep durable media references; the bound client resolves bytes under the Run principal. */
+function mapContent(
+  blocks: readonly ContentBlock[],
+  role: string
+): Pick<DriverTranscriptEntry, 'content' | 'contentParts'> {
+  const parts: ModelContentPart[] = [];
   for (const block of blocks) {
-    if (block.type === 'text') text.push(block.text);
+    if (block.type === 'text') parts.push({ type: 'text', text: block.text });
     else if (block.type === 'reasoning' && role === 'tool') continue;
-    else throw new UnsupportedContentError(block.type, role);
+    else if (block.type === 'image' || block.type === 'file') {
+      if (block.type === 'image' && block.offloaded) {
+        parts.push({
+          type: 'text',
+          text:
+            'Historical image unloaded; read attachment ' +
+            block.attachment.attachmentId +
+            ' to inspect it again.'
+        });
+        continue;
+      }
+      const mime = block.attachment.mimeType ?? 'application/octet-stream';
+      parts.push({
+        type:
+          block.type === 'image'
+            ? 'image'
+            : mime.startsWith('audio/')
+              ? 'audio'
+              : mime.startsWith('video/')
+                ? 'video'
+                : 'file',
+        source: {
+          kind: 'attachment',
+          attachmentId: block.attachment.attachmentId,
+          mediaType: mime,
+          byteSize: block.attachment.byteSize,
+          name: block.attachment.name,
+          ...(block.attachment.digest ? { digest: block.attachment.digest } : {})
+        },
+        name: block.attachment.name
+      });
+    } else throw new UnsupportedContentError(block.type, role);
   }
-  return text.join('');
+  return {
+    content: parts
+      .filter((part) => part.type === 'text')
+      .map((part) => part.text)
+      .join(''),
+    ...(parts.some((part) => part.type !== 'text') ? { contentParts: parts } : {})
+  };
 }
+
 import {
   createContextPackManifest,
   mergeHistoryAdoptions,

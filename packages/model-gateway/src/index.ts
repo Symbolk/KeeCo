@@ -191,6 +191,17 @@ export type {
   ModelPrincipal
 } from './resolver.js';
 export * from './schemas.js';
+export * from './operations.js';
+export { createEmbeddingClient } from '@keeco/model-adapters';
+export type { ModelMediaReader, ModelOutputWriter } from './dispatch.js';
+export type {
+  NativeModelCall,
+  NativeModelRequest,
+  NativeModelResult,
+  EmbeddingClient,
+  EmbeddingRequest,
+  EmbeddingResponse
+} from '@keeco/agent-protocol';
 export {
   GatewaySecurityPolicyService,
   gatewaySecurityPolicySchema,

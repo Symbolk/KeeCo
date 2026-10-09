@@ -55,6 +55,7 @@ export interface ContextRunPort {
 export type ContextSectionRole = 'input' | 'agent' | 'summary' | 'notice';
 
 export interface ContextSection {
+  readonly contentParts?: readonly import('@keeco/agent-protocol').ModelContentPart[];
   readonly role: ContextSectionRole;
   readonly sourceItemId: string | null;
   readonly inputId: string | null;

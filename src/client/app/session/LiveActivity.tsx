@@ -107,6 +107,8 @@ export function turnRuntimeInfo(items: readonly SessionItemView[], runIds: reado
   let modelName: string | undefined;
   let inputTokens: number | undefined;
   let outputTokens: number | undefined;
+  let cacheReadTokens: number | undefined;
+  let cacheUsageComplete = true;
   for (const item of items) {
     const payload = record(item.payload);
     if (item.kind !== 'call' || !runIds.includes(String(payload?.runId))) continue;
@@ -125,23 +127,56 @@ export function turnRuntimeInfo(items: readonly SessionItemView[], runIds: reado
     const usage = record(detail?.usage);
     const input = usage?.promptTokens;
     const output = usage?.completionTokens;
+    const cached = usage?.cacheReadTokens;
+    if (
+      typeof input === 'number' &&
+      Number.isFinite(input) &&
+      input >= 0 &&
+      typeof cached === 'number' &&
+      Number.isFinite(cached) &&
+      cached >= 0 &&
+      cached <= input
+    )
+      cacheReadTokens = (cacheReadTokens ?? 0) + cached;
+    else cacheUsageComplete = false;
     if (typeof input === 'number' && Number.isFinite(input) && input >= 0)
       inputTokens = (inputTokens ?? 0) + input;
     if (typeof output === 'number' && Number.isFinite(output) && output >= 0)
       outputTokens = (outputTokens ?? 0) + output;
   }
-  return { modelName, inputTokens, outputTokens };
+  return {
+    modelName,
+    inputTokens,
+    outputTokens,
+    cacheReadTokens: cacheUsageComplete ? cacheReadTokens : undefined
+  };
 }
 
 export function TurnTokenUsage({
   inputTokens,
-  outputTokens
+  outputTokens,
+  cacheReadTokens
 }: {
   inputTokens?: number;
   outputTokens?: number;
+  cacheReadTokens?: number;
 }) {
   const input = inputTokens?.toLocaleString('en-US') ?? '—';
   const output = outputTokens?.toLocaleString('en-US') ?? '—';
+  const cacheHitRate =
+    inputTokens !== undefined &&
+    Number.isFinite(inputTokens) &&
+    inputTokens > 0 &&
+    cacheReadTokens !== undefined &&
+    Number.isFinite(cacheReadTokens) &&
+    cacheReadTokens >= 0 &&
+    cacheReadTokens <= inputTokens
+      ? `${((cacheReadTokens / inputTokens) * 100).toLocaleString('en-US', { maximumFractionDigits: 1 })}%`
+      : '—';
+  const cacheTitle =
+    cacheHitRate === '—'
+      ? '缓存命中率暂无数据：本轮缓存用量未完整上报或输入 tokens 为 0'
+      : `缓存读取 ${cacheReadTokens!.toLocaleString('en-US')} / 输入 ${input} tokens；不含缓存写入`;
   return (
     <span className="sess-live-tokens">
       <span aria-label={`输入 ${input} tokens`} title={`输入 ${input} tokens`}>
@@ -151,6 +186,13 @@ export function TurnTokenUsage({
         ↓ {output}
       </span>
       <span>tokens</span>
+      <span
+        className="sess-cache-hit-rate"
+        aria-label={`缓存命中率 ${cacheHitRate}`}
+        title={cacheTitle}
+      >
+        缓存命中率 {cacheHitRate}
+      </span>
     </span>
   );
 }
@@ -179,7 +221,7 @@ export function TurnLiveStatus({
   useEffect(() => setChangedAt(Date.now()), [progress]);
   const stalled = live.kind === 'reply' && now - changedAt >= REPLY_STALL_MS;
   const { label } = stalled ? { label: '正在准备下一步' } : liveLabel(live);
-  const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(
+  const { modelName, inputTokens, outputTokens, cacheReadTokens } = turnRuntimeInfo(
     items,
     runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
   );
@@ -193,7 +235,11 @@ export function TurnLiveStatus({
         {elapsedLabel(now - Math.min(startedAt ?? mountedAt, now))}
       </span>
       <span className="sess-live-model">{modelName ?? '—'}</span>
-      <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
+      <TurnTokenUsage
+        inputTokens={inputTokens}
+        outputTokens={outputTokens}
+        cacheReadTokens={cacheReadTokens}
+      />
     </div>
   );
 }

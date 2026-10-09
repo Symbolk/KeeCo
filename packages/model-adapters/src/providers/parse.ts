@@ -19,18 +19,38 @@ export function asArray(value: unknown): unknown[] | undefined {
   return Array.isArray(value) ? value : undefined;
 }
 
+function optionalTokenCount(value: unknown): number | undefined {
+  if (typeof value !== 'number' && !(typeof value === 'string' && value.trim())) return;
+  const count = Number(value);
+  return Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+
 export function usageFromUnknown(
   value: unknown,
   kind: 'openai' | 'anthropic' | 'gemini'
 ): ProviderUsage | undefined {
   const record = asRecord(value);
   if (!record) return undefined;
-  const promptTokens =
+  const cacheReadTokens = optionalTokenCount(
+    kind === 'anthropic'
+      ? record['cache_read_input_tokens']
+      : kind === 'gemini'
+        ? record['cachedContentTokenCount']
+        : (asRecord(record['prompt_tokens_details'])?.['cached_tokens'] ??
+          asRecord(record['input_tokens_details'])?.['cached_tokens'] ??
+          record['prompt_cache_hit_tokens'])
+  );
+  const cacheWriteTokens =
+    kind === 'anthropic' ? optionalTokenCount(record['cache_creation_input_tokens']) : undefined;
+  const inputTokens =
     kind === 'gemini'
       ? numberField(record['promptTokenCount'])
       : kind === 'anthropic'
         ? numberField(record['input_tokens'] ?? record['prompt_tokens'])
         : numberField(record['prompt_tokens'] ?? record['input_tokens']);
+  // Anthropic reports disjoint input buckets; other protocols include cached input.
+  const promptTokens =
+    inputTokens + (kind === 'anthropic' ? (cacheReadTokens ?? 0) + (cacheWriteTokens ?? 0) : 0);
   const completionTokens =
     kind === 'gemini'
       ? numberField(record['candidatesTokenCount'])
@@ -41,11 +61,32 @@ export function usageFromUnknown(
     kind === 'gemini'
       ? numberField(record['totalTokenCount'])
       : numberField(record['total_tokens']);
-  if (!promptTokens && !completionTokens && !totalTokens) return undefined;
+  if (
+    !promptTokens &&
+    !completionTokens &&
+    !totalTokens &&
+    cacheReadTokens === undefined &&
+    cacheWriteTokens === undefined &&
+    ![
+      'input_tokens',
+      'prompt_tokens',
+      'output_tokens',
+      'completion_tokens',
+      'total_tokens',
+      'promptTokenCount',
+      'candidatesTokenCount',
+      'totalTokenCount'
+    ].some((key) => optionalTokenCount(record[key]) !== undefined)
+  )
+    return undefined;
   return {
     promptTokens,
     completionTokens,
-    totalTokens: totalTokens || promptTokens + completionTokens
+    totalTokens: totalTokens || promptTokens + completionTokens,
+    ...(cacheReadTokens !== undefined && cacheReadTokens <= promptTokens
+      ? { cacheReadTokens }
+      : {}),
+    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {})
   };
 }
 
@@ -53,6 +94,8 @@ export function mergeUsage(left?: ProviderUsage, right?: ProviderUsage): Provide
   if (!left) return right;
   if (!right) return left;
   return {
+    ...left,
+    ...right,
     promptTokens: right.promptTokens || left.promptTokens,
     completionTokens: right.completionTokens || left.completionTokens,
     totalTokens:
@@ -127,6 +170,7 @@ export function settleTurn(
 ): ProviderTurn {
   const next: ProviderTurn = {
     content: turn.content,
+    ...(turn.contentParts ? { contentParts: turn.contentParts } : {}),
     ...(turn.reasoning ? { reasoning: turn.reasoning } : {}),
     toolCalls: turn.toolCalls,
     finishReason: turn.finishReason
@@ -149,7 +193,7 @@ export function settleTurn(
     );
   if (next.finishReason === 'cancelled')
     throw providerError('provider_cancelled', 0, 'model provider call cancelled', next.usage);
-  if (!next.content && next.toolCalls.length === 0)
+  if (!next.content && !next.contentParts?.length && next.toolCalls.length === 0)
     throw streamFinished
       ? providerError(
           'provider_empty_completion',

@@ -13,7 +13,7 @@ import type { SessionEvent } from '@keeco/harness/runtime/session';
 import { createAssistantMessage } from '@keeco/harness/runtime/types';
 import { nativeInputRecoveryPlan } from './native-model-recovery.js';
 import { nativeRecoveryCallsSettled } from './native-recovery-evidence.js';
-import { replayBlocks, type StreamResult } from './native-model-receipt.js';
+import { receiptUsageToRuntime, replayBlocks, type StreamResult } from './native-model-receipt.js';
 
 type AssistantData = Extract<SessionEvent, { type: 'assistant/message' }>['data'];
 const digest = (value: unknown) => sealModelDispatchInput({ value }).requestDigest;
@@ -104,11 +104,7 @@ export function nativeResponseRecoveryPlan(
         time,
         chunk: {
           type: 'usage',
-          usage: {
-            inputTokens: call.receipt.usage.promptTokens,
-            outputTokens: call.receipt.usage.completionTokens,
-            totalTokens: call.receipt.usage.totalTokens
-          }
+          usage: receiptUsageToRuntime(call.receipt.usage)
         }
       });
     stream.push({ time, chunk: { type: 'finish', reason: result.finish! } });
@@ -127,11 +123,7 @@ export function nativeResponseRecoveryPlan(
       },
       ...(call.receipt.usage
         ? {
-            usage: {
-              inputTokens: call.receipt.usage.promptTokens,
-              outputTokens: call.receipt.usage.completionTokens,
-              totalTokens: call.receipt.usage.totalTokens
-            }
+            usage: receiptUsageToRuntime(call.receipt.usage)
           }
         : {})
     };

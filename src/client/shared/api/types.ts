@@ -2253,6 +2253,10 @@ export interface InferencePrice {
 }
 
 export interface ModelProtocolCapability {
+  /** Model declarations, separate from gateway transport support; absent means unknown. */
+  inputModalities?: Array<'text' | 'image' | 'audio' | 'video' | 'document'>;
+  outputModalities?: Array<'text' | 'image' | 'audio' | 'video' | 'document'>;
+  toolResultModalities?: Array<'text' | 'image' | 'audio' | 'video' | 'document'>;
   /** Explicit provider interface; absent/empty leaves native search disabled. */
   webSearch?:
     | ''
@@ -2294,7 +2298,7 @@ export interface ModelParameterControl {
     target: 'body' | 'header' | 'query';
     path: string;
     operation?: 'set' | 'remove';
-    values?: Record<string, ModelParameterValue>;
+    values?: Record<string, ModelParameterValue | ModelParameterValue[]>;
   }>;
 }
 
@@ -2304,7 +2308,7 @@ export interface ModelParameterCompatibilityRule {
     target: 'body' | 'header' | 'query';
     path: string;
     operation: 'set' | 'remove';
-    value?: ModelParameterValue;
+    value?: ModelParameterValue | ModelParameterValue[];
   }>;
 }
 
@@ -4502,6 +4506,8 @@ export interface CollaborationApprovalHistoryView {
 }
 
 export interface AgentAttachmentView {
+  nativeInputReady?: boolean;
+  textExtractionStatus?: 'ready' | 'failed' | 'not_required';
   id: string;
   name: string;
   mediaType: string;

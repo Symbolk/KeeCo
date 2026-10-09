@@ -1,0 +1,119 @@
+import type { NativeModelCall, NativeModelRequest } from '@keeco/agent-protocol';
+import {
+  executeNativeModel,
+  lookupProtocol,
+  validateEmbeddingInput,
+  validateEmbeddingResponse,
+  ProviderHttpError,
+  type NativeReceipt
+} from '@keeco/model-adapters';
+import type { ModelCatalogStore } from './catalog/port.js';
+import type { ProviderCredentialResolver } from './credentials.js';
+import {
+  currentProviderOrFail,
+  resolveAuthorizedModel,
+  validateAuthorizedModelBinding,
+  type AuthorizedModelBinding,
+  type ModelAccessPolicy,
+  type ModelPrincipal
+} from './resolver.js';
+
+export interface NativeModelCallDeps {
+  store: ModelCatalogStore;
+  policy: ModelAccessPolicy;
+  credentials: ProviderCredentialResolver;
+  onStart?: (
+    binding: AuthorizedModelBinding,
+    principal: ModelPrincipal,
+    request: NativeModelRequest
+  ) => Promise<{
+    settle(receipt: NativeReceipt): Promise<void>;
+  }>;
+}
+
+/** The same catalog/grant/credential authority as language dispatch, selected by operation. */
+export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCall {
+  return async (input) => {
+    const embedding = input.request.protocol === 'openai.embeddings';
+    if (
+      !lookupProtocol(input.request.protocol)?.operations.some(
+        (item) => item.name === (input.request.operation ?? 'inference')
+      )
+    )
+      throw new ProviderHttpError(
+        'provider_unsupported_protocol',
+        400,
+        'Unsupported model operation'
+      );
+    if (embedding) {
+      if (input.request.body instanceof FormData)
+        throw new ProviderHttpError(
+          'provider_unsupported_protocol',
+          400,
+          'Embedding requires JSON input'
+        );
+      validateEmbeddingInput(input.request.body);
+    }
+    const principal = { tenantId: input.tenantId, userId: input.userId };
+    const binding = await resolveAuthorizedModel(
+      deps.store,
+      deps.policy,
+      principal,
+      input.modelIdentifier,
+      input.request.protocol
+    );
+    const provider = await currentProviderOrFail(
+      (id) => deps.store.getProvider(principal.tenantId, id),
+      binding
+    );
+    const apiKey = deps.credentials.resolve(provider);
+    const lifecycle = await deps.onStart?.(binding, principal, input.request);
+    let receipt: NativeReceipt | undefined;
+    const result = await executeNativeModel({
+      binding: {
+        protocol: binding.route.protocol,
+        model: binding.route.upstreamModelId,
+        baseUrl: provider.baseUrl,
+        apiKey
+      },
+      request: input.request,
+      beforeDispatch: async () => {
+        await validateAuthorizedModelBinding(deps.store, deps.policy, principal, binding);
+        const current = await currentProviderOrFail(
+          (id) => deps.store.getProvider(principal.tenantId, id),
+          binding
+        );
+        // Refuse rotation between decryption and dispatch; the caller may start a fresh call.
+        if (current.credentialRef !== provider.credentialRef)
+          throw new Error('provider_credential_changed');
+        await input.request.validateInput?.(input.request.signal);
+      },
+      onSettled: (settled) => {
+        if (embedding && settled.status === 'succeeded') {
+          receipt = settled;
+          return Promise.resolve();
+        }
+        return lifecycle?.settle(settled) ?? Promise.resolve();
+      }
+    });
+    if (!embedding) return result;
+    try {
+      const bytes = await new Response(result.body).arrayBuffer();
+      validateEmbeddingResponse(
+        JSON.parse(new TextDecoder().decode(bytes)),
+        input.request.body as Record<string, unknown>
+      );
+      if (receipt) await lifecycle?.settle(receipt);
+      return { ...result, body: new Response(bytes).body! };
+    } catch (error) {
+      if (receipt)
+        await lifecycle?.settle({
+          ...receipt,
+          status: 'failed',
+          errorCode: 'provider_invalid_response'
+        });
+      if (error instanceof ProviderHttpError) throw error;
+      throw new ProviderHttpError('provider_invalid_response', 502, 'Invalid embedding response');
+    }
+  };
+}

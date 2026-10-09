@@ -3152,12 +3152,14 @@ export class LlmRuntime extends Service {
       let modelInfo: LlmResolvedModelInfo;
       let resolvedConfig: LlmCallConfig;
       let dispatch: (options: GenerateOptions) => AsyncIterable<StreamChunk>;
+      let inputEntryProtocol = INPUT_ENTRY_PROTOCOLS.get(requestSourceOf(options));
       if (prepared === undefined) {
         const adapterCall = await adapter.prepareCall(
           options.provider,
           options.model,
           options.signal
         );
+        inputEntryProtocol = adapterCall.inputEntryProtocol;
         modelInfo = this.normalizeModelInfo(registration, options.model, adapterCall.model);
         resolvedConfig = this.resolveCallWithInfo(options, modelInfo).config;
         dispatch = (options) => adapterCall.stream(options);
@@ -3177,9 +3179,13 @@ export class LlmRuntime extends Service {
           ? deepFreeze({ ...options, ...resolvedConfig })
           : { ...options, ...resolvedConfig };
       let projectedMessages = resolvedOptions.messages;
-      if (projectedMessages.some((message) => contentHasFile(message.content)))
+      if (
+        inputEntryProtocol !== 'native-model-entry-v1' &&
+        projectedMessages.some((message) => contentHasFile(message.content))
+      )
         projectedMessages = projectFilesToText(projectedMessages, (ref) => this.fileReadPath(ref));
       if (
+        inputEntryProtocol !== 'native-model-entry-v1' &&
         modelInfo.inputModalities !== undefined &&
         !modelInfo.inputModalities.includes('image') &&
         projectedMessages.some((message) => contentHasImage(message.content))

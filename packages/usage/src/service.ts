@@ -61,7 +61,9 @@ export class UsageMeter implements UsageRecorder {
           modelId: input.modelId
         })
       : null;
-    const cost = computeCostMicros(pricing, input.usage);
+    // An absent provider usage report is not evidence of a free operation.
+    const cost =
+      input.errorCode === 'usage_unavailable' ? null : computeCostMicros(pricing, input.usage);
     const settled = await this.store.record({
       ...input,
       costMicros: cost?.micros ?? null,

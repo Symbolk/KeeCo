@@ -1883,6 +1883,8 @@
 .sess-live-tokens {
   display: inline-flex;
   align-items: baseline;
+  flex-wrap: wrap;
+  flex-shrink: 1;
   gap: 8px;
   white-space: nowrap;
 }

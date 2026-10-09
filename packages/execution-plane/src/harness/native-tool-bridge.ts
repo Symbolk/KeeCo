@@ -1,3 +1,4 @@
+import { ownedToolMediaBlocks } from './tool-media.js';
 /**
  * Native ToolDefinitions over the KeeCo tool inventory (handoff B05).
  *
@@ -21,6 +22,7 @@ import {
 } from '@keeco/agent-runtime';
 import type { Pool } from 'pg';
 import type { ExecutionLease } from '@keeco/harness';
+import type { ContentBlock } from '@keeco/harness/runtime/types';
 
 /** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
 export interface NativeToolSpec {
@@ -186,7 +188,10 @@ export function defineNativeToolDefinitions(
       },
       output: {
         schema: { type: 'object' } as ToolDefinition['output']['schema'],
-        render: (_args: unknown, value: unknown) => [{ type: 'text', text: safeText(value) }]
+        render: (_args: unknown, value: unknown): ContentBlock[] => [
+          { type: 'text', text: safeText(value) },
+          ...ownedToolMediaBlocks(value)
+        ]
       },
       // Conservative concurrency: only the registry's explicit classifier
       // may admit overlap; undeclared stays exclusive (C07.11).

@@ -1,88 +1,90 @@
 import type { ContentModality } from './catalog.js';
-
-const IMAGE_TYPES = new Set(['image_url', 'image', 'input_image', 'output_image', 'input_file']);
-const AUDIO_TYPES = new Set(['input_audio', 'audio', 'output_audio']);
-const DOCUMENT_TYPES = new Set(['document', 'file']);
-const REASONING_TYPES = new Set(['reasoning', 'thinking']);
-const SEARCH_TYPES = new Set([
-  'web_search',
-  'web_search_20250305',
-  'google_search',
-  'web_search_tool'
-]);
-
 export interface RequestInspection {
   modalities: ContentModality[];
   hasTools: boolean;
   hasReasoning: boolean;
   hasWebSearch: boolean;
-  /**
-   * True when translating to another language protocol would drop or invent
-   * fields. Native passthrough is required.
-   */
   nativeRequired: boolean;
 }
+const object = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 
-function add(set: Set<ContentModality>, modality: ContentModality): void {
-  set.add(modality);
-}
-
-function walk(value: unknown, visit: (record: Record<string, unknown>) => void): void {
-  if (!value || typeof value !== 'object') return;
-  if (Array.isArray(value)) {
-    for (const item of value) walk(item, visit);
-    return;
-  }
-  const record = value as Record<string, unknown>;
-  visit(record);
-  for (const nested of Object.values(record)) walk(nested, visit);
-}
-
-/**
- * Inspect a native MaaS/Coding Agent body. Does not rewrite or drop parts.
- */
+/** Inspect protocol content positions only; tool arguments and schemas are opaque business data. */
 export function inspectRequest(body: unknown): RequestInspection {
+  const root = object(body);
   const modalities = new Set<ContentModality>(['text']);
-  let hasTools = false;
-  let hasReasoning = false;
-  let hasWebSearch = false;
-  walk(body, (record) => {
-    const type = typeof record['type'] === 'string' ? record['type'] : '';
+  let hasTools = Array.isArray(root['tools']) && root['tools'].length > 0;
+  let hasReasoning = root['thinking'] !== undefined || root['reasoning'] !== undefined;
+  let hasWebSearch = root['web_search_options'] !== undefined;
+  const mime = (value: unknown) => {
+    if (typeof value !== 'string') return;
+    modalities.add(
+      value.startsWith('image/')
+        ? 'image'
+        : value.startsWith('audio/')
+          ? 'audio'
+          : value.startsWith('video/')
+            ? 'video'
+            : 'document'
+    );
+  };
+  const content = (value: unknown): void => {
+    if (Array.isArray(value)) {
+      value.forEach(content);
+      return;
+    }
+    const block = object(value);
+    const type = block['type'];
     if (
-      IMAGE_TYPES.has(type) ||
-      record['image_url'] !== undefined ||
-      record['inlineData'] !== undefined
+      ['image_url', 'image', 'input_image', 'output_image'].includes(String(type)) ||
+      block['image_url'] !== undefined
     )
-      add(modalities, 'image');
-    if (AUDIO_TYPES.has(type) || record['input_audio'] !== undefined) add(modalities, 'audio');
-    if (record['fileData'] !== undefined) add(modalities, 'image');
-    if (DOCUMENT_TYPES.has(type)) add(modalities, 'document');
-    if (REASONING_TYPES.has(type) || record['thinking'] !== undefined) hasReasoning = true;
+      modalities.add('image');
     if (
-      SEARCH_TYPES.has(type) ||
-      record['web_search'] !== undefined ||
-      record['web_search_options'] !== undefined
+      ['input_audio', 'audio', 'output_audio'].includes(String(type)) ||
+      block['input_audio'] !== undefined
     )
-      hasWebSearch = true;
+      modalities.add('audio');
     if (
-      record['tool_calls'] !== undefined ||
-      record['tool_use'] !== undefined ||
-      record['functionCall'] !== undefined ||
-      type === 'function' ||
-      type === 'function_call' ||
-      type === 'tool_use'
+      ['video', 'video_url', 'input_video'].includes(String(type)) ||
+      block['video_url'] !== undefined
+    )
+      modalities.add('video');
+    if (['file', 'input_file', 'document'].includes(String(type))) modalities.add('document');
+    for (const key of ['inlineData', 'fileData', 'inline_data', 'file_data']) {
+      const data = object(block[key]);
+      mime(data['mimeType'] ?? data['mime_type']);
+    }
+    if (['reasoning', 'thinking'].includes(String(type))) hasReasoning = true;
+    if (
+      block['tool_calls'] !== undefined ||
+      block['functionCall'] !== undefined ||
+      block['functionResponse'] !== undefined ||
+      ['tool_use', 'tool_result', 'function_call', 'function_call_output'].includes(String(type))
     )
       hasTools = true;
-    if (Array.isArray(record['tools']) && record['tools'].length) hasTools = true;
-  });
-  if (hasWebSearch) hasTools = true;
-  const list = [...modalities];
-  const nonText = list.some((item) => item !== 'text');
+    // Never recurse into input/arguments on a tool call.
+    for (const key of ['content', 'parts', 'output'])
+      if (block[key] !== undefined) content(block[key]);
+  };
+  for (const key of ['messages', 'input', 'contents', 'system']) content(root[key]);
+  for (const tool of Array.isArray(root['tools']) ? root['tools'] : []) {
+    const item = object(tool);
+    if (
+      String(item['type'] ?? '').startsWith('web_search') ||
+      item['google_search'] !== undefined ||
+      item['googleSearch'] !== undefined
+    )
+      hasWebSearch = true;
+  }
+  hasTools ||= hasWebSearch;
   return {
-    modalities: list,
+    modalities: [...modalities],
     hasTools,
     hasReasoning,
     hasWebSearch,
-    nativeRequired: nonText || hasReasoning || hasWebSearch
+    nativeRequired: modalities.size > 1 || hasReasoning || hasWebSearch
   };
 }

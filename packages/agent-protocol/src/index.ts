@@ -1,4 +1,6 @@
 export * from './messages.js';
+export * from './operations.js';
+export * from './tool-media.js';
 export * from './invocation.js';
 export * from './model.js';
 export * from './context.js';

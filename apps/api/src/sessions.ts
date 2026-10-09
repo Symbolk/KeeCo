@@ -2,7 +2,7 @@ import { contentVisible, readingPositionOf, type ReadingPosition } from '@keeco/
 import { sessionSubmissionRequestSchema, sessionOfficeScenarioSchema } from '@keeco/contracts';
 import { z } from 'zod';
 import type { SkillService } from '@keeco/skills';
-import { ensureOfficeScenarioSkills } from './office-scenario-skills.js';
+import { ensureRecommendedSkills } from './office-scenario-skills.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
   SessionService,
@@ -259,7 +259,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         message: '配置暂时不可用。'
       });
     try {
-      const skills = await ensureOfficeScenarioSkills(
+      const skills = await ensureRecommendedSkills(
         options.scenarioSkills,
         tenantOf(actor),
         parsed.data

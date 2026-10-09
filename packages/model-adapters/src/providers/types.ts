@@ -42,11 +42,7 @@ export type KnownProtocol = (typeof KNOWN_PROTOCOLS)[number];
 
 export type ProviderFinishReason = 'stop' | 'tool_calls' | 'length' | 'refused' | 'cancelled';
 
-export interface ProviderUsage {
-  promptTokens: number;
-  completionTokens: number;
-  totalTokens: number;
-}
+export type ProviderUsage = NonNullable<ModelResponse['usage']>;
 
 export interface ProviderTurn extends ModelResponse {
   finishReason: ProviderFinishReason;

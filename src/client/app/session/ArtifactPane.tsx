@@ -9,16 +9,7 @@
 import type { JSX } from 'react';
 
 import { useEffect, useMemo, useState } from 'react';
-import {
-  ChevronLeft,
-  ChevronRight,
-  Code2,
-  Download,
-  Eye,
-  MessageSquarePlus,
-  PanelLeftOpen,
-  X
-} from 'lucide-react';
+import { Code2, Download, Eye, MessageSquarePlus, PanelLeftOpen, X } from 'lucide-react';
 import { useOfficePreview } from '../../shared/agent/OfficePreview';
 import {
   artifactKind,
@@ -35,7 +26,12 @@ import {
   useResourceDescription
 } from './ArtifactPreview';
 import type { SessionItemView } from './types';
-import { downloadSessionResource } from './sessionApi';
+import {
+  describeSessionResource,
+  downloadSessionResource,
+  type SessionResourceDescription
+} from './sessionApi';
+import { FileSystemExplorer } from '../workspace/FileSystemExplorer';
 
 export interface ArtifactReference {
   resourceId: string;
@@ -56,33 +52,6 @@ const OFFICE_KINDS: ArtifactKind[] = ['pdf', 'word', 'sheet', 'slides'];
 interface ArtifactRow {
   item: SessionItemView;
   payload: { resourceId?: string; versionRef?: string; digest?: string; state?: string };
-}
-
-function ArtifactListRow({ row, onOpen }: { row: ArtifactRow; onOpen: () => void }) {
-  const { description } = useResourceDescription(
-    row.item.sessionId,
-    row.payload.resourceId,
-    row.payload.versionRef
-  );
-  const kind = artifactKind(description?.name, description?.mediaType);
-  const name = description?.name || '文件';
-  const meta = [
-    description ? artifactTypeLabel(kind) : undefined,
-    description ? formatByteSize(description.contentLength) : undefined,
-    row.payload.state === 'stale' ? '待复核' : undefined
-  ].filter(Boolean);
-  return (
-    <button type="button" className="sess-artifact-row" onClick={onOpen}>
-      <span className="sess-artifact-glyph" data-kind={kind}>
-        <ArtifactIcon kind={kind} />
-      </span>
-      <span className="sess-artifact-row-text">
-        <span className="sess-artifact-row-name">{name}</span>
-        {meta.length ? <span className="sess-artifact-row-meta">{meta.join(' · ')}</span> : null}
-      </span>
-      <ChevronRight size={16} className="sess-artifact-row-chevron" aria-hidden />
-    </button>
-  );
 }
 
 function ArtifactDetail({
@@ -120,24 +89,20 @@ function ArtifactDetail({
   return (
     <section className="sess-artifact-detail" aria-label={name}>
       <header className="sess-artifact-detail-head">
-        {onBack ? (
-          <button
-            type="button"
-            className="sess-icon-button"
-            aria-label="返回产物列表"
-            onClick={onBack}
-          >
-            <ChevronLeft size={17} />
+        <nav className="file-system-path" aria-label="文件夹路径">
+          <button type="button" aria-label="返回产物列表" onClick={onBack}>
+            产物
           </button>
-        ) : null}
-        <div className="sess-artifact-title">
-          <h3 title={[name, ...meta].join(' · ')}>{name}</h3>
+          <span aria-hidden>›</span>
+          <h3 aria-current="page" title={[name, ...meta].join(' · ')}>
+            {name}
+          </h3>
           {historical ? (
             <span className="sess-file-meta">
               {resourceVersionLabel(versionRef)} · 历史产物，下载和引用均使用此版本。
             </span>
           ) : null}
-        </div>
+        </nav>
         <div className="sess-artifact-actions" role="group" aria-label="文件工具栏">
           {description && artifactHasSource(kind) ? (
             <>
@@ -314,21 +279,76 @@ export default function ArtifactPane({
       />
     );
   return (
+    <ArtifactFileList
+      files={files}
+      onOpen={(resourceId) => setOpenResource({ resourceId })}
+      onClose={onClose}
+    />
+  );
+}
+
+function ArtifactFileList({
+  files,
+  onOpen,
+  onClose
+}: {
+  files: [string, ArtifactRow][];
+  onOpen: (resourceId: string) => void;
+  onClose?: () => void;
+}) {
+  const [descriptions, setDescriptions] = useState<Record<string, SessionResourceDescription>>({});
+  const [revision, setRevision] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setFailed(false);
+    void Promise.all(
+      files.map(async ([id, row]) => {
+        if (!row.payload.resourceId || !row.payload.versionRef) return;
+        try {
+          const description = await describeSessionResource(
+            row.item.sessionId,
+            row.payload.resourceId,
+            row.payload.versionRef
+          );
+          if (active) setDescriptions((current) => ({ ...current, [id]: description }));
+        } catch {
+          if (active) setFailed(true);
+        }
+      })
+    );
+    return () => {
+      active = false;
+    };
+  }, [files, revision]);
+  return (
     <section className="sess-artifacts" aria-label="产物列表">
-      <header className="sess-artifact-detail-head">
-        <div className="sess-artifact-title">
-          <h3>文件</h3>
-        </div>
-        {onClose ? <ArtifactCloseButton onClose={onClose} /> : null}
-      </header>
-      {files.length === 0 ? <p className="sess-artifact-placeholder">当前还没有产物</p> : null}
-      <ul className="sess-artifact-list">
-        {files.map(([resourceId, row]) => (
-          <li key={resourceId}>
-            <ArtifactListRow row={row} onOpen={() => setOpenResource({ resourceId })} />
-          </li>
-        ))}
-      </ul>
+      <FileSystemExplorer
+        compact
+        label="产物"
+        items={files.map(([id, row]) => {
+          const description = descriptions[id];
+          const kind = artifactKind(description?.name, description?.mediaType);
+          return {
+            id,
+            name: description?.name || '文件',
+            row,
+            icon: <ArtifactIcon kind={kind} />,
+            type: artifactTypeLabel(kind),
+            size: description ? formatByteSize(description.contentLength) : undefined
+          };
+        })}
+        onOpen={(item) => onOpen(item.id)}
+        onRefresh={() => setRevision((value) => value + 1)}
+        onDownload={(item) => {
+          const { resourceId, versionRef } = item.row.payload;
+          return resourceId && versionRef
+            ? downloadSessionResource(item.row.item.sessionId, resourceId, versionRef)
+            : undefined;
+        }}
+        error={failed ? '部分文件信息无法读取，请刷新重试。' : undefined}
+        toolbar={onClose ? <ArtifactCloseButton onClose={onClose} /> : undefined}
+      />
     </section>
   );
 }

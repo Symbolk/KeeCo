@@ -1,3 +1,5 @@
+import { materializeModelInput } from './content.js';
+import { outputContent } from './output-content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError } from './errors.js';
@@ -56,6 +58,7 @@ function parseGeminiBody(body: Record<string, unknown>): ProviderTurn {
   const usage = usageFromUnknown(body['usageMetadata'], 'gemini');
   return settleTurn({
     content: text || null,
+    contentParts: outputContent(parts, 'gemini.generate_content'),
     toolCalls,
     finishReason: classifyGeminiFinish(finishRaw, toolCalls.length > 0),
     ...(usage ? { usage } : {})
@@ -72,6 +75,7 @@ async function consumeGeminiSse(
   onDelta?: AdapterGenerateRequest['onDelta']
 ): Promise<ProviderTurn> {
   let text = '';
+  const media: import('@keeco/agent-protocol').ModelContentPart[] = [];
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
   let finishRaw: string | undefined;
   let usage = usageFromUnknown(undefined, 'gemini');
@@ -82,6 +86,7 @@ async function consumeGeminiSse(
     usage = usageFromUnknown(payload['usageMetadata'], 'gemini') ?? usage;
     try {
       const parsed = parseGeminiBody(payload);
+      media.push(...(parsed.contentParts?.filter((part) => part.type !== 'text') ?? []));
       if (parsed.content) {
         const piece = parsed.content.startsWith(text)
           ? parsed.content.slice(text.length)
@@ -125,6 +130,7 @@ async function consumeGeminiSse(
   return settleTurn(
     {
       content: text || null,
+      ...(media.length ? { contentParts: [{ type: 'text' as const, text }, ...media] } : {}),
       toolCalls,
       finishReason: classifyGeminiFinish(finishRaw, toolCalls.length > 0),
       ...(usage ? { usage } : {})
@@ -145,11 +151,12 @@ export class GeminiGenerateContentModelAdapter implements ModelClient {
   }
 
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
+    const rendered = await materializeModelInput(request);
     const stream = request.stream === true;
     const operation = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
     const system = joinedInstructions(request.instructions);
     const body: Record<string, unknown> = {
-      contents: toGeminiContents(request.transcript),
+      contents: toGeminiContents(rendered.transcript),
       generationConfig: { maxOutputTokens: this.options.maxTokens }
     };
     // Skill instructions ride Gemini's systemInstruction channel (E01 round-5).

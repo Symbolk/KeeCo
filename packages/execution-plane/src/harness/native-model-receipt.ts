@@ -1,12 +1,41 @@
 import type { DispatchReceipt } from '@keeco/harness';
-import type { FinishReason, StreamChunk } from '@keeco/harness/runtime/types';
+import type { FinishReason, StreamChunk, TokenUsage } from '@keeco/harness/runtime/types';
+
+type ReceiptUsage = NonNullable<DispatchReceipt['usage']>;
+
+/** Receipts use aggregate input; runtime streams use disjoint input buckets. */
+export function receiptUsageToRuntime(usage: ReceiptUsage): TokenUsage {
+  return {
+    inputTokens: usage.promptTokens - (usage.cacheReadTokens ?? 0) - (usage.cacheWriteTokens ?? 0),
+    outputTokens: usage.completionTokens,
+    totalTokens: usage.totalTokens,
+    ...(usage.cacheReadTokens !== undefined ? { cacheReadTokens: usage.cacheReadTokens } : {}),
+    ...(usage.cacheWriteTokens !== undefined ? { cacheWriteTokens: usage.cacheWriteTokens } : {})
+  };
+}
+
+export function runtimeUsageToReceipt(usage: TokenUsage): ReceiptUsage {
+  const promptTokens =
+    usage.inputTokens + (usage.cacheReadTokens ?? 0) + (usage.cacheWriteTokens ?? 0);
+  return {
+    promptTokens,
+    completionTokens: usage.outputTokens,
+    totalTokens: usage.totalTokens ?? promptTokens + usage.outputTokens,
+    ...(usage.cacheReadTokens !== undefined ? { cacheReadTokens: usage.cacheReadTokens } : {}),
+    ...(usage.cacheWriteTokens !== undefined ? { cacheWriteTokens: usage.cacheWriteTokens } : {})
+  };
+}
 
 /** Assembled final result of one model stream — the replayable payload. */
 export interface StreamResult {
   text: string;
+  media?: Array<
+    | import('@keeco/harness/runtime/types').ImageBlock
+    | import('@keeco/harness/runtime/types').FileBlock
+  >;
   reasoning: string;
   toolCalls: { id: string; name: string; arguments: string }[];
-  usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
+  usage?: ReceiptUsage;
   /** Upstream finish reason verbatim ({ kind, ... }); replayed as-is. */
   finish?: FinishReason;
 }
@@ -41,7 +70,7 @@ export function replayBlocks(
                 arguments: block.arguments
               }
             }
-          : { type: 'block-end', index: position, block: { type: block.type, text: block.text } }
+          : { type: 'block-end', index: position, block: { ...block } }
       );
     });
     return chunks;

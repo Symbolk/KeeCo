@@ -152,7 +152,7 @@ describe('API-key gateway surface', () => {
     expect(anonymous.statusCode).toBe(401);
   });
 
-  it('honest boundaries: GET on the POST route 405s, uncomposed variants 503, BaseURL prefixes 404', async () => {
+  it('honest boundaries: GET on inference routes 405s, uncomposed POST variants 503, BaseURL prefixes 404', async () => {
     const server = await app({ keys: makeKeys({ userId: 'user-1' }) });
     const authz = { authorization: 'Bearer gk_valid' };
 
@@ -163,17 +163,17 @@ describe('API-key gateway surface', () => {
     expect(getChat.statusCode).toBe(405);
 
     const responses = await server.inject({ url: '/api/gateway/v1/responses', headers: authz });
-    expect(responses.statusCode).toBe(503);
-    expect(responses.json().error.code).toBe('gateway_protocol_unavailable');
+    expect(responses.statusCode).toBe(405);
+    expect(responses.json().error.code).toBe('method_not_allowed');
 
     const embeddings = await server.inject({ url: '/api/gateway/v1/embeddings', headers: authz });
-    expect(embeddings.statusCode).toBe(503);
+    expect(embeddings.statusCode).toBe(405);
 
     const anthropicMessages = await server.inject({
       url: '/api/gateway/anthropic/v1/messages',
       headers: authz
     });
-    expect(anthropicMessages.statusCode).toBe(503);
+    expect(anthropicMessages.statusCode).toBe(405);
 
     const geminiTemplate = await server.inject({
       method: 'POST',

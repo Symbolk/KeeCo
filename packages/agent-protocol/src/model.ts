@@ -29,6 +29,13 @@ export interface ModelStreamDelta {
 }
 
 export interface ModelGenerateRequest {
+  /** Host-injected attachment reader, resolved under the already authorized principal. */
+  resolveMedia?: (
+    source: Extract<import('./messages.js').ModelMediaSource, { kind: 'attachment' }>,
+    signal?: AbortSignal
+  ) => Promise<Extract<import('./messages.js').ModelMediaSource, { kind: 'inline' }>>;
+  /** Host-bound provider identity used to reject foreign provider-file references. */
+  mediaProviderId?: string;
   /** Host-owned budget for an explicitly bounded call; ordinary tasks omit it. */
   callBudget?: import('./model-call-budget.js').ModelCallBudget;
   /** Trusted ad-hoc metering identity; never a provider wire parameter. */

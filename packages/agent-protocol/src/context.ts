@@ -27,6 +27,7 @@ export interface RunSessionContext {
   sections: readonly {
     role: 'input' | 'agent' | 'summary' | 'notice';
     text: string;
+    contentParts?: readonly import('./messages.js').ModelContentPart[];
     inputId: string | null;
   }[];
 }
@@ -36,7 +37,14 @@ export function sessionContextTranscript(
   sections: RunSessionContext['sections']
 ): DriverTranscriptEntry[] {
   return sections.flatMap((section): DriverTranscriptEntry[] => {
-    if (section.role === 'input') return [{ role: 'user', content: section.text }];
+    if (section.role === 'input')
+      return [
+        {
+          role: 'user',
+          content: section.text,
+          ...(section.contentParts ? { contentParts: section.contentParts } : {})
+        }
+      ];
     if (section.role === 'agent') return [{ role: 'assistant', content: section.text }];
     if (section.role === 'notice') {
       try {

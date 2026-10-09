@@ -261,6 +261,7 @@ function OfficePptProposalDecisionNotice({
 }
 
 interface Props extends OfficeSource {
+  onLoadFailure?: (message: string) => void;
   onDocumentReady?: (documentId: string) => void;
   onClose: () => void;
   docked?: boolean;
@@ -324,6 +325,7 @@ export interface OfficeProposalReviewActions {
 }
 
 export function OfficeDocumentEditor({
+  onLoadFailure,
   onDocumentReady,
   onClose,
   docked,
@@ -361,6 +363,9 @@ export function OfficeDocumentEditor({
   useEffect(() => {
     if (document?.documentId) onDocumentReady?.(document.documentId);
   }, [document?.documentId, onDocumentReady]);
+  useEffect(() => {
+    if (error && !loading && !document) onLoadFailure?.(error);
+  }, [error, loading, document, onLoadFailure]);
   const [slideCursor, setSlideCursor] = useState({ index: 0, id: '' });
   const [zoom, setZoom] = useState(100);
   const [thumbnailsVisible, setThumbnailsVisible] = useState(true);

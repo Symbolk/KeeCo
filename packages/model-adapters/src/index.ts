@@ -71,6 +71,8 @@ export {
 } from './providers/generation-parameters.js';
 
 export * from './development.js';
+export * from './providers/native-transport.js';
+export * from './providers/embeddings.js';
 export {
   countProviderInput,
   supportsProviderInputCount,

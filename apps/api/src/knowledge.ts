@@ -170,11 +170,15 @@ export function registerKnowledgeRoutes(
 
   // Multipart uploads parse to a raw buffer; the handler runs the buffer
   // through the platform Response/FormData parser (Node built-in undici).
-  app.addContentTypeParser(
-    'multipart/form-data',
-    { parseAs: 'buffer', bodyLimit: MAX_UPLOAD_BYTES },
-    (_request, body, done) => done(null, body)
-  );
+  // Guarded like gateway-native's registration: Fastify content-type parsers
+  // are app-global, and the native media routes may have registered this
+  // parser already (with a larger body limit but the same buffer semantics).
+  if (!app.hasContentTypeParser('multipart/form-data'))
+    app.addContentTypeParser(
+      'multipart/form-data',
+      { parseAs: 'buffer', bodyLimit: MAX_UPLOAD_BYTES },
+      (_request, body, done) => done(null, body)
+    );
 
   const actorOf = async (request: FastifyRequest): Promise<KnowledgeActor> => {
     const actor = await resolveActor(request);

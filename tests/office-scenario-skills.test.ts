@@ -14,14 +14,17 @@ import {
   SessionService,
   type SessionExecutionPort
 } from '@keeco/session';
-import { ensureOfficeScenarioSkills } from '../apps/api/src/office-scenario-skills.js';
+import {
+  ensureRecommendedSkills,
+  recommendedSkillKeys
+} from '../apps/api/src/office-scenario-skills.js';
 import { registerSessionRoutes } from '../apps/api/src/sessions.js';
 
 const tenant = 'office-test';
 const selection: SessionOfficeScenario = { id: 'research', revision: 1 };
 
 describe('office scenario skills', () => {
-  it('publishes three real digest-verified skills per scene and reuses pinned revisions', async () => {
+  it('publishes the recommended skills per scenario and reuses pinned revisions', async () => {
     const service = new SkillService(new InMemorySkillStore());
     const authority = skillAuthorityOf(service);
     let common: string | undefined;
@@ -33,11 +36,11 @@ describe('office scenario skills', () => {
       'project',
       'presentation'
     ] as const) {
-      const pins = await ensureOfficeScenarioSkills(service, tenant, { id, revision: 1 });
-      expect(pins).toHaveLength(3);
+      const pins = await ensureRecommendedSkills(service, tenant, { id, revision: 1 });
+      expect(pins).toHaveLength(4);
       if (common) expect(pins[0]!.revisionId).toBe(common);
       common = pins[0]!.revisionId;
-      expect(await ensureOfficeScenarioSkills(service, tenant, { id, revision: 1 })).toEqual(pins);
+      expect(await ensureRecommendedSkills(service, tenant, { id, revision: 1 })).toEqual(pins);
       for (const pin of pins) {
         const revision = await authority.getRevision(tenant, pin.revisionId);
         expect(revision).toMatchObject({
@@ -53,9 +56,41 @@ describe('office scenario skills', () => {
     }
   });
 
+  it('keeps skills decoupled from scenarios: recommendations are references into one shared catalog', async () => {
+    const service = new SkillService(new InMemorySkillStore());
+    const pinCounts = new Map<string, number>();
+    for (const id of [
+      'document',
+      'research',
+      'analysis',
+      'meeting',
+      'project',
+      'presentation'
+    ] as const) {
+      const keys = recommendedSkillKeys(id);
+      // Every scenario opens with the shared intake skill, and the pick
+      // beyond its core pair comes from the extended library — one pool,
+      // not per-scenario assets.
+      expect(keys[0]).toBe('task-understanding');
+      const pins = await ensureRecommendedSkills(service, tenant, { id, revision: 1 });
+      expect(pins).toHaveLength(keys.length);
+      const libraryPick = await service.getSkill(tenant, { id: pins[3]!.skillId });
+      expect(libraryPick.key.startsWith('library.')).toBe(true);
+      for (const pin of pins) pinCounts.set(pin.skillId, (pinCounts.get(pin.skillId) ?? 0) + 1);
+    }
+    // 13 builtin catalog skills + 6 distinct library picks = 19 skills total;
+    // the intake skill is recommended by all six scenarios yet exists once.
+    expect(pinCounts.size).toBe(19);
+    const documentPins = await ensureRecommendedSkills(service, tenant, {
+      id: 'document',
+      revision: 1
+    });
+    expect(pinCounts.get(documentPins[0]!.skillId)).toBe(6);
+  });
+
   it('does not replace a withdrawn skill or read pins across tenants', async () => {
     const service = new SkillService(new InMemorySkillStore());
-    const pins = await ensureOfficeScenarioSkills(service, tenant, selection);
+    const pins = await ensureRecommendedSkills(service, tenant, selection);
     await expect(service.readInstruction('other-tenant', pins[0]!.revisionId)).rejects.toThrow();
     await service.revokeRevision({
       tenantId: tenant,
@@ -63,7 +98,7 @@ describe('office scenario skills', () => {
       actor: 'admin',
       reasonCode: 'withdrawn'
     });
-    await expect(ensureOfficeScenarioSkills(service, tenant, selection)).rejects.toThrow();
+    await expect(ensureRecommendedSkills(service, tenant, selection)).rejects.toThrow();
   });
 
   it('upgrades an outdated builtin copy to the shipped definition through a new revision', async () => {
@@ -77,7 +112,7 @@ describe('office scenario skills', () => {
       description: '旧描述',
       instruction: '# 任务理解与材料整理\n旧内容：读取材料，理解任务。'
     });
-    const pins = await ensureOfficeScenarioSkills(service, tenant, selection);
+    const pins = await ensureRecommendedSkills(service, tenant, selection);
     expect(pins[0]!.skillId).toBe(stale.id);
     expect(pins[0]!.revisionId).not.toBe(stale.latestRevisionId);
     const upgraded = await service.getSkill(tenant, { id: stale.id });
@@ -89,7 +124,7 @@ describe('office scenario skills', () => {
     const sealedOldBytes = await service.readInstruction(tenant, stale.latestRevisionId!);
     expect(sealedOldBytes.text).toContain('旧内容');
     // Re-running with the shipped content is idempotent.
-    const replay = await ensureOfficeScenarioSkills(service, tenant, selection);
+    const replay = await ensureRecommendedSkills(service, tenant, selection);
     expect(replay[0]!.revisionId).toBe(pins[0]!.revisionId);
   });
 
@@ -142,7 +177,7 @@ describe('office scenario skills', () => {
       });
       expect(prepared.statusCode).toBe(200);
       const pins = prepared.json().skills;
-      expect(pins).toHaveLength(3);
+      expect(pins).toHaveLength(4);
       // A user removes one selected skill before sending. No server auto-adds it.
       const chosen = pins.slice(1);
       const token = (await app.inject({ method: 'POST', url: '/api/v1/session-drafts' })).json()

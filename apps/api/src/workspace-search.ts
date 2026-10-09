@@ -331,9 +331,24 @@ export function registerWorkspaceSearchRoutes(
       (source) => parsed.data.category === 'all' || source.category === parsed.data.category
     );
     if (selected.some((source) => source.category === 'files')) {
-      const readiness = await options.pool.query<{ ready: boolean }>(
-        "SELECT to_regclass('file_directories') IS NOT NULL AND to_regclass('file_placements') IS NOT NULL AS ready"
+      const readiness = await options.pool.query<{ ready: boolean; trash_ready: boolean }>(
+        "SELECT to_regclass('file_directories') IS NOT NULL AND to_regclass('file_placements') IS NOT NULL AS ready, to_regclass('file_catalog_trash') IS NOT NULL AS trash_ready"
       );
+      if (readiness.rows[0]?.trash_ready) {
+        selected = selected.map((source) =>
+          source.category === 'files'
+            ? {
+                ...source,
+                sql: source.sql.replace(
+                  'SELECT * FROM entries ORDER BY',
+                  `SELECT * FROM entries e WHERE NOT EXISTS (
+            SELECT 1 FROM file_catalog_trash t WHERE t.tenant_id=$1 AND t.owner_user_id=$2
+              AND t.source_kind=e.kind AND t.source_id=e.id) ORDER BY`
+                )
+              }
+            : source
+        );
+      }
       if (!readiness.rows[0]?.ready) {
         selected = selected.map((source) =>
           source.category === 'files' ? { ...source, sql: filesWithoutDirectories } : source

@@ -53,6 +53,7 @@ export {
   type OfficePluginOptions
 } from './plugin.js';
 export { attachmentTextFromInspection, type AttachmentTextExtraction } from './attachment-text.js';
+export * from './attachment-understanding.js';
 export {
   validateImage,
   isPng,

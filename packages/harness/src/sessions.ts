@@ -73,6 +73,8 @@ export type DispatchState =
  * never as one concatenated block.
  */
 export type ReceiptBlock =
+  | import('./runtime/types.js').ImageBlock
+  | import('./runtime/types.js').FileBlock
   | { readonly type: 'reasoning'; readonly text: string }
   | { readonly type: 'text'; readonly text: string }
   | {
@@ -104,6 +106,8 @@ export interface DispatchReceipt {
     readonly promptTokens: number;
     readonly completionTokens: number;
     readonly totalTokens: number;
+    readonly cacheReadTokens?: number;
+    readonly cacheWriteTokens?: number;
   };
   /** Failure/cancel reason (sanitized upstream of the ledger). */
   readonly reason?: string;

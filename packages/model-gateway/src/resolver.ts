@@ -1,5 +1,6 @@
 import {
   createProviderModelClient,
+  ProviderHttpError,
   countProviderInput,
   supportsProviderInputCount,
   isLanguageProtocol,
@@ -72,7 +73,8 @@ export async function resolveAuthorizedModel(
   store: ModelCatalogStore,
   policy: ModelAccessPolicy,
   principal: ModelPrincipal,
-  identifier: string
+  identifier: string,
+  protocol?: string
 ): Promise<AuthorizedModelBinding> {
   // The existing frontend submits the catalog UUID from /models/available,
   // while older callers submit model_id or a legacy alias. An exact catalog
@@ -91,7 +93,7 @@ export async function resolveAuthorizedModel(
       403,
       `model ${identifier} exists but is not available to this user`
     );
-  return resolveModelRoute(store, principal, model);
+  return resolveModelRoute(store, principal, model, protocol);
 }
 
 /** Exact catalog selection for publication and execution; aliases are not identities. */
@@ -111,7 +113,8 @@ export async function resolveAuthorizedModelById(
 async function resolveModelRoute(
   store: ModelCatalogStore,
   principal: ModelPrincipal,
-  model: ModelRecord
+  model: ModelRecord,
+  protocol?: string
 ): Promise<AuthorizedModelBinding> {
   const routes = (await store.listRoutes(principal.tenantId, model.id)).filter(
     (route) => route.status === 'enabled'
@@ -121,13 +124,27 @@ async function resolveModelRoute(
     if (!provider) continue;
     if (provider.status !== 'active') continue;
     if (!provider.credentialRef) continue;
-    if (!isLanguageProtocol(route.protocol)) continue;
+    if (
+      protocol
+        ? !compatibleNativeProtocol(protocol, route.protocol)
+        : !isLanguageProtocol(route.protocol)
+    )
+      continue;
     return { model, route, provider };
   }
   throw new CatalogError(
     'model_route_unavailable',
     503,
     `model ${model.modelId} has no enabled route to an active credentialed provider`
+  );
+}
+
+/** These two names share the same wire protocol; no other implicit translation. */
+export function compatibleNativeProtocol(ingress: string, upstream: string): boolean {
+  return (
+    ingress === upstream ||
+    (['openai.chat', 'ark.chat'].includes(ingress) &&
+      ['openai.chat', 'ark.chat'].includes(upstream))
   );
 }
 
@@ -186,6 +203,11 @@ export function createDatabaseModelClient(deps: DatabaseModelClientDeps): ModelC
 }
 
 export interface BoundModelClientDeps {
+  readonly resolveMedia?: ModelGenerateRequest['resolveMedia'];
+  readonly persistOutput?: (
+    response: ModelResponse,
+    signal?: AbortSignal
+  ) => Promise<ModelResponse>;
   readonly contextBudget?: ContextBudgetPolicy;
   /** An already-authorized resolution — typically just revalidated for dispatch. */
   readonly binding: AuthorizedModelBinding;
@@ -265,7 +287,7 @@ export async function validateAuthorizedModelBinding(
  * absorbed; authority loss and drift refuse. Failure text is generic — no key
  * material, no database detail.
  */
-async function currentProviderOrFail(
+export async function currentProviderOrFail(
   read: (providerId: string) => Promise<ProviderRecord | null>,
   binding: AuthorizedModelBinding
 ): Promise<ProviderRecord> {
@@ -355,9 +377,17 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
         const beforeDispatch = current.beforeDispatch;
         return {
           ...current,
+          ...(deps.resolveMedia ? { resolveMedia: deps.resolveMedia } : {}),
+          mediaProviderId: binding.provider.id,
           beforeDispatch: async (next, signal) => {
             assertInput(next);
-            if (countingEnabled) await deps.validateCurrentBinding?.();
+            await deps.validateCurrentBinding?.();
+            for (const entry of current.transcript)
+              for (const part of entry.contentParts ?? [])
+                if ('source' in part && part.source?.kind === 'attachment') {
+                  if (!deps.resolveMedia) throw new Error('model_attachment_reader_unavailable');
+                  await deps.resolveMedia(part.source, signal);
+                }
             if (beforeDispatch) await beforeDispatch(next, signal);
             else {
               const withoutValidator = { ...next };
@@ -387,7 +417,17 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
       );
       const adapter = createProviderModelClient(await providerOptions());
       assertBudgetInput(request);
-      return adapter.generate(guarded(request, assertBudgetInput));
+      const response = await adapter.generate(guarded(request, assertBudgetInput));
+      try {
+        return deps.persistOutput ? await deps.persistOutput(response, request.signal) : response;
+      } catch {
+        throw new ProviderHttpError(
+          'provider_invalid_response',
+          502,
+          'Model media output could not be persisted',
+          response.usage
+        );
+      }
     }
   };
 }

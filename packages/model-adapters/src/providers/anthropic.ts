@@ -1,8 +1,16 @@
+import { materializeModelInput } from './content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError, classifyAbort } from './errors.js';
 import { versionedBase } from './http.js';
-import { asArray, asRecord, classifyFinishReason, settleTurn, usageFromUnknown } from './parse.js';
+import {
+  asArray,
+  asRecord,
+  classifyFinishReason,
+  mergeUsage,
+  settleTurn,
+  usageFromUnknown
+} from './parse.js';
 import { parseJsonData } from './sse.js';
 import { anthropicInput } from './request-input.js';
 import type {
@@ -74,7 +82,12 @@ async function consumeAnthropicSse(
     if (!next) return;
     const promptTokens = next.promptTokens || usage?.promptTokens || 0;
     const completionTokens = next.completionTokens || usage?.completionTokens || 0;
-    usage = { promptTokens, completionTokens, totalTokens: promptTokens + completionTokens };
+    usage = {
+      ...mergeUsage(usage, next),
+      promptTokens,
+      completionTokens,
+      totalTokens: promptTokens + completionTokens
+    };
   };
   for await (const frame of frames) {
     const payload = parseJsonData(frame.data);
@@ -168,8 +181,9 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
   }
 
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
+    const rendered = await materializeModelInput(request);
     const body: Record<string, unknown> = {
-      ...anthropicInput(request, this.options.model),
+      ...anthropicInput(rendered, this.options.model),
       max_tokens:
         request.callBudget?.maxOutputTokens ?? (await this.outputCapacity(request.signal)),
       stream: request.stream === true

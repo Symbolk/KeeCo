@@ -25,7 +25,13 @@ function addUsage(left?: ProviderUsage, right?: ProviderUsage): ProviderUsage | 
   return {
     promptTokens: left.promptTokens + right.promptTokens,
     completionTokens: left.completionTokens + right.completionTokens,
-    totalTokens: left.totalTokens + right.totalTokens
+    totalTokens: left.totalTokens + right.totalTokens,
+    ...(left.cacheReadTokens !== undefined && right.cacheReadTokens !== undefined
+      ? { cacheReadTokens: left.cacheReadTokens + right.cacheReadTokens }
+      : {}),
+    ...(left.cacheWriteTokens !== undefined || right.cacheWriteTokens !== undefined
+      ? { cacheWriteTokens: (left.cacheWriteTokens ?? 0) + (right.cacheWriteTokens ?? 0) }
+      : {})
   };
 }
 

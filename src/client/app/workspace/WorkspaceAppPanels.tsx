@@ -1,6 +1,6 @@
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
@@ -27,9 +27,10 @@ import {
   useStandardPackageSkills
 } from '@tlaic/shared/hooks';
 import { ResourceExplorer } from './ResourceExplorer';
+import { FileSystemExplorer } from './FileSystemExplorer';
 import { CompactFilesBrowser } from './CompactFilesBrowser';
 import { ApplicationIcon } from './applications';
-import { QueryMessage, WidgetSections, WidgetResourceList } from './WorkspacePanelPrimitives';
+import { QueryMessage, WidgetSections } from './WorkspacePanelPrimitives';
 import { marketPluginHref, marketWorkflowEditorHref } from '../pages/marketRoutes';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
 import '../desktop/DesktopHome.css';
@@ -82,6 +83,7 @@ export function FilesScopeResources({
   section: FilesSection;
   expanded?: boolean;
 }) {
+  const navigate = useNavigate();
   const signedIn = useAuth().status === 'authenticated';
   const knowledge = useKnowledgeBases(section === 'tenant' ? 'tenant' : 'self', {
     enabled: signedIn && section !== 'results',
@@ -105,18 +107,16 @@ export function FilesScopeResources({
           to: `/knowledge?scope=${section}&id=${encodeURIComponent(base.id)}`
         }));
 
+  const query = section === 'results' ? tasks : knowledge;
   return (
-    <WidgetResourceList
-      signedIn={signedIn}
-      query={section === 'results' ? tasks : knowledge}
-      items={rows}
-      empty={
-        section === 'results'
-          ? '还没有工作成果'
-          : section === 'self'
-            ? '还没有个人知识资料'
-            : '还没有团队知识资料'
-      }
+    <FileSystemExplorer
+      label={section === 'tenant' ? '团队空间' : section === 'results' ? '工作成果' : '个人资料'}
+      compact={!expanded}
+      items={rows.map((row) => ({ ...row, name: row.title, folder: true }))}
+      onOpen={(item) => navigate(item.to)}
+      onRefresh={() => query.refetch()}
+      loading={query.isLoading}
+      error={query.error ? '资料暂时无法加载，请刷新重试' : undefined}
     />
   );
 }

@@ -32,7 +32,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => ({
     if (options.queryKey?.[0] === 'memory-records') return mocks.memory(options.queryKey[1]);
     if (options.queryKey?.[0] !== 'sessions')
       throw new Error('Unexpected query in desktop fixture');
-    return mocks.recent();
+    return mocks.recent(options);
   }
 }));
 vi.mock('../session/handoff', () => ({ submitSessionOneShot: mocks.handoff }));
@@ -178,6 +178,52 @@ afterEach(() => {
 });
 
 describe('application desktop', () => {
+  it('lists the four recent sessions below the composer and resumes the selected session', () => {
+    mocks.recent.mockReturnValue(
+      query({
+        sessions: Array.from({ length: 5 }, (_, index) => ({
+          id: `session-${index}`,
+          title: index === 1 ? '' : `最近工作 ${index}`,
+          updatedAt: '2026-10-09T01:00:00.000Z'
+        }))
+      })
+    );
+    const { container } = setup();
+    const recent = screen.getByRole('region', { name: '最近会话' });
+    expect(container.querySelector('.os-session-compose')?.nextElementSibling).toBe(recent);
+    expect(within(recent).getAllByRole('link')).toHaveLength(4);
+    expect(within(recent).getByText('未命名会话')).toBeTruthy();
+    expect(within(recent).queryByText('最近工作 4')).toBeNull();
+    fireEvent.click(within(recent).getByRole('link', { name: /最近工作 0/ }));
+    expect(JSON.parse(screen.getByLabelText('会话交接').textContent!)).toMatchObject({
+      pathname: '/session/session-0'
+    });
+  });
+  it('does not show an empty recent-session list', () => {
+    setup();
+    expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
+  });
+  it.each([true, false])(
+    'hides cached recent sessions when signed out=%s or behind an application',
+    (signedOut) => {
+      if (signedOut) mocks.auth.mockReturnValue({ status: 'unauthenticated', user: null });
+      mocks.recent.mockReturnValue(
+        query({ sessions: [{ id: 'private-session', title: '私人会话' }] })
+      );
+      setup(false, !signedOut);
+      expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
+      expect(mocks.recent).toHaveBeenCalledWith(expect.objectContaining({ enabled: false }));
+    }
+  );
+  it('offers a retry when recent sessions fail to load', () => {
+    const refetch = vi.fn();
+    mocks.recent.mockReturnValue({ ...query(undefined), error: new Error('offline'), refetch });
+    setup();
+    fireEvent.click(
+      within(screen.getByRole('region', { name: '最近会话' })).getByRole('button', { name: '重试' })
+    );
+    expect(refetch).toHaveBeenCalledOnce();
+  });
   it('starts direct sessions with runtime capabilities despite obsolete saved plugin IDs', async () => {
     localStorage.setItem(
       'tlaic.app.collaboration-defaults',

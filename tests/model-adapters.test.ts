@@ -766,7 +766,7 @@ describe('streaming SSE', () => {
       response.write(
         'data: {"choices":[{"delta":{"content":"hel"}}]}\n\n' +
           'data: {"choices":[{"delta":{"content":"lo"}}]}\n\n' +
-          'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3}}\n\n' +
+          'data: {"choices":[{"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":2,"total_tokens":3,"prompt_tokens_details":{"cached_tokens":1}}}\n\n' +
           'data: [DONE]\n\n'
       );
       response.end();
@@ -789,7 +789,7 @@ describe('streaming SSE', () => {
       content: 'hello',
       toolCalls: [],
       finishReason: 'stop',
-      usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3 }
+      usage: { promptTokens: 1, completionTokens: 2, totalTokens: 3, cacheReadTokens: 1 }
     });
   });
 
@@ -1039,7 +1039,7 @@ describe('streaming SSE per protocol', () => {
       respondSse(response, [
         {
           event: 'message_start',
-          data: '{"type":"message_start","message":{"usage":{"input_tokens":8,"output_tokens":1}}}'
+          data: '{"type":"message_start","message":{"usage":{"input_tokens":8,"output_tokens":1,"cache_read_input_tokens":20,"cache_creation_input_tokens":2}}}'
         },
         {
           event: 'content_block_start',
@@ -1086,7 +1086,13 @@ describe('streaming SSE per protocol', () => {
       toolCalls: [{ id: 'tu_9', name: 'test.echo', arguments: '{"text":"hi"}' }],
       finishReason: 'tool_calls',
       // input_tokens from message_start must survive the message_delta frame
-      usage: { promptTokens: 8, completionTokens: 5, totalTokens: 13 }
+      usage: {
+        promptTokens: 30,
+        completionTokens: 5,
+        totalTokens: 35,
+        cacheReadTokens: 20,
+        cacheWriteTokens: 2
+      }
     });
   });
 

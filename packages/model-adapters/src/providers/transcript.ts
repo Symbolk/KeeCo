@@ -1,3 +1,4 @@
+import { wireContent } from './content.js';
 import type { DriverTranscriptEntry } from '@keeco/agent-protocol';
 import type { ModelToolSpec } from '@keeco/agent-protocol';
 
@@ -97,10 +98,16 @@ export function joinedInstructions(instructions: readonly string[] | undefined):
 
 export function toOpenAiMessages(transcript: DriverTranscriptEntry[]): unknown[] {
   const messages: unknown[] = [];
+  const media: unknown[] = [];
   for (let i = 0; i < transcript.length; i += 1) {
     const entry = transcript[i]!;
+    if (entry.role !== 'tool' && media.length)
+      messages.push({ role: 'user', content: media.splice(0) });
     if (entry.role === 'user') {
-      messages.push({ role: 'user', content: entry.content });
+      messages.push({
+        role: 'user',
+        content: entry.contentParts ? wireContent(entry, 'openai.chat') : entry.content
+      });
       continue;
     }
     if (entry.role === 'assistant') {
@@ -108,7 +115,7 @@ export function toOpenAiMessages(transcript: DriverTranscriptEntry[]): unknown[]
       if (toolCalls.length) {
         messages.push({
           role: 'assistant',
-          content: entry.content || null,
+          content: entry.contentParts ? wireContent(entry, 'openai.chat') : entry.content || null,
           tool_calls: toolCalls.map((call) => ({
             id: call.id,
             type: 'function',
@@ -116,16 +123,34 @@ export function toOpenAiMessages(transcript: DriverTranscriptEntry[]): unknown[]
           }))
         });
       } else {
-        messages.push({ role: 'assistant', content: entry.content });
+        messages.push({
+          role: 'assistant',
+          content: entry.contentParts ? wireContent(entry, 'openai.chat') : entry.content
+        });
       }
       continue;
     }
     messages.push({
       role: 'tool',
       tool_call_id: entry.toolCallId ?? '',
-      content: entry.content
+      content: entry.contentParts
+        ? entry.contentParts
+            .filter((part) => part.type === 'text')
+            .map((part) => part.text)
+            .join('')
+        : entry.content
     });
+    if (entry.contentParts?.some((part) => part.type !== 'text')) {
+      media.push({ type: 'text', text: 'Media from tool result ' + (entry.toolCallId ?? '') });
+      media.push(
+        ...wireContent(
+          { ...entry, contentParts: entry.contentParts.filter((part) => part.type !== 'text') },
+          'openai.chat'
+        )
+      );
+    }
   }
+  if (media.length) messages.push({ role: 'user', content: media });
   return messages;
 }
 
@@ -134,13 +159,16 @@ export function toAnthropicMessages(transcript: DriverTranscriptEntry[]): unknow
   for (let i = 0; i < transcript.length; i += 1) {
     const entry = transcript[i]!;
     if (entry.role === 'user') {
-      messages.push({ role: 'user', content: entry.content });
+      messages.push({
+        role: 'user',
+        content: entry.contentParts ? wireContent(entry, 'anthropic.messages') : entry.content
+      });
       continue;
     }
     if (entry.role === 'assistant') {
       const toolCalls = replayToolCalls(transcript, i, entry);
-      const content: unknown[] = [];
-      if (entry.content) content.push({ type: 'text', text: entry.content });
+      const content: unknown[] = entry.contentParts ? wireContent(entry, 'anthropic.messages') : [];
+      if (!entry.contentParts && entry.content) content.push({ type: 'text', text: entry.content });
       for (const call of toolCalls)
         content.push({
           type: 'tool_use',
@@ -154,7 +182,11 @@ export function toAnthropicMessages(transcript: DriverTranscriptEntry[]): unknow
     messages.push({
       role: 'user',
       content: [
-        { type: 'tool_result', tool_use_id: entry.toolCallId ?? '', content: entry.content }
+        {
+          type: 'tool_result',
+          tool_use_id: entry.toolCallId ?? '',
+          content: entry.contentParts ? wireContent(entry, 'anthropic.messages') : entry.content
+        }
       ]
     });
   }
@@ -166,11 +198,20 @@ export function toOpenAiResponseItems(transcript: DriverTranscriptEntry[]): unkn
   for (let i = 0; i < transcript.length; i += 1) {
     const entry = transcript[i]!;
     if (entry.role === 'user') {
-      items.push({ type: 'message', role: 'user', content: entry.content });
+      items.push({
+        type: 'message',
+        role: 'user',
+        content: entry.contentParts ? wireContent(entry, 'openai.responses') : entry.content
+      });
       continue;
     }
     if (entry.role === 'assistant') {
-      if (entry.content) items.push({ type: 'message', role: 'assistant', content: entry.content });
+      if (entry.content || entry.contentParts?.length)
+        items.push({
+          type: 'message',
+          role: 'assistant',
+          content: entry.contentParts ? wireContent(entry, 'openai.responses') : entry.content
+        });
       for (const call of replayToolCalls(transcript, i, entry))
         items.push({
           type: 'function_call',
@@ -183,7 +224,7 @@ export function toOpenAiResponseItems(transcript: DriverTranscriptEntry[]): unkn
     items.push({
       type: 'function_call_output',
       call_id: entry.toolCallId ?? '',
-      output: entry.content
+      output: entry.contentParts ? wireContent(entry, 'openai.responses') : entry.content
     });
   }
   return items;
@@ -198,12 +239,19 @@ export function toGeminiContents(transcript: DriverTranscriptEntry[]): unknown[]
   for (let i = 0; i < transcript.length; i += 1) {
     const entry = transcript[i]!;
     if (entry.role === 'user') {
-      contents.push({ role: 'user', parts: [{ text: entry.content }] });
+      contents.push({
+        role: 'user',
+        parts: entry.contentParts
+          ? wireContent(entry, 'gemini.generate_content')
+          : [{ text: entry.content }]
+      });
       continue;
     }
     if (entry.role === 'assistant') {
-      const parts: unknown[] = [];
-      if (entry.content) parts.push({ text: entry.content });
+      const parts: unknown[] = entry.contentParts
+        ? wireContent(entry, 'gemini.generate_content')
+        : [];
+      if (!entry.contentParts && entry.content) parts.push({ text: entry.content });
       for (const call of replayToolCalls(transcript, i, entry)) {
         names.set(call.id, call.name);
         parts.push({
@@ -222,7 +270,13 @@ export function toGeminiContents(transcript: DriverTranscriptEntry[]): unknown[]
             name,
             response: { content: entry.content }
           }
-        }
+        },
+        ...(entry.contentParts
+          ? wireContent(
+              { ...entry, contentParts: entry.contentParts.filter((part) => part.type !== 'text') },
+              'gemini.generate_content'
+            )
+          : [])
       ]
     });
   }

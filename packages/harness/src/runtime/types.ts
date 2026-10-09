@@ -180,6 +180,7 @@ export function isHarnessError(value: unknown): value is HarnessError {
  * execution plane, never by this package.
  */
 export interface ImageAttachmentRef {
+  readonly digest?: string;
   /** Stable attachment identity in KeeCo storage. */
   readonly attachmentId: string;
   /** Display name as the user supplied it. */
@@ -195,6 +196,7 @@ export interface ImageAttachmentRef {
 
 /** Durable reference to immutable verbatim file bytes owned by KeeCo storage. */
 export interface FileAttachmentRef {
+  readonly digest?: string;
   /** Stable attachment identity in KeeCo storage. */
   readonly attachmentId: string;
   /** Display name as the user supplied it. */

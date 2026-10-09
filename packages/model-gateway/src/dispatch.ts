@@ -25,6 +25,17 @@ import type { ModelCatalogStore } from './catalog/port.js';
 import type { ProviderCredentialResolver } from './credentials.js';
 import type { ContextBudgetPolicy } from './context-budget.js';
 
+export type ModelMediaReader = (
+  principal: ModelPrincipal,
+  source: Parameters<NonNullable<ModelGenerateRequest['resolveMedia']>>[0],
+  signal?: AbortSignal
+) => ReturnType<NonNullable<ModelGenerateRequest['resolveMedia']>>;
+export type ModelOutputWriter = (
+  principal: ModelPrincipal,
+  response: import('@keeco/agent-protocol').ModelResponse,
+  signal?: AbortSignal
+) => Promise<import('@keeco/agent-protocol').ModelResponse>;
+
 /**
  * E01 round-5: the production model client for DISPATCHED runs lives in the
  * model-gateway package (moved out of the API assembly) so an independent
@@ -45,6 +56,8 @@ import type { ContextBudgetPolicy } from './context-budget.js';
  * every attempt repeats the resolution, quota and metering above.
  */
 export interface DispatchModelClientDeps {
+  readonly readMedia?: ModelMediaReader;
+  readonly writeOutput?: ModelOutputWriter;
   readonly contextBudget?: ContextBudgetPolicy;
   readonly store: ModelCatalogStore;
   readonly policy: ModelAccessPolicy;
@@ -120,6 +133,12 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
     );
     await deps.onQuota?.(binding);
     const inner = createBoundModelClient({
+      ...(deps.writeOutput
+        ? { persistOutput: (response, signal) => deps.writeOutput!(principal, response, signal) }
+        : {}),
+      ...(deps.readMedia
+        ? { resolveMedia: (source, signal) => deps.readMedia!(principal, source, signal) }
+        : {}),
       ...(deps.contextBudget ? { contextBudget: deps.contextBudget } : {}),
       binding,
       credentials: deps.credentials,
@@ -150,6 +169,8 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
  * (authorize → route → provider → credential), no fabricated trust context.
  */
 export function createAdHocModelCall(deps: {
+  readonly readMedia?: ModelMediaReader;
+  readonly writeOutput?: ModelOutputWriter;
   readonly contextBudget?: ContextBudgetPolicy;
   readonly store: ModelCatalogStore;
   readonly policy: ModelAccessPolicy;
@@ -220,6 +241,12 @@ export function createAdHocModelCall(deps: {
       throw new Error('model_ad_hoc_binding_changed');
     await deps.onQuota?.(binding, principal);
     const client = createBoundModelClient({
+      ...(deps.writeOutput
+        ? { persistOutput: (response, signal) => deps.writeOutput!(principal, response, signal) }
+        : {}),
+      ...(deps.readMedia
+        ? { resolveMedia: (source, signal) => deps.readMedia!(principal, source, signal) }
+        : {}),
       ...(deps.contextBudget ? { contextBudget: deps.contextBudget } : {}),
       binding,
       credentials: deps.credentials,

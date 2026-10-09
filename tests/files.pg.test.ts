@@ -203,3 +203,138 @@ it('reports unconfigured storage honestly', async () => {
   expect(response.statusCode).toBe(503);
   await server.close();
 });
+
+suite('file operations are transactional and actor scoped', () => {
+  let pool: Pool;
+  let catalog: PgFileCatalog;
+  const schema = `file_ops_test_${Date.now()}`;
+  beforeAll(async () => {
+    const config = await loadConfig(configPath);
+    if (!config.database) throw new Error('Dedicated test database required');
+    pool = createPool({ ...config.database, schema }, () => {});
+    await migrate(pool, resolve('migrations'), schema);
+    catalog = new PgFileCatalog(pool);
+  }, 60000);
+  afterAll(async () => {
+    if (pool) {
+      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await pool.end();
+    }
+  });
+  it('creates, renames, copies and moves files with authoritative v7 identities and independent document bytes', async () => {
+    const folder = await catalog.operate(actor, {
+      action: 'create-folder',
+      parentId: null,
+      name: 'Project'
+    });
+    const created = await catalog.operate(actor, {
+      action: 'create-file',
+      parentId: folder.id,
+      name: 'note.md'
+    });
+    expect(created.id).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
+    const source = { id: created.id, kind: 'document' as const };
+    expect((await catalog.get(actor, source)).preview).toBe('\n');
+    expect(
+      (await pool.query('SELECT format FROM document_revisions WHERE document_id=$1', [created.id]))
+        .rows[0].format
+    ).toBe('markdown');
+    await catalog.operate(actor, { action: 'rename', source, name: 'renamed.md' });
+    const copy = await catalog.operate(actor, { action: 'copy', source, parentId: folder.id });
+    expect(copy.id).not.toBe(created.id);
+    expect((await catalog.get(actor, { id: copy.id, kind: 'document' })).name).toBe(
+      'renamed - 副本.md'
+    );
+    await catalog.operate(actor, { action: 'move', source, parentId: null });
+    expect((await catalog.get(actor, source)).parentId).toBeNull();
+    expect((await catalog.get(actor, { id: copy.id, kind: 'document' })).parentId).toBe(folder.id);
+    await expect(
+      catalog.operate(
+        { ...actor, userId: 'someone-else' },
+        { action: 'copy', source, parentId: null }
+      )
+    ).rejects.toThrow('文件不存在');
+    await expect(
+      catalog.operate({ ...actor, tenantId: 'other-tenant' }, { action: 'delete', source })
+    ).rejects.toThrow('文件不存在');
+    await expect(
+      catalog.operate(actor, { action: 'create-file', parentId: null, name: 'renamed.md' })
+    ).rejects.toThrow('同名');
+  });
+  it('recursively copies folders, rejects cycles and deletes catalog entries without destroying historical revisions', async () => {
+    const parent = await catalog.operate(actor, {
+      action: 'create-folder',
+      parentId: null,
+      name: 'Tree'
+    });
+    const child = await catalog.operate(actor, {
+      action: 'create-folder',
+      parentId: parent.id,
+      name: 'Child'
+    });
+    const file = await catalog.operate(actor, {
+      action: 'create-file',
+      parentId: child.id,
+      name: 'content.txt'
+    });
+    const source = { kind: 'folder' as const, id: parent.id };
+    for (const action of ['copy', 'move'] as const)
+      await expect(catalog.operate(actor, { action, source, parentId: child.id })).rejects.toThrow(
+        '自身'
+      );
+    const clone = await catalog.operate(actor, { action: 'copy', source, parentId: null });
+    const copyContents = await catalog.list(actor, {
+      parentId: clone.id,
+      offset: 0,
+      query: '',
+      type: 'all'
+    });
+    expect(copyContents.data[0]?.name).toBe('Child');
+    expect(copyContents.data[0]?.id).not.toBe(child.id);
+    const copiedFiles = await catalog.list(actor, {
+      parentId: copyContents.data[0]!.id,
+      offset: 0,
+      query: '',
+      type: 'all'
+    });
+    expect(copiedFiles.data[0]?.name).toBe('content.txt');
+    await catalog.operate(actor, { action: 'delete', source });
+    await expect(catalog.ancestors(actor, child.id)).rejects.toThrow('目录不存在');
+    await expect(catalog.get(actor, { id: file.id, kind: 'document' })).rejects.toThrow(
+      '文件不存在'
+    );
+    const retained = await pool.query(
+      'SELECT content FROM document_revisions WHERE document_id=$1',
+      [file.id]
+    );
+    expect(retained.rows).toHaveLength(1);
+    expect(
+      (await catalog.get(actor, { id: copiedFiles.data[0]!.id, kind: 'document' })).preview
+    ).toBe('\n');
+  });
+  it('copies immutable attachments with a distinct identity and a separate blob pin', async () => {
+    await pool.query(
+      `INSERT INTO artifacts (id,tenant_id,created_by,name,media_type,status,size_bytes,idempotency_key,blob_key,digest)
+      VALUES ('stored',$1,$2,'image.png','image/png','available',4,$3,'sha256/bytes',$4)`,
+      [
+        actor.tenantId,
+        actor.userId,
+        `document-host:${actor.userId}:original`,
+        `sha256:${'a'.repeat(64)}`
+      ]
+    );
+    const copied = await catalog.operate(actor, {
+      action: 'copy',
+      source: { id: 'original', kind: 'attachment' },
+      parentId: null
+    });
+    expect(copied.id).not.toBe('original');
+    expect((await catalog.get(actor, { id: copied.id, kind: 'attachment' })).name).toBe(
+      'image - 副本.png'
+    );
+    const pins = await pool.query("SELECT id FROM artifacts WHERE blob_key='sha256/bytes'");
+    expect(pins.rows).toHaveLength(2);
+  });
+});

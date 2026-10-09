@@ -1,3 +1,4 @@
+import { prepareAttachmentInput } from './attachment-understanding.js';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { verifySessionDocumentReferences } from './session-document-context.js';
 import {
@@ -117,6 +118,10 @@ export function createAgentRunSessionExecutionPort(options: {
     documents?: Pick<DocumentStore, 'readDocument'> | null;
     attachments?: DocumentAttachments | null;
     resources?: import('@keeco/session').SessionResources;
+    understandAttachment?: (
+      actor: import('@keeco/document').DocumentActor,
+      id: string
+    ) => Promise<import('@keeco/office').AttachmentUnderstanding>;
     extractAttachmentText?: (
       actor: import('@keeco/document').DocumentActor,
       id: string
@@ -731,78 +736,85 @@ export function createAgentRunSessionExecutionPort(options: {
             seq: 0
           });
         }
-        for (const attachmentId of accepted?.attachmentVersionIds ?? []) {
-          if (!options.session.attachments || principal.subject.kind !== 'user')
-            return { outcome: 'refused', reason: 'attachment_reader_unavailable' };
-          let attachment;
-          try {
-            attachment = await options.session.attachments.read(
-              { tenantId: scope.tenantId, userId: principal.subject.id },
-              attachmentId
-            );
-          } catch {
-            return { outcome: 'refused', reason: 'attachment_unavailable' };
-          }
-          const mime = attachment.mediaType.split(';')[0]!.trim().toLowerCase();
-          let extracted: {
-            text: string;
-            truncated: boolean;
-            parseDigest: string;
-            contentDigest: string;
-          };
-          if (mime.startsWith('text/') || mime === 'application/json') {
-            const text = attachment.content.toString('utf8');
-            const digest = `sha256:${createHash('sha256').update(attachment.content).digest('hex')}`;
-            extracted = { text, truncated: false, parseDigest: digest, contentDigest: digest };
-          } else {
-            if (!options.session.extractAttachmentText)
-              return { outcome: 'refused', reason: 'attachment_parser_unavailable' };
+        // Only inputs visible in the authorized history contribute attachments. Re-read
+        // their immutable versions under this run's principal, including later turns.
+        const attachmentInputs = new Map<string, NonNullable<typeof accepted>>();
+        for (const section of built.sections) {
+          if (!section.inputId || attachmentInputs.has(section.inputId)) continue;
+          const historical = await options.session.admission.getInput(
+            scope,
+            session.id,
+            section.inputId
+          );
+          if (historical) attachmentInputs.set(historical.id, historical);
+        }
+        if (accepted) attachmentInputs.set(accepted.id, accepted);
+        const seenAttachments = new Set<string>();
+        for (const attachmentInput of attachmentInputs.values())
+          for (const attachmentId of attachmentInput.attachmentVersionIds) {
+            if (seenAttachments.has(attachmentId)) continue;
+            seenAttachments.add(attachmentId);
+            if (!options.session.attachments || principal.subject.kind !== 'user')
+              return { outcome: 'refused', reason: 'attachment_reader_unavailable' };
+            let attachment;
             try {
-              extracted = await options.session.extractAttachmentText(
+              attachment = await options.session.attachments.read(
                 { tenantId: scope.tenantId, userId: principal.subject.id },
                 attachmentId
               );
             } catch {
-              return { outcome: 'refused', reason: 'attachment_parse_failed' };
+              return { outcome: 'refused', reason: 'attachment_unavailable' };
             }
+            let prepared;
+            try {
+              const actor = { tenantId: scope.tenantId, userId: principal.subject.id };
+              prepared = await prepareAttachmentInput({
+                attachment,
+                protocol: saved.model?.routeProtocol ?? 'openai.chat',
+                ...(options.session.understandAttachment
+                  ? {
+                      understand: () => options.session!.understandAttachment!(actor, attachmentId)
+                    }
+                  : {}),
+                ...(options.session.extractAttachmentText
+                  ? {
+                      extractText: () =>
+                        options.session!.extractAttachmentText!(actor, attachmentId)
+                    }
+                  : {})
+              });
+            } catch {
+              return { outcome: 'refused', reason: 'attachment_understanding_failed' };
+            }
+            if (options.session.resources && attachmentInput.id === accepted?.id) {
+              const linked = await options.session.resources.link(
+                scope,
+                { type: 'human', id: principal.subject.id },
+                session.id,
+                {
+                  linkId: `attachment:${attachmentInput.id}:${attachmentId}`,
+                  relation: 'message_reference',
+                  resourceId: `artifact:${attachment.artifactId ?? attachmentId}`,
+                  versionRef: prepared.contentDigest,
+                  sourceRef: `input:${attachmentInput.id}`,
+                  sourceInputSeq: attachmentInput.inputSeq,
+                  audience: 'members'
+                }
+              );
+              if (linked.outcome === 'refused')
+                return { outcome: 'refused', reason: 'attachment_relation_refused' };
+            }
+            sections.push({
+              role: 'input',
+              text: prepared.text,
+              contentParts: prepared.contentParts,
+              inputId: attachmentInput.id,
+              sourceItemId: null,
+              runId: null,
+              adoptedByRequest: null,
+              seq: 0
+            });
           }
-          if (extracted.truncated)
-            return { outcome: 'refused', reason: 'attachment_text_incomplete' };
-          if (options.session.resources && accepted) {
-            const linked = await options.session.resources.link(
-              scope,
-              { type: 'human', id: principal.subject.id },
-              session.id,
-              {
-                linkId: `attachment:${accepted.id}:${attachmentId}`,
-                relation: 'message_reference',
-                resourceId: `artifact:${attachment.artifactId ?? attachmentId}`,
-                versionRef: extracted.contentDigest,
-                sourceRef: `input:${accepted.id}`,
-                sourceInputSeq: accepted.inputSeq,
-                audience: 'members'
-              }
-            );
-            if (linked.outcome === 'refused')
-              return { outcome: 'refused', reason: 'attachment_relation_refused' };
-          }
-          sections.push({
-            role: 'input',
-            text: JSON.stringify({
-              attachmentId,
-              name: attachment.name,
-              content: extracted.text,
-              contentDigest: extracted.contentDigest,
-              parseDigest: extracted.parseDigest,
-              truncated: false
-            }),
-            inputId: accepted!.id,
-            sourceItemId: null,
-            runId: null,
-            adoptedByRequest: null,
-            seq: 0
-          });
-        }
         const answeringInputSeq =
           accepted?.inputSeq ??
           (input.parentRunId
@@ -816,7 +828,8 @@ export function createAgentRunSessionExecutionPort(options: {
           ...(answeringInputSeq !== undefined ? { answeringInputSeq } : {}),
           ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
           ...(continuation && planRunIds.includes(continuation) && input.runRole !== 'child'
-            ? { continuationRunId: continuation } : {}),
+            ? { continuationRunId: continuation }
+            : {}),
           executionOptions: structuredClone(
             (
               input.actor.authorityCeiling as

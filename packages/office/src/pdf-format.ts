@@ -147,6 +147,58 @@ async function withPdf<T>(
  * reader deliberately reports editable:false until those operations land.
  */
 export class PdfFormatEngine {
+  /** Bounded page images for model vision; original PDF bytes remain untouched. */
+  async renderPages(content: Uint8Array, options: { fromPage?: number; count?: number } = {}) {
+    const fromPage = options.fromPage ?? 1;
+    const count = options.count ?? 1;
+    if (
+      !Number.isSafeInteger(fromPage) ||
+      fromPage < 1 ||
+      !Number.isSafeInteger(count) ||
+      count < 1 ||
+      count > 4
+    )
+      invalid('Select one to four PDF pages per read.');
+    return withPdf(content, async (pdf) => {
+      if (fromPage > pdf.numPages) invalid('PDF page is out of range.');
+      const { createCanvas } = await import('@napi-rs/canvas');
+      const pages: Array<{ page: number; width: number; height: number; png: string }> = [];
+      for (
+        let pageNumber = fromPage;
+        pageNumber < fromPage + count && pageNumber <= pdf.numPages;
+        pageNumber++
+      ) {
+        const page = await pdf.getPage(pageNumber);
+        const natural = page.getViewport({ scale: 1 });
+        if (!finitePositive(natural.width) || !finitePositive(natural.height)) invalid();
+        const viewport = page.getViewport({
+          scale: Math.min(2, 2048 / Math.max(natural.width, natural.height))
+        });
+        const width = Math.ceil(viewport.width),
+          height = Math.ceil(viewport.height);
+        const canvas = createCanvas(width, height);
+        await page.render({
+          canvas: canvas as unknown as HTMLCanvasElement,
+          canvasContext: canvas.getContext('2d') as unknown as CanvasRenderingContext2D,
+          viewport
+        }).promise;
+        pages.push({
+          page: pageNumber,
+          width,
+          height,
+          png: canvas.toBuffer('image/png').toString('base64')
+        });
+        page.cleanup();
+      }
+      return {
+        pageCount: pdf.numPages,
+        pages,
+        nextPage: fromPage + pages.length <= pdf.numPages ? fromPage + pages.length : null,
+        coverage: fromPage === 1 && pages.length === pdf.numPages ? 'complete' : 'partial'
+      };
+    });
+  }
+
   capabilities(): Record<string, unknown> {
     return {
       format: 'pdf',

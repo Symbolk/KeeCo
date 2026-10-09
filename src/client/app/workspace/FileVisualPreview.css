@@ -1,0 +1,89 @@
+.file-preview-dialog .ant-modal-body {
+  min-height: 0;
+}
+.file-preview-stage {
+  height: min(76vh, 850px);
+  min-height: 240px;
+  overflow: auto;
+}
+.file-preview-stage > .office-document-editor {
+  height: 100%;
+}
+.file-preview-stage .sess-artifact-frame,
+.file-visual-frame {
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+.file-preview-stage .sess-artifact-frame iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 420px;
+  border: 0;
+  background: #fff;
+}
+.file-visual-canvas {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 100%;
+  padding: 16px;
+  background: var(--app-surface-soft, #f5f7fb);
+}
+.file-visual-canvas img {
+  max-width: 100%;
+  max-height: 72vh;
+  object-fit: contain;
+}
+.file-visual-markdown {
+  max-width: 880px;
+  margin: auto;
+  padding: 24px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.file-visual-markdown img {
+  max-width: 100%;
+}
+.file-visual-markdown pre,
+.file-visual-text {
+  padding: 20px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font:
+    13px/1.65 ui-monospace,
+    monospace;
+}
+.file-visual-video {
+  width: 100%;
+  max-height: 100%;
+  background: #10131a;
+}
+.file-visual-audio {
+  display: block;
+  width: 90%;
+  margin: 48px auto;
+}
+.file-visual-table {
+  width: 100%;
+  overflow: auto;
+}
+.file-visual-table table {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 13px;
+}
+.file-visual-table td,
+.file-visual-table th {
+  padding: 8px 12px;
+  border: 1px solid var(--app-border-soft, #e5e9f0);
+  text-align: left;
+  white-space: pre-wrap;
+  max-width: 400px;
+  overflow-wrap: anywhere;
+}
+.file-visual-table th {
+  background: var(--app-surface-soft, #f5f7fb);
+  position: sticky;
+  top: 0;
+}

@@ -43,6 +43,68 @@ html .desktop-workspace .os-desktop.os-desktop-guest::before,
   }
 }
 
+.os-recent-sessions {
+  margin-top: 24px;
+  padding: 0 12px;
+  color: var(--os-muted);
+}
+.os-recent-sessions h2 {
+  margin: 0 10px 8px;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+}
+.os-recent-sessions ul {
+  display: grid;
+  gap: 2px;
+  max-height: min(224px, 28dvh);
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+.os-recent-sessions li > a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 42px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  font-size: 13px;
+}
+.os-recent-sessions li > a:hover {
+  background: color-mix(in srgb, var(--os-surface) 65%, transparent);
+  color: var(--os-ink);
+}
+.os-recent-session-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--os-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.os-recent-sessions :is(svg, time) {
+  flex-shrink: 0;
+}
+.os-recent-sessions time {
+  font-size: 12px;
+}
+.os-recent-sessions-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 10px;
+  font-size: 12px;
+}
+.os-recent-sessions-error button {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--os-accent);
+}
+
 /* The OS preference styles the KeeCo application, never the host system chrome. */
 .app-site-shell.app-site-shell-os-desktop {
   height: 100dvh;

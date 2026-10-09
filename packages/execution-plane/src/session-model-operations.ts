@@ -1,0 +1,135 @@
+import type { RunRecord, ModelContentPart } from '@keeco/agent-runtime';
+import type { DocumentAttachments } from '@keeco/document';
+import type { NativeModelCall } from '@keeco/model-gateway';
+import { documentModelMediaReader, documentModelOutputWriter } from './model-media.js';
+
+export interface SessionMediaRequest {
+  model: string;
+  protocol:
+    | 'openai.images.generations'
+    | 'openai.images.edits'
+    | 'openai.images.variations'
+    | 'openai.audio.speech'
+    | 'openai.audio.transcriptions'
+    | 'openai.audio.translations'
+    | 'cohere.rerank';
+  parameters: Record<string, unknown>;
+  files?: Array<{
+    field: 'file' | 'image' | 'image[]' | 'mask';
+    attachmentId: string;
+    digest: string;
+    mediaType: string;
+  }>;
+}
+
+/** Host entry for normal agents: exact operation routing, owned input files, durable output files. */
+export function createSessionMediaOperations(
+  call: NativeModelCall,
+  attachments: DocumentAttachments
+) {
+  const read = documentModelMediaReader(attachments);
+  const write = documentModelOutputWriter(attachments);
+  return async (
+    run: RunRecord,
+    input: SessionMediaRequest,
+    signal?: AbortSignal
+  ): Promise<Record<string, unknown>> => {
+    const principal = run.input.principal;
+    if (!principal || principal.subject.kind !== 'user')
+      throw new Error('model_operation_user_required');
+    const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
+    if (input.parameters['stream'] === true) throw new Error('model_tool_requires_settled_output');
+    const multipart = [
+      'openai.images.edits',
+      'openai.images.variations',
+      'openai.audio.transcriptions',
+      'openai.audio.translations'
+    ].includes(input.protocol);
+    if (!multipart && input.files?.length)
+      throw new Error('model_operation_does_not_accept_multipart');
+    let body: Record<string, unknown> | FormData = { ...input.parameters };
+    const references = (input.files ?? []).map((file) => ({
+      ...file,
+      kind: 'attachment' as const
+    }));
+    if (multipart) {
+      const form = new FormData();
+      for (const [key, value] of Object.entries(input.parameters))
+        if (value !== undefined)
+          form.append(key, typeof value === 'string' ? value : JSON.stringify(value));
+      for (const file of references) {
+        const source = await read(actor, file, signal);
+        const stored = await attachments.read(actor, file.attachmentId);
+        form.append(
+          file.field,
+          new Blob([new Uint8Array(Buffer.from(source.data, 'base64'))], {
+            type: source.mediaType
+          }),
+          stored.name
+        );
+      }
+      body = form;
+    }
+    const result = await call({
+      ...actor,
+      modelIdentifier: input.model,
+      request: {
+        protocol: input.protocol,
+        body,
+        ...(signal ? { signal } : {}),
+        validateInput: async (currentSignal) => {
+          for (const file of references) await read(actor, file, currentSignal);
+        }
+      }
+    });
+    const mime = result.headers['content-type'] ?? 'application/octet-stream';
+    const media: ModelContentPart[] = [];
+    let output: Record<string, unknown>;
+    if (mime.includes('json')) {
+      const value: unknown = await new Response(result.body).json();
+      if (!value || typeof value !== 'object' || Array.isArray(value))
+        throw new Error('invalid_model_operation_response');
+      output = value as Record<string, unknown>;
+      if (input.protocol.startsWith('openai.images.') && Array.isArray(output['data'])) {
+        output = {
+          ...output,
+          data: output['data'].map((item: unknown) => {
+            if (
+              !item ||
+              typeof item !== 'object' ||
+              !('b64_json' in item) ||
+              typeof item.b64_json !== 'string'
+            )
+              return item;
+            const { b64_json, ...metadata } = item;
+            const format = input.parameters['output_format'];
+            media.push({
+              type: 'image',
+              source: {
+                kind: 'inline',
+                data: b64_json,
+                mediaType: `image/${format === 'jpeg' ? 'jpeg' : format === 'webp' ? 'webp' : 'png'}`
+              }
+            });
+            return { ...metadata, mediaIndex: media.length - 1 };
+          })
+        };
+      }
+    } else {
+      const bytes = Buffer.from(await new Response(result.body).arrayBuffer());
+      if (!bytes.length) throw new Error('empty_model_media_response');
+      media.push({
+        type: mime.startsWith('audio/') ? 'audio' : mime.startsWith('image/') ? 'image' : 'file',
+        source: { kind: 'inline', mediaType: mime, data: bytes.toString('base64') }
+      });
+      output = { mediaType: mime, byteSize: bytes.length };
+    }
+    if (!media.length) return output;
+    const stored = await write(
+      actor,
+      { content: null, toolCalls: [], contentParts: media },
+      signal
+    );
+    return { ...output, modelContentParts: stored.contentParts };
+  };
+}

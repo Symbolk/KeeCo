@@ -1,0 +1,151 @@
+import { createHash } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
+import { prepareAttachmentInput } from '../packages/execution-plane/src/attachment-understanding.js';
+import { createSessionAttachmentReader } from '../packages/execution-plane/src/session-attachment-reader.js';
+import { understandingFromInspection } from '../packages/office/src/attachment-understanding.js';
+
+const content = Buffer.from('test bytes');
+const contentDigest = `sha256:${createHash('sha256').update(content).digest('hex')}`;
+const attachment = { id: 'owned', name: 'source.pdf', mediaType: 'application/pdf', content };
+
+describe('attachment preparation uses native media and Document structure', () => {
+  it.each(['image/png', 'audio/mpeg', 'audio/pcm;rate=24000', 'video/mp4'])(
+    'does not require a text parser for %s',
+    async (mediaType) => {
+      const understand = vi.fn(() => {
+        throw Error('must not parse native media');
+      });
+      const result = await prepareAttachmentInput({
+        attachment: { ...attachment, mediaType },
+        protocol: 'gemini.generate_content',
+        understand
+      });
+      expect(result.contentParts[1]).toMatchObject({
+        type: mediaType.split('/')[0],
+        source: { attachmentId: 'owned', digest: contentDigest, mediaType }
+      });
+      expect(understand).not.toHaveBeenCalled();
+    }
+  );
+  it('keeps native PDFs and partial spreadsheet structure without claiming complete reading', async () => {
+    const pdf = await prepareAttachmentInput({ attachment, protocol: 'openai.responses' });
+    expect(pdf.contentParts[1]).toMatchObject({ type: 'file' });
+    const structure = {
+      sheets: [
+        {
+          name: 'Data',
+          truncated: true,
+          cells: [{ cell: 'B4', formula: '=SUM(B1:B3)', value: 6, calculation: 'cached' }]
+        }
+      ]
+    };
+    const understood = understandingFromInspection({
+      attachmentId: 'owned',
+      name: 'source.xlsx',
+      contentDigest,
+      format: 'xlsx',
+      metadata: structure
+    });
+    const result = await prepareAttachmentInput({
+      attachment: {
+        ...attachment,
+        name: 'source.xlsx',
+        mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+      },
+      protocol: 'openai.chat',
+      understand: async () => understood
+    });
+    expect(JSON.parse(result.text)).toMatchObject({
+      coverage: 'partial',
+      structure,
+      handling: 'document-structure'
+    });
+    expect(result.contentParts[0]).toMatchObject({ source: { digest: contentDigest } });
+    await expect(
+      prepareAttachmentInput({
+        attachment: {
+          ...attachment,
+          name: 'source.xlsx',
+          mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+        },
+        protocol: 'openai.chat',
+        understand: async () => ({ ...understood, contentDigest: 'wrong' })
+      })
+    ).rejects.toThrow('attachment_version_changed');
+    expect(
+      understandingFromInspection({
+        attachmentId: 'owned',
+        name: 'scan.pdf',
+        contentDigest,
+        format: 'pdf',
+        metadata: { text: '', pages: [{ page: 1 }] }
+      }).coverage
+    ).toBe('no-extractable-text');
+  });
+  it('range reader rechecks owner/version and returns durable page media for the tool loop', async () => {
+    const attachments = {
+      read: vi.fn(async (actor: { userId: string }) => {
+        if (actor.userId !== 'alice') throw Error('denied');
+        return attachment;
+      }),
+      publish: vi.fn()
+    };
+    const office = {
+      understandAttachment: vi.fn(async () =>
+        understandingFromInspection({
+          attachmentId: 'owned',
+          name: 'source.pdf',
+          contentDigest,
+          format: 'pdf',
+          metadata: { text: 'page' }
+        })
+      ),
+      renderAttachmentPages: vi.fn(async () => ({
+        attachmentId: 'owned',
+        contentDigest,
+        pageCount: 3,
+        nextPage: 2,
+        coverage: 'partial',
+        pages: [
+          {
+            attachmentId: 'derived',
+            name: 'page.png',
+            byteSize: 8,
+            mimeType: 'image/png',
+            digest: contentDigest,
+            page: 1,
+            width: 10,
+            height: 10
+          }
+        ]
+      }))
+    };
+    const read = createSessionAttachmentReader(attachments as never, office as never);
+    const run = {
+      input: { principal: { tenantId: 't', subject: { kind: 'user', id: 'alice' } } }
+    } as never;
+    const result = await read(run, {
+      attachmentId: 'owned',
+      digest: contentDigest,
+      mode: 'pages',
+      count: 1
+    });
+    expect(result).toMatchObject({
+      nextPage: 2,
+      coverage: 'partial',
+      modelContentParts: [
+        { type: 'image', source: { kind: 'attachment', attachmentId: 'derived', byteSize: 8 } }
+      ]
+    });
+    await expect(
+      read(run, { attachmentId: 'owned', digest: 'wrong', mode: 'pages' })
+    ).rejects.toThrow('attachment_version_changed');
+    await expect(
+      read(
+        { input: { principal: { tenantId: 't', subject: { kind: 'user', id: 'bob' } } } } as never,
+        { attachmentId: 'owned', digest: contentDigest, mode: 'pages' }
+      )
+    ).rejects.toThrow('denied');
+    expect(office.renderAttachmentPages).toHaveBeenCalledTimes(1);
+  });
+});

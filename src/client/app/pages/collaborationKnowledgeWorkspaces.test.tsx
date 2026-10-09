@@ -81,7 +81,7 @@ it('classifies reused and renamed working documents by their original filename',
 });
 
 describe('CollaborationMaterialWorkspace', () => {
-  it('filters folders and tags together and displays observed update metadata', () => {
+  it('navigates nested folders with breadcrumbs and searches tags within the folder', () => {
     render(
       <CollaborationMaterialWorkspace
         items={[
@@ -89,54 +89,40 @@ describe('CollaborationMaterialWorkspace', () => {
             id: 'a',
             kind: 'upload',
             title: '需求.md',
-            folderPath: '需求文档',
-            tags: ['验收'],
-            updatedAt: '2026-09-12T09:24:00Z',
-            updatedByName: '李思宇'
+            folderPath: '项目/需求文档',
+            tags: ['验收']
           },
-          { id: 'b', kind: 'upload', title: '接口.md', folderPath: '技术资料', tags: ['接口'] }
+          { id: 'b', kind: 'upload', title: '接口.md', folderPath: '技术资料' }
         ]}
         onOpen={vi.fn()}
       />
     );
-    fireEvent.click(screen.getByRole('button', { name: /需求文档\s*1 个文件/ }));
-    expect(screen.getByRole('link', { name: '查看资料 需求.md' })).toBeTruthy();
-    expect(screen.queryByRole('link', { name: '查看资料 接口.md' })).toBeNull();
+    fireEvent.doubleClick(screen.getByRole('button', { name: '项目' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: '需求文档' }));
+    expect(screen.getByRole('button', { name: '需求.md' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '接口.md' })).toBeNull();
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索资料' }), {
       target: { value: '验收' }
     });
+    expect(screen.getByRole('button', { name: '需求.md' })).toBeTruthy();
     expect(
-      within(screen.getByRole('link', { name: '查看资料 需求.md' })).getByText(/李思宇/)
+      within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
+        name: '项目'
+      })
     ).toBeTruthy();
-    fireEvent.change(screen.getByRole('searchbox', { name: '搜索资料' }), {
-      target: { value: '接口' }
-    });
-    expect(screen.queryByRole('link', { name: '查看资料 需求.md' })).toBeNull();
   });
-  it('opens a member-style detail drawer and keeps opening the file as a separate action', () => {
+  it('selects on click and opens the actual file on double click without a details drawer', () => {
     const onOpen = vi.fn();
     render(
       <CollaborationMaterialWorkspace
-        items={[
-          {
-            id: 'brief',
-            kind: 'upload',
-            title: 'brief.md',
-            mediaType: 'text/markdown',
-            sizeBytes: 128,
-            summary: '项目背景'
-          }
-        ]}
+        items={[{ id: 'brief', kind: 'upload', title: 'brief.md' }]}
         onOpen={onOpen}
       />
     );
-
-    expect(screen.getByLabelText('协作资料列表')).toBeTruthy();
-    expect(screen.queryByRole('region', { name: '最近使用' })).toBeNull();
-    fireEvent.click(screen.getByRole('link', { name: '查看资料 brief.md' }));
-    const detail = screen.getByRole('dialog', { name: '资料详情' });
-    expect(within(detail).getByText('项目背景')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '打开资料' }));
+    fireEvent.click(screen.getByRole('button', { name: 'brief.md' }));
+    expect(onOpen).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: '资料详情' })).toBeNull();
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'brief.md' }));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 'brief' }));
   });
 });

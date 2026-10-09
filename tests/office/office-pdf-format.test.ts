@@ -376,3 +376,39 @@ describe('PDF format groundwork', () => {
     }
   });
 });
+
+test('renders bounded PDF page images in the worker with explicit remaining coverage', async () => {
+  const host = new ComputeHost({ maxWorkers: 1 });
+  try {
+    const result = await host.run<{
+      metadata: {
+        pageCount: number;
+        pages: { page: number; width: number; height: number; png: string }[];
+        nextPage: number | null;
+        coverage: string;
+      };
+    }>({
+      operation: 'render-pages',
+      format: 'pdf',
+      content: pdfFixture(3),
+      target: JSON.stringify({ fromPage: 2, count: 1 })
+    });
+    expect(result.metadata).toMatchObject({ pageCount: 3, nextPage: 3, coverage: 'partial' });
+    expect(result.metadata.pages).toHaveLength(1);
+    const page = result.metadata.pages[0]!;
+    expect(page).toMatchObject({ page: 2, width: 400, height: 200 });
+    expect(Buffer.from(page.png, 'base64').subarray(0, 8)).toEqual(
+      Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])
+    );
+    await expect(
+      host.run({
+        operation: 'render-pages',
+        format: 'pdf',
+        content: pdfFixture(),
+        target: JSON.stringify({ count: 5 })
+      })
+    ).rejects.toThrow();
+  } finally {
+    await host.dispose();
+  }
+});

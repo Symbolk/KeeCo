@@ -22,7 +22,14 @@ export function gatewayTraceToRow(record: GatewayTraceRecord): TraceRow {
     provider_id: record.providerId,
     application_id: null,
     app_kind: 'gateway',
-    operation: 'chat.completions',
+    operation:
+      record.requestSummary['operation'] === 'count_tokens'
+        ? record.protocol === 'openai.responses'
+          ? 'responses.input_tokens'
+          : 'messages.count_tokens'
+        : record.protocol === 'openai.chat' || record.protocol === 'ark.chat'
+          ? 'chat.completions'
+          : record.protocol.replace(/^(openai|anthropic|gemini|cohere)\./, ''),
     streaming: record.streaming,
     provider: record.providerName,
     platform_model: record.platformModel,

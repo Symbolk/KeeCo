@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest, RouteHandlerMethod } from 'fastify';
 import {
   DocumentError,
@@ -65,6 +66,9 @@ function attachmentView(
   const content = attachment.content;
   const contentDigest = `sha256:${createHash('sha256').update(content).digest('hex')}`;
   const textual = isTextual(attachment.mediaType);
+  const nativeInputReady =
+    /^(image|audio|video)\//.test(attachment.mediaType) ||
+    attachment.mediaType === 'application/pdf';
   const parsed = extracted && !('error' in extracted) ? extracted : null;
   const text = textual ? content.toString('utf8') : (parsed?.text ?? '');
   const ready = textual || parsed !== null;
@@ -79,8 +83,15 @@ function attachmentView(
     storedCharacters: text.length,
     extractedCharacters: text.length,
     truncated: parsed?.truncated ?? false,
-    status: ready ? 'ready' : extracted ? 'failed' : 'pending',
-    ...(extracted && 'error' in extracted ? { error: extracted.error } : {}),
+    status: ready || nativeInputReady ? 'ready' : extracted ? 'failed' : 'pending',
+    nativeInputReady,
+    textExtractionStatus: ready ? 'ready' : extracted ? 'failed' : 'not_required',
+    ...(extracted && 'error' in extracted
+      ? {
+          parseDiagnostic: extracted.error,
+          ...(!nativeInputReady ? { error: extracted.error } : {})
+        }
+      : {}),
     ...(parsed ? { parserVersion: parsed.parserVersion } : {}),
     ...(ready ? { preview: text.length > 200 ? `${text.slice(0, 200)}…` : text } : {}),
     createdAt: new Date().toISOString()
@@ -120,7 +131,11 @@ export function registerAgentAttachmentRoutes(
 ): void {
   const { attachments } = options;
   const viewOf = async (actor: DocumentActor, attachment: DocumentAttachment) => {
-    if (isTextual(attachment.mediaType) || !options.extractAttachmentText)
+    if (
+      isTextual(attachment.mediaType) ||
+      /^(image|audio|video)\//.test(attachment.mediaType) ||
+      !options.extractAttachmentText
+    )
       return attachmentView(attachment);
     try {
       return attachmentView(attachment, await options.extractAttachmentText(actor, attachment.id));
@@ -185,17 +200,7 @@ export function registerAgentAttachmentRoutes(
       );
     }
     const content = Buffer.from(await file.arrayBuffer());
-    const id = `atch_${createHash('sha256')
-      .update(
-        JSON.stringify([
-          actor.tenantId,
-          actor.userId,
-          file.name,
-          file.type || 'application/octet-stream',
-          createHash('sha256').update(content).digest('hex')
-        ])
-      )
-      .digest('hex')}`;
+    const id = newEntityId();
     const published = await attachments.publish(actor, {
       id,
       name: file.name,

@@ -1,6 +1,7 @@
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { DocumentError, type DocumentActor } from '@keeco/document';
 import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import '@keeco/document';
 import {
   OfficeService,
@@ -10,6 +11,10 @@ import {
 import { ComputeHost, type ComputeHostOptions } from './worker-host.js';
 import { FORMATS, type OfficeFormat } from './formats.js';
 import { attachmentTextFromInspection, type AttachmentTextExtraction } from './attachment-text.js';
+import {
+  understandingFromInspection,
+  type AttachmentUnderstanding
+} from './attachment-understanding.js';
 
 export interface OfficePluginOptions extends Omit<OfficeServiceOptions, 'compute'> {
   computeOptions?: ComputeHostOptions;
@@ -31,6 +36,7 @@ export class OfficeHost extends Service {
   private readonly service: OfficeService;
   private readonly inFlight = new Set<Promise<unknown>>();
   private closing = false;
+  private readonly extractionMemo = new Map<string, AttachmentTextExtraction>();
   private closePromise: Promise<void> | null = null;
   released = false;
 
@@ -77,6 +83,100 @@ export class OfficeHost extends Service {
   }
 
   /** Trusted read-only parser entry, with owner-scoped bytes and the same bounded compute host. */
+  renderAttachmentPages(
+    actor: DocumentActor,
+    attachmentId: string,
+    range: { fromPage?: number; count?: number } = {},
+    signal?: AbortSignal
+  ) {
+    return this.enter(async () => {
+      const attachment = await this.options.attachments.read(actor, attachmentId);
+      const contentDigest = `sha256:${createHash('sha256').update(attachment.content).digest('hex')}`;
+      const result = await this.compute.run<{
+        metadata: {
+          pages: Array<{ page: number; width: number; height: number; png: string }>;
+          pageCount: number;
+          nextPage: number | null;
+          coverage: string;
+        };
+      }>(
+        {
+          operation: 'render-pages',
+          format: 'pdf',
+          content: attachment.content,
+          target: JSON.stringify(range)
+        },
+        signal
+      );
+      const pages = [];
+      for (const image of result.metadata.pages) {
+        signal?.throwIfAborted();
+        // Check source access again before publishing derived material.
+        await this.options.attachments.read(actor, attachmentId);
+        const bytes = Buffer.from(image.png, 'base64');
+        const name = `${attachment.name}.page-${image.page}.png`;
+        const published = await this.options.attachments.publish(actor, newEntityId(), name, bytes);
+        pages.push({
+          page: image.page,
+          width: image.width,
+          height: image.height,
+          attachmentId: published.id,
+          name,
+          byteSize: bytes.length,
+          mimeType: 'image/png',
+          digest: `sha256:${createHash('sha256').update(bytes).digest('hex')}`
+        });
+      }
+      return {
+        attachmentId,
+        contentDigest,
+        pageCount: result.metadata.pageCount,
+        nextPage: result.metadata.nextPage,
+        coverage: result.metadata.coverage,
+        pages
+      };
+    });
+  }
+
+  /** Trusted read-only parser entry, with owner-scoped bytes and the same bounded compute host. */
+  understandAttachment(
+    actor: DocumentActor,
+    attachmentId: string,
+    target?: Record<string, unknown>,
+    signal?: AbortSignal
+  ): Promise<AttachmentUnderstanding> {
+    return this.enter(async () => {
+      const attachment = await this.options.attachments.read(actor, attachmentId);
+      const extension = attachment.name.split('.').at(-1)?.toLowerCase();
+      if (!extension || !['pdf', 'docx', 'xlsx', 'pptx'].includes(extension))
+        throw new Error('Unsupported attachment format');
+      const format = extension as OfficeFormat;
+      if (target && format !== 'pdf' && format !== 'xlsx')
+        throw new Error(
+          'Attachment range reads are supported for PDF pages and spreadsheet ranges'
+        );
+      const result = await this.compute.run<{ metadata: unknown }>(
+        {
+          operation: 'inspect',
+          format,
+          content: attachment.content,
+          ...(target && format === 'pdf' ? { pdfTarget: JSON.stringify(target) } : {}),
+          ...(target && format === 'xlsx' ? { sheetTarget: JSON.stringify(target) } : {})
+        },
+        signal
+      );
+      return understandingFromInspection({
+        attachmentId,
+        name: attachment.name,
+        format,
+        contentDigest: `sha256:${createHash('sha256').update(attachment.content).digest('hex')}`,
+        metadata: result.metadata,
+        ...(target ? { target } : {})
+      });
+    });
+  }
+
+  /** Trusted read-only parser entry, with owner-scoped bytes and the same bounded compute host. */
   extractAttachmentText(
     actor: DocumentActor,
     attachmentId: string
@@ -95,6 +195,10 @@ export class OfficeHost extends Service {
           ])
         )
         .digest('hex')}`;
+      const memo = this.extractionMemo.get(cacheId);
+      if (memo) return structuredClone(memo);
+      // Historical hash aliases are read-only compatibility records. New results
+      // stay in this bounded memo; derived artifacts use backend-assigned UUID v7.
       try {
         const cached = await this.options.attachments.read(actor, cacheId);
         const parsed: unknown = JSON.parse(new TextDecoder().decode(cached.content));
@@ -134,12 +238,11 @@ export class OfficeHost extends Service {
         contentDigest,
         parseDigest: `sha256:${createHash('sha256').update(parsed.text).digest('hex')}`
       };
-      await this.options.attachments.publish(
-        actor,
-        cacheId,
-        `${attachment.name}.parsed.json`,
-        new TextEncoder().encode(JSON.stringify(extracted))
-      );
+      if (extracted.text.length <= 262_144) {
+        if (this.extractionMemo.size >= 32)
+          this.extractionMemo.delete(this.extractionMemo.keys().next().value!);
+        this.extractionMemo.set(cacheId, structuredClone(extracted));
+      }
       return extracted;
     });
   }

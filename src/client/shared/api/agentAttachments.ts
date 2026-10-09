@@ -37,7 +37,8 @@ export function retryAgentAttachmentParsing(attachmentId: string): Promise<Agent
 /** Stored bytes for an in-page preview; callers bound the size by metadata first. */
 export async function readAgentAttachmentBlob(
   attachmentId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  maxBytes?: number
 ): Promise<Blob> {
   const response = await apiResponse('/api/self/v1/agent-attachments/download', {
     method: 'GET',
@@ -45,7 +46,30 @@ export async function readAgentAttachmentBlob(
     signal
   });
   if (!response.ok) throw await apiErrorFromResponse(response);
-  return response.blob();
+  if (!maxBytes) return response.blob();
+  if (Number(response.headers.get('content-length')) > maxBytes) {
+    await response.body?.cancel();
+    throw new Error('文件超过预览大小限制');
+  }
+  const reader = response.body?.getReader();
+  if (!reader) throw new Error('无法读取文件');
+  const chunks: BlobPart[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        throw new Error('文件超过预览大小限制');
+      }
+      chunks.push(new Uint8Array(value));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return new Blob(chunks, { type: response.headers.get('content-type') ?? '' });
 }
 
 // Downloads use the same authenticated, client-scoped transport as metadata.

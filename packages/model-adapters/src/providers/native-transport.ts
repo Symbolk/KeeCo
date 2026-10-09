@@ -1,0 +1,272 @@
+import type { NativeModelRequest, NativeModelResult } from '@keeco/agent-protocol';
+import { lookupProtocol } from './catalog.js';
+import { combineSignals, versionedBase } from './http.js';
+import { geminiBase } from './gemini.js';
+import { classifyAbort, ProviderHttpError } from './errors.js';
+import { asRecord, usageFromUnknown } from './parse.js';
+import type { ProviderUsage, ResolvedModelBinding } from './types.js';
+
+export interface NativeReceipt {
+  status: 'succeeded' | 'failed' | 'cancelled';
+  statusCode: number;
+  receivedBytes: number;
+  usage?: ProviderUsage;
+  errorCode?: string;
+}
+
+/** Observes bounded metadata alongside the unchanged byte stream. Never buffers delivery. */
+class UsageObserver {
+  private text = '';
+  private overflow = false;
+  private decoder = new TextDecoder();
+  usage: ProviderUsage | undefined;
+  constructor(
+    private protocol: string,
+    private sse: boolean,
+    private json: boolean
+  ) {}
+
+  private inspect(value: unknown): void {
+    const body = asRecord(value);
+    if (!body) return;
+    const record = asRecord(body['response']) ?? asRecord(body['message']) ?? body;
+    const kind =
+      this.protocol === 'anthropic.messages'
+        ? 'anthropic'
+        : this.protocol === 'gemini.generate_content'
+          ? 'gemini'
+          : 'openai';
+    const usage = usageFromUnknown(record['usage'] ?? record['usageMetadata'], kind);
+    if (!usage) return;
+    if (kind === 'anthropic' && body['type'] === 'message_delta' && this.usage) {
+      this.usage = {
+        ...this.usage,
+        completionTokens: usage.completionTokens,
+        totalTokens: this.usage.promptTokens + usage.completionTokens
+      };
+    } else this.usage = usage;
+  }
+
+  feed(bytes: Uint8Array): void {
+    if (!this.sse && !this.json) return;
+    this.text += this.decoder.decode(bytes, { stream: true });
+    if (this.sse) {
+      let newline: number;
+      while ((newline = this.text.indexOf('\n')) >= 0) {
+        const line = this.text.slice(0, newline).replace(/\r$/, '');
+        this.text = this.text.slice(newline + 1);
+        if (!this.overflow && line.startsWith('data:')) {
+          try {
+            this.inspect(JSON.parse(line.slice(5).trim()));
+          } catch {
+            /* non-JSON event */
+          }
+        }
+        this.overflow = false;
+      }
+      if (this.text.length > 1024 * 1024) {
+        this.text = '';
+        this.overflow = true;
+      }
+    } else if (this.text.length > 16 * 1024 * 1024) {
+      this.text = '';
+      this.overflow = true;
+      this.json = false;
+    }
+  }
+
+  finish(): void {
+    if (this.sse) this.feed(new TextEncoder().encode('\n'));
+    else if (this.json && !this.overflow) {
+      try {
+        this.inspect(JSON.parse(this.text + this.decoder.decode()));
+      } catch {
+        /* opaque body */
+      }
+    }
+  }
+}
+
+/** One exact protocol and provider, with host credential and dispatch validation. No retries. */
+export async function executeNativeModel(input: {
+  binding: ResolvedModelBinding;
+  request: NativeModelRequest;
+  beforeDispatch: () => Promise<void>;
+  onSettled: (receipt: NativeReceipt) => Promise<void>;
+}): Promise<NativeModelResult> {
+  const { binding, request } = input;
+  const descriptor = lookupProtocol(binding.protocol);
+  const operation = descriptor?.operations.find(
+    (item) => item.name === (request.operation ?? 'inference')
+  );
+  if (!descriptor || !operation)
+    throw new ProviderHttpError(
+      'provider_unsupported_protocol',
+      400,
+      'Unsupported model operation'
+    );
+  const form = request.body instanceof FormData;
+  const body = form ? new FormData() : { ...request.body };
+  if (form)
+    for (const [name, value] of (request.body as FormData).entries())
+      (body as FormData).append(name, value);
+  if (form) (body as FormData).set('model', binding.model);
+  else if (binding.protocol !== 'gemini.generate_content')
+    (body as Record<string, unknown>)['model'] = binding.model;
+  const gemini = binding.protocol === 'gemini.generate_content';
+  const anthropic = binding.protocol === 'anthropic.messages';
+  const base = gemini ? geminiBase(binding.baseUrl) : versionedBase(binding.baseUrl);
+  const path = operation.path
+    .replace(/^\/v1\//, '/')
+    .replace('{model}', encodeURIComponent(binding.model));
+  const url = `${base}${path}${gemini && operation.name === 'stream' ? '?alt=sse' : ''}`;
+  const headers: Record<string, string> = form ? {} : { 'content-type': 'application/json' };
+  if (anthropic) {
+    headers['x-api-key'] = binding.apiKey;
+    headers['anthropic-version'] = '2023-06-01';
+    for (const key of ['anthropic-version', 'anthropic-beta'])
+      if (request.headers?.[key]) headers[key] = request.headers[key];
+  } else if (gemini) headers['x-goog-api-key'] = binding.apiKey;
+  else headers['authorization'] = `Bearer ${binding.apiKey}`;
+  if (binding.protocol.startsWith('openai.') || binding.protocol === 'ark.chat')
+    for (const key of ['openai-beta', 'x-client-request-id', 'x-codex-turn-state'])
+      if (request.headers?.[key]) headers[key] = request.headers[key];
+  const timeoutMs = binding.timeoutMs ?? 120_000;
+  const deadline = combineSignals(timeoutMs, request.signal);
+  let response: Response;
+  try {
+    await input.beforeDispatch();
+    deadline.signal.throwIfAborted();
+    response = await fetch(url, {
+      method: 'POST',
+      headers,
+      body: form ? (body as FormData) : JSON.stringify(body),
+      redirect: 'manual',
+      signal: deadline.signal
+    });
+  } catch (error) {
+    deadline.clear();
+    const failure = deadline.signal.aborted ? classifyAbort(deadline.signal, timeoutMs) : error;
+    await input.onSettled({
+      status: deadline.signal.aborted ? 'cancelled' : 'failed',
+      statusCode: 0,
+      receivedBytes: 0,
+      errorCode: failure instanceof ProviderHttpError ? failure.code : 'provider_unreachable'
+    });
+    if (failure instanceof ProviderHttpError) throw failure;
+    // Admission failures keep their status/code; their messages are sanitized at the API boundary.
+    if (
+      failure instanceof Error &&
+      (('httpStatus' in failure && typeof failure.httpStatus === 'number') ||
+        ('status' in failure &&
+          typeof failure.status === 'number' &&
+          failure.status >= 400 &&
+          failure.status <= 599))
+    )
+      throw failure;
+    throw new ProviderHttpError('provider_unreachable', 502, 'Model provider request failed');
+  }
+  if (response.status >= 300 && response.status < 400) {
+    await response.body?.cancel();
+    deadline.clear();
+    await input.onSettled({
+      status: 'failed',
+      statusCode: response.status,
+      receivedBytes: 0,
+      errorCode: 'provider_redirect'
+    });
+    throw new ProviderHttpError(
+      'provider_redirect',
+      502,
+      'Model provider redirects are not followed'
+    );
+  }
+  if (!response.ok) {
+    await response.body?.cancel();
+    deadline.clear();
+    await input.onSettled({
+      status: 'failed',
+      statusCode: response.status,
+      receivedBytes: 0,
+      errorCode: 'provider_http_error'
+    });
+    throw new ProviderHttpError(
+      'provider_http_error',
+      response.status,
+      `Model provider HTTP ${response.status}`
+    );
+  }
+  const media = response.headers.get('content-type') ?? 'application/octet-stream';
+  const observer = new UsageObserver(
+    binding.protocol,
+    media.includes('text/event-stream'),
+    media.includes('json')
+  );
+  const reader = response.body?.getReader();
+  let settled = false;
+  let receivedBytes = 0;
+  const settle = async (status: NativeReceipt['status'], errorCode?: string) => {
+    if (settled) return;
+    settled = true;
+    deadline.clear();
+    deadline.signal.removeEventListener('abort', abort);
+    observer.finish();
+    await input.onSettled({
+      status,
+      statusCode: response.status,
+      receivedBytes,
+      ...(observer.usage ? { usage: observer.usage } : {}),
+      ...(errorCode ? { errorCode } : {})
+    });
+  };
+  const abort = () => {
+    void reader?.cancel().catch(() => {});
+    void settle('cancelled', 'provider_cancelled');
+  };
+  deadline.signal.addEventListener('abort', abort, { once: true });
+  if (deadline.signal.aborted) abort();
+  const outputHeaders: Record<string, string> = { 'content-type': media };
+  // Never forward cookies, credentials, connection headers or upstream content-length (fetch may decompress).
+  for (const key of ['x-request-id', 'request-id', 'retry-after', 'x-codex-turn-state']) {
+    const value = response.headers.get(key);
+    if (value) outputHeaders[key] = value;
+  }
+  return {
+    status: response.status,
+    headers: outputHeaders,
+    body: new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        try {
+          deadline.signal.throwIfAborted();
+          const chunk = await reader?.read();
+          deadline.signal.throwIfAborted();
+          if (!chunk || chunk.done) {
+            await settle('succeeded');
+            controller.close();
+            return;
+          }
+          deadline.touch();
+          receivedBytes += chunk.value.byteLength;
+          observer.feed(chunk.value);
+          controller.enqueue(chunk.value);
+        } catch {
+          await settle(
+            deadline.signal.aborted ? 'cancelled' : 'failed',
+            'provider_stream_interrupted'
+          );
+          controller.error(
+            new ProviderHttpError(
+              'provider_stream_interrupted',
+              502,
+              'Model provider stream interrupted'
+            )
+          );
+        }
+      },
+      async cancel() {
+        await reader?.cancel();
+        await settle('cancelled', 'provider_cancelled');
+      }
+    })
+  };
+}

@@ -158,6 +158,8 @@ export function firstPartyOfficeAuthorizer(
 function mediaTypeOfName(name: string): string {
   const extension = name.includes('.') ? name.slice(name.lastIndexOf('.') + 1).toLowerCase() : '';
   if (extension === 'svg') return 'image/svg+xml';
+  if (extension === 'png') return 'image/png';
+  if (extension === 'jpg' || extension === 'jpeg') return 'image/jpeg';
   for (const format of Object.values(FORMATS)) {
     if (format.extension.replace(/^\./, '') === extension) return format.mediaType;
   }

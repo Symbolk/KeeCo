@@ -1,3 +1,8 @@
+import {
+  nativeGatewayInference,
+  registerNativeMediaRoutes,
+  type NativeGatewayOptions
+} from './gateway-native.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import { newEntityId } from '@keeco/ids';
@@ -22,7 +27,7 @@ import { TLSSocket } from 'node:tls';
  *   reads answer honest 503 until those adapters compose.
  */
 
-export interface SelfGatewayRouteOptions {
+export interface SelfGatewayRouteOptions extends NativeGatewayOptions {
   pool: Pool;
   keys: GatewayKeyService | null;
   securityPolicies?: GatewaySecurityPolicyService;
@@ -45,7 +50,10 @@ export interface SelfGatewayRouteOptions {
       }>)
     | null;
   /** Authorized model identifiers for the tenant (from the model catalog). */
-  listAuthorizedModels: (tenantId: string) => Promise<Array<{ id: string; name: string }>>;
+  listAuthorizedModels: (
+    tenantId: string,
+    userId?: string
+  ) => Promise<Array<{ id: string; name: string }>>;
   resolveActor: (request: FastifyRequest) => { tenantId: string; userId: string } | null;
 }
 
@@ -150,7 +158,7 @@ export function registerSelfGatewayRoutes(
   app.get('/api/self/v1/gateway/models', async (request, reply) => {
     const actor = await requireActor(request, reply);
     if (!actor) return reply;
-    const models = await listAuthorizedModels(actor.tenantId);
+    const models = await listAuthorizedModels(actor.tenantId, actor.userId);
     return reply.send({
       object: 'list',
       data: models.map((m) => ({
@@ -163,132 +171,151 @@ export function registerSelfGatewayRoutes(
   });
 
   // ---- inference: chat/completions ----
-  app.post('/api/self/v1/gateway/chat/completions', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    if (!modelCall) {
-      return reply.code(503).send({
-        error: {
-          code: 'model_dispatch_unavailable',
-          message: 'The session model inference plane is not composed.'
-        }
-      });
-    }
-    const body = (request.body ?? {}) as {
-      model?: string;
-      messages?: Array<{ role: string; content: string }>;
-      stream?: boolean;
-    };
-    const model = String(body['model'] ?? '').trim();
-    if (model === '') {
-      return reply
-        .status(400)
-        .send({ error: { code: 'invalid_request', message: 'model is required.' } });
-    }
-    const messages = body['messages'] ?? [];
-    if (!Array.isArray(messages) || messages.length === 0) {
-      return reply.status(400).send({
-        error: { code: 'invalid_request', message: 'messages must be a non-empty array.' }
-      });
-    }
-    const policy = await options.securityPolicies?.get(actor.tenantId);
-    if (policy) {
-      const refusal = securityPolicyRefusal(policy, {
-        body: request.body,
-        mtls: request.raw.socket instanceof TLSSocket && request.raw.socket.authorized
-      });
-      if (refusal)
-        return reply.code(refusal === 'body_too_large' ? 413 : 403).send({
-          error: { code: refusal, message: 'Gateway security policy denied the request.' }
-        });
-    }
-    // Map the OpenAI wire shape to the runtime's transcript format, execute
-    // through the dispatch client, and map back. Non-streaming only here;
-    // SSE assembly composes with the streaming adapter set.
-    const transcript = messages.map((msg) => ({
-      role: msg.role === 'assistant' ? 'assistant' : msg.role === 'system' ? 'system' : 'user',
-      content: [{ type: 'text', text: String(msg.content ?? '') }]
-    }));
-    if (policy?.systemPrompt)
-      transcript.unshift({
-        role: 'system',
-        content: [{ type: 'text', text: policy.systemPrompt }]
-      });
-    try {
-      const response = await modelCall({
-        tenantId: actor.tenantId,
-        userId: actor.userId,
-        modelIdentifier: model,
-        generate: { transcript, tools: [], stream: false }
-      });
-      if (
-        policy &&
-        securityPolicyRefusal(policy, {
-          body: request.body,
-          mtls: false,
-          output: response.content ?? ''
-        })
-      )
-        return reply.code(403).send({
+  app.post(
+    '/api/self/v1/gateway/chat/completions',
+    { bodyLimit: 64 * 1024 * 1024 },
+    async (request, reply) => {
+      const actor = await requireActor(request, reply);
+      if (!actor) return reply;
+      if (options.nativeCall)
+        return nativeGatewayInference(request, reply, actor, options, 'openai.chat');
+      if (!modelCall) {
+        return reply.code(503).send({
           error: {
-            code: 'security_rule_denied',
-            message: 'Gateway security policy denied the response.'
+            code: 'model_dispatch_unavailable',
+            message: 'The session model inference plane is not composed.'
           }
         });
-      return reply.send({
-        id: newEntityId(),
-        object: 'chat.completion',
-        created: Math.floor(Date.now() / 1000),
-        model,
-        choices: [
-          {
-            index: 0,
-            message: { role: 'assistant', content: response.content ?? '' },
-            finish_reason: 'stop'
+      }
+      const body = (request.body ?? {}) as {
+        model?: string;
+        messages?: Array<{ role: string; content: string }>;
+        stream?: boolean;
+      };
+      const model = String(body['model'] ?? '').trim();
+      if (model === '') {
+        return reply
+          .status(400)
+          .send({ error: { code: 'invalid_request', message: 'model is required.' } });
+      }
+      const messages = body['messages'] ?? [];
+      if (!Array.isArray(messages) || messages.length === 0) {
+        return reply.status(400).send({
+          error: { code: 'invalid_request', message: 'messages must be a non-empty array.' }
+        });
+      }
+      const policy = await options.securityPolicies?.get(actor.tenantId);
+      if (policy) {
+        const refusal = securityPolicyRefusal(policy, {
+          body: request.body,
+          mtls: request.raw.socket instanceof TLSSocket && request.raw.socket.authorized
+        });
+        if (refusal)
+          return reply.code(refusal === 'body_too_large' ? 413 : 403).send({
+            error: { code: refusal, message: 'Gateway security policy denied the request.' }
+          });
+      }
+      if (
+        body.stream ||
+        messages.some(
+          (message) =>
+            typeof message.content !== 'string' ||
+            !['user', 'assistant', 'system'].includes(message.role)
+        ) ||
+        ('tools' in body && Array.isArray(body.tools) && body.tools.length)
+      )
+        return reply.code(503).send({
+          error: {
+            code: 'gateway_protocol_unavailable',
+            message: 'This request requires the native model gateway.'
           }
-        ],
-        usage: {
-          prompt_tokens: response.usage?.promptTokens ?? 0,
-          completion_tokens: response.usage?.completionTokens ?? 0,
-          total_tokens: response.usage?.totalTokens ?? 0
-        }
-      });
-    } catch (error) {
-      return reply.code(502).send({
-        error: {
-          code: 'model_dispatch_failed',
-          message: `The model dispatch failed: ${error instanceof Error ? error.message : 'unknown'}`
-        }
-      });
+        });
+      // Map the OpenAI wire shape to the runtime's transcript format, execute
+      // through the dispatch client, and map back. Non-streaming only here;
+      // SSE assembly composes with the streaming adapter set.
+      const transcript = messages.map((msg) => ({
+        role: msg.role === 'assistant' ? 'assistant' : msg.role === 'system' ? 'system' : 'user',
+        content: [{ type: 'text', text: String(msg.content ?? '') }]
+      }));
+      if (policy?.systemPrompt)
+        transcript.unshift({
+          role: 'system',
+          content: [{ type: 'text', text: policy.systemPrompt }]
+        });
+      try {
+        const response = await modelCall({
+          tenantId: actor.tenantId,
+          userId: actor.userId,
+          modelIdentifier: model,
+          generate: { transcript, tools: [], stream: false }
+        });
+        if (
+          policy &&
+          securityPolicyRefusal(policy, {
+            body: request.body,
+            mtls: false,
+            output: response.content ?? ''
+          })
+        )
+          return reply.code(403).send({
+            error: {
+              code: 'security_rule_denied',
+              message: 'Gateway security policy denied the response.'
+            }
+          });
+        return reply.send({
+          id: newEntityId(),
+          object: 'chat.completion',
+          created: Math.floor(Date.now() / 1000),
+          model,
+          choices: [
+            {
+              index: 0,
+              message: { role: 'assistant', content: response.content ?? '' },
+              finish_reason: 'stop'
+            }
+          ],
+          usage: {
+            prompt_tokens: response.usage?.promptTokens ?? 0,
+            completion_tokens: response.usage?.completionTokens ?? 0,
+            total_tokens: response.usage?.totalTokens ?? 0
+          }
+        });
+      } catch (error) {
+        return reply.code(502).send({
+          error: {
+            code: 'model_dispatch_failed',
+            message: `The model dispatch failed: ${error instanceof Error ? error.message : 'unknown'}`
+          }
+        });
+      }
     }
-  });
+  );
 
   // ---- honest boundaries for uncomposed protocol surfaces ----
   // Registered with literal paths (not a loop) so static route discovery in
   // scripts/lib/api-coverage.mjs can attribute them to this file.
   app.get('/api/self/v1/gateway', async (_request, reply) => {
-    return reply.code(503).send({
+    return reply.code(405).send({
       error: {
-        code: 'gateway_protocol_unavailable',
-        message: 'The self gateway overview surface requires protocol adapters not yet composed.'
+        code: 'method_not_allowed',
+        message: 'Use POST for inference on this endpoint.'
       }
     });
   });
   app.get('/api/self/v1/gateway/anthropic/messages', async (_request, reply) => {
-    return reply.code(503).send({
+    return reply.code(405).send({
       error: {
-        code: 'gateway_protocol_unavailable',
-        message:
-          'The anthropic-protocol inference surface requires protocol adapters not yet composed.'
+        code: 'method_not_allowed',
+        message: 'Use POST for inference on this endpoint.'
       }
     });
   });
   app.get('/api/self/v1/gateway/responses', async (_request, reply) => {
-    return reply.code(503).send({
+    return reply.code(405).send({
       error: {
-        code: 'gateway_protocol_unavailable',
-        message:
-          'The responses-protocol inference surface requires protocol adapters not yet composed.'
+        code: 'method_not_allowed',
+        message: 'Use POST for inference on this endpoint.'
       }
     });
   });
@@ -304,15 +331,30 @@ export function registerSelfGatewayRoutes(
       }
     });
   });
-  app.post('/api/self/v1/gateway/models/:model', async (_request, reply) => {
-    return reply.code(503).send({
-      error: {
-        code: 'gateway_protocol_unavailable',
-        message: 'The gemini generateContent surface requires protocol adapters not yet composed.'
-      }
-    });
-  });
-
+  app.post(
+    '/api/self/v1/gateway/models/:model',
+    { bodyLimit: 64 * 1024 * 1024 },
+    async (request, reply) => {
+      const actor = await requireActor(request, reply);
+      if (!actor) return reply;
+      const match = /^(.*):(generateContent|streamGenerateContent)$/.exec(
+        (request.params as { model: string }).model
+      );
+      if (!match)
+        return reply
+          .code(400)
+          .send({ error: { code: 'invalid_request', message: 'Unsupported Gemini action.' } });
+      return nativeGatewayInference(
+        request,
+        reply,
+        actor,
+        options,
+        'gemini.generate_content',
+        match[2] === 'streamGenerateContent' ? 'stream' : 'inference',
+        match[1]
+      );
+    }
+  );
   // GET chat/completions (history read) — honest boundary
   app.get('/api/self/v1/gateway/chat/completions', async (_request, reply) => {
     return reply.code(503).send({
@@ -323,4 +365,59 @@ export function registerSelfGatewayRoutes(
       }
     });
   });
+  app.post(
+    '/api/self/v1/gateway/responses',
+    { bodyLimit: 64 * 1024 * 1024 },
+    async (request, reply) => {
+      const actor = await requireActor(request, reply);
+      if (!actor) return reply;
+      return nativeGatewayInference(request, reply, actor, options, 'openai.responses');
+    }
+  );
+  app.post(
+    '/api/self/v1/gateway/embeddings',
+    { bodyLimit: 64 * 1024 * 1024 },
+    async (request, reply) => {
+      const actor = await requireActor(request, reply);
+      if (!actor) return reply;
+      return nativeGatewayInference(request, reply, actor, options, 'openai.embeddings');
+    }
+  );
+  app.post(
+    '/api/self/v1/gateway/responses/input_tokens',
+    { bodyLimit: 64 * 1024 * 1024 },
+    async (request, reply) => {
+      const actor = await requireActor(request, reply);
+      return actor
+        ? nativeGatewayInference(request, reply, actor, options, 'openai.responses', 'count_tokens')
+        : reply;
+    }
+  );
+  app.post(
+    '/api/self/v1/gateway/anthropic/messages',
+    { bodyLimit: 64 * 1024 * 1024 },
+    async (request, reply) => {
+      const actor = await requireActor(request, reply);
+      if (!actor) return reply;
+      return nativeGatewayInference(request, reply, actor, options, 'anthropic.messages');
+    }
+  );
+  registerNativeMediaRoutes(app, '/api/self/v1/gateway', requireActor, options);
+  app.post(
+    '/api/self/v1/gateway/anthropic/messages/count_tokens',
+    { bodyLimit: 64 * 1024 * 1024 },
+    async (request, reply) => {
+      const actor = await requireActor(request, reply);
+      return actor
+        ? nativeGatewayInference(
+            request,
+            reply,
+            actor,
+            options,
+            'anthropic.messages',
+            'count_tokens'
+          )
+        : reply;
+    }
+  );
 }

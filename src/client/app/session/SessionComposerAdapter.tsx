@@ -541,11 +541,15 @@ export default function SessionComposerAdapter({
       if (request !== scenarioRequest.current || activeScope.current !== scopeAtStart) return;
       if (skillResult.error || !skillResult.data || pluginResult.error || !pluginResult.data)
         throw new Error('配置读取失败');
-      // Replace the preset skills; keep unrelated manual selections. Every
-      // actual pin remains visible and removable in the ordinary composer.
+      // Replace the scenario-recommended skills; keep unrelated manual
+      // selections. Every actual pin remains visible and removable in the
+      // ordinary composer. Scenarios only recommend catalog skills — the
+      // system-maintained prefixes are the reload-stable preset marker.
       const previousPresetIds = new Set(
         skillResult.data
-          .filter((skill) => skill.key?.startsWith('builtin.office.'))
+          .filter(
+            (skill) => skill.key?.startsWith('builtin.office.') || skill.key?.startsWith('library.')
+          )
           .map((skill) => skill.id)
       );
       const manual = selectedSkills.filter((pin) => !previousPresetIds.has(pin.skillId));

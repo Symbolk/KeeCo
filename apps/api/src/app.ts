@@ -1,3 +1,4 @@
+import { createEmbeddingClient } from '@keeco/model-gateway';
 import { scopedMemoryLineageGuard } from '@keeco/execution-plane';
 import { PgCoreMemoryProvider } from '@keeco/execution-plane';
 import { CommunityModelHub, registerCommunityModelHubRoutes } from './community-model-hub.js';
@@ -77,6 +78,11 @@ import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import {
   createGovernedDispatchModelClient,
   createGovernedAdHocModelCall,
+  createGovernedNativeModelCall,
+  documentModelMediaReader,
+  documentModelOutputWriter,
+  createSessionAttachmentReader,
+  createSessionMediaOperations,
   modelPublicationResolver,
   skillPublicationResolver
 } from '@keeco/execution-plane';
@@ -2767,6 +2773,12 @@ async function buildAppCore(
   const databaseModelClient: ModelClient | null =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedDispatchModelClient({
+          ...(documentAttachments
+            ? {
+                readMedia: documentModelMediaReader(documentAttachments),
+                writeOutput: documentModelOutputWriter(documentAttachments)
+              }
+            : {}),
           contextBudget,
           store: catalogStore,
           policy: modelPolicy,
@@ -2786,6 +2798,12 @@ async function buildAppCore(
   const sessionModelCall =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
+          ...(documentAttachments
+            ? {
+                readMedia: documentModelMediaReader(documentAttachments),
+                writeOutput: documentModelOutputWriter(documentAttachments)
+              }
+            : {}),
           contextBudget,
           store: catalogStore,
           policy: modelPolicy,
@@ -2794,6 +2812,18 @@ async function buildAppCore(
           usageMeter,
           traceSink,
           onError: (message) => app.log.warn({ component: 'traces' }, message)
+        })
+      : null;
+  const nativeModelCall =
+    catalogStore && catalogCredentials && modelPolicy
+      ? createGovernedNativeModelCall({
+          store: catalogStore,
+          policy: modelPolicy,
+          credentials: catalogCredentials,
+          quotaGuard,
+          usageMeter,
+          traceSink,
+          onError: (message) => app.log.warn({ component: 'model-gateway' }, message)
         })
       : null;
   const provider = databaseModelClient ? null : (config.models?.default ?? null);
@@ -3758,9 +3788,7 @@ async function buildAppCore(
     );
     runtime.context.effect(
       () =>
-        runtime.agentContext.addInputGuard(
-          scopedMemoryLineageGuard(pool, runStore, coreMemory!)
-        ),
+        runtime.agentContext.addInputGuard(scopedMemoryLineageGuard(pool, runStore, coreMemory!)),
       'memory-lineage'
     );
   }
@@ -4960,6 +4988,7 @@ async function buildAppCore(
           resources: sessionSurfaceResources,
           ...(officeHost
             ? {
+                understandAttachment: (actor, id) => officeHost!.understandAttachment(actor, id),
                 extractAttachmentText: (
                   actor: import('@keeco/document').DocumentActor,
                   id: string
@@ -5157,7 +5186,9 @@ async function buildAppCore(
         store: unifiedSessionStore,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
-          return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
         }
       });
       const sessionItemProjection = new SessionItemProjection({ store: unifiedSessionStore });
@@ -5305,6 +5336,26 @@ async function buildAppCore(
       });
       sessionSurfaceRecovery = sessionSurfaceService;
       nativeSessionCapabilities = {
+        ...(nativeModelCall && documentAttachments
+          ? { media: createSessionMediaOperations(nativeModelCall, documentAttachments) }
+          : {}),
+        ...(nativeModelCall
+          ? {
+              embeddings: async (run, modelIdentifier, request) => {
+                const principal = run.input.principal;
+                if (!principal || principal.subject.kind !== 'user')
+                  throw new Error('embedding_user_required');
+                return createEmbeddingClient(nativeModelCall, {
+                  tenantId: principal.tenantId,
+                  userId: principal.subject.id,
+                  modelIdentifier
+                }).embed(request);
+              }
+            }
+          : {}),
+        ...(documentAttachments && officeHost
+          ? { attachments: createSessionAttachmentReader(documentAttachments, officeHost) }
+          : {}),
         delegations: sessionDelegation,
         resources: sessionSurfaceResources,
         surfaces: sessionSurfaceService,
@@ -5402,11 +5453,23 @@ async function buildAppCore(
         keys: gatewayKeys,
         ...(pool ? { securityPolicies: new GatewaySecurityPolicyService(pool) } : {}),
         modelCall: sessionModelCall,
-        listAuthorizedModels: async (tenantId) => {
+        nativeCall: nativeModelCall,
+        listAuthorizedModels: async (tenantId, userId) => {
           if (!catalogStore) return [];
           try {
             const models = await catalogStore.listModels(tenantId);
-            return models.map((m) => ({ id: m.id, name: m.displayName ?? m.id }));
+            const visible = await Promise.all(
+              models
+                .filter((m) => m.status === 'enabled')
+                .map(async (m) =>
+                  userId && modelPolicy && (await modelPolicy.canUse({ tenantId, userId }, m))
+                    ? m
+                    : null
+                )
+            );
+            return visible
+              .filter((m) => m !== null)
+              .map((m) => ({ id: m!.modelId, name: m!.displayName }));
           } catch {
             return [];
           }
@@ -5425,11 +5488,23 @@ async function buildAppCore(
         keys: gatewayKeys,
         securityPolicies: new GatewaySecurityPolicyService(pool),
         modelCall: sessionModelCall,
-        listAuthorizedModels: async (tenantId) => {
+        nativeCall: nativeModelCall,
+        listAuthorizedModels: async (tenantId, userId) => {
           if (!catalogStore) return [];
           try {
             const models = await catalogStore.listModels(tenantId);
-            return models.map((m) => ({ id: m.id, name: m.displayName ?? m.id }));
+            const visible = await Promise.all(
+              models
+                .filter((m) => m.status === 'enabled')
+                .map(async (m) =>
+                  userId && modelPolicy && (await modelPolicy.canUse({ tenantId, userId }, m))
+                    ? m
+                    : null
+                )
+            );
+            return visible
+              .filter((m) => m !== null)
+              .map((m) => ({ id: m!.modelId, name: m!.displayName }));
           } catch {
             return [];
           }

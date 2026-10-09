@@ -1,6 +1,12 @@
 import { act, cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TurnLiveStatus, elapsedLabel, liveLabel, turnRuntimeInfo } from './LiveActivity';
+import {
+  TurnLiveStatus,
+  TurnTokenUsage,
+  elapsedLabel,
+  liveLabel,
+  turnRuntimeInfo
+} from './LiveActivity';
 import { initialSessionViewState, type SessionViewState } from './sessionReducer';
 import type { SessionItemView } from './types';
 
@@ -133,6 +139,52 @@ describe('live status', () => {
       vi.advanceTimersByTime(2000);
     });
     expect(document.querySelector('.sess-live-elapsed')?.textContent).toBe('12 秒');
+  });
+  it('weights cache hits by input tokens across this turn and ignores other calls', () => {
+    const receipt = (runId: string, promptTokens: number, cacheReadTokens: number) =>
+      call({ runId, kind: 'model', receipt: { usage: { promptTokens, cacheReadTokens } } });
+    const info = turnRuntimeInfo(
+      [
+        receipt('r', 1000, 900),
+        receipt('r', 3000, 300),
+        receipt('previous', 9000, 9000),
+        call({
+          runId: 'r',
+          kind: 'tool',
+          receipt: { usage: { promptTokens: 1000, cacheReadTokens: 1000 } }
+        })
+      ],
+      ['r']
+    );
+    render(<TurnTokenUsage {...info} />);
+    const rate = screen.getByLabelText('缓存命中率 30%');
+    expect(rate.previousSibling?.textContent).toBe('tokens');
+    expect(rate.title).toContain('缓存读取 1,200 / 输入 4,000 tokens');
+  });
+  it.each([undefined, -1, NaN, Infinity, 1001])(
+    'keeps incomplete or invalid cache usage unknown (%s)',
+    (cached) => {
+      const receipt = (usage: unknown) => call({ runId: 'r', kind: 'model', receipt: { usage } });
+      const info = turnRuntimeInfo(
+        [
+          receipt({ promptTokens: 1000, cacheReadTokens: 500 }),
+          receipt({ promptTokens: 1000, cacheReadTokens: cached })
+        ],
+        ['r']
+      );
+      render(<TurnTokenUsage {...info} />);
+      expect(screen.getByLabelText('缓存命中率 —')).toBeTruthy();
+    }
+  );
+  it('distinguishes a reported miss from unknown or empty input and formats fractional rates', () => {
+    const view = render(<TurnTokenUsage inputTokens={1000} cacheReadTokens={0} />);
+    expect(screen.getByLabelText('缓存命中率 0%')).toBeTruthy();
+    view.rerender(<TurnTokenUsage inputTokens={0} cacheReadTokens={0} />);
+    expect(screen.getByLabelText('缓存命中率 —')).toBeTruthy();
+    view.rerender(<TurnTokenUsage inputTokens={3} cacheReadTokens={1} />);
+    expect(screen.getByLabelText('缓存命中率 33.3%')).toBeTruthy();
+    view.rerender(<TurnTokenUsage inputTokens={1000} cacheReadTokens={1000} />);
+    expect(screen.getByLabelText('缓存命中率 100%')).toBeTruthy();
   });
   it('stops claiming to reply once the reply text has stopped growing', () => {
     vi.useFakeTimers();

@@ -1,10 +1,10 @@
 import { z } from 'zod';
-import { KNOWN_PROTOCOLS, LANGUAGE_PROTOCOLS } from '@keeco/model-adapters';
+import { KNOWN_PROTOCOLS } from '@keeco/model-adapters';
 
 const knownProtocol = z.enum(KNOWN_PROTOCOLS);
 
-/** Route protocols that can serve a language ModelClient (adapter dispatch). */
-const routeProtocol = z.enum([...LANGUAGE_PROTOCOLS, 'ark.chat' as const]);
+/** Operation selection, rather than catalog creation, separates language and media models. */
+const routeProtocol = knownProtocol;
 
 /** Same IDs the legacy REST contract used (admin /api/v1, self /api/self/v1). */
 export const idBody = z.object({ id: z.string().min(1) });

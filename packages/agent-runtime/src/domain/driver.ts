@@ -1,4 +1,7 @@
 import type { DriverTranscriptEntry, ModelResponse } from '@keeco/agent-protocol';
+import { toolMediaParts } from '@keeco/agent-protocol';
+export { toolMediaParts } from '@keeco/agent-protocol';
+export type { ModelContentPart, ModelMediaSource } from '@keeco/agent-protocol';
 export type {
   DriverTranscriptToolCall,
   DriverTranscriptEntry,
@@ -41,6 +44,7 @@ export interface DriverState {
   pendingTools: DriverPendingTool[];
   phase: 'model' | 'tools' | 'done';
   finalOutput: string | null;
+  finalContentParts?: ModelResponse['contentParts'];
   /** Durable adoption receipts, committed with the transcript under its version CAS. */
   adoptedSteers?: { inputId: string; text: string }[];
   /** Accepted supplements awaiting an actual tool dispatch, without waking the loop. */
@@ -183,6 +187,7 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
         {
           role: 'assistant',
           content: response.content ?? '',
+          ...(response.contentParts ? { contentParts: response.contentParts } : {}),
           toolName: response.toolCalls.map((c) => c.name).join(','),
           toolCalls: response.toolCalls.map((call) => ({
             id: call.id,
@@ -206,7 +211,11 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
       finalOutput: null,
       transcript: [
         ...state.transcript,
-        { role: 'assistant', content: response.content ?? '' },
+        {
+          role: 'assistant',
+          content: response.content ?? '',
+          ...(response.contentParts ? { contentParts: response.contentParts } : {})
+        },
         {
           role: 'user',
           content:
@@ -219,7 +228,8 @@ export function applyModelResponse(state: DriverState, response: ModelResponse):
     ...state,
     version: DRIVER_STATE_VERSION,
     phase: 'done',
-    finalOutput: response.content ?? ''
+    finalOutput: response.content ?? '',
+    ...(response.contentParts ? { finalContentParts: response.contentParts } : {})
   };
 }
 
@@ -252,6 +262,20 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
     }
     transcript.push({
       role: 'tool',
+      ...(outcome?.succeeded
+        ? (() => {
+            let value: unknown;
+            try {
+              value = JSON.parse(outcome.output);
+            } catch {
+              return {};
+            }
+            const media = toolMediaParts(value);
+            return media.length
+              ? { contentParts: [{ type: 'text' as const, text: outcome.output }, ...media] }
+              : {};
+          })()
+        : {}),
       content: outcome ? outcome.output : 'tool result unavailable',
       toolCallId: pending.toolCallId,
       toolName: pending.name

@@ -10,12 +10,7 @@ export type ModelStatus = 'enabled' | 'disabled';
 export type RouteKind = 'catalog_default' | 'manual';
 export type RouteStatus = 'enabled' | 'disabled';
 export type GrantScope = 'tenant' | 'team' | 'user';
-export type ModelProtocol =
-  | 'openai.chat'
-  | 'ark.chat'
-  | 'anthropic.messages'
-  | 'openai.responses'
-  | 'gemini.generate_content';
+export type ModelProtocol = import('@keeco/model-adapters').KnownProtocol;
 
 export interface ProviderRecord {
   readonly id: string;

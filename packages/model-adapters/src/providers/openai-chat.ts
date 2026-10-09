@@ -1,4 +1,6 @@
-import type { ModelClient } from '@keeco/agent-protocol';
+import { materializeModelInput } from './content.js';
+import { outputContent } from './output-content.js';
+import type { ModelClient, ModelContentPart } from '@keeco/agent-protocol';
 import { completeProviderTurn } from './complete.js';
 import { ProviderHttpError } from './errors.js';
 import { versionedBase } from './http.js';
@@ -20,7 +22,8 @@ import { resolveProviderOptions } from './types.js';
 
 function parseOpenAiResponse(
   body: Record<string, unknown>,
-  restoreToolName: (wireName: string) => string = (name) => name
+  restoreToolName: (wireName: string) => string = (name) => name,
+  wireBody?: Record<string, unknown>
 ): ProviderTurn {
   const choices = asArray(body['choices']);
   const choice = asRecord(choices?.[0]);
@@ -33,6 +36,13 @@ function parseOpenAiResponse(
     );
   const content = message['content'];
   const reasoning = message['reasoning_content'];
+  const parts = Array.isArray(content) ? outputContent(content, 'openai.chat') : [];
+  const audio = asRecord(message['audio']);
+  if (typeof audio?.data === 'string')
+    parts.push({
+      type: 'audio',
+      source: { kind: 'inline', data: audio.data, mediaType: audioMediaType(audio, wireBody) }
+    });
   const rawCalls = asArray(message['tool_calls']) ?? [];
   const toolCalls = rawCalls.flatMap((raw) => {
     const call = asRecord(raw);
@@ -52,7 +62,21 @@ function parseOpenAiResponse(
   );
   const usage = usageFromUnknown(body['usage'], 'openai');
   return settleTurn({
-    content: typeof content === 'string' ? content : null,
+    content:
+      typeof content === 'string'
+        ? content
+        : parts
+            .filter((part) => part.type === 'text')
+            .map((part) => part.text)
+            .join('') || null,
+    ...(parts.length
+      ? {
+          contentParts: [
+            ...(typeof content === 'string' ? [{ type: 'text' as const, text: content }] : []),
+            ...parts
+          ]
+        }
+      : {}),
     ...(typeof reasoning === 'string' && reasoning ? { reasoning } : {}),
     toolCalls,
     finishReason: finish,
@@ -63,10 +87,15 @@ function parseOpenAiResponse(
 async function consumeOpenAiSse(
   frames: AsyncIterable<{ event: string; data: string }>,
   onDelta?: AdapterGenerateRequest['onDelta'],
-  restoreToolName: (wireName: string) => string = (name) => name
+  restoreToolName: (wireName: string) => string = (name) => name,
+  wireBody?: Record<string, unknown>
 ): Promise<ProviderTurn> {
   let content = '';
   let reasoning = '';
+  const parts: ModelContentPart[] = [];
+  const audioChunks: Buffer[] = [];
+  let audioPart:
+    Extract<ModelContentPart, { type: 'image' | 'audio' | 'video' | 'file' }> | undefined;
   const calls = new Map<number, { id: string; name: string; arguments: string }>();
   let finishRaw: string | undefined;
   let done = false;
@@ -93,7 +122,32 @@ async function consumeOpenAiSse(
       }
       if (typeof delta['content'] === 'string' && delta['content']) {
         content += delta['content'];
+        parts.push({ type: 'text', text: delta['content'] });
         onDelta?.({ text: delta['content'] });
+      }
+      if (Array.isArray(delta['content'])) {
+        const emitted = outputContent(delta['content'], 'openai.chat');
+        parts.push(...emitted);
+        for (const part of emitted)
+          if (part.type === 'text') {
+            content += part.text;
+            onDelta?.({ text: part.text });
+          }
+      }
+      const audio = asRecord(delta['audio']);
+      if (typeof audio?.data === 'string') {
+        if (!audioPart) {
+          audioPart = {
+            type: 'audio',
+            source: {
+              kind: 'inline',
+              data: '',
+              mediaType: audioMediaType(audio, wireBody)
+            }
+          };
+          parts.push(audioPart);
+        }
+        audioChunks.push(Buffer.from(audio.data, 'base64'));
       }
       for (const rawCall of asArray(delta['tool_calls']) ?? []) {
         const call = asRecord(rawCall);
@@ -123,9 +177,12 @@ async function consumeOpenAiSse(
     .sort((a, b) => a[0] - b[0])
     .map(([, call]) => call)
     .filter((call) => call.id && call.name);
+  if (audioPart?.source.kind === 'inline')
+    audioPart.source.data = Buffer.concat(audioChunks).toString('base64');
   return settleTurn(
     {
       content: content || null,
+      ...(parts.some((part) => part.type !== 'text') ? { contentParts: parts } : {}),
       ...(reasoning ? { reasoning } : {}),
       toolCalls,
       finishReason: classifyFinishReason(finishRaw, toolCalls.length > 0),
@@ -134,6 +191,33 @@ async function consumeOpenAiSse(
     undefined,
     done || finishRaw !== undefined
   );
+}
+
+function audioMediaType(
+  audio: Record<string, unknown>,
+  wireBody?: Record<string, unknown>
+): string {
+  const format = audio.format ?? asRecord(wireBody?.audio)?.format;
+  const mediaType =
+    typeof format === 'string'
+      ? (
+          {
+            wav: 'audio/wav',
+            mp3: 'audio/mpeg',
+            flac: 'audio/flac',
+            opus: 'audio/ogg;codecs=opus',
+            pcm16: 'audio/pcm;rate=24000',
+            aac: 'audio/aac'
+          } as Record<string, string>
+        )[format]
+      : undefined;
+  if (!mediaType)
+    throw new ProviderHttpError(
+      'provider_invalid_response',
+      200,
+      'Audio output requires its provider format'
+    );
+  return mediaType;
 }
 
 /** OpenAI Chat Completions adapter: Bearer auth, {base}/v1/chat/completions. */
@@ -147,8 +231,9 @@ export class OpenAIChatModelAdapter implements ModelClient {
   }
 
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
+    const rendered = await materializeModelInput(request);
     const system = joinedInstructions(request.instructions);
-    const messages = toOpenAiMessages(request.transcript);
+    const messages = toOpenAiMessages(rendered.transcript);
     if (system) messages.unshift({ role: 'system', content: system });
     // Slice G: strict OpenAI-compatible vendors (deepseek direct, live-probed)
     // enforce ^[a-zA-Z0-9_-]+$ on function names; capability ids are dotted.
@@ -170,8 +255,9 @@ export class OpenAIChatModelAdapter implements ModelClient {
       body,
       options: this.options,
       request,
-      parseJson: (response) => parseOpenAiResponse(response, restoreToolName),
-      consumeSse: (frames, onDelta) => consumeOpenAiSse(frames, onDelta, restoreToolName)
+      parseJson: (response, wireBody) => parseOpenAiResponse(response, restoreToolName, wireBody),
+      consumeSse: (frames, onDelta, wireBody) =>
+        consumeOpenAiSse(frames, onDelta, restoreToolName, wireBody)
     });
   }
 }

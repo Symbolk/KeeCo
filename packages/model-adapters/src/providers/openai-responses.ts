@@ -1,3 +1,5 @@
+import { materializeModelInput } from './content.js';
+import { outputContent } from './output-content.js';
 import type { ModelClient } from '@keeco/agent-protocol';
 import { completeProviderTurn } from './complete.js';
 import { versionedBase } from './http.js';
@@ -15,11 +17,18 @@ import { resolveProviderOptions } from './types.js';
 function parseResponsesBody(body: Record<string, unknown>): ProviderTurn {
   const output = asArray(body['output']) ?? [];
   let content = '';
+  const parts: import('@keeco/agent-protocol').ModelContentPart[] = [];
   const toolCalls: { id: string; name: string; arguments: string }[] = [];
   for (const raw of output) {
     const item = asRecord(raw);
     if (!item) continue;
     const type = typeof item['type'] === 'string' ? (item['type'] as string) : '';
+    parts.push(
+      ...outputContent(
+        type === 'message' ? (asArray(item.content) ?? []) : [item],
+        'openai.responses'
+      )
+    );
     if (type === 'function_call') {
       const id =
         (typeof item['call_id'] === 'string' && item['call_id']) ||
@@ -53,6 +62,7 @@ function parseResponsesBody(body: Record<string, unknown>): ProviderTurn {
   const usage = usageFromUnknown(body['usage'], 'openai');
   return settleTurn({
     content: content || null,
+    ...(parts.some((part) => part.type !== 'text') ? { contentParts: parts } : {}),
     toolCalls,
     finishReason: classifyFinishReason(rawFinish, toolCalls.length > 0),
     ...(usage ? { usage } : {})
@@ -114,6 +124,7 @@ async function consumeResponsesSse(
       const settledUsage = nested.usage ?? usage;
       return settleTurn({
         content: nested.content || content || null,
+        ...(nested.contentParts ? { contentParts: nested.contentParts } : {}),
         toolCalls: nested.toolCalls.length
           ? nested.toolCalls
           : [...calls.values()].filter((call) => call.id && call.name),
@@ -146,8 +157,9 @@ export class OpenAIResponsesModelAdapter implements ModelClient {
   }
 
   async generate(request: AdapterGenerateRequest): Promise<ProviderTurn> {
+    const rendered = await materializeModelInput(request);
     const body: Record<string, unknown> = {
-      ...responsesInput(request, this.options.model),
+      ...responsesInput(rendered, this.options.model),
       stream: request.stream === true,
       max_output_tokens: this.options.maxTokens
     };

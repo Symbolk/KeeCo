@@ -73,6 +73,7 @@ interface SessionComposerAdapterProps {
   showStart?: boolean;
   scope: SessionDraftScope;
   session: UseSessionViewResult;
+  onSubmitted?: () => void;
   /** Session archived: input disabled (the server also refuses). */
   locked?: boolean;
   agentId?: string;
@@ -106,6 +107,7 @@ const toolEffectLabels: Record<ExecutionPluginEffect, string> = {
 export default function SessionComposerAdapter({
   scope,
   session,
+  onSubmitted,
   locked,
   agentId,
   agentName,
@@ -931,6 +933,7 @@ export default function SessionComposerAdapter({
     });
     if (activeScope.current !== operationScope) return;
     if (result.ok) {
+      onSubmitted?.();
       if (valueRef.current === value) {
         setValue('');
         persist('');
@@ -969,6 +972,7 @@ export default function SessionComposerAdapter({
     value,
     session,
     submitRefs,
+    onSubmitted,
     modelId,
     models.data,
     persist,

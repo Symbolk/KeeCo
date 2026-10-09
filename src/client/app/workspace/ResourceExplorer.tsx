@@ -1,4 +1,5 @@
 import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
+import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
 import type { ReactNode } from 'react';
 import { ChevronRight, LayoutGrid, List, type LucideIcon } from 'lucide-react';
 import './WorkspaceAppPanels.css';
@@ -35,6 +36,7 @@ export function ResourceExplorer<T extends string>({
   footer?: ReactNode;
   className?: string;
 }) {
+  const embedded = useDesktopWindow()?.embedded === true && !compact;
   const active = sections.find((item) => item.value === section);
   const Icon = active?.icon;
   return (
@@ -42,7 +44,7 @@ export function ResourceExplorer<T extends string>({
       className={`resource-explorer ${compact ? 'is-compact' : 'workspace-app-page'} ${className}`}
     >
       <aside className="resource-sidebar">
-        <div className="resource-sidebar-title">{title}</div>
+        {!embedded && <div className="resource-sidebar-title">{title}</div>}
         <nav aria-label={`${title}分类`}>
           {sections.map((item) => (
             <button
@@ -62,22 +64,24 @@ export function ResourceExplorer<T extends string>({
       </aside>
       <div className="resource-main">
         <WindowToolbar as="header" className="resource-toolbar" disabled={compact}>
-          <nav className="resource-path" aria-label={`${title}路径`}>
-            {Icon && <Icon size={16} aria-hidden="true" />}
-            <button
-              type="button"
-              aria-label={(active?.label ?? title) + '，返回根目录'}
-              onClick={() => onChange(section)}
-            >
-              {active?.label ?? title}
-            </button>
-            {path && (
-              <>
-                <ChevronRight size={14} aria-hidden="true" />
-                {path}
-              </>
-            )}
-          </nav>
+          {(!embedded || path) && (
+            <nav className="resource-path" aria-label={`${title}路径`}>
+              {Icon && <Icon size={16} aria-hidden="true" />}
+              <button
+                type="button"
+                aria-label={(active?.label ?? title) + '，返回根目录'}
+                onClick={() => onChange(section)}
+              >
+                {active?.label ?? title}
+              </button>
+              {path && (
+                <>
+                  <ChevronRight size={14} aria-hidden="true" />
+                  {path}
+                </>
+              )}
+            </nav>
+          )}
           {actions && <div className="resource-actions">{actions}</div>}
         </WindowToolbar>
         <section className="resource-content" aria-label={`${title}内容`}>

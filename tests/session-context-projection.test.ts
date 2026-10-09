@@ -477,18 +477,43 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
         .map((s) => JSON.parse(s.text).historicalPlan)
         .filter(Boolean);
     expect(
-      plans(await context.buildSnapshot(scope, first.sessionId, { beforeInputSeq: 2 }))
+      plans(
+        await context.buildSnapshot(scope, first.sessionId, {
+          beforeInputSeq: 2,
+          planRunIds: ['run-1']
+        })
+      )
     ).toEqual([
       { runId: 'run-1', callId: 'done', steps: [{ text: '查证资料', status: 'completed' }] }
     ]);
+    expect(
+      plans(await context.buildSnapshot(scope, first.sessionId, { beforeInputSeq: 2 }))
+    ).toEqual([]);
+    expect(
+      plans(
+        await context.buildSnapshot(scope, first.sessionId, {
+          beforeInputSeq: 2,
+          planRunIds: ['different-request']
+        })
+      )
+    ).toEqual([]);
     expect(reads).not.toContain('private');
     expect(reads).not.toContain('future');
     expect(
-      plans(await context.buildSnapshot(scope, first.sessionId, { throughEventSeq: boundary }))[0]
-        .callId
+      plans(
+        await context.buildSnapshot(scope, first.sessionId, {
+          throughEventSeq: boundary,
+          planRunIds: ['run-1']
+        })
+      )[0].callId
     ).toBe('started');
     expect(
-      plans(await context.buildSnapshot(scope, first.sessionId, { historyFromInputSeq: 3 }))
+      plans(
+        await context.buildSnapshot(scope, first.sessionId, {
+          historyFromInputSeq: 3,
+          planRunIds: ['run-1']
+        })
+      )
     ).toEqual([]);
     await context.compact(scope, first.sessionId, {
       throughSeq: await c.store.eventHead(scope, first.sessionId),

@@ -44,8 +44,8 @@ export function WorkspaceEmbeddedFrame({
         type="error"
         showIcon
         role="alert"
-        title="嵌入目标不可用"
-        description={`ServiceRoute “${serviceName}” 未提供可嵌入的授权目标。无法安全嵌入时不会回退到其他呈现。`}
+        title="无法打开工作区页面"
+        description={`服务“${serviceName}”尚未提供可访问的页面，请联系发布者检查配置。`}
       />
     );
   }
@@ -53,10 +53,19 @@ export function WorkspaceEmbeddedFrame({
   return (
     <div
       role="region"
-      aria-label={`${title}（${presentation}）`}
+      aria-label={title}
       tabIndex={0}
       data-workspace-frame-root="true"
-      style={{ position: 'relative', width: '100%', minWidth: 0, minHeight: '60vh' }}
+      data-presentation={presentation}
+      style={{
+        position: 'relative',
+        display: 'flex',
+        flexDirection: 'column',
+        flex: 1,
+        width: '100%',
+        minWidth: 0,
+        minHeight: '60vh'
+      }}
     >
       {!ready ? (
         <div
@@ -80,7 +89,9 @@ export function WorkspaceEmbeddedFrame({
         onLoad={() => setReady(true)}
         style={{
           width: '100%',
-          minHeight: '60vh',
+          flex: 1,
+          height: '100%',
+          minHeight: 0,
           border: 0,
           display: 'block',
           background: 'transparent'

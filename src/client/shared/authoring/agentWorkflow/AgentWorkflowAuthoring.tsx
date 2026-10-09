@@ -288,7 +288,8 @@ type RuntimeAction = 'debug' | 'release';
 type AuthoringSpec = AgentSpec | WorkflowSpec;
 type SavedDraft = { spec: AuthoringSpec; digest: string; version: number };
 type WorkbenchTarget =
-  { kind: 'agent'; agentId: string } | { kind: 'workflow'; workflowId: string };
+  | { kind: 'agent'; agentId: string }
+  | { kind: 'workflow'; workflowId: string };
 
 function requireAgentSpec(spec: AuthoringSpec): AgentSpec {
   if (spec.kind !== AGENT_KIND || spec.apiVersion !== AGENT_API_VERSION) {
@@ -742,7 +743,11 @@ function AgentCreateStudio({
             saveLoading={createAgent.isPending}
             publishLoading={createAgent.isPending}
             headerExtra={
-              screens.xl ? null : <Button onClick={() => setPreviewDrawerOpen(true)}>预览</Button>
+              screens.xl ? null : (
+                <Button type="text" onClick={() => setPreviewDrawerOpen(true)}>
+                  预览
+                </Button>
+              )
             }
             onPluginCatalogRequest={(kind) => {
               if (kind === 'plugin') {
@@ -1812,10 +1817,12 @@ function AuthoringWorkbench({
       });
     }
     commands.push(
-      ...serialGraphConnectionPlan.edgesToAdd.map((edge): WorkflowSemanticCommand => ({
-        type: 'connect-port',
-        edge
-      }))
+      ...serialGraphConnectionPlan.edgesToAdd.map(
+        (edge): WorkflowSemanticCommand => ({
+          type: 'connect-port',
+          edge
+        })
+      )
     );
     if (!applySemanticCommands(commands)) return;
     message.success(
@@ -1989,10 +1996,12 @@ function AuthoringWorkbench({
       });
     }
     commands.push(
-      ...insertion.edgesToAdd.map((edge): WorkflowSemanticCommand => ({
-        type: 'connect-port',
-        edge
-      }))
+      ...insertion.edgesToAdd.map(
+        (edge): WorkflowSemanticCommand => ({
+          type: 'connect-port',
+          edge
+        })
+      )
     );
     const next = applySemanticCommands(commands);
     if (!next) return;
@@ -3073,28 +3082,6 @@ function AuthoringWorkbench({
     >
       {target.kind === 'agent' ? (
         <ConversationalStudioLayout
-          toolbar={
-            <>
-              <div className="agent-workbench-title agent-plugin-toolbar-title">
-                <span className="agent-plugin-toolbar-icon" aria-hidden>
-                  <Blocks size={17} />
-                </span>
-                <div>
-                  <Text strong>插件组合</Text>
-                  <Text type="secondary">
-                    选择这个智能体发布时固定的插件，以及策略允许的运行扩展
-                  </Text>
-                </div>
-              </div>
-              <Button
-                type="primary"
-                icon={<Blocks size={15} />}
-                onClick={() => setPluginComposerOpen(true)}
-              >
-                配置插件
-              </Button>
-            </>
-          }
           previewDrawerOpen={previewDrawerOpen}
           onPreviewDrawerClose={() => setPreviewDrawerOpen(false)}
           conflict={
@@ -3153,7 +3140,11 @@ function AuthoringWorkbench({
               saveLoading={updateDraftPending}
               saveDisabled={!draftDirty}
               headerExtra={
-                compact ? <Button onClick={() => setPreviewDrawerOpen(true)}>预览</Button> : null
+                compact ? (
+                  <Button type="text" onClick={() => setPreviewDrawerOpen(true)}>
+                    预览
+                  </Button>
+                ) : null
               }
               onPluginCatalogRequest={(kind) => {
                 if (kind === 'plugin') {

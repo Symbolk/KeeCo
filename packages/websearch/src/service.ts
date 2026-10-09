@@ -58,6 +58,10 @@ export interface WebSearchOptions {
   transport?: SafeWebTransport;
   /** Deployment-owned DNS servers; all resolved addresses still pass the transport ACL. */
   dnsServers?: readonly string[];
+  /** Deployment-owned HTTP(S) proxy; target DNS belongs to the proxy. */
+  proxyUrl?: string | undefined;
+  proxyMode?: 'auto' | 'direct' | 'proxy' | undefined;
+  noProxy?: string | undefined;
   /** Authenticates the configured tenant notification destination, never a manufactured user. */
   siemAuthorization?: {
     authorize(tenantId: string, url: string, signal: AbortSignal): Promise<boolean>;
@@ -88,7 +92,10 @@ export class WebSearchService {
     this.transport =
       options.transport ??
       new SafeWebTransport({
-        resolver: new DNSAddressResolver(options.dnsServers)
+        resolver: new DNSAddressResolver(options.dnsServers),
+        proxyUrl: options.proxyUrl,
+        proxyMode: options.proxyMode,
+        noProxy: options.noProxy
       });
     this.maxConcurrent = options.maxConcurrent ?? 8;
     this.queueLimit = options.queueLimit ?? 64;

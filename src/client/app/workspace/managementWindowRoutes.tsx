@@ -1,5 +1,5 @@
 import { lazy } from 'react';
-import type { RouteObject } from 'react-router-dom';
+import { Navigate, type RouteObject } from 'react-router-dom';
 import { RequireAnyPermission, RequirePermission } from '@tlaic/shared/auth/core';
 import { BrandingProvider } from '@tlaic/shared/branding/provider';
 import { centerPageRoutes, tenantPageRoutes } from '../../admin/routes';
@@ -66,6 +66,9 @@ export const managementWindowRoutes: RouteObject[] = [
       { path: 'token', element: <ProfilePage /> },
       { path: 'billing', element: <ProfilePage /> },
       { path: 'model-access', element: <ProfilePage /> },
+      { path: 'memory', element: <Navigate to="/memory/personal" replace /> },
+      { path: 'materials', element: <Navigate to="/memory/personal" replace /> },
+      { path: 'experiences', element: <Navigate to="/memory/personal" replace /> },
       { path: 'api-keys', element: <ProfilePage /> }
     ]
   }

@@ -1,81 +1,3 @@
-.agent-create-page {
-  min-width: 0;
-}
-
-.agent-create-page .ant-pro-page-container-children-container {
-  padding-block: 12px 20px;
-}
-
-.agent-create-card {
-  border-color: var(--ant-color-border-secondary);
-}
-
-.agent-create-card .ant-alert {
-  margin-bottom: var(--ant-margin-lg);
-}
-
-.agent-create-choice-grid {
-  display: grid;
-  width: 100%;
-  min-width: 0;
-  gap: 12px;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
-.agent-create-choice-grid .ant-radio-button-wrapper {
-  display: block;
-  width: 100%;
-  height: auto;
-  padding: 12px 14px;
-  border: 1px solid var(--ant-color-border) !important;
-  border-radius: var(--ant-border-radius-lg) !important;
-  line-height: 1.5;
-}
-
-.agent-create-choice-grid .ant-radio-button-wrapper:not(:last-child) {
-  margin-inline-end: 0;
-}
-
-.agent-create-choice-grid .ant-radio-button-wrapper::before {
-  display: none;
-}
-
-.agent-create-choice-grid .ant-radio-button-wrapper-checked {
-  border-color: var(--ant-color-primary) !important;
-  background: var(--ant-color-primary-bg);
-}
-
-/* Ant Design 6 wraps radio content in .ant-radio-button-label, so the card
-   layout has to be applied there rather than on the wrapper. */
-.agent-create-choice-grid .ant-radio-button-label {
-  display: grid;
-  min-width: 0;
-  grid-template-columns: 20px minmax(0, 1fr);
-  align-items: start;
-  gap: 10px;
-}
-
-.agent-create-choice-grid .ant-radio-button-label > span {
-  display: grid;
-  min-width: 0;
-  gap: 2px;
-}
-
-.agent-create-choice-grid strong {
-  color: var(--ant-color-text);
-  font-size: var(--ant-font-size);
-}
-
-.agent-create-choice-grid .ant-radio-button-wrapper-checked strong {
-  color: var(--ant-color-primary);
-}
-
-.agent-create-choice-grid small {
-  color: var(--ant-color-text-secondary);
-  font-size: var(--ant-font-size-sm);
-  white-space: normal;
-}
-
 .agent-create-upload .ant-upload-drag-container {
   display: grid;
   justify-items: center;
@@ -127,12 +49,10 @@
 
 .agent-create-diagnostic-list {
   overflow: hidden;
-  border: 1px solid var(--admin-color-border);
-  border-radius: 8px;
 }
 
 .agent-create-diagnostic-item {
-  padding: 10px 12px;
+  padding: 10px 0;
   border-block-end: 1px solid var(--admin-color-split);
 }
 
@@ -153,18 +73,6 @@
 }
 
 @media (max-width: 767px) {
-  .agent-create-page .ant-pro-page-container-children-container {
-    padding: 8px;
-  }
-
-  .agent-create-card .ant-card-body {
-    padding: 16px;
-  }
-
-  .agent-create-choice-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .agent-create-actions .ant-btn {
     width: 100%;
   }

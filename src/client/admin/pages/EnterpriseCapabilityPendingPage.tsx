@@ -1,4 +1,4 @@
-import { Result } from 'antd';
+import './EnterpriseCapabilityPendingPage.css';
 
 export const enterpriseCapabilities = {
   'platform-audit': {
@@ -42,15 +42,10 @@ export function PendingCapabilityContent({
   status: string;
 }) {
   return (
-    <Result
-      status="info"
-      title={`${name} · 尚未接通`}
-      subTitle={
-        <>
-          <p>{requirement}</p>
-          <p>{status}</p>
-        </>
-      }
-    />
+    <section className="management-capability-pending" aria-label={name}>
+      <h2>{name} · 尚未接通</h2>
+      <p>{requirement}</p>
+      <p>{status}</p>
+    </section>
   );
 }

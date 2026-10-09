@@ -1,4 +1,3 @@
-import { Button } from 'antd';
 import { BookOpen, Plug, type LucideIcon } from 'lucide-react';
 import { formatFullDateTime } from '@tlaic/shared/domain';
 import type { TenantSkillView } from '@tlaic/shared/api';
@@ -28,14 +27,12 @@ export function MarketProductCard({
   product,
   kind,
   selected = false,
-  actionLabel,
   className,
   onOpen
 }: {
   product: TenantSkillView;
   kind: 'skill' | 'plugin';
   selected?: boolean;
-  actionLabel?: string;
   className?: string;
   onOpen?: () => void;
 }) {
@@ -72,13 +69,6 @@ export function MarketProductCard({
         meta: versionLabel
       }}
       onOpen={onOpen}
-      actions={
-        actionLabel && onOpen ? (
-          <Button size="small" onClick={onOpen}>
-            {actionLabel}
-          </Button>
-        ) : undefined
-      }
     />
   );
 }

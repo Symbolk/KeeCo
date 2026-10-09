@@ -1,11 +1,10 @@
-import { Alert, App, Button, Card, Form, Input, Modal } from 'antd';
+import { Alert, App, Button, Form, Input, Modal } from 'antd';
 import { BadgeCheck, Download, GitBranch, Plus, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { formatFullDateTime } from '@tlaic/shared/domain';
 import { useCreateTenantSkill, useTenantSkills } from '@tlaic/shared/hooks';
-import { OpenSkillImportDrawer, QueryState, StatusTag } from '@tlaic/shared/ui';
+import { OpenSkillImportDrawer, ProPageContainer, QueryState, StatusTag } from '@tlaic/shared/ui';
 import { AdminMetricCard } from '../../components/AdminMetricCard';
-import { AdminPageHeader } from '../../components/AdminPageHeader';
 import { DataTable } from '../../components/DataTable';
 import type { TenantSkillView } from '@tlaic/shared/api';
 import SkillDrawer from './SkillDrawer';
@@ -65,11 +64,9 @@ export default function SkillsPage() {
   }
 
   return (
-    <main className="tenant-agent-extension-page admin-ui-page">
-      <AdminPageHeader
-        kicker="智能体和应用 / 技能管理"
-        title="技能"
-        description="编写和管理可复用的技能，查看内容、使用状态和更新记录。"
+    <ProPageContainer
+      surface="admin"
+      className="tenant-agent-extension-page"
         extra={
           <>
             <Button icon={<Download size={15} />} onClick={() => setImportOpen(true)}>
@@ -85,8 +82,7 @@ export default function SkillsPage() {
             </Button>
           </>
         }
-      />
-
+    >
       <section className="admin-ui-kpi-grid">
         <AdminMetricCard
           icon={Sparkles}
@@ -111,7 +107,7 @@ export default function SkillsPage() {
         />
       </section>
 
-      <Card className="panel admin-ui-card" title="技能库">
+      <section aria-label="技能库">
         <QueryState
           isLoading={skillsQuery.isLoading}
           error={skillsQuery.error}
@@ -143,7 +139,7 @@ export default function SkillsPage() {
                   key: 'actions',
                   width: 90,
                   render: (_, item) => (
-                    <Button size="small" onClick={() => setDrawerSkill(item)}>
+                    <Button type="text" size="small" onClick={() => setDrawerSkill(item)}>
                       管理
                     </Button>
                   )
@@ -152,7 +148,7 @@ export default function SkillsPage() {
             />
           )}
         </QueryState>
-      </Card>
+      </section>
 
       <Modal
         title="新建技能"
@@ -199,7 +195,7 @@ export default function SkillsPage() {
 
       <SkillDrawer skill={drawerSkill} onClose={() => setDrawerSkill(null)} />
       <OpenSkillImportDrawer open={importOpen} onClose={() => setImportOpen(false)} />
-    </main>
+    </ProPageContainer>
   );
 }
 

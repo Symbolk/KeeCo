@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 16 — the workflow executions surface over the
 // assembled stack: trigger a real execution row against a real workflow,
 // list/detail/observation/result project its actual state, cancel moves it

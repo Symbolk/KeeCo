@@ -1,6 +1,7 @@
 import { newEntityId } from '@keeco/ids';
-import { isProviderHttpError } from '@keeco/agent-runtime';
-import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
+import { ContextCapacityError, ModelCallBudgetError } from '@keeco/agent-protocol';
+import { isProviderHttpError } from '@keeco/model-adapters';
+import { type ModelClient, type ModelGenerateRequest } from '@keeco/agent-protocol';
 import type { UsageRecorder, UsageStatus } from '@keeco/usage';
 
 /**
@@ -32,6 +33,8 @@ export interface MeteredModelOptions {
 const ZERO_USAGE = { promptTokens: 0, completionTokens: 0, totalTokens: 0 } as const;
 
 function statusOfError(error: unknown): { status: UsageStatus; errorCode: string } {
+  if (error instanceof ContextCapacityError || error instanceof ModelCallBudgetError)
+    return { status: 'refused', errorCode: error.code };
   if (isProviderHttpError(error)) {
     switch (error.code) {
       case 'provider_cancelled':

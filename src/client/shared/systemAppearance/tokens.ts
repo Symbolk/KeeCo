@@ -22,7 +22,7 @@ export const systemAppearanceTokens: Record<OsStyle, SystemAppearanceTokens> = {
     itemRadius: 6,
     controlHeight: 36,
     cardPadding: 20,
-    shadow: '0 2px 12px rgb(24 40 70 / 5%)',
+    shadow: 'none',
     blur: 0,
     surfaceOpacity: 100
   },
@@ -33,7 +33,7 @@ export const systemAppearanceTokens: Record<OsStyle, SystemAppearanceTokens> = {
     itemRadius: 4,
     controlHeight: 36,
     cardPadding: 20,
-    shadow: '0 2px 8px rgb(24 40 70 / 7%), 0 1px 2px rgb(24 40 70 / 5%)',
+    shadow: '0 1px 2px rgb(24 40 70 / 4%)',
     blur: 16,
     surfaceOpacity: 94
   },
@@ -44,9 +44,9 @@ export const systemAppearanceTokens: Record<OsStyle, SystemAppearanceTokens> = {
     itemRadius: 7,
     controlHeight: 36,
     cardPadding: 20,
-    shadow: '0 8px 28px rgb(24 40 70 / 9%), 0 1px 3px rgb(24 40 70 / 5%)',
+    shadow: '0 1px 3px rgb(24 40 70 / 5%)',
     blur: 24,
-    surfaceOpacity: 88
+    surfaceOpacity: 97
   },
   android: {
     cardRadius: 24,

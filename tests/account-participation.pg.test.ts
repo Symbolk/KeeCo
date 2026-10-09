@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { once } from 'node:events';
 import { existsSync } from 'node:fs';
 import { cp, mkdtemp, readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,7 +6,6 @@ import { join } from 'node:path';
 import { resolve } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { describe, expect, it } from 'vitest';
-import WebSocket from 'ws';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { AccountParticipationService, PgIdentityStore, hashPassword } from '@keeco/identity';
@@ -30,7 +28,6 @@ describePg('account participation with real authentication and PostgreSQL', () =
     const database = { ...loaded.database, schema };
     const pool = createPool(database, () => {});
     let app: FastifyInstance | undefined;
-    let socket: WebSocket | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema);
       const identities = new PgIdentityStore(pool);
@@ -67,6 +64,23 @@ describePg('account participation with real authentication and PostgreSQL', () =
       expect(initial.statusCode).toBe(200);
       expect(initial.json().contexts).toHaveLength(1);
       const personalId = initial.json().contexts[0].id as string;
+      const memoryScope = { kind: 'personal', id: initial.json().accountId };
+      const memoryResponse = await app.inject({
+        method: 'POST',
+        url: '/api/v1/memory/records',
+        headers: person,
+        payload: {
+          commandId: 'personal-language',
+          expectedRevision: 0,
+          scope: memoryScope,
+          title: '语言',
+          body: '请用中文回答',
+          enabled: true,
+          private: false
+        }
+      });
+      expect(memoryResponse.statusCode, memoryResponse.body).toBe(200);
+      const personalMemory = memoryResponse.json();
 
       const provider = await app.inject({
         method: 'POST',
@@ -217,16 +231,16 @@ describePg('account participation with real authentication and PostgreSQL', () =
         (await app.inject({ url: '/api/v1/model-providers?scope=own', headers: person })).statusCode
       ).toBe(200);
       await pool.query("UPDATE identity_tenants SET sso_required=false WHERE id='enterprise'");
-      await app.listen({ host: '127.0.0.1', port: 0 });
-      const address = app.server.address();
-      if (!address || typeof address === 'string') throw new Error('Expected TCP address');
-      socket = new WebSocket(
-        `ws://127.0.0.1:${address.port}/api/self/v1/collaboration-runtime-channel`,
-        'tlaic.collaboration-runtime.v1',
-        { headers: enterprise }
-      );
-      await once(socket, 'open');
-      const socketClosed = once(socket, 'close');
+      // The legacy Collaboration WebSocket was retired. Assert its absence;
+      // membership revocation is checked against the current HTTP/worker authority below.
+      expect(
+        (
+          await app.inject({
+            url: '/api/self/v1/collaboration-runtime-channel',
+            headers: enterprise
+          })
+        ).statusCode
+      ).toBe(404);
       const left = await app.inject({
         method: 'POST',
         url: '/api/v1/account/contexts/leave',
@@ -234,24 +248,15 @@ describePg('account participation with real authentication and PostgreSQL', () =
         payload: { contextId: joined.id }
       });
       expect(left.statusCode).toBe(200);
-      socket.send(
-        JSON.stringify({
-          version: 1,
-          kind: 'command',
-          type: 'collaboration.subscribe',
-          id: 'after-leave',
-          scope: 'collaboration',
-          collaborationId: 'irrelevant-after-revocation',
-          sentAt: new Date().toISOString(),
-          payload: { afterSequence: 0 }
-        })
+      const memories = await app.inject({
+        url: '/api/v1/memory/records?kind=personal&id=' + memoryScope.id,
+        headers: person
+      });
+      expect(memories.json().records).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: personalMemory.id, revision: 1, body: '请用中文回答' })
+        ])
       );
-      const abort = setTimeout(() => socket?.terminate(), 3000);
-      try {
-        expect((await socketClosed)[0]).toBe(1008);
-      } finally {
-        clearTimeout(abort);
-      }
       expect(
         (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).statusCode
       ).toBe(403);
@@ -311,7 +316,6 @@ describePg('account participation with real authentication and PostgreSQL', () =
       });
       expect((await service.list(personalId)).contexts).toHaveLength(2);
     } finally {
-      socket?.terminate();
       try {
         await app?.close();
       } finally {
@@ -356,15 +360,18 @@ describePg('account participation with real authentication and PostgreSQL', () =
         ip: null,
         userAgent: null
       });
-      const before = await pool.query('SELECT * FROM identity_users ORDER BY id');
+      const before = await pool.query(
+        "SELECT to_jsonb(u)-'memory' AS data FROM identity_users u ORDER BY id"
+      );
       const sessionBefore = await pool.query('SELECT * FROM identity_sessions ORDER BY id');
       await migrate(pool, resolve('migrations'), schema, {
         allowUuidV7DataRewrite: true,
         allowRuntimeIdentityRename: true
       });
-      expect((await pool.query('SELECT * FROM identity_users ORDER BY id')).rows).toEqual(
-        before.rows
-      );
+      expect(
+        (await pool.query("SELECT to_jsonb(u)-'memory' AS data FROM identity_users u ORDER BY id"))
+          .rows
+      ).toEqual(before.rows);
       expect((await pool.query('SELECT * FROM identity_sessions ORDER BY id')).rows).toEqual(
         sessionBefore.rows
       );

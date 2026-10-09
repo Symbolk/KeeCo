@@ -98,7 +98,7 @@
 }
 
 .collaboration-automation-suggestion [role='radio'].is-selected {
-  background: color-mix(in srgb, var(--agent-home-violet, #6d28d9) 6%, #ffffff);
+  background: color-mix(in srgb, var(--agent-home-violet, #6d28d9) 6%, var(--tlaic-color-bg-container, #ffffff));
   border-color: var(--agent-home-violet, #6d28d9);
 }
 

@@ -477,4 +477,60 @@ export function registerSessionMemberRoutes(
       message: result.message
     });
   });
+  app.post('/api/v1/sessions/:sessionId/questions/answers', async (request, reply) => {
+    const actor = requireActor(request, reply);
+    if ('status' in actor) return reply;
+    const { sessionId } = request.params as {
+      sessionId: string;
+    };
+    const parsed = z
+      .strictObject({
+        answers: z
+          .array(
+            z.strictObject({
+              questionId: z.string().min(1).max(300),
+              answer: z.string().trim().min(1).max(20000)
+            })
+          )
+          .min(1)
+          .max(50)
+      })
+      .safeParse(request.body ?? {});
+    if (!parsed.success) {
+      return sendError(request, reply, {
+        status: 400,
+        code: 'invalid_request',
+        message: '回答内容不合法。'
+      });
+    }
+    const result = await delegation.answerBatch(
+      { tenantId: tenantOf(actor), workspaceId },
+      actor,
+      sessionId,
+      parsed.data.answers
+    );
+    if (result.outcome === 'answered' || result.outcome === 'replay') {
+      return reply.send({
+        outcome: result.outcome,
+        questionId: result.question.questionId,
+        // A fresh answer reports the minted input; a replay reports the
+        // durable one already recorded on the question.
+        followUpInputId:
+          result.outcome === 'answered' ? result.followUpInputId : result.question.followUpInputId
+      });
+    }
+    const status =
+      result.outcome === 'not_found'
+        ? 404
+        : result.outcome === 'permission_denied'
+          ? 403
+          : result.outcome === 'answer_conflict'
+            ? 409
+            : 400;
+    return sendError(request, reply, {
+      status,
+      code: result.outcome,
+      message: result.message
+    });
+  });
 }

@@ -1,6 +1,3 @@
-@import 'tailwindcss';
-@import '../shared/auth/LoginPage.css';
-
 @import './shells/AdminConsole.css';
 @import './shells/AdminProLayout.css';
 @import './styles/ui-primitives.css';
@@ -14,10 +11,7 @@
 @import './pages/tenant/InstancesRuntimeDetails.css';
 @import './styles/data-tables.css';
 @import './pages/shared/UsageQuotaPages.css';
-@import './pages/shared/ObservabilitySurfaces.css';
 @import './pages/settings/SettingsPage.css';
-@import './styles/design-overrides.css';
-@import './pages/shared/AgentObservabilityOverrides.css';
 @import './pages/tenant/AgentGovernancePages.css';
 @import './pages/shared/OverviewWorkspace.css';
 @import './pages/center/RiskTodoPage.css';
@@ -28,6 +22,4 @@
 @import './pages/tenant/TeamsPage.css';
 @import './pages/tenant/GatewayRequestTracesPage.css';
 @import './styles/dark-mode-safety.css';
-@import './styles/form-controls.css';
 @import './shells/AdminConsoleMenu.css';
-@import '../shared/ui/optionControls.css';

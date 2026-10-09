@@ -41,13 +41,13 @@
   min-height: 0;
   gap: 14px;
   padding: 20px 16px;
-  background: #ffffff;
+  background: var(--tlaic-color-bg-container, #ffffff);
   border-right: 1px solid var(--agent-line);
 }
 
 .agent-new-collaboration-button {
   height: 38px;
-  font-weight: 800;
+  font-weight: 600;
   border-radius: 8px;
 }
 
@@ -87,7 +87,7 @@
 .agent-collaboration-group > strong {
   color: var(--agent-muted);
   font-size: 12px;
-  font-weight: 780;
+  font-weight: 600;
 }
 
 .agent-collaboration-group > div {
@@ -176,7 +176,7 @@
   overflow: hidden;
   color: var(--agent-text);
   font-size: 13px;
-  font-weight: 780;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -237,7 +237,7 @@
   min-width: 0;
   min-height: 0;
   padding: 18px 12px;
-  background: #ffffff;
+  background: var(--tlaic-color-bg-container, #ffffff);
   border-left: 1px solid color-mix(in srgb, var(--agent-line) 72%, transparent);
 }
 
@@ -263,7 +263,7 @@
 .agent-workspace-head strong {
   color: var(--agent-text);
   font-size: 14px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .agent-workspace-head small {
@@ -346,7 +346,7 @@
 }
 
 .agent-workspace-item-active {
-  color: #6d28d9;
+  color: var(--tlaic-color-primary-hover, #6d28d9);
   border-color: rgba(124, 58, 237, 0.34);
 }
 
@@ -372,7 +372,7 @@
 .agent-workspace-item b {
   color: var(--agent-text);
   font-size: 13px;
-  font-weight: 720;
+  font-weight: 600;
 }
 
 .agent-workspace-item small {
@@ -453,7 +453,7 @@
   overflow: auto;
   padding: 38px 28px 250px;
   scroll-padding-bottom: 250px;
-  background: #ffffff;
+  background: var(--tlaic-color-bg-container, #ffffff);
 }
 
 .agent-chat-empty {
@@ -471,8 +471,14 @@
 .agent-chat-empty strong {
   color: var(--agent-text);
   font-size: clamp(24px, 3vw, 34px);
-  font-weight: 780;
+  font-weight: 600;
   line-height: 1.18;
+}
+
+.agent-chat-empty.is-studio-preview strong {
+  color: var(--agent-muted);
+  font-size: 20px;
+  font-weight: 500;
 }
 
 .agent-quick-card-grid {
@@ -528,7 +534,7 @@
 .agent-quick-card b {
   color: var(--agent-text);
   font-size: 14px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .agent-quick-card small {
@@ -599,7 +605,7 @@
   overflow: hidden;
   margin-top: 2px;
   color: var(--agent-avatar-accent);
-  background: color-mix(in srgb, var(--agent-avatar-accent) 10%, #ffffff);
+  background: color-mix(in srgb, var(--agent-avatar-accent) 10%, var(--tlaic-color-bg-container, #ffffff));
   border: 1px solid color-mix(in srgb, var(--agent-avatar-accent) 18%, transparent);
   border-radius: 50%;
 }
@@ -620,7 +626,7 @@
   color: var(--agent-avatar-accent);
   font-size: 12px;
   font-weight: 700;
-  background: color-mix(in srgb, var(--agent-avatar-accent) 10%, #ffffff);
+  background: color-mix(in srgb, var(--agent-avatar-accent) 10%, var(--tlaic-color-bg-container, #ffffff));
   border-color: color-mix(in srgb, var(--agent-avatar-accent) 22%, transparent);
 }
 
@@ -1107,7 +1113,7 @@
 }
 
 .agent-add-button.ant-btn:hover {
-  color: #0f172a;
+  color: var(--tlaic-color-text-heading, #0f172a);
   background: transparent;
   border-color: transparent;
 }
@@ -1154,13 +1160,13 @@
 .agent-plugin-button-active.ant-btn,
 .agent-plugin-button-active.ant-btn:not(:disabled):hover,
 .agent-plugin-button-active.ant-btn:not(:disabled):focus-visible {
-  color: #7c3aed;
+  color: var(--tlaic-color-primary, #7c3aed);
   background: transparent;
   border-color: transparent;
 }
 
 .agent-plugin-button-active.ant-btn svg {
-  color: #7c3aed;
+  color: var(--tlaic-color-primary, #7c3aed);
   stroke-width: 2.4;
 }
 
@@ -1171,7 +1177,7 @@
   height: 32px;
   gap: 6px;
   padding: 0 8px;
-  color: #7c3aed;
+  color: var(--tlaic-color-primary, #7c3aed);
   font-size: 14px;
   white-space: nowrap;
 }
@@ -1341,7 +1347,7 @@
   padding: 6px 12px 4px;
   color: var(--agent-muted);
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .agent-tool-menu-item {
@@ -1383,7 +1389,7 @@ button.agent-tool-menu-item {
   overflow: hidden;
   color: #101828;
   font-size: 14px;
-  font-weight: 760;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -1435,7 +1441,7 @@ button.agent-tool-menu-item {
 .agent-tool-menu-section-head strong {
   flex: 1 1 auto;
   font-size: 14px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .agent-tool-menu-section-head small {
@@ -1492,7 +1498,7 @@ button.agent-tool-menu-item {
 .agent-model-picker-head strong {
   color: #101828;
   font-size: 14px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .agent-model-picker-head small {
@@ -1678,7 +1684,7 @@ button.agent-tool-menu-item {
   min-width: 40px;
   height: 40px;
   color: #f04438;
-  background: #ffffff;
+  background: var(--tlaic-color-bg-container, #ffffff);
   border-color: #fda29b;
   box-shadow: 0 8px 18px rgba(240, 68, 56, 0.12);
 }
@@ -1751,7 +1757,7 @@ button.agent-tool-menu-item {
 }
 
 .theme-dark .agent-chat-loading b {
-  background: #cbd5e1;
+  background: var(--tlaic-color-border, #cbd5e1);
 }
 
 .theme-dark .agent-work-summary-status {
@@ -1784,7 +1790,7 @@ button.agent-tool-menu-item {
 
 .theme-dark .agent-message-action.ant-btn:not(:disabled):hover,
 .theme-dark .agent-message-action.ant-btn:not(:disabled):focus-visible {
-  color: #f8fafc;
+  color: var(--tlaic-color-text-heading, #f8fafc);
   background: rgba(148, 163, 184, 0.14);
   border-color: rgba(148, 163, 184, 0.16);
 }
@@ -1809,7 +1815,7 @@ button.agent-tool-menu-item {
 }
 
 .theme-dark .agent-workspace-reopen {
-  color: #f8fafc;
+  color: var(--tlaic-color-text-heading, #f8fafc);
   background: rgba(15, 23, 42, 0.92);
   border-color: rgba(148, 163, 184, 0.18);
   box-shadow: 0 16px 38px rgba(0, 0, 0, 0.26);
@@ -1817,7 +1823,7 @@ button.agent-tool-menu-item {
 
 .theme-dark .agent-plugin-button.ant-btn,
 .theme-dark .agent-model-button.ant-btn {
-  color: #cbd5e1;
+  color: var(--tlaic-color-text-body, #cbd5e1);
   background: transparent;
   border-color: transparent;
 }
@@ -1826,7 +1832,7 @@ button.agent-tool-menu-item {
 .theme-dark .agent-model-button.ant-btn:not(:disabled):hover,
 .theme-dark .agent-plugin-button.ant-btn:not(:disabled):focus-visible,
 .theme-dark .agent-model-button.ant-btn:not(:disabled):focus-visible {
-  color: #f8fafc;
+  color: var(--tlaic-color-text-heading, #f8fafc);
   background: transparent;
   border-color: transparent;
 }
@@ -1848,7 +1854,7 @@ button.agent-tool-menu-item {
 
 .theme-dark .agent-model-picker-head strong,
 .theme-dark .agent-thinking-option {
-  color: #f8fafc;
+  color: var(--tlaic-color-text-heading, #f8fafc);
 }
 
 .theme-dark .agent-thinking-option:hover,
@@ -1859,7 +1865,7 @@ button.agent-tool-menu-item {
 }
 
 .theme-dark .agent-model-picker-search.ant-input-affix-wrapper {
-  color: #94a3b8;
+  color: var(--tlaic-color-text-tertiary, #94a3b8);
   background: rgba(148, 163, 184, 0.12);
   border-color: rgba(148, 163, 184, 0.18);
 }
@@ -1941,7 +1947,7 @@ button.agent-tool-menu-item {
 
 .theme-dark .agent-tool-menu-item > svg,
 .theme-dark .agent-tool-menu-item strong {
-  color: #f8fafc;
+  color: var(--tlaic-color-text-heading, #f8fafc);
 }
 
 .theme-dark .agent-tool-menu-item small {
@@ -1949,11 +1955,11 @@ button.agent-tool-menu-item {
 }
 
 .theme-dark .agent-tool-menu-section-head strong {
-  color: #f8fafc;
+  color: var(--tlaic-color-text-heading, #f8fafc);
 }
 
 .theme-dark .agent-tool-menu-section-head > svg {
-  color: #f8fafc;
+  color: var(--tlaic-color-text-heading, #f8fafc);
 }
 
 .theme-dark .agent-file-button.ant-btn,
@@ -1968,7 +1974,7 @@ button.agent-tool-menu-item {
 }
 
 .theme-dark .agent-send-button.ant-btn {
-  color: #f8fafc !important;
+  color: var(--tlaic-color-text-heading, #f8fafc) !important;
   background: transparent !important;
   border-color: transparent !important;
 }
@@ -1979,7 +1985,7 @@ button.agent-tool-menu-item {
 }
 
 .theme-dark .agent-send-button.ant-btn:disabled {
-  color: #64748b !important;
+  color: var(--tlaic-color-text-secondary, #64748b) !important;
   background: transparent !important;
   border-color: transparent !important;
 }
@@ -2032,7 +2038,7 @@ button.agent-tool-menu-item {
     z-index: 5;
     width: min(278px, calc(100vw - 24px));
     padding: 14px 10px;
-    background: #ffffff;
+    background: var(--tlaic-color-bg-container, #ffffff);
     border: 1px solid var(--agent-line);
     border-radius: 18px;
     box-shadow: 0 18px 48px rgba(15, 23, 42, 0.14);

@@ -1,0 +1,184 @@
+.personal-welcome {
+  min-height: 100svh;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding: 24px;
+  color: var(--welcome-text);
+  background: var(--welcome-background);
+  box-sizing: border-box;
+}
+.personal-welcome-shell {
+  width: 100%;
+  max-width: 640px;
+}
+.personal-welcome-brand {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin-bottom: 20px;
+  font-size: 24px;
+  font-weight: 650;
+  letter-spacing: -0.7px;
+}
+.personal-welcome-brand img {
+  width: 32px;
+  height: 32px;
+  object-fit: contain;
+}
+.personal-welcome-card {
+  padding: 26px 32px;
+}
+.personal-welcome-intro {
+  padding-bottom: 18px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--welcome-line);
+}
+.personal-welcome-intro h1,
+.personal-welcome-ready h1 {
+  font-size: var(--tlaic-page-title-size, 24px);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
+  margin: 8px 0 10px;
+}
+.personal-welcome-intro p {
+  color: var(--welcome-muted);
+  font-size: 13px;
+  line-height: 1.8;
+  margin: 0;
+  max-width: 470px;
+}
+.personal-welcome .model-setup-form {
+  margin-top: 0;
+}
+.personal-welcome .model-setup-form .ant-form-item {
+  margin-bottom: 16px;
+}
+.personal-welcome .model-setup-actions {
+  justify-content: flex-end;
+  margin-top: 24px;
+  margin-bottom: 0;
+}
+.personal-welcome .model-setup-actions .ant-btn-primary {
+  height: 42px;
+  min-width: 160px;
+  font-size: 14px;
+  box-shadow: none;
+}
+.personal-welcome-help {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--welcome-line);
+  color: var(--welcome-muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.personal-welcome-help summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.personal-welcome-help p {
+  margin-bottom: 0;
+}
+.personal-welcome-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 4px 0;
+  color: var(--welcome-muted);
+  font-size: 12px;
+}
+.personal-welcome-footer button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--welcome-muted);
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  font: inherit;
+}
+.personal-welcome-footer button:hover {
+  color: var(--welcome-accent);
+}
+.personal-welcome button:focus-visible,
+.personal-welcome summary:focus-visible {
+  outline: 2px solid var(--welcome-accent);
+  outline-offset: 4px;
+}
+.personal-welcome button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.personal-welcome-login {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  padding: 8px 0;
+  color: var(--welcome-text);
+  font-size: 12px;
+  margin-bottom: 24px;
+}
+.personal-welcome-login svg {
+  color: var(--welcome-accent);
+  flex-shrink: 0;
+}
+.personal-welcome-login .ant-btn {
+  margin-left: auto;
+}
+.personal-welcome-status {
+  color: var(--welcome-muted);
+  font-size: 13px;
+}
+.personal-welcome-ready {
+  display: grid;
+  justify-items: center;
+  padding: 16px 0 8px;
+  text-align: center;
+}
+.personal-welcome-ready > svg {
+  color: var(--welcome-accent);
+}
+.personal-welcome-ready p {
+  color: var(--welcome-muted);
+  font-size: 13px;
+  line-height: 1.8;
+  margin-bottom: 30px;
+}
+.personal-welcome-ready .ant-btn {
+  box-shadow: none;
+}
+.personal-welcome-dialog .ant-modal-container {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 18px;
+}
+.personal-welcome-dialog .ant-modal-header {
+  margin: 0;
+}
+.personal-welcome-dialog .personal-welcome {
+  min-height: 0;
+  padding: 28px;
+}
+.personal-welcome-dialog .personal-welcome-card {
+  padding: 0;
+}
+.personal-welcome-dialog .personal-welcome-brand {
+  margin-bottom: 20px;
+}
+@media (max-width: 600px) {
+  .personal-welcome {
+    padding: 24px 16px;
+  }
+  .personal-welcome-card {
+    padding: 24px 20px;
+  }
+  .personal-welcome-dialog .personal-welcome {
+    padding: 20px 12px;
+  }
+}

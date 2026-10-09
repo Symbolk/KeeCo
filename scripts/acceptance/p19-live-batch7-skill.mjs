@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 7 — the skill surface, used end to end over the
 // assembled stack (unified /api/v1 convention): create a skill, read it
 // back on both the unified path and the legacy self alias, publish a v1

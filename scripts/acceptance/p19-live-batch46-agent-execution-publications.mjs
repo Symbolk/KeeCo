@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 46 — Cordis-native agent execution publications over
 // the assembled stack (docs/plans/2026-09-24-plugin-revision-cordis-design.md):
 //

@@ -1,0 +1,106 @@
+import { Button, Tabs } from 'antd';
+import { Workflow as WorkflowIcon } from 'lucide-react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useSelfWorkflows } from '@tlaic/shared/hooks';
+import { ProPageContainer, QueryState } from '@tlaic/shared/ui';
+import { workflowNodeKindTitle } from '@tlaic/shared/agent';
+import { formatFullDateTime } from '@tlaic/shared/domain';
+import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
+import { marketWorkflowEditorHref } from './marketRoutes';
+import { MarketDetailLayout } from './MarketDetailLayout';
+
+export default function MarketWorkflowDetailPage() {
+  const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const signedIn = useSignedIn();
+  const query = useSelfWorkflows({ enabled: signedIn });
+  const workflow = query.data?.find((item) => item.id === params.get('id'));
+  return (
+    <ProPageContainer className="market-skill-detail-page" scrollable>
+      <div className="market-skill-detail-shell">
+        <QueryState
+          data={workflow}
+          isLoading={signedIn && query.isLoading}
+          error={query.error}
+          isEmpty={(item) => !item}
+          emptyDescription="没有找到该工作流"
+          empty={!signedIn ? <GuestAccessEmpty description="登录后查看工作流" /> : undefined}
+          onRetry={() => void query.refetch()}
+        >
+          {(item) => (
+            <MarketDetailLayout
+              name={item.name}
+              icon={<WorkflowIcon size={24} />}
+              tags={item.tags}
+              onBack={() => navigate('/market/workflows', { replace: true })}
+              backLabel="返回工作流目录"
+              status={
+                item.releaseStatus === 'stable'
+                  ? '已发布'
+                  : item.releaseStatus === 'beta' || item.releaseStatus === 'canary'
+                    ? '灰度中'
+                    : '未发布'
+              }
+              actions={
+                <Button type="primary" onClick={() => navigate(marketWorkflowEditorHref(item.id))}>
+                  打开编排
+                </Button>
+              }
+              facts={[
+                { label: '版本', value: `v${item.version}` },
+                { label: '节点', value: item.graph?.nodeCount ?? 0 },
+                {
+                  label: '更新',
+                  value: item.updatedAt ? formatFullDateTime(item.updatedAt) : '未提供'
+                }
+              ]}
+            >
+              <Tabs
+                className="market-skill-product-tabs"
+                items={[
+                  {
+                    key: 'overview',
+                    label: '介绍',
+                    children: (
+                      <div className="market-skill-overview resource-markdown">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                          {item.description || '作者尚未提供详细介绍。'}
+                        </ReactMarkdown>
+                        <h2>使用方式</h2>
+                        <p>打开编排查看节点、输入输出与执行条件，再按任务需要运行。</p>
+                      </div>
+                    )
+                  },
+                  {
+                    key: 'steps',
+                    label: '流程构成',
+                    children: (
+                      <div className="market-skill-overview resource-markdown">
+                        {item.graph?.kinds.length ? (
+                          <ul>
+                            {item.graph.kinds.map((node) => (
+                              <li key={node.kind}>
+                                {workflowNodeKindTitle(node.kind)} · {node.count} 个
+                              </li>
+                            ))}
+                          </ul>
+                        ) : (
+                          <p>此工作流尚未编排节点。</p>
+                        )}
+                        {Boolean(item.issueCount) && (
+                          <p>有 {item.issueCount} 项需要在编排中检查。</p>
+                        )}
+                      </div>
+                    )
+                  }
+                ]}
+              />
+            </MarketDetailLayout>
+          )}
+        </QueryState>
+      </div>
+    </ProPageContainer>
+  );
+}

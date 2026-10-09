@@ -122,6 +122,17 @@ describe('OciImageSelectionStep', () => {
     expect(screen.getByText('OCI Image')).toBeTruthy();
   });
 
+  it('switches registry fields without inviting the site login password to autofill', () => {
+    renderStep();
+    fireEvent.click(screen.getByRole('radio', { name: '私网镜像' }));
+    expect(screen.getByPlaceholderText('镜像仓库用户名').getAttribute('autocomplete')).toBe('off');
+    expect(screen.getByPlaceholderText('密码或 Token').getAttribute('autocomplete')).toBe('new-password');
+    expect(screen.getByText('需要用户名与访问令牌')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: 'Docker 压缩包' }));
+    expect(screen.queryByPlaceholderText('密码或 Token')).toBeNull();
+    expect(screen.getByText('选择或拖入 docker load 可用的 .tar.gz')).toBeTruthy();
+  });
+
   it('hides the inspection button before an image is parsed', () => {
     renderStep();
 

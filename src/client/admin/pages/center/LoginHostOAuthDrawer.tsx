@@ -51,7 +51,7 @@ export function LoginHostOAuthDrawer({
   const [oauthDirtyTick, setOauthDirtyTick] = useState(0);
   const [savingAll, setSavingAll] = useState(false);
   const oauthRefs = useRef<Partial<Record<HostOAuthProvider, SectionSaveHandle | null>>>({});
-  const width = useResponsiveDrawerWidth('56vw');
+  const width = useResponsiveDrawerWidth('min(90vw, 840px)');
   const open = Boolean(host);
 
   useEffect(() => {
@@ -242,7 +242,6 @@ const HostOAuthSectionForm = forwardRef(function HostOAuthSectionForm(
         <Form<HostOAuthFormValues>
           form={form}
           layout="vertical"
-          requiredMark="optional"
           onValuesChange={() => {
             setDirty(true);
             onDirtyChange();

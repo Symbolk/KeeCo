@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 19 — the tenant-surface mirrors (ops, observability,
 // sandboxes) plus the center observability trio over the assembled stack:
 // ops mirrors answer honest tenant-scope pages (service-monitor probes the

@@ -353,6 +353,21 @@ export function isAgentLoopRequest(request: GenerateOptions): boolean {
   return AGENT_LOOP_REQUESTS.has(request);
 }
 
+const REQUEST_SOURCES = new WeakMap<GenerateOptions, GenerateOptions>();
+const INPUT_ENTRY_PROTOCOLS = new WeakMap<GenerateOptions, 'native-model-entry-v1'>();
+
+/** Capability captured with the exact prepared adapter generation, not caller metadata. */
+export function preparedInputEntryProtocol(
+  request: GenerateOptions
+): 'native-model-entry-v1' | undefined {
+  return INPUT_ENTRY_PROTOCOLS.get(requestSourceOf(request));
+}
+
+/** Original host envelope before adapter-specific file/tool/config projection. */
+export function requestSourceOf(request: GenerateOptions): GenerateOptions {
+  return REQUEST_SOURCES.get(request) ?? request;
+}
+
 // ---------------------------------------------------------------------------
 // API key
 // ---------------------------------------------------------------------------
@@ -1859,6 +1874,22 @@ export interface LlmErrorOptions extends ErrorOptions {
   offloadImages?: number;
 }
 
+/** Dispatch was not admitted. The current input remains unresolved for recovery. */
+export class LlmDispatchBlockedError extends Error {
+  override readonly name = 'LlmDispatchBlockedError';
+}
+
+/** A host permits rebuilding this unsent input; the opaque token grants no
+ * provider retry and must be validated by that host on the next request. */
+export class LlmInputRefreshRequired extends LlmDispatchBlockedError {
+  constructor(
+    readonly continuation: object,
+    options?: ErrorOptions
+  ) {
+    super('model_input_refresh_required', options);
+  }
+}
+
 /**
  * Typed error for LLM-related failures. Extends {@link HarnessError}, so the
  * `code` string (e.g. `RATE_LIMIT`, `NO_ADAPTER`) is shared taxonomy.
@@ -2080,6 +2111,8 @@ export interface PreparedLlmCall {
 
 /** One adapter-owned model-resolution generation bound to its eventual stream call. */
 export interface PreparedAdapterCall {
+  /** Promises to await the host's entry transaction before calling a model client. */
+  readonly inputEntryProtocol?: 'native-model-entry-v1';
   /** Exact model metadata from the same adapter generation as {@link stream}. */
   readonly model: LlmResolvedModelInfo;
   /** Dispatch through that generation without re-reading dynamic connection facts. */
@@ -2273,12 +2306,20 @@ function freezeCallConfig(config: LlmCallConfig): LlmCallConfig {
 }
 
 /** Convert one adapter throw into the stream protocol's terminal outcome. */
+const adapterFailureCauses = new WeakMap<object, unknown>();
+
+/** Original in-process adapter failure, never reconstructed from provider text
+ * or persisted in a replayed terminal. Admission owners may inspect its type. */
+export function adapterFailureCause(chunk: StreamChunk): unknown {
+  return adapterFailureCauses.get(chunk);
+}
+
 function adapterFailureChunk(
   error: unknown,
   signal: AbortSignal | undefined
 ): Extract<StreamChunk, { type: 'finish' }> {
   const failure = normalizeLlmFailure(error);
-  return {
+  const chunk: Extract<StreamChunk, { type: 'finish' }> = {
     type: 'finish',
     reason:
       signal?.aborted || failure.code === 'ABORTED'
@@ -2291,6 +2332,8 @@ function adapterFailureChunk(
             failure
           }
   };
+  adapterFailureCauses.set(chunk, error);
+  return chunk;
 }
 
 /** Require one chunk index to be a non-negative safe integer (inlined stream invariant). */
@@ -3036,6 +3079,8 @@ export class LlmRuntime extends Service {
             'INVALID_PREPARED_CALL'
           );
         dispatched = true;
+        if (adapterCall.inputEntryProtocol)
+          INPUT_ENTRY_PROTOCOLS.set(options, adapterCall.inputEntryProtocol);
         return this.streamWithRegistration(options, {
           registration,
           config: resolvedConfig,
@@ -3159,7 +3204,9 @@ export class LlmRuntime extends Service {
         };
         if (Object.isFrozen(resolvedOptions)) deepFreeze(projectedOptions);
       }
-      iterator = dispatch(this.forAdapter(projectedOptions, adapter))[Symbol.asyncIterator]();
+      const adapterOptions = this.forAdapter(projectedOptions, adapter);
+      REQUEST_SOURCES.set(adapterOptions, requestSourceOf(options));
+      iterator = dispatch(adapterOptions)[Symbol.asyncIterator]();
     } catch (error) {
       yield adapterFailureChunk(error, options.signal);
       return;

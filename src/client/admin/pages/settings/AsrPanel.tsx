@@ -80,7 +80,11 @@ function AsrSettingsForm({
   }, [settings]);
 
   const fields = asrProviderFields[provider];
-  const savedValue = (name: string) => settings.providerConfig?.[name] ?? '';
+  const savedValue = (name: string) => {
+    const value = settings.providerConfig?.[name];
+    if (typeof value === 'string') return value;
+    return value?.configured ? `••••${value.last4 ?? ''}` : '';
+  };
   const providerValue = (name: string) => config[name] ?? '';
 
   const handleSave = () => {
@@ -156,6 +160,7 @@ function AsrSettingsForm({
               >
                 {field.secret ? (
                   <Input.Password
+                    aria-label={label}
                     autoComplete="new-password"
                     value={providerValue(field.name)}
                     placeholder={saved || field.placeholder || label}
@@ -168,6 +173,7 @@ function AsrSettingsForm({
                   />
                 ) : (
                   <Input
+                    aria-label={label}
                     value={providerValue(field.name) || saved}
                     placeholder={field.placeholder}
                     onChange={(event) =>

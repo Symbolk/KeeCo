@@ -37,6 +37,68 @@ async function rendered(root: string): Promise<string[]> {
 }
 
 describe('boundary guard regressions', () => {
+  it.each([
+    'export const next = () => crypto.randomUUID();',
+    'const { randomUUID: next } = crypto; export { next };',
+    'export const next = () => globalThis.crypto["randomUUID"]();',
+    "import { v7 as next } from 'uuid'; export { next };",
+    "export { v4 as next } from 'uuid';",
+    'export function generateUUID() { return "custom"; }'
+  ])('rejects frontend UUID generators: %s', async (source) => {
+    const root = await fixture('client-uuid', {
+      'src/client/app/main.ts': source
+    });
+    expect((await runBoundaryCheck(root)).violations).toContainEqual(
+      expect.objectContaining({ rule: 'client-uuid' })
+    );
+  });
+  it('checks UUID generators in transitive helpers but allows tests and request tokens', async () => {
+    const root = await fixture('client-uuid-closure', {
+      'src/client/app/main.ts': "import { next } from '../helpers/identity'; export { next };",
+      'src/client/helpers/identity.ts': 'export const next = () => crypto.randomUUID();',
+      'src/client/app/token.ts':
+        'export const token = () => crypto.getRandomValues(new Uint8Array(16));',
+      'src/client/app/identity.test.ts': 'export const fixture = crypto.randomUUID();'
+    });
+    const violations = (await runBoundaryCheck(root)).violations.filter(
+      (v) => v.rule === 'client-uuid'
+    );
+    expect(violations.map((v) => v.file)).toEqual(['src/client/helpers/identity.ts']);
+  });
+  it.each(['import', 'import type', 'export type'])(
+    'rejects transitive engine dependencies through %s in replaceable model components',
+    async (form) => {
+      const root = await fixture('agent-separation', {
+        'packages/model-gateway/package.json': manifest('@keeco/model-gateway'),
+        'packages/model-gateway/src/index.ts': `${form} { RuntimeFact } from '../../helper/src/index.js';`,
+        'packages/helper/package.json': manifest('@keeco/helper'),
+        'packages/helper/src/index.ts':
+          "export type { RuntimeFact } from '../../agent-runtime/src/index.js';",
+        'packages/agent-runtime/package.json': manifest('@keeco/agent-runtime'),
+        'packages/agent-runtime/src/index.ts': 'export interface RuntimeFact { id: string }'
+      });
+      expect((await runBoundaryCheck(root)).violations).toContainEqual(
+        expect.objectContaining({ rule: 'agent-component-separation' })
+      );
+    }
+  );
+  it('permits components to share neutral model/context contracts without importing the engine', async () => {
+    const root = await fixture('agent-neutral-contracts', {
+      'packages/model-gateway/package.json': manifest('@keeco/model-gateway'),
+      'packages/model-gateway/src/index.ts':
+        "import type { ModelClient } from '../../agent-protocol/src/index.js'; export type Client = ModelClient;",
+      'packages/agent-context/package.json': manifest('@keeco/agent-context'),
+      'packages/agent-context/src/index.ts':
+        "export type { ModelClient } from '../../agent-protocol/src/index.js';",
+      'packages/agent-protocol/package.json': manifest('@keeco/agent-protocol'),
+      'packages/agent-protocol/src/index.ts': 'export interface ModelClient { id: string }'
+    });
+    expect(
+      (await runBoundaryCheck(root)).violations.filter(
+        (v) => v.rule === 'agent-component-separation'
+      )
+    ).toEqual([]);
+  });
   it('rejects retired product declarations, routes, writers and imports', async () => {
     const root = await fixture('retired-session-product', {
       'packages/product/src/owner.ts': 'export class AssistantSessionService {}',

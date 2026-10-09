@@ -108,6 +108,8 @@ export interface ModelCatalogFormProps<T extends object> {
   priceMode?: 'flat' | 'tiers';
   /** When set, only render these sections (for detail-page scoped edit). */
   sections?: readonly ModelCatalogFormSection[];
+  /** Steps or a surrounding editor may already label the active section. */
+  showSectionTitles?: boolean;
   /**
    * When true, render section fields only (parent owns the Ant Design Form).
    * Used by multi-step create pages.
@@ -243,6 +245,7 @@ export function ModelCatalogForm<T extends object>({
   onProviderChange,
   priceMode = 'flat',
   sections,
+  showSectionTitles = true,
   omitFormWrapper = false
 }: ModelCatalogFormProps<T>) {
   const catalogForm = form as unknown as FormInstance<ModelCatalogFormValues>;
@@ -267,7 +270,7 @@ export function ModelCatalogForm<T extends object>({
   const body = (
     <>
       {showSection('asset') ? (
-        <FormSection title="标准模型资产" compact>
+        <FormSection title={showSectionTitles ? '标准模型资产' : undefined} compact>
           <FormFull>
             <Form.Item
               label="标准模型资产"
@@ -337,7 +340,10 @@ export function ModelCatalogForm<T extends object>({
       ) : null}
 
       {showSection('channel') ? (
-        <FormSection title="渠道模型" description={configSubtitle}>
+        <FormSection
+          title={showSectionTitles ? '渠道模型' : undefined}
+          description={configSubtitle}
+        >
           <Form.Item
             label="供应商"
             name="providerId"
@@ -357,7 +363,7 @@ export function ModelCatalogForm<T extends object>({
                 noStyle
                 rules={[{ required: true, message: '请输入模型 ID' }]}
               >
-                <Input placeholder={upstreamModelIdPlaceholder} />
+                <Input aria-label={upstreamModelIdLabel} placeholder={upstreamModelIdPlaceholder} />
               </Form.Item>
               <Button loading={checkingModel} onClick={onCheckModel}>
                 验证
@@ -386,7 +392,7 @@ export function ModelCatalogForm<T extends object>({
 
       {showSection('pricing') && priceMode === 'tiers' ? (
         <FormSection
-          title="分段价格"
+          title={showSectionTitles ? '分段价格' : undefined}
           description="按输入与输出 Token 区间匹配价格；每组区间需连续，最后一档上限留空。"
           extra={
             <Form.Item
@@ -404,7 +410,8 @@ export function ModelCatalogForm<T extends object>({
               {(fields, { add, remove }) => {
                 const tiers =
                   (catalogForm.getFieldValue('priceTiers') as
-                    ModelCatalogPriceTierValues[] | undefined) ?? [];
+                    | ModelCatalogPriceTierValues[]
+                    | undefined) ?? [];
                 const last = tiers.at(-1);
                 const nextTier =
                   last?.maxOutputTokens != null
@@ -420,7 +427,9 @@ export function ModelCatalogForm<T extends object>({
                   <div className="model-catalog-price-tiers">
                     <ModelPriceTierEditor fields={fields} onRemove={remove} />
                     <Button
-                      type="dashed"
+                      type="text"
+                      style={{ justifySelf: 'start' }}
+                      title={cannotAppend ? '请先设置当前分段的输入或输出上限' : undefined}
                       icon={<Plus size={14} />}
                       disabled={cannotAppend}
                       onClick={() => add(nextTier)}
@@ -436,7 +445,7 @@ export function ModelCatalogForm<T extends object>({
       ) : null}
 
       {showSection('pricing') && priceMode === 'flat' ? (
-        <FormSection title="价格配置">
+        <FormSection title={showSectionTitles ? '价格配置' : undefined}>
           <PriceInput label="输入价格" priceName="inputPrice" unitName="inputPriceUnit" />
           <PriceInput label="输出价格" priceName="outputPrice" unitName="outputPriceUnit" />
           <PriceInput
@@ -493,13 +502,14 @@ function ModelPriceTierEditor({
   return (
     <div className="model-catalog-price-tier-list">
       {fields.map((field, index) => (
-        <Card
+        <section
           key={field.key}
-          size="small"
-          title={`价格分段 ${index + 1}`}
-          className="model-catalog-price-tier-card"
-          extra={
-            fields.length > 1 ? (
+          className="model-catalog-price-tier"
+          aria-label={`价格分段 ${index + 1}`}
+        >
+          <header className="model-catalog-price-tier-heading">
+            <strong>{`价格分段 ${index + 1}`}</strong>
+            {fields.length > 1 ? (
               <Button
                 type="text"
                 danger
@@ -507,9 +517,8 @@ function ModelPriceTierEditor({
                 icon={<Trash2 size={15} />}
                 onClick={() => onRemove(field.name)}
               />
-            ) : null
-          }
-        >
+            ) : null}
+          </header>
           <PriceTierGroup title="适用范围" columns={4}>
             <PriceTierNumberInput
               field={field}
@@ -586,7 +595,7 @@ function ModelPriceTierEditor({
               required
             />
           </PriceTierGroup>
-        </Card>
+        </section>
       ))}
     </div>
   );

@@ -69,6 +69,22 @@ afterEach(() => {
 });
 
 describe('enterprise and community catalog boundaries', () => {
+  it('keeps the consumer catalog free of upload and community governance forms', async () => {
+    vi.mocked(pluginMarketApi.listEnterpriseCatalog).mockResolvedValue({
+      items: [document('Office')],
+      nextCursor: ''
+    });
+    render(<EnterpriseCatalogSurface tenantId="tenant-a" canManage mode="browse" />, {
+      wrapper: wrapper()
+    });
+    await screen.findByText('Office');
+    expect(screen.queryByRole('region', { name: '上传企业插件' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '搜索社区' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '社区交接' })).toBeNull();
+    expect(pluginMarketApi.searchCommunity).not.toHaveBeenCalled();
+    expect(pluginMarketApi.listPluginSources).not.toHaveBeenCalled();
+  });
+
   it('filters and sorts the same catalog records in list and grid views', async () => {
     const bundled = document('Zulu');
     bundled.product.distributionSource = 'bundled';

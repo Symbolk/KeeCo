@@ -21,6 +21,9 @@ export type {
   RouteStatus
 } from './catalog/types.js';
 export { CatalogError } from './catalog/types.js';
+export type { ContextBudgetPolicy } from './context-budget.js';
+export { contextModelCapacityOf } from './context-budget.js';
+export { createAssemblyModelCapacity } from './assembly-capacity.js';
 export {
   ModelPublicationRevisionService,
   PgModelPublicationRevisionStore,
@@ -85,6 +88,7 @@ export {
   TenantScopeModelAccessPolicy,
   createBoundModelClient,
   createDatabaseModelClient,
+  validateAuthorizedModelBinding,
   resolveAuthorizedModel,
   resolveAuthorizedModelById
 } from './resolver.js';

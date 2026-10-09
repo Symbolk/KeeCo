@@ -696,7 +696,7 @@
   display: grid;
   place-items: center;
   color: #ffffff;
-  background: color-mix(in srgb, #0f172a 38%, transparent);
+  background: color-mix(in srgb, var(--tlaic-color-bg-layout, #0f172a) 38%, transparent);
 }
 
 .agent-home-attachment-actions {
@@ -707,7 +707,7 @@
   justify-content: flex-end;
   gap: 4px;
   padding: 4px;
-  background: color-mix(in srgb, #0f172a 42%, transparent);
+  background: color-mix(in srgb, var(--tlaic-color-bg-layout, #0f172a) 42%, transparent);
   opacity: 0;
   transition: opacity 0.15s ease;
 }
@@ -726,7 +726,7 @@
   padding: 0;
   color: #ffffff;
   cursor: pointer;
-  background: #111827;
+  background: var(--tlaic-color-bg-container, #111827);
   border: 0;
   border-radius: 999px;
 }
@@ -1639,7 +1639,7 @@
   place-items: center;
   color: var(--agent-home-blue);
   font-size: 10px;
-  font-weight: 720;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   background: color-mix(in srgb, var(--agent-home-blue) 10%, var(--app-surface, #ffffff));
   border: 1px solid color-mix(in srgb, var(--agent-home-blue) 14%, transparent);

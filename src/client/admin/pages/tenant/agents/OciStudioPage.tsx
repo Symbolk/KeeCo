@@ -122,11 +122,11 @@ interface AuthorizationValues {
   pinned: boolean;
 }
 
-const journey: Array<{ key: OciStudioStep; title: string; content: string }> = [
-  { key: 'source', title: '选择镜像', content: '来源与基本信息' },
-  { key: 'configuration', title: '配置', content: '文件、变量与运行定义' },
-  { key: 'release', title: '发布', content: '版本与发布通道' },
-  { key: 'operations', title: '授权与安装', content: '范围、参数与运行验证' }
+const journey: Array<{ key: OciStudioStep; title: string }> = [
+  { key: 'source', title: '选择镜像' },
+  { key: 'configuration', title: '配置' },
+  { key: 'release', title: '发布' },
+  { key: 'operations', title: '授权安装' }
 ];
 
 const statusLabels: Record<string, string> = {
@@ -757,7 +757,7 @@ export default function OciStudioPage() {
             className="agent-import-studio-journey"
             type="navigation"
             size="small"
-            responsive
+            responsive={false}
             current={journey.findIndex((item) => item.key === step)}
             onChange={(index) => {
               const target = journey[index];
@@ -765,7 +765,6 @@ export default function OciStudioPage() {
             }}
             items={journey.map((item) => ({
               title: item.title,
-              content: item.content,
               disabled: !stepAvailable(item.key)
             }))}
           />

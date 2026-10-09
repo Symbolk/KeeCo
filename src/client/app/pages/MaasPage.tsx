@@ -1,3 +1,5 @@
+import { MarketDetailLayout } from './MarketDetailLayout';
+import { useModelReferenceRevision } from '@tlaic/shared/hooks/useCommunityModelHub';
 import { ProCard } from '@ant-design/pro-components';
 import {
   Alert,
@@ -17,6 +19,7 @@ import {
   Space,
   Spin,
   Tag,
+  Tabs,
   Tooltip,
   Typography,
   type FormInstance
@@ -36,7 +39,7 @@ import {
 } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useLocation } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   apiBaseUrl as getApiBaseUrl,
   type ApiError,
@@ -221,7 +224,7 @@ interface ModelFormValues extends ModelCatalogFormValues {
 
 const MODEL_CATALOG_PAGE_SIZE = 12;
 
-export type MaasPageView = 'catalog' | 'personal';
+export type MaasPageView = 'catalog' | 'personal' | 'detail';
 
 interface MaasPageProps {
   view?: MaasPageView;
@@ -233,7 +236,9 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
   const routeGraphDrawerWidth = useResponsiveDrawerWidth('72vw');
   const { message, modal } = App.useApp();
   const location = useLocation();
+  const navigate = useNavigate();
   const { t } = useTranslation();
+  const modelHubRevision = useModelReferenceRevision();
   const signedIn = useSignedIn();
   const selfModels = useSelfModels({ enabled: signedIn });
   const selfMaasProviders = useSelfMaasProviders({ enabled: signedIn });
@@ -301,7 +306,7 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
           ...provider.baseUrls
         ].join(' ')
       })),
-    []
+    [modelHubRevision]
   );
   const modelMatchesSearch = useMemo(() => {
     const keyword = deferredSearch.trim().toLowerCase();
@@ -872,6 +877,125 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
     return <BrandLoading />;
   }
 
+  if (view === 'detail') {
+    const selectedId = new URLSearchParams(location.search).get('id');
+    const model = allModels.find((item) => item.id === selectedId);
+    const reference = model ? maasModelReference(model) : undefined;
+    return (
+      <ProPageContainer className="market-skill-detail-page" scrollable>
+        <div className="market-skill-detail-shell">
+          <QueryState
+            data={model}
+            isLoading={modelLoading || mineModelLoading}
+            error={modelQueryError}
+            isEmpty={(item) => !item}
+            emptyDescription="没有找到该模型"
+            onRetry={retryModelQueries}
+          >
+            {(item) => (
+              <MarketDetailLayout
+                name={item.displayName}
+                icon={
+                  <MaasBrandLogo
+                    label={modelLogoLabel(item)}
+                    candidates={modelLogoCandidates(item, reference)}
+                    className="maas-detail-logo"
+                  />
+                }
+                description={modelDescription(item, reference)}
+                tags={modelCardPluginTags(item, reference)}
+                status={item.status === 'enabled' ? '可调用' : '已停用'}
+                onBack={() => navigate('/market/models', { replace: true })}
+                backLabel="返回模型目录"
+                facts={[
+                  { label: '发布者', value: resolveModelAuthor(item, reference).label },
+                  ...(item.providerName && item.providerName !== item.providerId
+                    ? [{ label: '供应商', value: item.providerName }]
+                    : []),
+                  { label: '来源', value: item.scope === 'personal' ? '个人接入' : '工作区授权' },
+                  { label: '上下文', value: formatContextLength(item.contextLength) },
+                  {
+                    label: '最大输出',
+                    value: item.maxOutputTokens
+                      ? formatPreciseTokenWindow(item.maxOutputTokens)
+                      : '未公布'
+                  }
+                ]}
+                actions={
+                  <Button type="text" href={modelDocumentationHref(item)}>
+                    模型文档
+                  </Button>
+                }
+              >
+                <Tabs
+                  className="market-skill-product-tabs"
+                  items={[
+                    {
+                      key: 'overview',
+                      label: '介绍',
+                      children: (
+                        <div className="market-skill-overview resource-markdown">
+                          <h2>使用方式</h2>
+                          <p>
+                            在会话的模型选择器中选择此模型；通过 API 使用时，请使用下方模型标识。
+                          </p>
+                          <Text copyable={{ text: item.modelId }}>{item.modelId}</Text>
+                          <h2>能力</h2>
+                          <p>
+                            {modelCardPluginTags(item, reference).join('、') || '未提供能力标签'}
+                          </p>
+                        </div>
+                      )
+                    },
+                    {
+                      key: 'pricing',
+                      label: '价格与限制',
+                      children: (
+                        <div className="market-skill-overview resource-markdown">
+                          <Descriptions
+                            column={1}
+                            items={[
+                              {
+                                key: 'input',
+                                label: '输入价格',
+                                children: formatModelTokenPrice(
+                                  item.inputPriceCentsPer1k,
+                                  item.currency
+                                )
+                              },
+                              {
+                                key: 'output',
+                                label: '输出价格',
+                                children: formatModelTokenPrice(
+                                  item.outputPriceCentsPer1k,
+                                  item.currency
+                                )
+                              },
+                              {
+                                key: 'rpm',
+                                label: '每分钟请求',
+                                children: item.rpmLimit ?? '未设置'
+                              },
+                              {
+                                key: 'tpm',
+                                label: '每分钟 Token',
+                                children: item.tpmLimit ?? '未设置'
+                              }
+                            ]}
+                          />
+                        </div>
+                      )
+                    }
+                  ]}
+                />
+              </MarketDetailLayout>
+            )}
+          </QueryState>
+        </div>
+      </ProPageContainer>
+    );
+  }
+
   const sharedOverlays = (
     <>
       <ProviderModal
@@ -1128,7 +1252,9 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
                                     model={model}
                                     models={allModels}
                                     onOpenDetails={() =>
-                                      window.location.assign(modelDocumentationHref(model))
+                                      navigate(
+                                        `/market/models/detail?id=${encodeURIComponent(model.id)}`
+                                      )
                                     }
                                   />
                                 </Col>
@@ -1492,13 +1618,7 @@ function ModelCatalogCard({
   const reference = maasModelReference(model);
   const display = modelhubDisplayMeta(model, models);
   const author = resolveModelAuthor(model, reference);
-  const providerLabel = modelProviderLabel(model, reference) || model.providerName;
-  const provider = /^[A-Za-z0-9]{12,}$/.test(providerLabel) ? '未标注' : providerLabel;
   const context = formatContextLength(model.contextLength);
-  const maxOutputTokens =
-    model.maxOutputTokens ?? parseTokenWindow(reference?.maxOutputTokens) ?? null;
-  const maxOutput =
-    maxOutputTokens && maxOutputTokens > 0 ? formatPreciseTokenWindow(maxOutputTokens) : null;
   const inputPrice = formatModelTokenPrice(model.inputPriceCentsPer1k, model.currency);
   const outputPrice = formatModelTokenPrice(model.outputPriceCentsPer1k, model.currency);
   return (
@@ -1523,29 +1643,7 @@ function ModelCatalogCard({
           ...modelCardPluginTags(model, reference)
         ],
         status: model.status === 'enabled' ? '可调用' : '已停用',
-        meta: (
-          <>
-            <span
-              className="maas-model-id"
-              onClick={(event) => event.stopPropagation()}
-              onKeyDown={(event) => event.stopPropagation()}
-            >
-              <Text
-                className="maas-model-subtitle"
-                type="secondary"
-                copyable={{ text: model.modelId, tooltips: ['复制模型 ID', '已复制'] }}
-              >
-                {model.modelId}
-              </Text>
-            </span>
-            <span>输入：{inputPrice}</span>
-            <span>输出：{outputPrice}</span>
-            <span>{context} 上下文</span>
-            {maxOutput ? <span>{maxOutput} 最大输出</span> : null}
-            <span>作者：{author.label}</span>
-            <span>供应商：{provider}</span>
-          </>
-        )
+        meta: `${context} 上下文 · 输入 ${inputPrice} · 输出 ${outputPrice}`
       }}
       onOpen={onOpenDetails}
     />
@@ -2182,15 +2280,6 @@ function resolveModelAuthor(
   }
 
   return { id: 'other', label: rawLabel || '其他' };
-}
-
-function modelProviderLabel(model: MaasModel, reference?: ModelReference) {
-  const referenceProvider = reference ? getModelReferenceProvider(reference) : undefined;
-  return firstMeaningfulModelLabel(
-    referenceProvider?.name,
-    referenceProvider?.company,
-    model.providerName
-  );
 }
 
 function firstMeaningfulModelLabel(...values: Array<string | undefined>) {

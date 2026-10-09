@@ -212,7 +212,7 @@ describe('MarketPluginDetailPage', () => {
     expect(screen.getByRole('heading', { name: '客户查询' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '客户查询' })).toBeTruthy();
     expect(screen.getByText('协作中查找客户资料。')).toBeTruthy();
-    expect(screen.getByText('获取与状态')).toBeTruthy();
+    expect(screen.getByRole('complementary', { name: '使用与来源' })).toBeTruthy();
     expect(screen.getByText(/Enterprise data/)).toBeTruthy();
     expect(screen.getByText('远程服务')).toBeTruthy();
     expect(screen.getByRole('tab', { name: '介绍' })).toBeTruthy();
@@ -341,6 +341,8 @@ describe('MarketPluginDetailPage', () => {
       'runtime-operation',
       expect.any(AbortSignal)
     );
+    expect(screen.getByRole('tab', { name: '介绍' })).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '能力与权限' })).toBeTruthy();
     expect(screen.queryByText('远程服务已绑定。')).toBeNull();
     expect(screen.queryByRole('form', { name: '绑定远程服务' })).toBeNull();
   });

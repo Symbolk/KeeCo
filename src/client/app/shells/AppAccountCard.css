@@ -92,7 +92,7 @@
   overflow: hidden;
   color: var(--app-heading, #0f172a);
   font-size: 18px;
-  font-weight: 720;
+  font-weight: 600;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;

@@ -24,8 +24,6 @@
 
 .skills-hub-grid {
   display: grid;
-  grid-template-columns: 1fr;
-  gap: 20px;
 }
 
 @media (min-width: 576px) {

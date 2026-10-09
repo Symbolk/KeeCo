@@ -70,7 +70,7 @@
   padding: 4px 8px;
   color: var(--admin-ui-blue);
   font-size: 12px;
-  font-weight: 780;
+  font-weight: 600;
   background: transparent;
   border: 0;
   border-radius: 6px;
@@ -112,13 +112,13 @@
 .tenant-risk-summary-footer strong {
   color: var(--admin-ui-heading);
   font-size: 16px;
-  font-weight: 840;
+  font-weight: 600;
 }
 
 .tenant-risk-summary-footer small {
   color: var(--admin-ui-muted);
   font-size: 11px;
-  font-weight: 720;
+  font-weight: 600;
 }
 
 .center-overview-bottom-grid {
@@ -171,7 +171,7 @@
 .center-health-status-copy strong {
   color: var(--admin-ui-heading);
   font-size: 18px;
-  font-weight: 840;
+  font-weight: 600;
 }
 
 .center-health-status-dot {
@@ -225,7 +225,7 @@
   overflow: hidden;
   color: #34445f;
   font-size: 12px;
-  font-weight: 720;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
   background: rgba(248, 251, 255, 0.88);
@@ -234,7 +234,7 @@
 }
 
 .theme-dark .tenant-health-reasons span {
-  color: #cbd5e1;
+  color: var(--tlaic-color-text-body, #cbd5e1);
   background: rgba(21, 24, 41, 0.92);
   border-color: rgba(92, 110, 146, 0.34);
 }
@@ -281,14 +281,14 @@
   margin: 4px 0 8px;
   color: var(--admin-ui-heading);
   font-size: 24px;
-  font-weight: 860;
+  font-weight: 600;
   line-height: 1.12;
 }
 
 .center-health-score .ant-progress-text strong {
   color: var(--admin-ui-heading);
   font-size: 28px;
-  font-weight: 860;
+  font-weight: 600;
 }
 
 .center-health-source-grid {
@@ -302,9 +302,10 @@
   min-width: 0;
   gap: 4px;
   padding: 12px;
-  background: var(--admin-color-bg-fill);
-  border: 1px solid var(--admin-color-split);
-  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--admin-color-split);
+  border-radius: 0;
 }
 
 .center-health-source-grid span {
@@ -322,7 +323,7 @@
   min-width: 0;
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .center-health-source-grid strong,
@@ -333,7 +334,7 @@
   overflow: hidden;
   color: var(--admin-ui-heading);
   font-size: 14px;
-  font-weight: 820;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -355,9 +356,10 @@
   padding: 12px;
   color: var(--admin-color-text-body);
   text-align: left;
-  background: var(--admin-color-bg-fill);
-  border: 1px solid var(--admin-color-split);
-  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--admin-color-split);
+  border-radius: 0;
 }
 
 .center-lifecycle-item {
@@ -410,7 +412,7 @@
 .tenant-lifecycle-badge em {
   font-size: 12px;
   font-style: normal;
-  font-weight: 860;
+  font-weight: 600;
 }
 
 .center-lifecycle-rail .center-lifecycle-item svg {
@@ -434,7 +436,7 @@
   place-items: center;
   color: var(--admin-ui-tone, var(--admin-ui-blue));
   font-size: 13px;
-  font-weight: 860;
+  font-weight: 600;
   background: color-mix(
     in srgb,
     var(--admin-ui-tone, var(--admin-ui-blue)) 12%,
@@ -480,7 +482,7 @@
 .center-governance-list strong {
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .center-lifecycle-item small,
@@ -581,7 +583,7 @@
 .center-activity-list strong {
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .center-activity-list small {
@@ -609,9 +611,10 @@
   padding: 10px 12px;
   color: var(--admin-color-text-body);
   text-align: left;
-  background: var(--admin-color-bg-fill);
-  border: 1px solid var(--admin-color-split);
-  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--admin-color-split);
+  border-radius: 0;
   cursor: pointer;
 }
 
@@ -664,7 +667,7 @@
   overflow: hidden;
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 820;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -672,7 +675,7 @@
 .tenant-audit-activity-title .ant-tag {
   flex: none;
   margin-inline-end: 0;
-  font-weight: 720;
+  font-weight: 600;
 }
 
 .tenant-audit-activity-main small {
@@ -704,7 +707,7 @@
 .tenant-audit-activity-meta strong {
   color: #34445f;
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .tenant-audit-activity-meta time {
@@ -719,14 +722,14 @@
 
 .theme-dark .tenant-risk-summary-footer span,
 .theme-dark .tenant-audit-activity-item {
-  color: #cbd5e1;
+  color: var(--tlaic-color-text-body, #cbd5e1);
   background: rgba(21, 24, 41, 0.92);
   border-color: rgba(92, 110, 146, 0.34);
 }
 
 .theme-dark .tenant-audit-activity-item:hover,
 .theme-dark .tenant-audit-activity-item:focus-visible {
-  color: #e2e8f0;
+  color: var(--tlaic-color-text-body, #e2e8f0);
   background: color-mix(in srgb, var(--admin-ui-tone, #528bff) 12%, #171c2e);
   border-color: color-mix(in srgb, var(--admin-ui-tone, #528bff) 30%, #2f3b57);
 }
@@ -738,9 +741,9 @@
 .theme-dark .tenant-audit-activity-main small,
 .theme-dark .tenant-audit-activity-meta time,
 .theme-dark .tenant-risk-summary-footer small {
-  color: #94a3b8;
+  color: var(--tlaic-color-text-tertiary, #94a3b8);
 }
 
 .theme-dark .tenant-audit-activity-meta strong {
-  color: #cbd5e1;
+  color: var(--tlaic-color-text-body, #cbd5e1);
 }

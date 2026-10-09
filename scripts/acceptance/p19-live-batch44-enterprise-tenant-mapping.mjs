@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 44 — the enterprise corp-tenant mapping for the
 // channel identity plane, exercised live over the assembled stack with a
 // real signed feishu event:

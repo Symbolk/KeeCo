@@ -45,10 +45,7 @@
   background: transparent;
 }
 
-.collaboration-memory-traces.collaboration-catalog-list .catalog-item__icon {
-  color: var(--app-primary, #e6174f);
-  background: var(--app-primary-soft, #fff0f4);
-}
+
 
 .collaboration-catalog-list .catalog-item__icon > .artifact-type-mark,
 .collaboration-catalog-list .catalog-item__icon > .artifact-mark-thumb,

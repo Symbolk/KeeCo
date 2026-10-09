@@ -92,8 +92,8 @@
   flex: 1 1 auto;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: var(--ant-border-radius-lg);
+  border: 0;
+  border-radius: 0;
   background: var(--ant-color-bg-container);
 }
 
@@ -121,33 +121,6 @@
 .agent-studio-toolbar .agent-workbench-title > div,
 .agent-workbench-topbar .agent-workbench-title > div {
   min-width: 0;
-}
-
-.agent-plugin-toolbar-title > div {
-  display: grid;
-  gap: 2px;
-}
-
-.agent-plugin-toolbar-title .ant-typography-secondary {
-  overflow: hidden;
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-plugin-toolbar-icon {
-  display: grid;
-  flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
-  place-items: center;
-  border-radius: 10px;
-  color: var(--ant-color-primary);
-  background: var(--ant-color-primary-bg);
-}
-
-.agent-plugin-composer-notice {
-  margin-bottom: 16px;
 }
 
 .agent-studio-workspace.ant-pro-card,
@@ -271,6 +244,10 @@
   background: transparent;
 }
 
+.agent-conversation-config {
+  container: agent-config / inline-size;
+}
+
 .agent-conversation-pane-header {
   display: flex;
   flex: none;
@@ -357,6 +334,22 @@
   white-space: nowrap;
 }
 
+@container agent-config (max-width: 600px) {
+  .agent-conversation-pane-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .agent-conversation-header-name-item,
+  .agent-conversation-header-actions {
+    flex-basis: 100%;
+  }
+
+  .agent-conversation-header-dirty {
+    margin-inline-end: auto;
+  }
+}
+
 .agent-conversation-form {
   display: block;
   width: 100%;
@@ -387,8 +380,8 @@
 
 .agent-studio-avatar-block {
   display: flex;
-  align-items: flex-start;
-  gap: 40px;
+  align-items: center;
+  gap: 12px;
   margin-bottom: 16px;
 }
 
@@ -452,20 +445,9 @@
 
 .agent-studio-avatar-library {
   display: grid;
-  flex: 1 1 auto;
-  grid-template-columns: repeat(auto-fill, minmax(36px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 8px;
-  min-width: 0;
-  max-height: 88px;
-  overflow: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
-
-.agent-studio-avatar-library::-webkit-scrollbar {
-  width: 0;
-  height: 0;
-  display: none;
+  width: min(280px, calc(100vw - 64px));
 }
 
 .agent-studio-avatar-library button {
@@ -514,9 +496,7 @@
   display: grid;
   gap: 0;
   margin: 8px 0 12px;
-  border: 1px solid var(--ant-color-border-secondary);
-  border-radius: var(--ant-border-radius);
-  background: var(--ant-color-bg-container);
+  border-top: 1px solid var(--ant-color-border-secondary);
 }
 
 .agent-plugin-config-header,
@@ -525,9 +505,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--ant-color-border-secondary);
-  background: var(--ant-color-fill-quaternary);
+  padding: 16px 0 4px;
 }
 
 /* The manifest draft section carries its own status tags and actions, so its
@@ -551,7 +529,7 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 14px 12px;
+  padding: 14px 0;
   border-bottom: 1px solid var(--ant-color-border-secondary);
 }
 
@@ -686,11 +664,9 @@
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 32px;
-  height: 32px;
-  color: var(--ant-color-primary);
-  background: var(--ant-color-primary-bg);
-  border-radius: var(--ant-border-radius);
+  width: 24px;
+  height: 24px;
+  color: var(--ant-color-text-secondary);
 }
 
 .agent-plugin-empty {
@@ -1344,9 +1320,7 @@
   height: 30px;
   align-items: center;
   justify-content: center;
-  border-radius: var(--ant-border-radius);
-  background: var(--ant-color-fill-quaternary);
-  color: var(--ant-color-primary);
+  color: var(--ant-color-text-secondary);
 }
 
 .agent-workbench-material .agent-workbench-material-copy {
@@ -4130,9 +4104,6 @@ html.theme-dark .agent-prompt-template-large-editor .cm-dropCursor {
   display: grid;
   width: 100%;
   gap: 8px;
-}
-
-.agent-workbench-source-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
@@ -4140,14 +4111,9 @@ html.theme-dark .agent-prompt-template-large-editor .cm-dropCursor {
   display: block;
   width: 100%;
   height: auto;
-  min-height: 72px;
-  padding: 11px 12px;
   border: 1px solid var(--ant-color-border-secondary) !important;
   border-radius: var(--ant-border-radius) !important;
   line-height: 1.4;
-}
-
-.agent-workbench-source-grid .ant-radio-button-wrapper {
   min-height: 148px;
   padding: 18px;
 }
@@ -4157,12 +4123,7 @@ html.theme-dark .agent-prompt-template-large-editor .cm-dropCursor {
 .agent-workbench-source-grid .ant-radio-button-label {
   display: grid;
   min-width: 0;
-  grid-template-columns: 20px minmax(0, 1fr);
   align-items: start;
-  gap: 8px;
-}
-
-.agent-workbench-source-grid .ant-radio-button-label {
   height: 100%;
   grid-template-columns: 40px minmax(0, 1fr);
   gap: 12px;
@@ -4216,10 +4177,6 @@ html.theme-dark .agent-prompt-template-large-editor .cm-dropCursor {
 
 .agent-workbench-source-grid strong {
   color: var(--ant-color-text);
-  font-size: 13px;
-}
-
-.agent-workbench-source-grid strong {
   font-size: 15px;
 }
 
@@ -4536,15 +4493,20 @@ html.theme-dark .agent-prompt-template-large-editor .cm-dropCursor {
   .agent-conversation-identity {
     grid-template-columns: minmax(0, 1fr);
   }
+}
 
-  .agent-studio-avatar-block {
-    flex-direction: column;
-    gap: 12px;
+@container agent-config (max-width: 600px) {
+  .agent-plugin-row {
+    display: grid;
+    grid-template-columns: 24px minmax(0, 1fr);
+    align-items: start;
+    gap: 8px 12px;
   }
 
-  .agent-plugin-row {
-    flex-direction: column;
-    align-items: stretch;
+  .agent-plugin-row > .ant-btn,
+  .agent-plugin-row > .agent-plugin-actions {
+    grid-column: 2;
+    justify-self: start;
   }
 }
 

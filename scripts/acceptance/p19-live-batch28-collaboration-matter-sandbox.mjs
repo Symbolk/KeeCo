@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 28 — the last nine pending-migration endpoints,
 // closing the migration ledger's pending set:
 //

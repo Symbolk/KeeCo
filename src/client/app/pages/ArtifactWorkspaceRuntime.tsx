@@ -1,4 +1,5 @@
-import { Alert, Button, Flex, Result } from 'antd';
+import { Button, Flex } from 'antd';
+import { ContentState } from '@tlaic/shared/ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { ResolvedExperienceSurface } from '@tlaic/shared/agent';
 import { createClientCorrelationToken, type AgentExecutionView } from '@tlaic/shared/api';
@@ -75,12 +76,12 @@ export function ArtifactWorkspaceRuntime({
 
   if (trigger.error && !current) {
     return (
-      <Result
-        status="error"
+      <ContentState
+        tone="error"
         title="无法打开智能体工作区"
-        subTitle={trigger.error.message}
-        extra={
-          <Button type="primary" onClick={retry}>
+        description={trigger.error.message}
+        actions={
+          <Button type="text" onClick={retry}>
             重试
           </Button>
         }
@@ -94,12 +95,12 @@ export function ArtifactWorkspaceRuntime({
 
   if (failedStatuses.has(status)) {
     return (
-      <Result
-        status="error"
+      <ContentState
+        tone="error"
         title="智能体工作区启动失败"
-        subTitle={current.failureCode || `AgentExecution ${status}`}
-        extra={
-          <Button type="primary" onClick={retry}>
+        description={current.failureCode || `AgentExecution ${status}`}
+        actions={
+          <Button type="text" onClick={retry}>
             重新启动
           </Button>
         }
@@ -109,12 +110,15 @@ export function ArtifactWorkspaceRuntime({
 
   if (result.error) {
     return (
-      <Alert
-        type="error"
-        showIcon
+      <ContentState
+        tone="error"
         title="工作区入口解析失败"
         description={result.error.message}
-        action={<Button onClick={() => void result.refetch()}>重试</Button>}
+        actions={
+          <Button type="text" onClick={() => void result.refetch()}>
+            重试
+          </Button>
+        }
       />
     );
   }
@@ -126,17 +130,21 @@ export function ArtifactWorkspaceRuntime({
   const workspace = resolveArtifactWorkspace(result.data.payload, surface);
   if (!workspace?.ok) {
     return (
-      <Result
-        status="error"
-        title="沙箱展示面不可用"
-        subTitle={workspace?.message || 'AgentExecution 未返回工作区 ServiceRoute。'}
-        extra={<Button onClick={() => void result.refetch()}>重新解析</Button>}
+      <ContentState
+        tone="error"
+        title="工作区页面不可用"
+        description={workspace?.message || '暂时无法获取工作区地址，请重新加载。'}
+        actions={
+          <Button type="text" onClick={() => void result.refetch()}>
+            重新解析
+          </Button>
+        }
       />
     );
   }
 
   return (
-    <Flex vertical style={{ minHeight: '100%', minWidth: 0, width: '100%' }}>
+    <Flex vertical style={{ flex: 1, minHeight: 0, minWidth: 0, width: '100%' }}>
       <WorkspaceSurfaceBody
         surface={surface}
         unifiedState="running"

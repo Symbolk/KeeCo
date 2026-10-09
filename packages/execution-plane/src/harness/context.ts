@@ -10,8 +10,283 @@
  */
 
 import type { Context } from '@keeco/cordis';
-import type { SystemPrompt } from '@keeco/harness/runtime/context';
-import type { AgentContextContributor } from '@keeco/agent-context';
+import type { AssembleContext, SystemPrompt } from '@keeco/harness/runtime/context';
+import type { AgentContextContributor, AgentReferenceRequest } from '@keeco/agent-context';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  projectReferenceAssembly,
+  readReferenceProjection,
+  validateReferenceAdoption,
+  referenceRequestFacts,
+  sessionContextTranscript,
+  sessionToolEvidence,
+  renderHistoryTranscript,
+  historyContentDigest,
+  ReferenceMaterialChangedError,
+  type AgentReferenceAssembly,
+  type AgentHistoryComposer,
+  type RunSessionContext,
+  type ModelToolSpec,
+  type RunStore,
+  type AgentReferenceComposer,
+  type RunRecord,
+  type ExecutionPrincipal
+} from '@keeco/agent-runtime';
+import type { ContextModelCapacity } from '@keeco/agent-protocol';
+
+/**
+ * Advisory capacity resolver for native history projections (four-module
+ * separation D-1/C-1): given the run's sealed model identity, resolve
+ * neutral window/output facts for the projection request. Resolution
+ * failures omit the field — dispatch re-checks the budget authoritatively.
+ * The optional `signal` propagates cancellation into cooperative resolvers;
+ * the caller additionally races every resolution against a total deadline.
+ */
+export type NativeCapacityResolver = (input: {
+  modelCatalogId: string;
+  principal: { tenantId: string; userId: string } | null;
+  signal?: AbortSignal;
+}) => Promise<ContextModelCapacity | null>;
+
+/** Total budget for one native advisory capacity resolution (review
+ * 2026-10-09 #4): optional facts may be omitted on timeout, but must never
+ * block assembly or outlive cancellation. */
+const NATIVE_CAPACITY_TIMEOUT_MS = 5_000;
+
+/**
+ * One bounded, cancellable advisory capacity resolution. Timeout, cancel
+ * and resolver failure all return null — the projection assembles without
+ * the optional facts and dispatch re-checks the budget authoritatively.
+ */
+export async function resolveNativeCapacity(
+  capacityOf: NativeCapacityResolver,
+  input: {
+    modelCatalogId: string;
+    principal: { tenantId: string; userId: string } | null;
+  },
+  signal: AbortSignal | undefined
+): Promise<ContextModelCapacity | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(
+    () => controller.abort(new Error('native_capacity_timed_out')),
+    NATIVE_CAPACITY_TIMEOUT_MS
+  );
+  timer.unref();
+  const bounded = AbortSignal.any([controller.signal, ...(signal ? [signal] : [])]);
+  let onAbort: (() => void) | undefined;
+  try {
+    return await Promise.race([
+      capacityOf({ ...input, signal: bounded }),
+      new Promise<never>((_resolve, reject) => {
+        onAbort = () =>
+          reject(
+            bounded.reason instanceof Error
+              ? bounded.reason
+              : new Error('native_capacity_resolution_aborted')
+          );
+        bounded.addEventListener('abort', onAbort, { once: true });
+        if (bounded.aborted) onAbort();
+      })
+    ]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+    if (onAbort) bounded.removeEventListener('abort', onAbort);
+  }
+}
+
+const previousReferenceValidators = new WeakMap<
+  object,
+  (previous: AgentReferenceAssembly, signal?: AbortSignal) => Promise<void>
+>();
+
+/** Only a live registered Composer may attest that an old source changed while
+ * still authorized. Persisted receipts or caller-added properties grant nothing. */
+export async function nativeReferenceRevisionSource(
+  current: readonly { kind: string; value: unknown }[] | undefined,
+  previous: unknown,
+  signal?: AbortSignal
+): Promise<string | null> {
+  if (!current || !Array.isArray(previous)) return null;
+  const selected = current.filter((entry) => entry.kind === 'keeco.references');
+  const prior = previous.filter((entry) => entry?.kind === 'keeco.references');
+  if (
+    selected.length !== 1 ||
+    prior.length !== 1 ||
+    !selected[0]!.value ||
+    typeof selected[0]!.value !== 'object'
+  )
+    return null;
+  const validate = previousReferenceValidators.get(selected[0]!.value);
+  if (!validate) return null;
+  try {
+    await validate(prior[0].value as AgentReferenceAssembly, signal);
+  } catch (error) {
+    if (error instanceof ReferenceMaterialChangedError) return error.sourceId;
+    throw error;
+  }
+  return null;
+}
+
+export interface NativeSessionHistoryContext {
+  assemble(input: {
+    runId: string;
+    snapshot: RunSessionContext;
+    tools: readonly ModelToolSpec[];
+    signal?: AbortSignal;
+  }): Promise<{
+    text: string;
+    evidence?: { kind: string; value: unknown };
+    validate(signal?: AbortSignal): Promise<void>;
+  }>;
+}
+
+/** Host-owned bridge: one shared history policy, with native data-section encoding only. */
+export function nativeSessionHistoryContext(
+  runs: Pick<RunStore, 'getRun' | 'revalidateSessionRun'>,
+  composer: AgentHistoryComposer,
+  timeoutMs = 10_000,
+  capacityOf?: NativeCapacityResolver
+): NativeSessionHistoryContext {
+  async function bounded<T>(
+    upstream: AbortSignal | undefined,
+    operation: (signal: AbortSignal) => Promise<T>
+  ): Promise<T> {
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, ...(upstream ? [upstream] : [])]);
+    signal.throwIfAborted();
+    const timer = setTimeout(
+      () => controller.abort(new Error('native_history_context_timed_out')),
+      timeoutMs
+    );
+    timer.unref();
+    let abort: (() => void) | undefined;
+    try {
+      return await Promise.race([
+        operation(signal),
+        new Promise<never>((_resolve, reject) => {
+          abort = () => reject(signal.reason);
+          signal.addEventListener('abort', abort, { once: true });
+          if (signal.aborted) abort();
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+      if (abort) signal.removeEventListener('abort', abort);
+    }
+  }
+  return {
+    assemble: (input) =>
+      bounded(input.signal, async (signal) => {
+        const snapshot = structuredClone(input.snapshot);
+        // The sealed identity rides the return value instead of closure
+        // assignment — control-flow analysis cannot narrow closure-written
+        // locals at the use site (review 2026-10-09 #1).
+        const current = async (active: AbortSignal) => {
+          active.throwIfAborted();
+          const run = await runs.getRun(input.runId);
+          if (
+            !run ||
+            run.id !== input.runId ||
+            run.status !== 'running' ||
+            !run.input.principal ||
+            !run.binding ||
+            !isDeepStrictEqual(run.input.principal, run.binding.principal) ||
+            run.input.principal.tenantId !== run.tenantId ||
+            run.input.principal.workspaceId !== run.workspaceId ||
+            !isDeepStrictEqual(run.input.sessionContext, snapshot) ||
+            !(await runs.revalidateSessionRun?.(run.id))?.ok
+          )
+            throw new Error('native_history_context_unauthorized');
+          active.throwIfAborted();
+          return {
+            facts: referenceRequestFacts({
+              runId: run.id,
+              principal: run.input.principal,
+              scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
+              sessionId: snapshot.sessionId,
+              ...(run.input.context ? { reference: run.input.context } : {})
+            }),
+            modelCatalogId: run.binding.model?.modelCatalogId ?? null,
+            principal: run.input.principal as ExecutionPrincipal
+          };
+        };
+        const sealed = await current(signal);
+        const facts = sealed.facts;
+        // D-1/C-1: advisory capacity facts from the sealed model identity,
+        // bounded and cancellable (review 2026-10-09 #4) — an optional fact
+        // never blocks the projection. Failure omits the field; dispatch
+        // re-checks the budget itself.
+        const capacity =
+          capacityOf && sealed.modelCatalogId
+            ? await resolveNativeCapacity(
+                capacityOf,
+                {
+                  modelCatalogId: sealed.modelCatalogId,
+                  principal: sealed.principal
+                    ? { tenantId: sealed.principal.tenantId, userId: sealed.principal.subject.id }
+                    : null
+                },
+                signal
+              )
+            : null;
+        const projected = await composer.projectHistory({
+          ...facts,
+          signal,
+          iteration: 0,
+          transcript: sessionContextTranscript(snapshot.sections),
+          historicalEvidence: sessionToolEvidence(snapshot.sections),
+          tools: input.tools,
+          ...(capacity ? { capacity } : {})
+        });
+        if (projected.compactedEntryCount && !projected.historyAdoption)
+          throw new Error('native_history_adoption_unavailable');
+        const text = projected.historyAdoption
+          ? renderHistoryTranscript(projected.transcript)
+          : JSON.stringify(snapshot.sections);
+        const adoption = projected.historyAdoption
+          ? { ...projected.historyAdoption, containerDigest: historyContentDigest(text) }
+          : undefined;
+        const inputValidators = await composer.validateInput?.({
+          ...facts,
+          transcript: projected.transcript,
+          signal
+        });
+        const validate = (dispatchSignal?: AbortSignal) =>
+          bounded(dispatchSignal, async (active) => {
+            if (!isDeepStrictEqual((await current(active)).facts, facts))
+              throw new Error('native_history_context_changed');
+            if (adoption)
+              await composer.validateHistory(
+                { ...facts, signal: active },
+                structuredClone(adoption)
+              );
+            await composer.validateInput?.(
+              { ...facts, transcript: projected.transcript, signal: active },
+              inputValidators
+            );
+            active.throwIfAborted();
+          });
+        await validate(signal);
+        return {
+          text,
+          validate,
+          ...(adoption
+            ? {
+                evidence: {
+                  kind: 'keeco.history',
+                  value: {
+                    strategyVersion: projected.strategyVersion,
+                    adoption
+                  }
+                }
+              }
+            : {})
+        };
+      })
+  };
+}
 
 /** Trust classification every contribution must declare (C09.2). */
 export type PromptSourceTrust =
@@ -45,7 +320,48 @@ export function registerTrustedSection(ctx: Context, input: TrustedSectionInput)
   });
 }
 
+/** Trusted host adapter; no identity is read from prompt text or model arguments. */
+export type ReferenceRequestResolver = (
+  context: AssembleContext,
+  signal: AbortSignal
+) => Promise<AgentReferenceRequest>;
+
+export function nativeReferenceRequest(
+  runFor: (input: { runtimeSessionId: string | null; signal: AbortSignal }) => Promise<RunRecord>
+): ReferenceRequestResolver {
+  return async (context, signal) => {
+    signal.throwIfAborted();
+    if (!context.agent || context.scope !== context.agent)
+      throw new Error('native_context_agent_required');
+    const run = await runFor({ runtimeSessionId: String(context.agent.id), signal });
+    signal.throwIfAborted();
+    if (
+      !run.binding ||
+      run.status !== 'running' ||
+      !run.input.principal ||
+      !isDeepStrictEqual(run.input.principal, run.binding.principal) ||
+      run.input.principal.tenantId !== run.tenantId ||
+      run.input.principal.workspaceId !== run.workspaceId
+    )
+      throw new Error('native_context_principal_required');
+    return {
+      runId: run.id,
+      principal: structuredClone(run.input.principal),
+      scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
+      ...(run.input.sessionContext ? { sessionId: run.input.sessionContext.sessionId } : {}),
+      ...(run.input.context ? { reference: structuredClone(run.input.context) } : {}),
+      signal
+    };
+  };
+}
+
 export interface ContributorOptions {
+  readonly evidenceFor?: (
+    request: AgentReferenceRequest,
+    text: string
+  ) => { kind: string; value: unknown };
+  /** Required for retrieval; diagnostics without a Run never recall personal data. */
+  readonly requestFor?: ReferenceRequestResolver;
   /** Cancellation and timeout for the retrieval (C09.8). */
   readonly timeoutMs?: number;
   /** Whether assembly fails when this required contributor fails (C09.8). */
@@ -63,50 +379,156 @@ export function registerReferenceContributor(
   contributor: AgentContextContributor,
   options: ContributorOptions = {}
 ): () => void {
-  // The native PromptContext.text contract is synchronous, so an async
-  // contributor rides a refresh cache: registration (and every prompt
-  // registry change) starts a retrieval under timeout/cancellation policy;
-  // assembly reads the latest cached value. Required contributors surface
-  // their failure through the refresh error sink (never a silent empty).
-  let cached = '';
-  let refreshError: string | null = null;
-  const refresh = (signal?: AbortSignal): void => {
-    void (async () => {
-      const timeoutMs = options.timeoutMs ?? 5_000;
-      const timeout = AbortSignal.timeout(timeoutMs);
-      const effective = signal ? AbortSignal.any([signal, timeout]) : timeout;
-      try {
-        cached = (await contributor.contribute({ signal: effective } as never)) ?? '';
-        refreshError = null;
-      } catch (error) {
-        // The failure lands in the refresh error sink and surfaces through the
-        // contributor's contract: a required one fails assembly at read time,
-        // an optional one contributes nothing. The refresh rides a void IIFE,
-        // so rethrowing here could only leak an unhandled rejection.
-        refreshError = String(error);
-        ctx.logger.warn(
-          options.required
-            ? `context contributor ${contributor.id} (v${contributor.version}) refresh failed; required assemblies fail until it recovers: ${String(error)}`
-            : `context contributor ${contributor.id} (v${contributor.version}) refresh failed and was skipped: ${String(error)}`
-        );
-      }
-    })();
-  };
-  refresh();
-  const disposeChangeListener = ctx.on('system-prompt/change', () => refresh());
-  const systemPromptDispose = systemPrompt(ctx).context({
+  const lifetime = new AbortController();
+  const dispose = systemPrompt(ctx).context({
     name: `keeco-context:${contributor.id}`,
     order: contributor.order ?? 5000,
-    text: () => {
-      if (refreshError && options.required)
-        throw new Error(`required context contributor ${contributor.id} failed: ${refreshError}`);
-      return cached;
+    interpolate: false,
+    text: async (assembly) => {
+      const deadline = new AbortController();
+      const signal = AbortSignal.any([
+        lifetime.signal,
+        deadline.signal,
+        ...(assembly.signal ? [assembly.signal] : [])
+      ]);
+      const timer = setTimeout(
+        () => deadline.abort(new Error('Context retrieval timed out')),
+        options.timeoutMs ?? 5_000
+      );
+      let onAbort: (() => void) | undefined;
+      try {
+        signal.throwIfAborted();
+        const cancelled = new Promise<never>((_resolve, reject) => {
+          onAbort = () => reject(signal.reason);
+          signal.addEventListener('abort', onAbort, { once: true });
+        });
+        return await Promise.race([
+          cancelled,
+          (async () => {
+            if (!options.requestFor) throw new Error('native_context_request_resolver_required');
+            const request = await options.requestFor(assembly, signal);
+            signal.throwIfAborted();
+            const text = await contributor.contribute({ ...request, signal });
+            signal.throwIfAborted();
+            const content = text ?? '';
+            return {
+              text: content,
+              ...(options.evidenceFor ? { evidence: options.evidenceFor(request, content) } : {}),
+              validate: async (dispatchSignal?: AbortSignal) => {
+                lifetime.signal.throwIfAborted();
+                const active = AbortSignal.any([
+                  lifetime.signal,
+                  ...(dispatchSignal ? [dispatchSignal] : [])
+                ]);
+                await contributor.validate?.({ ...request, signal: active }, content);
+                active.throwIfAborted();
+              }
+            };
+          })()
+        ]);
+      } catch (error) {
+        // Cancellation/disposal ends this assembly even for optional sources.
+        assembly.signal?.throwIfAborted();
+        lifetime.signal.throwIfAborted();
+        const reason =
+          error instanceof Error && error.message
+            ? error.message.slice(0, 200)
+            : 'context contributor failed';
+        ctx.logger.warn(
+          `context contributor ${contributor.id} (v${contributor.version}) failed; ${options.required ? 'required assembly refused' : 'reference skipped'}`
+        );
+        if (options.required)
+          throw new Error(`required context contributor ${contributor.id} failed`, {
+            cause: error
+          });
+        // C-2: an optional skip is never a silent empty contribution — the
+        // exclusion rides the assembly evidence alongside the diagnostics.
+        return {
+          text: '',
+          evidence: {
+            kind: 'keeco.context-exclusions',
+            value: { source: contributor.id, reason }
+          }
+        };
+      } finally {
+        clearTimeout(timer);
+        if (onAbort) signal.removeEventListener('abort', onAbort);
+      }
     }
   });
-  return () => {
-    disposeChangeListener();
-    return systemPromptDispose;
-  };
+  return ctx.effect(
+    () => () => {
+      lifetime.abort(new Error('Context contributor released'));
+      dispose();
+    },
+    `context-retrieval:${contributor.id}`
+  );
+}
+
+/** One native registration consumes the same retrieval port as ordinary execution. */
+export function registerReferenceComposer(
+  ctx: Context,
+  composer: AgentReferenceComposer,
+  options: ContributorOptions = {}
+): () => void {
+  return registerReferenceContributor(
+    ctx,
+    {
+      id: 'references',
+      version: 'agent-references-v1',
+      order: -100,
+      contribute: async (request) => {
+        const facts = referenceRequestFacts(request);
+        const assembled = await composer.assembleReferences({
+          ...referenceRequestFacts(facts),
+          ...(request.signal ? { signal: request.signal } : {})
+        });
+        return projectReferenceAssembly(facts, assembled)
+          .transcript.map((entry) => entry.content)
+          .join('\n\n');
+      },
+      validate: async (request, content) => {
+        await validateReferenceAdoption(
+          composer,
+          request,
+          readReferenceProjection(request, content)
+        );
+      }
+    },
+    {
+      ...options,
+      evidenceFor: (request, content) => {
+        const value = readReferenceProjection(request, content);
+        previousReferenceValidators.set(value, async (previous, signal) => {
+          const active = AbortSignal.any([
+            AbortSignal.timeout(options.timeoutMs ?? 5000),
+            ...(request.signal ? [request.signal] : []),
+            ...(signal ? [signal] : [])
+          ]);
+          active.throwIfAborted();
+          let abort: (() => void) | undefined;
+          try {
+            await Promise.race([
+              validateReferenceAdoption(
+                composer,
+                { ...referenceRequestFacts(request), signal: active },
+                previous
+              ),
+              new Promise<never>((_resolve, reject) => {
+                abort = () => reject(active.reason);
+                active.addEventListener('abort', abort, { once: true });
+                if (active.aborted) abort();
+              })
+            ]);
+            active.throwIfAborted();
+          } finally {
+            if (abort) active.removeEventListener('abort', abort);
+          }
+        });
+        return { kind: 'keeco.references', value };
+      }
+    }
+  );
 }
 
 /** Register a native variable projection (e.g. run identity fields). */
@@ -122,7 +544,8 @@ export function registerVariable(
 
 /**
  * Budget facts for one assembly (C09.6): every consumer of an assembly
- * records what consumed the budget so truncation decisions are attributable.
+ * records selected text/schema UTF-8 bytes. Excludes framing, tool names and
+ * provider encoding; not actual token usage.
  */
 export interface AssemblyBudgetFacts {
   readonly sectionsBytes: number;
@@ -139,10 +562,19 @@ export function measureAssembly(assembly: {
     readonly description: string;
   }[];
 }): AssemblyBudgetFacts {
-  const sectionsBytes = assembly.sections.reduce((sum, section) => sum + section.text.length, 0);
-  const contextsBytes = assembly.contexts.reduce((sum, context) => sum + context.text.length, 0);
+  const sectionsBytes = assembly.sections.reduce(
+    (sum, section) => sum + Buffer.byteLength(section.text, 'utf8'),
+    0
+  );
+  const contextsBytes = assembly.contexts.reduce(
+    (sum, context) => sum + Buffer.byteLength(context.text, 'utf8'),
+    0
+  );
   const toolsBytes = assembly.tools.reduce(
-    (sum, tool) => sum + tool.description.length + JSON.stringify(tool.parameters ?? {}).length,
+    (sum, tool) =>
+      sum +
+      Buffer.byteLength(tool.description, 'utf8') +
+      Buffer.byteLength(JSON.stringify(tool.parameters ?? {}), 'utf8'),
     0
   );
   return {
@@ -162,6 +594,13 @@ function systemPrompt(ctx: Context): SystemPrompt {
 /** One process-level context contribution registered onto a generation. */
 export type GenerationContextEntry =
   | {
+      readonly kind: 'references';
+      readonly composer: AgentReferenceComposer;
+      readonly requestFor: ReferenceRequestResolver;
+      readonly timeoutMs?: number;
+      readonly required?: boolean;
+    }
+  | {
       readonly kind: 'trusted-section';
       readonly name: string;
       readonly order: number;
@@ -171,6 +610,7 @@ export type GenerationContextEntry =
   | {
       readonly kind: 'reference';
       readonly contributor: AgentContextContributor;
+      readonly requestFor?: ReferenceRequestResolver;
       readonly timeoutMs?: number;
       readonly required?: boolean;
     };
@@ -200,9 +640,18 @@ export function registerGenerationContextEntries(
           text: entry.text
         })
       );
+    } else if (entry.kind === 'references') {
+      disposers.push(
+        registerReferenceComposer(ctx, entry.composer, {
+          requestFor: entry.requestFor,
+          ...(entry.timeoutMs !== undefined ? { timeoutMs: entry.timeoutMs } : {}),
+          ...(entry.required !== undefined ? { required: entry.required } : {})
+        })
+      );
     } else {
       disposers.push(
         registerReferenceContributor(ctx, entry.contributor, {
+          ...(entry.requestFor ? { requestFor: entry.requestFor } : {}),
           ...(entry.timeoutMs !== undefined ? { timeoutMs: entry.timeoutMs } : {}),
           ...(entry.required !== undefined ? { required: entry.required } : {})
         })

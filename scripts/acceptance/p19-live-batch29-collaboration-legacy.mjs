@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 29 — the ten legacy collaboration read/membership
 // endpoints over the assembled stack, driven by a real collaboration with
 // a real message and a real submitted run:

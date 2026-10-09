@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 14 — five self-service surfaces over the assembled
 // stack:
 //

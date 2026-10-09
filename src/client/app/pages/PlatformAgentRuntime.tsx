@@ -1,6 +1,6 @@
-import { Alert, Button, Card, Flex, Input, Tag, Typography } from 'antd';
-import { LockKeyhole, Play, PlugZap, RefreshCcw, Unplug } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { Alert, Button, Flex, Input, Tag, Typography } from 'antd';
+import { Play, Unplug } from 'lucide-react';
+import { useState } from 'react';
 import type { ResolvedExperienceSurface } from '@tlaic/shared/agent';
 import {
   useAgentExecution,
@@ -124,18 +124,14 @@ export function PlatformAgentRuntime({
 
   return (
     <Flex vertical gap={16} className="platform-agent-runtime">
-      <Card className="platform-agent-runtime__card" variant="outlined">
+      <section className="platform-agent-runtime__input" aria-label={title}>
         <Flex vertical gap={16}>
           <div>
             <Flex align="center" gap={8} wrap="wrap">
               <Title level={4} style={{ margin: 0 }}>
                 {title}
               </Title>
-              <Tag color="blue">平台原生</Tag>
             </Flex>
-            <Paragraph type="secondary" style={{ margin: '8px 0 0' }}>
-              这次协作先使用已经装好的插件；进入排队或等待时，可插拔插件会开放“插入、拔下、替换”。
-            </Paragraph>
           </div>
 
           <Input.TextArea
@@ -147,10 +143,15 @@ export function PlatformAgentRuntime({
           />
 
           <Flex justify="space-between" align="center" gap={12} wrap="wrap">
-            <Text type="secondary">插件变更只影响本次协作，不会改动制作中的智能体。</Text>
+            <Text type="secondary">插件仅用于本次运行</Text>
             <Flex gap={8}>
               {running && current ? (
-                <Button danger loading={cancel.isPending} onClick={() => void cancelExecution()}>
+                <Button
+                  type="text"
+                  danger
+                  loading={cancel.isPending}
+                  onClick={() => void cancelExecution()}
+                >
                   取消执行
                 </Button>
               ) : null}
@@ -166,7 +167,7 @@ export function PlatformAgentRuntime({
             </Flex>
           </Flex>
         </Flex>
-      </Card>
+      </section>
 
       {trigger.error ? (
         <Alert type="error" showIcon title="执行提交失败" description={trigger.error.message} />
@@ -177,22 +178,16 @@ export function PlatformAgentRuntime({
       ) : null}
 
       {current ? (
-        <Alert
-          type={
-            status === 'succeeded'
-              ? 'success'
-              : terminalFailure
-                ? 'error'
-                : cancelled
-                  ? 'warning'
-                  : 'info'
-          }
-          showIcon
-          title={
-            status === 'succeeded'
+        <div
+          className="platform-agent-runtime__status"
+          role="status"
+          data-tone={terminalFailure ? 'error' : status === 'succeeded' ? 'success' : 'default'}
+        >
+          <strong>
+            {status === 'succeeded'
               ? '执行成功'
               : status === 'dead_letter'
-                ? '执行进入死信'
+                ? '执行未完成'
                 : status === 'failed'
                   ? '执行失败'
                   : status === 'waiting'
@@ -201,42 +196,60 @@ export function PlatformAgentRuntime({
                       ? '正在停止执行'
                       : cancelled
                         ? '执行已取消'
-                        : '执行中'
-          }
-          description={
-            terminalFailure
-              ? current.failureCode || 'Runtime Engine 返回失败状态。'
-              : `Execution ${current.id} · ${status}`
-          }
+                        : status === 'queued'
+                          ? '正在排队'
+                          : '执行中'}
+          </strong>
+          {terminalFailure ? (
+            <Text type="secondary">{current.failureCode || '本次执行失败，请稍后重试。'}</Text>
+          ) : null}
+        </div>
+      ) : null}
+
+      {result.error ? (
+        <Alert type="warning" showIcon title="结果读取失败" description={result.error.message} />
+      ) : null}
+
+      {status === 'succeeded' && result.data && artifactWorkspace?.ok ? (
+        <WorkspaceSurfaceBody
+          surface={surface}
+          unifiedState="running"
+          stableUrl={artifactWorkspace.stableUrl}
+          embeddedUrl={artifactWorkspace.embeddedUrl}
+          desiredRunning
+          onActivity={() => execution.refetch()}
+          onRetry={() => void result.refetch()}
         />
       ) : null}
 
-      {plugins.data ? (
-        <Card
-          className="platform-agent-runtime__plugins"
-          title="本次协作的插件插槽"
-          variant="outlined"
-        >
-          <Paragraph type="secondary" className="platform-agent-runtime__plugin-guide">
-            协作骨架在本次协作中保持稳定；可插拔扩展可以在安全暂停时插入、拔下或替换。
-          </Paragraph>
-          <div className="platform-agent-runtime__plug-story" aria-label="本次协作的插件变化">
-            <RuntimeStoryStep
-              icon={<LockKeyhole size={16} />}
-              title="已装好的骨架"
-              detail="持续服务本次协作"
-            />
-            <RuntimeStoryStep
-              icon={<PlugZap size={16} />}
-              title="需要时插入"
-              detail="排队或等待时操作"
-            />
-            <RuntimeStoryStep
-              icon={<RefreshCcw size={16} />}
-              title="不用就拔下或替换"
-              detail="一次完成，不留半成品"
-            />
-          </div>
+      {status === 'succeeded' && result.data && artifactWorkspace && !artifactWorkspace.ok ? (
+        <Alert
+          type="error"
+          showIcon
+          title="沙箱展示面不可用"
+          description={artifactWorkspace.message}
+        />
+      ) : null}
+
+      {status === 'succeeded' && result.data && artifactWorkspace === null ? (
+        <section className="platform-agent-runtime__result" aria-label="执行结果">
+          <h2>执行结果</h2>
+          <Flex vertical gap={12}>
+            <pre className="platform-agent-runtime__output">
+              {readablePayload(result.data.payload)}
+            </pre>
+          </Flex>
+        </section>
+      ) : null}
+
+      {plugins.data && (running || plugins.data.items.length > 0) ? (
+        <section className="platform-agent-runtime__plugins" aria-label="本次运行的插件">
+          <h2>本次运行的插件</h2>
+          {running ? (
+            <Paragraph type="secondary" className="platform-agent-runtime__plugin-guide">
+              排队或等待时可以添加、移除或替换插件。
+            </Paragraph>
+          ) : null}
           {pluginActionMessage ? (
             <Alert
               className="platform-agent-runtime__plugin-success"
@@ -257,7 +270,7 @@ export function PlatformAgentRuntime({
                           <Text strong>{plugin.name}</Text>
                           <Tag>{runtimePluginClassification(plugin)}</Tag>
                           <Tag color={plugin.removable ? 'purple' : 'default'}>
-                            {plugin.removable ? '本次插入' : '协作骨架'}
+                            {plugin.removable ? '本次添加' : '内置'}
                           </Tag>
                         </Flex>
                         <Paragraph
@@ -302,6 +315,7 @@ export function PlatformAgentRuntime({
                             </select>
                             <Button
                               size="small"
+                              type="text"
                               icon={<Unplug size={14} />}
                               aria-label={`拔下${plugin.name}`}
                               disabled={revisePlugins.isPending}
@@ -330,12 +344,10 @@ export function PlatformAgentRuntime({
           ) : (
             <Text type="secondary">本次协作还没有可显示的插件。</Text>
           )}
-          {plugins.data.availableItems.length > 0 ? (
+          {running && plugins.data.availableItems.length > 0 ? (
             <Flex vertical gap={10} className="platform-agent-runtime__available">
               <Text strong>待接入插件</Text>
-              <Text type="secondary">
-                这里只显示允许加入本次协作的扩展。排队或等待时可以插入；协作继续后，操作会暂时关闭。
-              </Text>
+              <Text type="secondary">仅列出本次运行有权使用的插件。</Text>
               {plugins.data.availableItems.map((plugin) => (
                 <Flex
                   key={`available:${plugin.id}`}
@@ -357,7 +369,7 @@ export function PlatformAgentRuntime({
                   </div>
                   <Button
                     size="small"
-                    type="primary"
+                    type="text"
                     disabled={!plugin.selectable || !canRevisePlugins || revisePlugins.isPending}
                     onClick={() => void attachPlugin(plugin.id, plugin.name)}
                   >
@@ -373,7 +385,7 @@ export function PlatformAgentRuntime({
               ))}
             </Flex>
           ) : null}
-        </Card>
+        </section>
       ) : null}
 
       {revisePlugins.error ? (
@@ -393,60 +405,7 @@ export function PlatformAgentRuntime({
           description="执行不受影响，稍后会自动重新读取。"
         />
       ) : null}
-
-      {result.error ? (
-        <Alert type="warning" showIcon title="结果读取失败" description={result.error.message} />
-      ) : null}
-
-      {status === 'succeeded' && result.data && artifactWorkspace?.ok ? (
-        <WorkspaceSurfaceBody
-          surface={surface}
-          unifiedState="running"
-          stableUrl={artifactWorkspace.stableUrl}
-          embeddedUrl={artifactWorkspace.embeddedUrl}
-          desiredRunning
-          onActivity={() => execution.refetch()}
-          onRetry={() => void result.refetch()}
-        />
-      ) : null}
-
-      {status === 'succeeded' && result.data && artifactWorkspace && !artifactWorkspace.ok ? (
-        <Alert
-          type="error"
-          showIcon
-          title="沙箱展示面不可用"
-          description={artifactWorkspace.message}
-        />
-      ) : null}
-
-      {status === 'succeeded' && result.data && artifactWorkspace === null ? (
-        <Card className="platform-agent-runtime__result" title="执行结果" variant="outlined">
-          <Flex vertical gap={12}>
-            <pre className="platform-agent-runtime__output">
-              {readablePayload(result.data.payload)}
-            </pre>
-          </Flex>
-        </Card>
-      ) : null}
     </Flex>
-  );
-}
-
-function RuntimeStoryStep({
-  icon,
-  title,
-  detail
-}: {
-  icon: ReactNode;
-  title: string;
-  detail: string;
-}) {
-  return (
-    <div>
-      <span aria-hidden>{icon}</span>
-      <strong>{title}</strong>
-      <small>{detail}</small>
-    </div>
   );
 }
 
@@ -465,9 +424,14 @@ function replacementCandidates(
 }
 
 function runtimePluginClassification(plugin: ExecutionPluginItem) {
-  const category = plugin.category.trim() || '插件';
-  const contract = plugin.contract.trim();
-  return contract ? `${category} · ${contract}` : category;
+  const labels: Record<string, string> = {
+    tool: '工具',
+    skill: '技能',
+    model: '模型',
+    memory: '记忆',
+    runtime: '运行扩展'
+  };
+  return labels[plugin.category.trim().toLowerCase()] ?? '插件';
 }
 
 function readablePayload(payload: PlatformJsonValue): string {

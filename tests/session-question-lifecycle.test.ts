@@ -6,6 +6,110 @@ import { fixture, owner, scope } from './helpers/session-question-fixture.js';
 for (const pg of [false, true]) {
   const suite = pg && !existsSync('.local/test-database.yaml') ? describe.skip : describe;
   suite(`durable question lifecycle (${pg ? 'PostgreSQL' : 'memory'})`, () => {
+    it('submits a question group atomically and admits exactly one combined continuation, including replay', async () => {
+      const h = await fixture(pg);
+      await h.questions().ask(scope, owner, h.sessionId, {
+        questionId: 'q2',
+        question: '听众是谁？',
+        options: ['团队', '客户'],
+        askedByRun: h.sourceRunId,
+        blocking: 'run'
+      });
+      await h.setStatus(h.sourceRunId, 'succeeded');
+      const answers = [
+        { questionId: 'q', answer: '包含' },
+        { questionId: 'q2', answer: '团队' }
+      ];
+      const results = await Promise.all([
+        h.questions().answerBatch(scope, owner, h.sessionId, answers),
+        h.questions().answerBatch(scope, owner, h.sessionId, answers)
+      ]);
+      expect(results.every((r) => r.outcome === 'answered' || r.outcome === 'replay')).toBe(true);
+      const inputs = await h.admission.listInputs(scope, h.sessionId);
+      expect(inputs).toHaveLength(1);
+      expect(JSON.stringify(inputs[0]!.content)).toContain('听众是谁？');
+      expect(JSON.stringify(inputs[0]!.content)).toContain('包含附录吗？');
+      const questions = await h.store.listQuestions(scope, h.sessionId);
+      expect(questions.every((q) => q.followUpInputId === inputs[0]!.id)).toBe(true);
+      expect(h.submitted).toHaveLength(1);
+    });
+
+    it('recovers a batch committed before process loss into one continuation', async () => {
+      const h = await fixture(pg);
+      await h
+        .questions()
+        .ask(scope, owner, h.sessionId, {
+          questionId: 'q2',
+          question: '听众是谁？',
+          options: ['团队'],
+          askedByRun: h.sourceRunId,
+          blocking: 'run'
+        });
+      await h.setStatus(h.sourceRunId, 'succeeded');
+      await h.store.answerQuestions(
+        scope,
+        h.sessionId,
+        [
+          { questionId: 'q', answer: '包含' },
+          { questionId: 'q2', answer: '团队' }
+        ],
+        owner,
+        h.now()
+      );
+      await h.questions().recoverQuestionAnswers(10);
+      await h.questions().recoverQuestionAnswers(10);
+      expect(await h.admission.listInputs(scope, h.sessionId)).toHaveLength(1);
+      expect(
+        (await h.store.listQuestions(scope, h.sessionId)).every(
+          (q) => !q.answerEffectsPending && q.followUpInputId !== null
+        )
+      ).toBe(true);
+      expect(h.submitted).toHaveLength(1);
+    });
+
+    it('does not partially write a batch when a later answer conflicts', async () => {
+      const h = await fixture(pg);
+      await h.questions().ask(scope, owner, h.sessionId, {
+        questionId: 'q2',
+        question: '听众是谁？',
+        options: ['团队', '客户'],
+        askedByRun: h.sourceRunId,
+        blocking: 'run'
+      });
+      await h.store.answerQuestion(scope, h.sessionId, 'q2', '团队', owner, h.now(), false);
+      expect(
+        await h.store.answerQuestions(
+          scope,
+          h.sessionId,
+          [
+            { questionId: 'q', answer: '包含' },
+            { questionId: 'q2', answer: '客户' }
+          ],
+          owner,
+          h.now()
+        )
+      ).toBe('answer_conflict');
+      expect((await h.store.getQuestion(scope, h.sessionId, 'q'))?.status).toBe('asked');
+      expect(h.submitted).toHaveLength(0);
+    });
+
+    it('waits for the last legacy single answer even after five minutes, then combines the group', async () => {
+      const h = await fixture(pg);
+      await h.questions().ask(scope, owner, h.sessionId, {
+        questionId: 'q2',
+        question: '听众是谁？',
+        options: ['团队'],
+        askedByRun: h.sourceRunId,
+        blocking: 'run'
+      });
+      await h.setStatus(h.sourceRunId, 'succeeded');
+      await h.questions().answer(scope, owner, h.sessionId, 'q', { answer: '包含' });
+      expect(await h.admission.listInputs(scope, h.sessionId)).toHaveLength(0);
+      h.advanceClock(360000);
+      await h.questions().answer(scope, owner, h.sessionId, 'q2', { answer: '团队' });
+      expect(await h.admission.listInputs(scope, h.sessionId)).toHaveLength(1);
+    });
+
     it('reserves answer recovery before its input exists and gives the recovered answer priority over ordinary queued messages', async () => {
       const h = await fixture(pg);
       await h.setStatus(h.sourceRunId, 'succeeded');

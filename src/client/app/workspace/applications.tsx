@@ -2,7 +2,11 @@ import { applicationCatalog } from '../../shared/applications/catalog';
 import { ApplicationGlyph as SharedApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
 import type { LucideIcon } from 'lucide-react';
 import type { Location } from 'react-router-dom';
-import { resolveManagementRoute } from '../../shared/menu/resolve';
+import {
+  legacyTenantSettingsTarget,
+  normalizeManagementPathname,
+  resolveManagementRoute
+} from '../../shared/menu/resolve';
 import { menuApplications } from '../../shared/menu/registry';
 import type { ApplicationScope, MenuIconDescriptor } from '../../shared/menu/types';
 import './ApplicationIcon.css';
@@ -77,8 +81,12 @@ export function isManagementApplication(application: DesktopApplication | undefi
 export function applicationForLocation(
   location: Pick<Location, 'pathname' | 'search'>
 ): DesktopApplication {
-  const { pathname, search } = location;
-  const params = new URLSearchParams(search);
+  const pathname =
+    normalizeManagementPathname(location.pathname) === '/tenant/settings'
+      ? legacyTenantSettingsTarget(new URLSearchParams(location.search).get('section') ?? '').split(
+          '?'
+        )[0]
+      : location.pathname;
   const managed = resolveManagementRoute(pathname);
   if (managed) {
     const application = managementDesktopApplications.find(
@@ -109,16 +117,21 @@ export function applicationForLocation(
   else if (pathname.startsWith('/knowledge')) id = 'knowledge';
   else if (pathname.startsWith('/memory')) id = 'memory';
   else if (pathname.startsWith('/matter')) id = 'matters';
-  else if (pathname.startsWith('/automations') || params.get('purpose') === 'automation')
-    id = 'automation';
-  else if (pathname.startsWith('/asset-conversion') || params.get('purpose') === 'conversion')
-    id = 'conversion';
-  else if (pathname.startsWith('/market/agent') || pathname.startsWith('/aaas')) id = 'agents';
+  else if (pathname.startsWith('/automations')) id = 'automation';
+  // Legacy purpose and asset-conversion links redirect into the session surface.
+  // Give them the same window identity so the redirect leaves no empty window.
+  else if (
+    pathname.startsWith('/aaas/launch') ||
+    pathname.startsWith('/workspace')
+  )
+    id = 'agents';
   else if (
     pathname.startsWith('/market') ||
+    pathname === '/aaas' ||
     pathname.startsWith('/plugins') ||
     pathname.startsWith('/skills') ||
-    pathname === '/maas'
+    pathname === '/maas' ||
+    pathname.startsWith('/maas/')
   )
     id = 'market';
   return desktopApplications.find((item) => item.id === id)!;

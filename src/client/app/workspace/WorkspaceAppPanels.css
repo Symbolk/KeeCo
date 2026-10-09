@@ -219,19 +219,12 @@
   }
 }
 .workspace-app-page {
-  --os-ink: #16214a;
-  --os-muted: #68789d;
-  --os-accent: #654bfb;
-  --os-line: #dbe1ef;
-  --os-surface: #f8fbffdb;
-  --os-inner: #ffffffab;
-  --app-primary: var(--os-accent);
-  --app-primary-soft: #e9e5ff;
-  --app-text: var(--os-ink);
-  --app-muted: var(--os-muted);
-  --app-surface: var(--os-surface);
-  --app-surface-soft: #eef2fb99;
-  --app-border-soft: var(--os-line);
+  --os-ink: var(--tlaic-color-text-heading);
+  --os-muted: var(--tlaic-color-text-secondary);
+  --os-accent: var(--tlaic-color-primary);
+  --os-line: var(--tlaic-color-split);
+  --os-surface: var(--tlaic-color-bg-container);
+  --os-inner: var(--tlaic-color-bg-container);
   color: var(--os-ink);
   background: var(--os-surface);
   width: 100%;
@@ -287,14 +280,12 @@
   min-width: 0;
 }
 html.theme-dark .workspace-app-page {
-  --os-ink: #e7edff;
-  --os-muted: #a6b7d6;
-  --os-accent: #b2a3ff;
-  --os-line: #a0b5e22a;
-  --os-surface: #182438eb;
-  --os-inner: #263550cf;
-  --app-primary-soft: #383252;
-  --app-surface-soft: #26355080;
+  --os-ink: var(--tlaic-color-text-heading);
+  --os-muted: var(--tlaic-color-text-secondary);
+  --os-accent: var(--tlaic-color-primary);
+  --os-line: var(--tlaic-color-split);
+  --os-surface: var(--tlaic-color-bg-container);
+  --os-inner: var(--tlaic-color-bg-container);
 }
 @media (max-width: 640px) {
   .workspace-market-page {

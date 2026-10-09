@@ -182,7 +182,7 @@
   margin-top: 2px;
   place-items: center;
   color: #fff;
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   border: 1.5px solid var(--app-border, #cbd5e1);
 }
 .ask-human-help-option-mark[data-kind='radio'] {

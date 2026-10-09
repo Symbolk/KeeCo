@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 20 — the Matter (协作事项) surface end to end plus
 // the long-tail matter/org routes, over the assembled stack:
 //

@@ -23,25 +23,30 @@
   min-width: 0;
   min-height: 0;
   gap: 10px;
-  padding: 14px 16px 12px;
+  padding: 12px 0 16px;
   color: var(--app-text, var(--admin-color-text-body, #334155));
   font: inherit;
   text-align: left;
   cursor: pointer;
-  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
-  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
-  border-radius: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
   outline: none;
   box-shadow: none;
   transition:
     border-color 0.16s ease,
     background 0.16s ease,
     box-shadow 0.16s ease;
+  border-bottom: 2px solid var(--tlaic-color-split);
 }
 
 .usage-insight-metric-card:hover {
-  border-color: color-mix(in srgb, var(--usage-insight-metric-accent, #7c3aed) 28%, #e2e8f0);
-  background: color-mix(in srgb, var(--usage-insight-metric-accent-soft, #eaf3ff) 35%, #ffffff);
+  border-color: color-mix(
+    in srgb,
+    var(--usage-insight-metric-accent, #7c3aed) 28%,
+    var(--tlaic-color-split, #e2e8f0)
+  );
+  background: var(--tlaic-color-bg-fill);
 }
 
 .usage-insight-metric-card:focus-visible {
@@ -51,10 +56,10 @@
 }
 
 .usage-insight-metric-card-tokens {
-  --usage-insight-metric-accent: #2f6bff;
-  --usage-insight-metric-accent-soft: #e8f0ff;
-  --usage-insight-metric-accent-softer: #f5f8ff;
-  --usage-insight-metric-accent-glow: rgba(47, 107, 255, 0.1);
+  --usage-insight-metric-accent: var(--tlaic-color-primary);
+  --usage-insight-metric-accent-soft: var(--tlaic-color-primary-soft);
+  --usage-insight-metric-accent-softer: var(--tlaic-color-bg-fill);
+  --usage-insight-metric-accent-glow: transparent;
 }
 
 .usage-insight-metric-layout-stacked .usage-insight-metric-card-tokens {
@@ -62,27 +67,23 @@
 }
 
 .usage-insight-metric-card-cost {
-  --usage-insight-metric-accent: #7a45d6;
-  --usage-insight-metric-accent-soft: #f3eaff;
-  --usage-insight-metric-accent-softer: #faf7ff;
-  --usage-insight-metric-accent-glow: rgba(122, 69, 214, 0.1);
+  --usage-insight-metric-accent: var(--tlaic-color-primary);
+  --usage-insight-metric-accent-soft: var(--tlaic-color-primary-soft);
+  --usage-insight-metric-accent-softer: var(--tlaic-color-bg-fill);
+  --usage-insight-metric-accent-glow: transparent;
 }
 
 .usage-insight-metric-card-requests {
-  --usage-insight-metric-accent: #0faba8;
-  --usage-insight-metric-accent-soft: #e7f9f9;
-  --usage-insight-metric-accent-softer: #f5fcfc;
-  --usage-insight-metric-accent-glow: rgba(15, 171, 168, 0.1);
+  --usage-insight-metric-accent: var(--tlaic-color-primary);
+  --usage-insight-metric-accent-soft: var(--tlaic-color-primary-soft);
+  --usage-insight-metric-accent-softer: var(--tlaic-color-bg-fill);
+  --usage-insight-metric-accent-glow: transparent;
 }
 
 .usage-insight-metric-card-active {
-  background: color-mix(
-    in srgb,
-    var(--usage-insight-metric-accent-soft) 55%,
-    var(--admin-color-bg-container, #ffffff)
-  );
-  border-color: color-mix(in srgb, var(--usage-insight-metric-accent) 42%, #e2e8f0);
-  box-shadow: inset 3px 0 0 var(--usage-insight-metric-accent);
+  background: transparent;
+  border-color: var(--tlaic-color-primary);
+  box-shadow: none;
 }
 
 .usage-insight-metric-card-loading {
@@ -99,23 +100,19 @@
 .usage-insight-metric-icon {
   display: inline-grid;
   flex: 0 0 auto;
-  width: 32px;
-  height: 32px;
+  width: 20px;
+  height: 20px;
   place-items: center;
-  color: var(--usage-insight-metric-accent);
-  background: color-mix(
-    in srgb,
-    var(--usage-insight-metric-accent-soft) 88%,
-    var(--admin-color-bg-container, #ffffff)
-  );
-  border: 1px solid color-mix(in srgb, var(--usage-insight-metric-accent) 16%, transparent);
+  color: var(--tlaic-color-text-secondary);
+  background: transparent;
+  border: 0;
   border-radius: 10px;
 }
 
 .usage-insight-metric-label {
   color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
   letter-spacing: 0.01em;
   line-height: 1.2;
 }
@@ -124,7 +121,7 @@
   overflow-wrap: anywhere;
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font-size: 26px;
-  font-weight: 820;
+  font-weight: 600;
   letter-spacing: -0.03em;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
@@ -132,10 +129,6 @@
 
 .usage-insight-metric-card-tokens .usage-insight-metric-value {
   font-size: 28px;
-}
-
-.usage-insight-metric-card-active .usage-insight-metric-value {
-  color: var(--usage-insight-metric-accent);
 }
 
 .usage-insight-metric-detail {
@@ -204,7 +197,7 @@
   overflow: hidden;
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font-size: 14px;
-  font-weight: 780;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -226,9 +219,13 @@
 
 .usage-insight-token-nested b {
   overflow: hidden;
-  color: color-mix(in srgb, var(--usage-insight-metric-accent) 72%, #0f172a);
+  color: color-mix(
+    in srgb,
+    var(--usage-insight-metric-accent) 72%,
+    var(--tlaic-color-text-heading, #0f172a)
+  );
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -275,7 +272,7 @@
   margin: 0;
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1.3;
 }
 
@@ -309,10 +306,10 @@
   justify-content: space-between;
   min-width: 0;
   gap: 16px;
-  padding: 14px 16px;
-  background: var(--app-surface-soft, var(--admin-color-bg-fill, #f8fafc));
-  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
-  border-radius: 14px;
+  padding: 0 0 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 
 .usage-insight-period-control {
@@ -375,7 +372,7 @@
   padding: 0 2px;
   color: var(--app-primary, var(--admin-color-primary, #7c3aed));
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
   line-height: 1;
   text-decoration: none;
   background: transparent;
@@ -402,9 +399,9 @@
   height: var(--usage-insight-chart-height, 292px);
   min-height: var(--usage-insight-chart-height, 292px);
   overflow: hidden;
-  background: var(--app-surface-soft, var(--admin-color-bg-fill, #f8fafc));
-  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
-  border-radius: var(--app-control-radius, 8px);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 
 .usage-insight-chart-state {
@@ -417,10 +414,15 @@
   text-align: center;
 }
 
+.usage-insight-chart-state.is-empty {
+  height: auto;
+  min-height: 128px;
+}
+
 .usage-insight-chart-state > strong {
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .usage-insight-chart-state-deferred {
@@ -473,7 +475,7 @@
   margin: 0;
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font-size: 15px;
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1.2;
 }
 
@@ -481,7 +483,7 @@
   flex: 0 0 auto;
   color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .usage-insight-breakdown-fallback {
@@ -515,7 +517,7 @@
 
 .usage-insight-breakdown-fallback-row .ant-typography:last-child {
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
-  font-weight: 760;
+  font-weight: 600;
 }
 
 button.usage-insight-breakdown-fallback-row-clickable {
@@ -578,7 +580,7 @@ button.usage-insight-breakdown-fallback-row-clickable:focus-visible {
   margin-bottom: 6px;
   color: var(--app-heading, #0f172a);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .usage-insight-tooltip-row {
@@ -594,8 +596,14 @@ button.usage-insight-breakdown-fallback-row-clickable:focus-visible {
 
 .usage-insight-tooltip-row strong {
   color: var(--app-heading, #0f172a);
-  font-weight: 760;
+  font-weight: 600;
   text-align: right;
+}
+
+@container usage-insight-board (max-width: 600px) {
+  .usage-insight-natural-period-control .usage-natural-period-toolbar-picker {
+    flex-basis: 100%;
+  }
 }
 
 @container usage-insight-board (max-width: 900px) {
@@ -610,7 +618,7 @@ button.usage-insight-breakdown-fallback-row-clickable:focus-visible {
   .usage-insight-trend-toolbar {
     align-items: stretch;
     flex-direction: column;
-    padding: 12px;
+    padding: 0 0 12px;
   }
 
   .usage-insight-period-control-main {
@@ -636,7 +644,8 @@ button.usage-insight-breakdown-fallback-row-clickable:focus-visible {
   }
 
   .usage-insight-metric-card {
-    padding: 14px;
+    padding: 12px 0 16px;
+    border-bottom: 2px solid var(--tlaic-color-split);
   }
 
   .usage-insight-metric-value {
@@ -683,66 +692,3 @@ button.usage-insight-breakdown-fallback-row-clickable:focus-visible {
 }
 
 /* Dark mode: keep metric cards on theme surfaces instead of light soft mixes */
-.theme-dark .usage-insight-metric-card {
-  background: var(--admin-color-bg-container) !important;
-  border-color: var(--admin-color-border) !important;
-  color: var(--admin-color-text-body);
-}
-
-.theme-dark .usage-insight-metric-card:hover {
-  background: color-mix(
-    in srgb,
-    var(--usage-insight-metric-accent, var(--admin-color-primary)) 12%,
-    var(--admin-color-bg-container)
-  ) !important;
-  border-color: color-mix(
-    in srgb,
-    var(--usage-insight-metric-accent, var(--admin-color-primary)) 35%,
-    var(--admin-color-border)
-  ) !important;
-}
-
-.theme-dark .usage-insight-metric-card-active {
-  background: color-mix(
-    in srgb,
-    var(--usage-insight-metric-accent, var(--admin-color-primary)) 16%,
-    var(--admin-color-bg-container)
-  ) !important;
-  border-color: color-mix(
-    in srgb,
-    var(--usage-insight-metric-accent, var(--admin-color-primary)) 42%,
-    var(--admin-color-border)
-  ) !important;
-}
-
-.theme-dark .usage-insight-metric-icon {
-  background: color-mix(
-    in srgb,
-    var(--usage-insight-metric-accent, var(--admin-color-primary)) 18%,
-    var(--admin-color-bg-container)
-  ) !important;
-  border-color: color-mix(
-    in srgb,
-    var(--usage-insight-metric-accent, var(--admin-color-primary)) 28%,
-    transparent
-  ) !important;
-}
-
-.theme-dark .usage-insight-metric-label,
-.theme-dark .usage-insight-metric-detail,
-.theme-dark .usage-insight-empty-text {
-  color: var(--admin-color-text-secondary) !important;
-}
-
-.theme-dark .usage-insight-metric-value {
-  color: var(--admin-color-text-heading) !important;
-}
-
-.theme-dark .usage-insight-trend-panel,
-.theme-dark .usage-insight-breakdown-panel,
-.theme-dark .usage-insight-period-control,
-.theme-dark .usage-insight-chart-state {
-  background: var(--admin-color-bg-container) !important;
-  border-color: var(--admin-color-border) !important;
-  color: var(--admin-color-text-body);
-}

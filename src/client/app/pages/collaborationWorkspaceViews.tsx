@@ -3,7 +3,6 @@ import type { CollaborationRunView } from '@tlaic/shared/api';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 
 export { CollaborationArtifactExplorer } from './collaborationArtifactExplorer';
-export { CollaborationMemoryWorkspace } from './collaborationMemoryWorkspace';
 
 export function CollaborationCitationProcess({
   items,

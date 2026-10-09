@@ -121,6 +121,9 @@ export function isMarketFocusedSurfacePath(pathname: string): boolean {
   return (
     isMarketAuthoringPath(pathname) ||
     pathname === marketSkillDetailPath ||
+    pathname === '/market/agents/detail' ||
+    pathname === '/market/models/detail' ||
+    pathname === '/market/workflows/detail' ||
     pathname === marketPluginDetailPath
   );
 }

@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 34/35 — the REAL feishu channel adapter live on the
 // assembled stack, now a fidelity port of the legacy Go plugin protocol
 // (plugins/builtin/channel/feishu/protocol.go): sha256_hex(timestamp + nonce

@@ -13,7 +13,7 @@ import {
  * Honesty rule: this projects the KeeCo agent-authoring domain, which is a
  * different (finer-grained) model than the legacy AaaS catalog. Until the
  * legacy agent catalog is migrated into KeeCo, the projection lists only
- * installed agents with a live execution pin and neutral presentation defaults — no ratings,
+ * installed agents with a live execution pin and its public metadata — no ratings,
  * no fake usage counts, no launch routes that cannot work. Grants have no
  * KeeCo-domain counterpart yet, so the grants list is an honest empty list
  * rather than a fabricated catalog.
@@ -30,8 +30,16 @@ export async function executableAgentIds(
   tenantId: string,
   checkGraph?: (spec: AgentSpec) => void
 ): Promise<Set<string>> {
+  return new Set((await executableAgentConfigs(lifecycle, tenantId, checkGraph)).keys());
+}
+
+async function executableAgentConfigs(
+  lifecycle: AgentLifecycleService,
+  tenantId: string,
+  checkGraph?: (spec: AgentSpec) => void
+): Promise<Map<string, AgentSpec | undefined>> {
   const installations = await lifecycle.listInstallations(tenantId);
-  const ids = new Set<string>();
+  const specs = new Map<string, AgentSpec | undefined>();
   for (const installation of installations) {
     if (installation.status !== 'installed') continue;
     try {
@@ -42,12 +50,12 @@ export async function executableAgentIds(
       });
       if (checkGraph && resolved.candidate.canonicalSpec.graph.nodes.length)
         checkGraph(resolved.candidate.canonicalSpec);
-      ids.add(installation.agentId);
+      specs.set(installation.agentId, resolved.canonicalSpec);
     } catch (error) {
       if (!(error instanceof AgentPlatformError)) throw error;
     }
   }
-  return ids;
+  return specs;
 }
 
 interface AgentView {
@@ -69,27 +77,32 @@ interface AgentView {
   status: string;
   ownerUserId: string;
   sortOrder: number;
+  availablePlugins: string[];
+  availableSkills: string[];
   createdAt: string;
   updatedAt: string;
 }
 
-function toAgentView(record: {
-  id: string;
-  tenantId: string;
-  name: string;
-  createdBy: string;
-  createdAt: Date;
-  updatedAt: Date;
-}): AgentView {
+function toAgentView(
+  record: {
+    id: string;
+    tenantId: string;
+    name: string;
+    createdBy: string;
+    createdAt: Date;
+    updatedAt: Date;
+  },
+  spec?: AgentSpec
+): AgentView {
   return {
     id: record.id,
     tenantId: record.tenantId,
-    name: record.name,
+    name: spec?.metadata.name || record.name,
     subtitle: '',
-    description: '',
+    description: spec?.metadata.description ?? '',
     plugin: '',
     department: '',
-    tags: [],
+    tags: spec?.metadata.tags ?? [],
     listTags: [],
     icon: '',
     accent: '',
@@ -100,6 +113,13 @@ function toAgentView(record: {
     status: 'enabled',
     ownerUserId: record.createdBy,
     sortOrder: 0,
+    availablePlugins:
+      spec?.dependencyRequirements
+        .filter((item) => item.kind === 'plugin')
+        .map((item) => item.id) ?? [],
+    availableSkills:
+      spec?.dependencyRequirements.filter((item) => item.kind === 'skill').map((item) => item.id) ??
+      [],
     createdAt: record.createdAt.toISOString(),
     updatedAt: record.updatedAt.toISOString()
   };
@@ -119,11 +139,17 @@ export function registerAgentCenterRoutes(
     const principal = request.sessionPrincipal;
     if (!principal) return unauthorized(reply, request);
     const tenantId = principal.user.tenantId;
-    const executableIds = await executableAgentIds(options.lifecycle, tenantId, options.checkGraph);
-    const agents = (await options.service.listAgents(tenantId)).filter((agent) =>
-      executableIds.has(agent.id)
+    const executable = await executableAgentConfigs(
+      options.lifecycle,
+      tenantId,
+      options.checkGraph
     );
-    const data = agents.map(toAgentView);
+    const agents = (await options.service.listAgents(tenantId)).filter((agent) =>
+      executable.has(agent.id)
+    );
+    // Only public metadata from the installed pin. Never expose draft instructions,
+    // node configuration, credentials or the complete canonical specification.
+    const data = agents.map((agent) => toAgentView(agent, executable.get(agent.id)));
     return reply.send({ data, total: data.length, hasMore: false });
   };
 

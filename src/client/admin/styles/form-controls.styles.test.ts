@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
@@ -9,10 +9,6 @@ const appConsoleNavStyles = readFileSync(
   resolve(__dirname, '../../app/shells/AppConsoleNavigation.css'),
   'utf8'
 );
-const appDesignOverrides = readFileSync(
-  resolve(__dirname, '../../app/styles/design-overrides.css'),
-  'utf8'
-);
 const dataProTableStyles = readFileSync(
   resolve(__dirname, '../../shared/ui/DataProTable.css'),
   'utf8'
@@ -20,8 +16,9 @@ const dataProTableStyles = readFileSync(
 const adminAppSource = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
 
 describe('admin form controls', () => {
-  it('is loaded by the admin stylesheet entry', () => {
-    expect(adminStylesEntry).toMatch(/@import '\.\/styles\/form-controls\.css'/);
+  it('is loaded once by the common app stylesheet entry', () => {
+    expect(adminStylesEntry).not.toMatch(/@import '\.\/styles\/form-controls\.css'/);
+    expect(appStylesEntry).toMatch(/@import '\.\.\/admin\/styles\/form-controls\.css'/);
   });
 
   it('is loaded after user-home portal CSS so admin fields win the cascade', () => {
@@ -84,9 +81,7 @@ describe('admin form controls', () => {
     expect(appConsoleNavStyles).toMatch(
       /\.self-theme:not\(:has\(\.admin-console-shell\)\)[\s\S]*\.ant-input-affix-wrapper/
     );
-    expect(appDesignOverrides).toMatch(
-      /\.self-theme:not\(:has\(\.admin-console-shell\)\) \.ant-input-affix-wrapper/
-    );
-    expect(appDesignOverrides).not.toMatch(/^\.ant-input,\s*$/m);
+    expect(existsSync(resolve(__dirname, '../../app/styles/design-overrides.css'))).toBe(false);
+    expect(appStylesEntry).not.toContain('design-overrides.css');
   });
 });

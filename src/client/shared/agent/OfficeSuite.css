@@ -309,9 +309,7 @@
 }
 .office-word-outline button {
   padding: 5px 9px;
-  border: 1px solid var(--app-border-soft, #e3e7ed);
   border-radius: 4px;
-  background: var(--app-surface, #fff);
   color: inherit;
   font: inherit;
   font-size: 12px;
@@ -326,10 +324,6 @@
   border-top: 1px solid var(--app-border-soft, #e3e7ed);
   flex-shrink: 0;
   font-size: 12px;
-}
-.office-word-find input {
-  min-width: 90px;
-  width: 140px;
 }
 .office-word-find input,
 .office-word-find button {

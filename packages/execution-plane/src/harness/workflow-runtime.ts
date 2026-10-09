@@ -746,7 +746,8 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
   async advance(
     request: GraphNodeRequest,
     run: RunRecord,
-    calls: readonly CallRecord[]
+    calls: readonly CallRecord[],
+    context?: { signal?: AbortSignal }
   ): Promise<GraphPortAdvanceResult | null> {
     if (request.node.kind !== 'AgentStep') return null;
     const config = request.node.config.agentStep;
@@ -843,7 +844,8 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
       next.transcript,
       next.round,
       [...selected.values()],
-      instructions
+      instructions,
+      context?.signal
     );
     if (!input) return { kind: 'waiting' };
     if (

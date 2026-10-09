@@ -66,6 +66,24 @@ describe('context reads scoped to one snapshot', () => {
     expect(h.loadCorrelations).toHaveBeenCalledTimes(1);
   });
 
+  it('bounds receipt reads to requested Run/call pairs, including an explicitly empty selection', async () => {
+    const h = fixture();
+    const reader = h.messages.createContextReader('tenant', 'session', [
+      { runId: 'run', callId: 'tool' }
+    ]);
+    expect(await reader.getCall('run', 'tool')).toMatchObject({ tool: 'web.fetch' });
+    expect(await reader.getMessage('run', 'm0')).toBeNull();
+    expect(await reader.getCall('other', 'tool')).toBeNull();
+    expect(h.query).toHaveBeenCalledTimes(2);
+    expect(h.query.mock.calls[1]![0]).toContain('AND id = ANY($2::text[])');
+    expect(h.query.mock.calls[1]![1]).toEqual(['run', ['tool']]);
+    expect(h.loadCorrelations).toHaveBeenCalledWith('run', ['tool']);
+    expect(
+      await h.messages.createContextReader('tenant', 'session', []).getCall('run', 'tool')
+    ).toBeNull();
+    expect(h.query).toHaveBeenCalledTimes(2);
+  });
+
   it('does not retain a cached receipt or authorization between snapshots', async () => {
     const h = fixture();
     expect(await h.messages.createContextReader('tenant', 'session').getMessage('run', 'm0')).toBe(

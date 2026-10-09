@@ -1,5 +1,8 @@
 import { App, Button, Descriptions, Drawer, Input, Modal, Space, Typography } from 'antd';
 import { useState } from 'react';
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
+import '../../../shared/ui/ResourceMarkdown.css';
 import { formatFullDateTime } from '@tlaic/shared/domain';
 import {
   useRevokeTenantSkillRevision,
@@ -103,9 +106,8 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
           <Descriptions
             size="small"
             column={1}
-            bordered
+            styles={{ label: { whiteSpace: 'nowrap' } }}
             items={[
-              { key: 'name', label: '名称', children: skill.name },
               {
                 key: 'description',
                 label: '描述',
@@ -137,7 +139,7 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
             >
               编辑内容
             </Button>
-            <Button danger disabled={!canRevoke} onClick={() => setRevokeOpen(true)}>
+            <Button type="text" danger disabled={!canRevoke} onClick={() => setRevokeOpen(true)}>
               停用当前内容
             </Button>
           </Space>
@@ -183,6 +185,7 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
                         width: 90,
                         render: (_, asset) => (
                           <Button
+                            type="text"
                             size="small"
                             loading={assetLoading && assetPreview?.path === asset.path}
                             onClick={() => {
@@ -196,9 +199,11 @@ export default function SkillDrawer({ skill: selectedSkill, onClose }: SkillDraw
                     ]}
                   />
                 ) : (
-                  <Typography.Text type="secondary">
-                    {data.manifest?.instructionTemplate || '暂无技能正文'}
-                  </Typography.Text>
+                  <div className="resource-markdown">
+                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                      {data.manifest?.instructionTemplate || '暂无技能正文'}
+                    </ReactMarkdown>
+                  </div>
                 )}
               </>
             )}

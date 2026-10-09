@@ -4,7 +4,7 @@ import {
   type ModelGenerateRequest,
   type ModelStreamDelta
 } from '@keeco/agent-runtime';
-import { settleTurn } from '../packages/agent-runtime/dist/execution/providers/parse.js';
+import { settleTurn } from '@keeco/model-adapters/providers/parse';
 const generateWithEmptyCompletionRetry = (
   generate: Parameters<typeof generateWithRetry>[0],
   request: ModelGenerateRequest

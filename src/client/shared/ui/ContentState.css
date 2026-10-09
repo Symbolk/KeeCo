@@ -1,0 +1,50 @@
+.content-state {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 10px;
+  max-width: 760px;
+  min-width: 0;
+  padding: 28px var(--app-page-padding-x, 24px);
+  color: var(--tlaic-color-text-secondary, #64748b);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.content-state-heading {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.content-state-heading h2 {
+  margin: 0;
+  color: var(--tlaic-color-text-heading, #181c23);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.content-state-description {
+  overflow-wrap: anywhere;
+}
+
+.content-state-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.content-state-actions > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  color: var(--tlaic-color-primary, #7c3aed);
+  text-decoration: none;
+}
+
+.content-state-actions > a:hover {
+  text-decoration: underline;
+}

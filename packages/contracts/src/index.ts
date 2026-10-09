@@ -96,7 +96,11 @@ export const runFailureCodeSchema = z.enum([
   'internal_error',
   // E01 H1: the run's accepted multi-turn history could not be loaded or
   // revalidated — never degraded into empty-history execution.
-  'history_unavailable'
+  'history_unavailable',
+  // H-1: the executor declared 'restart-only' recovery and its advancing
+  // lease was provably lost — the persisted checkpoint is never resumed;
+  // explicit re-submission from standard Session history continues the work.
+  'recovery_unavailable'
 ]);
 
 /** Null means no configured limit; persisted numeric budgets remain explicit limits. */
@@ -478,3 +482,4 @@ export * from './session-activity.js';
 export * from './session-a2ui.js';
 
 export * from './session-document.js';
+export * from './scoped-memory.js';

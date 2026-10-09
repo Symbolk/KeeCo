@@ -8,6 +8,8 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { hashPassword, PgIdentityStore } from '@keeco/identity';
 import { InMemoryBlobStore } from '@keeco/artifacts';
+import { createWorkingCheckpoint, PgWorkingCheckpointStore } from '@keeco/agent-runtime';
+import { workingCheckpointFixture } from './fixtures/working-checkpoint.js';
 import { PersonalSpaceCleanup } from '../apps/api/src/personal-space-cleanup.js';
 import { buildApp } from '../apps/api/src/app.js';
 
@@ -171,6 +173,32 @@ describePg('whole account closure', () => {
     const { app, pool, register, login } = await world();
     const alice = await register();
     const before = await profile(app, alice);
+    const personalTenant = before.contexts[0].tenantId;
+    await pool.query(
+      `INSERT INTO agent_runs(id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at,execution_kind)
+      VALUES('closure-checkpoint-run',$1,'workspace','fixture','closure-checkpoint-run','closure-checkpoint-run','succeeded','{}','{}','{}',1,'null','null',now(),now(),'legacy')`,
+      [personalTenant]
+    );
+    await new PgWorkingCheckpointStore(pool).save(
+      { tenantId: personalTenant, workspaceId: 'workspace' },
+      createWorkingCheckpoint(workingCheckpointFixture('closure-checkpoint-run', personalTenant)),
+      0
+    );
+    const savedMemory = await app.inject({
+      method: 'POST',
+      url: '/api/v1/memory/records',
+      headers: { cookie: alice },
+      payload: {
+        commandId: 'personal-memory',
+        expectedRevision: 0,
+        scope: { kind: 'personal', id: before.accountId },
+        title: '个人记忆',
+        body: 'personal memory must be erased on account closure',
+        enabled: true,
+        private: false
+      }
+    });
+    expect(savedMemory.statusCode, savedMemory.body).toBe(200);
     const again = cookieOf(await login());
     const incorrect = await app.inject({
       method: 'POST',
@@ -207,6 +235,25 @@ describePg('whole account closure', () => {
     expect(preview.json()).toMatchObject({ blockers: [], sharedHistoryRetained: true });
     const closed = await close(app, alice);
     expect(closed.statusCode, closed.body).toBe(200);
+    expect(
+      (
+        await pool.query('SELECT 1 FROM agent_working_checkpoints WHERE tenant_id=$1', [
+          personalTenant
+        ])
+      ).rowCount
+    ).toBe(0);
+    expect(
+      (
+        await pool.query('SELECT 1 FROM memory_records WHERE owner_account_id=$1', [
+          before.accountId
+        ])
+      ).rowCount
+    ).toBe(0);
+    for (const table of ['memory_versions', 'memory_commands'])
+      expect(
+        (await pool.query(`SELECT 1 FROM ${table} WHERE record_id=$1`, [savedMemory.json().id]))
+          .rowCount
+      ).toBe(0);
     expect(closed.headers['set-cookie']).toContain('Max-Age=0');
     const receipt = closed.json().closure;
     expect(

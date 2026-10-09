@@ -1,7 +1,11 @@
 import type { AgentContextContributor } from '@keeco/agent-context';
-import type { AgentContextAssemblyRequest } from '@keeco/agent-runtime';
+import {
+  ReferenceMaterialChangedError,
+  type AgentContextAssemblyRequest
+} from '@keeco/agent-runtime';
 import type { OuterRunPrincipal } from './collaboration-legacy-vocabulary.js';
-import type { CoreMemoryService } from '@keeco/memory';
+import { isDeepStrictEqual } from 'node:util';
+import { parseResourceMemoryMaterials, type ResourceMemoryProvider } from '@keeco/memory';
 
 export interface AgentMemoryContexts {
   getOuterRun(id: string): Promise<{
@@ -11,14 +15,14 @@ export interface AgentMemoryContexts {
     collaborationId: string;
   } | null>;
 }
-export type AgentMemorySource = Pick<CoreMemoryService, 'selfMemory' | 'recallCoreMemory'>;
+export type AgentMemorySource = ResourceMemoryProvider;
 
 export async function readAgentMemory(
   memory: AgentMemorySource,
   request: Pick<
     AgentContextAssemblyRequest,
     'principal' | 'scope' | 'reference' | 'sessionId' | 'signal'
-  >,
+  > & { runId?: string },
   contexts?: AgentMemoryContexts
 ): Promise<string | null> {
   request.signal?.throwIfAborted();
@@ -31,10 +35,10 @@ export async function readAgentMemory(
   )
     throw new Error('Memory context scope does not match the submitting principal');
   const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
-  let text: string;
+  let sessionId: string | null = null;
   if (request.sessionId) {
     // The owner rechecks current Session membership/history before returning memory.
-    text = await memory.recallCoreMemory(actor, request.sessionId);
+    sessionId = request.sessionId;
   } else if (request.reference?.kind === 'collaboration') {
     // A context reference identifies an outer run, not a collaboration space.
     const outer = await contexts?.getOuterRun(request.reference.id);
@@ -46,28 +50,24 @@ export async function readAgentMemory(
       outer.principal.subjectId !== principal.subject.id
     )
       throw new Error('Memory context owner mismatch');
-    text = await memory.recallCoreMemory(actor, outer.collaborationId);
-  } else {
-    const snapshot = await memory.selfMemory(actor);
-    text = [snapshot.tenant, ...snapshot.teams, snapshot.user]
-      .flatMap((view) => {
-        const values = [view.document.memory.text];
-        if (view.privateAvailableToAgents) values.push(view.document.memory.private);
-        return values
-          .filter((value) => value.trim())
-          .map((content) =>
-            JSON.stringify({
-              layer: view.layer,
-              id: view.document.entityId,
-              revision: view.document.memory.revision,
-              content
-            })
-          );
-      })
-      .join('\n');
+    sessionId = outer.collaborationId;
   }
+  const materials = await memory.readMaterials({
+    ...actor,
+    sessionId,
+    ...(request.runId ? { runId: request.runId } : {}),
+    ...(principal.delegatedBy ? { delegated: true } : {}),
+    ...(request.signal ? { signal: request.signal } : {})
+  });
   request.signal?.throwIfAborted();
-  return text || null;
+  const result = parseResourceMemoryMaterials(materials);
+  if (
+    !isDeepStrictEqual(result.scope, { kind: 'resource', ...actor, sessionId }) ||
+    result.format !== 'keeco.resource-memory.v1' ||
+    result.trust !== 'reference'
+  )
+    throw new Error('Memory material scope mismatch');
+  return result.materials.length ? JSON.stringify(result) : null;
 }
 
 /** Both API and workers read memory through its owner and persist it in the model call. */
@@ -77,8 +77,33 @@ export function agentMemoryContributor(
 ): AgentContextContributor {
   return {
     id: 'keeco.core-memory',
-    version: '1',
+    version: '2',
     order: -100,
-    contribute: (request) => readAgentMemory(memory, request, contexts)
+    contribute: (request) => readAgentMemory(memory, request, contexts),
+    async validate(request, content) {
+      const current = await readAgentMemory(memory, request, contexts);
+      if (current === null && content === '') return;
+      if (!current || !content) throw new Error('core_memory_changed_during_assembly');
+      const previous = parseResourceMemoryMaterials(JSON.parse(content));
+      const next = parseResourceMemoryMaterials(JSON.parse(current));
+      if (isDeepStrictEqual(previous, next)) return;
+      const identities = (value: typeof previous) =>
+        value.materials.map(({ source, visibility }) => ({
+          provider: source.provider,
+          resourceType: source.resourceType,
+          id: source.id,
+          part: source.part,
+          visibility
+        }));
+      if (
+        !isDeepStrictEqual(previous.scope, next.scope) ||
+        !isDeepStrictEqual(identities(previous), identities(next))
+      )
+        throw new Error('core_memory_changed_during_assembly');
+      throw new ReferenceMaterialChangedError(
+        'keeco.core-memory',
+        'core_memory_changed_during_assembly'
+      );
+    }
   };
 }

@@ -3,7 +3,7 @@ import {
   createSystemAppearanceTheme,
   mergeSystemComponents
 } from '../shared/systemAppearance/tokens';
-import { App as AntApp, ConfigProvider, theme as antdTheme } from 'antd';
+import { App as AntApp, ConfigProvider, Empty, theme as antdTheme } from 'antd';
 import { ProConfigProvider } from '@ant-design/pro-components';
 import enUS from 'antd/locale/en_US';
 import jaJP from 'antd/locale/ja_JP';
@@ -39,8 +39,9 @@ import {
 } from '@tlaic/shared/theme';
 import { AuthChallengeProvider } from '@tlaic/shared/auth/core';
 import { BrandLoading } from '@tlaic/shared/ui';
-import { createAppChromeStyle, appSiteConfig, resolveAppThemePalette } from './siteConfig';
+import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
 import { AppSitePreferencesContext } from './sitePreferences';
+import ModelSetupGuide from './onboarding/ModelSetupGuide';
 
 const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
 const THEME_PACKAGE_STORAGE_KEY = 'tlaic.app.themePackageId';
@@ -145,7 +146,6 @@ export default function AppRoot() {
   const { style: systemStyle } = useSystemAppearance();
   const systemTheme = createSystemAppearanceTheme(systemStyle);
   const { i18n } = useTranslation();
-  const siteTheme = appSiteConfig.theme;
   const [themeMode, setThemeMode] = useState<ThemeMode>(() => readStoredThemeMode());
   const [themePackageId, setThemePackageId] = useState<ThemeSelectionId>(() =>
     readStoredThemePackageId()
@@ -236,6 +236,8 @@ export default function AppRoot() {
 
   return (
     <ConfigProvider
+      button={{ color: 'default', variant: 'text' }}
+      empty={{ image: Empty.PRESENTED_IMAGE_SIMPLE }}
       locale={antdLocaleMap[currentLanguage]}
       theme={{
         algorithm: algorithms,
@@ -248,16 +250,17 @@ export default function AppRoot() {
           colorWarning: themePalette.warning,
           colorError: themePalette.error,
           colorLink: themePalette.info,
-          colorBgLayout: isDarkTheme ? '#0F172A' : siteTheme.backgroundStart,
-          colorBgContainer: isDarkTheme ? '#111827' : siteTheme.container,
-          colorBgElevated: isDarkTheme ? '#1E293B' : siteTheme.container,
-          colorTextBase: isDarkTheme ? '#F8FAFC' : siteTheme.text,
-          colorText: isDarkTheme ? '#E2E8F0' : siteTheme.text,
-          colorTextHeading: isDarkTheme ? '#F8FAFC' : siteTheme.heading,
-          colorTextSecondary: isDarkTheme ? '#CBD5E1' : siteTheme.muted,
-          colorTextTertiary: isDarkTheme ? '#94A3B8' : siteTheme.subtle,
-          colorBorder: isDarkTheme ? 'rgba(148, 163, 184, 0.28)' : siteTheme.border,
-          colorSplit: isDarkTheme ? 'rgba(148, 163, 184, 0.18)' : siteTheme.split,
+          colorBgLayout: themeCssVars['--app-bg'],
+          colorBgContainer: themeCssVars['--tlaic-color-bg-container'],
+          colorBgElevated: themeCssVars['--tlaic-color-bg-elevated'],
+          colorTextBase: themeCssVars['--tlaic-color-text-body'],
+          colorText: themeCssVars['--tlaic-color-text-body'],
+          colorTextHeading: themeCssVars['--tlaic-color-text-heading'],
+          colorTextSecondary: themeCssVars['--tlaic-color-text-secondary'],
+          colorTextDescription: themeCssVars['--tlaic-color-text-secondary'],
+          colorTextTertiary: themeCssVars['--tlaic-color-text-tertiary'],
+          colorBorder: themeCssVars['--tlaic-color-border'],
+          colorSplit: themeCssVars['--tlaic-color-split'],
           controlHeight: 38,
           controlHeightSM: 32,
           controlHeightLG: 44,
@@ -269,18 +272,18 @@ export default function AppRoot() {
         components: mergeSystemComponents(
           {
             Button: {
-              defaultBg: isDarkTheme ? '#111827' : siteTheme.container,
-              defaultBorderColor: isDarkTheme ? 'rgba(148, 163, 184, 0.28)' : siteTheme.border,
-              defaultHoverBg: isDarkTheme ? 'rgba(139, 92, 246, 0.14)' : siteTheme.primarySoft,
+              defaultBg: themeCssVars['--tlaic-color-bg-container'],
+              defaultBorderColor: themeCssVars['--tlaic-color-border'],
+              defaultHoverBg: themeCssVars['--tlaic-color-bg-fill'],
               defaultHoverBorderColor: themePalette.primary,
               defaultHoverColor: themePalette.primary,
               fontWeight: 600,
-              primaryShadow: `0 2px 6px color-mix(in srgb, ${themePalette.primary} 18%, transparent)`,
+              primaryShadow: 'none',
               defaultShadow: 'none',
               dangerShadow: 'none'
             },
             Card: {
-              headerBg: isDarkTheme ? '#111827' : siteTheme.container,
+              headerBg: themeCssVars['--tlaic-color-bg-container'],
               headerFontSize: 15
             },
             Input: {
@@ -294,11 +297,11 @@ export default function AppRoot() {
               hoverBorderColor: themePalette.primary
             },
             Table: {
-              borderColor: isDarkTheme ? 'rgba(148, 163, 184, 0.18)' : siteTheme.split,
-              headerBg: isDarkTheme ? '#182235' : '#F8FAFC',
-              headerColor: isDarkTheme ? '#F8FAFC' : siteTheme.heading,
-              rowHoverBg: isDarkTheme ? 'rgba(64, 150, 255, 0.12)' : siteTheme.primarySoft,
-              rowSelectedBg: isDarkTheme ? 'rgba(64, 150, 255, 0.16)' : siteTheme.primarySoft
+              borderColor: themeCssVars['--tlaic-color-split'],
+              headerBg: themeCssVars['--tlaic-color-bg-fill'],
+              headerColor: themeCssVars['--tlaic-color-text-heading'],
+              rowHoverBg: themeCssVars['--tlaic-color-bg-fill'],
+              rowSelectedBg: themeCssVars['--tlaic-color-primary-soft']
             }
           },
           systemStyle
@@ -326,6 +329,7 @@ export default function AppRoot() {
               <AuthChallengeProvider appearance={resolvedThemeMode}>
                 <Suspense fallback={<BrandLoading />}>
                   <Outlet />
+                  <ModelSetupGuide />
                 </Suspense>
               </AuthChallengeProvider>
             </div>

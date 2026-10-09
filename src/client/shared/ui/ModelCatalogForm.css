@@ -98,7 +98,7 @@
 
 .model-catalog-brand-logo-fallback {
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -106,8 +106,7 @@
   min-height: 42px;
 }
 
-.model-catalog-asset-summary .ant-card-head-title,
-.model-catalog-price-tier-card .ant-card-head-title {
+.model-catalog-asset-summary .ant-card-head-title {
   padding-block: 8px;
 }
 
@@ -139,12 +138,17 @@
   min-width: 0;
 }
 
-.model-catalog-price-tier-card .ant-card-head {
+.model-catalog-price-tier-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
   min-height: 38px;
 }
 
-.model-catalog-price-tier-card .ant-card-body {
-  padding: 4px 14px 8px;
+.model-catalog-price-tier + .model-catalog-price-tier {
+  padding-top: 16px;
+  border-top: 1px solid var(--tlaic-color-border);
 }
 
 .model-catalog-price-group {

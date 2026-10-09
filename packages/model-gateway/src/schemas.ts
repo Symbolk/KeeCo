@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { KNOWN_PROTOCOLS, LANGUAGE_PROTOCOLS } from '@keeco/agent-runtime';
+import { KNOWN_PROTOCOLS, LANGUAGE_PROTOCOLS } from '@keeco/model-adapters';
 
 const knownProtocol = z.enum(KNOWN_PROTOCOLS);
 
@@ -31,6 +31,13 @@ export const discoverModelsSchema = z.object({ providerId: z.string().min(1) });
 export const protocolCheckSchema = z.object({
   providerId: z.string().min(1),
   protocol: knownProtocol
+});
+
+/** First-use connection checks must exercise the user's actual language model. */
+export const personalModelConnectionCheckSchema = z.object({
+  providerId: z.string().min(1).max(128),
+  upstreamModelId: z.string().trim().min(1).max(256),
+  protocol: z.enum(['openai.chat', 'anthropic.messages'])
 });
 
 export const modelCreateSchema = z.object({

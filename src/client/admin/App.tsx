@@ -3,7 +3,7 @@ import {
   createSystemAppearanceTheme,
   mergeSystemComponents
 } from '../shared/systemAppearance/tokens';
-import { App as AntApp, ConfigProvider, theme as antdTheme } from 'antd';
+import { App as AntApp, ConfigProvider, Empty, theme as antdTheme } from 'antd';
 import enUS from 'antd/locale/en_US';
 import jaJP from 'antd/locale/ja_JP';
 import koKR from 'antd/locale/ko_KR';
@@ -242,6 +242,8 @@ export default function AdminApp() {
 
   return (
     <ConfigProvider
+      button={{ color: 'default', variant: 'outlined' }}
+      empty={{ image: Empty.PRESENTED_IMAGE_SIMPLE }}
       locale={antdLocaleMap[currentLanguage]}
       variant="outlined"
       theme={{
@@ -260,6 +262,7 @@ export default function AdminApp() {
           colorTextBase: adminTokens.textHeading,
           colorText: adminTokens.textBody,
           colorTextSecondary: adminTokens.textSecondary,
+          colorTextDescription: adminTokens.textSecondary,
           colorBorder: adminTokens.border,
           colorSplit: adminTokens.split,
           borderRadius: 8,

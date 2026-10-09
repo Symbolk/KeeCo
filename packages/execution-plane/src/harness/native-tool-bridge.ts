@@ -77,8 +77,12 @@ export interface NativeToolBridgeInput {
 }
 
 /** All native adapters use the same mapping and current authorization check. */
-export function createLedgerNativeRunResolver(pool: Pool, store: RunStore): NativeRunResolver {
+export function createLedgerNativeRunResolver(
+  pool: Pool,
+  store: RunStore
+): (input: { runtimeSessionId: string | null; signal: AbortSignal }) => Promise<RunRecord> {
   return async (input) => {
+    input.signal.throwIfAborted();
     if (!input.runtimeSessionId) throw new Error('native_run_context_required');
     const mapped = await pool.query<{ run_id: string }>(
       'SELECT run_id FROM agent_session_mappings WHERE runtime_session_id=$1',

@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 3 — LIVE business flow through the plugin market, as
 // the operator actually uses it: import and admit a release, browse the
 // catalog, cut an install plan, resolve + publish a subject selection over

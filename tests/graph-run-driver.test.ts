@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { Context } from '@keeco/cordis';
+import { AgentContextService, agentContextConfigSchema } from '@keeco/agent-context';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import {
@@ -10,6 +12,12 @@ import {
   PgRunStore,
   LocalTrustedTarget,
   EchoModelAdapter,
+  createContextPackManifest,
+  ReferenceMaterialChangedError,
+  type AgentContextComposer,
+  type DriverTranscriptEntry,
+  type ModelToolSpec,
+  type RunRecord,
   type RunStore,
   type ExecutionPrincipal,
   type ToolCapability,
@@ -154,7 +162,8 @@ for (const backend of ['memory', 'pg'] as const) {
       port: GraphExecutionPort,
       targetStore = store,
       model: ModelClient = new EchoModelAdapter(),
-      tools: ToolCapability[] = []
+      tools: ToolCapability[] = [],
+      context?: AgentContextComposer
     ) {
       return new AgentRunService({
         store: targetStore,
@@ -163,14 +172,96 @@ for (const backend of ['memory', 'pg'] as const) {
         workerId: randomBytes(5).toString('hex'),
         now: () => currentTime,
         graph: port,
+        ...(context ? { context } : {}),
         targets: [new LocalTrustedTarget(model, tools)],
         maxConcurrentAttempts: 2
       });
     }
 
-    function multiCallFixture() {
+    function referenceFixture(base: GraphExecutionPort) {
+      let revision = 1;
+      const composer = new AgentContextService(
+        new Context(),
+        agentContextConfigSchema.parse({ contributorTimeoutMs: 5000 })
+      );
+      composer.addContributor({
+        id: 'memory',
+        version: '1',
+        contribute: async () => `memory-${revision}`,
+        async validate(_request, content) {
+          if (content !== `memory-${revision}`) throw new ReferenceMaterialChangedError('memory');
+        }
+      });
+      cleanup.push(async () => composer.release());
+      const decorate = async (
+        input: Record<string, unknown>,
+        run: RunRecord,
+        signal?: AbortSignal
+      ) => {
+        const tools = input.tools as ModelToolSpec[];
+        const assembled = await composer.assemble({
+          runId: run.id,
+          iteration: Number(input.round),
+          transcript: input.transcript as DriverTranscriptEntry[],
+          tools,
+          principal: run.input.principal ?? null,
+          scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
+          ...(signal ? { signal } : {})
+        });
+        return {
+          ...input,
+          transcript: assembled.transcript,
+          instructions: assembled.instructions,
+          context: {
+            pack: createContextPackManifest(
+              { transcript: assembled.transcript, instructions: assembled.instructions, tools },
+              {
+                strategyVersion: assembled.strategyVersion,
+                ...(assembled.references ? { references: assembled.references } : {})
+              }
+            )
+          }
+        };
+      };
+      const port: GraphExecutionPort = {
+        ...base,
+        async prepare(request, run, context) {
+          const prepared = await base.prepare(request, run, context);
+          return prepared.kind === 'model'
+            ? { ...prepared, input: await decorate(prepared.input, run, context?.signal) }
+            : prepared;
+        },
+        ...(base.advance
+          ? {
+              async advance(request, run, calls, context) {
+                const result = await base.advance!(request, run, calls, context);
+                return result?.kind === 'call' && result.call.kind === 'model'
+                  ? {
+                      ...result,
+                      call: {
+                        ...result.call,
+                        input: await decorate(result.call.input, run, context?.signal)
+                      }
+                    }
+                  : result;
+              }
+            }
+          : {})
+      };
+      return {
+        composer,
+        port,
+        change: () => {
+          revision++;
+        }
+      };
+    }
+
+    function multiCallFixture(maxAttempts = 1) {
       const parsed = parseAgentSpec(fixtures.runnableAgent);
       if (!isGraphAgentSpec(parsed)) throw new Error('Graph required');
+      for (const node of parsed.graph.nodes)
+        if (node.kind === 'AgentStep') node.failurePolicy.maxAttempts = maxAttempts;
       const plan = compileGraphPlan(parsed);
       let effects = 0;
       const tool: ToolCapability = {
@@ -252,6 +343,200 @@ for (const backend of ['memory', 'pg'] as const) {
       };
       return { port, model, tools: [tool], effects: () => effects };
     }
+
+    it('rebuilds a graph AgentStep from original node input and receipts without replaying tools', async () => {
+      const f = multiCallFixture();
+      const refs = referenceFixture(f.port);
+      const commit = store.commitDriver.bind(store);
+      vi.spyOn(store, 'commitDriver').mockImplementation(async (input) => {
+        const result = await commit(input);
+        if (result.outcome === 'committed' && result.calls.some((c) => c.kind === 'model'))
+          refs.change();
+        return result;
+      });
+      const api = service(refs.port, store, f.model, f.tools, refs.composer);
+      try {
+        const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup'], false);
+        await api.dispatchAll();
+        expect((await fresh.getRun(run.id))?.status).toBe('succeeded');
+        expect(f.effects()).toBe(1);
+        const calls = await fresh.listCalls(run.id);
+        expect(calls.map((call) => call.kind)).toEqual(['model', 'tool', 'model']);
+        expect(calls.every((call) => call.attemptCount === 1)).toBe(true);
+        expect(
+          calls.filter((call) => call.kind === 'model').map((call) => call.input.modelDispatch)
+        ).toEqual([
+          expect.objectContaining({ started: true, revisions: 1 }),
+          expect.objectContaining({ started: true, revisions: 1 })
+        ]);
+        expect(JSON.stringify(calls[2]!.input.transcript)).toContain('actual-model-tool-id');
+        expect(
+          (await fresh.listEvents(run.id, 0, 100)).events.filter(
+            (event) => event.type === 'context.input_reassembled'
+          )
+        ).toHaveLength(2);
+      } finally {
+        await api.quiesce();
+      }
+    });
+
+    it('refreshes without adopting a queued supplement before its tool boundary', async () => {
+      const f = multiCallFixture(),
+        refs = referenceFixture(f.port);
+      const api = service(refs.port, store, f.model, f.tools, refs.composer);
+      const generate = vi.spyOn(f.model, 'generate');
+      try {
+        const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup'], false);
+        expect(
+          await api.steerInput(run.id, { inputId: 'changed-node', text: 'new constraint' })
+        ).toMatchObject({ outcome: 'appended' });
+        refs.change();
+        await api.dispatchAll();
+        expect(generate).toHaveBeenCalledTimes(2);
+        expect(JSON.stringify(generate.mock.calls[0]![0].transcript)).not.toContain(
+          'new constraint'
+        );
+        expect(generate.mock.calls[1]![0].transcript).toContainEqual({
+          role: 'user',
+          content: 'new constraint'
+        });
+        expect(f.effects()).toBe(1);
+        expect((await fresh.getRun(run.id))?.status).toBe('succeeded');
+        expect(
+          (await fresh.listEvents(run.id, 0, 100)).events.filter(
+            (event) => event.type === 'context.input_reassembled'
+          )
+        ).toHaveLength(1);
+      } finally {
+        await api.quiesce();
+      }
+    });
+
+    it.each(['refresh', 'begin'] as const)(
+      'refuses %s when the pending node input changes after preparation',
+      async (phase) => {
+        const f = multiCallFixture(),
+          refs = referenceFixture(f.port);
+        const api = service(refs.port, store, f.model, f.tools, refs.composer);
+        const generate = vi.spyOn(f.model, 'generate');
+        try {
+          const run = await submit(api, '{"question":"fixture"}', 10, 1, ['fixture.lookup'], false);
+          const current = (await store.getRun(run.id))!;
+          const state = structuredClone(current.driverState) as GraphDriverState;
+          // Simulate a concurrent replacement of the source node, not an unrelated branch.
+          state.pending[0]!.input = parseGraphValue('{"question":"changed"}');
+          expect(
+            await store.advanceDriver(
+              run.id,
+              current.driverVersion,
+              { driverState: state },
+              currentTime
+            )
+          ).toMatchObject({ driverVersion: current.driverVersion + 1 });
+          if (phase === 'refresh') refs.change();
+          await api.dispatchAll();
+          expect(generate).not.toHaveBeenCalled();
+          expect(f.effects()).toBe(0);
+          expect((await fresh.listCalls(run.id))[0]).toMatchObject({
+            status: 'failed',
+            error: { code: 'context_predispatch_refused' }
+          });
+        } finally {
+          await api.quiesce();
+        }
+      }
+    );
+
+    it.each(['claimed', 'revised', 'entered'] as const)(
+      'recovers a %s post-tool graph input from durable proof without replaying the tool',
+      async (phase) => {
+        const f = multiCallFixture(2),
+          refs = referenceFixture(f.port);
+        const generate = vi.spyOn(f.model, 'generate');
+        const api = service(refs.port, store, f.model, f.tools, refs.composer);
+        let restarted: AgentRunService | undefined;
+        try {
+          const run = await submit(api, '{"question":"fixture"}', 10, 2, ['fixture.lookup'], false);
+          expect(await api.dispatchAll(2)).toBe(2);
+          expect(f.effects()).toBe(1);
+          const claim = (await store.claimDispatch({
+            workerId: 'crashed-worker',
+            leaseTtlMs: 1000,
+            now: currentTime
+          }))!;
+          expect(claim.call.input.graphRequest).toMatchObject({ sequence: 2, maxAttempts: 2 });
+          let saved = claim.call;
+          const fence = {
+            attemptId: claim.attempt.id,
+            generation: claim.attempt.generation,
+            driverVersion: claim.run.driverVersion,
+            now: currentTime
+          };
+          if (phase === 'revised') {
+            const { modelDispatch: _dispatch, ...input } = saved.input;
+            saved = (await store.transitionModelInput!({
+              ...fence,
+              expectedInput: saved.input,
+              action: { kind: 'replace', sourceId: 'memory', input }
+            }))!;
+          } else if (phase === 'entered') {
+            saved = (await store.transitionModelInput!({
+              ...fence,
+              expectedInput: saved.input,
+              action: { kind: 'begin' }
+            }))!;
+          }
+          expect(saved).not.toBeNull();
+          await api.quiesce();
+          refs.change();
+          currentTime = new Date(currentTime.getTime() + 1200);
+          restarted = service(refs.port, fresh, f.model, f.tools, refs.composer);
+          expect(await fresh.recoverExpired({ now: currentTime, limit: 10 })).toContainEqual({
+            action: 're-dispatched',
+            runId: run.id,
+            callId: saved.id
+          });
+          expect(
+            await fresh.transitionModelInput!({
+              ...fence,
+              now: currentTime,
+              expectedInput: saved.input,
+              action: { kind: 'begin' }
+            })
+          ).toBeNull();
+          await restarted.dispatchAll();
+          const calls = await fresh.listCalls(run.id);
+          expect(calls.map((call) => call.kind)).toEqual(['model', 'tool', 'model']);
+          expect(f.effects()).toBe(1);
+          const recovered = calls.find((call) => call.id === saved.id)!;
+          expect(recovered.attemptCount).toBe(2);
+          if (phase === 'entered') {
+            expect(generate).toHaveBeenCalledTimes(1);
+            expect((await fresh.getRun(run.id))?.status).toBe('failed');
+            expect(recovered.error?.code).toBe('context_predispatch_refused');
+          } else {
+            expect(generate).toHaveBeenCalledTimes(2);
+            expect((await fresh.getRun(run.id))?.status).toBe('succeeded');
+            const last = generate.mock.calls[1]![0].transcript;
+            expect(JSON.stringify(last)).toContain('memory-2');
+            expect(JSON.stringify(last)).not.toContain('memory-1');
+            expect(last).toContainEqual(
+              expect.objectContaining({
+                role: 'tool',
+                toolCallId: 'actual-model-tool-id'
+              })
+            );
+            expect(recovered.input.modelDispatch).toMatchObject({
+              started: true,
+              revisions: phase === 'revised' ? 2 : 1
+            });
+          }
+        } finally {
+          await restarted?.quiesce();
+          await api.quiesce();
+        }
+      }
+    );
 
     it('resumes a multi-call node across workers without repeating its completed tool', async () => {
       const f = multiCallFixture();
@@ -505,7 +790,8 @@ for (const backend of ['memory', 'pg'] as const) {
       prompt = '"hello"',
       maxCalls = 10,
       maxAttempts = 1,
-      tools: string[] = []
+      tools: string[] = [],
+      withPrincipal = true
     ) {
       const result = await api.submit(
         {
@@ -514,7 +800,7 @@ for (const backend of ['memory', 'pg'] as const) {
           tools,
           budget: { maxCalls, maxAttemptsPerCall: maxAttempts, runDeadlineMs: 60_000 }
         },
-        { principal }
+        withPrincipal ? { principal } : undefined
       );
       if (result.outcome !== 'created') throw new Error('Expected new run');
       return result.run;
@@ -700,6 +986,86 @@ for (const backend of ['memory', 'pg'] as const) {
       expect(await api.dispatchAll()).toBe(0);
       expect((await fresh.getRun(run.id))?.status).toBe('canceled');
       expect((await fresh.getRun(run.id))?.output).toBeNull();
+    });
+
+    it('keeps a node refresh valid while another parallel branch advances the global driver', async () => {
+      const source = branching(true);
+      source.graph.nodes = source.graph.nodes.map((node) =>
+        ['left', 'right'].includes(node.id)
+          ? {
+              ...node,
+              kind: 'ModelCall',
+              config: { modelCall: { modelDependencyId: 'model' } },
+              inputs: [{ name: 'input', schemaRef: '#/schemas/text', expression: literal(node.id) }]
+            }
+          : node
+      );
+      source.dependencyRequirements = [
+        { id: 'model', kind: 'model', revisionDigest: `sha256:${'a'.repeat(64)}` }
+      ];
+      const refs = referenceFixture(adapter(compile(source)));
+      const entered = deferred<void>(),
+        release = deferred<void>();
+      let armed = false,
+        blocked = false;
+      const validate = refs.composer.validateInput.bind(refs.composer);
+      vi.spyOn(refs.composer, 'validateInput').mockImplementation(async (...args) => {
+        const result = await validate(...args);
+        if (armed && !blocked && args[0].transcript.some((entry) => entry.content === 'right')) {
+          blocked = true;
+          entered.resolve();
+          await release.promise;
+        }
+        return result;
+      });
+      const generate = vi.fn(async (request: Parameters<ModelClient['generate']>[0]) => ({
+        content: request.transcript.at(-1)!.content,
+        toolCalls: []
+      }));
+      const api = service(
+        refs.port,
+        store,
+        { id: 'parallel-refresh', generate },
+        [],
+        refs.composer
+      );
+      try {
+        const run = await submit(api, undefined, 10, 1, [], false);
+        const version = (await fresh.getRun(run.id))!.driverVersion;
+        refs.change();
+        armed = true;
+        const dispatch = api.dispatchAll();
+        try {
+          await entered.promise;
+          await expect
+            .poll(
+              async () =>
+                (await fresh.listCalls(run.id)).find(
+                  (call) => (call.input.graphRequest as { nodeId: string }).nodeId === 'left'
+                )?.status
+            )
+            .toBe('succeeded');
+          expect((await fresh.getRun(run.id))!.driverVersion).toBeGreaterThan(version);
+        } finally {
+          release.resolve();
+        }
+        await dispatch;
+        expect((await fresh.getRun(run.id))?.status).toBe('succeeded');
+        expect(generate).toHaveBeenCalledTimes(2);
+        expect(
+          (await fresh.listCalls(run.id)).every(
+            (call) => call.status === 'succeeded' && call.attemptCount === 1
+          )
+        ).toBe(true);
+        expect(
+          (await fresh.listEvents(run.id, 0, 100)).events.filter(
+            (event) => event.type === 'context.input_reassembled'
+          )
+        ).toHaveLength(2);
+      } finally {
+        release.resolve();
+        await api.quiesce();
+      }
     });
 
     it('dispatches parallel branches concurrently and joins their declared outputs', async () => {

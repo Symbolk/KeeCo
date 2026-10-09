@@ -63,7 +63,8 @@ export function mintWriterFence(role: string): string {
  *   external effect is unknown and blind retry is blocked.
  * - `refused` — policy refused the dispatch; no external effect happened.
  */
-export type DispatchState = 'in-flight' | 'completed' | 'external-unknown' | 'refused';
+export type DispatchState =
+  'in-flight' | 'completed' | 'external-unknown' | 'refused' | 'superseded';
 
 /**
  * One replayable assembled block of a model stream receipt (F04.4). The same
@@ -90,6 +91,8 @@ export interface DispatchReceipt {
    * Recovery reconstructs consumption from this payload without re-calling.
    */
   readonly result?: unknown;
+  /** Native dispatch result includes deferred contexts; post-policy is still pending. */
+  readonly toolResultVersion?: 'native-tool-result-v1';
   /**
    * The per-block view of a model stream receipt, in the same canonical order
    * the aggregates use (reasoning blocks, text blocks, then tool calls).
@@ -131,6 +134,7 @@ export interface CallCorrelationRecord {
   readonly runtimeCallId?: string;
   readonly providerOrTool: string;
   readonly intent?: ToolDispatchIntent;
+  readonly modelInput?: import('./model-input.js').ModelDispatchInput;
   /** `model` or `tool` — the durable dispatch protocol covers both (R04.9). */
   readonly kind?: 'model' | 'tool';
   readonly dispatchState?: DispatchState;
@@ -463,6 +467,29 @@ export type QueuedRunClaim =
  * consumes the final result, and every write verifies the current fence.
  */
 export interface RunLedgerPort {
+  /** Explicit capability: callers must not infer that optional input evidence is persisted. */
+  readonly modelInputProtocol?: 'native-model-input-v1';
+  readonly modelEntryProtocol?: 'native-model-entry-v1';
+  readonly toolReceiptRecoveryProtocol?: 'native-tool-receipt-v1';
+  /** Under an exclusive live writer, correlations enumerate every body entry:
+   * tool intent is committed before body execution. Absence proves no dispatch. */
+  readonly toolBatchRecoveryProtocol?: 'native-tool-batch-v1';
+  readonly modelInputContinuationProtocol?: 'native-input-continuation-v1';
+  replacePreparedModelInput?(input: {
+    ownership: SessionOwnershipRecord;
+    callId: string;
+    expectedDigest: string;
+    sourceId: string;
+    /** Same-holder refresh continues this exact attempt instead of reclaiming. */
+    attemptId?: string;
+    modelInput: import('./model-input.js').ModelDispatchInput;
+  }): Promise<boolean>;
+  enterModelDispatch?(input: {
+    ownership: SessionOwnershipRecord;
+    callId: string;
+    attemptId: string;
+    requestDigest: string;
+  }): Promise<boolean>;
   /**
    * Atomically begin one dispatch under the session's live writer fence
    * (R04.2). `new` — this caller owns it and may dispatch; `completed` —
@@ -483,6 +510,13 @@ export interface RunLedgerPort {
     readonly providerOrTool: string;
     readonly kind: 'model' | 'tool';
     readonly intent?: ToolDispatchIntent;
+    /** Never reserve or reclaim an attempt; only an existing receipt may be read. */
+    readonly replayOnly?: boolean;
+    readonly modelInput?: import('./model-input.js').ModelDispatchInput;
+    /** Only entry-aware adapters may request a durable prepared (unsent) state. */
+    readonly deferModelEntry?: boolean;
+    /** Atomically retire an unsent request and reserve its new-input successor. */
+    readonly continuedFrom?: import('./model-input.js').NativeInputContinuation;
   }): Promise<BeginDispatchResult>;
   /**
    * Persist the settled, replayable receipt (R04.3, R04.6). Verifies the
@@ -493,8 +527,16 @@ export interface RunLedgerPort {
     record: CallCorrelationRecord & { readonly writerFence: string },
     receipt: DispatchReceipt
   ): Promise<void>;
-  /** Read intents/receipts (with payload) for recovery (C10.6, R04.3). */
-  loadCorrelations(runId: string): Promise<readonly CallCorrelationRecord[]>;
+  /** Read intents/receipts (with payload) for recovery (C10.6, R04.3).
+   * Omitted callIds reads the Run; an explicit list bounds evidence reads. */
+  loadCorrelations(
+    runId: string,
+    callIds?: readonly string[]
+  ): Promise<readonly CallCorrelationRecord[]>;
+  /** Optional exact-pair batch read for one caller-owned evidence snapshot. */
+  loadCorrelationsBatch?(
+    calls: readonly { runId: string; callId: string }[]
+  ): Promise<readonly CallCorrelationRecord[]>;
   /**
    * Atomically claim the writer right for one session (R04.5): a fresh
    * unique fence is minted per hold; a row with a live lease refuses; an

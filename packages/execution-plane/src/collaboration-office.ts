@@ -372,9 +372,15 @@ function validInvocation(value: unknown): value is InvocationContext {
  * from the accepted input's server-verified ceiling, following parent runs
  * for delegated work; model arguments cannot mint or replace them.
  */
-async function authorizeSession(
+export async function authorizeSessionOffice(
   pool: Pool,
-  invocation: InvocationContext
+  invocation: {
+    runId: string;
+    principal: Pick<
+      InvocationContext['principal'],
+      'tenantId' | 'workspaceId' | 'subjectId' | 'subjectKind'
+    >;
+  }
 ): Promise<ReviewScope[] | null> {
   const principal = invocation.principal;
   const session = await pool.query(
@@ -444,6 +450,7 @@ const capability: ToolCapability = {
       operation: { type: 'string', enum: [...OPERATIONS] },
       arguments: {
         type: 'object',
+        additionalProperties: false,
         description:
           'Do not include operation here; it belongs alongside arguments at the top level. ' +
           'Operation-specific controls only. create accepts title, format, optional theme and a DOCX plan {kind:"docx",title,blocks:[{type:"paragraph",text}]} for a complete initial document; code requires title to be a source filename such as example.ts. Do not pass filename, name or slides. inspect accepts documentId. transact accepts documentId, baseVersion, baseDigest and a native JSON array in commands. Source replaceSourceText uses find, replacement, expectedMatches; source patchSourceRange uses startCharacter, endCharacter, expectedText, replacement. Never put source range fields on replaceSourceText. DOCX insertParagraph accepts text, optional style and optional afterBlockId, but no clientRef. Omit afterBlockId to append; batch unanchored paragraphs in reading order. Commands execute sequentially, so repeated inserts after the same anchor reverse order. DOCX setTextBody replaces a paragraph using blockId and text; deleteParagraph uses blockId. DOCX insertTable accepts integer rows and columns plus optional afterBlockId, no data or columnCount; inspect new cell paragraph blockIds before filling them with DOCX setTextBody {type,blockId,text}. DOCX replaceAllText accepts find, replacement, expectedMatches and optional blockIds array; it does not accept expectedText or blockId. PPTX replaceText uses text, not replacement; setTextBody uses paragraphs, not text, and does not accept expectedText. PPTX insertTextBox requires slideId and EMU geometry; insertSlide creates a new page. A longer insertSlide bullets list is split across consecutive slides of the same layout. A rejected call names the field path and the expected shape. Correct that call instead of repeating the same arguments.',
@@ -471,7 +478,35 @@ const capability: ToolCapability = {
             description:
               'Composition plan. DOCX: {kind:"docx",title,replaceExisting:false,blocks:[{type:"paragraph",text},{type:"table",rows:[["Header","Value"],["Item","Text"]]}]}. replaceExisting is inside this object. Append sections with false; true replaces the entire body.'
           },
-          commands: { type: 'array' },
+          target: { type: 'object' },
+          outline: { type: 'object' },
+          preflight: { type: 'boolean' },
+          formulaDependencies: { type: 'boolean' },
+          commands: {
+            type: 'array',
+            items: {
+              type: 'object',
+              required: ['type'],
+              properties: {
+                type: { type: 'string' },
+                elementId: { type: 'string' },
+                blockId: { type: 'string' },
+                text: { type: 'string' },
+                paragraphs: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      runs: {
+                        type: 'array',
+                        items: { type: 'object', properties: { text: { type: 'string' } } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
           acceptedPatchIndexes: { type: 'array' },
           acceptedCommandIndexes: { type: 'array' }
         }
@@ -518,7 +553,7 @@ export function createSessionOfficeTarget(
           invocation.tool?.capabilityVersion !== command.capabilityVersion
         )
           throw new Error('office_invocation_unsealed');
-        const reviews = await authorizeSession(options.pool, invocation);
+        const reviews = await authorizeSessionOffice(options.pool, invocation);
         if (reviews === null) throw new Error('office_session_access_denied');
         const requestedOperation = command.input['operation'];
         const operation =

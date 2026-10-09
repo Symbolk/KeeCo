@@ -1,7 +1,6 @@
 import type {
   AaasAgentView,
   CollaboratorView,
-  CollaborationMemoryDocumentView,
   ExecutionPluginCatalogItemView,
   MatterFactView,
   MatterView,
@@ -263,34 +262,6 @@ export function designMatterFacts(matterId: string): MatterFactView[] {
     recordedById: designUsers[0]!.id
   }));
 }
-const memoryNames = [
-  '产品目标与定位',
-  '用户画像',
-  '技术选型原则',
-  '版本发布流程',
-  '与 A 公司合作经验',
-  '首页改版的关键决策',
-  'API 接口设计规范',
-  '数据埋点方案',
-  '用户反馈汇总',
-  '需求优先级规则',
-  '移动端适配约定',
-  '代码评审清单',
-  '项目协作节奏'
-];
-export const designMemory: CollaborationMemoryDocumentView[] = memoryNames.map((label, index) => ({
-  entityType: index < 5 ? 'collaboration' : 'team',
-  entityId: `design-memory-${index}`,
-  label,
-  layer: index < 5 ? 'collaboration' : 'team',
-  text: `# ${label}\n\n${index === 0 ? '我们的目标是打造一个面向企业的智能体协作工作台（KeeCo），帮助团队更高效地完成从需求到成果的全过程协作。\n\n- 打通人与智能体的协作边界\n- 提供事项驱动的工作方式\n- 支持多智能体协同与能力组合\n- 沉淀团队知识与成果\n- 简单、易用、可持续演进' : ['', '核心用户为企业研发、产品和运营团队，关注效率与长期协作。', '优先采用开源方案，保证可控性；关键模块使用清晰的接口边界。', '每个版本需完成需求评审、开发、测试、灰度和正式发布。', '对数据安全要求高的合作项目，需要提前确定安全评估流程。', '首页采用方案 B，优先展示待处理工作，再展示最新成果。', '接口采用明确的版本号，错误响应统一包含错误码和说明。', '关键转化事件包括发起协作、确认方案、打开成果和完成事项。', '用户希望减少重复输入，并在多个页面中保持上下文连续。', '优先处理影响核心流程的需求，再评估覆盖人数和研发成本。', '窄屏下列表保持可操作，详情以抽屉展示，避免压缩主要内容。', '检查异常处理、边界输入、权限校验和回归覆盖。', '每周一确认目标，周三同步风险，周五复盘成果。'][index]}\n\n## 协作约定\n\n关键决定需要记录依据，评审后更新当前有效版本。`,
-  revision: (index % 3) + 1,
-  updatedAt: new Date(Date.UTC(2026, 8, 12 - index, 9, 24)).toISOString(),
-  canEditText: true,
-  canViewPrivate: false,
-  canEditPrivate: false,
-  privateAvailableToAgents: false
-}));
 const materialNames = [
   '产品需求文档 v3.0.pdf',
   '首页设计稿.fig',

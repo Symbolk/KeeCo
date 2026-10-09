@@ -16,6 +16,7 @@ import {
   FileSearch,
   FileSpreadsheet,
   FileText,
+  Link2Off,
   MessageSquare,
   MoreHorizontal,
   Paperclip,
@@ -1352,7 +1353,11 @@ export default function AgentPage({
   if (!params.id) {
     return (
       <main className="agent-chat-page agent-chat-page-empty">
-        <Result status="404" title="智能体链接缺少 id" subTitle="请从 AgentCenter 打开智能体。" />
+        <Result
+          icon={<Link2Off size={32} aria-hidden />}
+          title="智能体链接不完整"
+          subTitle="请从智能体目录重新打开。"
+        />
       </main>
     );
   }
@@ -2747,29 +2752,31 @@ export default function AgentPage({
       <section className="agent-chat-shell">
         <div className="agent-chat-thread" ref={threadRef}>
           {turns.length === 0 && !isSending && (
-            <div className="agent-chat-empty">
-              <strong>{emptyTitle}</strong>
-              <div className="agent-quick-card-grid" aria-label="企业常用快捷场景">
-                {quickActions.map((action) => {
-                  const Icon = action.icon;
-                  return (
-                    <button
-                      className={`agent-quick-card agent-quick-card-${action.tone}`}
-                      key={action.title}
-                      type="button"
-                      onClick={() => applyQuickAction(action.prompt)}
-                    >
-                      <span className="agent-quick-card-icon">
-                        <Icon size={18} aria-hidden />
-                      </span>
-                      <span>
-                        <b>{action.title}</b>
-                        <small>{action.description}</small>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+            <div className={`agent-chat-empty${studioPreview ? ' is-studio-preview' : ''}`}>
+              <strong>{studioPreview ? studioPreview.agentName : emptyTitle}</strong>
+              {!studioPreview && (
+                <div className="agent-quick-card-grid" aria-label="常用快捷场景">
+                  {quickActions.map((action) => {
+                    const Icon = action.icon;
+                    return (
+                      <button
+                        className={`agent-quick-card agent-quick-card-${action.tone}`}
+                        key={action.title}
+                        type="button"
+                        onClick={() => applyQuickAction(action.prompt)}
+                      >
+                        <span className="agent-quick-card-icon">
+                          <Icon size={18} aria-hidden />
+                        </span>
+                        <span>
+                          <b>{action.title}</b>
+                          <small>{action.description}</small>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
           {turns.map((turn) => {

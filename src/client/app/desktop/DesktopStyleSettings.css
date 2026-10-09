@@ -1,9 +1,10 @@
 .desktop-style-settings {
-  padding: 20px 22px;
+  padding: 0 0 24px;
   margin-bottom: 12px;
-  border: 1px solid var(--app-border, #dfe4ed);
-  border-radius: 16px;
-  background: var(--app-surface, #fff);
+  border: 0;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: 0;
+  background: transparent;
 }
 .desktop-style-settings-heading {
   display: flex;
@@ -48,15 +49,15 @@
   position: relative;
   background: var(--app-surface);
   color: var(--app-text);
-  border: 1px solid var(--app-border, #dce1ec);
+  border: 0;
   border-radius: 12px;
   text-align: left;
   padding: 9px 11px;
   cursor: pointer;
 }
 .desktop-style-options button[aria-pressed='true'] {
-  border-color: var(--app-primary, #7055f5);
-  box-shadow: 0 0 0 1px var(--app-primary, #7055f5);
+  background: var(--tlaic-color-primary-soft);
+  color: var(--tlaic-color-primary-on-soft);
 }
 .desktop-style-options button > svg {
   position: absolute;
@@ -135,9 +136,6 @@
   .desktop-style-settings fieldset:first-of-type .desktop-style-options {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .desktop-style-settings {
-    padding: 16px;
-  }
   .desktop-style-settings-heading {
     display: block;
   }
@@ -159,4 +157,8 @@
     right: 5px;
     bottom: 12px;
   }
+}
+
+.desktop-style-options button:hover:not([aria-pressed='true']) {
+  background: var(--app-surface-alt, #f4f6fa);
 }

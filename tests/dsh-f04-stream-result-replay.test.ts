@@ -20,7 +20,7 @@
  */
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 import { SessionId } from '@keeco/harness/runtime/session';
-import { createUserMessage } from '@keeco/harness/runtime/types';
+import { createUserMessage, createAssistantMessage } from '@keeco/harness/runtime/types';
 import type { GenerateOptions, StreamChunk } from '@keeco/harness/runtime/types';
 import type { HarnessGeneration, SessionClaimInput } from '@keeco/harness';
 import { AgentRunOrchestrator, HarnessBootstrap, dispatchCallId } from '@keeco/execution-plane';
@@ -84,6 +84,8 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
   /** Toggled by the violation cases; inert (false) for every other test. */
   let duplicateFinish = false;
   let swallowFinish = false;
+  let mutateInput = false;
+  let emptyMaxTokens = false;
 
   const ownershipFor = (suffix: string): SessionClaimInput => ({
     tenantId: 'tenant-f04',
@@ -189,6 +191,11 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
         options: GenerateOptions,
         next: () => AsyncIterable<StreamChunk>
       ): AsyncIterable<StreamChunk> {
+        if (emptyMaxTokens) {
+          yield { type: 'finish', reason: { kind: 'max-tokens' } };
+          return;
+        }
+        if (mutateInput) options.system = 'changed after persistence';
         for await (const chunk of next()) {
           yield chunk;
           if (chunk.type === 'finish' && duplicateFinish) yield chunk;
@@ -229,12 +236,19 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
       }
     };
     await bridgeRun('a');
-    const first = await collect(streamOptions('a'));
+    const original = streamOptions('a');
+    Object.assign(original, { middlewareCredential: 'fixture-must-not-be-persisted' });
+    const first = await collect(original);
     expect(first.error).toBeUndefined();
     const callId = dispatchCallId(streamOptions('a'));
     const row = rowOf('a', callId);
     expect(row?.dispatchState).toBe('completed');
     expect(row?.receipt?.outcome).toBe('succeeded');
+    expect(row?.modelInput).toMatchObject({
+      version: 'native-model-input-v1',
+      request: { messages: [{ role: 'user', content: [{ type: 'text', text: 'probe a' }] }] }
+    });
+    expect(JSON.stringify(row?.modelInput)).not.toContain('fixture-must-not-be-persisted');
     const result = row?.receipt?.result as { text?: string };
     expect(result.text).toBe('你好');
     expect(row?.receipt?.usage?.totalTokens).toBe(4);
@@ -243,6 +257,48 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     const finish = first.chunks.find((chunk) => chunk.type === 'finish') as
       { reason?: { kind?: string } } | undefined;
     expect(finish?.reason?.kind).toBe('stop');
+  });
+
+  it('refuses a changed envelope under the same legacy call ID without replaying or calling the provider', async () => {
+    client.script = {
+      kind: 'stream',
+      deltas: [],
+      response: { content: 'original', toolCalls: [] }
+    };
+    await bridgeRun('input-conflict');
+    const options = streamOptions('input-conflict');
+    expect((await collect(options)).error).toBeUndefined();
+    const calls = client.calls.length;
+    const changed = { ...options, system: 'new instructions' };
+    expect(dispatchCallId(changed)).toBe(dispatchCallId(options));
+    expect(String((await collect(changed)).error)).toContain('dispatch_identity_conflict');
+    expect(client.calls).toHaveLength(calls);
+    expect(rowOf('input-conflict', dispatchCallId(options))?.receipt?.result).toMatchObject({
+      text: 'original'
+    });
+  });
+
+  it('refuses source mutation after persistence even across adapter projection', async () => {
+    await bridgeRun('input-mutation');
+    const calls = client.calls.length;
+    mutateInput = true;
+    try {
+      const options = streamOptions('input-mutation');
+      // forAdapter creates a new envelope when dropping foreign replay state.
+      options.messages.push(
+        createAssistantMessage({
+          content: [{ type: 'text', text: 'earlier answer' }],
+          source: { provider: 'foreign', model: 'foreign', replayState: {} as never }
+        })
+      );
+      const result = await collect(options);
+      expect(JSON.stringify(result.chunks) + String(result.error)).toContain(
+        'native_model_input_changed_after_seal'
+      );
+      expect(client.calls).toHaveLength(calls);
+    } finally {
+      mutateInput = false;
+    }
   });
 
   it('replaces failed attempt previews without contaminating the saved answer', async () => {
@@ -322,6 +378,32 @@ describe('F04 — persisted stream results and outcome-true replay', () => {
     // The recorded finish reason replays VERBATIM — not a default stop.
     expect(finish?.reason?.kind).toBe('tool-calls');
     expect(textBlocksOf(replay.chunks)).toBe('parDIFFERENT');
+  });
+
+  it('retains an empty max-tokens result instead of replaying a fabricated stop', async () => {
+    await bridgeRun('empty-max');
+    emptyMaxTokens = true;
+    try {
+      const first = await collect(streamOptions('empty-max'));
+      expect(first.error).toBeUndefined();
+      expect(
+        rowOf('empty-max', dispatchCallId(streamOptions('empty-max')))?.receipt?.result
+      ).toMatchObject({
+        text: '',
+        reasoning: '',
+        toolCalls: [],
+        finish: { kind: 'max-tokens' }
+      });
+    } finally {
+      emptyMaxTokens = false;
+    }
+    const before = client.calls.length;
+    const replay = await collect(streamOptions('empty-max'));
+    expect(replay.error).toBeUndefined();
+    expect(replay.chunks.find((chunk) => chunk.type === 'finish')).toMatchObject({
+      reason: { kind: 'max-tokens' }
+    });
+    expect(client.calls).toHaveLength(before);
   });
 
   it('a failed receipt replays its partial output and then the original error — never a fabricated stop', async () => {

@@ -5,7 +5,7 @@ import { verifyGraphPlan } from '../graph/plan.js';
 import type { GraphPlan } from '../graph/plan-types.js';
 import { stableJSON } from '../graph/snapshot.js';
 import { GRAPH_BINDING_VERSION, modelForBoundCall, type BoundGraph } from './graph-binding.js';
-import { compileGenerationParameters } from './providers/generation-parameters.js';
+import { compileGenerationParameters } from '@keeco/model-adapters/providers/generation-parameters';
 import type {
   DispatchRevalidation,
   DispatchRefusal,
@@ -42,7 +42,7 @@ import {
   parameterProfileDigest,
   resolveModelParameters,
   requestedModelParameters
-} from './providers/parameters.js';
+} from '@keeco/model-adapters/providers/parameters';
 import { matchesAgentSelection, matchesModelSelection } from './resolver.js';
 import {
   MODEL_CAPABILITY_ID,
@@ -496,7 +496,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   }): Promise<SubmissionResolution> {
     const { submission, principal, scope, agent, existing } = input;
     let requestedParameters:
-      import('./providers/parameters.js').ModelParameterSelections | undefined;
+      import('@keeco/model-adapters/providers/parameters').ModelParameterSelections | undefined;
     try {
       requestedParameters = requestedModelParameters(submission);
     } catch {
@@ -1681,7 +1681,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     principal: ExecutionPrincipal,
     releaseModelIdentifier: string | null,
     catalogId?: string,
-    parameters?: import('./providers/parameters.js').ModelParameterSelections,
+    parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,
     expectedRevision?: string
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
     if (!this.deps.model)
@@ -1758,7 +1758,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     subject: { tenantId: string; userId: string },
     identifier: string,
     catalogId?: string,
-    parameters?: import('./providers/parameters.js').ModelParameterSelections,
+    parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,
     expectedRevision?: string
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
     let view: ResolvedModelView;

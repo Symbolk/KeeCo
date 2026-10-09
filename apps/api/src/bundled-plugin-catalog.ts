@@ -71,7 +71,6 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
   ['agent-driver', '智能体驱动', '提供受信的模型调用与执行驱动。', ['智能体', '执行']],
   ['agent-loop', 'Agent Loop', '驱动持久 Run、调用与失败恢复。', ['智能体', '执行']],
   ['memory', 'KeeCoMem', '为协作与智能体提供持久记忆。', ['记忆', '协作']],
-  ['memory-workbench', '记忆工作台', '管理记忆内容与记忆扩展。', ['记忆', '工作台']],
   ['automation', '自动任务', '安排定时任务并从持久账本恢复执行。', ['自动化', '定时']],
   ['tags', '标签服务', '维护能力目录与模型使用的标签。', ['目录', '标签']],
   ['websearch', '联网检索', '按租户策略调用已配置的检索与网页读取服务。', ['检索', '工具']],
@@ -92,8 +91,7 @@ const keyByEntryId: Readonly<Record<string, string>> = {
   'keeco-gateway-governed-keys': 'governed-keys',
   'keeco-native-agent-tools': 'native-tools',
   'keeco-protocol-a2a': 'a2a',
-  KeeCoMem: 'memory',
-  'KeeCoMem.workbench': 'memory-workbench'
+  KeeCoMem: 'memory'
 };
 
 /** Every row comes from the running Loader profile; metadata cannot invent installation state. */

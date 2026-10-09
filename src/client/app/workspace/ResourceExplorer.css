@@ -109,6 +109,8 @@
   flex-shrink: 0;
 }
 .resource-content {
+  position: relative;
+  overscroll-behavior: contain;
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;

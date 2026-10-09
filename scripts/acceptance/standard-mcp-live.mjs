@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // Live acceptance for the production standard-plugin + installed-MCP chain.
 //
 // Starts an official SDK Streamable HTTP peer on loopback, creates an isolated

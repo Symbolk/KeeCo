@@ -393,7 +393,9 @@ export default function TenantsPage() {
         return (
           <Space orientation="vertical" size={2}>
             <StatusTag value={record.status} />
-            <Tag color={healthColor(governance.health)}>{governance.healthLabel}</Tag>
+            {governance.health !== 'unknown' && (
+              <Tag color={healthColor(governance.health)}>{governance.healthLabel}</Tag>
+            )}
           </Space>
         );
       }
@@ -485,14 +487,15 @@ export default function TenantsPage() {
             {
               key: 'detail',
               label: '详情',
+              type: 'text',
               icon: <Eye size={13} />,
               onClick: () => setDetailTenant(record)
             },
             {
               key: 'enter',
               label: '进入',
+              type: 'link',
               icon: <ArrowRight size={14} />,
-              primary: true,
               onClick: () => navigate(tenantRoute(record.id))
             },
             {

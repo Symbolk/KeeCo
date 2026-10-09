@@ -33,7 +33,14 @@ export {
 
 export {
   measureAssembly,
+  nativeReferenceRequest,
+  nativeSessionHistoryContext,
+  resolveNativeCapacity,
+  type NativeCapacityResolver,
+  type NativeSessionHistoryContext,
+  type ReferenceRequestResolver,
   registerReferenceContributor,
+  registerReferenceComposer,
   registerTrustedSection,
   registerVariable,
   type AssemblyBudgetFacts,
@@ -149,3 +156,5 @@ export {
   workflowConversationSourceId,
   type WorkflowSessionProjection
 } from './workflow-session.js';
+export * from './current-context.js';
+export type { GovernedHistoryProjection } from './models.js';

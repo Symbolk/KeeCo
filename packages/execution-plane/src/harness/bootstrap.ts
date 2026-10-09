@@ -39,6 +39,7 @@ import { builtinTestCapabilities } from '@keeco/agent-runtime';
 import {
   GovernedLlmAdapter,
   type GovernedInvocationResolver,
+  type GovernedHistoryProjection,
   type GovernedRouteInfo
 } from './models.js';
 import { registerNativeTools as registerNativeToolsOn } from './native-tool-bridge.js';
@@ -129,6 +130,7 @@ export interface GovernedRouteRegistration {
   readonly routes: Readonly<Record<string, GovernedRouteInfo>>;
   readonly clientFor: (route: string) => ModelClient;
   readonly resolveInvocation?: GovernedInvocationResolver;
+  readonly historyProjection?: GovernedHistoryProjection;
 }
 
 /**
@@ -680,7 +682,8 @@ export class HarnessBootstrap {
           generate: (request) => client.generate(request)
         };
       },
-      registration.resolveInvocation
+      registration.resolveInvocation,
+      registration.historyProjection
     );
     const handle = llm.registerAdapter(Object.keys(registration.routes), adapter);
     this.adapterHandles.push(handle);

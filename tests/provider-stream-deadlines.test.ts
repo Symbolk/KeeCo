@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { combineSignals } from '../packages/agent-runtime/src/execution/providers/http.js';
-import { completeProviderTurn } from '../packages/agent-runtime/src/execution/providers/complete.js';
+import { combineSignals } from '@keeco/model-adapters/providers/http';
+import { completeProviderTurn } from '@keeco/model-adapters/providers/complete';
 
 afterEach(() => {
   vi.useRealTimers();

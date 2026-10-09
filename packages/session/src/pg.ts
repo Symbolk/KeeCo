@@ -1,4 +1,5 @@
 import { membershipEvent } from './membership-events.js';
+import { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.js';
 import type { MembershipChangeAudit } from './ports.js';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
@@ -1434,15 +1435,47 @@ export class PgSessionStore
     }
   }
 
+  async readItemEvidence(
+    scope: SessionTenantScope,
+    sessionId: string,
+    itemIds: readonly string[]
+  ): Promise<SessionItemEvidence[]> {
+    const selected = [...new Set(itemIds)],
+      items: SessionItemEvidence[] = [];
+    for (let offset = 0; offset < selected.length; offset += 256) {
+      const result = await this.pool.query<ItemRow & { fingerprint: string }>(
+        `SELECT i.id, i.session_id, i.kind, i.parent_item_id, i.revision, i.through_seq, i.audience,
+          jsonb_build_object('kind', i.payload->'kind', 'runId', i.payload->'runId',
+            'callId', i.payload->'callId', 'tool', i.payload->'tool',
+            'sourceInputSeq', i.payload->'sourceInputSeq', 'inputSeq', i.payload->'inputSeq') AS payload,
+          'row-sha256:' || encode(sha256(convert_to(to_jsonb(i)::text, 'UTF8')), 'hex') AS fingerprint
+         FROM session_items i WHERE i.session_id=$1 AND i.tenant_id=$2 AND i.id=ANY($3::text[])
+         ORDER BY i.id`,
+        [sessionId, scope.tenantId, selected.slice(offset, offset + 256)]
+      );
+      items.push(
+        ...result.rows.map((row) => sessionItemEvidence(mapItemRow(row), row.fingerprint))
+      );
+    }
+    return items;
+  }
+
   async listItems(
     scope: SessionTenantScope,
     sessionId: string,
-    options?: { limit?: number; afterSeq?: number; beforeSeq?: number; actionableOnly?: boolean }
+    options?: {
+      limit?: number;
+      afterSeq?: number;
+      beforeSeq?: number;
+      actionableOnly?: boolean;
+      itemIds?: readonly string[];
+    }
   ): Promise<SessionItemView[]> {
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     const result = await this.pool.query<ItemRow>(
       `SELECT * FROM session_items
        WHERE session_id = $1 AND tenant_id = $2 AND through_seq > $3 AND through_seq < $5
+         AND ($7::text[] IS NULL OR id = ANY($7::text[]))
          AND (NOT $6::boolean OR (kind='question' AND payload->>'status'='open')
            OR (kind='call' AND payload->'approval'->>'status'='pending'))
        ORDER BY through_seq ${options?.beforeSeq === undefined ? 'ASC' : 'DESC'}
@@ -1453,7 +1486,8 @@ export class PgSessionStore
         options?.afterSeq ?? -1,
         limit,
         options?.beforeSeq ?? Number.MAX_SAFE_INTEGER,
-        options?.actionableOnly ?? false
+        options?.actionableOnly ?? false,
+        options?.itemIds ?? null
       ]
     );
     return result.rows.map(mapItemRow);
@@ -2112,6 +2146,24 @@ export class PgSessionStore
     now: Date,
     followUpRequested = true
   ): Promise<'answered' | 'replay' | 'answer_conflict' | 'not_found' | 'permission_denied'> {
+    return this.answerQuestions(
+      scope,
+      sessionId,
+      [{ questionId, answer }],
+      actor,
+      now,
+      followUpRequested
+    );
+  }
+
+  async answerQuestions(
+    scope: SessionTenantScope,
+    sessionId: string,
+    answers: readonly { questionId: string; answer: unknown }[],
+    actor: { type: PrincipalType; id: string },
+    now: Date,
+    followUpRequested = true
+  ): Promise<'answered' | 'replay' | 'answer_conflict' | 'not_found' | 'permission_denied'> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
@@ -2126,63 +2178,70 @@ export class PgSessionStore
         return 'not_found';
       }
       const sessionRow = session.rows[0];
-      const row = await client.query<QuestionRow>(
-        `SELECT * FROM session_questions
+      const updates: { questionId: string; answer: unknown }[] = [];
+      for (const { questionId, answer } of answers) {
+        const row = await client.query<QuestionRow>(
+          `SELECT * FROM session_questions
          WHERE tenant_id = $1 AND session_id = $2 AND question_id = $3 FOR UPDATE`,
-        [scope.tenantId, sessionId, questionId]
-      );
-      if ((row.rowCount ?? 0) === 0) {
-        await client.query('COMMIT');
-        return 'not_found';
-      }
-      const current = requiredRow(row.rows[0]);
-      const membership = await client.query<MembershipRow>(
-        `SELECT * FROM session_memberships WHERE session_id=$1 AND tenant_id=$2
+          [scope.tenantId, sessionId, questionId]
+        );
+        if ((row.rowCount ?? 0) === 0) {
+          await client.query('COMMIT');
+          return 'not_found';
+        }
+        const current = requiredRow(row.rows[0]);
+        const membership = await client.query<MembershipRow>(
+          `SELECT * FROM session_memberships WHERE session_id=$1 AND tenant_id=$2
           AND principal_type=$3 AND principal_id=$4 AND status='active'`,
-        [sessionId, scope.tenantId, actor.type, actor.id]
-      );
-      const member = membership.rows[0];
-      if (
-        !member ||
-        !roleAllows(member.role as SessionMemberRole, 'interaction.respond') ||
-        (!roleAllows(member.role as SessionMemberRole, 'input.submit') &&
-          (typeof answer !== 'string' || !current.options?.includes(answer))) ||
-        (member.role !== 'owner' &&
-          !member.history_grant &&
-          (current.source_input_seq == null ||
-            Number(current.source_input_seq) <
-              Number(member.history_from_input_seq ?? sessionRow.next_input_seq))) ||
-        (current.status === 'asked' && sessionRow.lifecycle !== 'open')
-      ) {
-        await client.query('COMMIT');
-        return 'permission_denied';
+          [sessionId, scope.tenantId, actor.type, actor.id]
+        );
+        const member = membership.rows[0];
+        if (
+          !member ||
+          !roleAllows(member.role as SessionMemberRole, 'interaction.respond') ||
+          (!roleAllows(member.role as SessionMemberRole, 'input.submit') &&
+            (typeof answer !== 'string' || !current.options?.includes(answer))) ||
+          (member.role !== 'owner' &&
+            !member.history_grant &&
+            (current.source_input_seq == null ||
+              Number(current.source_input_seq) <
+                Number(member.history_from_input_seq ?? sessionRow.next_input_seq))) ||
+          (current.status === 'asked' && sessionRow.lifecycle !== 'open')
+        ) {
+          await client.query('COMMIT');
+          return 'permission_denied';
+        }
+        if (current.status === 'answered') {
+          const same =
+            JSON.stringify(current.answer) === JSON.stringify(answer) ||
+            (current.answer === null && answer === null);
+          if (!same) await client.query('ROLLBACK');
+          if (!same) return 'answer_conflict';
+          continue;
+        }
+        updates.push({ questionId, answer });
       }
-      if (current.status === 'answered') {
-        const same =
-          JSON.stringify(current.answer) === JSON.stringify(answer) ||
-          (current.answer === null && answer === null);
-        await client.query('COMMIT');
-        return same ? 'replay' : 'answer_conflict';
-      }
-      await client.query(
-        `UPDATE session_questions
+      for (const { questionId, answer } of updates) {
+        await client.query(
+          `UPDATE session_questions
          SET status = 'answered', answer = $4::jsonb, answered_by_type = $5,
              answered_by_id = $6, answered_at = $7, follow_up_requested = $8,
              answer_effects_pending = true, answer_recovery_after = $7
          WHERE tenant_id = $1 AND session_id = $2 AND question_id = $3`,
-        [
-          scope.tenantId,
-          sessionId,
-          questionId,
-          JSON.stringify(answer),
-          actor.type,
-          actor.id,
-          now,
-          followUpRequested
-        ]
-      );
+          [
+            scope.tenantId,
+            sessionId,
+            questionId,
+            JSON.stringify(answer),
+            actor.type,
+            actor.id,
+            now,
+            followUpRequested
+          ]
+        );
+      }
       await client.query('COMMIT');
-      return 'answered';
+      return updates.length ? 'answered' : 'replay';
     } catch (error) {
       await client.query('ROLLBACK').catch(() => {});
       throw error;

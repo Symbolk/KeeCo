@@ -59,6 +59,109 @@ const userA = { 'x-test-user': 'user-a' };
 const userB = { 'x-test-user': 'user-b' };
 
 describe('model catalog API', () => {
+  it('tests the actual personal model without admin access and protects other owners', async () => {
+    const requests: { url: string; body: unknown }[] = [];
+    const app = await server({
+      impl: (async (url, init) => {
+        requests.push({ url: String(url), body: JSON.parse(String(init?.body)) });
+        return new Response('{}', { status: 200 });
+      }) as typeof fetch
+    });
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers',
+        headers: userA,
+        payload: {
+          providerKey: 'setup-1',
+          name: 'Personal',
+          baseUrl: 'https://example.invalid/v1',
+          apiKey: CANARY
+        }
+      });
+      const providerId = created.json().data.id;
+      const payload = {
+        providerId,
+        protocol: 'anthropic.messages',
+        upstreamModelId: 'actual-model'
+      };
+      const result = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers/test-connection?scope=platform',
+        headers: userA,
+        payload
+      });
+      expect(result.statusCode).toBe(200);
+      expect(result.json().data.status).toBe('passed');
+      expect(requests).toEqual([
+        {
+          url: 'https://example.invalid/v1/messages',
+          body: {
+            model: 'actual-model',
+            max_tokens: 1,
+            messages: [{ role: 'user', content: 'ping' }]
+          }
+        }
+      ]);
+      expect(result.body).not.toContain(CANARY);
+      const denied = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers/test-connection',
+        headers: userB,
+        payload
+      });
+      expect([403, 404]).toContain(denied.statusCode);
+      expect(requests).toHaveLength(1);
+      const invalid = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers/test-connection',
+        headers: userA,
+        payload: { ...payload, upstreamModelId: ' ' }
+      });
+      expect(invalid.statusCode).toBe(400);
+      expect(requests).toHaveLength(1);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('reports rejected credentials without leaking upstream content', async () => {
+    const app = await server({
+      impl: (async () => new Response(CANARY, { status: 401 })) as typeof fetch
+    });
+    try {
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers',
+        headers: userA,
+        payload: {
+          providerKey: 'setup-1',
+          name: 'Personal',
+          baseUrl: 'https://example.invalid/v1',
+          apiKey: CANARY
+        }
+      });
+      const result = await app.inject({
+        method: 'POST',
+        url: '/api/self/v1/maas/providers/test-connection',
+        headers: userA,
+        payload: {
+          providerId: created.json().data.id,
+          protocol: 'openai.chat',
+          upstreamModelId: 'actual-model'
+        }
+      });
+      expect(result.json().data).toMatchObject({
+        status: 'failed',
+        failureKind: 'auth_rejected',
+        statusCode: 401
+      });
+      expect(result.body).not.toContain(CANARY);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('keeps personal ownership when the same person also manages shared models', async () => {
     const app = await server();
     try {

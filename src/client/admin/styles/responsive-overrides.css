@@ -139,7 +139,9 @@
     grid-template-columns: 34px minmax(0, 1fr);
     min-height: 74px;
     gap: 9px;
-    padding: 11px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
   }
 
   .tenant-agent-center-page .agent-center-kpi-grid .admin-ui-kpi-icon {

@@ -2,7 +2,7 @@ import type { BoundModel, ExecutionBinding } from './binding.js';
 import { graphNodeRequestKey, graphSequenceCallKey } from '../graph/request-key.js';
 import type { GraphPathSegment } from '../graph/driver-state.js';
 import type { ModelParameters } from '@keeco/contracts/graph-definition';
-import { compileGenerationParameters } from './providers/generation-parameters.js';
+import { compileGenerationParameters } from '@keeco/model-adapters/providers/generation-parameters';
 
 export const GRAPH_BINDING_VERSION = 'execution-graph/v1';
 

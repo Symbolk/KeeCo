@@ -8,7 +8,6 @@ import {
   KeyRound,
   Layers,
   Settings2,
-  Plus,
   Wand2,
   Zap,
   type LucideIcon
@@ -275,7 +274,6 @@ export default function CodingAgentPage() {
     <div className="maas-page coding-agent-page">
       <CodingAgentMaaSRail
         activeKey={activeKey}
-        onOpenDemand={() => navigate('/maas?demand=coding-agent')}
         onSelectMaaSSection={(key) => navigate(`/maas#maas-${key}`)}
         onSelectCodingSection={(key) =>
           navigate(`/maas/coding-agent?section=${encodeURIComponent(key)}`)
@@ -299,12 +297,10 @@ export default function CodingAgentPage() {
 
 function CodingAgentMaaSRail({
   activeKey,
-  onOpenDemand,
   onSelectMaaSSection,
   onSelectCodingSection
 }: {
   activeKey: CodingAgentDocKey;
-  onOpenDemand: () => void;
   onSelectMaaSSection: (key: string) => void;
   onSelectCodingSection: (key: CodingAgentDocKey) => void;
 }) {
@@ -344,20 +340,6 @@ function CodingAgentMaaSRail({
             />
           </div>
         </div>
-      </div>
-
-      <div className="app-left-rail-actions maas-left-rail-actions">
-        <section className="maas-feedback-card app-feedback-card">
-          <strong>需要接入AI服务?</strong>
-          <span>反馈 Coding Agent 工具接入、模型授权或 API Key 诉求。</span>
-          <Button
-            className="aaas-soft-button app-feedback-button"
-            icon={<Plus size={15} />}
-            onClick={onOpenDemand}
-          >
-            提交需求
-          </Button>
-        </section>
       </div>
     </aside>
   );
@@ -432,16 +414,8 @@ function CodingAgentConfig({
   const navigate = useNavigate();
 
   return (
-    <Card
-      id={CODING_AGENT_CONFIG_ANCHOR}
-      className="panel coding-agent-config-card"
-      title={
-        <span className="maas-card-title">
-          <Code2 size={17} />
-          API Key 与用量
-        </span>
-      }
-    >
+    <section id={CODING_AGENT_CONFIG_ANCHOR} className="coding-agent-config-card">
+      <h1>API Key 与用量</h1>
       <section id={CODING_AGENT_API_KEYS_ANCHOR} className="coding-agent-key-panel">
         <div className="coding-agent-key-table-head">
           <span className="maas-card-title">
@@ -467,24 +441,8 @@ function CodingAgentConfig({
         </div>
 
         <Text className="maas-card-description" type="secondary">
-          Coding 工具专用 Key 统一在个人中心的 API Keys 中创建；新建时选择用途为「接入 Coding
-          工具」。
+          API Key 由个人中心管理，新建时选择用途「接入 Coding 工具」。
         </Text>
-        <Alert
-          showIcon
-          type="info"
-          className="coding-agent-key-secret"
-          title="API Key 由个人中心管理"
-          description={
-            <span>
-              请前往{' '}
-              <Button type="link" onClick={() => navigate(PROFILE_API_KEYS_PATH)}>
-                个人中心 · API Keys
-              </Button>{' '}
-              创建、复制与删除密钥。
-            </span>
-          }
-        />
       </section>
 
       <section className="coding-agent-usage-panel">
@@ -511,7 +469,7 @@ function CodingAgentConfig({
           </div>
         )}
       </section>
-    </Card>
+    </section>
   );
 }
 

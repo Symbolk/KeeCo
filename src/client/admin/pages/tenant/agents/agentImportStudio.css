@@ -2,6 +2,16 @@
   min-width: 0;
 }
 
+.agent-git-import-form {
+  max-width: 760px;
+}
+
+.agent-git-import-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 24px;
+}
+
 /* OCI Studio is a viewport workspace: journey + scrollable step + pinned footer. */
 .admin-pro-layout-root .ant-layout-content.ant-pro-layout-content:has(.oci-studio-page) {
   display: flex !important;
@@ -36,7 +46,7 @@
   overflow: hidden;
 }
 
-.oci-studio-page .agent-import-studio-workspace.ant-pro-card,
+
 .oci-studio-page .agent-import-studio-workspace {
   display: flex;
   min-height: 0;
@@ -44,6 +54,17 @@
   flex: 1 1 auto;
   flex-direction: column;
   overflow: hidden;
+}
+
+.oci-studio-page .agent-import-studio-workspace.ant-pro-card {
+  display: flex;
+  min-height: 0;
+  height: 100%;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
 }
 
 .oci-studio-page .agent-import-studio-workspace > .ant-pro-card-body {
@@ -106,7 +127,7 @@
   padding: 12px 24px;
   background: var(--ant-color-bg-container);
   border-block-start: 1px solid var(--ant-color-border-secondary);
-  box-shadow: 0 -8px 20px rgba(15, 23, 42, 0.06);
+  box-shadow: none;
 }
 
 .agent-import-studio-workspace,
@@ -163,68 +184,19 @@
 }
 
 .agent-import-studio-source-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.agent-import-studio-source-card {
   display: flex;
-  align-items: flex-start;
-  width: 100%;
-  min-height: 78px;
-  padding: 14px;
-  color: var(--ant-color-text);
-  text-align: start;
-  background: var(--ant-color-bg-container);
-  border: 1px solid var(--ant-color-border);
-  border-radius: var(--ant-border-radius-lg);
-  cursor: pointer;
-  transition:
-    border-color 160ms ease,
-    box-shadow 160ms ease,
-    background 160ms ease;
+  flex-wrap: wrap;
+  gap: 10px 20px;
+  padding-block: 4px;
 }
 
-.agent-import-studio-source-card:hover,
-.agent-import-studio-source-card:focus-visible,
-.agent-import-studio-source-card-selected {
-  border-color: var(--ant-color-primary);
+.agent-import-studio-source-grid .ant-radio-wrapper {
+  margin-inline-end: 0;
 }
 
-.agent-import-studio-source-card-selected {
-  background: var(--ant-color-primary-bg);
-  box-shadow: 0 0 0 2px var(--ant-color-primary-border);
-}
-
-.agent-import-studio-source-card:focus-visible {
-  outline: 2px solid var(--ant-color-primary-border);
-  outline-offset: 2px;
-}
-
-.agent-import-studio-source-card-icon {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  margin-inline-end: 10px;
-  color: var(--ant-color-primary);
-  background: var(--ant-color-primary-bg);
-  border-radius: var(--ant-border-radius);
-}
-
-.agent-import-studio-source-card-main {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.agent-import-studio-source-card-main .ant-typography {
-  font-size: 12px;
-  line-height: 1.45;
+.agent-import-studio-parse .agent-import-studio-form {
+  max-width: 840px;
+  padding-top: 20px;
 }
 
 .agent-import-studio-actions {
@@ -380,6 +352,8 @@
 
 .oci-image-inspection-grid > .ant-pro-card {
   height: 100%;
+  border: 0;
+  border-radius: 0;
 }
 
 .agent-import-studio-metric-card {
@@ -984,17 +958,7 @@
   }
 }
 
-@media (max-width: 1199px) {
-  .agent-import-studio-source-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 575px) {
-  .agent-import-studio-source-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
   .oci-image-inspection-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1014,8 +978,8 @@
 
   .agent-import-studio-parse-actions > .ant-btn:first-child,
   .agent-import-studio-section-actions > .ant-btn:first-child {
-    flex-basis: 100%;
-    margin-inline-end: 0;
+    flex: 0 0 auto;
+    margin-inline-end: auto;
   }
 
   .oci-runtime-variable-block {
@@ -1340,7 +1304,7 @@
   min-height: 0;
   flex: 1 1 auto;
   overflow: hidden;
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
 }
 
 .oci-config-editor-panel .monaco-editor .current-line,

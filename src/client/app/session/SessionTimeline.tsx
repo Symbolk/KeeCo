@@ -8,7 +8,7 @@
  * reading anchor.
  */
 
-import type { JSX, ReactNode, RefObject } from 'react';
+import type { JSX, ReactNode } from 'react';
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -25,7 +25,7 @@ import {
 import RunTree from './RunTree';
 import { parallelDelegations } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
-import { ToolDraftCard, TurnLiveStatus } from './LiveActivity';
+import { ToolDraftCard, TurnLiveStatus, turnRuntimeInfo } from './LiveActivity';
 import {
   presentationEntries,
   timeOf,
@@ -43,6 +43,7 @@ import { resourceVersionLabel } from './artifactPayload';
 import { useStreamReveal } from './useStreamReveal';
 import { orderedItems, previewText, previewPhase, type SessionViewState } from './sessionReducer';
 import { getSessionForkOrigin } from './sessionApi';
+import { resolveBrandingAsset, useBranding } from '../../shared/branding';
 import type {
   SessionForkOriginView,
   SessionItemView,
@@ -61,6 +62,11 @@ interface SessionTimelineProps {
   children?: ReactNode;
   state: SessionViewState;
   draft: boolean;
+  sessionKey?: string;
+  bottomRequest?: number;
+  hasOlder?: boolean;
+  loadingOlder?: boolean;
+  onLoadOlder?: () => Promise<void>;
   onSurfaceApplied: () => void;
   /** Opens a file in the artifact panel. */
   onOpenArtifact?: (resourceId: string, versionRef: string) => void;
@@ -226,42 +232,27 @@ function UserMessageItem({
 
 /**
  * One question and everything that answers it. While the question has
- * scrolled away, a copy with the user card's height stays at the top of the
- * round: three lines at most, further lines covered by a fade.
+ * scrolled away and no user message is visible, a copy stays at the top of
+ * the round: three lines at most, further lines covered by a fade.
  */
 function TimelineRound({
+  anchor,
   head,
-  scrollRoot,
+  showPin,
   children
 }: {
+  anchor: string;
   head?: { item: SessionItemView; actions?: ReactNode; undo?: ReactNode };
-  scrollRoot: RefObject<HTMLDivElement | null>;
+  showPin: boolean;
   children: ReactNode;
 }): JSX.Element {
   const messageRef = useRef<HTMLDivElement>(null);
   const pinTextRef = useRef<HTMLSpanElement>(null);
-  const [away, setAway] = useState(false);
   const [overflow, setOverflow] = useState(false);
-  const headId = head?.item.itemId;
-  useEffect(() => {
-    const node = messageRef.current;
-    const root = scrollRoot.current;
-    if (!headId || !node || !root || typeof IntersectionObserver === 'undefined') return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry) return;
-        const top = entry.rootBounds?.top ?? root.getBoundingClientRect().top;
-        setAway(!entry.isIntersecting && entry.boundingClientRect.bottom <= top + 1);
-      },
-      { root, threshold: 0 }
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [headId, scrollRoot]);
   const text = head ? messageTextOf(head.item) : undefined;
   useLayoutEffect(() => {
     const node = pinTextRef.current;
-    if (!away || !node) {
+    if (!showPin || !node) {
       setOverflow(false);
       return;
     }
@@ -271,12 +262,12 @@ function TimelineRound({
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => observer.disconnect();
-  }, [away, text]);
+  }, [showPin, text]);
   return (
-    <section className="sess-round">
+    <section className="sess-round" data-timeline-anchor={anchor}>
       {head && text ? (
         <div className="sess-round-pin">
-          {away ? (
+          {showPin ? (
             <div className="sess-round-pin-frame">
               <div className="sess-round-pin-card" data-overflow={overflow || undefined}>
                 <button
@@ -532,6 +523,7 @@ function AgentTurn({
   actions?: ReactNode;
   latest?: boolean;
 }): JSX.Element {
+  const { profile: branding } = useBranding();
   const answer = turn.answer ? renderEntry(turn.answer) : null;
   const body =
     !!turn.process ||
@@ -549,7 +541,7 @@ function AgentTurn({
       data-latest={latest || undefined}
     >
       <div className="sess-turn-head">
-        <span className="sess-turn-mark" aria-hidden />
+        <img className="sess-turn-mark" src={resolveBrandingAsset(branding, 'logo_mark')} alt="" />
         <span className="sess-turn-name">KeeCo</span>
       </div>
       {turn.process ? (
@@ -585,6 +577,11 @@ function AgentTurn({
 export default function SessionTimeline({
   state,
   draft,
+  sessionKey = state.session?.id ?? 'new',
+  bottomRequest = 0,
+  hasOlder = false,
+  loadingOlder = false,
+  onLoadOlder,
   onSurfaceApplied,
   onOpenArtifact,
   onBranch,
@@ -595,7 +592,47 @@ export default function SessionTimeline({
   const scrollRef = useRef<HTMLDivElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const [pinned, setPinned] = useState(true);
+  const pinnedRef = useRef(true);
+  const programmaticTop = useRef<number | undefined>(undefined);
+  const previousSessionKey = useRef(sessionKey);
+  const setFollowing = (following: boolean) => {
+    pinnedRef.current = following;
+    setPinned(following);
+  };
+  const moveTo = (top: number) => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const target = Math.max(0, Math.min(top, node.scrollHeight - node.clientHeight));
+    if (Math.abs(node.scrollTop - target) <= 1) return;
+    node.scrollTop = target;
+    programmaticTop.current = node.scrollTop;
+  };
+  const followBottom = () => {
+    const node = scrollRef.current;
+    if (node && pinnedRef.current) moveTo(node.scrollHeight);
+  };
   const [newContent, setNewContent] = useState(false);
+  const olderRequest = useRef(false);
+  const readingPosition = useRef<{
+    anchor?: HTMLElement;
+    offset: number;
+    height: number;
+    top: number;
+  }>(undefined);
+  const rememberPosition = () => {
+    const node = scrollRef.current;
+    if (!node) return;
+    const rootTop = node.getBoundingClientRect().top;
+    const anchor = Array.from(node.querySelectorAll<HTMLElement>('[data-timeline-anchor]')).find(
+      (element) => element.getBoundingClientRect().bottom > rootTop
+    );
+    readingPosition.current = {
+      anchor,
+      offset: anchor ? anchor.getBoundingClientRect().top - rootTop : 0,
+      height: node.scrollHeight,
+      top: node.scrollTop
+    };
+  };
   const previousContent = useRef<{
     items: SessionItemView[];
     previews: Record<string, string>;
@@ -639,24 +676,67 @@ export default function SessionTimeline({
     [state.previews]
   );
 
+  useLayoutEffect(() => {
+    if (previousSessionKey.current !== sessionKey) {
+      previousSessionKey.current = sessionKey;
+      previousContent.current = undefined;
+      olderRequest.current = false;
+    }
+    readingPosition.current = undefined;
+    setFollowing(true);
+    setNewContent(false);
+    followBottom();
+  }, [sessionKey, bottomRequest]);
+
   useEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
     const onScroll = () => {
+      const expected = programmaticTop.current;
+      programmaticTop.current = undefined;
+      if (expected !== undefined && Math.abs(node.scrollTop - expected) <= 1) {
+        rememberPosition();
+        return;
+      }
       const distance = node.scrollHeight - node.scrollTop - node.clientHeight;
-      const pinnedNow = distance <= followThreshold;
-      setPinned(pinnedNow);
+      const atHistoryTop = hasOlder && node.scrollTop <= 64;
+      const pinnedNow = distance <= followThreshold && !atHistoryTop;
+      setFollowing(pinnedNow);
       if (pinnedNow) setNewContent(false);
+      rememberPosition();
+      if (atHistoryTop && !loadingOlder && !olderRequest.current && onLoadOlder) {
+        olderRequest.current = true;
+        void onLoadOlder().finally(() => {
+          if (previousSessionKey.current === sessionKey) olderRequest.current = false;
+        });
+      }
     };
     node.addEventListener('scroll', onScroll, { passive: true });
     return () => node.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [hasOlder, loadingOlder, onLoadOlder, sessionKey]);
 
   useLayoutEffect(() => {
     const node = scrollRef.current;
     if (!node) return;
     const previous = previousContent.current;
-    if (previous?.ready && !pinned) {
+    const position = readingPosition.current;
+    const firstKnownIndex = previous?.items.length
+      ? items.findIndex((item) => item.itemId === previous.items[0].itemId)
+      : -1;
+    if (firstKnownIndex > 0 && position && !pinnedRef.current) {
+      // Use the existing round's position: a reply may also grow at the bottom
+      // while history loads, and the browser may already have anchored the scroll.
+      moveTo(
+        position.anchor?.isConnected
+          ? node.scrollTop +
+              position.anchor.getBoundingClientRect().top -
+              node.getBoundingClientRect().top -
+              position.offset
+          : position.top + node.scrollHeight - position.height
+      );
+      rememberPosition();
+    }
+    if (previous?.ready && !pinnedRef.current) {
       const known = new Map(previous.items.map((item) => [item.itemId, item.revision]));
       const lastKnownIndex = items.findLastIndex((item) => known.has(item.itemId));
       const changed = items.some(
@@ -682,22 +762,18 @@ export default function SessionTimeline({
   }, [items, receivedPreviews, state.status, state.previews, pinned]);
 
   useLayoutEffect(() => {
-    const node = scrollRef.current;
-    if (node && pinned) node.scrollTop = node.scrollHeight;
-  }, [contentSignature, pinned]);
+    followBottom();
+  }, [contentSignature]);
 
   // File names/previews can resolve after the timeline item itself. Preserve
   // bottom-follow for that layout change without moving a reader who scrolled up.
   useEffect(() => {
     if (!contentRef.current || typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver(() => {
-      const node = scrollRef.current;
-      if (node && pinned) node.scrollTop = node.scrollHeight;
-    });
+    const observer = new ResizeObserver(followBottom);
     observer.observe(contentRef.current);
     if (scrollRef.current) observer.observe(scrollRef.current);
     return () => observer.disconnect();
-  }, [pinned]);
+  }, []);
 
   const streamingItemIds = Object.keys(state.previews);
   const lastEntry = entries.at(-1);
@@ -722,6 +798,43 @@ export default function SessionTimeline({
     }
     return grouped;
   }, [entries]);
+
+  const [pinnedQuestion, setPinnedQuestion] = useState<string>();
+  const questionKeys = JSON.stringify(
+    rounds.filter((round) => round.head).map((round) => round.key)
+  );
+  useEffect(() => {
+    setPinnedQuestion(undefined);
+    const root = scrollRef.current;
+    if (!root) return;
+    const questions = Array.from(root.querySelectorAll<HTMLElement>('.sess-round-question'));
+    const update = () => {
+      const viewport = root.getBoundingClientRect();
+      let previous: HTMLElement | undefined;
+      for (const question of questions) {
+        const rect = question.getBoundingClientRect();
+        if (rect.bottom > viewport.top && rect.top < viewport.bottom) {
+          setPinnedQuestion(undefined);
+          return;
+        }
+        if (rect.height > 0 && rect.bottom <= viewport.top) previous = question;
+      }
+      setPinnedQuestion(previous?.closest<HTMLElement>('.sess-round')?.dataset.timelineAnchor);
+    };
+    // Read every question together, including on scroll: a large scroll jump can
+    // move a question from below to above without changing its intersection ratio.
+    update();
+    root.addEventListener('scroll', update, { passive: true });
+    const observer =
+      typeof IntersectionObserver === 'undefined'
+        ? undefined
+        : new IntersectionObserver(update, { root, threshold: 0 });
+    questions.forEach((node) => observer?.observe(node));
+    return () => {
+      root.removeEventListener('scroll', update);
+      observer?.disconnect();
+    };
+  }, [questionKeys, sessionKey]);
 
   const branchButton = (from: BranchFrom, label: string, hint: string) => {
     const busy = branching === `${from.placement}:${from.inputSeq}`;
@@ -771,11 +884,13 @@ export default function SessionTimeline({
   const turnActions = (turn: TurnEntry): ReactNode => {
     const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
     const text = answer?.text ?? answer?.summary;
-    if (!text) return null;
-    const canBranch = !!onBranch && !draft && turn.inputSeq !== undefined;
+    const { modelName, tokens } = turnRuntimeInfo(items, turn.runIds ?? []);
+    const hasUsage = modelName !== undefined || tokens !== undefined;
+    if (!text && !hasUsage) return null;
+    const canBranch = !!text && !!onBranch && !draft && turn.inputSeq !== undefined;
     return (
       <div className="sess-turn-actions" role="group" aria-label="回复操作">
-        <CopyButton text={text} label="复制回复" />
+        {text ? <CopyButton text={text} label="复制回复" /> : null}
         {canBranch
           ? branchButton(
               { inputSeq: turn.inputSeq!, placement: 'after' },
@@ -783,6 +898,14 @@ export default function SessionTimeline({
               '新建会话，带上到这条回复为止的对话继续'
             )
           : null}
+        {hasUsage ? (
+          <span className="sess-turn-usage" aria-label="模型与 token 用量">
+            <span className="sess-live-model">{modelName ?? '—'}</span>
+            <span className="sess-live-tokens">
+              {tokens?.toLocaleString('en-US') ?? '—'} tokens
+            </span>
+          </span>
+        ) : null}
       </div>
     );
   };
@@ -840,6 +963,7 @@ export default function SessionTimeline({
             )}
             descendants={items}
             parallel={parallel}
+            onOpenArtifact={onOpenArtifact}
           />
         );
       case 'question': {
@@ -1052,8 +1176,31 @@ export default function SessionTimeline({
   };
 
   return (
-    <div className="sess-scroll" ref={scrollRef} tabIndex={-1} aria-label="会话时间线">
-      <div className="sess-column" ref={contentRef}>
+    <div
+      className="sess-scroll"
+      ref={scrollRef}
+      tabIndex={-1}
+      aria-label="会话时间线"
+      data-following={pinned || undefined}
+    >
+      {loadingOlder ? (
+        <span className="sess-history-loading sess-muted" role="status">
+          正在加载历史消息…
+        </span>
+      ) : null}
+      <div
+        className="sess-column"
+        ref={contentRef}
+        onClickCapture={(event) => {
+          const target = event.target;
+          if (!(target instanceof Element)) return;
+          const toggle = target.closest('summary, button[aria-expanded]');
+          if (!toggle || toggle.getAttribute('aria-disabled') === 'true') return;
+          setFollowing(false);
+          programmaticTop.current = undefined;
+          rememberPosition();
+        }}
+      >
         {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
         items.length === 0 &&
         !streamingItemIds.length ? (
@@ -1078,7 +1225,8 @@ export default function SessionTimeline({
         {rounds.map((round, index) => (
           <TimelineRound
             key={round.key}
-            scrollRoot={scrollRef}
+            anchor={round.key}
+            showPin={pinnedQuestion === round.key}
             head={
               round.head
                 ? {
@@ -1121,9 +1269,8 @@ export default function SessionTimeline({
           aria-label={newContent ? '有新内容' : '滚动到底部'}
           title={newContent ? '有新内容，回到底部' : '滚动到底部'}
           onClick={() => {
-            const node = scrollRef.current;
-            if (node) node.scrollTop = node.scrollHeight;
-            setPinned(true);
+            setFollowing(true);
+            followBottom();
             setNewContent(false);
           }}
         >

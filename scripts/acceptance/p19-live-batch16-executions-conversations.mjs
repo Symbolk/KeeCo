@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 16 — two runtime/self surfaces over the assembled
 // stack:
 //

@@ -100,8 +100,6 @@ export * from './agentLifecycle';
 export * from './automation';
 export * from './conversion';
 export * from './knowledge';
-export * from './memoryWorkbench';
-export * from './selfCoreMemory';
 export * from './pluginCatalogPreview';
 export * from './skillHub';
 export { queryKeys } from './queryKeys';
@@ -157,9 +155,6 @@ import type {
   CollaborationUsageView,
   CollaborationRunView,
   CollaborationRuntimePluginsView,
-  CollaborationMemoryDocumentView,
-  CollaborationMemoryView,
-  UpdateCollaborationMemoryRequest,
   ReviseCollaborationPluginsRequest,
   ReviseCollaborationPluginsResult,
   CollaboratorView,
@@ -1771,53 +1766,6 @@ export function useCollaborationUsage(
     ...options,
     refetchInterval: false,
     enabled: Boolean(collaborationId) && (options?.enabled ?? true)
-  });
-}
-
-export function useCollaborationMemory(
-  collaborationId: string | undefined,
-  options?: QueryOpts<CollaborationMemoryView>
-) {
-  const qc = useQueryClient();
-  useEffect(() => {
-    if (!collaborationId || options?.enabled === false) return;
-    const refresh = () => {
-      void qc.invalidateQueries({ queryKey: ['collaborations', collaborationId, 'memory'] });
-    };
-    return subscribeCollaborationEvents(
-      collaborationId,
-      (event) => {
-        if (event.type === 'collaboration.memory.updated') refresh();
-      },
-      refresh
-    );
-  }, [collaborationId, options?.enabled, qc]);
-  return useQuery<CollaborationMemoryView, ApiError>({
-    queryKey: ['collaborations', collaborationId ?? 'unresolved', 'memory'],
-    queryFn: () => collaborationsApi.memory(collaborationId ?? ''),
-    ...options,
-    refetchInterval: false,
-    enabled: Boolean(collaborationId) && (options?.enabled ?? true)
-  });
-}
-
-export function useUpdateCollaborationMemory(
-  options?: UseMutationOptions<
-    CollaborationMemoryDocumentView,
-    ApiError,
-    UpdateCollaborationMemoryRequest
-  >
-) {
-  const queryClient = useQueryClient();
-  return useMutation<CollaborationMemoryDocumentView, ApiError, UpdateCollaborationMemoryRequest>({
-    mutationFn: (body) => collaborationsApi.updateMemory(body),
-    onSuccess: (document, variables, ...rest) => {
-      void queryClient.invalidateQueries({
-        queryKey: ['collaborations', variables.collaborationId, 'memory']
-      });
-      options?.onSuccess?.(document, variables, ...rest);
-    },
-    ...options
   });
 }
 

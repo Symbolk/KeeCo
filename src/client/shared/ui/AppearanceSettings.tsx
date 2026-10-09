@@ -1,5 +1,5 @@
 import { Slider, Switch } from 'antd';
-import { Check, FileText, GripVertical, Rows3, Type } from 'lucide-react';
+import { Check, FileText, GripVertical, Monitor, Moon, Rows3, Sun, Type } from 'lucide-react';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -26,14 +26,6 @@ import {
   type ThemeSelectionId
 } from '../theme';
 import './AppearanceSettings.css';
-
-const languageCards: Array<{ code: LanguageCode; glyph: string; tone: string }> = [
-  { code: 'zh-CN', glyph: '文', tone: 'red' },
-  { code: 'zh-TW', glyph: '繁', tone: 'violet' },
-  { code: 'en-US', glyph: 'A', tone: 'blue' },
-  { code: 'ja-JP', glyph: 'あ', tone: 'rose' },
-  { code: 'ko-KR', glyph: '한', tone: 'cyan' }
-];
 
 export type AppearanceSettingsSection =
   | 'language'
@@ -142,31 +134,23 @@ export function AppearanceSettings({
           title={t('settings.appearance.interfaceLanguage')}
         >
           <div className="tlaic-appearance-language-grid">
-            {languageCards.map((language) => {
-              const option = languageOptions.find((item) => item.value === language.code);
+            {languageOptions.map((language) => {
               return (
                 <button
                   type="button"
                   className={`tlaic-appearance-language-card${
-                    language.code === currentLanguage
+                    language.value === currentLanguage
                       ? ' tlaic-appearance-language-card-selected'
                       : ''
                   }`}
-                  key={language.code}
-                  aria-pressed={language.code === currentLanguage}
-                  onClick={() => onLanguageChange(language.code)}
+                  key={language.value}
+                  aria-pressed={language.value === currentLanguage}
+                  onClick={() => onLanguageChange(language.value)}
                 >
-                  <span
-                    className={`tlaic-appearance-language-tone is-${language.tone}`}
-                    aria-hidden="true"
-                  >
-                    {language.glyph}
-                  </span>
                   <span>
-                    <strong>{option?.label ?? language.code}</strong>
-                    <small>{t(`settings.languages.${language.code}`)}</small>
+                    <strong>{language.label}</strong>
                   </span>
-                  {language.code === currentLanguage ? (
+                  {language.value === currentLanguage ? (
                     <span className="tlaic-appearance-selected-check" aria-hidden="true">
                       <Check size={12} strokeWidth={2.6} />
                     </span>
@@ -191,10 +175,17 @@ export function AppearanceSettings({
                 aria-pressed={themeMode === option.value}
                 onClick={() => onThemeModeChange(option.value)}
               >
-                <span className="tlaic-appearance-theme-tone" aria-hidden="true" />
+                <span className="tlaic-appearance-theme-tone" aria-hidden="true">
+                  {option.value === 'dark' ? (
+                    <Moon size={20} />
+                  ) : option.value === 'light' ? (
+                    <Sun size={20} />
+                  ) : (
+                    <Monitor size={20} />
+                  )}
+                </span>
                 <span>
                   <strong>{t(option.labelKey)}</strong>
-                  <small>{t(themeModeHintKey(option.value))}</small>
                 </span>
                 {themeMode === option.value ? (
                   <span className="tlaic-appearance-selected-check" aria-hidden="true">
@@ -485,10 +476,4 @@ function AppearanceChoice({
       )}
     </button>
   );
-}
-
-function themeModeHintKey(theme: ThemeMode) {
-  if (theme === 'dark') return 'settings.appearance.themeDarkDesc';
-  if (theme === 'light') return 'settings.appearance.themeLightDesc';
-  return 'settings.appearance.themeSystemDesc';
 }

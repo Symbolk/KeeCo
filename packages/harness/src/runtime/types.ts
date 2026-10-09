@@ -740,6 +740,13 @@ export interface ToolHistory {
 
 /** A single model request, fully assembled. */
 export interface GenerateOptions {
+  /** Loop-owned durable position; honored only for process-marked AgentLoop requests. */
+  requestBoundary?: import('../model-input.js').NativeModelBoundary;
+  /** Host-only source adoption checks and receipts, excluded from provider serialization. */
+  beforeDispatch?: (signal?: AbortSignal) => Promise<void>;
+  contextEvidence?: readonly { readonly kind: string; readonly value: unknown }[];
+  /** Process-local host continuation, never serialized or sent to a provider. */
+  inputRefreshContinuation?: object;
   /** Registered provider route selecting the adapter instance. */
   provider: string;
   model: string;

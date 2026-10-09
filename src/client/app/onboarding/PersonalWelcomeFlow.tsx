@@ -1,0 +1,145 @@
+import { useState, type CSSProperties } from 'react';
+import { Alert, Button, Modal, theme } from 'antd';
+import { ArrowRight, CheckCircle2, LockKeyhole } from 'lucide-react';
+import logo from '../../shared/assets/logo-mark.png';
+import { ModelSetupWizard } from './ModelConnectionForm';
+import './personalWelcome.css';
+
+export type WelcomeModelState = 'loading' | 'available' | 'empty' | 'error';
+export interface PersonalWelcomeFlowProps {
+  storageKey: string;
+  signedIn: boolean;
+  modelState: WelcomeModelState;
+  dialog?: boolean;
+  onDismiss: () => void;
+  onStart: () => void;
+  onSignIn?: () => void;
+  onRetryModels?: () => void;
+}
+
+/** Follow PilotDeck's direct provider setup, using KeeCo's own identity and storage. */
+export function PersonalWelcomeFlow({
+  storageKey,
+  signedIn,
+  modelState,
+  dialog = false,
+  onDismiss,
+  onStart,
+  onSignIn,
+  onRetryModels
+}: PersonalWelcomeFlowProps) {
+  const { token } = theme.useToken();
+  const [connected, setConnected] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const ready = connected || modelState === 'available';
+  const style = {
+    '--welcome-background': token.colorBgLayout,
+    '--welcome-surface': token.colorBgContainer,
+    '--welcome-text': token.colorText,
+    '--welcome-muted': token.colorTextSecondary,
+    '--welcome-line': token.colorBorderSecondary,
+    '--welcome-accent': token.colorPrimary,
+    '--welcome-accent-soft': token.colorPrimaryBg
+  } as CSSProperties;
+  const content = (
+    <div className="personal-welcome" style={style}>
+      <div className="personal-welcome-shell">
+        <header className="personal-welcome-brand">
+          <img src={logo} alt="" />
+          <span>KeeCo</span>
+        </header>
+        <main className="personal-welcome-card">
+          {!ready && (
+            <header className="personal-welcome-intro">
+              <h1>欢迎使用 KeeCo</h1>
+              <p>连接一个模型即可开始。以后可以随时更换或添加。</p>
+            </header>
+          )}
+          {ready ? (
+            <section className="personal-welcome-ready" aria-label="配置完成">
+              <CheckCircle2 size={32} aria-hidden />
+              <h1>{connected ? '模型连接成功' : '已有可用模型'}</h1>
+              <p>
+                {connected
+                  ? '连接已保存，并设为你的默认模型。'
+                  : '无需重复填写密钥，直接开始使用。'}
+              </p>
+              <Button type="primary" size="large" block onClick={onStart}>
+                开始使用 KeeCo
+              </Button>
+            </section>
+          ) : (
+            <>
+              {!signedIn && (
+                <div className="personal-welcome-login">
+                  <LockKeyhole size={17} aria-hidden />
+                  <span>登录后，配置会保存到你的账号。</span>
+                  <Button type="primary" onClick={onSignIn}>
+                    登录并继续
+                  </Button>
+                </div>
+              )}
+              {signedIn && modelState === 'loading' ? (
+                <p role="status" className="personal-welcome-status">
+                  正在检查可用模型…
+                </p>
+              ) : null}
+              {signedIn && modelState === 'error' ? (
+                <Alert
+                  type="warning"
+                  showIcon
+                  title="暂时无法读取已有模型"
+                  description="可以重试检查，或继续添加连接。"
+                  action={<Button onClick={onRetryModels}>重试</Button>}
+                />
+              ) : null}
+              {signedIn && (
+                <ModelSetupWizard
+                  embedded
+                  canConfigure={modelState !== 'loading'}
+                  storageKey={storageKey}
+                  onBusyChange={setBusy}
+                  onClose={onDismiss}
+                  onConnected={() => setConnected(true)}
+                />
+              )}
+              <details className="personal-welcome-help">
+                <summary>还没有 API Key？</summary>
+                <p>
+                  API Key
+                  是模型服务商提供的访问密钥，可以在所选服务商的控制台创建。暂时没有也可以先看看工作台，以后从「个人中心
+                  → 模型接入」继续配置。
+                </p>
+              </details>
+            </>
+          )}
+        </main>
+        {!ready && (
+          <footer className="personal-welcome-footer">
+            <span>设置可以稍后完成。</span>
+            <button type="button" disabled={busy} onClick={onDismiss}>
+              先看看工作台 <ArrowRight size={14} aria-hidden />
+            </button>
+          </footer>
+        )}
+      </div>
+    </div>
+  );
+  return dialog ? (
+    <Modal
+      open
+      footer={null}
+      title={<span className="model-setup-accessible-title">开始使用 KeeCo</span>}
+      closable={false}
+      keyboard={false}
+      mask={{ closable: false }}
+      width={740}
+      style={{ top: 24 }}
+      className="personal-welcome-dialog"
+    >
+      {content}
+    </Modal>
+  ) : (
+    content
+  );
+}

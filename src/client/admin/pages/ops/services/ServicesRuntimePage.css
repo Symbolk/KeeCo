@@ -10,7 +10,7 @@
 
 /* ---------- 左面板 ---------- */
 .instances-left {
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   border-radius: 8px;
   border: 1px solid #f0f0f0;
   display: flex;
@@ -95,7 +95,7 @@
 }
 
 .instances-right-empty {
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   border-radius: 8px;
   border: 1px solid #f0f0f0;
   min-height: 320px;

@@ -56,6 +56,9 @@
 .window-toolbar .files-breadcrumbs {
   margin: 0;
 }
+.window-toolbar .resource-actions {
+  margin-inline-start: auto;
+}
 .window-toolbar .resource-path > button {
   max-width: 200px;
   overflow: hidden;

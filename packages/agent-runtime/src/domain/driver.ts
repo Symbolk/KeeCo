@@ -1,31 +1,9 @@
-/**
- * Minimal agent-loop driver: pure decision functions over serialized driver state.
- * The service executes the decided actions transactionally; nothing here performs I/O.
- *
- * Driver state is persisted on the run and restored from checkpoints, so a crash
- * resumes without re-deriving model or tool results that the ledger already holds.
- */
-
-export interface DriverTranscriptToolCall {
-  /** Model-assigned tool call id, capability name and the verbatim argument payload. */
-  id: string;
-  name: string;
-  arguments: string;
-}
-
-export interface DriverTranscriptEntry {
-  role: 'user' | 'assistant' | 'tool';
-  content: string;
-  toolCallId?: string;
-  toolName?: string;
-  /**
-   * Assistant entries since transcript version 2: the model-emitted tool calls
-   * verbatim. This is the persistent tool-call contract (R06) — protocol
-   * adapters (P04) replay from these records instead of re-deriving arguments,
-   * and the ledger's call inputs stay reconcilable against them.
-   */
-  toolCalls?: DriverTranscriptToolCall[];
-}
+import type { DriverTranscriptEntry, ModelResponse } from '@keeco/agent-protocol';
+export type {
+  DriverTranscriptToolCall,
+  DriverTranscriptEntry,
+  ModelResponse
+} from '@keeco/agent-protocol';
 
 export interface DriverPendingTool {
   /** Tool call id assigned by the model response; the service maps it to ledger call ids. */
@@ -35,8 +13,22 @@ export interface DriverPendingTool {
 }
 
 export interface DriverState {
-  /** Provider identity persisted with the decision state; absent means the legacy default. */
-  strategy?: { id: string; version: string };
+  /**
+   * Provider identity persisted with the decision state; absent means the
+   * legacy default. `recovery` is pinned only by drivers declaring
+   * 'restart-only' (H-1); absent means 'checkpoint-compatible', so rows
+   * written before the declaration keep their existing resumption rule.
+   * `executor` scopes a restart-only checkpoint to the service instance that
+   * advanced it (review 2026-10-09 #2): any other holder — including a
+   * rebuilt process — must converge the run explicitly instead of executing
+   * its calls or folding its receipts.
+   */
+  strategy?: {
+    id: string;
+    version: string;
+    recovery?: DriverRecovery;
+    executor?: string;
+  };
   /**
    * Transcript/driver contract version. Absent = 1 (pre-contract states still
    * restorable from old checkpoints); 2 adds verbatim tool calls on assistant
@@ -64,6 +56,48 @@ export interface DriverState {
 
 export const DRIVER_STATE_VERSION = 2;
 
+/**
+ * H-1 recovery capability of an executor, declared by the driver and pinned
+ * with its checkpoints. 'checkpoint-compatible' (the default): the persisted
+ * checkpoint is an admissible resumption point for any process holding the
+ * same driver identity — same-version implementations continue the original
+ * Run across process boundaries exactly as the ledger always has.
+ * 'restart-only': the checkpoint is valid only while its advancing lease
+ * lives. Once that lease is provably lost, recovery ends the Run explicitly
+ * instead of re-dispatching it — continuation is a NEW Run built from
+ * standard Session history. Being able to READ that history is never proof
+ * that a private checkpoint resumed.
+ */
+export type DriverRecovery = 'checkpoint-compatible' | 'restart-only';
+
+/**
+ * H-1 reader over a PERSISTED checkpoint: which recovery contract governs
+ * resuming it? Absent or malformed declarations read as
+ * 'checkpoint-compatible' — historical rows predate the field and keep their
+ * existing resumption semantics.
+ */
+export function driverRecoveryOf(state: unknown): DriverRecovery {
+  if (typeof state !== 'object' || state === null) return 'checkpoint-compatible';
+  const strategy = (state as { strategy?: unknown }).strategy;
+  if (typeof strategy !== 'object' || strategy === null) return 'checkpoint-compatible';
+  return (strategy as { recovery?: unknown }).recovery === 'restart-only'
+    ? 'restart-only'
+    : 'checkpoint-compatible';
+}
+
+/**
+ * H-1 (review 2026-10-09 #2): which executor instance owns resuming this
+ * checkpoint? Null for checkpoint-compatible states (any same-driver holder
+ * may resume) and for restart-only rows predating the executor pin — those
+ * are treated as foreign by the service so the fail-safe direction is to
+ * converge, never to silently resume an unattributable checkpoint.
+ */
+export function restartOnlyExecutorOf(state: unknown): string | null {
+  if (driverRecoveryOf(state) !== 'restart-only') return null;
+  const strategy = (state as { strategy?: { executor?: unknown } | null }).strategy;
+  return typeof strategy?.executor === 'string' ? strategy.executor : null;
+}
+
 export function initialDriverState(prompt: string): DriverState {
   return {
     version: DRIVER_STATE_VERSION,
@@ -73,17 +107,6 @@ export function initialDriverState(prompt: string): DriverState {
     phase: 'model',
     finalOutput: null
   };
-}
-
-export interface ModelResponse {
-  content: string | null;
-  /** Provider-supplied reasoning, never part of the public answer transcript. */
-  reasoning?: string;
-  toolCalls: { id: string; name: string; arguments: string }[];
-  /** Token accounting when the provider adapter knows it (P09 metering
-   *  consumes this; cancelled/truncated calls still carry what they burned).
-   *  Absent for echo/scripted models; the driver loop itself ignores it. */
-  usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
 }
 
 export type DriverAction =
@@ -124,6 +147,8 @@ export interface ToolReceiptOutcome {
 export interface AgentDriver {
   readonly id: string;
   readonly version: string;
+  /** H-1 recovery declaration; absent means 'checkpoint-compatible'. */
+  readonly recovery?: DriverRecovery;
   initialize(prompt: string): DriverState;
   next(state: DriverState): DriverAction;
   modelSettled(state: DriverState, response: ModelResponse): DriverState;
@@ -133,6 +158,7 @@ export interface AgentDriver {
 export const defaultAgentDriver: AgentDriver = {
   id: 'keeco.agent-loop',
   version: '1',
+  recovery: 'checkpoint-compatible',
   initialize: initialDriverState,
   next: nextDriverAction,
   modelSettled: applyModelResponse,

@@ -2,8 +2,6 @@
    Mirrors docs/app desktop comps while exposing Tailwind theme tokens above. */
 .app-site-shell {
   --app-header-height: 60px;
-  height: 100dvh;
-  overflow: hidden;
   color: var(--app-text);
   background: var(--app-bg);
 }
@@ -127,14 +125,13 @@
 }
 
 .app-site-content {
-  max-width: none !important;
   margin: 0 !important;
   padding: 0 !important;
 }
 
 .aaas-page,
 .core-module-page,
-.profile-center-page {
+.profile-center-page:not(.profile-center-page-embedded) {
   min-height: calc(100dvh - var(--app-header-height));
   background: var(--app-bg);
 }
@@ -146,10 +143,9 @@
   padding: 14px 18px 16px 0;
 }
 
-.profile-center-page {
+.profile-center-page:not(.profile-center-page-embedded) {
   display: grid;
   grid-template-columns: var(--app-left-rail-width) minmax(0, 1fr);
-  align-items: start;
   gap: var(--app-shell-gap);
   max-width: none;
   margin: 0;
@@ -310,7 +306,6 @@
 }
 
 .profile-overview-grid {
-  grid-template-columns: minmax(520px, 1.6fr) repeat(4, minmax(118px, 0.42fr));
   gap: 10px;
 }
 
@@ -334,7 +329,7 @@
 
 .profile-stat-card strong {
   font-size: 25px;
-  font-weight: 880;
+  font-weight: 600;
 }
 
 .profile-stat-card .ant-typography {
@@ -368,7 +363,6 @@
 }
 
 .profile-content-grid {
-  grid-template-columns: minmax(0, 1.35fr) minmax(360px, 0.95fr);
   gap: 12px;
 }
 
@@ -464,7 +458,7 @@
 .theme-dark .app-site-content,
 .theme-dark .aaas-page,
 .theme-dark .core-module-page,
-.theme-dark .profile-center-page {
+.theme-dark .profile-center-page:not(.profile-center-page-embedded) {
   background: var(--app-bg);
 }
 
@@ -518,7 +512,7 @@
 @container app-content (max-width: 1280px) {
   .aaas-page,
   .core-module-page,
-  .profile-center-page,
+  .profile-center-page:not(.profile-center-page-embedded),
   .profile-center-page-with-right-rail {
     grid-template-columns: 190px minmax(0, 1fr);
     padding-right: 16px;
@@ -546,7 +540,7 @@
 @container app-content (max-width: 900px) {
   .aaas-page,
   .core-module-page,
-  .profile-center-page,
+  .profile-center-page:not(.profile-center-page-embedded),
   .profile-center-page-with-right-rail {
     grid-template-columns: 1fr;
     padding: 12px;
@@ -644,7 +638,7 @@
 
 .aaas-page,
 .core-module-page,
-.profile-center-page,
+.profile-center-page:not(.profile-center-page-embedded),
 .usage-center-page {
   width: 100%;
   max-width: none;
@@ -676,7 +670,7 @@
     minmax(220px, var(--app-right-rail-width));
 }
 
-.profile-center-page:not(.profile-center-page-with-right-rail) {
+.profile-center-page:not(.profile-center-page-embedded):not(.profile-center-page-with-right-rail) {
   grid-template-columns: minmax(150px, var(--app-left-rail-width)) minmax(0, 1fr);
 }
 
@@ -877,7 +871,7 @@
   border-radius: var(--app-control-radius);
 }
 
-.profile-center-page {
+.profile-center-page:not(.profile-center-page-embedded) {
   align-items: start;
 }
 
@@ -958,7 +952,7 @@
 @container app-content (max-width: 1180px) {
   .aaas-page,
   .core-module-page,
-  .profile-center-page,
+  .profile-center-page:not(.profile-center-page-embedded),
   .profile-center-page-with-right-rail,
   .usage-center-page {
     grid-template-columns: minmax(142px, 184px) minmax(0, 1fr);
@@ -1023,7 +1017,7 @@
 
   .aaas-page,
   .core-module-page,
-  .profile-center-page,
+  .profile-center-page:not(.profile-center-page-embedded),
   .profile-center-page-with-right-rail,
   .usage-center-page {
     grid-template-columns: minmax(0, 1fr);
@@ -1209,4 +1203,12 @@
   .agent-chat-composer-inner {
     border-radius: 18px;
   }
+}
+
+/* Shared hub tab spacing. */
+.app-page-tabs.ant-tabs .ant-tabs-nav {
+  margin-bottom: 20px;
+}
+.app-page-tabs.ant-tabs .ant-tabs-tab {
+  font-weight: 600;
 }

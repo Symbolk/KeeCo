@@ -12,11 +12,26 @@
   width: 100%;
 }
 
+.model-catalog-create-content {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  max-width: 840px;
+}
+
+.model-catalog-create-content.is-route-step {
+  max-width: 1080px;
+}
+
 .model-catalog-create-form {
   width: 100%;
   min-width: 0;
 }
 
 .model-catalog-create-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
   width: 100%;
 }

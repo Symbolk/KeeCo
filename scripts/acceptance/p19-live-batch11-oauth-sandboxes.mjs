@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 11 — two surfaces over the assembled stack:
 //
 //  1. oauth-auth: a REAL OAuth round trip against a locally spun mock IdP.

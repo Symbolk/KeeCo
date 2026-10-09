@@ -6,8 +6,26 @@ import {
   marketWorkflowsPath
 } from './pages/marketRoutes';
 import { buildRouterRoutes, router } from './routes';
+import { managementWindowRoutes } from './workspace/managementWindowRoutes';
+import { resolveManagementRoute } from '../shared/menu/resolve';
 
 describe('application routes', () => {
+  it.each(['/profile/memory', '/profile/experiences', '/profile/materials'])(
+    'redirects retired memory page %s to the single memory application in every shell',
+    (path) => {
+      for (const routes of [
+        buildRouterRoutes(true),
+        buildRouterRoutes(false),
+        managementWindowRoutes
+      ]) {
+        const element = matchRoutes(routes, path)?.at(-1)?.route.element as {
+          props?: { to?: string; replace?: boolean };
+        };
+        expect(element.props).toMatchObject({ to: '/memory/personal', replace: true });
+      }
+      expect(resolveManagementRoute(path)?.pageId).toBe('overview');
+    }
+  );
   it('opens marketplace exploration without redirecting away from its selected view', () => {
     const root = matchRoutes(router.routes, '/market?view=explore')?.at(-1)?.route.element as {
       type?: unknown;

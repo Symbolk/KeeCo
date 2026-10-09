@@ -1,5 +1,11 @@
 import type { ExecutionCommand, ExecutionReceipt, SideEffect } from '@keeco/contracts';
-import type { ModelClient, ModelStreamDelta, ModelToolSpec } from './model.js';
+import {
+  validateModelDispatch,
+  type ModelClient,
+  type ModelStreamDelta,
+  type ModelToolSpec,
+  type ModelGenerateRequest
+} from './model.js';
 import { isProviderHttpError } from './providers.js';
 import type { InvocationContext, TargetRequirements } from './binding.js';
 
@@ -36,6 +42,7 @@ export function capabilitySideEffect(
  * operations) can stop consuming instead of running to completion orphaned.
  */
 export interface ExecutionRuntimeContext {
+  beforeModelDispatch?: ModelGenerateRequest['beforeDispatch'];
   readonly signal?: AbortSignal;
   /**
    * Live model text for Session previews or the legacy collaboration transport.
@@ -217,17 +224,33 @@ export class LocalTrustedTarget implements ExecutionTarget {
             runtime.onModelDelta!(delta);
           }
         : undefined;
-      const generate = (stream: boolean) =>
-        this.model.generate({
+      const generate = async (stream: boolean) => {
+        const request: ModelGenerateRequest = {
           transcript: (command.input.transcript as never[]) ?? [],
           tools: (command.input.tools as ModelToolSpec[]) ?? [],
+          ...((
+            command.input.context as
+              { pack?: import('../context-pack.js').ContextPackManifest } | undefined
+          )?.pack
+            ? {
+                contextPack: (
+                  command.input.context as {
+                    pack: import('../context-pack.js').ContextPackManifest;
+                  }
+                ).pack
+              }
+            : {}),
+          ...(runtime?.beforeModelDispatch ? { beforeDispatch: runtime.beforeModelDispatch } : {}),
           ...(invocation ? { invocation } : {}),
           ...(instructions && instructions.length > 0 ? { instructions } : {}),
           // Cancellation (E01 round-6): providers already combine this with
           // their timeout signals, so a canceled run stops the wire request.
           ...(runtime?.signal ? { signal: runtime.signal } : {}),
           ...(stream && onDelta ? { stream: true, onDelta } : {})
-        });
+        };
+        await validateModelDispatch(request);
+        return this.model.generate(request);
+      };
       try {
         let response;
         try {

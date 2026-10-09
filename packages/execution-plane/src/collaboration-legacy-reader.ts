@@ -1,5 +1,4 @@
 import type { Pool } from 'pg';
-import { MemoryError } from '@keeco/memory';
 import type { AgentMemoryContexts } from './agent-memory-context.js';
 import type { OuterBranch, OuterRunPrincipal } from './collaboration-legacy-vocabulary.js';
 
@@ -132,61 +131,5 @@ export class PgCollaborationLegacyReader {
           branches: row.branches ?? null
         }
       : null;
-  }
-
-  /**
-   * CoreMemoryCollaborationAccess view (historical workspaces only — new
-   * handles are Sessions with no collaborations row and fail closed here,
-   * the accepted consequence of retiring the aggregate).
-   */
-  get memoryAccess(): {
-    requireMembership: (actor: { tenantId: string; userId: string }, id: string) => Promise<void>;
-    listCollaborators: (
-      actor: { tenantId: string; userId: string },
-      id: string
-    ) => Promise<readonly LegacyParticipantSubset[]>;
-  } {
-    return {
-      requireMembership: async (actor, id) => {
-        const members = await this.sessionMemoryMembers(actor, id);
-        if (
-          !members.some(
-            (member) =>
-              member.principalType === 'human' &&
-              member.principalId === actor.userId &&
-              member.status === 'active'
-          )
-        )
-          throw new MemoryError(
-            'collaboration_membership_required',
-            'Active Session membership required.'
-          );
-      },
-      listCollaborators: (actor, id) => this.sessionMemoryMembers(actor, id)
-    };
-  }
-  private async sessionMemoryMembers(
-    actor: { tenantId: string; userId: string },
-    id: string
-  ): Promise<readonly LegacyParticipantSubset[]> {
-    const rows = await this.pool.query<{
-      principal_type: string;
-      principal_id: string;
-      role: string;
-      status: string;
-    }>(
-      `SELECT m.principal_type,m.principal_id,m.role,m.status FROM session_memberships m
-       WHERE m.tenant_id=$1 AND m.session_id=COALESCE((SELECT session_id FROM session_aliases
-         WHERE tenant_id=$1 AND source_kind='collaboration' AND source_id=$2),$2)
-       AND EXISTS (SELECT 1 FROM session_memberships viewer WHERE viewer.session_id=m.session_id
-         AND viewer.tenant_id=$1 AND viewer.principal_type='human' AND viewer.principal_id=$3 AND viewer.status='active')`,
-      [actor.tenantId, id, actor.userId]
-    );
-    return rows.rows.map((row) => ({
-      principalType: row.principal_type as LegacyParticipantSubset['principalType'],
-      principalId: row.principal_id,
-      role: row.role === 'editor' ? 'contributor' : row.role === 'viewer' ? 'observer' : row.role,
-      status: row.status
-    }));
   }
 }

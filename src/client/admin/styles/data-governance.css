@@ -32,42 +32,35 @@
 .admin-page-kicker.ant-typography {
   color: var(--admin-ui-blue);
   font-size: 12px;
-  font-weight: 820;
+  font-weight: 600;
   letter-spacing: 0;
 }
 
 .admin-console-shell .admin-data-card.panel {
-  border-color: var(--admin-color-border) !important;
-  box-shadow: 0 14px 36px rgba(23, 48, 96, 0.06);
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .admin-console-shell .admin-data-card > .ant-card-head {
-  min-height: 54px;
-  padding: 0 16px;
-  background: linear-gradient(180deg, var(--admin-color-bg-container), #fbfdff);
-  border-bottom-color: #edf2fa;
+  min-height: 44px;
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 
 .admin-console-shell .admin-data-card > .ant-card-head .ant-card-head-title {
   color: var(--admin-ui-heading);
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .admin-console-shell .admin-data-card > .ant-card-body {
-  padding: 14px;
+  padding: 0;
 }
 
 .admin-console-shell .admin-data-card .ant-card-extra .ant-space {
   flex-wrap: wrap;
   justify-content: flex-end;
-}
-
-.admin-console-shell .app-table-query-form {
-  margin-bottom: 14px;
-  padding: 14px;
-  background: linear-gradient(180deg, #fbfdff, #f7fbff);
-  border-color: var(--admin-color-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88);
 }
 
 .admin-console-shell .app-table-query-grid {
@@ -78,7 +71,7 @@
 .admin-console-shell .app-table-query-form .ant-form-item-label > label {
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .admin-console-shell .app-table-query-actions .ant-btn {
@@ -151,7 +144,7 @@
   padding: 11px 14px;
   color: var(--admin-color-text-body);
   font-size: 12px;
-  font-weight: 820;
+  font-weight: 600;
   background: var(--admin-color-bg-fill) !important;
   border-bottom-color: var(--tlaic-color-split, var(--admin-color-split));
 }
@@ -181,10 +174,9 @@
 
 .admin-console-shell .app-data-table code,
 .admin-console-shell .ant-table-wrapper code {
-  color: #1f4d83;
-  background: #f5f9ff;
-  border: 1px solid var(--admin-color-border);
-  border-radius: 6px;
+  color: var(--admin-color-text-body);
+  background: transparent;
+  border: 0;
 }
 
 .admin-console-shell .admin-row-clickable td,

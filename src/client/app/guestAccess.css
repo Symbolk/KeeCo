@@ -1,53 +1,16 @@
-.guest-access-empty.ant-empty {
-  margin-inline: 0;
-  padding: 8px 0 4px;
+.guest-access-empty {
+  min-width: 0;
 }
 
-.guest-access-empty .ant-empty-image {
-  margin-bottom: 8px;
-}
-
-.guest-access-empty-copy {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.guest-access-empty-title,
-.guest-access-empty-hint,
-.guest-access-empty .ant-empty-description {
+.guest-access-empty-rail {
+  padding: 4px var(--app-app-sidebar-item-pad, 8px) 0;
   color: var(--app-muted, #64748b);
   font-size: 13px;
   line-height: 1.55;
 }
 
-.guest-access-empty-hint {
-  color: var(--app-subtle, #94a3b8);
-  font-size: 12px;
-}
-
-.guest-access-empty-page.ant-empty {
-  padding: 28px 16px 16px;
-}
-
-.guest-access-empty-page .ant-empty-image {
-  height: 80px;
-  margin-bottom: 12px;
-}
-
-.guest-access-empty-rail.ant-empty {
-  padding: 4px var(--app-app-sidebar-item-pad, 8px) 0;
-}
-
-.guest-access-empty-rail .ant-empty-image {
-  height: 40px;
-  margin-bottom: 6px;
-}
-
-.guest-access-empty-rail .ant-empty-image svg,
-.guest-access-empty-rail .ant-empty-image img {
-  height: 40px;
+.guest-access-empty-rail p {
+  margin: 0;
 }
 
 .agent-home-history .guest-access-empty-rail,

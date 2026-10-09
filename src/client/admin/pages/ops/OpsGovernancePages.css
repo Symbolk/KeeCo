@@ -11,7 +11,7 @@
 }
 
 .ops-metric-card {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tlaic-color-split, #e2e8f0);
   border-radius: 8px;
 }
 
@@ -35,12 +35,12 @@
 }
 
 .ops-metric-value small {
-  color: #64748b;
+  color: var(--tlaic-color-text-secondary, #64748b);
   font-size: 12px;
 }
 
 .ops-panel {
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tlaic-color-split, #e2e8f0);
   border-radius: 8px;
 }
 
@@ -74,7 +74,7 @@
   gap: 8px;
   align-items: center;
   padding: 8px 0;
-  border-bottom: 1px solid #e2e8f0;
+  border-bottom: 1px solid var(--tlaic-color-split, #e2e8f0);
 }
 
 .ops-action-list {
@@ -94,7 +94,7 @@
   gap: 4px;
   min-height: 92px;
   padding: 10px;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--tlaic-color-border, #cbd5e1);
   border-radius: 8px;
   background: var(--admin-color-bg-fill);
 }
@@ -106,7 +106,7 @@
 
 .ops-heatmap-cell span,
 .ops-heatmap-cell small {
-  color: #64748b;
+  color: var(--tlaic-color-text-secondary, #64748b);
 }
 
 .ops-heatmap-cell-green {
@@ -126,10 +126,10 @@
   overflow: auto;
   margin: 0;
   padding: 12px;
-  border: 1px solid #e2e8f0;
+  border: 1px solid var(--tlaic-color-split, #e2e8f0);
   border-radius: 8px;
-  background: #0f172a;
-  color: #e2e8f0;
+  background: var(--tlaic-color-bg-layout, #0f172a);
+  color: var(--tlaic-color-text-body, #e2e8f0);
   font-size: 12px;
 }
 

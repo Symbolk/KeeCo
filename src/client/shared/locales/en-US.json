@@ -678,12 +678,12 @@
     "clawFailed": {
       "degradedTitle": "Service performance degraded",
       "unavailableTitle": "Instance currently unavailable",
-      "degradedSubtitle": "Service performance is degraded. The platform is handling it.",
-      "unavailableSubtitle": "The platform is attempting to recover. Please wait.",
+      "degradedSubtitle": "Responses are slower than usual. Please try again later.",
+      "unavailableSubtitle": "The agent cannot be reached right now. Please try again later.",
       "launchUnwiredTitle": "This Agent cannot be started yet",
-      "launchUnwiredSubtitle": "The installation is healthy, but the launch endpoint still resolves legacy TenantAgent identifiers and does not accept installation identifiers. Refreshing and retrying will not help; the launch path has to be connected first.",
+      "launchUnwiredSubtitle": "Launching this agent is not supported yet. Please contact its publisher.",
       "refreshButton": "Refresh page",
-      "hint": "Your administrator has been notified. The instance will switch back to running automatically once recovery completes."
+      "hint": "If the problem persists, contact your administrator."
     },
     "agentCenterAccess": {
       "invalidEntryUrl": "Invalid agent entry URL",

@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 13 — the workflows authoring/production surface over
 // the assembled stack: create with idempotent replay, detail, rename (meta
 // CAS), draft CAS round trip (stale 409), editor-document CAS round trip,

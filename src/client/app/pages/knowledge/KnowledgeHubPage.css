@@ -1,199 +1,7 @@
-/* Knowledge hub follows the shared app page standard: page padding tokens,
-   20px section rhythm, marketplace card grid and --app-* design tokens. */
-
-.knowledge-hub-page.ant-pro-page-container {
-  min-height: calc(100dvh - var(--app-header-height, 74px));
-  padding: var(--app-page-padding-y, 16px) var(--app-page-padding-x, 24px)
-    calc(var(--app-page-padding-y, 16px) + 16px);
-  box-sizing: border-box;
-}
-
-.knowledge-hub {
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-  width: 100%;
-  min-width: 0;
-}
-
-.knowledge-page-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-}
-
-.knowledge-page-heading {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
-}
-
-.knowledge-page-title {
-  margin: 0;
-  color: var(--app-heading, #0f172a);
-  font-size: clamp(25px, 2vw, 30px);
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: -0.022em;
-}
-
-.knowledge-page-subtitle {
-  margin: 0;
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.knowledge-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.knowledge-toolbar-search {
-  flex: 1 1 260px;
-  width: 100%;
-  max-width: 360px;
-  min-width: 0;
-}
-
-.knowledge-toolbar-search.ant-input-affix-wrapper {
-  height: 36px;
-  color: var(--app-text, #334155);
-  background: var(--app-surface-soft, #f3f4f6);
-  border: 0;
-  border-radius: 8px;
-}
-
-.knowledge-toolbar-search.ant-input-affix-wrapper:hover,
-.knowledge-toolbar-search.ant-input-affix-wrapper:focus,
-.knowledge-toolbar-search.ant-input-affix-wrapper-focused {
-  background: var(--app-surface-soft, #f3f4f6);
-  border: 0;
-  box-shadow: none;
-}
-
-.knowledge-toolbar-search .ant-input {
-  color: var(--app-text, #334155);
-  font-size: 14px;
-  background: transparent;
-}
-
-.knowledge-toolbar-search .ant-input::placeholder {
-  color: var(--app-subtle, #9ca3af);
-}
-
-.knowledge-toolbar-search .ant-input-prefix,
-.knowledge-toolbar-search .ant-input-clear-icon {
-  color: var(--app-subtle, #9ca3af);
-}
-
-.knowledge-hub-grid {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: 20px;
-}
-
-@media (min-width: 576px) {
-  .knowledge-hub-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 992px) {
-  .knowledge-hub-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1200px) {
-  .knowledge-hub-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-.knowledge-base-card {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  border-radius: var(--app-card-radius, 12px);
-  background: var(--app-surface, #ffffff);
-  cursor: pointer;
-  transition: border-color 0.14s ease;
-}
-
-.knowledge-base-card:hover,
-.knowledge-base-card:focus-within {
-  border-color: var(--app-primary, #7c3aed);
-}
-
-.knowledge-base-card-header {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.knowledge-base-card-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  border-radius: 10px;
-  color: var(--app-primary, #7c3aed);
-  background: var(--app-primary-soft, #f3e8ff);
-}
-
-.knowledge-base-card-heading {
-  min-width: 0;
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-}
-
-.knowledge-base-card-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.4;
-  color: var(--app-heading, #0f172a);
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.knowledge-base-card-description {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.55;
-  min-height: 2.9em;
-  color: var(--app-muted, #64748b);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.knowledge-base-card-footer {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  margin-top: auto;
-  font-size: 12px;
-  color: var(--app-subtle, #94a3b8);
-}
-
 /* ---- Detail surface ---- */
 
 .knowledge-detail {
+  container: knowledge-detail / inline-size;
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -242,52 +50,10 @@
   line-height: 1.55;
 }
 
-.knowledge-panel-empty {
-  display: grid;
-  justify-items: center;
-  gap: 8px;
-  min-height: 200px;
-  padding: 36px 24px;
-  text-align: center;
-  border: 1px dashed var(--app-border-soft, #e2e8f0);
-  border-radius: var(--app-card-radius, 12px);
-  background: var(--app-surface-soft, #f8fafc);
-}
-
-.knowledge-panel-empty-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 4px;
-  border-radius: 12px;
-  color: var(--app-primary, #7c3aed);
-  background: var(--app-primary-soft, #f3e8ff);
-}
-
-.knowledge-panel-empty strong {
-  color: var(--app-heading, #0f172a);
-  font-size: 15px;
-  font-weight: 650;
-}
-
-.knowledge-panel-empty p {
-  margin: 0;
-  max-width: 360px;
-  color: var(--app-muted, #64748b);
-  font-size: 13px;
-  line-height: 1.6;
-}
-
 .knowledge-retrieval-composer {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 16px;
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  border-radius: var(--app-card-radius, 12px);
-  background: var(--app-surface, #ffffff);
 }
 
 .knowledge-detail .knowledge-retrieval-composer .ant-input-affix-wrapper {
@@ -374,10 +140,8 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 14px 16px;
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  border-radius: 12px;
-  background: var(--app-surface, #ffffff);
+  padding: 16px 0;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
 }
 
 .knowledge-retrieval-item-header {
@@ -452,10 +216,8 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 18px 20px;
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  border-radius: var(--app-card-radius, 12px);
-  background: var(--app-surface, #ffffff);
+  padding: 20px 0;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
 }
 
 .knowledge-settings-card-head {
@@ -463,6 +225,18 @@
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
+  flex-wrap: wrap;
+}
+
+.knowledge-settings-card-head > div {
+  min-width: 0;
+  flex: 1 1 180px;
+}
+
+.knowledge-settings-card-head > .ant-btn,
+.knowledge-settings-card-head > .ant-tag {
+  flex: 0 0 auto;
+  align-self: flex-start;
 }
 
 .knowledge-settings-card-head h2 {
@@ -510,15 +284,12 @@
 }
 
 .knowledge-settings-config {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  padding-top: 8px;
 }
 
 .knowledge-settings-config-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  display: list-item;
+  cursor: pointer;
   color: var(--app-muted, #64748b);
   font-size: 13px;
 }
@@ -535,28 +306,14 @@
   max-height: 240px;
 }
 
-.knowledge-settings-danger-card {
-  border-color: color-mix(in srgb, var(--app-danger, #dc2626) 22%, var(--app-border-soft, #e2e8f0));
-  background: color-mix(in srgb, var(--app-danger, #dc2626) 4%, var(--app-surface, #ffffff));
-}
-
-.knowledge-settings-danger-card .knowledge-settings-card-head {
-  align-items: flex-start;
-}
-
 .knowledge-settings-danger-card h2 {
   color: var(--app-danger, #dc2626);
 }
 
-@media (max-width: 720px) {
-  .knowledge-settings-card-head {
-    flex-direction: column;
-    align-items: stretch;
-  }
-
+@container knowledge-detail (max-width: 720px) {
   .knowledge-settings-fields {
-    grid-template-columns: 1fr;
-    gap: 4px;
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: 12px;
   }
 
   .knowledge-retrieval-source {
@@ -604,10 +361,8 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--app-border-soft, #e2e8f0);
-  border-radius: 10px;
-  background: var(--app-surface, transparent);
+  padding: 12px 0;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
 }
 
 .knowledge-workflow-item-header {
@@ -633,6 +388,8 @@
 }
 
 .knowledge-upload-icon {
+  display: flex;
+  justify-content: center;
   margin-bottom: 8px;
   color: var(--app-subtle, #94a3b8);
 }

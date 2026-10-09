@@ -286,8 +286,6 @@
   font-size: 13px;
 }
 .collaboration-answer-process > summary {
-  width: fit-content;
-  color: var(--app-text-tertiary, var(--app-subtle));
   line-height: 1.5;
   cursor: pointer;
 }

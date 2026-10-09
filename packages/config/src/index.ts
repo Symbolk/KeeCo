@@ -15,9 +15,14 @@ const compositionPatchSchema = z.strictObject({
   isolate: z.record(z.string().min(1), z.union([z.literal(true), z.string().min(1)])).optional()
 });
 
-/** Context contribution deadlines. Legacy length fields are accepted for config compatibility only; model input is never capped or compacted. */
+/** Explicit context strategy; legacy length fields never impose truncation. */
 export const agentContextSettingsSchema = z
   .strictObject({
+    strategy: z
+      .string()
+      .regex(/^[a-z0-9][a-z0-9._-]*$/)
+      .max(128)
+      .default('full'),
     maxCharacters: z.number().int().min(256).max(2_000_000).default(65_536),
     summaryCharacters: z.number().int().min(64).max(32_768).default(4_096),
     maxInputTokens: z.number().int().min(256).max(2_000_000).optional(),
@@ -74,6 +79,34 @@ const s3Connection = (defaultPrefix: string) =>
   });
 
 export const configSchema = z.strictObject({
+  /** Additional provider counting is opt-in and shares the authorized generation destination. */
+  modelGateway: z
+    .strictObject({
+      contextBudget: z.strictObject({
+        providerCountingBaseUrls: z
+          .array(
+            z
+              .string()
+              .url()
+              .refine((value) => {
+                const url = URL.parse(value);
+                return (
+                  !!url &&
+                  ['http:', 'https:'].includes(url.protocol) &&
+                  !url.username &&
+                  !url.password &&
+                  !url.search &&
+                  !url.hash
+                );
+              }, 'Expected an HTTP(S) provider base without credentials, query or fragment')
+          )
+          .max(128)
+          .default([]),
+        reservedOutputTokens: z.number().int().nonnegative().optional(),
+        countingTimeoutMs: z.number().int().min(1).max(60_000).default(5000)
+      })
+    })
+    .optional(),
   server: z
     .strictObject({ host: host.default('127.0.0.1'), port: port.default(4310) })
     .prefault({}),
@@ -248,6 +281,23 @@ export const configSchema = z.strictObject({
    *  credential port at request time. null or an empty source list = the hub
    *  routes answer "source not configured" instead of pretending an empty
    *  catalog is a live one. */
+  modelHub: z
+    .strictObject({
+      origin: z
+        .string()
+        .url()
+        .refine((value) => /^https?:\/\//.test(value)),
+      publicUrl: z
+        .string()
+        .url()
+        .refine((value) => /^https?:\/\//.test(value)),
+      cacheFile: z.string().min(1),
+      timeoutMs: z.number().int().min(100).max(30_000).default(3_000),
+      freshMs: z.number().int().min(1000).max(3_600_000).default(60_000),
+      maxStaleMs: z.number().int().min(60_000).max(604_800_000).default(86_400_000)
+    })
+    .nullable()
+    .default(null),
   skillHub: z
     .strictObject({
       sources: z
@@ -495,22 +545,6 @@ export const configSchema = z.strictObject({
     })
     .nullable()
     .default(null),
-  /** Memory workbench plugin connections (P16 batch 5): external memory
-   *  providers such as OpenViking. null = no plugin configured; the workbench
-   *  items/graph surface keeps working and plugin calls answer invalid. */
-  memoryWorkbench: z
-    .strictObject({
-      /** Default provider id appended when missing from the plugins list
-       *  (legacy MemoryProvider). */
-      provider: z.string().max(200).default(''),
-      /** Base URL paired with the default provider (legacy MemoryBaseURL). */
-      baseUrl: z.string().max(1024).default(''),
-      /** Legacy MemoryPlugins CSV: "id=baseUrl" entries, ids without "="
-       *  take an empty base URL. */
-      plugins: z.string().max(4096).default('')
-    })
-    .nullable()
-    .default(null),
   /** Platform-level authorization posture for governed workflow capability
    *  nodes (legacy UCP/DAP enforcement mode). Process-level, not persisted;
    *  operators may flip it at runtime via POST /api/v1/workflows/authorization-mode. */
@@ -583,13 +617,43 @@ export const configSchema = z.strictObject({
       archive: s3Connection('traces').nullable().default(null)
     })
     .prefault({}),
-  /** Dedicated web-tool DNS, useful on hosts whose system resolver returns proxy fake IPs. */
+  /** Web-tool transport: standard proxy routing; DNS overrides apply only to direct requests. */
   websearch: z
     .strictObject({
+      proxyMode: z.enum(['auto', 'direct', 'proxy']).default('auto'),
+      proxyUrl: z
+        .string()
+        .url()
+        .refine((value) => {
+          const url = URL.parse(value);
+          return (
+            !!url &&
+            ['http:', 'https:'].includes(url.protocol) &&
+            !url.hash &&
+            !url.search &&
+            (url.pathname === '/' || url.pathname === '')
+          );
+        }, 'Expected an HTTP(S) proxy origin')
+        .optional(),
+      noProxy: z.string().default(''),
       dnsServers: z
         .array(z.union([z.ipv4(), z.ipv6()]))
         .max(8)
         .default([])
+    })
+    .superRefine((value, ctx) => {
+      if (value.proxyMode === 'proxy' && !value.proxyUrl)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['proxyUrl'],
+          message: 'proxy mode requires proxyUrl'
+        });
+      if (value.proxyMode === 'direct' && value.proxyUrl)
+        ctx.addIssue({
+          code: 'custom',
+          path: ['proxyUrl'],
+          message: 'direct mode must omit proxyUrl'
+        });
     })
     .prefault({}),
   /** Development conveniences; never set in production deployments. */

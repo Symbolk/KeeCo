@@ -1,0 +1,189 @@
+import { randomBytes } from 'node:crypto';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { expect, it, vi } from 'vitest';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { PgSessionStore } from '@keeco/session';
+import { PgDocumentStore, documentDigest } from '@keeco/document';
+import { PgRunLedgerPort } from '@keeco/plugin-platform';
+import { PgSessionModelMessages } from '@keeco/execution-plane';
+
+const configPath = resolve('.local/test-database.yaml');
+
+it.skipIf(!existsSync(configPath))(
+  'batch reads match single reads with exact source scope and fresh receipts in PostgreSQL',
+  async () => {
+    const config = await loadConfig(configPath);
+    if (!config.database) throw new Error('Missing test database');
+    const schema = `source_batches_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...config.database, schema }, () => {});
+    try {
+      await migrate(pool, resolve('migrations'), schema);
+      const store = new PgSessionStore(pool);
+      for (const [sessionId, tenantId] of [
+        ['session', 'tenant'],
+        ['other-session', 'tenant'],
+        ['foreign-session', 'other']
+      ]) {
+        await store.createSession({
+          tenantId: tenantId!,
+          sessionId: sessionId!,
+          workspaceId: 'ws',
+          ownerType: 'human',
+          ownerId: 'owner',
+          title: '',
+          now: new Date()
+        });
+      }
+      const selected = [];
+      for (const [id, tenant, session, role] of [
+        ...Array.from({ length: 20 }, (_, i) => [`run-${i}`, 'tenant', 'session', 'root']),
+        ['child', 'tenant', 'session', 'child'],
+        ['foreign', 'other', 'foreign-session', 'root'],
+        ['unrelated', 'tenant', 'other-session', 'root']
+      ]) {
+        await pool.query(
+          `INSERT INTO agent_runs (id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at,session_id,run_role)
+        VALUES ($1,$2,'ws','test',$1,$1,'succeeded','{}','{}','{}',1,'null','null',now(),now(),$3,$4)`,
+          [id, tenant, session, role]
+        );
+        await pool.query(
+          `INSERT INTO agent_calls (id,run_id,task_id,kind,status,capability_id,capability_version,input,idempotency_key,generation,side_effect,result,created_at,updated_at)
+        VALUES ($1,$2,'task','tool','succeeded','tool','1',$3,$1,1,'none',$4,now(),now())`,
+          [
+            `call-${id}`,
+            id,
+            {
+              toolCallId: `provider-${id}`,
+              rawArguments: '{"exact":true}',
+              unrelated: 'OMIT'.repeat(1000)
+            },
+            { source: id }
+          ]
+        );
+        selected.push({ runId: id!, callId: `call-${id}` });
+      }
+      // Same native call identity in two Runs must never become a cross-product lookup.
+      for (const runId of ['run-0', 'run-1']) {
+        await pool.query(
+          `INSERT INTO agent_call_correlations (run_id,call_id,attempt_id,provider_or_tool,kind,dispatch_state,intent_recorded_at,receipt_recorded_at,receipt)
+        VALUES ($1,'shared','attempt','tool','tool','completed',now(),now(),$2)`,
+          [runId, { outcome: 'succeeded', result: { source: runId } }]
+        );
+      }
+      await pool.query(`INSERT INTO agent_call_correlations (run_id,call_id,attempt_id,provider_or_tool,kind,dispatch_state,intent_recorded_at)
+      VALUES ('run-0','call-run-0','active','tool','tool','in-flight',now())`);
+      const ledger = new PgRunLedgerPort(pool, { leaseMs: 30_000 });
+      const messages = new PgSessionModelMessages(pool, ledger, store);
+      const legacy = new PgSessionModelMessages(
+        pool,
+        { loadCorrelations: ledger.loadCorrelations.bind(ledger) },
+        store
+      );
+      const query = vi.spyOn(pool, 'query');
+      const reader = messages.createContextReader('tenant', 'session', [...selected, selected[1]!]);
+      const batched = await Promise.all(
+        selected.map(({ runId, callId }) => reader.getCall(runId, callId))
+      );
+      expect(query).toHaveBeenCalledTimes(3);
+      expect(batched[0]).toBeNull(); // Active native intent overrides the old legacy success.
+      expect(batched.slice(20)).toEqual([null, null, null]);
+      const single = legacy.createContextReader('tenant', 'session', selected);
+      expect(batched).toEqual(
+        await Promise.all(selected.map(({ runId, callId }) => single.getCall(runId, callId)))
+      );
+      expect(
+        await ledger.loadCorrelationsBatch([
+          { runId: 'run-0', callId: 'shared' },
+          { runId: 'run-1', callId: 'missing' }
+        ])
+      ).toEqual(await ledger.loadCorrelations('run-0', ['shared']));
+      query.mockClear();
+      expect(await ledger.loadCorrelationsBatch([])).toEqual([]);
+      expect(
+        await messages.createContextReader('tenant', 'session', []).getCall('run-1', 'call-run-1')
+      ).toBeNull();
+      expect(query).not.toHaveBeenCalled();
+      await pool.query("UPDATE agent_calls SET result=$1 WHERE id='call-run-1'", [
+        { source: 'new' }
+      ]);
+      expect(
+        await messages
+          .createContextReader('tenant', 'session', selected)
+          .getCall('run-1', 'call-run-1')
+      ).toMatchObject({ result: { source: 'new' } });
+      expect(
+        await messages
+          .createContextReader('other', 'session', selected)
+          .getCall('run-1', 'call-run-1')
+      ).toBeNull();
+      query.mockRestore();
+
+      const documents = new PgDocumentStore(pool),
+        actor = { tenantId: 'tenant', userId: 'owner' };
+      for (const version of [1, 2]) {
+        const content = Buffer.from(`body ${version}`);
+        await documents.commitBatch(actor, 'doc', {
+          expectedVersion: version - 1,
+          revision: {
+            id: 'doc',
+            version,
+            content,
+            digest: documentDigest(content),
+            format: 'docx',
+            sourceName: 'doc'
+          },
+          proposals: [],
+          receipt: { key: `write-${version}`, digest: 'a'.repeat(64), response: {} }
+        });
+      }
+      const refs = Array.from({ length: 257 }, (_, i) => ({
+        documentId: 'doc',
+        version: (i % 2) + 1
+      }));
+      const documentQueries = vi.spyOn(pool, 'query');
+      const revisions = await documents.readRevisionMetadataMany(actor, refs);
+      expect(documentQueries).toHaveBeenCalledTimes(2);
+      expect(revisions.map(({ version }) => version)).toEqual(refs.map(({ version }) => version));
+      expect(revisions[0]).toEqual(await documents.readRevisionMetadata(actor, 'doc', 1));
+      expect(revisions[1]).toEqual(await documents.readRevisionMetadata(actor, 'doc', 2));
+      for (const denied of [
+        { tenantId: 'other', userId: 'owner' },
+        { tenantId: 'tenant', userId: 'other' }
+      ])
+        await expect(documents.readRevisionMetadataMany(denied, refs)).rejects.toMatchObject({
+          code: 'document_not_found'
+        });
+      await expect(
+        documents.readRevisionMetadataMany(actor, [...refs, { documentId: 'missing', version: 1 }])
+      ).rejects.toMatchObject({ code: 'document_not_found' });
+      documentQueries.mockClear();
+      const heads = await documents.readCurrentMetadataMany(
+        actor,
+        refs.map((ref) => ref.documentId)
+      );
+      expect(documentQueries).toHaveBeenCalledTimes(2);
+      expect(heads).toHaveLength(257);
+      expect(heads.every((head) => head.version === 2)).toBe(true);
+      expect(heads[0]).toEqual(revisions[1]);
+      expect(documentQueries.mock.calls[0]![0]).not.toMatch(/\bcontent\b/);
+      for (const denied of [
+        { tenantId: 'other', userId: 'owner' },
+        { tenantId: 'tenant', userId: 'other' }
+      ])
+        await expect(documents.readCurrentMetadataMany(denied, ['doc'])).rejects.toMatchObject({
+          code: 'document_not_found'
+        });
+      await expect(
+        documents.readCurrentMetadataMany(actor, ['doc', 'missing'])
+      ).rejects.toMatchObject({ code: 'document_not_found' });
+      documentQueries.mockRestore();
+    } finally {
+      vi.restoreAllMocks();
+      await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
+      await pool.end();
+    }
+  },
+  60_000
+);

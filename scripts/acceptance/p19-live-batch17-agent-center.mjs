@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 17 — the agent-center residual/long-tail surface over
 // the assembled stack: the catalog list reads (agents/releases/grants answer
 // honest pages), the retired favorite route 404s, releases-grants writes

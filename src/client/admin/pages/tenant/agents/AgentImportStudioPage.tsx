@@ -1,6 +1,4 @@
-import { Alert, App, Button, Form, Input, Radio, Space, Typography, Upload } from 'antd';
-import { ProCard } from '@ant-design/pro-components';
-import { FileArchive, GitBranch } from 'lucide-react';
+import { Alert, App, Button, Form, Input, Radio, Space, Typography } from 'antd';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { agentLifecycleApi, createClientIdempotencyKey } from '@tlaic/shared/api';
@@ -31,7 +29,7 @@ function createGitAgentSpec(name: string, repositoryUrl: string) {
   });
 }
 
-function SourceImportStudioPage({ kind }: { kind: 'git' | 'source' }) {
+function GitImportStudioPage() {
   const { tid: tenantId } = useAdminRouteQuery();
   const navigate = useNavigate();
   const [, setSearchParams] = useSearchParams();
@@ -40,14 +38,9 @@ function SourceImportStudioPage({ kind }: { kind: 'git' | 'source' }) {
   const [error, setError] = useState<string>();
   const createAgent = useCreateAgent();
   const startConstruction = useStartAgentConstruction();
-  const Icon = kind === 'git' ? GitBranch : FileArchive;
 
   async function submit(values: ImportStudioValues) {
     const name = values.name.trim();
-    if (kind === 'source') {
-      setError('源代码包接入尚未开放；请使用平台原生 Studio 或 OCI 镜像接入。');
-      return;
-    }
     setPending(true);
     setError(undefined);
     try {
@@ -92,16 +85,8 @@ function SourceImportStudioPage({ kind }: { kind: 'git' | 'source' }) {
 
   return (
     <ProPageContainer surface="admin" className="agent-import-studio-page">
-      <ProCard
-        title={
-          <Space>
-            <Icon size={20} />
-            <Typography.Text strong>
-              {kind === 'git' ? 'Git Studio' : 'Source Studio'}
-            </Typography.Text>
-          </Space>
-        }
-      >
+      <section className="agent-git-import-form" aria-label="从 Git 仓库导入">
+        <Typography.Title level={5}>从 Git 仓库导入</Typography.Title>
         <Form<ImportStudioValues> layout="vertical" onFinish={(values) => void submit(values)}>
           <Form.Item
             name="name"
@@ -110,62 +95,72 @@ function SourceImportStudioPage({ kind }: { kind: 'git' | 'source' }) {
           >
             <Input maxLength={100} showCount />
           </Form.Item>
-          {kind === 'git' ? (
-            <>
-              <Form.Item
-                name="repositoryUrl"
-                label="Git 仓库"
-                rules={[{ required: true, type: 'url', message: '请输入完整仓库地址' }]}
-              >
-                <Input placeholder="https://git.example.com/team/agent.git" />
-              </Form.Item>
-              <Form.Item
-                name="commitSha"
-                label="Commit SHA"
-                rules={[
-                  {
-                    required: true,
-                    pattern: /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/,
-                    message: '请输入完整 Commit SHA'
-                  }
-                ]}
-              >
-                <Input placeholder="固定的 40 或 64 位 Commit SHA" />
-              </Form.Item>
-              <Form.Item name="buildPlan" label="构建方式" initialValue="none">
-                <Radio.Group
-                  options={[
-                    { label: '仅导入工作流', value: 'none' },
-                    { label: 'Dockerfile', value: 'dockerfile' },
-                    { label: '自动识别', value: 'buildpacks' }
-                  ]}
-                />
-              </Form.Item>
-            </>
-          ) : (
-            <Form.Item label="源代码包" required>
-              <Upload.Dragger accept=".zip,.tar.gz,.tgz" beforeUpload={() => false} maxCount={1}>
-                <p className="ant-upload-text">选择或拖入源代码包</p>
-                <p className="ant-upload-hint">支持 .zip、.tar.gz 和 .tgz</p>
-              </Upload.Dragger>
-            </Form.Item>
-          )}
+          <Form.Item
+            name="repositoryUrl"
+            label="Git 仓库"
+            rules={[{ required: true, type: 'url', message: '请输入完整仓库地址' }]}
+          >
+            <Input placeholder="https://git.example.com/team/agent.git" />
+          </Form.Item>
+          <Form.Item
+            name="commitSha"
+            label="Commit SHA"
+            rules={[
+              {
+                required: true,
+                pattern: /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/,
+                message: '请输入完整 Commit SHA'
+              }
+            ]}
+          >
+            <Input placeholder="固定的 40 或 64 位 Commit SHA" />
+          </Form.Item>
+          <Form.Item name="buildPlan" label="构建方式" initialValue="none">
+            <Radio.Group
+              options={[
+                { label: '仅导入工作流', value: 'none' },
+                { label: 'Dockerfile', value: 'dockerfile' },
+                { label: '自动识别', value: 'buildpacks' }
+              ]}
+            />
+          </Form.Item>
           {error ? <Alert showIcon type="error" title={error} /> : null}
-          <div className="agent-import-studio-actions">
-            <Button disabled={pending} onClick={() => navigate(agentLibraryPath(tenantId))}>
+          <Space className="agent-git-import-actions">
+            <Button
+              type="text"
+              disabled={pending}
+              onClick={() => navigate(agentLibraryPath(tenantId))}
+            >
               返回
             </Button>
             <Button type="primary" htmlType="submit" loading={pending}>
-              继续
+              开始导入
             </Button>
-          </div>
+          </Space>
         </Form>
-      </ProCard>
+      </section>
     </ProPageContainer>
   );
 }
 
 export default function AgentImportStudioPage({ kind }: { kind: ImportStudioKind }) {
   if (kind === 'oci') return <OciStudioPage />;
-  return <SourceImportStudioPage kind={kind} />;
+  if (kind === 'source') return <SourceImportUnavailable />;
+  return <GitImportStudioPage />;
+}
+
+function SourceImportUnavailable() {
+  const navigate = useNavigate();
+  const { tid: tenantId } = useAdminRouteQuery();
+  return (
+    <ProPageContainer surface="admin">
+      <Typography.Title level={5}>源代码包导入尚未开放</Typography.Title>
+      <Typography.Paragraph type="secondary">
+        可从空白配置开始，或使用 Git 仓库、OCI 镜像导入。
+      </Typography.Paragraph>
+      <Button type="text" onClick={() => navigate(agentLibraryPath(tenantId))}>
+        返回智能体管理
+      </Button>
+    </ProPageContainer>
+  );
 }

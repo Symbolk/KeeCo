@@ -178,7 +178,7 @@
 
 .usage-metric-card strong {
   font-size: 24px;
-  font-weight: 880;
+  font-weight: 600;
 }
 
 .usage-metric-card i {
@@ -225,7 +225,7 @@
   gap: 8px;
   margin: 0;
   font-size: 16px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .usage-panel-title-icon {
@@ -251,18 +251,18 @@
   height: 238px;
   min-width: 0;
   overflow: hidden;
-  background: var(--app-surface-soft);
-  border: 1px solid var(--app-border-soft);
-  border-radius: var(--app-control-radius);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 
 .app-usage-chart-empty {
   display: grid;
   min-height: 238px;
   place-items: center;
-  background: var(--app-surface-soft);
-  border: 1px dashed var(--app-border-soft);
-  border-radius: var(--app-control-radius);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 
 .app-usage-chart-empty-text {
@@ -273,7 +273,7 @@
   margin-bottom: 6px;
   color: var(--app-heading);
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .app-usage-tooltip-row {
@@ -289,7 +289,7 @@
 
 .app-usage-tooltip-row strong {
   color: var(--app-heading);
-  font-weight: 720;
+  font-weight: 600;
 }
 
 .usage-empty-state {
@@ -312,7 +312,7 @@
 .usage-empty-state strong {
   color: var(--app-heading);
   font-size: 13px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .usage-empty-state span {
@@ -394,7 +394,7 @@
 
 .usage-health-score strong {
   color: var(--app-heading);
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .usage-health-list {
@@ -607,15 +607,6 @@
 }
 
 @container app-shell (min-width: 901px) {
-  .app-site-body {
-    overflow: hidden;
-  }
-
-  .app-site-content:not(.app-site-content-workspace) {
-    height: calc(100dvh - var(--app-header-height));
-    overflow: hidden;
-  }
-
   :where(.aaas-page, .core-module-page, .profile-center-page, .usage-center-page) {
     height: calc(100dvh - var(--app-header-height));
     min-height: 0;

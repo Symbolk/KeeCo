@@ -113,7 +113,11 @@ describe('InteractionDock', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: '新的' }));
-    expect(onAnswer).toHaveBeenLastCalledWith(expect.objectContaining({ itemId: 'q:1' }), '新的');
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '回答' }));
+    expect(onAnswer).toHaveBeenLastCalledWith([
+      { item: expect.objectContaining({ itemId: 'q:1' }), answer: '新的' }
+    ]);
     rerender(
       <InteractionDock
         questions={[
@@ -127,10 +131,9 @@ describe('InteractionDock', () => {
     expect(screen.getByText('影响行程安排')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('回答'), { target: { value: '上午九点' } });
     fireEvent.keyDown(screen.getByLabelText('回答'), { key: 'Enter' });
-    expect(onAnswer).toHaveBeenLastCalledWith(
-      expect.objectContaining({ itemId: 'q:2' }),
-      '上午九点'
-    );
+    expect(onAnswer).toHaveBeenLastCalledWith([
+      { item: expect.objectContaining({ itemId: 'q:2' }), answer: '上午九点' }
+    ]);
   });
 
   it('accepts a free-text answer beside the offered options', () => {
@@ -146,7 +149,63 @@ describe('InteractionDock', () => {
     const other = screen.getByLabelText('其他回答');
     fireEvent.change(other, { target: { value: '两个都用' } });
     fireEvent.click(screen.getByRole('button', { name: '回答' }));
-    expect(onAnswer).toHaveBeenCalledWith(expect.objectContaining({ itemId: 'q:1' }), '两个都用');
+    expect(onAnswer).toHaveBeenCalledWith([
+      { item: expect.objectContaining({ itemId: 'q:1' }), answer: '两个都用' }
+    ]);
+  });
+
+  it('keeps multi-question choices local across pages and submits the complete group once', async () => {
+    let reject!: (error: Error) => void;
+    const onAnswer = vi.fn(
+      () =>
+        new Promise<void>((_resolve, fail) => {
+          reject = fail;
+        })
+    );
+    const first = question({
+      question: '听众？',
+      options: ['团队', '客户'],
+      askedByRun: 'r',
+      sourceInputSeq: 1
+    });
+    const second = {
+      ...question({
+        question: '材料？',
+        options: ['已有', '没有'],
+        askedByRun: 'r',
+        sourceInputSeq: 1
+      }),
+      itemId: 'q:2'
+    };
+    render(
+      <InteractionDock
+        questions={[first, second]}
+        approvals={[]}
+        onAnswer={onAnswer}
+        onDecideApproval={vi.fn()}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '团队' }));
+    expect(onAnswer).not.toHaveBeenCalled();
+    expect(
+      (screen.getByRole('button', { name: '提交全部回答' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '下一项' }));
+    fireEvent.click(screen.getByRole('button', { name: '没有' }));
+    fireEvent.click(screen.getByRole('button', { name: '上一项' }));
+    expect(screen.getByRole('button', { name: '团队' }).getAttribute('aria-pressed')).toBe('true');
+    expect(onAnswer).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: '提交全部回答' }));
+    fireEvent.click(screen.getByRole('button', { name: '下一项' }));
+    fireEvent.click(screen.getByRole('button', { name: '提交全部回答' }));
+    expect(onAnswer).toHaveBeenCalledTimes(1);
+    expect(onAnswer).toHaveBeenCalledWith([
+      { item: first, answer: '团队' },
+      { item: second, answer: '没有' }
+    ]);
+    reject(new Error('提交失败'));
+    expect((await screen.findByRole('alert')).textContent).toBe('提交失败');
+    expect((screen.getByLabelText('其他回答') as HTMLInputElement).value).toBe('没有');
   });
 
   it('pages through everything that waits, one item at a time', () => {

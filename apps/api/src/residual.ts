@@ -109,34 +109,6 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     }
   });
 
-  // ==================== collaboration read projections ====================
-  // Registered with literal paths (not a loop) so static route discovery in
-  // scripts/lib/api-coverage.mjs can attribute each contract to this file.
-  // Memory projections still need domain-backed implementations.
-  // These placeholders are retained gaps, not evidence of empty business state.
-  app.get('/api/self/v1/collaboration-memory/update', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.send({ requiresUpdate: false });
-  });
-
-  app.post('/api/self/v1/collaboration-runs/delete', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return unavailable(reply);
-  });
-
-  app.post('/api/self/v1/collaborations', async (request, reply) => {
-    const actor = await auth(request, reply);
-    if (!actor) return reply;
-    return reply.code(503).send({
-      error: {
-        code: 'collaboration_creation_via_self_unavailable',
-        message: 'Use the unified /api/v1/collaborations endpoint.'
-      }
-    });
-  });
-
   // ==================== entry surface ====================
   app.get('/api/self/v1/entry-capabilities', async (request, reply) => {
     await auth(request, reply);
@@ -344,27 +316,6 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     if (!deleted.rowCount)
       return reply.code(404).send({ error: { code: 'not_found', message: 'Identity not found.' } });
     return reply.send({ id, status: 'deleted' });
-  });
-
-  // maas mirrors
-  app.get('/api/self/v1/maas/model-specs', async (request, reply) => {
-    const actor = await auth(request, reply);
-    if (!actor) return reply;
-    const rows = await pool
-      .query<QueryResultRow>(
-        `SELECT * FROM model_specs WHERE tenant_id IN ('', $1) ORDER BY display_name`,
-        [actor.tenantId]
-      )
-      .catch(() => ({ rows: [] as QueryResultRow[] }));
-    return reply.send({
-      data: rows.rows.map((r) => ({ id: r['id'], displayName: r['display_name'] }))
-    });
-  });
-
-  app.get('/api/self/v1/maas/protocol-specs', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return empty(reply);
   });
 
   // matter misc — literal registrations (loop-registered routes are

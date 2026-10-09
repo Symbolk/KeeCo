@@ -145,7 +145,7 @@ const lightNeutralChrome = {
   textHeading: '#0f172a',
   textBody: '#334155',
   textSecondary: '#64748b',
-  textTertiary: '#94a3b8',
+  textTertiary: '#737d8c',
   border: '#d8dee8',
   split: '#e8edf3',
   shadowCard: '0 1px 2px rgba(15, 23, 42, 0.04)',
@@ -179,8 +179,8 @@ function makeDarkSurfaces(
   return { ...darkNeutralChrome, bgLayout, bgContainer, bgElevated, bgFill };
 }
 
-const defaultLightSurfaces = makeLightSurfaces('#f7f4fb', '#faf8fc');
-const defaultDarkSurfaces = makeDarkSurfaces('#0c0a14', '#15122a', '#1e1a32', '#110e1c');
+const defaultLightSurfaces = makeLightSurfaces('#f7f8fa', '#f8fafc');
+const defaultDarkSurfaces = makeDarkSurfaces('#0f172a', '#111827', '#1e293b', '#182235');
 
 const defaultSemanticBases: ThemeSemanticBases = {
   primary: productPrimaryBase.light,

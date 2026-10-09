@@ -198,7 +198,6 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
                 kind="skill"
                 className={embedded ? 'aaas-plugin-card' : 'skills-hub-card'}
                 product={entry.item}
-                actionLabel="查看详情"
                 onOpen={() =>
                   embedded ? navigate(marketSkillHref(entry.item.id)) : setSelected(entry.item)
                 }
@@ -428,9 +427,6 @@ function StandardPackageSkillCard({
       onOpen={onOpen}
       actions={
         <>
-          <Button size="small" onClick={onOpen}>
-            {skill.availability === 'published' ? '查看技能' : '查看包详情'}
-          </Button>
           {skill.availability === 'published' && (
             <Button size="small" type="link" onClick={onOpenPackage}>
               来源包
@@ -690,9 +686,6 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
                         onOpen={() => setOpenItem(item)}
                         actions={
                           <>
-                            <Button size="small" onClick={() => setOpenItem(item)}>
-                              查看详情
-                            </Button>
                             {item.installed ? (
                               <Button
                                 size="small"
@@ -1095,14 +1088,6 @@ function HubInstalledSection({ signedIn }: { signedIn: boolean }) {
                     >
                       使用
                     </Button>
-                    {entry.skill ? (
-                      <Button
-                        size="small"
-                        onClick={() => navigate(marketSkillHref(entry.skill!.id))}
-                      >
-                        查看技能
-                      </Button>
-                    ) : null}
                   </>
                 }
               />

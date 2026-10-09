@@ -238,14 +238,14 @@ describe('KnowledgeHubPage', () => {
     fireEvent.click(screen.getByText('设置'));
     expect(screen.getByText('基本信息')).toBeTruthy();
     expect(screen.getByText('检索引擎')).toBeTruthy();
-    expect(screen.getByText('引擎绑定')).toBeTruthy();
+    expect(screen.queryByText('引擎绑定')).toBeNull();
     expect(screen.getByText('危险操作')).toBeTruthy();
     expect(screen.getByText('删除知识库')).toBeTruthy();
 
     fireEvent.click(screen.getByText('检索测试'));
     expect(screen.getByText('输入问题，查看这个知识库实际召回的切片与相似度。')).toBeTruthy();
     expect(screen.getByPlaceholderText('例如：退货需要哪些材料？')).toBeTruthy();
-    expect(screen.getByText('还没有开始测试')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '输入问题开始检索' })).toBeTruthy();
   });
 
   it('opens a private citation outside the first list page with the correct scope', () => {

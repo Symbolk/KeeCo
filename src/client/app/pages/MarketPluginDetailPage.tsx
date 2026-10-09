@@ -1,7 +1,7 @@
 import { CopyOutlined } from '@ant-design/icons';
 import { App, Button, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
-import { CommunityProductDetail, offerDetailToDisplay } from '@tlaic/shared/pluginMarket';
+import { offerDetailToDisplay } from '@tlaic/shared/pluginMarket';
 import type { PluginDisplayDocument } from '@tlaic/shared/pluginMarket';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -22,6 +22,7 @@ import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import { marketPathForTab, marketPluginHref } from './marketRoutes';
 import { CollaborationThemeProvider } from './CollaborationThemeProvider';
 import './MarketPluginDetailPage.css';
+import { MarketPluginDocument } from './MarketPluginDocument';
 
 export default function MarketPluginDetailPage() {
   return (
@@ -142,8 +143,11 @@ function MarketPluginDetailContent() {
     : null;
 
   return (
-    <ProPageContainer className="market-plugin-detail-page collaboration-theme" scrollable>
-      <div className="market-plugin-detail-shell">
+    <ProPageContainer
+      className="market-plugin-detail-page market-skill-detail-page collaboration-theme"
+      scrollable
+    >
+      <div className="market-skill-detail-shell">
         {offerId ? (
           <QueryState
             isLoading={loading}
@@ -170,7 +174,7 @@ function MarketPluginDetailContent() {
           >
             {(detail) => (
               <div className="market-plugin-detail lk-plugin">
-                <CommunityProductDetail
+                <MarketPluginDocument
                   document={offerDetailToDisplay(detail)}
                   onBack={() => navigate(marketPathForTab('plugins'), { replace: true })}
                   backLabel="返回插件集市"
@@ -196,7 +200,7 @@ function MarketPluginDetailContent() {
                     aria-label="插件产品详情"
                   >
                     <Tabs
-                      className="market-plugin-product-tabs"
+                      className="market-skill-product-tabs"
                       activeKey={tab}
                       onChange={setTab}
                       items={[
@@ -229,7 +233,7 @@ function MarketPluginDetailContent() {
                       ]}
                     />
                   </section>
-                </CommunityProductDetail>
+                </MarketPluginDocument>
               </div>
             )}
           </QueryState>
@@ -264,7 +268,7 @@ function CatalogInstallDetail({
   }
   return (
     <div className="market-plugin-detail lk-plugin">
-      <CommunityProductDetail
+      <MarketPluginDocument
         document={document}
         onBack={onBack}
         backLabel="返回插件集市"
@@ -322,14 +326,15 @@ function CatalogInstallDetail({
             }
           })();
         }}
-      >
-        {current ? (
-          <RemoteBindForm
-            acceptance={current}
-            onBound={(next) => remember({ ...current, ...next })}
-          />
-        ) : null}
-      </CommunityProductDetail>
+        installationContent={
+          current ? (
+            <RemoteBindForm
+              acceptance={current}
+              onBound={(next) => remember({ ...current, ...next })}
+            />
+          ) : null
+        }
+      />
     </div>
   );
 }

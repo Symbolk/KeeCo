@@ -4,7 +4,8 @@ import { useLayoutEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { PanelLeftClose } from 'lucide-react';
-import { Result } from 'antd';
+import { ConfigProvider } from 'antd';
+import { ContentState } from '@tlaic/shared/ui';
 import { beginActiveTenantScope, clearTenantScopedCache } from '@tlaic/shared/api';
 import { LOGIN_CONTINUE_PATH, useAuth } from '@tlaic/shared/auth';
 import { defaultApplicationForScope, resolveManagementRoute } from '../../shared/menu/resolve';
@@ -18,6 +19,7 @@ import type {
 } from '../../shared/menu/types';
 import { useAdminRouteQuery } from '../../admin/routing';
 import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import { ApplicationGlyph } from './applications';
 import './ManagementAppShell.css';
 
@@ -46,6 +48,8 @@ export default function ManagementAppShell({
   const navigate = useNavigate();
   const qc = useQueryClient();
   const windowContext = useDesktopWindow();
+  const { compact, style } = useDesktopStyle();
+  const mobile = compact || style === 'ios' || style === 'android';
   const { tid: routeTenantId } = useAdminRouteQuery();
   const [collapsed, setCollapsed] = useState(false);
 
@@ -75,14 +79,19 @@ export default function ManagementAppShell({
   const previewRestricted =
     catalogPreview &&
     (!application || !activePage || !isPageAccessible(activePage, application, accessContext));
-  const content = previewRestricted ? (
-    <Result
-      status="info"
-      title={activePage?.label ?? '应用菜单'}
-      subTitle="当前账号没有此页面的业务访问权限。可继续切换左侧菜单和调整窗口；业务内容需使用有权限的账号访问。"
-    />
-  ) : (
-    <Outlet />
+  const content = (
+    <ConfigProvider
+      button={{ color: 'default', variant: scope === 'personal' ? 'text' : 'outlined' }}
+    >
+      {previewRestricted ? (
+        <ContentState
+          title={activePage?.label ?? '应用菜单'}
+          description="当前账号没有此页面的业务访问权限。"
+        />
+      ) : (
+        <Outlet />
+      )}
+    </ConfigProvider>
   );
 
   // 只有前台窗口允许绑定全局租户作用域：桌面宿主同时挂多个窗口时，后台
@@ -124,12 +133,22 @@ export default function ManagementAppShell({
       {!collapsed && <span>收起侧栏</span>}
     </button>
   );
-  const shellFoot = (
+  const shellFoot = !windowContext?.embedded && (
     <div className="management-shell-foot">
-      {collapseToggle}
+      {!windowContext?.embedded && collapseToggle}
       {menuOpen}
     </div>
   );
+
+  // The desktop window already supplies the title and global app navigation.
+  // A single-page app has no secondary destinations to put in a sidebar.
+  if (windowContext?.embedded && pages.length <= 1) {
+    return (
+      <div className="management-shell" data-scope={scope}>
+        <section className="management-shell-body">{content}</section>
+      </div>
+    );
+  }
 
   if (!application || pages.length === 0) {
     // 没有任何可访问小菜单（例如缺租户上下文）：保留内容区给子路由
@@ -137,7 +156,7 @@ export default function ManagementAppShell({
     return (
       <div className={`management-shell${collapsed ? ' is-collapsed' : ''}`} data-scope={scope}>
         <aside className="management-shell-side">
-          <ShellHeader scope={scope} collapsed={collapsed} />
+          {!windowContext?.embedded && <ShellHeader scope={scope} collapsed={collapsed} />}
           {shellFoot}
         </aside>
         <section className="management-shell-body">{content}</section>
@@ -147,7 +166,7 @@ export default function ManagementAppShell({
 
   return (
     <div className={`management-shell${collapsed ? ' is-collapsed' : ''}`} data-scope={scope}>
-      {windowContext?.embedded && (
+      {windowContext?.embedded && !mobile && (
         <WindowToolbar className="management-window-toolbar">
           <>
             <button
@@ -158,12 +177,13 @@ export default function ManagementAppShell({
             >
               <PanelLeftClose size={16} aria-hidden="true" />
             </button>
-            <strong>{activePage?.label ?? application.name}</strong>
           </>
         </WindowToolbar>
       )}
       <aside className="management-shell-side">
-        <ShellHeader scope={scope} application={application} collapsed={collapsed} />
+        {!windowContext?.embedded && (
+          <ShellHeader scope={scope} application={application} collapsed={collapsed} />
+        )}
         <nav className="management-shell-nav" aria-label={`${application.name}菜单`}>
           <ul>
             {pages.map((page) => (
@@ -222,7 +242,7 @@ function ShellHeader({
       {!collapsed && (
         <span className="management-shell-head-text">
           <strong>{title}</strong>
-          <small>{SCOPE_TITLES[scope]}</small>
+          {title !== SCOPE_TITLES[scope] && <small>{SCOPE_TITLES[scope]}</small>}
         </span>
       )}
     </div>

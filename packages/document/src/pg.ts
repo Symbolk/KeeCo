@@ -458,6 +458,109 @@ export class PgDocumentStore implements DocumentStore {
     return { actor, documentId, version, digest: row.content_digest, recordedAt };
   }
 
+  async readRevisionMetadataMany(
+    actor: DocumentActor,
+    references: readonly { documentId: string; version: number }[]
+  ): Promise<DocumentRevisionMetadata[]> {
+    if (
+      !validActor(actor) ||
+      references.some(
+        (entry) =>
+          !validId(entry.documentId) || !Number.isSafeInteger(entry.version) || entry.version < 1
+      )
+    )
+      throw new DocumentError('document_invalid', 'document: invalid request');
+    const metadata: DocumentRevisionMetadata[] = [];
+    for (let offset = 0; offset < references.length; offset += 256) {
+      const batch = references.slice(offset, offset + 256);
+      const result = await this.pool.query<RevisionMetadataRow & { ordinal: string }>(
+        `SELECT requested.ordinality AS ordinal, r.version, r.content_digest, r.created_at
+         FROM unnest($3::text[], $4::bigint[]) WITH ORDINALITY AS requested(document_id, version, ordinality)
+         LEFT JOIN document_revisions r ON r.tenant_id=$1 AND r.owner_user_id=$2
+           AND r.document_id=requested.document_id AND r.version=requested.version
+         ORDER BY requested.ordinality`,
+        [
+          actor.tenantId,
+          actor.userId,
+          batch.map((entry) => entry.documentId),
+          batch.map((entry) => entry.version)
+        ]
+      );
+      if (result.rows.length !== batch.length)
+        throw new DocumentError('document_invalid', 'document: invalid request');
+      for (const [index, entry] of batch.entries()) {
+        const row = result.rows[index]!;
+        if (row.version === null)
+          throw new DocumentError('document_not_found', 'document: not found');
+        const recordedAt =
+          row.created_at instanceof Date ? row.created_at : new Date(String(row.created_at));
+        if (
+          Number(row.ordinal) !== index + 1 ||
+          Number(row.version) !== entry.version ||
+          !validDocumentDigest(row.content_digest) ||
+          Number.isNaN(recordedAt.getTime())
+        )
+          throw new DocumentError('document_invalid', 'document: invalid request');
+        metadata.push({
+          actor: { ...actor },
+          documentId: entry.documentId,
+          version: entry.version,
+          digest: row.content_digest,
+          recordedAt: new Date(recordedAt)
+        });
+      }
+    }
+    return metadata;
+  }
+
+  async readCurrentMetadataMany(
+    actor: DocumentActor,
+    documentIds: readonly string[]
+  ): Promise<DocumentRevisionMetadata[]> {
+    if (!validActor(actor) || documentIds.some((id) => !validId(id)))
+      throw new DocumentError('document_invalid', 'document: invalid request');
+    const metadata: DocumentRevisionMetadata[] = [];
+    for (let offset = 0; offset < documentIds.length; offset += 256) {
+      const batch = documentIds.slice(offset, offset + 256);
+      const result = await this.pool.query<RevisionMetadataRow & { ordinal: string }>(
+        `SELECT requested.ordinality AS ordinal, r.version, r.content_digest, r.created_at
+         FROM unnest($3::text[]) WITH ORDINALITY AS requested(document_id, ordinality)
+         LEFT JOIN LATERAL (
+           SELECT version, content_digest, created_at FROM document_revisions
+           WHERE tenant_id=$1 AND owner_user_id=$2 AND document_id=requested.document_id
+           ORDER BY version DESC LIMIT 1
+         ) r ON true ORDER BY requested.ordinality`,
+        [actor.tenantId, actor.userId, batch]
+      );
+      if (result.rows.length !== batch.length)
+        throw new DocumentError('document_invalid', 'document: invalid request');
+      for (const [index, documentId] of batch.entries()) {
+        const row = result.rows[index]!;
+        if (row.version === null)
+          throw new DocumentError('document_not_found', 'document: not found');
+        const version = Number(row.version);
+        const recordedAt =
+          row.created_at instanceof Date ? row.created_at : new Date(String(row.created_at));
+        if (
+          Number(row.ordinal) !== index + 1 ||
+          !Number.isSafeInteger(version) ||
+          version < 1 ||
+          !validDocumentDigest(row.content_digest) ||
+          Number.isNaN(recordedAt.getTime())
+        )
+          throw new DocumentError('document_invalid', 'document: invalid request');
+        metadata.push({
+          actor: { ...actor },
+          documentId,
+          version,
+          digest: row.content_digest,
+          recordedAt: new Date(recordedAt)
+        });
+      }
+    }
+    return metadata;
+  }
+
   /** Legacy CommitBatch: atomic CAS revision + proposal changes + receipt. */
   async commitBatch(
     actor: DocumentActor,

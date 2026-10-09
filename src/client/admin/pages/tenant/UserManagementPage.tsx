@@ -249,11 +249,11 @@ export default function UserManagementPage() {
         key: 'actions',
         valueType: 'option',
         search: false,
-        width: 320,
+        width: 160,
         fixed: 'right',
         render: (_dom, user) => (
           <TableActionGroup
-            maxVisible={3}
+            maxVisible={1}
             actions={[
               {
                 key: 'view-calls',

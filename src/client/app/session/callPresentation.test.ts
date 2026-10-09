@@ -6,6 +6,20 @@ import {
   presentCall
 } from './callPresentation';
 
+it('shows an unsent superseded model call without implying a result or pending execution', () => {
+  expect(
+    presentCall({
+      kind: 'model',
+      tool: 'governed',
+      status: 'superseded',
+      lastEventType: 'call.started'
+    })
+  ).toMatchObject({
+    status: 'superseded',
+    statusLabel: '已由新输入接续'
+  });
+});
+
 it('leaves plan updates to the plan card and names other agent tools', () => {
   expect(callPresentationRole({ tool: 'agent.plan', status: 'succeeded' })).toBe('internal');
   expect(presentCall({ tool: 'agent.capabilities', status: 'running' }).label).toBe('查看可用能力');

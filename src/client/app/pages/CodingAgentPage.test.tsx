@@ -139,7 +139,7 @@ describe('CodingAgentPage', () => {
     const locations: string[] = [];
     renderCodingAgent('/maas/coding-agent/config', locations);
 
-    expect(screen.getByText('API Key 由个人中心管理')).toBeTruthy();
+    expect(screen.getByText(/API Key 由个人中心管理，新建时选择用途/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '前往个人中心' }));
     await waitFor(() => expect(locations.at(-1)).toBe('/profile/api-keys'));
   });
@@ -396,16 +396,11 @@ describe('CodingAgentPage', () => {
     await waitFor(() => expect(locations.at(-1)).toBe('/maas#maas-catalog'));
   });
 
-  it('keeps the access service demand card in the Coding Agent rail', async () => {
-    const locations: string[] = [];
-    renderCodingAgent('/maas/coding-agent/config', locations);
-
+  it('keeps the rail focused on navigation without a repeated demand card', () => {
+    renderCodingAgent('/maas/coding-agent/config');
     const rail = screen.getByLabelText('MaaS 页面菜单');
-    expect(within(rail).getByText('需要接入AI服务?')).toBeTruthy();
-    expect(within(rail).getByText(/模型授权或 API Key 诉求/)).toBeTruthy();
-
-    fireEvent.click(within(rail).getByRole('button', { name: '提交需求' }));
-    await waitFor(() => expect(locations.at(-1)).toBe('/maas?demand=coding-agent'));
+    expect(within(rail).queryByRole('button', { name: '提交需求' })).toBeNull();
+    expect(within(rail).getByRole('button', { name: 'API Key 与用量' })).toBeTruthy();
   });
 });
 

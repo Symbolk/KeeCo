@@ -1,4 +1,5 @@
 import { membershipEvent } from './membership-events.js';
+import { sessionItemEvidence, type SessionItemEvidence } from './item-evidence.js';
 import type { MembershipChangeAudit } from './ports.js';
 import { newEntityId } from '@keeco/ids';
 import { assertCurrentAliasKind } from './historical-context.js';
@@ -1038,16 +1039,35 @@ export class InMemorySessionStore
     });
   }
 
+  async readItemEvidence(
+    scope: SessionTenantScope,
+    sessionId: string,
+    itemIds: readonly string[]
+  ): Promise<SessionItemEvidence[]> {
+    this.require(scope, sessionId);
+    const selected = new Set(itemIds);
+    return (this.core.items.get(sessionId) ?? [])
+      .filter((row) => selected.has(row.itemId))
+      .map((row) => sessionItemEvidence(this.toItemView(row)));
+  }
+
   async listItems(
     scope: SessionTenantScope,
     sessionId: string,
-    options?: { limit?: number; afterSeq?: number; beforeSeq?: number; actionableOnly?: boolean }
+    options?: {
+      limit?: number;
+      afterSeq?: number;
+      beforeSeq?: number;
+      actionableOnly?: boolean;
+      itemIds?: readonly string[];
+    }
   ): Promise<SessionItemView[]> {
     this.require(scope, sessionId);
     const limit = Math.min(Math.max(options?.limit ?? 100, 1), 1000);
     return (this.core.items.get(sessionId) ?? [])
       .filter(
         (row) =>
+          (options?.itemIds === undefined || options.itemIds.includes(row.itemId)) &&
           row.throughSeq > (options?.afterSeq ?? -1) &&
           row.throughSeq < (options?.beforeSeq ?? Number.MAX_SAFE_INTEGER)
       )
@@ -1565,39 +1585,63 @@ export class InMemorySessionStore
     now: Date,
     followUpRequested = true
   ): Promise<'answered' | 'replay' | 'answer_conflict' | 'not_found' | 'permission_denied'> {
+    return this.answerQuestions(
+      scope,
+      sessionId,
+      [{ questionId, answer }],
+      actor,
+      now,
+      followUpRequested
+    );
+  }
+
+  async answerQuestions(
+    scope: SessionTenantScope,
+    sessionId: string,
+    answers: readonly { questionId: string; answer: unknown }[],
+    actor: { type: PrincipalType; id: string },
+    now: Date,
+    followUpRequested = true
+  ): Promise<'answered' | 'replay' | 'answer_conflict' | 'not_found' | 'permission_denied'> {
     return this.core.lock(sessionId, async () => {
-      const row = this.core.questions.get(`${sessionId}|${questionId}`);
-      if (!row || row.tenantId !== scope.tenantId) return 'not_found' as const;
-      const session = this.core.sessions.get(sessionId);
-      const member = this.core.memberships.get(`${sessionId}|${actor.type}|${actor.id}`);
-      if (
-        !session ||
-        !member ||
-        member.status !== 'active' ||
-        !roleAllows(member.role, 'interaction.respond') ||
-        (!roleAllows(member.role, 'input.submit') &&
-          (typeof answer !== 'string' || !row.options?.includes(answer))) ||
-        (member.role !== 'owner' &&
-          !member.historyGrant &&
-          (row.sourceInputSeq == null ||
-            row.sourceInputSeq < (member.historyFromInputSeq ?? session.nextInputSeq))) ||
-        (row.status === 'asked' && session.lifecycle !== 'open')
-      )
-        return 'permission_denied' as const;
-      if (row.status === 'answered') {
-        return JSON.stringify(row.answer) === JSON.stringify(answer)
-          ? ('replay' as const)
-          : ('answer_conflict' as const);
+      const updates: SessionQuestionRecord[] = [];
+      for (const { questionId, answer } of answers) {
+        const row = this.core.questions.get(`${sessionId}|${questionId}`);
+        if (!row || row.tenantId !== scope.tenantId) return 'not_found' as const;
+        const session = this.core.sessions.get(sessionId);
+        const member = this.core.memberships.get(`${sessionId}|${actor.type}|${actor.id}`);
+        if (
+          !session ||
+          !member ||
+          member.status !== 'active' ||
+          !roleAllows(member.role, 'interaction.respond') ||
+          (!roleAllows(member.role, 'input.submit') &&
+            (typeof answer !== 'string' || !row.options?.includes(answer))) ||
+          (member.role !== 'owner' &&
+            !member.historyGrant &&
+            (row.sourceInputSeq == null ||
+              row.sourceInputSeq < (member.historyFromInputSeq ?? session.nextInputSeq))) ||
+          (row.status === 'asked' && session.lifecycle !== 'open')
+        )
+          return 'permission_denied' as const;
+        if (row.status === 'answered') {
+          if (JSON.stringify(row.answer) !== JSON.stringify(answer))
+            return 'answer_conflict' as const;
+          continue;
+        }
+        updates.push(row);
       }
-      row.status = 'answered';
-      row.answer = answer;
-      row.answeredByType = actor.type;
-      row.answeredById = actor.id;
-      row.answeredAt = now;
-      row.followUpRequested = followUpRequested;
-      row.answerEffectsPending = true;
-      row.answerRecoveryAfter = now;
-      return 'answered' as const;
+      for (const row of updates) {
+        row.status = 'answered';
+        row.answer = answers.find((entry) => entry.questionId === row.questionId)!.answer;
+        row.answeredByType = actor.type;
+        row.answeredById = actor.id;
+        row.answeredAt = now;
+        row.followUpRequested = followUpRequested;
+        row.answerEffectsPending = true;
+        row.answerRecoveryAfter = now;
+      }
+      return updates.length ? ('answered' as const) : ('replay' as const);
     });
   }
 

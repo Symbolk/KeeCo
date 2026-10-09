@@ -7,6 +7,7 @@ import { describe, it, expect } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgRunLedgerPort } from '@keeco/plugin-platform';
+import { PgRunStore } from '@keeco/agent-runtime';
 
 describe.skipIf(!existsSync('.local/test-database.yaml'))(
   'CR05 real upgrade of legacy processing markers',
@@ -35,11 +36,13 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           // execution ownership columns that did not exist before this upgrade.
           const claim = { fence: `fixture-fence-${kind}` };
           await pool.query(`UPDATE agent_runs SET status='running' WHERE id=$1`, [runId]);
-          await pool.query(`INSERT INTO agent_session_mappings
+          await pool.query(
+            `INSERT INTO agent_session_mappings
             (tenant_id,conversation_id,run_id,runtime_session_id,publication_id,generation_id,
              writer_fence,lease_expires_at,created_at,updated_at)
             VALUES ('t','c',$1,$2,'p','g',$3,now()+interval '1 hour',now(),now())`,
-            [runId,sessionId,claim.fence]);
+            [runId, sessionId, claim.fence]
+          );
           // Seed the actual pre-0161 schema. The current writer also requires
           // later columns (for example delivery_boundary from 0189), which
           // must not exist until this test performs the real upgrade below.
@@ -111,6 +114,8 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
             );
         }
         await migrate(pool, resolve('migrations'), schema);
+        await pool.query("UPDATE agent_runs SET execution_kind='harness'");
+        const working = new PgRunStore(pool);
         expect(
           (await pool.query('SELECT input_id FROM agent_run_inputs WHERE processed_at IS NOT NULL'))
             .rows
@@ -123,6 +128,13 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
           ).rows
         ).toEqual([{ count: 4 }]);
         for (const kind of ['missing', 'received', 'completed', 'unknown']) {
+          const before = (await working.getWorkingSnapshot('run-' + kind))!;
+          expect(before.inputAdoption).toMatchObject({
+            coverage: 'native-recorded',
+            adopted: [],
+            pending: [{ inputId: kind, text: kind }],
+            processingReceipts: []
+          });
           const ownership = await ledger.resolveRunForSession('session-' + kind);
           if (!ownership) throw new Error('mapping missing');
           expect((await ledger.loadRunInputs('run-' + kind))[0]?.recoveryRequired).toBe(true);
@@ -134,6 +146,21 @@ describe.skipIf(!existsSync('.local/test-database.yaml'))(
               writerFence: ownership.writerFence
             })
           ).toBe(kind === 'completed');
+          const after = (await working.getWorkingSnapshot('run-' + kind))!;
+          expect(after.inputAdoption.adopted).toEqual(
+            kind === 'completed' ? [{ inputId: kind, text: kind }] : []
+          );
+          expect(after.inputAdoption.pending).toEqual(
+            kind === 'completed' ? [] : [{ inputId: kind, text: kind }]
+          );
+          expect(after.inputAdoption.processingReceipts).toEqual(
+            kind === 'completed'
+              ? [{ inputId: kind, sessionEventSeq: 0, processedEventSeq: 4 }]
+              : []
+          );
+          expect((await working.getWorkingQuery('run-' + kind))?.inputAdoption).toEqual(
+            after.inputAdoption
+          );
         }
         expect(
           (

@@ -3,6 +3,7 @@ import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import type { ClientRequest } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import type { FastifyInstance } from 'fastify';
 import { isServicePath } from './ui.js';
@@ -88,7 +89,15 @@ export function registerDevUiProxy(app: FastifyInstance, upstream: URL): void {
         return;
       }
       const stream = Readable.fromWeb(upstreamResponse.body as NodeWebReadableStream);
-      stream.pipe(reply.raw);
+      try {
+        // A Vite restart or a cancelled browser request must close both ends
+        // without emitting an unhandled stream error on the API process.
+        await pipeline(stream, reply.raw);
+      } catch {
+        // Headers may already be sent; pipeline destroys the interrupted
+        // response, so there is no second HTTP response to send here.
+        request.log.debug('Development UI response stream interrupted');
+      }
     }
   });
 }

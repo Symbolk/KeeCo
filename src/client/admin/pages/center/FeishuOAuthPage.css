@@ -1,112 +1,38 @@
-.feishu-oauth-page {
-  container: feishu-oauth-page / inline-size;
+.feishu-oauth-form,
+.feishu-setup-flow {
+  display: grid;
+  gap: 24px;
 }
 
-.feishu-oauth-page-heading {
+.feishu-setup-section + .feishu-setup-section {
+  padding-top: 20px;
+  border-top: 1px solid var(--ant-color-border-secondary);
+}
+
+.feishu-setup-section-header {
   display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.feishu-oauth-page-heading .ant-typography {
-  margin-bottom: 0;
-}
-
-.feishu-oauth-form {
-  display: grid;
-  gap: 18px;
-}
-
-.feishu-oauth-form-card > .ant-card-body {
-  padding: clamp(18px, 2.4cqi, 28px);
-}
-
-.feishu-oauth-enable {
-  display: inline-flex;
   align-items: center;
-  gap: 10px;
-}
-
-.channel-config-panel {
-  margin-top: 8px;
-  padding: 18px;
-  border: 1px solid var(--ant-color-border-secondary, #e5e7eb);
-  border-radius: 12px;
-  background: var(--ant-color-fill-quaternary, #fafafa);
-}
-
-.channel-config-heading {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 12px;
+  justify-content: space-between;
+  gap: 16px;
   margin-bottom: 16px;
 }
 
-.channel-config-heading > div {
-  display: grid;
-  gap: 3px;
+.feishu-setup-section-header h3 {
+  margin: 0;
+  color: var(--ant-color-text);
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.channel-config-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  color: var(--ant-color-primary, #1677ff);
-  border-radius: 9px;
-  background: var(--ant-color-primary-bg, #e6f4ff);
+.feishu-setup-description {
+  margin: -8px 0 16px;
+  color: var(--ant-color-text-secondary);
 }
 
-.feishu-setup-flow {
-  display: grid;
-  gap: 16px;
-}
-
-.feishu-setup-steps {
-  padding: 16px;
-  border: 1px solid var(--ant-color-border-secondary, #e5e7eb);
-  border-radius: 12px;
-  background: var(--ant-color-bg-container, #fff);
-}
-
-.feishu-setup-card {
-  overflow: hidden;
-  border-color: var(--ant-color-border-secondary, #e5e7eb);
-}
-
-.feishu-setup-card > .ant-card-head {
-  min-height: 64px;
-}
-
-.feishu-setup-card > .ant-card-body {
-  padding: 20px;
-}
-
-.feishu-setup-card-title {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-width: 0;
-}
-
-.feishu-setup-card-title > span:last-child {
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  white-space: normal;
-}
-
+.feishu-connection-help,
 .feishu-backend-checklist {
   display: grid;
-  gap: 10px;
-  padding: 14px 16px;
-  border: 1px solid var(--ant-color-border-secondary, #e5e7eb);
-  border-radius: 10px;
-  background: var(--ant-color-fill-quaternary, #fafafa);
+  gap: 8px;
 }
 
 .feishu-backend-checklist > div {
@@ -118,7 +44,7 @@
 .feishu-backend-checklist > div svg {
   flex: 0 0 auto;
   margin-top: 2px;
-  color: var(--ant-color-primary, #1677ff);
+  color: var(--ant-color-text-secondary);
 }
 
 .feishu-backend-checklist .ant-space {
@@ -126,14 +52,12 @@
 }
 
 .feishu-webhook-fallback {
-  padding: 16px;
-  border: 1px dashed var(--ant-color-border, #d9d9d9);
-  border-radius: 10px;
-  background: var(--ant-color-bg-container, #fff);
+  padding-top: 16px;
+  border-top: 1px solid var(--ant-color-border-secondary);
 }
 
 .feishu-webhook-fallback > .ant-form-item:last-child,
-.feishu-setup-card > .ant-card-body > .ant-form-item:last-child {
+.feishu-setup-section > .ant-form-item:last-child {
   margin-bottom: 0;
 }
 
@@ -143,30 +67,10 @@
   align-items: start;
   gap: 10px;
   padding-top: 14px;
-  border-top: 1px solid var(--ant-color-border-secondary, #e5e7eb);
+  border-top: 1px solid var(--ant-color-border-secondary);
 }
 
 .channel-capability-summary > div {
   display: grid;
   gap: 8px;
-}
-
-@media (max-width: 640px) {
-  .channel-config-heading {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-
-  .channel-config-heading > .ant-tag {
-    grid-column: 2;
-    justify-self: start;
-  }
-
-  .feishu-setup-card > .ant-card-head {
-    padding-inline: 14px;
-  }
-
-  .feishu-setup-card > .ant-card-body,
-  .feishu-setup-steps {
-    padding: 14px;
-  }
 }

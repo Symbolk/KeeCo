@@ -183,7 +183,20 @@ export interface PromptContext {
   /** Contexts are joined in ascending order. */
   readonly order: number;
   /** Static text or a provider evaluated for each assembly. Empty text contributes nothing. */
-  readonly text: string | ((context: AssembleContext) => string);
+  readonly text:
+    | string
+    | ((
+        context: AssembleContext
+      ) => string | PromptContextResolution | Promise<string | PromptContextResolution>);
+  /** Retrieved text must remain literal, including template syntax. */
+  readonly interpolate?: boolean;
+}
+
+/** Host-owned per-assembly adoption receipt, never a persistent authorization cache. */
+export interface PromptContextResolution {
+  readonly text: string;
+  readonly validate?: (signal?: AbortSignal) => Promise<void>;
+  readonly evidence?: { readonly kind: string; readonly value: unknown };
 }
 
 /** One section of an assembly: {@link PromptSection} with its text resolved. */
@@ -202,6 +215,9 @@ export interface AssembledContext {
   name: string;
   /** The resolved text before variable interpolation. */
   text: string;
+  interpolate?: boolean;
+  validate?: PromptContextResolution['validate'];
+  evidence?: PromptContextResolution['evidence'];
 }
 
 /** Tool schemas visible in one assembly and their pre-restriction name set. */
@@ -217,6 +233,8 @@ export interface ToolProviderResult {
  * uninterpolated until rendered; tools are already in canonical order.
  */
 export interface PromptAssembly {
+  validate?: (signal?: AbortSignal) => Promise<void>;
+  evidence?: readonly NonNullable<PromptContextResolution['evidence']>[];
   sections: AssembledSection[];
   contexts: AssembledContext[];
   tools: ToolSchema[];
@@ -387,7 +405,10 @@ export function renderContextSections(assembly: PromptAssembly): ContextSnapshot
   return assembly.contexts
     .map((context) => ({
       name: context.name,
-      text: interpolate(context, assembly.variables, 'context')
+      text:
+        context.interpolate === false
+          ? context.text
+          : interpolate(context, assembly.variables, 'context')
     }))
     .filter((section) => section.text.length > 0);
 }
@@ -679,15 +700,24 @@ export class SystemPrompt extends Service {
       }),
       contexts: runtimeContextSuppressed
         ? []
-        : [...contextByName.values()]
-            .sort((a, b) => a.order - b.order)
-            .map((entry) => ({
-              name: entry.name,
-              text: typeof entry.text === 'function' ? entry.text(context) : entry.text
-            })),
+        : await Promise.all(
+            [...contextByName.values()]
+              .sort((a, b) => a.order - b.order)
+              .map(async (entry) => {
+                const value =
+                  typeof entry.text === 'function' ? await entry.text(context) : entry.text;
+                const resolved = typeof value === 'string' ? { text: value } : value;
+                return {
+                  name: entry.name,
+                  ...resolved,
+                  ...(entry.interpolate !== undefined ? { interpolate: entry.interpolate } : {})
+                };
+              })
+          ),
       tools: orderTools(collected, this.toolOrder, knownNames),
       variables
     };
+    const adoptions = assembly.contexts.map((entry) => ({ ...entry }));
     const transformed = await this.ctx.waterfall(
       scopeTarget(this, scope),
       'system-prompt/assemble',
@@ -696,6 +726,26 @@ export class SystemPrompt extends Service {
       () => Promise.resolve(assembly)
     );
     validateAssembly(transformed);
+    const retained = adoptions.filter((entry) =>
+      transformed.contexts.some((candidate) => candidate.name === entry.name)
+    );
+    for (const entry of retained)
+      if (
+        entry.validate &&
+        transformed.contexts.find((candidate) => candidate.name === entry.name)?.text !== entry.text
+      )
+        throw new Error('context_adoption_text_changed');
+    const evidence = retained.flatMap((entry) => (entry.evidence ? [entry.evidence] : []));
+    if (evidence.length) transformed.evidence = evidence;
+    if (retained.some((entry) => entry.validate)) {
+      const prior = transformed.validate;
+      transformed.validate = async (signal) => {
+        signal?.throwIfAborted();
+        await prior?.(signal);
+        await Promise.all(retained.map((entry) => entry.validate?.(signal)));
+        signal?.throwIfAborted();
+      };
+    }
     if (completeSection === undefined && !runtimeContextSuppressed) return transformed;
     return {
       ...transformed,

@@ -8,3 +8,5 @@ export * from './pg.js';
 export * from './service.js';
 export * from './plugin.js';
 export { createWebSearchUsageAdapter } from './usage.js';
+
+export * from './proxy-policy.js';

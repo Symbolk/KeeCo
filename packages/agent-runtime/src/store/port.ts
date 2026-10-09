@@ -233,6 +233,11 @@ export interface EventsPage {
 }
 
 export interface RunStore {
+  /** Optional for replacement stores: absence disables saved-input refresh.
+   * Atomically archives the old input or seals executor entry under lease/input CAS. */
+  transitionModelInput?(
+    input: import('../model-input-recovery.js').ModelInputTransition
+  ): Promise<CallRecord | null>;
   /** Durable, idempotent reservation deducted from the parent's call allowance. */
   reserveChildBudget?(
     tenantId: string,
@@ -246,6 +251,25 @@ export interface RunStore {
   submitRun(input: SubmitRunInput): Promise<SubmitOutcome>;
 
   getRun(runId: string): Promise<RunRecord | null>;
+  /** Exact current history authority and sealed snapshot; excludes unrelated execution data. */
+  getHistorySource?(
+    runId: string
+  ): Promise<import('../context-evidence.js').RunHistorySource | null>;
+  /** Authorization and execution fence only; never transfers history or call payloads. */
+  getWorkingIdentity?(
+    runId: string
+  ): Promise<import('../task-working-state.js').WorkingRunIdentity | null>;
+  /** Current task and adopted user supplements, excluding history and call metadata. */
+  getWorkingQuery?(
+    runId: string
+  ): Promise<Pick<
+    import('../task-working-state.js').RunWorkingSnapshot,
+    'run' | 'prompt' | 'inputAdoption'
+  > | null>;
+  /** Atomic small Run facts and tool metadata; history and raw call payloads are excluded. */
+  getWorkingSnapshot?(
+    runId: string
+  ): Promise<import('../task-working-state.js').RunWorkingSnapshot | null>;
   /** Current Session membership/stop/delegation authority, checked before dispatch. */
   revalidateSessionRun?(
     runId: string
@@ -293,7 +317,23 @@ export interface RunStore {
 
   createCall(input: CreateCallInput): Promise<CreateCallResult>;
 
-  listCalls(runId: string, statuses?: CallRecord['status'][], filter?: { kind: CallRecord['kind']; generation: number; round: number }): Promise<CallRecord[]>;
+  listCalls(
+    runId: string,
+    statuses?: CallRecord['status'][],
+    filter?: { kind: CallRecord['kind']; generation: number; round: number }
+  ): Promise<CallRecord[]>;
+  /** Successful tool evidence only, scoped to this Run. Exact ledger ID wins;
+   * provider call aliases must be unique, otherwise throw tool_result_ambiguous.
+   * Storage lookup only: callers must enforce current Run/source authorization. */
+  readToolEvidence?(
+    runId: string,
+    callId: string
+  ): Promise<import('../tool-evidence.js').RunToolEvidence | null>;
+  /** Exact native failure rendering for input verification, never successful source evidence. */
+  readNativeToolFailure?(
+    runId: string,
+    callId: string
+  ): Promise<import('../tool-evidence.js').RunToolEvidence | null>;
   /** Read-only successful native dispatch receipts from the same Run ledger. */
   listNativeToolResults?(runId: string): Promise<
     Array<{

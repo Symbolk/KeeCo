@@ -13,25 +13,11 @@
   );
   --system-outline: var(--tlaic-color-border, #e0e5ed);
 }
-html[data-system-style]
-  :is(
-    .keeco-surface,
-    .catalog-item,
-    .knowledge-base-card,
-    .tlaic-appearance-row-panel,
-    .tlaic-settings-section-panel,
-    .desktop-style-settings
-  ) {
+html[data-system-style] :is(.keeco-surface, .catalog-item) {
   border-radius: var(--system-card-radius);
   box-shadow: var(--system-card-shadow);
 }
-html[data-system-style]
-  :is(
-    .catalog-item,
-    .knowledge-base-card,
-    .tlaic-appearance-row-panel,
-    .tlaic-settings-section-panel
-  ) {
+html[data-system-style] .catalog-item {
   background: var(--system-surface);
   border-color: var(--system-outline);
 }
@@ -71,7 +57,7 @@ html[data-system-style]
   :is(.ant-drawer-content, .ant-popover-container, .ant-dropdown-menu, .ant-select-dropdown) {
   border-radius: var(--system-popup-radius);
 }
-html[data-system-style] :is(.catalog-item__icon, .knowledge-base-card-icon) {
+html[data-system-style] .catalog-item__icon {
   border-radius: var(--system-item-radius);
 }
 html[data-system-style='macos']
@@ -85,15 +71,11 @@ html[data-system-style='macos']
   backdrop-filter: blur(var(--system-surface-blur)) saturate(1.15);
   box-shadow: var(--system-card-shadow);
 }
-html[data-system-style='android']
-  :is(.catalog-item, .knowledge-base-card, .tlaic-appearance-row-panel) {
+html[data-system-style='android'] .catalog-item {
   background: var(--system-surface-tonal);
   border-color: transparent;
 }
 
-html[data-system-style='ios'] :is(.tlaic-appearance-row-panel, .knowledge-base-card) {
-  border-color: color-mix(in srgb, var(--system-outline) 55%, transparent);
-}
 html:is([data-system-style='ios'], [data-system-style='android'])
   .tlaic-advanced-settings-nav
   nav
@@ -104,7 +86,7 @@ html:is([data-system-style='ios'], [data-system-style='android'])
   :is(.agent-input-composer .agent-composer-icon-button, .catalog-view-controls button) {
   min-height: 40px;
 }
-html[data-system-style] :is(.keeco-surface, .catalog-item, .knowledge-base-card):focus-within {
+html[data-system-style] :is(.keeco-surface, .catalog-item):focus-within {
   outline-offset: 3px;
 }
 @media (prefers-reduced-transparency: reduce) {
@@ -120,7 +102,7 @@ html[data-system-style] :is(.keeco-surface, .catalog-item, .knowledge-base-card)
   }
 }
 @media (forced-colors: active) {
-  html[data-system-style] :is(.keeco-surface, .catalog-item, .knowledge-base-card) {
+  html[data-system-style] :is(.keeco-surface, .catalog-item) {
     border: 1px solid CanvasText;
     box-shadow: none;
   }
@@ -135,8 +117,7 @@ html[data-system-style] :is(.self-theme, .app-theme, .app-site-shell, .admin-con
   --tlaic-radius-card: var(--system-card-radius) !important;
   --tlaic-radius-control: var(--system-control-radius) !important;
 }
-html[data-system-style]
-  :is(.matter-list-link, .automation-suggestion-card, .memory-workbench-panel) {
+html[data-system-style] :is(.matter-list-link, .automation-suggestion-card) {
   border-radius: var(--system-card-radius);
 }
 html[data-system-style] .app-app-sidebar {
@@ -150,4 +131,20 @@ html[data-system-style]
     .app-app-sidebar-settings-nav-host button
   ) {
   border-radius: var(--system-item-radius);
+}
+
+/* Shared keyboard affordance for native controls, including body portals. */
+/* Ant inputs paint focus on their own field/wrapper; a second inner outline
+   competes with that boundary, especially in search and password fields. */
+html[data-system-style]
+  :where(button, a, input, select, textarea, [role='button']):focus-visible:not(
+    :where(.ant-input, .ant-select input, .ant-picker input, .ant-input-number-input)
+  ) {
+  outline: 2px solid var(--tlaic-color-primary);
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  html[data-system-style] :where(button, a, input, select, textarea, [role='button']) {
+    transition: none;
+  }
 }

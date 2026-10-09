@@ -1,3 +1,4 @@
+import { CommunityModelHubBootstrap } from '../shared/hooks/useCommunityModelHub';
 import 'reflect-metadata';
 import ReactDOM from 'react-dom/client';
 import { RouterProvider } from 'react-router-dom';
@@ -38,6 +39,7 @@ async function startApplication() {
     <QueryClientProvider client={queryClient}>
       <BrandingProvider app="app">
         <AuthProvider>
+          <CommunityModelHubBootstrap />
           <RouterProvider router={router} />
           {import.meta.env.DEV && new URLSearchParams(location.search).has('designSuite') ? (
             <aside

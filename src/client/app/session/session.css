@@ -1,12 +1,12 @@
 /* Session workspace: neutral surface, 14px controls, 12px supporting text.
    The composer owns its own appearance; this sheet never styles its internals. */
 .sess-root {
-  --sess-text: #22252b;
-  --sess-muted: #737981;
-  --sess-border: #e8eaed;
-  --sess-surface: #fff;
-  --sess-subtle: #f7f8fa;
-  --sess-accent: #5e4bc8;
+  --sess-text: var(--tlaic-color-text-body, #22252b);
+  --sess-muted: var(--tlaic-color-text-secondary, #737981);
+  --sess-border: var(--tlaic-color-split, #e8eaed);
+  --sess-surface: var(--tlaic-color-bg-container, #fff);
+  --sess-subtle: var(--tlaic-color-bg-fill, #f7f8fa);
+  --sess-accent: var(--tlaic-color-primary, #5e4bc8);
   --sess-column: 800px;
   display: flex;
   position: relative;
@@ -15,6 +15,7 @@
   height: 100%;
   min-width: 0;
   min-height: 0;
+  container-type: inline-size;
   overflow: hidden;
   background: var(--sess-surface);
   color: var(--sess-text);
@@ -239,14 +240,6 @@
   color: var(--sess-muted);
   font-size: 12px;
 }
-.sess-live-dot {
-  display: inline-block;
-  flex: 0 0 5px;
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: #269a74;
-}
 .sess-toolbar-button,
 .sess-chip-button {
   display: inline-flex;
@@ -315,6 +308,16 @@
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+.sess-scroll[data-following] {
+  overflow-anchor: none;
+}
+.sess-history-loading {
+  position: absolute;
+  top: 6px;
+  inset-inline: 0;
+  text-align: center;
+  font-size: 12px;
 }
 .sess-empty {
   padding: clamp(36px, 8vh, 96px) 0 32px;
@@ -386,46 +389,37 @@
   margin-bottom: 24px;
 }
 .sess-start-greeting {
-  margin-bottom: 36px;
+  margin-bottom: 28px;
   text-align: center;
 }
 .sess-start-greeting h2 {
   margin: 0;
   color: var(--sess-text);
-  font-size: clamp(24px, 3.8cqi, 30px);
-  font-weight: 650;
+  font-size: clamp(22px, 3cqi, 26px);
+  font-weight: 600;
   line-height: 1.35;
   letter-spacing: -0.02em;
 }
 .sess-start-scenarios {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 10px;
+  gap: 8px 16px;
 }
 .sess-start-scenario {
-  position: relative;
   display: flex;
-  flex-direction: column;
   align-items: flex-start;
   gap: 10px;
   min-width: 0;
-  padding: 16px;
+  padding: 12px 8px;
   color: var(--sess-text);
   text-align: left;
-  background: var(--sess-surface);
-  border: 1px solid var(--sess-border);
-  border-radius: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
   cursor: pointer;
 }
 .sess-start-scenario:hover:not(:disabled) {
   background: var(--sess-subtle);
-  border-color: color-mix(in srgb, var(--sess-accent) 35%, var(--sess-border));
-}
-.sess-start-card-arrow {
-  position: absolute;
-  top: 22px;
-  right: 16px;
-  color: var(--sess-muted);
 }
 .sess-start-scenario:disabled {
   opacity: 0.5;
@@ -441,7 +435,7 @@
 }
 .sess-start-scenario small {
   display: block;
-  margin-top: 5px;
+  margin-top: 4px;
   color: var(--sess-muted);
   font-size: 12px;
   line-height: 1.6;
@@ -449,20 +443,8 @@
 .sess-start-icon {
   display: flex;
   flex-shrink: 0;
-  padding: 7px;
-  border-radius: 9px;
-  color: var(--sess-accent);
-  background: color-mix(in srgb, var(--sess-accent) 8%, var(--sess-surface));
-}
-.sess-start-icon[data-tone='analysis'],
-.sess-start-icon[data-tone='meeting'] {
-  color: #39778b;
-  background: color-mix(in srgb, #39778b 8%, var(--sess-surface));
-}
-.sess-start-icon[data-tone='project'],
-.sess-start-icon[data-tone='presentation'] {
-  color: #a67840;
-  background: color-mix(in srgb, #a67840 8%, var(--sess-surface));
+  padding-top: 1px;
+  color: var(--sess-muted);
 }
 @container session-start (max-width: 680px) {
   .sess-start-scenarios {
@@ -477,13 +459,8 @@
 }
 @container session-start (max-width: 400px) {
   .sess-start-scenario {
-    padding: 12px 10px;
+    padding: 10px 4px;
     gap: 8px;
-    flex-direction: column;
-  }
-  .sess-start-card-arrow {
-    top: 18px;
-    right: 10px;
   }
 }
 .sess-reference-list {
@@ -901,7 +878,7 @@
   border: 1px solid var(--sess-border);
   border-radius: 16px;
   padding: 0 8px;
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   color: var(--sess-muted);
   box-shadow:
     0 1px 2px #22252b0d,
@@ -948,7 +925,6 @@
   inset: 0 0 auto;
   padding: 8px 0 14px;
   background: linear-gradient(var(--sess-surface) 72%, #ffffff00);
-  animation: sess-pin-in 160ms ease-out both;
 }
 .sess-round-pin-card {
   position: relative;
@@ -979,7 +955,9 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.sess-round-pin-card:not([data-overflow]):has(.sess-round-pin-undo) .sess-round-pin-text {
+/* Keep wrapping independent of the measured overflow state: changing padding
+   after measurement can alternate between three and four lines indefinitely. */
+.sess-round-pin-card:has(.sess-round-pin-undo) .sess-round-pin-text {
   padding-right: 32px;
 }
 .sess-round-pin-mask {
@@ -1007,18 +985,11 @@
   transform: translateY(-50%);
 }
 .sess-round-pin-undo .sess-message-action {
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   border: 1px solid #eceef1;
   box-shadow: 0 1px 2px #22252b14;
 }
-@keyframes sess-pin-in {
-  from {
-    opacity: 0;
-    transform: translateY(-4px);
-  }
-}
-
-/* Quiet per-message actions: shown on hover/focus, always on the latest reply and on touch. */
+/* User actions appear on hover/focus; reply actions and usage remain visible. */
 .sess-message-actions,
 .sess-turn-actions {
   display: flex;
@@ -1032,6 +1003,20 @@
 }
 .sess-turn-actions {
   margin-top: -4px;
+  flex-wrap: wrap;
+  opacity: 1;
+}
+.sess-turn-usage {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 9px;
+  min-width: 0;
+  margin-left: 7px;
+  color: var(--sess-muted);
+}
+.sess-turn-usage:first-child {
+  margin-left: 0;
 }
 .sess-message[data-role='user']:hover .sess-message-actions,
 .sess-message-actions:focus-within,
@@ -1333,7 +1318,7 @@
   border: 1px solid var(--composer-attached-line, var(--sess-border));
   border-bottom: 0;
   border-radius: 18px 18px 0 0;
-  background: linear-gradient(180deg, #fff 0%, #fcfcfd 100%);
+  background: linear-gradient(180deg, var(--tlaic-color-bg-container, #fff) 0%, #fcfcfd 100%);
   box-shadow: 0 -12px 28px -24px rgba(17, 24, 39, 0.28);
   transition: border-color 0.16s ease;
   animation: sess-dock-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
@@ -1490,7 +1475,7 @@
 .sess-dock-button,
 .sess-dock-option {
   border: 1px solid var(--sess-border);
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   color: #3d424a;
   font-size: 13px;
   line-height: 1.5;
@@ -1573,7 +1558,7 @@
   border: 1px solid var(--sess-border);
   border-radius: 9px;
   padding: 6px 10px;
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   color: var(--sess-text);
   outline: none;
   transition:
@@ -1644,12 +1629,12 @@
   font-size: 13px;
 }
 .sess-turn-mark {
-  width: 18px;
-  height: 18px;
-  flex: 0 0 18px;
+  display: block;
+  width: 24px;
+  height: 24px;
+  flex: 0 0 24px;
   border-radius: 6px;
-  background: linear-gradient(135deg, #7b68e0, var(--sess-accent));
-  box-shadow: inset 0 0 0 1px #ffffff2e;
+  object-fit: contain;
 }
 .sess-turn-name {
   font-weight: 600;
@@ -1873,6 +1858,7 @@
   animation: sess-rise 220ms ease-out;
 }
 .sess-live-dot {
+  display: inline-block;
   position: relative;
   flex: 0 0 8px;
   width: 8px;
@@ -2035,7 +2021,8 @@ button.sess-file-card:hover {
   max-height: 220px;
   padding: 12px;
   overflow: hidden;
-  background: repeating-conic-gradient(#f4f5f7 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
+  background: repeating-conic-gradient(#f4f5f7 0% 25%, var(--tlaic-color-bg-container, #fff) 0% 50%)
+    0 0 / 16px 16px;
   border-bottom: 1px solid var(--sess-border);
 }
 .sess-file-thumb img {
@@ -2353,7 +2340,7 @@ button.sess-file-card:hover .sess-file-chevron {
   width: 100%;
   min-height: 0;
   border: 0;
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
 }
 .sess-artifact-canvas {
   display: flex;
@@ -2363,7 +2350,8 @@ button.sess-file-card:hover .sess-file-chevron {
   min-height: 0;
   padding: 16px;
   overflow: auto;
-  background: repeating-conic-gradient(#f4f5f7 0% 25%, #fff 0% 50%) 0 0 / 16px 16px;
+  background: repeating-conic-gradient(#f4f5f7 0% 25%, var(--tlaic-color-bg-container, #fff) 0% 50%)
+    0 0 / 16px 16px;
 }
 .sess-artifact-canvas img {
   max-width: 100%;
@@ -2465,7 +2453,7 @@ button.sess-file-card:hover .sess-file-chevron {
   padding: 6px 8px;
   border: 1px solid var(--sess-border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   color: var(--sess-text);
 }
 .sess-branch-list {
@@ -2547,7 +2535,7 @@ button.sess-file-card:hover .sess-file-chevron {
   padding: 6px 9px;
   border: 1px solid var(--sess-border);
   border-radius: 6px;
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   color: var(--sess-text);
 }
 .sess-surface-actions {
@@ -2573,9 +2561,6 @@ button.sess-file-card:hover .sess-file-chevron {
   .sess-side[data-panel='artifacts'] {
     width: min(560px, 100%);
   }
-}
-.sess-root {
-  container-type: inline-size;
 }
 @media (max-width: 760px) {
   .sess-history {
@@ -2694,4 +2679,9 @@ button.sess-file-card:hover .sess-file-chevron {
 .sess-composer-wrap > .office-conversation-review {
   margin: 8px 16px;
   flex-wrap: wrap;
+}
+
+.sess-dock-option[aria-pressed='true'] {
+  border-color: var(--sess-accent);
+  background: color-mix(in srgb, var(--sess-accent) 10%, transparent);
 }

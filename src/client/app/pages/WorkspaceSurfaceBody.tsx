@@ -1,6 +1,6 @@
-import { Alert, Button, Flex, Result, Typography } from 'antd';
+import { Button, Typography } from 'antd';
 import type { ResolvedExperienceSurface, UnifiedWorkspaceRuntimeState } from '@tlaic/shared/agent';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import { ContentState, ProPageContainer } from '@tlaic/shared/ui';
 import { WorkspaceAuthorizedStream } from './WorkspaceAuthorizedStream';
 import { WorkspaceEmbeddedFrame } from './WorkspaceEmbeddedFrame';
 
@@ -39,18 +39,7 @@ export function WorkspaceSurfaceBody({
 
   switch (surface.presentation) {
     case 'chat_panel':
-      return (
-        <Flex vertical gap="small" style={{ width: '100%', minWidth: 0 }}>
-          <Alert
-            role="status"
-            type="info"
-            showIcon
-            title={surface.title}
-            description={`对话表面经 ServiceRoute “${surface.serviceName}” 解析，路径 ${surface.servicePath}。`}
-          />
-          {frame}
-        </Flex>
-      );
+      return frame;
     case 'api_contract':
       return (
         <ProPageContainer>
@@ -89,12 +78,11 @@ export function WorkspaceSurfaceBody({
     case 'top_level_frame':
       return (
         <ProPageContainer>
-          <Result
-            status="info"
+          <ContentState
             title={surface.title}
-            subTitle="此表面仅允许顶级呈现合同，不会回退为嵌入式 iframe。"
-            extra={
-              <Button href={embeddedUrl} target="_blank" rel="noreferrer">
+            description="此页面需要在独立窗口中打开。"
+            actions={
+              <Button type="text" href={embeddedUrl} target="_blank" rel="noreferrer">
                 在新窗口打开
               </Button>
             }
@@ -103,10 +91,10 @@ export function WorkspaceSurfaceBody({
       );
     default:
       return (
-        <Result
-          status="warning"
-          title="未知展示合同"
-          subTitle="ExperienceSpec 声明了无法识别的呈现模式。"
+        <ContentState
+          tone="warning"
+          title="当前页面暂不支持"
+          description="请联系发布者更新这个智能体的页面配置。"
         />
       );
   }

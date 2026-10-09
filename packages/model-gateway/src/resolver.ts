@@ -1,13 +1,23 @@
 import {
   createProviderModelClient,
+  countProviderInput,
+  supportsProviderInputCount,
   isLanguageProtocol,
   parameterProfileOf,
   resolveModelParameters
-} from '@keeco/agent-runtime';
-import type { ModelClient, ModelGenerateRequest, ModelResponse } from '@keeco/agent-runtime';
+} from '@keeco/model-adapters';
+import type { ResolvedModelBinding } from '@keeco/model-adapters';
+import { isDeepStrictEqual } from 'node:util';
+import {
+  validateModelDispatch,
+  type ModelClient,
+  type ModelGenerateRequest,
+  type ModelResponse
+} from '@keeco/agent-protocol';
 import type { ModelCatalogStore } from './catalog/port.js';
 import type { ModelRecord, ProviderRecord, RouteRecord } from './catalog/types.js';
 import { CatalogError } from './catalog/types.js';
+import { checkModelContextBudget, type ContextBudgetPolicy } from './context-budget.js';
 import type { ProviderCredentialResolver } from './credentials.js';
 
 /** Who wants the model: a runtime principal is always a concrete tenant user. */
@@ -133,6 +143,7 @@ async function firstAuthorized(
 }
 
 export interface DatabaseModelClientDeps {
+  readonly contextBudget?: ContextBudgetPolicy;
   readonly store: ModelCatalogStore;
   readonly policy: ModelAccessPolicy;
   readonly credentials: ProviderCredentialResolver;
@@ -160,8 +171,11 @@ export function createDatabaseModelClient(deps: DatabaseModelClientDeps): ModelC
         deps.identifier
       );
       return createBoundModelClient({
+        ...(deps.contextBudget ? { contextBudget: deps.contextBudget } : {}),
         binding,
         credentials: deps.credentials,
+        validateCurrentBinding: () =>
+          validateAuthorizedModelBinding(deps.store, deps.policy, deps.principal, binding),
         currentProvider: (providerId) =>
           deps.store.getProvider(deps.principal.tenantId, providerId),
         ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
@@ -172,9 +186,12 @@ export function createDatabaseModelClient(deps: DatabaseModelClientDeps): ModelC
 }
 
 export interface BoundModelClientDeps {
+  readonly contextBudget?: ContextBudgetPolicy;
   /** An already-authorized resolution — typically just revalidated for dispatch. */
   readonly binding: AuthorizedModelBinding;
   readonly credentials: ProviderCredentialResolver;
+  /** Recheck the selected model/route and grant before extra counting and generation transmissions. */
+  readonly validateCurrentBinding?: () => Promise<void>;
   /**
    * Reads the CURRENT provider row per call, for the CREDENTIAL only (E01).
    * When configured it is the authority and fails closed: a rotated key keeps
@@ -190,6 +207,57 @@ export interface BoundModelClientDeps {
   readonly currentProvider?: (providerId: string) => Promise<ProviderRecord | null>;
   readonly timeoutMs?: number;
   readonly maxTokens?: number;
+}
+
+/** Revalidate the exact selected records; never pick a replacement route after preflight. */
+export async function validateAuthorizedModelBinding(
+  store: ModelCatalogStore,
+  policy: ModelAccessPolicy,
+  principal: ModelPrincipal,
+  binding: AuthorizedModelBinding
+): Promise<void> {
+  const [model, route] = await Promise.all([
+    store.getModel(principal.tenantId, binding.model.id),
+    store.getRoute(principal.tenantId, binding.route.id)
+  ]);
+  if (!model || model.status !== 'enabled' || !(await policy.canUse(principal, model)))
+    throw new CatalogError(
+      'model_not_authorized',
+      403,
+      'Selected model authorization is no longer available'
+    );
+  if (!route || route.status !== 'enabled')
+    throw new CatalogError(
+      'model_route_unavailable',
+      503,
+      'Selected model route is no longer available'
+    );
+  for (const key of [
+    'providerId',
+    'ownerUserId',
+    'contextLength',
+    'maxOutputTokens',
+    'protocolCapabilities'
+  ] as const)
+    if (!isDeepStrictEqual(model[key], binding.model[key]))
+      throw new CatalogError(
+        'model_revision_drift',
+        409,
+        'Selected model changed during input counting'
+      );
+  for (const key of [
+    'modelCatalogId',
+    'providerId',
+    'protocol',
+    'upstreamModelId',
+    'protocolCapabilities'
+  ] as const)
+    if (!isDeepStrictEqual(route[key], binding.route[key]))
+      throw new CatalogError(
+        'model_revision_drift',
+        409,
+        'Selected model route changed during input counting'
+      );
 }
 
 /**
@@ -240,10 +308,10 @@ async function currentProviderOrFail(
 
 /**
  * E01 single-resolution client: the adapter is built from a PRE-RESOLVED
- * AuthorizedModelBinding — no second catalog lookup, no second authorization
- * pass between the fact the dispatcher verified and the call that executes.
- * Route/upstream/baseUrl semantics come from the pinned resolution; only the
- * credential is (re)read at each call boundary, so rotating a key keeps
+ * AuthorizedModelBinding — no second route selection. Provider counting adds
+ * a recheck of these exact catalog records and grants before each transmission;
+ * drift refuses instead of switching routes. Route/upstream/baseUrl semantics
+ * stay pinned. The credential is (re)read at each call boundary, so rotation keeps
  * working without ever touching the binding semantics — and losing the
  * credential authority refuses instead of replaying the old key.
  */
@@ -257,28 +325,69 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
         binding.model.protocolCapabilities
       );
       const selections = resolveModelParameters(profile, request.invocation?.modelParameters);
-      const provider = deps.currentProvider
-        ? await currentProviderOrFail(deps.currentProvider, binding)
-        : binding.provider;
-      const apiKey = deps.credentials.resolve(provider);
-      const adapter = createProviderModelClient({
-        ...(request.invocation?.modelGenerationParameters
-          ? { generationParameters: request.invocation.modelGenerationParameters }
-          : {}),
-        ...(profile
-          ? { parameters: { protocol: binding.route.protocol, profile, selections } }
-          : {}),
-        protocol: binding.route.protocol,
-        baseUrl: binding.provider.baseUrl,
-        model: binding.route.upstreamModelId,
-        apiKey,
-        ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
-        ...(deps.maxTokens !== undefined ? { maxTokens: deps.maxTokens } : {}),
-        modelId: binding.model.modelId,
-        routeId: binding.route.id,
-        tenantId: binding.model.tenantId
-      });
-      return adapter.generate(request);
+      const providerOptions = async (): Promise<ResolvedModelBinding> => {
+        const provider = deps.currentProvider
+          ? await currentProviderOrFail(deps.currentProvider, binding)
+          : binding.provider;
+        const apiKey = deps.credentials.resolve(provider);
+        return {
+          ...(request.invocation?.modelGenerationParameters
+            ? { generationParameters: request.invocation.modelGenerationParameters }
+            : {}),
+          ...(profile
+            ? { parameters: { protocol: binding.route.protocol, profile, selections } }
+            : {}),
+          protocol: binding.route.protocol,
+          baseUrl: binding.provider.baseUrl,
+          model: binding.route.upstreamModelId,
+          apiKey,
+          ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
+          ...(deps.maxTokens !== undefined ? { maxTokens: deps.maxTokens } : {}),
+          modelId: binding.model.modelId,
+          routeId: binding.route.id,
+          tenantId: binding.model.tenantId
+        };
+      };
+      const guarded = (
+        current: ModelGenerateRequest,
+        assertInput: (request: ModelGenerateRequest) => void
+      ): ModelGenerateRequest => {
+        const beforeDispatch = current.beforeDispatch;
+        return {
+          ...current,
+          beforeDispatch: async (next, signal) => {
+            assertInput(next);
+            if (countingEnabled) await deps.validateCurrentBinding?.();
+            if (beforeDispatch) await beforeDispatch(next, signal);
+            else {
+              const withoutValidator = { ...next };
+              delete withoutValidator.beforeDispatch;
+              await validateModelDispatch(withoutValidator, signal);
+            }
+            assertInput(next);
+          }
+        };
+      };
+      const countingEnabled =
+        supportsProviderInputCount(binding.route.protocol) &&
+        (deps.contextBudget?.providerCountingBaseUrls ?? []).some(
+          (base) => base.replace(/\/+$/, '') === binding.provider.baseUrl.replace(/\/+$/, '')
+        );
+      const assertBudgetInput = await checkModelContextBudget(
+        request,
+        binding,
+        deps.contextBudget,
+        countingEnabled
+          ? async (signal, assertInput) => {
+              const options = await providerOptions();
+              assertInput(request);
+              return countProviderInput(options, guarded({ ...request, signal }, assertInput));
+            }
+          : undefined
+      );
+      const adapter = createProviderModelClient(await providerOptions());
+      assertBudgetInput(request);
+      return adapter.generate(guarded(request, assertBudgetInput));
     }
   };
 }

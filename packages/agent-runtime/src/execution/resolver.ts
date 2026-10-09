@@ -15,7 +15,7 @@ export interface ModelSubmissionReference {
   readonly thinkingEffort?: 'low' | 'standard' | 'high';
   readonly speedPreference?: 'fast' | 'balanced' | 'stable';
   readonly identifier: string;
-  readonly parameters?: import('./providers/parameters.js').ModelParameterSelections;
+  readonly parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections;
   readonly parameterProfileRevision?: string;
   readonly expected?: Pick<
     BoundModel,

@@ -363,6 +363,30 @@ describe('CoreModulePage feedback cards', () => {
     ).toBe(false);
   });
 
+  it('opens model details from a catalog row in the app', () => {
+    sharedMock.useSelfModels.mockReturnValue({
+      data: [authorizedModelFixture()],
+      isLoading: false
+    });
+    const locations: string[] = [];
+    renderMaasPage('/market/models', locations, 'catalog', true);
+    fireEvent.click(screen.getByRole('link', { name: '查看Qwen Plus' }));
+    expect(locations.at(-1)).toBe('/market/models/detail?id=tenant%3Adashscope%3Aqwen-plus');
+  });
+
+  it('shows model capabilities, prices and limits in the shared detail layout', () => {
+    sharedMock.useSelfModels.mockReturnValue({
+      data: [authorizedModelFixture()],
+      isLoading: false
+    });
+    renderMaasPage('/market/models/detail?id=tenant%3Adashscope%3Aqwen-plus', undefined, 'detail');
+    expect(screen.getByRole('heading', { name: 'Qwen Plus' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '返回模型目录' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '价格与限制' }));
+    expect(screen.getByText('输入价格')).toBeTruthy();
+    expect(screen.getByText('每分钟请求')).toBeTruthy();
+  });
+
   it('uses infinite catalog loading without pagination and exposes back-to-top', async () => {
     const observerCallbacks: IntersectionObserverCallback[] = [];
     vi.stubGlobal(
@@ -439,46 +463,33 @@ describe('CoreModulePage feedback cards', () => {
     expect(container.querySelectorAll('.maas-rail-logo-img')).toHaveLength(0);
   });
 
-  it('renders model cards with pricing, token limits, ownership, and copyable model ids', () => {
+  it('keeps catalog rows focused on context and price', () => {
     sharedMock.useSelfModels.mockReturnValue({
       data: [authorizedModelFixture()],
       isLoading: false
     });
     const { container } = renderMaasPage('/maas');
     const card = container.querySelector('.maas-model-card');
-
-    expect(card?.querySelector('.maas-model-cover')).toBeTruthy();
-    expect(card?.querySelector('.maas-model-logo-float')).toBeTruthy();
-    expect(card?.querySelector('.maas-model-id .ant-typography-copy')).toBeTruthy();
-    expect(card?.textContent).toContain('输入：￥10.00/1M');
-    expect(card?.textContent).toContain('输出：￥20.00/1M');
-    expect(card?.textContent).toContain('128K');
-    expect(card?.textContent).toContain('上下文');
-    expect(card?.textContent).toContain('65.5K');
-    expect(card?.textContent).toContain('最大输出');
-    expect(card?.textContent).toContain('作者');
-    expect(card?.textContent).toContain('供应商');
+    expect(card?.querySelector('.maas-model-logo')).toBeTruthy();
+    expect(card?.textContent).toContain('输入 ￥10.00/1M');
+    expect(card?.textContent).toContain('输出 ￥20.00/1M');
+    expect(card?.textContent).toContain('128K 上下文');
+    expect(card?.querySelectorAll('button')).toHaveLength(0);
   });
 
-  it('targets the independent model documentation site and keeps copy as its only action', () => {
+  it('keeps model ID copy and documentation in the detail view', () => {
     sharedMock.useSelfModels.mockReturnValue({
       data: [authorizedModelFixture()],
       isLoading: false
     });
-    const locations: string[] = [];
-    const { container } = renderMaasPage('/maas', locations);
-    const card = container.querySelector<HTMLElement>('.maas-model-card');
-    const copyButton = card?.querySelector<HTMLElement>('.ant-typography-copy');
-
-    expect(card).toBeTruthy();
-    expect(copyButton).toBeTruthy();
-    expect(card?.querySelectorAll('button')).toHaveLength(1);
-    expect(screen.queryByLabelText('更多操作')).toBeNull();
-    expect(screen.queryByRole('button', { name: '查看 API' })).toBeNull();
-
-    fireEvent.click(copyButton!);
-    expect(locations.at(-1)).toBe('/maas');
-
+    const { container } = renderMaasPage(
+      '/market/models/detail?id=tenant%3Adashscope%3Aqwen-plus',
+      undefined,
+      'detail'
+    );
+    expect(container.querySelector('.ant-typography-copy')).toBeTruthy();
+    expect(screen.getByText('qwen-plus')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '模型文档' })).toBeTruthy();
     expect(modelDocumentationHref(authorizedModelFixture())).toBe(
       '/docs/app/models?model=catalog-qwen-plus'
     );
@@ -673,7 +684,7 @@ describe('CoreModulePage feedback cards', () => {
     );
   });
 
-  it('shows model ids on catalog cards and removes the ChatCompletion service block', () => {
+  it('uses model names on catalog rows without the ChatCompletion service block', () => {
     sharedMock.useSelfModels.mockReturnValue({
       data: [authorizedModelFixture()],
       isLoading: false
@@ -681,9 +692,9 @@ describe('CoreModulePage feedback cards', () => {
     const { container } = renderMaasPage('/maas');
 
     expect(screen.queryByText('ChatCompletion 服务')).toBeNull();
-    const subtitle = container.querySelector('.maas-model-subtitle');
-    expect(subtitle).toBeTruthy();
-    expect(subtitle?.textContent).toContain('qwen-plus');
+    const row = container.querySelector('.maas-model-card');
+    expect(row?.textContent).toContain('Qwen Plus');
+    expect(row?.querySelector('.maas-model-id')).toBeNull();
   });
 
   it('keeps app model management actions in the personal center table', async () => {
@@ -827,7 +838,7 @@ function renderCoreModulePage(path: string) {
 function renderMaasPage(
   path: string,
   locations?: string[],
-  view?: 'catalog' | 'personal',
+  view?: 'catalog' | 'personal' | 'detail',
   embedded = false
 ) {
   const queryClient = createTestQueryClient();

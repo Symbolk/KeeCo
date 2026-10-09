@@ -1,14 +1,20 @@
+import { isDeepStrictEqual } from 'node:util';
 import {
-  generateWithEmptyCompletionRetry,
+  createContextPackManifest,
+  ModelCallBudgetError,
   modelSemanticDigest,
-  parameterProfileOf,
-  parameterProfileDigest,
-  resolveModelParameters,
   type ModelClient,
   type ModelGenerateRequest
-} from '@keeco/agent-runtime';
+} from '@keeco/agent-protocol';
+import {
+  generateWithEmptyCompletionRetry,
+  parameterProfileOf,
+  parameterProfileDigest,
+  resolveModelParameters
+} from '@keeco/model-adapters';
 import {
   createBoundModelClient,
+  validateAuthorizedModelBinding,
   resolveAuthorizedModel,
   resolveAuthorizedModelById,
   type AuthorizedModelBinding,
@@ -17,6 +23,7 @@ import {
 } from './resolver.js';
 import type { ModelCatalogStore } from './catalog/port.js';
 import type { ProviderCredentialResolver } from './credentials.js';
+import type { ContextBudgetPolicy } from './context-budget.js';
 
 /**
  * E01 round-5: the production model client for DISPATCHED runs lives in the
@@ -38,6 +45,7 @@ import type { ProviderCredentialResolver } from './credentials.js';
  * every attempt repeats the resolution, quota and metering above.
  */
 export interface DispatchModelClientDeps {
+  readonly contextBudget?: ContextBudgetPolicy;
   readonly store: ModelCatalogStore;
   readonly policy: ModelAccessPolicy;
   readonly credentials: ProviderCredentialResolver;
@@ -112,8 +120,11 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
     );
     await deps.onQuota?.(binding);
     const inner = createBoundModelClient({
+      ...(deps.contextBudget ? { contextBudget: deps.contextBudget } : {}),
       binding,
       credentials: deps.credentials,
+      validateCurrentBinding: () =>
+        validateAuthorizedModelBinding(deps.store, deps.policy, principal, binding),
       // Fail-closed credential authority (E01 round-3): rotation absorbed;
       // lookup failure, deletion, disablement, cleared credential or
       // tenant/baseUrl drift refuses with zero requests.
@@ -139,6 +150,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
  * (authorize → route → provider → credential), no fabricated trust context.
  */
 export function createAdHocModelCall(deps: {
+  readonly contextBudget?: ContextBudgetPolicy;
   readonly store: ModelCatalogStore;
   readonly policy: ModelAccessPolicy;
   readonly credentials: ProviderCredentialResolver;
@@ -153,12 +165,17 @@ export function createAdHocModelCall(deps: {
   readonly tenantId: string;
   readonly userId: string;
   readonly modelIdentifier: string;
+  /** Optional host-sealed route identity for background work. */
+  readonly expectedModelFingerprint?: string;
   readonly generate: {
     readonly transcript: unknown[];
     readonly tools: unknown[];
     readonly stream: boolean;
     readonly instructions?: readonly string[];
     readonly signal?: AbortSignal;
+    readonly callBudget?: ModelGenerateRequest['callBudget'];
+    readonly auditRequestId?: string;
+    readonly beforeDispatch?: ModelGenerateRequest['beforeDispatch'];
   };
 }) => Promise<{
   content?: string | null;
@@ -166,6 +183,20 @@ export function createAdHocModelCall(deps: {
   modelFingerprint: string;
 }> {
   return async (input) => {
+    const request = { ...input.generate } as ModelGenerateRequest;
+    const budget = input.generate.callBudget
+      ? structuredClone(input.generate.callBudget)
+      : undefined;
+    if (budget) request.callBudget = Object.freeze(budget);
+    const guard = input.generate.beforeDispatch;
+    if (budget || guard)
+      request.beforeDispatch = async (current, signal) => {
+        if (!isDeepStrictEqual(current.callBudget, budget))
+          throw new ModelCallBudgetError('model_call_budget_changed');
+        await guard?.(current, signal);
+        if (!isDeepStrictEqual(current.callBudget, budget))
+          throw new ModelCallBudgetError('model_call_budget_changed');
+      };
     const principal: ModelPrincipal = { tenantId: input.tenantId, userId: input.userId };
     const binding = await resolveAuthorizedModel(
       deps.store,
@@ -173,26 +204,37 @@ export function createAdHocModelCall(deps: {
       principal,
       input.modelIdentifier
     );
+    const modelFingerprint = modelSemanticDigest({
+      identifier: input.modelIdentifier,
+      modelCatalogId: binding.model.id,
+      routeId: binding.route.id,
+      providerId: binding.provider.id,
+      routeProtocol: binding.route.protocol,
+      upstreamModelId: binding.route.upstreamModelId,
+      providerBaseUrl: binding.provider.baseUrl
+    });
+    if (
+      input.expectedModelFingerprint !== undefined &&
+      input.expectedModelFingerprint !== modelFingerprint
+    )
+      throw new Error('model_ad_hoc_binding_changed');
     await deps.onQuota?.(binding, principal);
     const client = createBoundModelClient({
+      ...(deps.contextBudget ? { contextBudget: deps.contextBudget } : {}),
       binding,
       credentials: deps.credentials,
+      validateCurrentBinding: () =>
+        validateAuthorizedModelBinding(deps.store, deps.policy, principal, binding),
       currentProvider: (providerId) => deps.store.getProvider(principal.tenantId, providerId)
     });
-    const request = input.generate as ModelGenerateRequest;
+    request.contextPack = createContextPackManifest(request, {
+      strategyVersion: 'ad-hoc-full-v1'
+    });
     const effective = deps.wrap?.(client, binding, principal, request) ?? client;
     const response = await effective.generate(request);
     return {
       ...response,
-      modelFingerprint: modelSemanticDigest({
-        identifier: input.modelIdentifier,
-        modelCatalogId: binding.model.id,
-        routeId: binding.route.id,
-        providerId: binding.provider.id,
-        routeProtocol: binding.route.protocol,
-        upstreamModelId: binding.route.upstreamModelId,
-        providerBaseUrl: binding.provider.baseUrl
-      })
+      modelFingerprint
     };
   };
 }

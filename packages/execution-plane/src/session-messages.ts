@@ -7,16 +7,33 @@ import type { CallRecord } from '@keeco/agent-runtime';
 export class PgSessionModelMessages {
   constructor(
     private readonly pool: Pool,
-    private readonly ledger: Pick<import('@keeco/harness').RunLedgerPort, 'loadCorrelations'>,
+    private readonly ledger: Pick<
+      import('@keeco/harness').RunLedgerPort,
+      'loadCorrelations' | 'loadCorrelationsBatch'
+    >,
     private readonly store: SessionStore
   ) {}
 
   /** The lifetime is one context build. Fresh builds observe new receipts and authority. */
-  createContextReader(tenantId: string, sessionId: string) {
-    return this.createReader(tenantId, sessionId);
+  createContextReader(
+    tenantId: string,
+    sessionId: string,
+    calls?: readonly { runId: string; callId: string }[]
+  ) {
+    return this.createReader(tenantId, sessionId, calls);
   }
 
-  private createReader(tenantId: string, sessionId: string, onlyCallId?: string) {
+  private createReader(
+    tenantId: string,
+    sessionId: string,
+    calls?: readonly { runId: string; callId: string }[]
+  ) {
+    const selected = calls === undefined ? undefined : new Map<string, Set<string>>();
+    for (const call of calls ?? []) {
+      const ids = selected!.get(call.runId) ?? new Set<string>();
+      ids.add(call.callId);
+      selected!.set(call.runId, ids);
+    }
     type LegacyCall = Pick<CallRecord, 'kind' | 'status' | 'result' | 'error' | 'input'> & {
       id: string;
       capabilityId: string;
@@ -29,7 +46,72 @@ export class PgSessionModelMessages {
         legacy: Map<string, LegacyCall>;
       } | null>
     >();
+    type Snapshot = {
+      correlations: Map<string, CallCorrelationRecord>;
+      legacy: Map<string, LegacyCall>;
+    };
+    let selectedRead: Promise<Map<string, Snapshot>> | undefined;
+    const loadSelected = async (): Promise<Map<string, Snapshot>> => {
+      const snapshots = new Map<string, Snapshot>();
+      const pairs = [...selected!.entries()].flatMap(([runId, ids]) =>
+        [...ids].map((callId) => ({ runId, callId }))
+      );
+      for (let offset = 0; offset < pairs.length; offset += 256) {
+        const batch = pairs.slice(offset, offset + 256);
+        const bound = await this.pool.query<{ id: string }>(
+          "SELECT id FROM agent_runs WHERE id=ANY($1::text[]) AND tenant_id=$2 AND session_id=$3 AND run_role<>'child'",
+          [[...new Set(batch.map((call) => call.runId))], tenantId, sessionId]
+        );
+        const allowed = new Set(bound.rows.map((row) => row.id));
+        const calls = batch.filter((call) => allowed.has(call.runId));
+        if (!calls.length) continue;
+        const requested = new Set(calls.map((call) => JSON.stringify([call.runId, call.callId])));
+        for (const { runId } of calls)
+          if (!snapshots.has(runId))
+            snapshots.set(runId, { correlations: new Map(), legacy: new Map() });
+        const [correlations, legacy] = await Promise.all([
+          this.ledger.loadCorrelationsBatch!(calls),
+          this.pool.query<LegacyCall & { runId: string }>(
+            `SELECT c.run_id AS "runId", c.id, c.kind, c.status, c.result, c.error,
+              CASE WHEN c.kind='tool' THEN jsonb_build_object(
+                'toolCallId', c.input->'toolCallId', 'rawArguments', c.input->'rawArguments'
+              ) ELSE '{}'::jsonb END AS input,
+              c.capability_id AS "capabilityId", c.updated_at AS "updatedAt"
+             FROM unnest($1::text[], $2::text[]) AS requested(run_id, call_id)
+             JOIN agent_calls c ON c.run_id=requested.run_id AND c.id=requested.call_id`,
+            [calls.map((call) => call.runId), calls.map((call) => call.callId)]
+          )
+        ]);
+        for (const call of correlations) {
+          const snapshot = snapshots.get(call.runId);
+          if (
+            !requested.has(JSON.stringify([call.runId, call.callId])) ||
+            !snapshot ||
+            snapshot.correlations.has(call.callId)
+          )
+            throw new Error('session_context_batch_mismatch');
+          snapshot.correlations.set(call.callId, call);
+        }
+        for (const call of legacy.rows) {
+          const snapshot = snapshots.get(call.runId);
+          if (
+            !requested.has(JSON.stringify([call.runId, call.id])) ||
+            !snapshot ||
+            snapshot.legacy.has(call.id)
+          )
+            throw new Error('session_context_batch_mismatch');
+          snapshot.legacy.set(call.id, call);
+        }
+      }
+      return snapshots;
+    };
     const load = (runId: string) => {
+      const ids = selected?.get(runId);
+      if (selected && !ids) return Promise.resolve(null);
+      if (selected && this.ledger.loadCorrelationsBatch) {
+        selectedRead ??= loadSelected();
+        return selectedRead.then((snapshots) => snapshots.get(runId) ?? null);
+      }
       let pending = reads.get(runId);
       if (!pending) {
         pending = (async () => {
@@ -39,15 +121,15 @@ export class PgSessionModelMessages {
           );
           if (!bound.rowCount) return null;
           const [correlations, legacy] = await Promise.all([
-            this.ledger.loadCorrelations(runId),
+            this.ledger.loadCorrelations(runId, ids ? [...ids] : undefined),
             this.pool.query<LegacyCall>(
               `SELECT id, kind, status, result, error,
                CASE WHEN kind='tool' THEN jsonb_build_object(
                  'toolCallId', input->'toolCallId', 'rawArguments', input->'rawArguments'
                ) ELSE '{}'::jsonb END AS input,
                capability_id AS "capabilityId", updated_at AS "updatedAt"
-               FROM agent_calls WHERE run_id=$1${onlyCallId === undefined ? '' : ' AND id=$2'}`,
-              onlyCallId === undefined ? [runId] : [runId, onlyCallId]
+               FROM agent_calls WHERE run_id=$1${ids === undefined ? '' : ' AND id = ANY($2::text[])'}`,
+              ids === undefined ? [runId] : [runId, [...ids]]
             )
           ]);
           return {
@@ -61,6 +143,7 @@ export class PgSessionModelMessages {
     };
     return {
       getMessage: async (runId: string, callId: string): Promise<string | null> => {
+        if (selected && !selected.get(runId)?.has(callId)) return null;
         const run = await load(runId);
         if (!run) return null;
         const call = run.correlations.get(callId);
@@ -73,6 +156,7 @@ export class PgSessionModelMessages {
         return message?.status === 'succeeded' ? message.text : null;
       },
       getCall: async (runId: string, callId: string): Promise<unknown | null> => {
+        if (selected && !selected.get(runId)?.has(callId)) return null;
         const run = await load(runId);
         if (!run) return null;
         const call = run.correlations.get(callId);
@@ -135,7 +219,7 @@ export class PgSessionModelMessages {
     runId: string,
     callId: string
   ): Promise<string | null> {
-    return this.createReader(tenantId, sessionId, callId).getMessage(runId, callId);
+    return this.createReader(tenantId, sessionId, [{ runId, callId }]).getMessage(runId, callId);
   }
 
   async getCall(
@@ -144,7 +228,7 @@ export class PgSessionModelMessages {
     runId: string,
     callId: string
   ): Promise<unknown | null> {
-    return this.createReader(tenantId, sessionId, callId).getCall(runId, callId);
+    return this.createReader(tenantId, sessionId, [{ runId, callId }]).getCall(runId, callId);
   }
 
   async reconcile(scope: { tenantId: string }, sessionId: string): Promise<void> {

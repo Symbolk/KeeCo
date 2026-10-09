@@ -536,7 +536,7 @@ export default function AppLayout() {
             }${showAppNav && mobileNavOpen ? ' is-mobile-nav-open' : ''}${isOsDesktop ? ' app-site-shell-os-desktop' : ''}${embedded ? ' app-site-shell-in-window' : ''}`}
             style={siteStyle}
           >
-            {isSandboxWorkspace ? (
+            {isSandboxWorkspace && !embedded ? (
               <>
                 <div
                   ref={sandboxControlGroupRef}

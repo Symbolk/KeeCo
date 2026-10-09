@@ -43,7 +43,6 @@ export const apiProfile = [
   // profile order.
   { id: 'keeco-workflow-runs', name: '@keeco/execution-plane/workflow-runs' },
   { id: 'KeeCoMem', name: '@keeco/memory' },
-  { id: 'KeeCoMem.workbench', name: '@keeco/memory-workbench' },
   { id: 'keeco-automation', name: '@keeco/automation' },
   { id: 'keeco-skills', name: '@keeco/skills' },
   { id: 'keeco-tags', name: '@keeco/tags' },

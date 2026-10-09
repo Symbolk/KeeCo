@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 38 — the REAL wechat channel adapter live on the
 // assembled stack: a fidelity port of the legacy Go plugin
 // (plugins/builtin/channel/wechat). WeChat callbacks carry

@@ -537,7 +537,7 @@ describe('SkillsHubPage', () => {
     expect(container.querySelectorAll('.skills-hub-card')).toHaveLength(2);
     expect(screen.getByText('已发布 · 可绑定')).toBeTruthy();
     expect(screen.getByRole('button', { name: '来源包' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: '查看技能' }));
+    fireEvent.click(screen.getByRole('link', { name: '查看周报摘要技能' }));
     expect(await screen.findByText('周报摘要技能 · 技能详情')).toBeTruthy();
   });
 
@@ -596,7 +596,7 @@ describe('SkillsHubPage', () => {
     const readAsset = vi.spyOn(selfSkillsApi, 'readSkillAsset').mockResolvedValue('# body');
     renderSkillsHub();
 
-    fireEvent.click(screen.getAllByRole('button', { name: '查看详情' })[0]!);
+    fireEvent.click(screen.getByRole('link', { name: '查看周报摘要技能' }));
     expect(await screen.findByText('周报摘要技能 · 技能详情')).toBeTruthy();
 
     expect(await screen.findByRole('heading', { name: 'body' })).toBeTruthy();
@@ -624,7 +624,7 @@ describe('SkillsHubPage', () => {
       refetch: vi.fn()
     });
     renderSkillsHub();
-    fireEvent.click(screen.getAllByRole('button', { name: '查看详情' })[0]!);
+    fireEvent.click(screen.getByRole('link', { name: '查看周报摘要技能' }));
     expect(await screen.findByRole('heading', { name: '原始说明' })).toBeTruthy();
     expect(screen.getByText('用户提供的 id 和 sha256 字段需要保留。')).toBeTruthy();
     expect(selfSkillsApi.readSkillAsset).not.toHaveBeenCalled();
@@ -694,8 +694,8 @@ describe('SkillsHubPage', () => {
 
   it('discover: the item drawer serves versions, files and previews without upstream links', async () => {
     renderSkillsHub('/skills?tab=discover');
-    // Two search cards each offer 查看详情 — open the first (word-processor).
-    fireEvent.click((await screen.findAllByRole('button', { name: '查看详情' }))[0]!);
+    // Open the row directly (word-processor).
+    fireEvent.click(await screen.findByRole('link', { name: '查看文档整理' }));
     expect(await screen.findByText('文档整理 · 远程技能')).toBeTruthy();
     // The version picker skips the unavailable latest (1.3.0) for 1.2.0.
     expect(await screen.findByRole('button', { name: '获取 v1.2.0' })).toBeTruthy();
@@ -724,7 +724,7 @@ describe('SkillsHubPage', () => {
     async (integrity, label) => {
       hub.preview = hubPreview({ integrity });
       renderSkillsHub('/skills?tab=discover');
-      fireEvent.click((await screen.findAllByRole('button', { name: '查看详情' }))[0]!);
+      fireEvent.click(await screen.findByRole('link', { name: '查看文档整理' }));
       fireEvent.click(await screen.findByRole('button', { name: '获取 v1.2.0' }));
       await waitFor(() =>
         expect(transport.command).toHaveBeenCalledWith('/api/v1/skills/hub/acquisitions/preview', {
@@ -768,7 +768,7 @@ describe('SkillsHubPage', () => {
       ]
     });
     renderSkillsHub('/skills?tab=discover');
-    fireEvent.click((await screen.findAllByRole('button', { name: '查看详情' }))[0]!);
+    fireEvent.click(await screen.findByRole('link', { name: '查看文档整理' }));
     fireEvent.click(await screen.findByRole('button', { name: '获取 v1.2.0' }));
     expect(await screen.findByText('预检未通过，无法安装此版本。')).toBeTruthy();
     expect(screen.getByText('entry_too_large')).toBeTruthy();
@@ -848,8 +848,8 @@ describe('SkillsHubPage', () => {
   it('installed: 查看技能 routes to the market skill detail page', async () => {
     hub.installed = hubInstalledFixture();
     renderSkillsHub('/skills?tab=installed');
-    // Two receipts each offer 查看技能 — the first is the active skill.
-    fireEvent.click((await screen.findAllByRole('button', { name: '查看技能' }))[0]!);
+    // Open the active skill row directly.
+    fireEvent.click((await screen.findAllByRole('link', { name: /查看/ }))[0]!);
     await waitFor(() =>
       expect(screen.getByTestId('location').textContent).toBe('/market/skill?id=skl_hub01')
     );

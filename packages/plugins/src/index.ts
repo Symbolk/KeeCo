@@ -48,7 +48,6 @@ export {
   governedGatewayKeysRegistration,
   memoryPluginId,
   memoryRegistration,
-  memoryWorkbenchRegistration,
   monitorRegistration,
   officeRegistration,
   tagsRegistration,

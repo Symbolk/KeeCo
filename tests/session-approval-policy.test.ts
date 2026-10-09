@@ -38,6 +38,7 @@ describe('session approval policy', () => {
       'agent.plan',
       'agent.capabilities',
       'agent.result',
+      'session.evidence.read',
       'session.question',
       'session.delegate',
       'session.surface.publish',

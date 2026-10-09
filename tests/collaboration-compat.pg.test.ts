@@ -25,7 +25,6 @@ import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { PgSessionStore } from '@keeco/session';
-import { PgCoreMemoryCollaborationStore } from '@keeco/memory';
 import { MatterService, PgMatterStore } from '@keeco/matter';
 import { PgCollaborationResources } from '@keeco/execution-plane';
 import { purgePersonalBusinessData } from '../packages/identity/src/personal-space-purge.js';
@@ -791,64 +790,6 @@ describePg('C retirement authorization and preservation', () => {
     expect(
       (await h.pool.query('SELECT collaboration_id FROM session_matter_bindings')).rows
     ).toEqual([{ collaboration_id: entry.collaborationId }]);
-  });
-
-  it('stores memory only on the Session and denies revoked or history-restricted readers', async () => {
-    const h = await harness();
-    const minted = await h.compat.mint({
-      tenantId: TENANT,
-      workspaceId: WORKSPACE,
-      ownerId: OWNER,
-      title: 'Memory'
-    });
-    const memory = new PgCoreMemoryCollaborationStore(h.pool);
-    await memory.updateCollaborationMemory(
-      { tenantId: TENANT, userId: OWNER },
-      {
-        tenantId: TENANT,
-        entityType: 'collaboration',
-        entityId: minted.sessionId,
-        section: 'text',
-        text: 'Session memory',
-        expectedRevision: 1,
-        updatedBy: OWNER,
-        updatedAt: new Date()
-      }
-    );
-    expect(
-      (await memory.getCollaborationMemory({ tenantId: TENANT, userId: OWNER }, minted.handle))
-        .memory.text
-    ).toBe('Session memory');
-    await h.store.addMembership({
-      tenantId: TENANT,
-      sessionId: minted.sessionId,
-      principalType: 'human',
-      principalId: 'viewer',
-      role: 'viewer',
-      historyGrant: false,
-      historyFromInputSeq: 2,
-      now: new Date()
-    });
-    await expect(
-      memory.getCollaborationMemory({ tenantId: TENANT, userId: 'viewer' }, minted.sessionId)
-    ).rejects.toMatchObject({ code: 'collaboration_not_found' });
-    await h.store.removeMembership(
-      { tenantId: TENANT },
-      minted.sessionId,
-      'human',
-      'viewer',
-      new Date()
-    );
-    await expect(
-      memory.getCollaborationMemory({ tenantId: TENANT, userId: 'viewer' }, minted.handle)
-    ).rejects.toMatchObject({ code: 'collaboration_not_found' });
-    expect(
-      (
-        await h.pool.query('SELECT type FROM session_events WHERE session_id=$1', [
-          minted.sessionId
-        ])
-      ).rows
-    ).toEqual([{ type: 'session.memory.updated' }]);
   });
 
   it('denies legacy resource reads after Session revocation even when legacy membership remains active', async () => {

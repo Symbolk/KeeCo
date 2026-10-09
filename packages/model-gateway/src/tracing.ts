@@ -1,6 +1,11 @@
 import { newEntityId } from '@keeco/ids';
-import { isProviderHttpError } from '@keeco/agent-runtime';
-import type { ModelClient, ModelGenerateRequest } from '@keeco/agent-runtime';
+import {
+  ContextCapacityError,
+  ModelCallBudgetError,
+  measureModelInputSize
+} from '@keeco/agent-protocol';
+import { isProviderHttpError, ProviderInputCountError } from '@keeco/model-adapters';
+import { type ModelClient, type ModelGenerateRequest } from '@keeco/agent-protocol';
 
 /**
  * Request-tracing wrapper (追踪板块): every model call writes its lifecycle
@@ -103,6 +108,9 @@ export interface TracedModelOptions {
 const ZERO_USAGE = { promptTokens: 0, completionTokens: 0, totalTokens: 0 } as const;
 
 function statusOfError(error: unknown): { status: GatewayTraceStatus; errorCode: string } {
+  if (error instanceof ProviderInputCountError) return { status: 'failed', errorCode: error.code };
+  if (error instanceof ContextCapacityError || error instanceof ModelCallBudgetError)
+    return { status: 'refused', errorCode: error.code };
   if (isProviderHttpError(error)) {
     switch (error.code) {
       case 'provider_cancelled':
@@ -122,6 +130,25 @@ function statusOfError(error: unknown): { status: GatewayTraceStatus; errorCode:
 function summarizeRequest(request: ModelGenerateRequest): Record<string, unknown> {
   const roles = request.transcript.map((entry) => entry.role);
   return {
+    inputSize: measureModelInputSize(request),
+    ...(request.callBudget ? { callBudget: { ...request.callBudget } } : {}),
+    ...(request.contextBudget ? { contextBudget: structuredClone(request.contextBudget) } : {}),
+    ...(request.contextPack
+      ? {
+          contextPack: {
+            version: request.contextPack.version,
+            inputDigest: request.contextPack.inputDigest,
+            strategyVersion: request.contextPack.strategyVersion,
+            coverage: request.contextPack.coverage,
+            sources:
+              request.contextPack.references?.references.map(({ id, version, digest }) => ({
+                id,
+                version,
+                digest
+              })) ?? []
+          }
+        }
+      : {}),
     messageCount: request.transcript.length,
     roles: [...new Set(roles)],
     toolCount: request.tools.length,
@@ -169,6 +196,7 @@ export function createTracedModelClient(
       let firstReasoningAtMs: number | null = null;
       let firstTextAtMs: number | null = null;
       let firstToolCallAtMs: number | null = null;
+      let contextBudget: ModelGenerateRequest['contextBudget'];
       const wireRequest: ModelGenerateRequest = request.onDelta
         ? {
             ...request,
@@ -181,6 +209,13 @@ export function createTracedModelClient(
             }
           }
         : request;
+      const observedRequest: ModelGenerateRequest = {
+        ...wireRequest,
+        onContextBudget: (assessment) => {
+          contextBudget = structuredClone(assessment);
+          request.onContextBudget?.(assessment);
+        }
+      };
       const invocation = request.invocation ?? null;
       const spanAttributes = {
         model: context.modelId,
@@ -217,6 +252,7 @@ export function createTracedModelClient(
       // with inference; preserve write order before publishing settlement so
       // a slow started upsert can never overwrite the terminal trace.
       let traceStartWriteMs = 0;
+      const requestSummary = summarizeRequest(request);
       const startedWrite = write({
         requestId: context.requestId,
         traceId,
@@ -239,7 +275,7 @@ export function createTracedModelClient(
         ...ZERO_USAGE,
         latencyMs: 0,
         firstChunkLatencyMs: 0,
-        requestSummary: summarizeRequest(request),
+        requestSummary,
         responseSummary: {},
         stageEvents: startedEvents,
         spans: openSpans(startedEvents),
@@ -329,7 +365,10 @@ export function createTracedModelClient(
           totalTokens: usage.totalTokens,
           latencyMs,
           firstChunkLatencyMs,
-          requestSummary: summarizeRequest(request),
+          requestSummary: {
+            ...summarizeRequest(observedRequest),
+            ...(contextBudget ? { contextBudget } : {})
+          },
           responseSummary: {
             ...responseSummary,
             timing: {
@@ -349,7 +388,7 @@ export function createTracedModelClient(
       };
 
       try {
-        const response = await inner.generate(wireRequest);
+        const response = await inner.generate(observedRequest);
         await settled(
           'succeeded',
           'completed',

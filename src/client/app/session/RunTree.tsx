@@ -1,4 +1,4 @@
-/** KeeCo call facts adapted to ZCode summary and result-first tool presentation. */
+/** Durable call facts presented as quiet summaries and bounded execution cards. */
 import { useState, type JSX } from 'react';
 import type { SessionItemView } from './types';
 import {
@@ -9,8 +9,10 @@ import {
   hasPendingApproval,
   parallelDelegations
 } from './callPresentation';
+import { callFile, callOutputText } from './callFilePresentation';
 import ToolSummaryRow from './zcode/ToolSummaryRow';
 import ToolResult from './zcode/ToolResult';
+import ToolFileLink from './zcode/ToolFileLink';
 import A2uiSurface from './A2uiSurface';
 import './zcode/tool.css';
 
@@ -20,18 +22,20 @@ interface RunTreeProps {
   descendants?: readonly SessionItemView[];
   /** Sub-tasks running side by side; only their steps branch off the baseline. */
   parallel?: ReadonlySet<string>;
+  onOpenArtifact?: (resourceId: string, versionRef: string) => void;
 }
 
 export default function RunTree({
   item,
   children = [],
   descendants = [],
-  parallel
+  parallel,
+  onOpenArtifact
 }: RunTreeProps): JSX.Element | null {
   const [expanded, setExpanded] = useState(false);
-  const [details, setDetails] = useState(false);
   const view = presentCall(item.payload);
-  const subject = view.subject ?? officeTargetName(item, descendants);
+  const file = callFile(item, descendants);
+  const subject = file?.name ?? view.subject ?? officeTargetName(item, descendants);
   if (view.role === 'internal') return null;
   if (
     view.role === 'skill-context' ||
@@ -62,7 +66,6 @@ export default function RunTree({
   }
   const payload = record(item.payload) ?? {};
   const approval = record(payload.approval);
-  // The decision itself lives in the card above the composer; here it is a state.
   const pending = hasPendingApproval(item.payload);
   const byPolicy = String(approval?.decidedBy ?? '').startsWith('policy:');
   const approvalState =
@@ -72,25 +75,18 @@ export default function RunTree({
         ? '已拒绝'
         : null;
   const statusLabel = pending ? '等待确认' : view.statusLabel;
-  const open = expanded;
   const errorText =
     view.error === null || view.error === undefined ? undefined : formatCallValue(view.error);
-  const outputText = view.hasOutput ? formatCallValue(view.output) : undefined;
+  const outputText = view.hasOutput ? callOutputText(view.output) : undefined;
   const inputFields = record(view.input);
-  const documentInput =
-    ['plugin.keeco-office', 'session.office'].includes(String(payload.tool)) &&
-    inputFields &&
-    Object.values(inputFields).every((value) =>
-      ['string', 'number', 'boolean'].includes(typeof value)
-    )
-      ? inputFields
+  const command =
+    view.category === 'command'
+      ? (inputFields?.command ?? inputFields?.cmd ?? inputFields?.script)
       : undefined;
-  const hasDetails =
-    !!view.surfaceStreams?.length ||
-    !!view.surfaceActions?.length ||
-    view.activity?.description ||
-    (view.input !== undefined &&
-      (!record(view.input) || Object.keys(record(view.input)!).length > 0));
+  const hasInput =
+    view.input !== undefined && (!inputFields || Object.keys(inputFields).length > 0);
+  const inputText =
+    typeof command === 'string' ? command : hasInput ? formatCallValue(view.input) : undefined;
   const exceptional = ['failed', 'waiting', 'unknown', 'cancelled'].includes(view.status);
   return (
     <div className="sess-zcode-call" data-status={view.status}>
@@ -99,101 +95,71 @@ export default function RunTree({
         title={errorText ?? view.label}
         category={view.category}
         running={view.status === 'running'}
-        open={open}
+        open={expanded}
         onToggle={() => setExpanded(!expanded)}
         status={exceptional ? statusLabel : (approvalState ?? undefined)}
+        fileLink={file ? <ToolFileLink file={file} onOpenArtifact={onOpenArtifact} /> : undefined}
       >
         {view.label}
-        {subject ? <span className="sess-tool-subject"> {subject}</span> : null}
+        {!file && subject ? <span className="sess-tool-subject"> {subject}</span> : null}
+        {!subject && typeof command === 'string' ? (
+          <span className="sess-tool-outcome"> {command}</span>
+        ) : null}
         {view.resultSummary && view.resultSummary !== subject ? (
           <span className="sess-tool-outcome"> · {view.resultSummary}</span>
         ) : null}
       </ToolSummaryRow>
-      {open ? (
+      {expanded ? (
         <div className="sess-zcode-content">
-          {errorText !== undefined ? <ToolResult text={errorText} error /> : null}
-          {view.documentFacts ? (
-            <section aria-label="文档信息">
-              <dl className="sess-document-facts">
-                {Object.entries(view.documentFacts).map(([label, value]) => (
-                  <div key={label}>
-                    <dt>{label}</dt>
-                    <dd>{value}</dd>
-                  </div>
-                ))}
-              </dl>
+          <div className="sess-tool-card">
+            <section className="sess-tool-card-input" aria-label="输入">
+              <pre>{inputText ?? view.activity?.description ?? view.label}</pre>
             </section>
-          ) : null}
-          {view.documentText ? <ToolResult text={view.documentText} label="文档内容" /> : null}
-          {outputText !== undefined ? (
-            <ToolResult text={outputText} />
-          ) : !view.documentFacts && errorText === undefined ? (
-            <p className="sess-zcode-empty">{pending ? '等待你在输入框上方确认' : statusLabel}</p>
-          ) : null}
-          {hasDetails ? (
-            <>
-              <button
-                type="button"
-                className="sess-zcode-details-trigger"
-                aria-expanded={details}
-                onClick={() => setDetails(!details)}
-              >
-                {details ? '⌄' : '›'} 调用详情
-              </button>
-              {details ? (
-                <div className="sess-zcode-details">
-                  {view.surfaceActions?.length ? (
-                    <section aria-label="界面操作">
-                      <h3>允许的操作</h3>
-                      {view.surfaceActions.map((action, index) => (
-                        <p key={index} className="sess-zcode-empty">
-                          {action.label}
-                          {action.ttlMs === undefined
-                            ? ''
-                            : action.ttlMs % 60000 === 0
-                              ? ` · 有效期 ${action.ttlMs / 60000} 分钟`
-                              : ` · 有效期 ${action.ttlMs / 1000} 秒`}
-                        </p>
-                      ))}
-                    </section>
-                  ) : null}
-                  {view.surfaceStreams?.map((jsonl, index) => (
-                    <section key={index} aria-label="界面内容预览">
-                      <h3>界面内容（只读预览）</h3>
-                      <div inert>
-                        <A2uiSurface jsonl={jsonl} onAction={() => undefined} />
-                      </div>
-                    </section>
+            <div className="sess-tool-card-output" role="region" aria-label="执行输出" tabIndex={0}>
+              {errorText !== undefined ? <ToolResult text={errorText} error /> : null}
+              {view.documentFacts ? (
+                <section aria-label="文档信息" className="sess-tool-file-facts">
+                  {Object.entries(view.documentFacts).map(([label, value]) => (
+                    <span key={label}>{label === '文件名' ? value : `${label} ${value}`}</span>
                   ))}
-                  {view.activity?.description ? (
-                    <p className="sess-zcode-empty">{view.activity.description}</p>
-                  ) : null}
-                  {view.input !== undefined ? (
-                    <section aria-label="输入">
-                      {documentInput ? (
-                        <dl className="sess-document-facts">
-                          {Object.entries(documentInput).map(([label, value]) => (
-                            <div key={label}>
-                              <dt>{label}</dt>
-                              <dd>{String(value)}</dd>
-                            </div>
-                          ))}
-                        </dl>
-                      ) : (
-                        <>
-                          <h3>参数</h3>
-                          <pre>{formatCallValue(view.input)}</pre>
-                        </>
-                      )}
-                    </section>
-                  ) : null}
-                </div>
+                </section>
               ) : null}
-            </>
-          ) : null}
-          {view.truncated ? (
-            <p className="sess-zcode-empty">部分调用内容已截断，已保存记录可能不完整。</p>
-          ) : null}
+              {view.documentText ? <ToolResult text={view.documentText} label="文档内容" /> : null}
+              {outputText !== undefined ? <ToolResult text={outputText} /> : null}
+              {view.surfaceActions?.length ? (
+                <section aria-label="界面操作">
+                  {view.surfaceActions.map((action, index) => (
+                    <p key={index} className="sess-zcode-empty">
+                      {action.label}
+                      {action.ttlMs === undefined ? '' : ` · 有效期 ${action.ttlMs / 1000} 秒`}
+                    </p>
+                  ))}
+                </section>
+              ) : null}
+              {view.surfaceStreams?.map((jsonl, index) => (
+                <section key={index} aria-label="界面内容预览">
+                  <div inert>
+                    <A2uiSurface jsonl={jsonl} onAction={() => undefined} />
+                  </div>
+                </section>
+              ))}
+              {outputText === undefined &&
+              errorText === undefined &&
+              !view.documentFacts &&
+              !view.surfaceStreams?.length ? (
+                <p className="sess-zcode-empty">
+                  {pending
+                    ? '等待你在输入框上方确认'
+                    : view.status === 'succeeded'
+                      ? '执行完成，无输出'
+                      : statusLabel}
+                </p>
+              ) : null}
+              {view.truncated ? (
+                <p className="sess-zcode-empty">部分调用内容已截断，已保存记录可能不完整。</p>
+              ) : null}
+            </div>
+          </div>
         </div>
       ) : null}
       {children.length > 0 ? (
@@ -211,6 +177,7 @@ export default function RunTree({
               )}
               descendants={descendants}
               parallel={parallel}
+              onOpenArtifact={onOpenArtifact}
             />
           ))}
         </div>
@@ -221,10 +188,12 @@ export default function RunTree({
 
 export function CallActivity({
   items,
-  descendants
+  descendants,
+  onOpenArtifact
 }: {
   items: readonly SessionItemView[];
   descendants: readonly SessionItemView[];
+  onOpenArtifact?: (resourceId: string, versionRef: string) => void;
 }): JSX.Element {
   const parallel = parallelDelegations(descendants);
   return (
@@ -238,6 +207,7 @@ export function CallActivity({
           )}
           descendants={descendants}
           parallel={parallel}
+          onOpenArtifact={onOpenArtifact}
         />
       ))}
     </section>

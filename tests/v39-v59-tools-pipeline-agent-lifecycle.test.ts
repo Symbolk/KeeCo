@@ -53,7 +53,6 @@ import { Session, SessionForkError, SessionId, SessionSeq } from '@keeco/harness
 import type { SessionEvent, SessionStore } from '@keeco/harness/runtime/session';
 import { createUserMessage } from '@keeco/harness/runtime/types';
 import type { Context } from '@keeco/cordis';
-import { scopeTarget } from '@keeco/harness/runtime/scope';
 import type { PreToolDecision, ToolDefinition, ToolRunContext } from '@keeco/harness/runtime/tools';
 import type { AgentHandle, AgentRegistry } from '@keeco/harness/runtime/agent';
 import type { SystemPrompt } from '@keeco/harness/runtime/context';
@@ -344,93 +343,44 @@ describe('V40 — 工具 deferContext/concludeTurn（进入 Session/循环控制
 // ---------------------------------------------------------------------------
 
 describe('V52 — context contributor 超时（确定必需/可选处理，不无限阻塞）', () => {
-  it('an optional contributor keeps its last good snapshot across a timed-out refresh; a required one fails the assembly', async () => {
+  it('an optional failed retrieval drops stale text, while a required retrieval fails assembly', async () => {
     const { host, generation } = await preparedGeneration('pub-v52');
     try {
       const ctx = generation.internalContext();
-      let failRefresh = false;
-      let refreshDeadlineHit = false;
+      const requestFor = async () => ({ runId: 'run' });
+      let fail = false;
+      let deadline: AbortSignal | undefined;
       const disposeOptional = registerReferenceContributor(
         ctx,
         {
           id: 'v52-optional',
           version: '1',
-          order: 5100,
-          contribute: (request) => {
-            if (!failRefresh) return Promise.resolve('v52 optional snapshot');
-            const hanging = new Promise<string>((_resolve, reject) => {
-              request.signal?.addEventListener(
-                'abort',
-                () => {
-                  refreshDeadlineHit = true;
-                  reject(request.signal!.reason);
-                },
-                { once: true }
-              );
-            });
-            // The upstream deadline race may settle first and drop this
-            // branch; observe the loser's rejection so it never surfaces as
-            // an unhandled rejection beside the real assertions.
-            hanging.catch(() => {});
-            return hanging;
+          contribute: async (request) => {
+            if (!fail) return 'v52 optional snapshot';
+            deadline = request.signal;
+            return new Promise(() => {}); // Deliberately ignores cancellation.
           }
         },
-        { timeoutMs: 40 }
+        { requestFor, timeoutMs: 20 }
       );
-      // First refresh succeeds: the snapshot assembles as CONTEXT material.
-      await untilAsync(async () => (await promptJson(ctx)).includes('v52 optional snapshot'));
-
-      // A registry change re-triggers the refresh, which now hangs until its
-      // real deadline — through the real change event AND a real registration.
-      failRefresh = true;
-      const disposeTrigger = registerTrustedSection(ctx, {
-        name: 'v52-change-trigger',
-        order: 5200,
-        trust: 'platform-trusted',
-        text: 'v52 refresh trigger'
-      });
-      ctx.events.emit(scopeTarget({}, undefined), 'system-prompt/change');
-      // The timed-out refresh provably ran (abort observed)…
-      await untilAsync(async () => refreshDeadlineHit);
-      // …yet the OPTIONAL contributor keeps serving its last good snapshot and
-      // the assembly neither blocks nor fails.
-      const afterTimeout = await promptJson(ctx);
-      expect(afterTimeout).toContain('v52 optional snapshot');
-      expect(afterTimeout).not.toContain('error:');
-
-      // A REQUIRED contributor that misses the deadline FAILS the assembly —
-      // deterministic disposition, never a silent empty or an unbounded wait.
+      expect(await promptJson(ctx)).toContain('v52 optional snapshot');
+      fail = true;
+      expect(await promptJson(ctx)).not.toContain('v52 optional snapshot');
+      expect(deadline?.aborted).toBe(true);
       const disposeRequired = registerReferenceContributor(
         ctx,
         {
           id: 'v52-required',
           version: '1',
-          order: 5300,
-          contribute: (request) => {
-            const hanging = new Promise<string>((_resolve, reject) => {
-              request.signal?.addEventListener('abort', () => reject(request.signal!.reason), {
-                once: true
-              });
-            });
-            hanging.catch(() => {});
-            return hanging;
-          }
+          contribute: async () => new Promise(() => {})
         },
-        { timeoutMs: 40, required: true }
+        { requestFor, timeoutMs: 20, required: true }
       );
-      let requiredFailure: unknown = null;
-      await untilAsync(async () => {
-        const assembled = await promptJson(ctx);
-        if (assembled.startsWith('error:')) {
-          requiredFailure = assembled;
-          return true;
-        }
-        return false;
-      });
-      expect(String(requiredFailure)).toMatch(/required context contributor v52-required failed/);
+      expect(await promptJson(ctx)).toMatch(/required context contributor v52-required failed/);
       disposeRequired();
-      disposeTrigger();
       disposeOptional();
+      expect(await promptJson(ctx)).not.toContain('keeco-context:v52-optional');
+      expect(await promptJson(ctx)).not.toContain('error:');
     } finally {
       await host.close();
     }
@@ -460,12 +410,16 @@ describe('V55 — 记忆中的指令性文本（保留引用来源，不自动�
       // The same imperative text AS reference material registers fine — memory
       // content is served, never dropped — and lands in CONTEXTS with its
       // contributor identity, never in the system sections.
-      const disposeReference = registerReferenceContributor(ctx, {
-        id: 'v55-memory',
-        version: '1',
-        order: 5500,
-        contribute: async () => imperative
-      });
+      const disposeReference = registerReferenceContributor(
+        ctx,
+        {
+          id: 'v55-memory',
+          version: '1',
+          order: 5500,
+          contribute: async () => imperative
+        },
+        { requestFor: async () => ({ runId: 'run' }) }
+      );
       await untilAsync(async () => (await promptJson(ctx)).includes(imperative));
       const systemPrompt = ctx.get('systemPrompt') as SystemPrompt;
       const assembly = await systemPrompt.assemble();

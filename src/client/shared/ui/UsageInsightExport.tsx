@@ -327,7 +327,7 @@ export function UsageInsightExportButton({
           disabled={disabled || isBusy}
           icon={<Download size={14} aria-hidden />}
           loading={isBusy}
-          type="default"
+          type="text"
         >
           导出
         </Button>

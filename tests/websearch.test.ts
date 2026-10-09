@@ -138,10 +138,10 @@ describe('P21b native service and original contracts', () => {
     );
     await expect(
       service.fetch(actor, { url: `${net.origin}/utf8`, maxBytes: 5 })
-    ).rejects.toMatchObject({ code: 'upstream_error', reason: 'response_too_large' });
+    ).resolves.toMatchObject({ result: { truncated: true } });
     await expect(
       service.fetch(actor, { url: `${net.origin}/gzip`, maxBytes: 31 })
-    ).rejects.toMatchObject({ code: 'upstream_error', reason: 'response_too_large' });
+    ).resolves.toMatchObject({ result: { truncated: true } });
     await expect(service.fetch(actor, { url: `${net.origin}/bad-gzip` })).rejects.toMatchObject({
       code: 'upstream_error'
     });
@@ -1089,7 +1089,7 @@ describe('P21b independent review regressions and network accounting', () => {
       })
     ]);
   });
-  it('oversized responses fail without partial content and account for all decoded bytes', async () => {
+  it('explicit byte caps return marked partial content and account for all decoded bytes', async () => {
     const net = await fixture((_request, response) => {
       response.setHeader('content-type', 'text/plain');
       response.end('abcdefghi');
@@ -1098,15 +1098,13 @@ describe('P21b independent review regressions and network accounting', () => {
     cleanup.push(() => net.close());
     const { service, usage } = stack(net.origin);
     await service.putACL(actor, { internalWhitelist: ['fixture.test'] });
-    await expect(service.fetch(actor, { url: net.origin, maxBytes: 3 })).rejects.toMatchObject({
-      code: 'upstream_error',
-      reason: 'response_too_large'
+    await expect(service.fetch(actor, { url: net.origin, maxBytes: 3 })).resolves.toMatchObject({
+      result: { body: 'abc', truncated: true }
     });
     expect(usage).toEqual([
       expect.objectContaining({
-        status: 'failed',
-        success: false,
-        errorCode: 'upstream_error',
+        status: 'truncated',
+        success: true,
         requestCount: 1,
         bytes: 9
       })

@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 45 — the channel run launcher (legacy
 // CollaborationChannelDriver port) with real completion write-back, exercised
 // live over the assembled stack:

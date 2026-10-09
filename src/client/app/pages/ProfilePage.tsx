@@ -48,6 +48,7 @@ import {
 import { ProPageContainer } from '@tlaic/shared/ui';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import PlatformFeedback from '../components/PlatformFeedback';
+import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
 import {
   AppUsageBreakdownChart,
   AppUsageMetricTrendChart,
@@ -128,6 +129,7 @@ const PROFILE_USAGE_INSIGHT_SECTIONS =
   'totals,trend_basic,by_agent,by_instance,by_model,by_api_key';
 
 export default function ProfilePage() {
+  const embedded = useDesktopWindow()?.embedded === true;
   const location = useLocation();
   const { message } = App.useApp();
   const { t } = useTranslation();
@@ -501,7 +503,7 @@ export default function ProfilePage() {
                 label="本周期 Token"
                 value={formatTokens(usedTokens)}
                 detail={tokenQuotaDetail}
-                percent={tokenPercent}
+                percent={tokenLimit > 0 ? tokenPercent : undefined}
               />
               <ProfileMetricTile
                 icon={Bot}
@@ -514,7 +516,7 @@ export default function ProfilePage() {
                 label="预估费用"
                 value={formatCost(usedCostCents)}
                 detail={costQuotaDetail}
-                percent={costPercent}
+                percent={costLimit > 0 ? costPercent : undefined}
               />
               <ProfileMetricTile
                 icon={Bot}
@@ -579,29 +581,27 @@ export default function ProfilePage() {
                   <span>本结算周期费用（含税）</span>
                   <strong>{formatCost(usedCostCents)}</strong>
                   <small>{costQuotaDetail}</small>
-                  <Progress percent={costPercent} showInfo={false} size="small" />
+                  {costLimit > 0 && (
+                    <Progress percent={costPercent} showInfo={false} size="small" />
+                  )}
                 </div>
-                <div className="profile-billing-meter">
-                  <Progress
-                    type="circle"
-                    percent={costPercent}
-                    size={96}
-                    strokeColor={auroraTokens.indigo}
-                  />
-                  <span>
-                    <strong>
-                      {costRemainingCents === undefined ? '不限' : formatCost(costRemainingCents)}
-                    </strong>
-                    <small>剩余额度</small>
-                  </span>
-                </div>
+                {costLimit > 0 && (
+                  <div className="profile-billing-meter">
+                    <Progress
+                      type="circle"
+                      percent={costPercent}
+                      size={96}
+                      strokeColor={auroraTokens.indigo}
+                    />
+                    <span>
+                      <strong>
+                        {costRemainingCents === undefined ? '不限' : formatCost(costRemainingCents)}
+                      </strong>
+                      <small>剩余额度</small>
+                    </span>
+                  </div>
+                )}
                 <div className="profile-billing-stat-strip" aria-label="费用关键指标">
-                  <BillingStat
-                    icon={ReceiptText}
-                    label="已用费用"
-                    value={formatCost(usedCostCents)}
-                    detail={costLimit > 0 ? `上限 ${formatCost(costLimit)}` : '未配置上限'}
-                  />
                   <BillingStat
                     icon={LineChart}
                     label="本周期请求"
@@ -683,8 +683,8 @@ export default function ProfilePage() {
               title="模型接入"
               description="管理仅当前账号可用的供应商连接与个人模型。"
               action={
-                <Link className="profile-link" to="/maas#maas-catalog">
-                  查看模型目录 <ChevronRight size={14} aria-hidden />
+                <Link className="profile-link" to="/profile/model-access?setup=model">
+                  配置引导 <ChevronRight size={14} aria-hidden />
                 </Link>
               }
             />
@@ -810,32 +810,34 @@ export default function ProfilePage() {
 
   return (
     <ProPageContainer scrollable>
-      <main className="profile-center-page">
-        <aside className="profile-side-panel" aria-label="个人中心菜单">
-          <nav className="profile-side-nav">
-            {sideNavGroups.map((group) => (
-              <section className="profile-side-nav-group" key={group.title}>
-                <strong>{group.title}</strong>
-                <div>
-                  {group.items.map((item) => (
-                    <NavLink
-                      className={({ isActive }) =>
-                        `profile-side-nav-item${isActive ? ' profile-side-nav-item-active' : ''}`
-                      }
-                      end={item.to === '/profile'}
-                      key={item.key}
-                      to={item.to}
-                    >
-                      <item.icon size={17} aria-hidden />
-                      <span>{item.label}</span>
-                    </NavLink>
-                  ))}
-                </div>
-              </section>
-            ))}
-          </nav>
-          <PlatformFeedback variant="card" className="profile-platform-feedback-card" />
-        </aside>
+      <main className={`profile-center-page${embedded ? ' profile-center-page-embedded' : ''}`}>
+        {!embedded && (
+          <aside className="profile-side-panel" aria-label="个人中心菜单">
+            <nav className="profile-side-nav">
+              {sideNavGroups.map((group) => (
+                <section className="profile-side-nav-group" key={group.title}>
+                  <strong>{group.title}</strong>
+                  <div>
+                    {group.items.map((item) => (
+                      <NavLink
+                        className={({ isActive }) =>
+                          `profile-side-nav-item${isActive ? ' profile-side-nav-item-active' : ''}`
+                        }
+                        end={item.to === '/profile'}
+                        key={item.key}
+                        to={item.to}
+                      >
+                        <item.icon size={17} aria-hidden />
+                        <span>{item.label}</span>
+                      </NavLink>
+                    ))}
+                  </div>
+                </section>
+              ))}
+            </nav>
+            <PlatformFeedback variant="card" className="profile-platform-feedback-card" />
+          </aside>
+        )}
 
         <section className="profile-main-column">{sectionContent}</section>
       </main>
@@ -858,11 +860,12 @@ function QuotaLine({
     <div className="profile-quota-line">
       <div>
         <span>{label}</span>
-        <strong>{percent}%</strong>
+        <strong>{limit === '未设置' ? '未设上限' : percent + '%'}</strong>
       </div>
-      <Progress percent={percent} showInfo={false} size="small" />
+      {limit !== '未设置' && <Progress percent={percent} showInfo={false} size="small" />}
       <small>
-        已用 {used} / {limit}
+        已用 {used}
+        {limit !== '未设置' ? ' / ' + limit : ''}
       </small>
     </div>
   );
@@ -1150,7 +1153,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 function formatRoles(roles: string[] | undefined): string {
   const labels: Record<string, string> = {
     systemAdmin: '系统管理员',
-    tenantAdmin: '租户管理员',
+    system_admin: '系统管理员',
+    tenantAdmin: '企业管理员',
+    tenant_admin: '企业管理员',
     member: '成员',
     employee: '成员'
   };

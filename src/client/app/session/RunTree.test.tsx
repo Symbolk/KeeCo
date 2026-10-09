@@ -184,7 +184,7 @@ describe('RunTree approval affordance', () => {
     );
     expect(screen.queryByRole('region', { name: '界面内容预览' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /展示交互内容 · 等待确认/ }));
-    fireEvent.click(screen.getByRole('button', { name: /调用详情/ }));
+    expect(screen.queryByRole('button', { name: /调用详情/ })).toBeNull();
     expect(
       screen.getByRole('region', { name: '界面内容预览' }).querySelector('[inert]')
     ).toBeTruthy();
@@ -221,7 +221,7 @@ describe('RunTree approval affordance', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: /生成回复/ }));
-    fireEvent.click(screen.getByRole('button', { name: /调用详情/ }));
+    expect(screen.queryByRole('button', { name: /调用详情/ })).toBeNull();
     expect(screen.getByRole('region', { name: '输入' }).textContent).toContain('生成轮次');
     expect(screen.getByRole('region', { name: '输入' }).textContent).not.toContain(
       'internal schema'
@@ -350,8 +350,8 @@ describe('RunTree approval affordance', () => {
     expect(screen.queryByText(/private-installation-id/)).toBeNull();
     expect(screen.getByRole('button', { name: /已完成/ })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /规范化文本/ }));
-    expect(screen.queryByRole('region', { name: '输入' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /调用详情/ }));
+    expect(screen.getByRole('region', { name: '输入' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /调用详情/ })).toBeNull();
     expect(screen.getByRole('region', { name: '输入' }).textContent).toContain('hello   session');
     expect(screen.getByRole('region', { name: '结果' }).textContent).toContain('hello session');
     expect(screen.queryByRole('button', { name: '查看调用记录' })).toBeNull();
@@ -389,12 +389,11 @@ describe('RunTree approval affordance', () => {
     expect(
       screen.queryByText(/plugin\.keeco-office|office-private-id|sha256:|private-hash/)
     ).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /调用详情/ }));
+    expect(screen.queryByRole('button', { name: /调用详情/ })).toBeNull();
     expect(screen.queryByText(/office-private-id|sha256:/)).toBeNull();
     const input = screen.getByRole('region', { name: '输入' });
-    expect(input.querySelector('dt')?.textContent).toBe('文档名称');
-    expect(input.querySelector('dd')?.textContent).toBe('周报');
-    expect(input.querySelector('pre')).toBeNull();
+    expect(input.textContent).toContain('文档名称');
+    expect(input.textContent).toContain('周报');
     expect(screen.queryByRole('button', { name: '查看调用记录' })).toBeNull();
     expect(screen.queryByText(/office-private-id|internal-block/)).toBeNull();
   });
@@ -433,7 +432,7 @@ describe('RunTree approval affordance', () => {
     expect(screen.queryByRole('region', { name: '输入' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /等待确认/ }));
     expect(screen.getByText('等待你在输入框上方确认')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: /调用详情/ }));
+    expect(screen.queryByRole('button', { name: /调用详情/ })).toBeNull();
     expect(screen.getByRole('region', { name: '输入' }).textContent).toContain('Review this input');
     expect(screen.queryByText('已完成')).toBeNull();
   });
@@ -536,5 +535,57 @@ describe('RunTree baselines', () => {
     expect(
       screen.getAllByLabelText('子任务调用').some((branch) => branch.hasAttribute('data-branch'))
     ).toBe(false);
+  });
+});
+
+describe('compact execution cards and file links', () => {
+  it('opens the recorded file content without expanding the execution card', () => {
+    const text = 'export const ready = true;\n'.repeat(100) + '// END';
+    render(
+      <RunTree
+        item={callItem({
+          tool: 'files.read',
+          status: 'succeeded',
+          receipt: {
+            parameters: { path: 'src/main.ts', workdir: '/workspace/project' },
+            output: { text }
+          }
+        })}
+      />
+    );
+    const link = screen.getByRole('link', { name: 'main.ts' });
+    expect(link.getAttribute('title')).toBe('/workspace/project/src/main.ts');
+    expect(link.closest('button')).toBeNull();
+    fireEvent.click(link);
+    expect(screen.getByRole('dialog').textContent).toContain(text);
+    expect(screen.queryByRole('region', { name: '执行输出' })).toBeNull();
+    expect(screen.getByRole('button', { name: /读取文件/ }).getAttribute('aria-expanded')).toBe(
+      'false'
+    );
+  });
+
+  it('keeps the exact command and complete stdout and stderr in a card without extra buttons', () => {
+    const command = 'printf "one\\ntwo\\n"';
+    const stdout = 'line\n'.repeat(200) + 'END';
+    render(
+      <RunTree
+        item={callItem({
+          tool: 'exec_command',
+          status: 'failed',
+          receipt: {
+            parameters: { cmd: command },
+            output: { stdout, stderr: 'permission denied', exitCode: 1 }
+          }
+        })}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: /运行命令/ }));
+    expect(screen.getByRole('region', { name: '输入' }).textContent).toBe(command);
+    const output = screen.getByRole('region', { name: '执行输出' });
+    expect(output.textContent).toContain(stdout);
+    expect(output.textContent).toContain('permission denied');
+    expect(output.querySelector('button')).toBeNull();
+    expect(output.tabIndex).toBe(0);
+    expect(screen.queryByRole('button', { name: /调用详情|展开全文|复制|换行/ })).toBeNull();
   });
 });

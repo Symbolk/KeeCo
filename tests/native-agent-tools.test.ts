@@ -4,6 +4,7 @@ import {
   InMemoryRunStore,
   LocalTrustedTarget,
   buildExecutionBinding,
+  historyContentDigest,
   type ExecutionPrincipal,
   type ModelClient
 } from '@keeco/agent-runtime';
@@ -63,6 +64,174 @@ function setup(
 }
 
 describe('native Agent tools through the execution ledger', () => {
+  it('binds memory.read to the sealed Session instead of broader self memory', async () => {
+    const ledger = new InMemoryRunStore();
+    vi.spyOn(ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });
+    const readMaterials = vi.fn(async ({ tenantId, userId, sessionId }) => ({
+      format: 'keeco.resource-memory.v1' as const,
+      scope: { kind: 'resource' as const, tenantId, userId, sessionId },
+      trust: 'reference' as const,
+      materials: []
+    }));
+    let step = 0;
+    const { service, store } = setup(
+      {
+        id: 'memory-test',
+        async generate() {
+          return step++ === 0
+            ? {
+                content: null,
+                toolCalls: [{ id: 'memory-call', name: 'memory.read', arguments: '{}' }]
+              }
+            : { content: 'done', toolCalls: [] };
+        }
+      },
+      ledger,
+      { memory: () => ({ readMaterials }) }
+    );
+    const submitted = await service.submit(
+      { idempotencyKey: 'memory-session', prompt: 'task', tools: ['memory.read'] },
+      {
+        principal,
+        sessionContext: {
+          sessionId: 'sealed-session',
+          sourceInputSeq: 1,
+          policyRevision: 1,
+          digest: 'test',
+          sections: []
+        }
+      }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    await service.dispatchAll();
+    expect(readMaterials).toHaveBeenCalledWith(
+      expect.objectContaining({ tenantId: 'local', userId: 'owner', sessionId: 'sealed-session' })
+    );
+    expect(
+      (await store.listCalls(submitted.run.id)).find((call) => call.kind === 'tool')?.status
+    ).toBe('succeeded');
+  });
+
+  it('requires an exact ledger ID when a provider reuses its tool call ID', async () => {
+    let step = 0;
+    const { store, service, target } = setup({
+      id: 'reused-ids',
+      async generate() {
+        if (step++ < 2)
+          return {
+            content: null,
+            toolCalls: [
+              {
+                id: 'same-provider-id',
+                name: 'agent.plan',
+                arguments: JSON.stringify({
+                  steps: [{ text: `step ${step}`, status: 'completed' }]
+                })
+              }
+            ]
+          };
+        return { content: 'done', toolCalls: [] };
+      }
+    });
+    try {
+      const submitted = await service.submit(
+        { idempotencyKey: 'reused-provider-id', prompt: 'task', tools: ['agent.plan'] },
+        { principal }
+      );
+      if (submitted.outcome !== 'created') throw new Error('submit failed');
+      await service.dispatchAll();
+      expect((await store.getRun(submitted.run.id))?.status).toBe('succeeded');
+      const calls = (await store.listCalls(submitted.run.id)).filter(
+        (call) => call.kind === 'tool'
+      );
+      expect(calls).toHaveLength(2);
+      await expect(store.readToolEvidence(submitted.run.id, 'same-provider-id')).rejects.toThrow(
+        'tool_result_ambiguous'
+      );
+      for (const call of calls)
+        expect((await store.readToolEvidence(submitted.run.id, call.id))?.arguments?.content).toBe(
+          call.input['rawArguments']
+        );
+      expect(await store.readToolEvidence('other-run', calls[0]!.id)).toBeNull();
+    } finally {
+      await target.close();
+    }
+  });
+  it('verifies exact readback digests, cancellation and missing argument evidence without scanning receipts', async () => {
+    const { store, service, target } = setup({
+      id: 'readback',
+      generate: async () => ({ content: 'done', toolCalls: [] })
+    });
+    const submitted = await service.submit(
+      { idempotencyKey: 'readback-digest', prompt: 'task', tools: ['agent.result'] },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    const run = (await store.getRun(submitted.run.id))!;
+    const text = '字😀\n'.repeat(100);
+    const lookup = vi.spyOn(store, 'readToolEvidence').mockResolvedValue({
+      callId: 'tool:call',
+      tool: 'read',
+      arguments: null,
+      result: { content: text, encoding: 'text' }
+    });
+    const scan = vi.spyOn(store, 'listCalls').mockRejectedValue(new Error('must not scan'));
+    try {
+      const first = await target.invokeTool(
+        'agent.result',
+        { callId: 'call', maxCharacters: 7 },
+        run
+      );
+      expect(first).toMatchObject({
+        callId: 'tool:call',
+        content: text.slice(0, 7),
+        offset: 0,
+        nextOffset: 7,
+        contentDigest: historyContentDigest(text),
+        rangeUnit: 'utf16-code-units',
+        part: 'result'
+      });
+      const rest = await target.invokeTool(
+        'agent.result',
+        { callId: 'tool:call', offset: 7, expectedDigest: first['contentDigest'] },
+        run
+      );
+      expect(String(first['content']) + String(rest['content'])).toBe(text);
+      expect(rest['nextOffset']).toBeNull();
+      await expect(
+        target.invokeTool(
+          'agent.result',
+          { callId: 'call', expectedDigest: `sha256:${'0'.repeat(64)}` },
+          run
+        )
+      ).rejects.toThrow('tool_evidence_digest_mismatch');
+      await expect(
+        target.invokeTool('agent.result', { callId: 'call', part: 'arguments' }, run)
+      ).rejects.toThrow('tool_arguments_unavailable');
+      const controller = new AbortController();
+      lookup.mockImplementationOnce(async () => {
+        controller.abort(new Error('canceled'));
+        return null;
+      });
+      await expect(
+        target.invokeTool('agent.result', { callId: 'call' }, run, controller.signal)
+      ).rejects.toThrow('canceled');
+      expect(scan).not.toHaveBeenCalled();
+      for (const tool of ['agent.result', 'session.evidence.read']) {
+        lookup.mockResolvedValue({
+          callId: 'copy',
+          tool,
+          arguments: { content: '{}', encoding: 'stored-json' },
+          result: { content: JSON.stringify({ content: text }), encoding: 'stored-json' }
+        });
+        await expect(target.invokeTool('agent.result', { callId: 'copy' }, run)).rejects.toThrow(
+          'tool_evidence_read_original_source'
+        );
+      }
+    } finally {
+      await target.close();
+    }
+  });
   it('executes work alongside a plan update without an intervening model round', async () => {
     let turns = 0;
     let searchedAtTurn = 0;
@@ -337,7 +506,9 @@ describe('native Agent tools through the execution ledger', () => {
                 id: 'continue',
                 name: 'agent.result',
                 arguments: JSON.stringify({
-                  callId: sourceId,
+                  callId: 'large-plan',
+                  part: 'arguments',
+                  expectedDigest: historyContentDigest(expected),
                   offset: 12000,
                   maxCharacters: 1000
                 })
@@ -347,7 +518,10 @@ describe('native Agent tools through the execution ledger', () => {
         }
         expect(JSON.parse(text)).toMatchObject({
           content: expected.slice(12000, 13000),
-          nextOffset: 13000
+          nextOffset: 13000,
+          callId: sourceId,
+          part: 'arguments',
+          encoding: 'recorded-json'
         });
         return { content: 'read', toolCalls: [] };
       }

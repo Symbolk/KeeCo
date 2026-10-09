@@ -7,9 +7,6 @@
 
 .theme-dark {
   color-scheme: dark;
-}
-
-.theme-dark {
   --admin-modern-surface: var(--tlaic-color-bg-container, var(--admin-color-bg-container));
   --admin-modern-surface-soft: var(--tlaic-color-bg-fill, var(--admin-color-bg-fill));
   --admin-modern-surface-elevated: var(--tlaic-color-bg-elevated, var(--admin-color-bg-elevated));
@@ -19,11 +16,7 @@
   --admin-modern-text: var(--tlaic-color-text-body, var(--admin-color-text-body));
   --admin-modern-muted: var(--tlaic-color-text-secondary, var(--admin-color-text-secondary));
   --admin-modern-subtle: var(--tlaic-color-text-tertiary, var(--admin-color-text-tertiary));
-  --admin-modern-header-bg: linear-gradient(
-    180deg,
-    var(--tlaic-color-bg-container, var(--admin-color-bg-container)),
-    var(--tlaic-color-bg-fill, var(--admin-color-bg-fill))
-  );
+  --admin-modern-header-bg: transparent;
   --admin-modern-row-alt: color-mix(
     in srgb,
     var(--tlaic-color-bg-fill, var(--admin-color-bg-fill)) 82%,
@@ -43,35 +36,65 @@
 }
 
 /* ─── Surfaces: cards / panels / KPI / drawers / modals ─── */
-.theme-dark .admin-console-shell .panel,
-.theme-dark .admin-console-shell .metric-card,
-.theme-dark .admin-console-shell .admin-ui-card,
-.theme-dark .admin-console-shell .admin-data-card,
-.theme-dark .admin-console-shell .admin-ui-kpi-card,
-.theme-dark .admin-console-shell .ant-card,
+
 .theme-dark .admin-console-shell .member-profile-header,
+
 .theme-dark .admin-console-shell .tenant-watermark-row,
+
 .theme-dark .admin-console-shell .installed-agent-card,
-.theme-dark .admin-console-shell .agent-detail-panel,
-.theme-dark .admin-console-shell .observability-kpi-card,
-.theme-dark .admin-console-shell .watermark-card,
-.theme-dark .admin-console-shell .trend-card,
-.theme-dark .admin-console-shell .capacity-card,
+
 .theme-dark .admin-console-shell .usage-page-header,
-.theme-dark .admin-console-shell .usage-data-panel,
-.theme-dark .admin-console-shell .usage-data-panel-compact,
-.theme-dark .admin-console-shell .usage-breakdown-card,
-.theme-dark .admin-console-shell .quota-form-section,
-.theme-dark .admin-console-shell .quota-config-section,
-.theme-dark .admin-console-shell .quota-setting-card,
+
 .theme-dark .admin-console-shell .quota-save-strip,
-.theme-dark .admin-console-shell .usage-metric-card,
+
 .theme-dark .admin-console-shell .usage-echarts-canvas,
+
 .theme-dark .admin-console-shell .quota-setting-current,
+
 .theme-dark .admin-console-shell .usage-page-meta {
   background: var(--admin-modern-surface) !important;
   border-color: var(--admin-modern-border) !important;
   color: var(--admin-modern-text) !important;
+}
+.theme-dark .admin-console-shell .panel,
+
+.theme-dark .admin-console-shell .metric-card,
+
+.theme-dark .admin-console-shell .admin-ui-card,
+
+.theme-dark .admin-console-shell .admin-data-card,
+
+.theme-dark .admin-console-shell .admin-ui-kpi-card,
+
+.theme-dark .admin-console-shell .ant-card,
+
+.theme-dark .admin-console-shell .agent-detail-panel,
+
+.theme-dark .admin-console-shell .observability-kpi-card,
+
+.theme-dark .admin-console-shell .watermark-card,
+
+.theme-dark .admin-console-shell .trend-card,
+
+.theme-dark .admin-console-shell .capacity-card,
+
+.theme-dark .admin-console-shell .usage-data-panel,
+
+.theme-dark .admin-console-shell .usage-data-panel-compact,
+
+.theme-dark .admin-console-shell .usage-breakdown-card,
+
+.theme-dark .admin-console-shell .quota-form-section,
+
+.theme-dark .admin-console-shell .quota-config-section,
+
+.theme-dark .admin-console-shell .quota-setting-card,
+
+.theme-dark .admin-console-shell .usage-metric-card {
+  background: transparent;
+  color: var(--admin-modern-text) !important;
+  border: 0;
+  border-radius: 0;
 }
 
 html.theme-dark .ant-modal-content,
@@ -102,30 +125,54 @@ html.theme-dark .ant-picker-panel-container {
   background: var(--admin-modern-surface-soft) !important;
 }
 .theme-dark .admin-console-shell .risk-summary-item,
+
 .theme-dark .admin-console-shell .risk-detail-block,
+
 .theme-dark .admin-console-shell .risk-timeline,
+
 .theme-dark .admin-console-shell .tenant-team-member-stat,
+
 .theme-dark .admin-console-shell .tenant-command-health-card,
+
 .theme-dark .admin-console-shell .tenant-command-focus-card,
+
 .theme-dark .admin-console-shell .tenant-governance-item,
+
 .theme-dark .admin-console-shell .tenant-action-item,
+
 .theme-dark .admin-console-shell .tenant-recommendation-item,
+
 .theme-dark .admin-console-shell .tenant-audit-activity-item,
-.theme-dark .admin-console-shell .settings-section,
-.theme-dark .admin-console-shell .settings-subsection,
+
 .theme-dark .admin-console-shell .settings-summary-item,
+
 .theme-dark .admin-console-shell .tlaic-appearance-language-card,
+
 .theme-dark .admin-console-shell .tlaic-appearance-choice,
+
 .theme-dark .admin-console-shell .settings-option-card,
+
 .theme-dark .admin-console-shell .settings-provider-card,
+
 .theme-dark .admin-console-shell .settings-help-card,
+
 .theme-dark .admin-console-shell .settings-color-row,
-.theme-dark .admin-console-shell .settings-interface-preview,
-.theme-dark .admin-console-shell .app-table-query-form {
+
+.theme-dark .admin-console-shell .settings-interface-preview {
   background: var(--admin-modern-surface) !important;
   border-color: var(--admin-modern-border) !important;
   box-shadow: var(--admin-shadow-card, none) !important;
   color: var(--admin-modern-text);
+}
+
+.theme-dark .admin-console-shell .settings-section,
+
+.theme-dark .admin-console-shell .settings-subsection {
+  background: transparent;
+  box-shadow: none;
+  color: var(--admin-modern-text);
+  border: 0;
+  border-radius: 0;
 }
 
 .theme-dark .admin-console-shell .ant-card-head,
@@ -158,26 +205,48 @@ html.theme-dark .ant-picker-panel-container {
 
 /* Soft / fill surfaces */
 .theme-dark .admin-console-shell .admin-ui-kpi-icon,
+
 .theme-dark .admin-console-shell .tenant-watermark-icon,
+
 .theme-dark .admin-console-shell .tenant-runtime-config-card > span,
+
 .theme-dark .admin-console-shell .tenant-runtime-metric > span,
+
 .theme-dark .admin-console-shell .tenant-runtime-op-card > span,
+
 .theme-dark .admin-console-shell .tenant-governance-icon,
+
 .theme-dark .admin-console-shell .tenant-audit-activity-icon,
+
 .theme-dark .admin-console-shell .agent-tool-item,
+
 .theme-dark .admin-console-shell .agent-detail-tags .ant-tag,
+
 .theme-dark .admin-console-shell .risk-detail-empty,
+
 .theme-dark .admin-console-shell .risk-inline-empty,
+
 .theme-dark .admin-console-shell .usage-chart-empty,
-.theme-dark .admin-console-shell .tenant-trend-empty-state,
+
 .theme-dark .admin-console-shell .quota-setting-current,
+
 .theme-dark .admin-console-shell .observability-status-strip,
+
 .theme-dark .admin-console-shell .settings-preview-stats span,
+
 .theme-dark .admin-console-shell .settings-preview-activity,
+
 .theme-dark .admin-console-shell .settings-order-list {
   background: var(--admin-modern-surface-soft) !important;
   border-color: var(--admin-modern-border-soft) !important;
   color: var(--admin-modern-text);
+}
+
+.theme-dark .admin-console-shell .tenant-trend-empty-state {
+  background: transparent;
+  color: var(--admin-modern-text);
+  border: 0;
+  border-radius: 0;
 }
 
 /* ─── Typography ─── */
@@ -378,21 +447,13 @@ html.theme-dark .ant-picker-panel-container {
 }
 
 .theme-dark .admin-console-shell .ant-btn-primary:not(.ant-btn-dangerous) {
-  background: linear-gradient(
-    135deg,
-    var(--admin-color-primary) 0%,
-    var(--admin-color-primary-hover) 100%
-  ) !important;
+  background: var(--admin-color-primary) !important;
   border-color: transparent !important;
   color: #ffffff !important;
 }
 
 .theme-dark .admin-console-shell .ant-btn-primary.ant-btn-dangerous {
-  background: linear-gradient(
-    135deg,
-    var(--tlaic-color-danger, var(--admin-color-danger, #f87171)) 0%,
-    var(--tlaic-color-danger-hover, #fb7185) 100%
-  ) !important;
+  background: var(--tlaic-color-danger, var(--admin-color-danger)) !important;
   border-color: transparent !important;
   color: #ffffff !important;
 }
@@ -479,11 +540,7 @@ html.theme-dark .ant-picker-panel-container {
 }
 
 .theme-dark .admin-console-shell .admin-console-nav-item.admin-console-nav-item-active {
-  background: linear-gradient(
-    90deg,
-    color-mix(in srgb, var(--admin-color-primary) 18%, transparent),
-    color-mix(in srgb, var(--admin-color-primary) 7%, transparent)
-  ) !important;
+  background: var(--admin-modern-primary-soft) !important;
   color: var(--admin-color-primary-on-soft) !important;
 }
 
@@ -592,15 +649,25 @@ html.theme-dark .ant-picker-panel-container {
 }
 
 /* Tenants page / center pages without dedicated dark blocks */
-.theme-dark .admin-console-shell .tenants-page .panel,
+
 .theme-dark .admin-console-shell .tenants-page .tenant-stat-card,
+
 .theme-dark .admin-console-shell .tenants-page .tenant-detail-panel,
+
 .theme-dark .admin-console-shell .tenants-page .tenant-quota-bar,
-.theme-dark .admin-console-shell .model-providers-page .provider-detail-section,
-.theme-dark .admin-console-shell .model-catalog-page .panel {
+
+.theme-dark .admin-console-shell .model-providers-page .provider-detail-section {
   background: var(--admin-modern-surface) !important;
   border-color: var(--admin-modern-border) !important;
   color: var(--admin-modern-text) !important;
+}
+.theme-dark .admin-console-shell .tenants-page .panel,
+
+.theme-dark .admin-console-shell .model-catalog-page .panel {
+  background: transparent;
+  color: var(--admin-modern-text) !important;
+  border: 0;
+  border-radius: 0;
 }
 
 .theme-dark .admin-console-shell .tenants-page [class*='-muted'],

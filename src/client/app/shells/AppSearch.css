@@ -83,7 +83,7 @@
 
 .app-app-search-section button:hover,
 .app-app-search-section button:focus-visible {
-  background: color-mix(in srgb, var(--app-surface, #ffffff) 28%, #e2e8f0);
+  background: color-mix(in srgb, var(--app-surface, #ffffff) 28%, var(--tlaic-color-split, #e2e8f0));
 }
 
 .app-app-search-section button svg {

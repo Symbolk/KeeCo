@@ -65,6 +65,7 @@
 import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import ts from 'typescript';
 import {
   extractModuleReferences,
   isSourceFileName,
@@ -226,11 +227,13 @@ export async function runBoundaryCheck(rootDir) {
       graphFiles.push(file);
   }
   const edgesByFile = new Map(); // abs file → [{ ref, resolved }]
+  const sourcesByFile = new Map();
   const relOf = new Map(); // abs file → repo-relative
   for (const file of graphFiles) {
     const rel = relPath(rootDir, file);
     relOf.set(file, rel);
     const sf = parseSource(file, await readFile(file, 'utf8'));
+    sourcesByFile.set(file, sf);
     const edges = [];
     for (const ref of extractModuleReferences(sf)) {
       const resolved = ref.specifier
@@ -260,14 +263,14 @@ export async function runBoundaryCheck(rootDir) {
   // ---- closures ----------------------------------------------------------------
   // BFS over runtime file edges (type-only imports are erased and do not count
   // as runtime reachability, though direct rules still flag them).
-  function closure(roots) {
+  function closure(roots, includeTypes = false) {
     const predecessor = new Map();
     const visited = new Set(roots);
     const queue = [...roots];
     while (queue.length) {
       const file = queue.shift();
       for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
-        if (!resolved || resolved.type !== 'file' || ref.typeOnly) continue;
+        if (!resolved || resolved.type !== 'file' || (!includeTypes && ref.typeOnly)) continue;
         const target = resolved.target;
         if (visited.has(target)) continue;
         visited.add(target);
@@ -295,6 +298,37 @@ export async function runBoundaryCheck(rootDir) {
   const clientRoots = graphFiles.filter((file) => isClientProductionRoot(relOf.get(file) ?? ''));
   const clientClosure = closure(clientRoots);
 
+  // Shared contracts and each replaceable component must not acquire the
+  // execution engine through either runtime code or type-only helper imports.
+  for (const [owner, forbidden] of [
+    [
+      'agent-protocol',
+      ['agent-runtime', 'harness', 'agent-context', 'memory', 'model-gateway', 'model-adapters']
+    ],
+    ['model-adapters', ['agent-runtime', 'harness', 'agent-context', 'memory', 'model-gateway']],
+    ['model-gateway', ['agent-runtime', 'harness', 'agent-context', 'memory']],
+    ['agent-context', ['agent-runtime', 'harness', 'memory', 'model-gateway', 'model-adapters']],
+    ['memory', ['agent-runtime', 'harness', 'agent-context', 'model-gateway', 'model-adapters']]
+  ]) {
+    const roots = graphFiles.filter((file) =>
+      (relOf.get(file) ?? '').startsWith(`packages/${owner}/`)
+    );
+    const dependencies = closure(roots, true);
+    const reported = new Set();
+    for (const file of dependencies.visited) {
+      const rel = relOf.get(file) ?? '';
+      const target = forbidden.find((name) => rel.startsWith(`packages/${name}/`));
+      if (!target || reported.has(target)) continue;
+      reported.add(target);
+      push(
+        rel,
+        0,
+        'agent-component-separation',
+        `${owner} reaches ${target} through ${chainTo(dependencies.predecessor, file)}; use neutral agent-protocol contracts and composition-root wiring`
+      );
+    }
+  }
+
   // ---- direct rules -------------------------------------------------------------
   for (const file of graphFiles) {
     const rel = relOf.get(file);
@@ -303,8 +337,43 @@ export async function runBoundaryCheck(rootDir) {
     const inContractsClosure = contractsClosure.visited.has(file);
     const inClientClosure = clientClosure.visited.has(file);
 
+    // Check the production closure too: moving a generator into a helper or
+    // aliasing randomUUID must not evade the frontend identity boundary.
+    const clientChecked =
+      inClientClosure || (inClientBrowserTree(rel) && !CLIENT_TEST_NOISE.test(rel));
+    if (clientChecked) {
+      const sf = sourcesByFile.get(file);
+      const uuidGenerator = /^(?:randomUUID(?:v7)?|(?:generate|create)UUID|uuidv[1-8])$/i;
+      const visit = (node) => {
+        const namedGenerator = ts.isIdentifier(node) && uuidGenerator.test(node.text);
+        const computedGenerator =
+          (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) &&
+          uuidGenerator.test(node.text) &&
+          (ts.isElementAccessExpression(node.parent) || ts.isBindingElement(node.parent));
+        if (namedGenerator || computedGenerator)
+          push(
+            rel,
+            sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1,
+            'client-uuid',
+            'Frontend UUID generation is forbidden; consume owner-issued UUID v7 entity IDs and use non-UUID request correlation keys.'
+          );
+        ts.forEachChild(node, visit);
+      };
+      visit(sf);
+    }
+
     for (const { ref, resolved } of edgesByFile.get(file) ?? []) {
       const spec = ref.specifier;
+      if (
+        clientChecked &&
+        /^(?:uuid(?:\/|$)|uuidv[1-8](?:\/|$)|@lukeed\/uuid(?:\/|$))/.test(spec ?? '')
+      )
+        push(
+          rel,
+          ref.line,
+          'client-uuid',
+          'Frontend UUID libraries are forbidden; IDs are allocated by the data owner.'
+        );
       const retiredWorkImport =
         spec === '@keeco/collaboration' ||
         spec?.startsWith('@keeco/collaboration/') ||
@@ -428,8 +497,6 @@ export async function runBoundaryCheck(rootDir) {
           );
       }
 
-      const clientChecked =
-        inClientClosure || (inClientBrowserTree(rel) && !CLIENT_TEST_NOISE.test(rel));
       if (spec && clientChecked) {
         // Relative/alias escapes out of src/client land the browser in
         // backend code; apply the backend rule to the resolved target.

@@ -153,7 +153,6 @@ describe('MarketSkillDetailPage', () => {
     expect(screen.getByRole('region', { name: '费用报销材料初审' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: '技能' })).toBeNull();
     expect(screen.getByText('审核报销材料是否齐全。')).toBeTruthy();
-    expect(screen.getByText('专业技能')).toBeTruthy();
     expect(screen.getByText('2 份')).toBeTruthy();
     expect(screen.getByRole('tab', { name: '介绍' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '文件' })).toBeTruthy();

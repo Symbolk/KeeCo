@@ -1,6 +1,7 @@
-import { Alert, Button, Empty, Skeleton, Space } from 'antd';
+import { Button, Skeleton } from 'antd';
 import type { ReactNode } from 'react';
 import type { ApiError } from '../api';
+import { ContentState } from './ContentState';
 
 /**
  * Standard loading / error / empty wrapper for query-backed content. Renders
@@ -41,25 +42,22 @@ export function QueryState<T>({
     const detail =
       typeof errorDescription === 'function' ? errorDescription(error) : errorDescription;
     return (
-      <Alert
-        type="error"
-        showIcon
+      <ContentState
+        tone="error"
         title={errorMessage === '加载失败' ? presentation.message : errorMessage}
-        description={
-          <Space orientation="vertical" size="small">
-            <span>{detail ?? presentation.description}</span>
-            {onRetry && (
-              <Button size="small" onClick={onRetry}>
-                重试
-              </Button>
-            )}
-          </Space>
+        description={detail ?? presentation.description}
+        actions={
+          onRetry && (
+            <Button type="text" onClick={onRetry}>
+              重试
+            </Button>
+          )
         }
       />
     );
   }
   if (data == null || isEmpty(data)) {
-    return <>{empty ?? <Empty description={emptyDescription} />}</>;
+    return <>{empty ?? <ContentState title={emptyDescription} />}</>;
   }
   return <>{children(data)}</>;
 }

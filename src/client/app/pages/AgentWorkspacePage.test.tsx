@@ -273,12 +273,7 @@ describe('AgentWorkspacePage', () => {
       status: 'ready'
     });
     renderWorkspace('/workspace/install-1');
-    expect(await screen.findByText('平台原生')).toBeTruthy();
-    expect(
-      screen.getByText(
-        '这次协作先使用已经装好的插件；进入排队或等待时，可插拔插件会开放“插入、拔下、替换”。'
-      )
-    ).toBeTruthy();
+    expect(await screen.findByRole('textbox', { name: '智能体输入' })).toBeTruthy();
     expect(screen.queryByText(/runtime-revision-1/)).toBeNull();
     expect(screen.getByRole('button', { name: '运行智能体' })).toBeTruthy();
   });
@@ -331,7 +326,7 @@ describe('AgentWorkspacePage', () => {
     render(<StrictMode>{workspaceTree('/workspace/install-1')}</StrictMode>);
     await waitFor(() => expect(resolveLaunch).toBeTypeOf('function'));
     resolveLaunch?.(launchResult);
-    expect(await screen.findByText('平台原生')).toBeTruthy();
+    expect(await screen.findByRole('textbox', { name: '智能体输入' })).toBeTruthy();
   });
 
   it('renders a data-driven workspace without product SPA routes', async () => {
@@ -383,7 +378,7 @@ describe('AgentWorkspacePage', () => {
     ).toBeTruthy();
     expect(screen.queryByText(/TL-Claw/i)).toBeNull();
     expect(screen.queryByRole('link', { name: /打开对话/ })).toBeNull();
-    expect(screen.queryByText('平台原生')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: '智能体输入' })).toBeNull();
     expect(screen.queryByRole('button', { name: '运行智能体' })).toBeNull();
     expect(triggerRequests).toEqual([
       expect.objectContaining({
@@ -449,7 +444,7 @@ describe('AgentWorkspacePage', () => {
         'frame:OpenClaw:/api/self/v1/workspace/sandboxes/Sandbox00001/services/workspace'
       )
     ).toBeTruthy();
-    expect(screen.queryByText('平台原生')).toBeNull();
+    expect(screen.queryByRole('textbox', { name: '智能体输入' })).toBeNull();
     expect(screen.queryByRole('button', { name: '运行智能体' })).toBeNull();
   });
 
@@ -516,7 +511,7 @@ describe('AgentWorkspacePage', () => {
       }
     ]);
     renderWorkspace('/workspace/install-1');
-    expect(await screen.findByText('ExperienceSpec 无法呈现')).toBeTruthy();
+    expect(await screen.findByText('工作区配置有误')).toBeTruthy();
   });
 
   it('does not silently fall back when preferred surface is missing', async () => {
@@ -537,7 +532,7 @@ describe('AgentWorkspacePage', () => {
       }
     ]);
     renderWorkspace('/workspace/install-1/secrets');
-    expect(await screen.findByText('指定展示面不可用')).toBeTruthy();
+    expect(await screen.findByText('所选页面不可用')).toBeTruthy();
     expect(screen.queryByText(/frame:日志/)).toBeNull();
   });
 });

@@ -199,7 +199,7 @@ function SkillHero({
     <section className="market-skill-hero is-skill" aria-labelledby="market-skill-product-title">
       <div className="market-skill-hero-identity">
         <div className="market-skill-hero-icon is-skill" aria-hidden>
-          <BookOpen size={32} strokeWidth={1.65} />
+          <BookOpen size={24} strokeWidth={1.65} />
         </div>
       </div>
       <div className="market-skill-hero-copy">
@@ -258,14 +258,10 @@ function SkillSidebar({
   return (
     <aside className="market-skill-sidebar" aria-label="技能使用与来源">
       <section className="market-skill-acquire">
-        <span className="market-skill-sidebar-eyebrow">专业技能</span>
-        <h2>用在下一项工作中</h2>
-        <p>带上任务要求和相关资料，在会话中使用这项技能。</p>
         <Button
           type="primary"
           block
           disabled={!canUse}
-          icon={<ArrowUpRight size={16} aria-hidden />}
           onClick={() => {
             if (!canUse || !skill.latestRevisionId) return;
             const selection = {
@@ -404,7 +400,7 @@ function SkillActions({ skill }: { skill: TenantSkillView }) {
   return (
     <div className="market-skill-hero-actions">
       <Button
-        type="default"
+        type="text"
         size="small"
         aria-label="复制 prompt"
         icon={<Zap size={14} aria-hidden />}
@@ -445,7 +441,7 @@ function OverviewPane({
           emptyDescription="暂无说明"
         >
           {(item) => (
-            <div className="market-skill-markdown">
+            <div className="resource-markdown">
               <ReactMarkdown remarkPlugins={[remarkGfm]}>{item}</ReactMarkdown>
             </div>
           )}
@@ -562,7 +558,7 @@ function ReadOnlyFileContent({ body, file }: { body: string; file: SkillFile }) 
   if (isMarkdown) {
     const markdown = markdownWithoutFrontMatter(normalizedBody) ?? '';
     return (
-      <div className="market-skill-markdown market-skill-file-markdown">
+      <div className="resource-markdown market-skill-file-markdown">
         <ReactMarkdown remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
       </div>
     );

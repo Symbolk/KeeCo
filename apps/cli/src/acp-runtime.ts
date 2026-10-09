@@ -48,6 +48,7 @@ import {
   PgModelCatalogStore,
   ProviderCredentialResolver,
   TenantScopeModelAccessPolicy,
+  createAssemblyModelCapacity,
   type ModelPrincipal
 } from '@keeco/model-gateway';
 import {
@@ -474,6 +475,11 @@ export async function createAcpCliRuntime(
     workerId: config.runtime.workerId,
     leaseTtlMs: config.runtime.leaseTtlMs,
     history: createRunHistoryReader(stores.runStore),
+    // Four-module separation D-1/C-1: advisory capacity facts into assembly
+    // when the catalog is available; dispatch stays the budget authority.
+    ...(catalogStore && modelPolicy
+      ? { modelCapacity: createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }) }
+      : {}),
     // F02.1: seal each submission's execution authority at accept time.
     // Graph-bound runs have no bridge path; plain runs go to the bridge only
     // when this process can genuinely route them (an orchestrator plus a live

@@ -19,8 +19,15 @@
  * loop, no monkey-patched private state.
  */
 
+import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
+import { replayBlocks, type StreamResult } from './native-model-receipt.js';
 import { createHash, randomUUID } from 'node:crypto';
+import { nativeTurnRecoveryPlan, finishRecoveredTurn } from './native-turn-recovery.js';
+import { nativeInputRecoveryPlan } from './native-model-recovery.js';
+import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool-recovery.js';
+import { nativeReferenceRevisionSource } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
+import { modelFacingToolSchema, ReferenceMaterialChangedError } from '@keeco/agent-runtime';
 import type { Context } from '@keeco/cordis';
 import type { Agent, AgentHandle, AgentOptions, AgentRegistry } from '@keeco/harness/runtime/agent';
 import {
@@ -41,9 +48,18 @@ import type {
   FinishReason,
   GenerateOptions,
   StreamChunk,
+  ToolSchema,
   UserMessage
 } from '@keeco/harness/runtime/types';
 import { createUserMessage } from '@keeco/harness/runtime/types';
+import {
+  requestSourceOf,
+  isAgentLoopRequest,
+  preparedInputEntryProtocol,
+  LlmDispatchBlockedError,
+  LlmInputRefreshRequired,
+  adapterFailureCause
+} from '@keeco/harness/runtime/models';
 import type { HarnessGeneration, RunToolApprovalPort } from '@keeco/harness';
 import type {
   AcceptRunInputResult,
@@ -59,11 +75,68 @@ import {
   isRunInputProcessed,
   foldInputProcessing
 } from '@keeco/harness';
+import {
+  sealModelDispatchInput,
+  sameModelDispatchInput,
+  validNativeModelEntry,
+  type ModelDispatchInput
+} from '@keeco/harness';
+
+const sealedModelInputs = new WeakMap<GenerateOptions, ModelDispatchInput>();
+const modelEntryGates = new WeakMap<GenerateOptions, () => Promise<void>>();
+interface NativeInputContinuation {
+  runId: string;
+  callId: string;
+  writerFence: string;
+  attemptId: string;
+  sourceId: string;
+  input: ModelDispatchInput;
+  expiresAt: number;
+}
+const inputContinuations = new WeakMap<object, NativeInputContinuation>();
+
+export async function enterNativeModelInput(options: GenerateOptions): Promise<void> {
+  await modelEntryGates.get(requestSourceOf(options))?.();
+}
+
+function modelInputOf(options: GenerateOptions): ModelDispatchInput {
+  // Persist only the declared input contract, never arbitrary middleware
+  // extensions, credentials, functions or process-local cancellation objects.
+  return sealModelDispatchInput({
+    provider: options.provider,
+    model: options.model,
+    sessionId: options.sessionId,
+    purpose: options.purpose,
+    messages: options.messages,
+    system: options.system,
+    tools: options.tools,
+    toolHistory: options.toolHistory,
+    reasoningEffort: options.reasoningEffort,
+    temperature: options.temperature,
+    maxTokens: options.maxTokens,
+    stop: options.stop,
+    contextEvidence: options.contextEvidence,
+    ...(isAgentLoopRequest(options) &&
+    preparedInputEntryProtocol(options) &&
+    options.requestBoundary
+      ? { boundary: options.requestBoundary }
+      : {})
+  });
+}
+
+/** Final host check; functions and cancellation are not persisted as input evidence. */
+export function assertNativeModelInput(options: GenerateOptions): void {
+  const source = requestSourceOf(options);
+  const saved = sealedModelInputs.get(source);
+  if (saved && !sameModelDispatchInput(saved, modelInputOf(source)))
+    throw new Error('native_model_input_changed_after_seal');
+}
 
 /** Start input for one bridged agent run. */
 export interface AgentRunStartInput {
   readonly executionBinding?: import('@keeco/agent-runtime').ExecutionBinding;
   readonly sessionContext?: import('@keeco/agent-runtime').RunSessionContext;
+  readonly historyContext?: import('./context.js').NativeSessionHistoryContext;
   readonly ownership: Omit<SessionOwnershipRecord, 'writerFence'>;
   readonly agentOptions: AgentOptions;
   readonly resume: boolean;
@@ -221,6 +294,11 @@ export class MissingSessionPersistenceError extends Error {
 interface LiveHold {
   readonly ownership: SessionOwnershipRecord;
   readonly leaseMs: number;
+  /** Read optimization only; durable proof and CAS remain the authority. */
+  recoveringInput?: boolean;
+  toolRecovery?: { allowed: ReadonlySet<string>; consumed: Set<string> } | undefined;
+  inputSuccessor?: import('@keeco/harness').NativeInputContinuation | undefined;
+  receiptReplay?: { callId: string; requestDigest: string } | undefined;
   lost: { readonly reason: 'renew-refused' | 'renew-error'; readonly at: Date } | null;
   readonly abort: AbortController;
   /** Late/fenced-out durable writes, oldest first, bounded (F03.2). */
@@ -348,6 +426,7 @@ export class AgentRunBridge {
     const hold: LiveHold = {
       ownership,
       leaseMs,
+      recoveringInput: false,
       lost: null,
       abort: new AbortController(),
       lateWrites: []
@@ -395,8 +474,24 @@ export class AgentRunBridge {
       // unpublished setup — everything exists before either creation
       // announcement; a failed load rolls the scope back without publishing.
       const setup = async (agentCtx: Context): Promise<void> => {
+        // Shared by history composition and final prompt assembly: ContextPack
+        // accounting must describe the same tool definitions the model receives.
+        const projectTools = (schemas: ToolSchema[]): ToolSchema[] => {
+          if (!input.sessionContext || !input.executionBinding) return schemas;
+          const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
+          return schemas.map((schema) => {
+            const pin = scopedTools?.get(schema.name)?.executionPin;
+            // Fixed-operation tools have no operation argument to constrain.
+            if (!pin || pin.operation !== undefined) return schema;
+            const sealed = input.executionBinding!.tools.find(
+              (tool) => tool.capability === pin.capability
+            );
+            if (!sealed) return schema;
+            return { ...schema, parameters: modelFacingToolSchema(schema.parameters, sealed) };
+          });
+        };
         agentCtx.on('tools/pre-execute', async (exec, next) => {
-          if (!exec.agent) return next();
+          if (!exec.agent || hold.toolRecovery) return next();
           const pending = await this.ledger.loadRunInputs(ownership.runId);
           for (const entry of pending) {
             if (entry.deliveryBoundary !== 'tool' || entry.sessionEventSeq !== undefined) continue;
@@ -426,6 +521,16 @@ export class AgentRunBridge {
           // This masks inherited/global tools. Trusted scope-local mechanics
           // remain owned by their published agent recipe and its guards.
           scopedTools.restrict({ allow: allowed });
+          agentCtx.on('system-prompt/assemble', async (_assembly, context, next) => {
+            const result = await next();
+            if (
+              context.agent &&
+              context.scope === context.agent &&
+              String(context.agent.id) === ownership.runtimeSessionId
+            )
+              result.tools = projectTools(result.tools);
+            return result;
+          });
         }
         if (input.sessionContext?.sections.length) {
           const prompt = agentCtx.get('systemPrompt') as
@@ -435,7 +540,30 @@ export class AgentRunBridge {
           prompt.context({
             name: `keeco-session:${snapshot.digest}`,
             order: 400,
-            text: () => JSON.stringify(snapshot.sections)
+            interpolate: false,
+            text: (assembly) => {
+              // This sealed history belongs to this Run, not an inherited child scope.
+              if (
+                !assembly.agent ||
+                assembly.scope !== assembly.agent ||
+                String(assembly.agent.id) !== input.ownership.runtimeSessionId
+              )
+                return '';
+              return input.historyContext
+                ? input.historyContext.assemble({
+                    runId: input.ownership.runId,
+                    snapshot,
+                    tools: projectTools(
+                      (agentCtx.get('tools') as ToolRuntime | undefined)?.schemas() ?? []
+                    ).map((tool) => ({
+                      id: tool.name,
+                      description: tool.description,
+                      inputSchema: tool.parameters
+                    })),
+                    ...(assembly.signal ? { signal: assembly.signal } : {})
+                  })
+                : JSON.stringify(snapshot.sections);
+            }
           });
         }
         if (!input.skills) return;
@@ -497,7 +625,78 @@ export class AgentRunBridge {
             resumeSessionId: SessionId(input.ownership.runtimeSessionId),
             agentOptions: input.agentOptions,
             ...(input.parentAgent !== undefined ? { parentAgent: input.parentAgent } : {}),
-            setup
+            setup,
+            ...(this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1'
+              ? {
+                  recover: async (agent: Agent, signal: AbortSignal) => {
+                    let events = agent.session.snapshotEvents();
+                    if (!foldInputProcessing(events).unresolved.size) return;
+                    const inputs = await this.ledger.loadRunInputs(ownership.runId);
+                    const calls = await this.ledger.loadCorrelations(ownership.runId);
+                    if (this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1') {
+                      const response = nativeResponseRecoveryPlan(ownership, events, inputs, calls);
+                      if (response) {
+                        consumeNativeResponse(
+                          agent,
+                          response,
+                          AbortSignal.any([signal, hold.abort.signal])
+                        );
+                        events = agent.session.snapshotEvents();
+                      }
+                    }
+                    const turnPlan = nativeTurnRecoveryPlan(ownership, events, inputs, calls);
+                    if (turnPlan) {
+                      hold.toolRecovery = { allowed: new Set(), consumed: new Set() };
+                      try {
+                        for (const context of turnPlan.contexts)
+                          agent.inbox.splice('next-step', agent.inbox.nextStep.length, 0, [
+                            context
+                          ]);
+                        if (turnPlan.finish)
+                          await finishRecoveredTurn(
+                            agent,
+                            AbortSignal.any([signal, hold.abort.signal]),
+                            turnPlan,
+                            turnPlan.reason
+                          );
+                      } finally {
+                        hold.toolRecovery = undefined;
+                      }
+                      return;
+                    }
+                    const plan = nativeToolRecoveryPlan(
+                      ownership,
+                      events,
+                      inputs,
+                      calls,
+                      this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1'
+                    );
+                    if (!plan || (!plan.pending.length && !plan.contexts.length && !plan.concluded))
+                      return;
+                    hold.toolRecovery = {
+                      allowed: new Set(
+                        plan.pending.flatMap((pending) =>
+                          pending.kind === 'receipt' ? [pending.call.callId] : []
+                        )
+                      ),
+                      consumed: new Set()
+                    };
+                    try {
+                      await consumeNativeToolReceipts(
+                        agent,
+                        AbortSignal.any([signal, hold.abort.signal]),
+                        plan,
+                        (callId) => {
+                          if (!hold.toolRecovery?.consumed.has(callId))
+                            throw new Error('native_tool_receipt_consumption_blocked');
+                        }
+                      );
+                    } finally {
+                      hold.toolRecovery = undefined;
+                    }
+                  }
+                }
+              : {})
           })
         : await registry.create({
             sessionId: SessionId(input.ownership.runtimeSessionId),
@@ -519,7 +718,56 @@ export class AgentRunBridge {
       // (skipping one already queued by a surviving splice), so the same
       // inputId can never queue twice.
       const persisted = await this.ledger.loadRunInputs(ownership.runId);
-      const proof = foldInputProcessing(ownedHandle.agent.session.snapshotEvents());
+      const recoveryEvents = ownedHandle.agent.session.snapshotEvents();
+      const proof = foldInputProcessing(recoveryEvents);
+      const recoveryCalls = proof.unresolved.size
+        ? await this.ledger.loadCorrelations(ownership.runId)
+        : [];
+      const recovery =
+        proof.unresolved.size && this.ledger.modelEntryProtocol === 'native-model-entry-v1'
+          ? nativeInputRecoveryPlan(
+              ownership,
+              recoveryEvents,
+              persisted,
+              recoveryCalls,
+              this.ledger.modelInputContinuationProtocol === 'native-input-continuation-v1'
+            )
+          : { restored: new Set<string>(), continuedFrom: undefined, receiptReplay: undefined };
+      const toolRecovery =
+        !recovery.restored.size &&
+        this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1'
+          ? nativeToolRecoveryPlan(
+              ownership,
+              recoveryEvents,
+              persisted,
+              recoveryCalls,
+              this.ledger.toolBatchRecoveryProtocol === 'native-tool-batch-v1'
+            )
+          : undefined;
+      const turnRecovery =
+        !recovery.restored.size &&
+        !toolRecovery &&
+        this.ledger.toolReceiptRecoveryProtocol === 'native-tool-receipt-v1'
+          ? nativeTurnRecoveryPlan(ownership, recoveryEvents, persisted, recoveryCalls)
+          : undefined;
+      const recoverable =
+        turnRecovery?.restored ??
+        (toolRecovery?.pending.length === 0 ? toolRecovery.restored : recovery.restored);
+      hold.inputSuccessor = recovery.continuedFrom;
+      hold.receiptReplay = recovery.receiptReplay;
+      hold.recoveringInput = recoverable.size > 0;
+      // Check the whole batch before waking a driver or changing its inbox.
+      // A prepared proof only permits restoring claims; dispatch rechecks it.
+      for (const pending of persisted.filter((row) => !isRunInputProcessed(row))) {
+        if (
+          !proof.completed.has(pending.inputId) &&
+          (pending.recoveryRequired || proof.unresolved.has(pending.inputId)) &&
+          !recoverable.has(pending.inputId)
+        )
+          throw new Error(
+            `input_reconciliation_required: run ${ownership.runId} input ${pending.inputId} has no proven completion or native continuation; inspect durable calls before retry`
+          );
+      }
       for (const pending of persisted.filter((row) => !isRunInputProcessed(row))) {
         if (proof.completed.has(pending.inputId)) {
           await this.ledger.acknowledgeInputProcessed({
@@ -528,19 +776,24 @@ export class AgentRunBridge {
             inputId: pending.inputId,
             writerFence: ownership.writerFence
           });
-        } else if (pending.recoveryRequired || proof.unresolved.has(pending.inputId)) {
-          throw new Error(
-            `input_reconciliation_required: run ${ownership.runId} input ${pending.inputId} has no proven completion; inspect durable calls before retry`
-          );
         } else if (pending.deliveryBoundary !== 'tool' || pending.sessionEventSeq !== undefined)
           await this.handPersistedInputToLoop(
             hold,
             ownedHandle.agent,
             pending,
-            pending.deliveryBoundary === 'tool' ? 'steer' : 'followup'
+            recoverable.has(pending.inputId) ||
+              ((toolRecovery !== undefined || turnRecovery !== undefined) &&
+                recoverable.size > 0) ||
+              recovery.continuedFrom?.inputIds.includes(pending.inputId) ||
+              pending.deliveryBoundary === 'tool'
+              ? 'steer'
+              : 'followup',
+            { deferWake: true, restoreClaim: recoverable.has(pending.inputId) }
           );
       }
-      ownedHandle.agent.resumePending();
+      ownedHandle.agent.resumePending({
+        recoveringInputs: resume && persisted.some((row) => !isRunInputProcessed(row))
+      });
       return {
         agent: ownedHandle.agent,
         ownership,
@@ -688,7 +941,11 @@ export class AgentRunBridge {
       readonly content: string;
       readonly sessionEventSeq?: number;
     },
-    mode: 'followup' | 'steer' = 'followup'
+    mode: 'followup' | 'steer' = 'followup',
+    recovery: { deferWake: boolean; restoreClaim: boolean } = {
+      deferWake: false,
+      restoreClaim: false
+    }
   ): Promise<void> {
     if (hold.lost)
       throw new Error(
@@ -854,14 +1111,25 @@ export class AgentRunBridge {
       return;
     }
     // Same-input replay during a live claimed turn must not queue another turn.
-    if (processing.unresolved.has(input.inputId)) return;
+    if (processing.unresolved.has(input.inputId) && !recovery.restoreClaim) return;
     const alreadyQueued = [...agent.inbox.nextTurn, ...agent.inbox.nextStep].some(
       (pending) => pending.source.kind === 'user' && pending.source.inputId === input.inputId
     );
     if (!alreadyQueued) {
-      if (mode === 'steer') agent.inject(message);
+      if (recovery.deferWake)
+        agent.send(message, mode === 'steer' ? 'next-step' : 'next-turn', false);
+      else if (mode === 'steer') agent.inject(message);
       else agent.followup(message);
-    } else if (mode !== 'steer') agent.resumePending();
+    } else if (recovery.deferWake && mode === 'steer') {
+      // A crash may leave the accepted correction in next-turn. Rejoin the
+      // proven recovery batch before waking, so it is claimed once with the
+      // original input rather than causing a second model turn.
+      const index = agent.inbox.nextTurn.findIndex((pending) => pending.id === message.id);
+      if (index >= 0) {
+        agent.inbox.splice('next-turn', index, 1, []);
+        agent.send(message, 'next-step', false);
+      }
+    } else if (mode !== 'steer' && !recovery.deferWake) agent.resumePending();
     // Processing is confirmed only after whenIdle flushes a real turn ending.
   }
 
@@ -1105,6 +1373,18 @@ async function readStoredEvents(
  * carry idempotency (R04.1).
  */
 export function dispatchCallId(options: GenerateOptions): string {
+  const source = requestSourceOf(options);
+  if (isAgentLoopRequest(source) && preparedInputEntryProtocol(source) && source.requestBoundary) {
+    const boundary = source.requestBoundary;
+    if (
+      boundary.version !== 'native-session-boundary-v1' ||
+      !Number.isSafeInteger(boundary.seq) ||
+      boundary.seq < 0 ||
+      !boundary.messageId
+    )
+      throw new Error('native_model_boundary_invalid');
+    return `dsh:${source.sessionId}:boundary:${boundary.seq}`;
+  }
   const header = createHash('sha256')
     .update(
       JSON.stringify({
@@ -1123,16 +1403,6 @@ export function dispatchCallId(options: GenerateOptions): string {
     )
     .digest('hex');
   return `dsh:${options.sessionId ?? 'sessionless'}:${header.slice(0, 24)}`;
-}
-
-/** Assembled final result of one model stream — the replayable payload. */
-interface StreamResult {
-  text: string;
-  reasoning: string;
-  toolCalls: { id: string; name: string; arguments: string }[];
-  usage?: { promptTokens: number; completionTokens: number; totalTokens: number };
-  /** Upstream finish reason verbatim ({ kind, ... }); replayed as-is. */
-  finish?: FinishReason;
 }
 
 /**
@@ -1183,7 +1453,10 @@ function attachDurableToolDispatch(
     const sessions = ctx.get('sessions') as SessionStore | undefined;
     const session = sessions?.get(SessionId(sessionId));
     if (session && sessions) await sessions.flush(session);
+    if (hold.toolRecovery && !hold.toolRecovery.allowed.has(callId))
+      throw new Error('native_tool_recovery_dispatch_forbidden');
     const begin = await ledger.beginDispatch({
+      ...(hold.toolRecovery ? { replayOnly: true } : {}),
       ownership,
       callId,
       attemptId,
@@ -1191,10 +1464,17 @@ function attachDurableToolDispatch(
       kind: 'tool',
       intent
     });
+    if (hold.toolRecovery && begin.state !== 'completed')
+      throw new Error('native_tool_recovery_receipt_required');
     if (begin.state === 'completed') {
       const result = begin.receipt.result as ToolExecutionResult | undefined;
       if (!result || typeof result.isError !== 'boolean')
         throw new Error('native_tool_receipt_invalid');
+      if (hold.toolRecovery) {
+        if (begin.receipt.toolResultVersion !== 'native-tool-result-v1')
+          throw new Error('native_tool_receipt_version_required');
+        hold.toolRecovery.consumed.add(callId);
+      }
       if (!result.isError && result.concludesTurn) (exec as ToolRunContext).concludeTurn();
       return result;
     }
@@ -1217,7 +1497,7 @@ function attachDurableToolDispatch(
     exec.signal = AbortSignal.any([previousSignal, hold.abort.signal]);
     let receiptAttempted = false;
     try {
-      const result = await next();
+      const result = tools.captureDispatchResult(exec as ToolRunContext, await next());
       const unknown =
         result.isError &&
         (result.error.info?.code === 'EXTERNAL_UNKNOWN' ||
@@ -1234,6 +1514,7 @@ function attachDurableToolDispatch(
       receiptAttempted = true;
       await ledger.recordReceipt(record, {
         outcome,
+        toolResultVersion: 'native-tool-result-v1',
         result,
         ...(result.isError ? { reason: result.error.message } : {})
       });
@@ -1300,6 +1581,7 @@ function attachDurableDispatch(
         throw new Error(
           `session ${options.sessionId} lost its writer lease (${hold.lost.reason}); refusing new dispatch`
         );
+      if (hold.toolRecovery) throw new Error('native_tool_recovery_model_dispatch_forbidden');
       const ownership = hold.ownership;
       // Persist the previous completed turn and this dispatch's input claim
       // before starting another external effect. A process killed between
@@ -1317,17 +1599,172 @@ function attachDurableDispatch(
           });
       }
       const callId = dispatchCallId(options);
+      const modelInput =
+        ledger.modelInputProtocol === 'native-model-input-v1' ? modelInputOf(options) : undefined;
+      const deferModelEntry = Boolean(
+        modelInput?.request.boundary &&
+        ledger.modelEntryProtocol === 'native-model-entry-v1' &&
+        ledger.enterModelDispatch
+      );
+      if (
+        isAgentLoopRequest(options) &&
+        preparedInputEntryProtocol(options) &&
+        options.requestBoundary &&
+        !deferModelEntry
+      )
+        throw new LlmDispatchBlockedError('native_model_entry_protocol_required');
+      if (!modelInput && options.contextEvidence?.length)
+        throw new LlmDispatchBlockedError('native_model_input_protocol_required');
+      const continuation = options.inputRefreshContinuation
+        ? inputContinuations.get(options.inputRefreshContinuation)
+        : undefined;
+      const receiptReplay = hold.receiptReplay;
+      if (receiptReplay) {
+        if (
+          !isAgentLoopRequest(options) ||
+          !modelInput ||
+          callId !== receiptReplay.callId ||
+          modelInput.requestDigest !== receiptReplay.requestDigest
+        )
+          throw new LlmDispatchBlockedError('native_model_receipt_input_changed');
+      }
+      const inputSuccessor = hold.inputSuccessor;
+      if (inputSuccessor) {
+        if (
+          !deferModelEntry ||
+          !isAgentLoopRequest(options) ||
+          continuation ||
+          ledger.modelInputContinuationProtocol !== 'native-input-continuation-v1'
+        )
+          throw new LlmDispatchBlockedError('native_model_input_successor_invalid');
+        // Recompile current Context and recheck its sources before retiring the
+        // saved input. The ledger independently proves exact accepted additions.
+        try {
+          await options.beforeDispatch?.(options.signal);
+          options.signal?.throwIfAborted();
+        } catch (cause) {
+          throw new LlmDispatchBlockedError('native_model_input_successor_blocked', { cause });
+        }
+      }
+      if (options.inputRefreshContinuation) {
+        inputContinuations.delete(options.inputRefreshContinuation);
+        if (
+          !continuation ||
+          !isAgentLoopRequest(options) ||
+          !deferModelEntry ||
+          !modelInput ||
+          !ledger.replacePreparedModelInput ||
+          continuation.runId !== ownership.runId ||
+          continuation.callId !== callId ||
+          continuation.writerFence !== ownership.writerFence ||
+          Date.now() >= continuation.expiresAt
+        )
+          throw new LlmDispatchBlockedError('native_model_continuation_invalid');
+        try {
+          const sourceId = await nativeReferenceRevisionSource(
+            options.contextEvidence,
+            continuation.input.request.contextEvidence,
+            options.signal
+          );
+          if (sourceId !== continuation.sourceId)
+            throw new Error('native_model_refresh_source_changed');
+          await options.beforeDispatch?.(options.signal);
+          options.signal?.throwIfAborted();
+          if (
+            Date.now() >= continuation.expiresAt ||
+            !(await ledger.replacePreparedModelInput({
+              ownership,
+              callId,
+              attemptId: continuation.attemptId,
+              expectedDigest: continuation.input.requestDigest,
+              sourceId,
+              modelInput
+            }))
+          )
+            throw new Error('native_model_refresh_refused');
+        } catch (cause) {
+          throw new LlmDispatchBlockedError('native_model_refresh_blocked', { cause });
+        }
+      }
+      if (
+        !continuation &&
+        !inputSuccessor &&
+        hold.recoveringInput &&
+        deferModelEntry &&
+        modelInput &&
+        ledger.replacePreparedModelInput
+      ) {
+        const previous = (await ledger.loadCorrelations(ownership.runId, [callId])).find(
+          (row) => row.callId === callId
+        );
+        if (
+          previous &&
+          previous.writerFence !== ownership.writerFence &&
+          validNativeModelEntry(previous.modelInput) &&
+          previous.modelInput.entry.phase === 'prepared' &&
+          !sameModelDispatchInput(previous.modelInput, modelInput)
+        ) {
+          try {
+            const sourceId = await nativeReferenceRevisionSource(
+              options.contextEvidence,
+              previous.modelInput.request.contextEvidence,
+              options.signal
+            );
+            if (sourceId) {
+              await options.beforeDispatch?.(options.signal);
+              options.signal?.throwIfAborted();
+              if (
+                !(await ledger.replacePreparedModelInput({
+                  ownership,
+                  callId,
+                  expectedDigest: previous.modelInput.requestDigest,
+                  sourceId,
+                  modelInput
+                }))
+              )
+                throw new Error('native_model_input_revision_refused');
+            }
+          } catch (cause) {
+            throw new LlmDispatchBlockedError('native_model_input_revision_blocked', { cause });
+          }
+        }
+      }
       // F03.3: one attempt identity per dispatch, minted BEFORE the intent
       // and reused by BOTH receipt writes — reminting at receipt time
       // fabricated a second attempt id that matched no recorded intent.
-      const attemptId = randomUUID();
-      const begin = await ledger.beginDispatch({
-        ownership,
-        callId,
-        attemptId,
-        providerOrTool: options.provider,
-        kind: 'model'
-      });
+      const attemptId = continuation?.attemptId ?? randomUUID();
+      const inputDeadline = continuation?.expiresAt ?? Date.now() + 60_000;
+      // A same-holder CAS above reaffirmed this exact prepared attempt. It
+      // does not claim another attempt or relax the mandatory entry transaction.
+      const begin = continuation
+        ? { state: 'new' as const, fence: ownership.writerFence }
+        : await ledger.beginDispatch({
+            ownership,
+            callId,
+            attemptId,
+            providerOrTool: options.provider,
+            kind: 'model',
+            ...(deferModelEntry ? { deferModelEntry: true } : {}),
+            ...(inputSuccessor ? { continuedFrom: inputSuccessor } : {}),
+            ...(modelInput ? { modelInput } : {})
+          });
+      if (begin.state === 'new' || begin.state === 'completed') {
+        hold.recoveringInput = false;
+        hold.inputSuccessor = undefined;
+      }
+      if (receiptReplay && begin.state !== 'completed')
+        throw new LlmDispatchBlockedError('native_model_receipt_replay_required');
+      if (receiptReplay && begin.state === 'completed') {
+        try {
+          await options.beforeDispatch?.(options.signal);
+          options.signal?.throwIfAborted();
+          if (!sameModelDispatchInput(modelInput, modelInputOf(options)))
+            throw new Error('native_model_receipt_input_changed');
+        } catch (cause) {
+          throw new LlmDispatchBlockedError('native_model_receipt_adoption_blocked', { cause });
+        }
+      }
+      if (begin.state === 'completed') hold.receiptReplay = undefined;
       if (begin.state === 'completed') {
         // Replay the recorded receipt (R04.2; F04.3): completed means a
         // terminal record EXISTS — never that it succeeded. The replay
@@ -1365,14 +1802,33 @@ function attachDurableDispatch(
         return;
       }
       if (begin.state === 'in-flight')
-        throw new Error(
+        throw new LlmDispatchBlockedError(
           `dispatch ${callId} is in-flight under fence ${begin.holderFence}; refusing duplicate dispatch`
         );
       if (begin.state === 'external-unknown')
-        throw new Error(
+        throw new LlmDispatchBlockedError(
           `dispatch ${callId} crashed unsettled at ${begin.intentRecordedAt}; external effect unknown — retry blocked until reconciled`
         );
-      if (begin.state === 'refused') throw new Error(`dispatch ${callId} refused: ${begin.reason}`);
+      if (begin.state === 'refused')
+        throw new LlmDispatchBlockedError(`dispatch ${callId} refused: ${begin.reason}`);
+      if (modelInput) sealedModelInputs.set(options, modelInput);
+      let modelEntered = false;
+      if (deferModelEntry) {
+        modelEntryGates.set(options, async () => {
+          if (continuation && Date.now() >= inputDeadline)
+            throw new LlmDispatchBlockedError('native_model_refresh_deadline_exceeded');
+          if (
+            !(await ledger.enterModelDispatch!({
+              ownership,
+              callId,
+              attemptId,
+              requestDigest: modelInput!.requestDigest
+            }))
+          )
+            throw new LlmDispatchBlockedError('native_model_entry_refused');
+          modelEntered = true;
+        });
+      }
       const record = {
         runId: ownership.runId,
         callId,
@@ -1389,8 +1845,8 @@ function attachDurableDispatch(
       // assembled text, per the StreamingBlocks convention) REPLACES what the
       // deltas accumulated instead of appending it a second time.
       const assembler = new StreamAssembler();
-      const stream = await next();
       let usage: StreamChunk | undefined;
+      let observedChunk = false;
       // US06: preview frame ordinal within THIS dispatch (attempt = epoch).
       let previewChunkIndex = 0;
       let previewEpoch = attemptId;
@@ -1430,7 +1886,26 @@ function attachDurableDispatch(
       let finishArrived = false;
       let receiptRecorded = false;
       try {
+        const stream = await next();
         for await (const chunk of stream) {
+          // Keep provider terminal semantics intact. Only an original typed
+          // pre-entry failure can request a new draft; matching error text or
+          // a persisted/reconstructed terminal cannot manufacture this proof.
+          if (
+            deferModelEntry &&
+            chunk.type === 'finish' &&
+            chunk.reason.kind === 'error' &&
+            !modelEntered &&
+            !observedChunk
+          ) {
+            const cause = adapterFailureCause(chunk);
+            if (
+              cause instanceof ReferenceMaterialChangedError ||
+              cause instanceof LlmDispatchBlockedError
+            )
+              throw cause;
+          }
+          observedChunk = true;
           // P06: a lease lost MID-STREAM closes the old dispatch immediately —
           // the holder that would settle this receipt no longer owns the run.
           // The early for-await exit tears the adapter stream down, and the
@@ -1560,6 +2035,58 @@ function attachDurableDispatch(
           throw new Error(`dispatch ${callId} ended without a finish chunk`);
         }
       } catch (error) {
+        if (
+          error instanceof LlmDispatchBlockedError &&
+          deferModelEntry &&
+          !modelEntered &&
+          !observedChunk &&
+          !receiptRecorded
+        )
+          throw error;
+        if (
+          error instanceof ReferenceMaterialChangedError &&
+          deferModelEntry &&
+          modelInput &&
+          !modelEntered &&
+          !observedChunk &&
+          !receiptRecorded &&
+          !options.signal?.aborted &&
+          !hold.lost
+        ) {
+          try {
+            const saved = (await ledger.loadCorrelations(ownership.runId, [callId])).find(
+              (row) => row.callId === callId
+            );
+            if (
+              !ledger.replacePreparedModelInput ||
+              !saved ||
+              saved.writerFence !== ownership.writerFence ||
+              saved.attemptId !== attemptId ||
+              saved.receipt ||
+              saved.dispatchState !== 'in-flight' ||
+              !validNativeModelEntry(saved.modelInput) ||
+              saved.modelInput.entry.phase !== 'prepared' ||
+              saved.modelInput.requestDigest !== modelInput.requestDigest ||
+              (saved.modelInput.entry.revisions?.length ?? 0) >= 2 ||
+              Date.now() >= inputDeadline
+            )
+              throw new Error('native_model_refresh_proof_unavailable', { cause: error });
+            const token = {};
+            inputContinuations.set(token, {
+              runId: ownership.runId,
+              callId,
+              writerFence: ownership.writerFence,
+              attemptId,
+              sourceId: error.sourceId,
+              input: modelInput,
+              expiresAt: inputDeadline
+            });
+            throw new LlmInputRefreshRequired(token, { cause: error });
+          } catch (cause) {
+            if (cause instanceof LlmInputRefreshRequired) throw cause;
+            throw new LlmDispatchBlockedError('native_model_refresh_unavailable', { cause });
+          }
+        }
         // B04/C08.10 settlement: a cancelled or interrupted stream settles
         // with the usage it already burned when the error carries it
         // (provider errors attach partial usage) — never dropped, never
@@ -1600,6 +2127,9 @@ function attachDurableDispatch(
             });
         }
         throw error;
+      } finally {
+        sealedModelInputs.delete(options);
+        modelEntryGates.delete(options);
       }
     }
   );
@@ -1718,71 +2248,6 @@ class StreamAssembler {
   }
 }
 
-/**
- * F04.4 — lossless reconstruction of the assembled blocks for one replay.
- * A receipt that carries its per-block view replays those blocks exactly
- * (two text blocks replay as two); receipts recorded before that field (and
- * tool receipts) fall back to synthesizing one block per aggregate.
- */
-function replayBlocks(receipt: DispatchReceipt, result: Partial<StreamResult>): StreamChunk[] {
-  const chunks: StreamChunk[] = [];
-  if (receipt.blocks && receipt.blocks.length > 0) {
-    receipt.blocks.forEach((block, position) => {
-      chunks.push({
-        type: 'block-start',
-        index: position,
-        blockType: block.type
-      });
-      chunks.push(
-        block.type === 'tool-call'
-          ? {
-              type: 'block-end',
-              index: position,
-              block: {
-                type: 'tool-call',
-                id: block.id as never,
-                name: block.name,
-                arguments: block.arguments
-              }
-            }
-          : { type: 'block-end', index: position, block: { type: block.type, text: block.text } }
-      );
-    });
-    return chunks;
-  }
-  let index = 0;
-  const at = () => index++;
-  if (typeof result.reasoning === 'string' && result.reasoning !== '') {
-    const i = at();
-    chunks.push({ type: 'block-start', index: i, blockType: 'reasoning' });
-    chunks.push({
-      type: 'block-end',
-      index: i,
-      block: { type: 'reasoning', text: result.reasoning }
-    });
-  }
-  if (typeof result.text === 'string' && result.text !== '') {
-    const i = at();
-    chunks.push({ type: 'block-start', index: i, blockType: 'text' });
-    chunks.push({ type: 'block-end', index: i, block: { type: 'text', text: result.text } });
-  }
-  for (const call of result.toolCalls ?? []) {
-    const i = at();
-    chunks.push({ type: 'block-start', index: i, blockType: 'tool-call' });
-    chunks.push({
-      type: 'block-end',
-      index: i,
-      block: {
-        type: 'tool-call',
-        id: call.id as never,
-        name: call.name,
-        arguments: call.arguments
-      }
-    });
-  }
-  return chunks;
-}
-
 function usageChunkToUsage(chunk: StreamChunk): {
   promptTokens: number;
   completionTokens: number;
@@ -1808,9 +2273,9 @@ function receiptOf(
   return {
     outcome,
     ...(reason !== undefined ? { reason } : {}),
-    ...(assembled.text !== '' || assembled.reasoning !== '' || assembled.toolCalls.length > 0
-      ? { result: { ...assembled } }
-      : {}),
+    // Empty output still carries terminal semantics (for example max-tokens).
+    // Keep the complete result so recovery never invents a default stop.
+    result: { ...assembled },
     ...(blocks && blocks.length > 0 ? { blocks: [...blocks] } : {}),
     ...(usage ? { usage } : {})
   };

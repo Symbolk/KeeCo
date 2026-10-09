@@ -6,9 +6,6 @@
   --automation-panel: var(--app-surface, #ffffff);
   --automation-soft: color-mix(in srgb, var(--app-surface, #ffffff) 92%, #7d8590);
   --automation-accent: var(--app-primary, #1677ff);
-  --automation-create-bg: var(--app-primary, #7c3aed);
-  --automation-create-hover: color-mix(in srgb, var(--automation-create-bg) 94%, #000000);
-  --automation-create-text: #ffffff;
   min-height: 100%;
   color: var(--automation-ink);
   background: var(--app-canvas, #ffffff);
@@ -39,7 +36,6 @@
 .automation-suggestion-action,
 .automation-runs-heading,
 .automation-run-row,
-.automation-editor-intro,
 .automation-field-label,
 .automation-frequency-editor,
 .automation-enabled-setting {
@@ -56,10 +52,10 @@
 .automation-heading-copy h1.ant-typography {
   margin: 0;
   color: var(--app-heading, #0f172a);
-  font-size: clamp(25px, 2vw, 30px);
-  font-weight: 650;
-  line-height: 1.2;
-  letter-spacing: -0.022em;
+  font-size: var(--tlaic-page-title-size, 24px);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
 }
 
 .automation-header-actions {
@@ -71,52 +67,12 @@
   height: 38px;
   gap: 6px;
   padding-inline: 15px;
-  border: 0 !important;
-  border-radius: 10px;
-  color: var(--automation-create-text) !important;
-  background: var(--automation-create-bg) !important;
-  box-shadow: 0 1px 3px color-mix(in srgb, #111827 14%, transparent) !important;
-  transform: none !important;
-  transition:
-    background-color 140ms ease,
-    box-shadow 140ms ease;
-}
-
-.automation-create-button.ant-btn:hover {
-  border: 0 !important;
-  color: var(--automation-create-text) !important;
-  background: var(--automation-create-hover) !important;
-  box-shadow: 0 1px 3px color-mix(in srgb, #111827 14%, transparent) !important;
-  transform: none !important;
-}
-
-.automation-create-button.ant-btn:focus-visible {
-  border: 0 !important;
-  color: var(--automation-create-text) !important;
-  background: var(--automation-create-bg) !important;
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--automation-create-bg) 18%, transparent) !important;
-  transform: none !important;
-}
-
-.automation-create-button.ant-btn:active {
-  border: 0 !important;
-  color: var(--automation-create-text) !important;
-  background: var(--automation-create-hover) !important;
-  box-shadow: none !important;
-  transform: none !important;
 }
 
 .automation-create-dropdown .ant-dropdown-menu {
   width: 236px;
   max-width: calc(100vw - 32px);
   padding: 7px;
-  border: 1px solid color-mix(in srgb, var(--app-border, #d9dadd) 72%, transparent);
-  border-radius: 15px;
-  background: var(--app-surface, #ffffff);
-  box-shadow:
-    0 2px 8px color-mix(in srgb, #111827 8%, transparent),
-    0 18px 48px color-mix(in srgb, #111827 14%, transparent);
-  backdrop-filter: blur(18px);
 }
 
 .automation-create-dropdown .ant-dropdown-menu-item {
@@ -585,13 +541,6 @@
   font-size: 12px;
 }
 
-.automation-editor-modal .ant-modal-content {
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--app-border, #d9d9d9) 62%, transparent);
-  border-radius: 18px;
-  box-shadow: 0 28px 80px color-mix(in srgb, #111827 20%, transparent);
-}
-
 .automation-editor-modal .ant-modal-header {
   margin-bottom: 18px;
 }
@@ -600,40 +549,6 @@
   font-size: 19px;
   font-weight: 620;
   letter-spacing: -0.018em;
-}
-
-.automation-editor-intro {
-  gap: 11px;
-  margin-bottom: 20px;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--app-border, #d9d9d9) 52%, transparent);
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--app-surface, #ffffff) 91%, #7c8797);
-}
-
-.automation-editor-intro-icon {
-  display: inline-flex;
-  width: 34px;
-  height: 34px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border-radius: 10px;
-  color: var(--app-primary, #1677ff);
-  background: color-mix(in srgb, var(--app-primary, #1677ff) 10%, transparent);
-}
-
-.automation-editor-intro > div {
-  display: grid;
-  gap: 2px;
-}
-
-.automation-editor-intro strong {
-  font-size: 13px;
-}
-
-.automation-editor-intro .ant-typography {
-  font-size: 12px;
 }
 
 .automation-editor-form .ant-form-item {
@@ -719,9 +634,9 @@
   justify-content: space-between;
   gap: 18px;
   margin-top: 4px;
-  padding: 13px 14px;
-  border: 1px solid color-mix(in srgb, var(--app-border, #d9d9d9) 58%, transparent);
-  border-radius: 11px;
+  padding: 12px 0;
+  border: 0;
+  border-radius: 0;
 }
 
 .automation-enabled-setting > div {
@@ -735,24 +650,6 @@
 
 .automation-enabled-setting .ant-typography {
   font-size: 12px;
-}
-
-.theme-dark .automation-page {
-  --automation-ink: #f2f3f5;
-  --automation-muted: #9da2aa;
-  --automation-panel: #17191d;
-  --automation-soft: #202329;
-  --automation-create-bg: #f1f2f3;
-  --automation-create-hover: #e7e8ea;
-  --automation-create-text: #17191d;
-}
-
-.theme-dark .automation-create-dropdown .ant-dropdown-menu {
-  border-color: color-mix(in srgb, var(--app-border, #3a3d43) 82%, transparent);
-  background: var(--app-surface, #17191d);
-  box-shadow:
-    0 2px 8px color-mix(in srgb, #000 18%, transparent),
-    0 20px 56px color-mix(in srgb, #000 36%, transparent);
 }
 
 .theme-dark .automation-task-status-dot {
@@ -841,10 +738,6 @@
     max-width: calc(100vw - 20px);
   }
 
-  .automation-editor-modal .ant-modal-content {
-    border-radius: 15px;
-  }
-
   .automation-editor-form .ant-radio-group {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -902,4 +795,9 @@
   .automation-task-list .catalog-item.automation-task-row {
     grid-template-columns: 40px minmax(0, 1fr);
   }
+}
+.automation-editor-modal .ant-modal-body {
+  max-height: calc(100dvh - 180px);
+  overflow-y: auto;
+  scrollbar-gutter: stable;
 }

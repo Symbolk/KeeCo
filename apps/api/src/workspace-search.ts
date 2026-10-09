@@ -5,16 +5,7 @@ import { z } from 'zod';
 const requestSchema = z.object({
   query: z.string().trim().max(120).default(''),
   category: z
-    .enum([
-      'all',
-      'files',
-      'knowledge',
-      'collaborations',
-      'matters',
-      'memory',
-      'capabilities',
-      'other'
-    ])
+    .enum(['all', 'files', 'knowledge', 'sessions', 'matters', 'memory', 'capabilities', 'other'])
     .default('all'),
   offset: z.number().int().min(0).max(2000).default(0)
 });
@@ -132,26 +123,28 @@ const sources: SearchSource[] = [
       SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
   },
   {
-    category: 'collaborations',
+    category: 'sessions',
     sql: `
-      SELECT c.id, 'collaboration'::text AS kind, c.title,
-        COALESCE(m.content, c.purpose) AS excerpt, 'KeeCo 协作'::text AS location,
-        c.updated_at,
-        CASE WHEN strpos(lower(c.title), $3)>0 THEN 'title' ELSE 'content' END AS matched_field
-      FROM collaborations c
+      SELECT s.id, 'session'::text AS kind, s.title,
+        COALESCE(m.content, '') AS excerpt, '会话'::text AS location, s.updated_at,
+        CASE WHEN strpos(lower(s.title), $3)>0 THEN 'title' ELSE 'content' END AS matched_field
+      FROM sessions s
+      JOIN session_memberships member ON member.session_id=s.id AND member.tenant_id=s.tenant_id
+        AND member.principal_type='human' AND member.principal_id=$2 AND member.status='active'
       LEFT JOIN LATERAL (
-        SELECT left(cm.content, 180) AS content
-        FROM collaboration_messages cm
-        WHERE cm.collaboration_id=c.id AND cm.withdrawn_at IS NULL
-          AND $3<>'' AND strpos(lower(cm.content), $3)>0
-        ORDER BY cm.created_at DESC LIMIT 1
+        SELECT left(e.payload->>'text', 180) AS content FROM session_events e
+        WHERE e.session_id=s.id AND $3<>'' AND strpos(lower(e.payload->>'text'), $3)>0
+          AND (e.audience='members' OR (e.audience='editors' AND member.role IN ('owner','editor'))
+            OR (e.audience='owner' AND member.role='owner'))
+          AND (member.history_grant OR COALESCE(member.history_from_input_seq,s.next_input_seq)<=0 OR (
+            CASE WHEN jsonb_typeof(COALESCE(NULLIF(e.payload->'sourceInputSeq','null'::jsonb),e.payload->'inputSeq'))='number'
+              THEN (COALESCE(e.payload->>'sourceInputSeq',e.payload->>'inputSeq'))::numeric
+              ELSE NULL END >= COALESCE(member.history_from_input_seq,s.next_input_seq)))
+        ORDER BY e.seq DESC LIMIT 1
       ) m ON true
-      WHERE c.tenant_id=$1
-        AND EXISTS (SELECT 1 FROM collaboration_participants p
-          WHERE p.collaboration_id=c.id AND p.principal_type='human'
-            AND p.principal_id=$2 AND p.status='active')
-        AND ($3='' OR strpos(lower(c.title || ' ' || c.purpose), $3)>0 OR m.content IS NOT NULL)
-      ORDER BY c.updated_at DESC LIMIT $4 OFFSET $5`
+      WHERE s.tenant_id=$1 AND s.lifecycle<>'tombstoned'
+        AND ($3='' OR strpos(lower(s.title), $3)>0 OR m.content IS NOT NULL)
+      ORDER BY s.updated_at DESC, s.id LIMIT $4 OFFSET $5`
   },
   {
     category: 'matters',
@@ -172,23 +165,13 @@ const sources: SearchSource[] = [
     category: 'memory',
     sql: `
       WITH entries AS (
-        SELECT item_id AS id, 'memory'::text AS kind,
-          COALESCE(content->>'Title', item_id) AS title,
-          left(COALESCE(content->>'Summary', content->>'RawMarkdown', ''), 180) AS excerpt,
-          '我的记忆'::text AS location, updated_at,
-          CASE WHEN strpos(lower(COALESCE(content->>'Title', '')), $3)>0
-            THEN 'title' ELSE 'content' END AS matched_field
-        FROM memory_workbench_items
-        WHERE tenant_id=$1 AND user_id=$2
-          AND ($3='' OR strpos(lower(COALESCE(content->>'Title','') || ' ' ||
-            COALESCE(content->>'Summary','') || ' ' || COALESCE(content->>'RawMarkdown','')), $3)>0)
-        UNION ALL
-        SELECT id, 'core-memory', '我的个人记忆',
-          left(COALESCE(memory->>'text',''), 180), '我的记忆', updated_at,
-          'content'
-        FROM identity_users WHERE tenant_id=$1 AND id=$2
-          AND ($3='' OR strpos(lower(COALESCE(memory->>'text','') || ' ' ||
-            COALESCE(memory->>'private','')), $3)>0)
+        SELECT r.id, 'memory'::text AS kind, r.title, left(coalesce(r.body,''),180) AS excerpt, '个人记忆'::text AS location, r.updated_at,
+          CASE WHEN strpos(lower(r.title),$3)>0 THEN 'title' ELSE 'content' END AS matched_field
+        FROM memory_records r JOIN identity_account_memberships m ON m.account_id=r.owner_account_id AND m.status='linked'
+        JOIN identity_accounts a ON a.id=m.account_id AND a.authentication_mode='account' AND a.status='active'
+        JOIN identity_tenants t ON t.id=m.tenant_id AND t.kind='personal'
+        WHERE m.tenant_id=$1 AND m.user_id=$2 AND r.scope_kind='personal' AND NOT r.deleted
+          AND ($3='' OR strpos(lower(r.title||' '||coalesce(r.body,'')),$3)>0)
       ) SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
   },
   {
@@ -300,14 +283,12 @@ function href(row: SearchRow): string {
       return `/knowledge?scope=${row.scope}&id=${id}`;
     case 'knowledge-document':
       return `/knowledge?scope=${row.scope}&id=${encodeURIComponent(row.parent_id ?? '')}&documentId=${id}`;
-    case 'collaboration':
-      return `/?cid=${id}`;
+    case 'session':
+      return `/session/${id}`;
     case 'matter':
       return `/matter?matterId=${id}`;
     case 'memory':
       return `/memory/personal?itemId=${id}`;
-    case 'core-memory':
-      return '/memory/personal';
     case 'agent':
       return `/market/agent?id=${id}`;
     case 'skill':

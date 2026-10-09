@@ -1,3 +1,48 @@
+/* An empty desktop starts with a single composer centered in the viewport. */
+html .desktop-workspace .os-desktop.os-desktop-guest,
+.os-desktop.os-desktop-guest {
+  background: linear-gradient(135deg, #f8faff, #f0f4fa 55%, #f5f3fa);
+}
+html.theme-dark .desktop-workspace .os-desktop.os-desktop-guest,
+html.theme-dark .os-desktop.os-desktop-guest {
+  background: var(--tlaic-color-bg-layout, #0f172a);
+}
+html .desktop-workspace .os-desktop.os-desktop-guest::before,
+.os-desktop.os-desktop-guest::before {
+  content: none;
+}
+.os-desktop.os-desktop-centered .os-desktop-compose-dock {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  bottom: auto;
+  width: min(840px, calc(100% - 160px));
+  max-width: none;
+  transform: translate(-50%, -50%);
+}
+.os-desktop.os-desktop-centered .os-session-compose {
+  min-height: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  overflow: visible;
+}
+.os-desktop.os-desktop-centered
+  :is(.os-session-compose-heading, .os-capabilities, .os-suggestions) {
+  display: none;
+}
+.os-desktop.os-desktop-centered .os-home-composer {
+  margin: 0;
+}
+@media (max-width: 767px) {
+  .os-desktop.os-desktop-centered .os-desktop-compose-dock {
+    width: calc(100% - 32px);
+  }
+}
+
 /* The OS preference styles the KeeCo application, never the host system chrome. */
 .app-site-shell.app-site-shell-os-desktop {
   height: 100dvh;
@@ -15,22 +60,22 @@
   max-width: none;
 }
 .os-desktop {
-  --os-ink: #16214a;
-  --os-muted: #68789d;
-  --os-accent: #654bfb;
-  --os-line: #ffffffa8;
-  --os-surface: #f8fbffdb;
-  --os-inner: #ffffffab;
-  --os-sidebar: #eef2fb99;
-  --os-selection: #dadfff88;
-  --os-divider: #a6b6d522;
+  --os-ink: var(--tlaic-color-text-heading);
+  --os-muted: var(--tlaic-color-text-secondary);
+  --os-accent: var(--tlaic-color-primary);
+  --os-line: var(--tlaic-color-split);
+  --os-surface: var(--tlaic-color-bg-container);
+  --os-inner: var(--tlaic-color-bg-container);
+  --os-sidebar: var(--tlaic-color-bg-fill);
+  --os-selection: var(--tlaic-color-primary-soft);
+  --os-divider: var(--tlaic-color-split);
   --os-radius: var(--system-card-radius, 16px);
   position: relative;
   isolation: isolate;
   min-height: 100%;
   color: var(--os-ink);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  background: #cee0f7;
+  font-family: var(--tlaic-font-family, 'PingFang SC', sans-serif);
+  background: var(--tlaic-color-bg-layout, #f4f6fa);
   padding-bottom: 32px;
 }
 .os-desktop::before {
@@ -38,9 +83,7 @@
   position: absolute;
   z-index: -1;
   inset: 0;
-  background:
-    linear-gradient(#e9f1ff44, #e2ecff66),
-    url('/desktop/alpine-workspace.png') center center / cover no-repeat;
+  background: var(--tlaic-color-bg-layout, #f4f6fa);
   pointer-events: none;
 }
 .os-desktop * {
@@ -120,7 +163,7 @@
   color: var(--os-ink);
 }
 .os-topbar-actions > :is(a, button):hover {
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
 }
 .os-topbar-actions .os-account {
   background: linear-gradient(145deg, #9474ff, #572df1);
@@ -191,6 +234,9 @@
   font-weight: 650;
   font-size: 14px;
   letter-spacing: 0.01em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .os-card-open {
   margin-left: auto;
@@ -347,9 +393,7 @@
   background: #c5cde538;
 }
 .os-clock {
-  background:
-    linear-gradient(100deg, #f5f7ffed 10%, #f7f9ff28),
-    url('/desktop/alpine-workspace.png') 65% 40% / cover;
+  background: var(--os-surface);
   padding: 22px;
 }
 .os-clock span {
@@ -543,11 +587,6 @@
   letter-spacing: -0.04em;
   margin: 0;
 }
-.os-session-compose-heading p {
-  color: var(--os-muted);
-  font-size: 12px;
-  margin: 10px 0 0;
-}
 .os-caret {
   color: var(--os-accent);
 }
@@ -572,7 +611,6 @@
 .os-home-composer {
   --tlaic-color-bg-container: #ffffffd9;
   --tlaic-color-text: var(--os-ink);
-  --tlaic-color-text-secondary: var(--os-muted);
   margin-bottom: 15px;
 }
 .os-home-composer .agent-input-composer-surface {
@@ -609,7 +647,7 @@
 }
 .os-capabilities button:hover,
 .os-suggestions button:hover {
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   border-color: #b4a7f8;
 }
 .os-suggestions {
@@ -672,17 +710,6 @@
 .os-windows {
   font-family: 'Segoe UI Variable', 'Segoe UI', sans-serif;
 }
-.os-windows::before {
-  background-image: linear-gradient(125deg, #d9ebff55, #9fbffd11), url('/desktop/blue-bloom.png');
-}
-.os-windows .os-desktop-content {
-  padding-left: 106px;
-}
-.os-windows .os-desktop-grid {
-  grid-template-columns: minmax(260px, 1fr) minmax(350px, 1.4fr) minmax(260px, 0.9fr);
-  grid-template-areas: 'files compose clock' 'files compose tasks' 'recent agents market';
-  grid-template-rows: auto auto auto;
-}
 .os-windows .os-files {
   grid-area: files;
 }
@@ -694,7 +721,9 @@
 }
 .os-windows .os-session-compose {
   grid-area: compose;
-  margin-top: -2px;
+  margin-top: 0;
+  padding: 35px 28px 28px;
+  min-height: 365px;
 }
 .os-windows .os-tasks {
   grid-area: tasks;
@@ -705,12 +734,10 @@
 .os-windows .os-market {
   grid-area: market;
 }
-.os-windows .os-agent-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
 .os-windows .os-session-compose-heading {
   justify-content: center;
   text-align: center;
+  margin-bottom: 22px;
 }
 .os-windows .os-orb {
   display: none;
@@ -718,11 +745,11 @@
 .os-windows .os-desktop-shortcuts {
   display: flex;
   flex-direction: column;
-  gap: 26px;
   position: absolute;
-  top: 105px;
   left: 15px;
   width: 72px;
+  top: 20px;
+  gap: 24px;
 }
 .os-desktop-shortcuts a {
   display: flex;
@@ -739,11 +766,7 @@
 }
 /* macOS: layered translucent cards, restrained shadows, rounded inset groups. */
 .os-macos {
-  --os-surface: #f7f9ffd9;
-}
-.os-macos .os-desktop-grid {
-  grid-template-columns: minmax(270px, 1.05fr) minmax(390px, 1.55fr) minmax(255px, 0.9fr);
-  grid-template-areas: 'overview compose market' 'files compose market' 'files agents memory' 'knowledge agents tasks' 'knowledge clock tasks';
+  --os-surface: var(--tlaic-color-bg-container);
 }
 .os-macos .os-files {
   grid-area: files;
@@ -753,8 +776,14 @@
 }
 .os-macos .os-session-compose {
   grid-area: compose;
-  padding: 42px 30px 32px;
-  margin-top: 48px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  overflow: visible;
 }
 .os-macos .os-agents {
   grid-area: agents;
@@ -790,7 +819,7 @@
 .os-android::before {
   background:
     linear-gradient(to bottom, #cbe0fc11 80px, #dfeaffb5 360px, #eaf2ff 900px),
-    url('/desktop/alpine-workspace.png') center top / auto 620px no-repeat;
+    url('/desktop/alpine-lake.png') center top / auto 620px no-repeat;
 }
 .os-ios .os-topbar,
 .os-android .os-topbar {
@@ -843,6 +872,7 @@
   padding: 17px 20px;
   width: 42%;
   flex-shrink: 0;
+  background: #f4f7ffbd;
 }
 .os-ios .os-clock time,
 .os-android .os-clock time {
@@ -868,6 +898,7 @@
 .os-ios .os-session-compose,
 .os-android .os-session-compose {
   grid-column: 1 / -1;
+  padding: 27px 22px;
 }
 .os-ios .os-knowledge,
 .os-android .os-knowledge {
@@ -881,10 +912,6 @@
 .os-android .os-session-compose h1 {
   font-size: 25px;
 }
-.os-ios .os-session-compose,
-.os-android .os-session-compose {
-  padding: 27px 22px;
-}
 .os-mobile-banner {
   display: flex;
   align-items: center;
@@ -894,9 +921,7 @@
   padding: 22px;
   margin-top: 16px;
   color: white !important;
-  background:
-    linear-gradient(100deg, #4563dded, #657dfa60),
-    url('/desktop/alpine-workspace.png') center / cover;
+  background: #4563dd;
   font-size: 17px;
 }
 .os-mobile-banner small {
@@ -934,18 +959,22 @@
 }
 /* iOS grouped tiles use continuous corners and airy inset surfaces. */
 .os-ios {
-  --os-surface: #f8fbffcf;
+  --os-surface: var(--tlaic-color-bg-container);
 }
 .os-ios .os-launcher {
   border: 1px solid #ffffff9c;
   border-radius: 26px;
-  padding: 12px;
   background: #f4f7ffb0;
   backdrop-filter: blur(18px);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  padding: 9px;
 }
 .os-ios .os-launcher > a {
-  border-radius: 20px;
   background: #ffffffca;
+  padding: 11px 6px;
+  gap: 5px;
+  border-radius: 16px;
 }
 .os-ios .os-market-list {
   display: grid;
@@ -966,7 +995,7 @@
 }
 /* Android uses tonal Material surfaces and more pronounced corner geometry. */
 .os-android {
-  --os-surface: #f8faffeb;
+  --os-surface: var(--tlaic-color-bg-container);
   font-family: Roboto, 'Noto Sans', sans-serif;
 }
 .os-android .os-card {
@@ -977,9 +1006,12 @@
 .os-android .os-session-compose {
   grid-row: 1;
   border-radius: 28px;
+  padding: 12px;
+  background: #f8faffed;
 }
 .os-android .os-session-compose-heading {
   margin: 0 0 19px;
+  display: none;
 }
 .os-android .os-session-compose h1 {
   font-size: 21px;
@@ -991,8 +1023,10 @@
 .os-android .os-launcher {
   grid-row: 2;
   border-radius: 28px;
-  padding: 20px 12px;
   background: var(--os-surface);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  padding: 12px 8px;
+  gap: 8px;
 }
 .os-android .os-launcher > a {
   background: transparent;
@@ -1009,9 +1043,9 @@
   border-radius: 15px;
 }
 .os-android .os-launcher .os-app-icon {
-  width: 56px;
-  height: 47px;
   border-radius: 17px;
+  width: 46px;
+  height: 40px;
 }
 .os-android .os-mobile-navigation {
   border-radius: 25px 25px 0 0;
@@ -1144,10 +1178,6 @@
     gap: 17px;
     margin-bottom: 20px;
   }
-  .os-session-compose-heading p {
-    font-size: 12px;
-    line-height: 1.7;
-  }
   .os-orb {
     width: 39px;
     height: 39px;
@@ -1233,21 +1263,15 @@
 }
 /* App color mode remains independent from platform geometry. */
 html.theme-dark .os-desktop {
-  --os-ink: #e7edff;
-  --os-muted: #a6b7d6;
-  --os-accent: #b2a3ff;
-  --os-line: #a0b5e22a;
-  --os-surface: #182438eb;
-  --os-inner: #263550cf;
-  --os-sidebar: #26355099;
-  --os-selection: #423762;
-  --os-divider: #a0b5e22a;
-}
-html.theme-dark .os-desktop::before {
-  background-image: linear-gradient(#0d1725a6, #111c30cb), url('/desktop/alpine-workspace.png');
-}
-html.theme-dark .os-windows::before {
-  background-image: linear-gradient(#0d172580, #111c30b3), url('/desktop/blue-bloom.png');
+  --os-ink: var(--tlaic-color-text-heading);
+  --os-muted: var(--tlaic-color-text-secondary);
+  --os-accent: var(--tlaic-color-primary);
+  --os-line: var(--tlaic-color-split);
+  --os-surface: var(--tlaic-color-bg-container);
+  --os-inner: var(--tlaic-color-bg-container);
+  --os-sidebar: var(--tlaic-color-bg-fill);
+  --os-selection: var(--tlaic-color-primary-soft);
+  --os-divider: var(--tlaic-color-split);
 }
 html.theme-dark .os-brand img {
   filter: brightness(0) invert(1);
@@ -1275,8 +1299,7 @@ html.theme-dark .os-empty button {
   color: #d0c3ff;
 }
 html.theme-dark .os-clock {
-  background-image:
-    linear-gradient(100deg, #182438, #18243877), url('/desktop/alpine-workspace.png');
+  background: var(--os-surface);
 }
 html.theme-dark .os-clock small {
   color: var(--os-muted);
@@ -1326,8 +1349,8 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   height: 18px;
   position: absolute;
   right: 32px;
-  top: -12px;
   z-index: 1;
+  top: 20px;
 }
 .os-macos .os-greeting p {
   font-size: 24px;
@@ -1402,16 +1425,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   font-size: 13px;
   color: var(--os-accent) !important;
 }
-.os-macos .os-session-compose {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
-  backdrop-filter: none;
-  overflow: visible;
-}
 .os-macos .os-session-compose .os-home-composer {
   margin-bottom: 0;
 }
@@ -1447,7 +1460,7 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 }
 .os-windows .os-desktop-content {
   padding-top: 16px;
-  padding-left: 112px;
+  padding-left: 108px;
 }
 .os-windows .os-desktop-grid {
   grid-template-columns: minmax(720px, 3.5fr) minmax(260px, 1fr);
@@ -1482,20 +1495,9 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   gap: 12px;
   align-items: start;
 }
-.os-windows .os-session-compose {
-  margin-top: 0;
-  padding: 35px 28px 28px;
-  min-height: 365px;
-}
-.os-windows .os-session-compose-heading {
-  margin-bottom: 22px;
-}
 .os-windows .os-session-compose h1 {
   font-size: 24px;
   line-height: 1.5;
-}
-.os-windows .os-session-compose-heading p {
-  display: none;
 }
 .os-windows .os-capabilities {
   gap: 6px;
@@ -1550,10 +1552,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 .os-pinned-apps .os-card-content {
   padding-inline: 4px;
 }
-.os-windows .os-desktop-shortcuts {
-  top: 20px;
-  gap: 24px;
-}
 .os-windows .os-column-right .os-tasks {
   min-height: 185px;
 }
@@ -1568,16 +1566,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   gap: 8px;
 }
 /* Compact mobile source compositions retain a light, single input surface. */
-.os-ios .os-launcher {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 7px;
-  padding: 9px;
-}
-.os-ios .os-launcher > a {
-  padding: 11px 6px;
-  gap: 5px;
-  border-radius: 16px;
-}
 .os-ios .os-launcher .os-app-icon {
   width: 34px;
   height: 38px;
@@ -1607,10 +1595,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 .os-ios .os-orb {
   width: 54px;
   height: 54px;
-}
-.os-ios .os-session-compose-heading p {
-  font-size: 10px;
-  margin: 5px 0 0;
 }
 .os-ios .os-capabilities button {
   font-size: 10px;
@@ -1668,13 +1652,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 .os-ios .os-greeting {
   height: 110px;
 }
-.os-android .os-session-compose {
-  padding: 12px;
-  background: #f8faffed;
-}
-.os-android .os-session-compose-heading {
-  display: none;
-}
 .os-android .os-home-composer .agent-home-composer {
   padding: 12px 12px 8px;
   border: 0;
@@ -1711,11 +1688,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   white-space: nowrap;
   font-size: 11px;
 }
-.os-android .os-launcher {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  padding: 12px 8px;
-  gap: 8px;
-}
 .os-android .os-launcher > a,
 .os-android .os-launcher-more {
   padding: 5px 2px;
@@ -1730,10 +1702,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   background: transparent;
   color: inherit;
   cursor: pointer;
-}
-.os-android .os-launcher .os-app-icon {
-  width: 46px;
-  height: 40px;
 }
 .os-android .os-launcher strong {
   font-size: 12px;
@@ -1757,10 +1725,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 .os-android .os-market-list .os-app-icon {
   width: 32px;
   height: 36px;
-}
-.os-ios .os-greeting .os-clock,
-.os-android .os-greeting .os-clock {
-  background: #f4f7ffbd;
 }
 @media (min-width: 768px) and (max-width: 1190px) {
   .os-macos .os-desktop-grid {
@@ -1815,9 +1779,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 .os-windows-lower > .os-card {
   grid-area: auto;
 }
-.os-macos .os-greeting {
-  top: 20px;
-}
 .os-macos .os-market-list > :is(a, button) {
   padding-block: 8px;
 }
@@ -1835,12 +1796,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
 }
 .os-macos .os-column-right .os-memory .os-row-list a {
   min-height: 28px;
-}
-.os-ios::before,
-.os-android::before {
-  background-image:
-    linear-gradient(to bottom, #cbe0fc11 80px, #dfeaffb5 360px, #eaf2ff 900px),
-    url('/desktop/alpine-lake.png');
 }
 /* A narrow desktop window changes layout without changing its operating-system style. */
 @media (max-width: 767px) {
@@ -1899,11 +1854,6 @@ html.theme-dark .os-android .os-mobile-navigation a[aria-current] {
   min-height: 42px;
   padding: 7px 12px;
 }
-.os-card-heading h2 {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .os-card-heading > .system-window-controls {
   margin-left: -5px;
   margin-right: 3px;
@@ -1956,9 +1906,6 @@ html.theme-dark .os-macos .os-session-compose .agent-home-composer {
 .os-macos .os-greeting,
 .os-windows .os-greeting {
   display: none;
-}
-.os-windows .os-desktop-content {
-  padding-left: 108px;
 }
 .os-macos .os-column-center,
 .os-macos .os-column-right {

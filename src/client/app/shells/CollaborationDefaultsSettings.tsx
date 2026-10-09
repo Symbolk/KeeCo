@@ -18,7 +18,7 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth } from '@tlaic/shared/auth';
+import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
 import { AccountWorkContexts } from '../../shared/auth/AccountWorkContexts';
 import { languageOptions, type LanguageCode } from '@tlaic/shared/domain/i18n';
 import {
@@ -305,37 +305,6 @@ export function CollaborationDefaultsSettingsPage() {
           emptyLabel={t('settings.common.noMatches')}
           navHost={settingsNavHost}
           sections={[
-            {
-              id: 'advanced',
-              label: '高级设置',
-              description: '设置任务运行期间追加消息的处理方式。',
-              icon: <Settings size={16} />,
-              keywords: ['消息', '追加', '排队', '立即执行'],
-              content: (
-                <section className="tlaic-appearance-row-panel">
-                  <div className="tlaic-appearance-row">
-                    <div className="tlaic-appearance-row-heading">
-                      <strong>消息追加方式</strong>
-                      <p>保存后对所有会话生效。</p>
-                    </div>
-                    <Select
-                      aria-label="消息追加方式"
-                      value={appendMode}
-                      onChange={setAppendMode}
-                      options={[
-                        { value: 'queue', label: '排队（默认）' },
-                        { value: 'immediate', label: '立即执行' }
-                      ]}
-                      {...settingsSelectPopup}
-                    />
-                  </div>
-                  <p>排队：当前任务结束后处理，消息保留在队列区，可编辑或删除。</p>
-                  <p>
-                    立即执行：消息立即显示在对话中，当前任务继续，在下一次工具调用开始时拼接进上下文。
-                  </p>
-                </section>
-              )
-            },
             {
               id: 'overview',
               label: '主页',
@@ -682,6 +651,37 @@ export function CollaborationDefaultsSettingsPage() {
               )
             },
             {
+              id: 'advanced',
+              label: '高级设置',
+              description: '设置任务运行期间追加消息的处理方式。',
+              icon: <Settings size={16} />,
+              keywords: ['消息', '追加', '排队', '立即执行'],
+              content: (
+                <section className="tlaic-appearance-row-panel">
+                  <div className="tlaic-appearance-row">
+                    <div className="tlaic-appearance-row-heading">
+                      <strong>消息追加方式</strong>
+                      <p>保存后对所有会话生效。</p>
+                    </div>
+                    <Select
+                      aria-label="消息追加方式"
+                      value={appendMode}
+                      onChange={setAppendMode}
+                      options={[
+                        { value: 'queue', label: '排队（默认）' },
+                        { value: 'immediate', label: '立即执行' }
+                      ]}
+                      {...settingsSelectPopup}
+                    />
+                  </div>
+                  <p>排队：当前任务结束后处理，消息保留在队列区，可编辑或删除。</p>
+                  <p>
+                    立即执行：消息立即显示在对话中，当前任务继续，在下一次工具调用开始时拼接进上下文。
+                  </p>
+                </section>
+              )
+            },
+            {
               id: 'about',
               label: '关于',
               description: '查看 KeeCo 版本、产品文档和更新记录。',
@@ -942,9 +942,11 @@ function AppearanceSelectedBadge() {
 }
 
 function SignedOutSettingsHint({ label }: { label: string }) {
+  const { requestLogin } = useAuthChallenge();
   return (
     <div className="app-settings-info">
-      <p className="app-settings-form-lead">未登录。登录后可管理{label}。</p>
+      <p className="app-settings-form-lead">登录后可管理{label}。</p>
+      <Button onClick={() => requestLogin("manual")}>登录 KeeCo</Button>
     </div>
   );
 }

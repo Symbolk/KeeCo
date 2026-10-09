@@ -160,7 +160,6 @@
 .collaboration-experience-active .agent-home-collaboration-header-tab {
   gap: 6px;
   padding-inline: 8px;
-  font-size: 14px;
 }
 .collaboration-experience-active .agent-home-collaboration-header-tabs {
   gap: 12px;
@@ -400,7 +399,6 @@
 }
 .collaboration-overview-card > header > strong,
 .collaboration-overview-card > header > button:first-child {
-  color: var(--coll-ink);
   font-weight: 600;
   font-size: 13px;
 }
@@ -416,7 +414,6 @@
   padding: 0;
   border: 0;
   background: transparent;
-  color: var(--coll-muted);
   font-size: 11px;
   cursor: pointer;
   text-align: left;
@@ -535,7 +532,6 @@
   gap: 4px;
 }
 .collaboration-overview-files strong {
-  font-size: 11px;
   font-weight: 500;
   overflow-wrap: anywhere;
 }
@@ -657,8 +653,6 @@
   color: var(--coll-ink);
 }
 .collaboration-experience-home:not(.agent-home-page-experience) .agent-home-greeting p {
-  color: var(--coll-muted);
-  font-size: 13px;
   line-height: 1.8;
 }
 .collaboration-home-brand {
@@ -739,14 +733,10 @@
   gap: 12px;
 }
 .collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-card {
-  min-height: 108px;
   padding: 16px;
-  border: 0;
-  border-radius: 14px;
   background: color-mix(in srgb, var(--coll-ink) 4%, var(--app-surface));
 }
 .collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-card small {
-  font-size: 11px;
   line-height: 1.6;
 }
 .collaboration-experience-home:not(.agent-home-page-experience)
@@ -784,12 +774,9 @@
   margin-right: 20px;
   border: 0;
   background: transparent;
-  color: var(--coll-muted);
   cursor: pointer;
-  font-size: 11px;
 }
 .collaboration-home-continuation header button[aria-pressed='true'] {
-  color: var(--coll-accent);
   font-weight: 600;
 }
 .collaboration-home-continuation > p {
@@ -808,13 +795,10 @@
 .collaboration-home-task {
   display: grid;
   align-content: space-between;
-  gap: 22px;
-  padding: 18px;
   min-width: 0;
   text-align: left;
   background: color-mix(in srgb, var(--coll-ink) 4%, var(--app-surface));
   border: 0;
-  border-radius: 14px;
   cursor: pointer;
   text-decoration: none;
 }
@@ -868,7 +852,6 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
-  color: var(--coll-accent);
 }
 .collaboration-home-task-title > svg {
   flex-shrink: 0;
@@ -879,8 +862,6 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  color: var(--coll-ink);
-  font-size: 13px;
 }
 .collaboration-home-task-foot {
   display: flex;
@@ -888,8 +869,6 @@
   gap: 10px;
   padding-top: 0;
   border-top: 0;
-  color: var(--coll-muted);
-  font-size: 10px;
 }
 .collaboration-home-task-foot .is-waiting {
   color: var(--tlaic-color-warning, var(--app-warning));
@@ -1263,40 +1242,6 @@
 .matter-capture-intro[data-captured='true'] {
   background: var(--tlaic-color-success-soft, var(--app-surface));
   border-color: var(--tlaic-color-success-border, var(--coll-border));
-}
-
-.collaboration-experience-active .agent-home-memory-document {
-  padding: 0;
-  min-height: 0;
-  background: transparent;
-}
-.collaboration-memory-intro {
-  margin: 16px 0;
-  color: var(--coll-muted);
-  font-size: 12px;
-  line-height: 1.8;
-}
-.collaboration-experience-active .agent-home-memory-editor-surface {
-  padding: 0 14px;
-  background: var(--app-surface-soft, var(--coll-soft));
-  border: 1px solid var(--coll-border);
-  border-radius: 12px;
-}
-.collaboration-experience-active .agent-home-memory-editor-surface.is-editing {
-  background: var(--app-surface);
-  border-color: color-mix(in srgb, var(--coll-accent) 36%, var(--coll-border));
-}
-.collaboration-experience-active .agent-home-memory-prosemirror {
-  padding: 18px 0 30px;
-  font-size: 13px;
-  line-height: 1.9;
-}
-.collaboration-experience-active .agent-home-memory-toolbar {
-  background: var(--app-surface);
-}
-.collaboration-experience-active .agent-home-memory-empty-action {
-  color: var(--coll-accent);
-  font-size: 12px;
 }
 
 @container app-content (max-width: 560px) {

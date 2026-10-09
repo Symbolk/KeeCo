@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 12 — the model-catalog write surface over the
 // assembled stack, with a locally spun mock OpenAI-style provider:
 //

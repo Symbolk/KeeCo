@@ -1,6 +1,5 @@
 .plugin-market-page {
-  display: grid;
-  gap: 18px;
+  min-width: 0;
 }
 
 .plugin-lifecycle-surface {
@@ -25,6 +24,7 @@
 }
 
 .plugin-install-card .ant-form {
+  max-width: 840px;
   margin-bottom: 8px;
 }
 
@@ -50,7 +50,6 @@
 
 .plugin-package-card {
   width: 100%;
-  border-radius: 12px;
 }
 
 .plugin-package-card__header {
@@ -63,14 +62,14 @@
   flex-shrink: 0;
 }
 
-.plugin-package-card > .ant-card-body {
+.plugin-package-card {
   display: grid;
   gap: 14px;
-  padding: 18px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--app-border-soft);
 }
 
 @media (max-width: 720px) {
-  .plugin-lifecycle-heading,
   .plugin-package-card__header {
     align-items: stretch;
     flex-direction: column;
@@ -80,4 +79,52 @@
     align-items: stretch;
     flex-direction: column;
   }
+}
+
+.plugin-install-card {
+  display: grid;
+  gap: 12px;
+  padding-block: 12px 20px;
+  border-bottom: 1px solid var(--app-border-soft);
+}
+
+.plugin-lifecycle-heading h3.ant-typography,
+.harness-lifecycle-panel h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.harness-lifecycle-panel {
+  overflow-x: auto;
+}
+
+.harness-lifecycle-panel > p {
+  color: var(--app-text-secondary);
+}
+
+.harness-lifecycle-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+
+.harness-lifecycle-table th,
+.harness-lifecycle-table td {
+  padding: 12px;
+  border-bottom: 1px solid var(--app-border-soft);
+  overflow-wrap: anywhere;
+}
+
+.plugin-install-card > .ant-btn {
+  justify-self: start;
+}
+
+.plugin-lifecycle-heading > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.plugin-lifecycle-heading > .ant-btn {
+  flex-shrink: 0;
 }

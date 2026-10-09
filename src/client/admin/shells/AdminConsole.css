@@ -131,7 +131,7 @@ body,
   padding: 0 12px;
   color: var(--admin-color-text-tertiary, #94a3b8);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
   line-height: 1.2;
 }
 
@@ -149,7 +149,7 @@ body,
   padding: 0 12px;
   color: var(--admin-ui-heading);
   font-size: 14px;
-  font-weight: 720;
+  font-weight: 600;
   text-decoration: none;
   border: 1px solid transparent;
   border-radius: 8px;
@@ -368,7 +368,7 @@ body,
   min-width: 0;
   color: var(--admin-ui-muted);
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -407,7 +407,7 @@ body,
   padding-inline: 9px 11px;
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 720;
+  font-weight: 600;
   border-radius: 8px;
 }
 
@@ -454,7 +454,7 @@ body,
 .admin-console-search-option-label {
   overflow: hidden;
   font-size: 13px;
-  font-weight: 720;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -499,7 +499,7 @@ body,
   border: 0;
   border-radius: 0;
   font-size: 13px;
-  font-weight: 720;
+  font-weight: 600;
   white-space: nowrap;
   box-shadow: none;
   transition: color 160ms ease;

@@ -175,15 +175,15 @@ function ProviderBindingRow({
         canManage
           ? bound
             ? [
-                <Button key="edit" size="small" onClick={onEdit}>
+                <Button key="edit" size="small" type="text" onClick={onEdit}>
                   {t('settings.enterprise.providerEdit')}
                 </Button>,
-                <Button key="unbind" size="small" danger onClick={handleUnbind}>
+                <Button key="unbind" size="small" type="text" danger onClick={handleUnbind}>
                   {t('settings.enterprise.unbind')}
                 </Button>
               ]
             : [
-                <Button key="bind" size="small" type="primary" onClick={onEdit}>
+                <Button key="bind" size="small" type="text" onClick={onEdit}>
                   {t('settings.enterprise.providerBindNow')}
                 </Button>
               ]
@@ -232,7 +232,7 @@ function EmailDomainsCard({ canManage }: { canManage: boolean }) {
               actions={
                 canManage
                   ? [
-                      <Button key="edit" size="small" onClick={() => setEditing(true)}>
+                      <Button key="edit" size="small" type="text" onClick={() => setEditing(true)}>
                         {t('settings.enterprise.emailDomainsEdit')}
                       </Button>
                     ]

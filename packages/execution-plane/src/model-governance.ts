@@ -19,7 +19,7 @@ import type { UsageMeter, UsageRecorder } from '@keeco/usage';
 /** The durable attempt key cannot change until historical usage rows are remapped. */
 export function governedModelRequestId(request: ModelGenerateRequest): string {
   const attemptId = request.invocation?.attemptId;
-  if (!attemptId) return newEntityId();
+  if (!attemptId) return request.auditRequestId ?? newEntityId();
   const recovery = request.recoveryAttempt;
   return Number.isSafeInteger(recovery) && Number(recovery) > 0
     ? `attempt:${attemptId}:recovery:${recovery}`
@@ -219,13 +219,13 @@ export function createGovernedDispatchModelClient(
       // The migrated legacy catalog uses 0 for "no rpm limit"; keeco's
       // schema reserves null for that. Both mean "do not enforce" —
       // enforcing 0 would refuse every call.
-      if (binding.provider.rpmLimit === null || binding.provider.rpmLimit < 1) return;
-      await quotaGuard.enforceRequest({
-        tenantId: binding.model.tenantId,
-        subject: `provider:${binding.provider.id}:rpm`,
-        limit: binding.provider.rpmLimit,
-        windowMs: 60_000
-      });
+      if (binding.provider.rpmLimit !== null && binding.provider.rpmLimit >= 1)
+        await quotaGuard.enforceRequest({
+          tenantId: binding.model.tenantId,
+          subject: `provider:${binding.provider.id}:rpm`,
+          limit: binding.provider.rpmLimit,
+          windowMs: 60_000
+        });
       await enforceTpmGate(quotaGuard, binding, options.onError);
       // P12/B04: the same pre-call refusal shape over the provider's daily
       // spend window (micro-units of the pricing currency).
@@ -304,13 +304,13 @@ export function createGovernedAdHocModelCall(
   return createAdHocModelCall({
     ...options,
     onQuota: async (binding) => {
-      if (binding.provider.rpmLimit === null || binding.provider.rpmLimit < 1) return;
-      await options.quotaGuard.enforceRequest({
-        tenantId: binding.model.tenantId,
-        subject: `provider:${binding.provider.id}:rpm`,
-        limit: binding.provider.rpmLimit,
-        windowMs: 60_000
-      });
+      if (binding.provider.rpmLimit !== null && binding.provider.rpmLimit >= 1)
+        await options.quotaGuard.enforceRequest({
+          tenantId: binding.model.tenantId,
+          subject: `provider:${binding.provider.id}:rpm`,
+          limit: binding.provider.rpmLimit,
+          windowMs: 60_000
+        });
       await enforceTpmGate(options.quotaGuard, binding, options.onError);
       // P12/B04: the same pre-call spend refusal the dispatch path applies.
       await enforceSpendGate(options.quotaGuard, binding, options.onError);

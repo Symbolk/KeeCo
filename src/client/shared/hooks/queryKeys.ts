@@ -219,29 +219,6 @@ export const queryKeys = {
     all: ['self', 'notifications'] as const,
     list: (params?: unknown) => ['self', 'notifications', params ?? 'latest'] as const
   },
-  selfCoreMemory: {
-    document: ['self', 'coreMemory'] as const
-  },
-  memoryWorkbench: {
-    all: ['tenant', 'memoryWorkbench'] as const,
-    items: (filters?: unknown) => ['tenant', 'memoryWorkbench', 'items', filters ?? 'all'] as const,
-    item: (id: string) => ['tenant', 'memoryWorkbench', 'items', id] as const,
-    graph: (filters?: unknown) => ['tenant', 'memoryWorkbench', 'graph', filters ?? 'all'] as const,
-    pluginHealth: ['tenant', 'memoryWorkbench', 'plugin', 'health'] as const,
-    pluginSessions: (pluginId?: string) =>
-      ['tenant', 'memoryWorkbench', 'plugin', 'sessions', pluginId ?? 'default'] as const,
-    pluginFiles: (pluginId?: string, uri?: string) =>
-      [
-        'tenant',
-        'memoryWorkbench',
-        'plugin',
-        'files',
-        pluginId ?? 'default',
-        uri ?? 'root'
-      ] as const,
-    pluginFile: (pluginId: string | undefined, uri: string) =>
-      ['tenant', 'memoryWorkbench', 'plugin', 'file', pluginId ?? 'default', uri] as const
-  },
   automation: {
     all: ['tenant', 'automation'] as const,
     tasks: () => ['tenant', 'automation', 'tasks'] as const,

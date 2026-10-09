@@ -20,7 +20,7 @@
   padding: 3px 8px;
   color: var(--global-tag-text);
   font-size: 12px;
-  font-weight: 740;
+  font-weight: 600;
   line-height: 1.2;
   vertical-align: middle;
   background: var(--global-tag-bg);
@@ -65,7 +65,7 @@
 .global-tag-fallback-mark {
   color: #ffffff;
   font-size: 9px;
-  font-weight: 820;
+  font-weight: 600;
   background: var(--global-tag-accent);
 }
 
@@ -81,7 +81,7 @@
   padding: 0 4px;
   color: #ffffff;
   font-size: 9px;
-  font-weight: 850;
+  font-weight: 600;
   line-height: 1;
   background: var(--global-tag-accent);
   border: 1px solid var(--admin-color-bg-container, #ffffff);
@@ -132,7 +132,7 @@
   min-width: 14px;
   height: 14px;
   margin-inline-start: 1px;
-  color: color-mix(in srgb, var(--global-tag-accent, #7c3aed) 66%, #64748b);
+  color: color-mix(in srgb, var(--global-tag-accent, #7c3aed) 66%, var(--tlaic-color-text-secondary, #64748b));
   background: transparent;
   border: 0;
   border-radius: 4px;
@@ -140,7 +140,7 @@
 
 .global-tag-select-token .ant-tag-close-icon:hover {
   color: var(--global-tag-accent, #7c3aed);
-  background: color-mix(in srgb, var(--global-tag-accent, #7c3aed) 12%, #ffffff);
+  background: color-mix(in srgb, var(--global-tag-accent, #7c3aed) 12%, var(--tlaic-color-bg-container, #ffffff));
 }
 
 .global-tag-select-option {
@@ -173,7 +173,7 @@
   overflow: hidden;
   color: var(--admin-color-text-body, #334155);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }

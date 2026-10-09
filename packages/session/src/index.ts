@@ -9,6 +9,7 @@ export * from './service.js';
 export * from './run-projection.js';
 export * from './events.js';
 export * from './projection.js';
+export * from './item-evidence.js';
 export * from './context.js';
 export * from './goal-continuation.js';
 export * from './delegation.js';

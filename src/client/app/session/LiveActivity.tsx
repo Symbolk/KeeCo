@@ -103,7 +103,7 @@ export function liveLabel(live: LiveActivity): { label: string } {
   }
 }
 
-function runtimeInfo(items: readonly SessionItemView[], runIds: readonly string[]) {
+export function turnRuntimeInfo(items: readonly SessionItemView[], runIds: readonly string[]) {
   let modelName: string | undefined;
   let tokens: number | undefined;
   for (const item of items) {
@@ -153,7 +153,7 @@ export function TurnLiveStatus({
   useEffect(() => setChangedAt(Date.now()), [progress]);
   const stalled = live.kind === 'reply' && now - changedAt >= REPLY_STALL_MS;
   const { label } = stalled ? { label: '正在准备下一步' } : liveLabel(live);
-  const { modelName, tokens } = runtimeInfo(
+  const { modelName, tokens } = turnRuntimeInfo(
     items,
     runIds ?? (state.session?.mainRunId ? [state.session.mainRunId] : [])
   );

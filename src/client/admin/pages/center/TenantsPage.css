@@ -4,7 +4,7 @@
 
 .tenant-workspace-avatar.ant-avatar {
   color: var(--tenant-health-color, var(--admin-ui-blue));
-  font-weight: 860;
+  font-weight: 600;
   background: color-mix(
     in srgb,
     var(--tenant-health-color, var(--admin-ui-blue)) 12%,
@@ -46,7 +46,7 @@
   gap: 6px;
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 720;
+  font-weight: 600;
 }
 
 .tenant-workspace-resource span {
@@ -70,7 +70,7 @@
 .tenant-risk-score span {
   color: var(--admin-ui-heading);
   font-size: 12px;
-  font-weight: 820;
+  font-weight: 600;
   text-align: right;
 }
 
@@ -131,7 +131,7 @@
 .tenant-quota-delta-header {
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   background: var(--admin-color-bg-fill);
   border-bottom: 1px solid var(--admin-color-border, #dfe8f6);
 }
@@ -145,7 +145,7 @@
   overflow: hidden;
   color: var(--admin-ui-heading);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -159,7 +159,7 @@
 .tenant-freeze-impact strong {
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .tenant-freeze-impact-grid {
@@ -181,7 +181,7 @@
 .tenant-freeze-impact-grid small {
   color: var(--admin-color-text-secondary);
   font-size: 11px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .tenant-freeze-impact-grid b {
@@ -189,7 +189,7 @@
   overflow: hidden;
   color: var(--admin-ui-heading);
   font-size: 12px;
-  font-weight: 820;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -218,7 +218,7 @@
 .tenant-drawer-identity strong {
   color: var(--admin-ui-heading);
   font-size: 16px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .tenant-drawer-facts,
@@ -639,14 +639,25 @@
 }
 
 .theme-dark .tenants-page .tenant-stat-card,
+
 .theme-dark .tenants-page .tenant-detail-panel,
+
 .theme-dark .tenants-page .tenant-quota-card,
+
 .theme-dark .tenants-page .tenant-activity-item,
-.theme-dark .tenants-page .tenant-analysis-card,
-.theme-dark .tenants-page .panel {
+
+.theme-dark .tenants-page .tenant-analysis-card {
   background: var(--admin-color-bg-container) !important;
   border-color: var(--admin-color-border) !important;
   color: var(--admin-color-text-body);
+}
+
+
+.theme-dark .tenants-page .panel {
+  background: transparent;
+  color: var(--admin-color-text-body);
+  border: 0;
+  border-radius: 0;
 }
 
 .theme-dark .tenants-page small,

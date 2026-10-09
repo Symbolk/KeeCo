@@ -19,7 +19,7 @@ import { toolIcon } from './zcode/ToolSummaryRow';
 interface InteractionDockProps {
   questions: SessionItemView[];
   approvals: ApprovalRequest[];
-  onAnswer: (item: SessionItemView, answer: string) => void | Promise<void>;
+  onAnswer: (answers: { item: SessionItemView; answer: string }[]) => void | Promise<void>;
   onDecideApproval: (
     request: ApprovalRequest,
     decision: 'approved' | 'rejected'
@@ -166,7 +166,9 @@ function QuestionPage({
   error,
   draft,
   onDraftChange,
-  onRespond
+  onRespond,
+  canSubmit,
+  total
 }: {
   question: SessionItemView;
   pager: JSX.Element | null;
@@ -174,12 +176,13 @@ function QuestionPage({
   error?: string;
   draft: string;
   onDraftChange: (draft: string) => void;
-  onRespond: (answer: string) => void;
+  onRespond: () => void;
+  canSubmit: boolean;
+  total: number;
 }): JSX.Element {
   const payload = (
     question.payload && typeof question.payload === 'object' ? question.payload : {}
   ) as { question?: string; reason?: string; options?: string[] | null };
-  const text = draft.trim();
   const options = payload.options ?? [];
   return (
     <article className="sess-dock-page" data-kind="question" aria-label="待回应问题">
@@ -202,7 +205,8 @@ function QuestionPage({
               type="button"
               className="sess-dock-option"
               disabled={busy}
-              onClick={() => onRespond(option)}
+              aria-pressed={draft === option}
+              onClick={() => onDraftChange(option)}
             >
               <span className="sess-dock-option-index" aria-hidden>
                 {index + 1}
@@ -221,17 +225,18 @@ function QuestionPage({
           disabled={busy}
           onChange={(event) => onDraftChange(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key === 'Enter' && !event.nativeEvent.isComposing && text) onRespond(text);
+            if (event.key === 'Enter' && !event.nativeEvent.isComposing && canSubmit && total === 1)
+              onRespond();
           }}
         />
         <button
           type="button"
           className="sess-dock-button"
           data-variant="primary"
-          disabled={busy || !text}
-          onClick={() => onRespond(text)}
+          disabled={busy || !canSubmit}
+          onClick={onRespond}
         >
-          回答
+          {total > 1 ? '提交全部回答' : '回答'}
         </button>
       </div>
       {error ? (
@@ -273,6 +278,27 @@ export default function InteractionDock({
     setDirection(delta > 0 ? 'next' : 'prev');
     setFocusKey(next.key);
   };
+  const questionGroup =
+    current.kind === 'question'
+      ? questions.filter((item) => {
+          const payload = item.payload as { askedByRun?: string; sourceInputSeq?: number } | null;
+          const active = current.item.payload as {
+            askedByRun?: string;
+            sourceInputSeq?: number;
+          } | null;
+          return (
+            item.itemId === current.item.itemId ||
+            (!!active?.askedByRun &&
+              payload?.askedByRun === active.askedByRun &&
+              payload?.sourceInputSeq === active.sourceInputSeq)
+          );
+        })
+      : [];
+  const groupKey = questionGroup
+    .map((item) => item.itemId)
+    .sort()
+    .join('|');
+  const canSubmit = questionGroup.every((item) => !!drafts[item.itemId]?.trim());
   const pager = <Pager index={index} total={entries.length} onMove={move} />;
   return (
     <section className="sess-dock" aria-label="待你处理" data-direction={direction}>
@@ -296,12 +322,21 @@ export default function InteractionDock({
           key={current.key}
           question={current.item}
           pager={pager}
-          busy={!!pending[current.key]}
-          error={errors[current.key]}
+          busy={!!pending[groupKey]}
+          error={errors[groupKey]}
+          total={questionGroup.length}
+          canSubmit={canSubmit}
           draft={drafts[current.key] ?? ''}
           onDraftChange={(draft) => setDrafts((prior) => ({ ...prior, [current.key]: draft }))}
-          onRespond={(answer) =>
-            void run(current.key, () => onAnswer(current.item, answer), '回应未发送，请重试。')
+          onRespond={() =>
+            void run(
+              groupKey,
+              () =>
+                onAnswer(
+                  questionGroup.map((item) => ({ item, answer: drafts[item.itemId]!.trim() }))
+                ),
+              '回应未发送，请重试。'
+            )
           }
         />
       )}

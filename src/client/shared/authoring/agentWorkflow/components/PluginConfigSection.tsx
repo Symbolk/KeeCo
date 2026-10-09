@@ -490,6 +490,7 @@ export function PluginConfigSection({
       return (
         <div className="agent-plugin-actions">
           <Button
+            type="text"
             size={size}
             disabled={disabled}
             icon={<Compass size={14} />}
@@ -503,6 +504,7 @@ export function PluginConfigSection({
     return (
       <div className="agent-plugin-actions">
         <Button
+          type="text"
           size={size}
           disabled={disabled}
           icon={<Code2 size={14} />}
@@ -511,6 +513,7 @@ export function PluginConfigSection({
           自建技能
         </Button>
         <Button
+          type="text"
           size={size}
           disabled={disabled}
           icon={<Compass size={14} />}
@@ -526,8 +529,7 @@ export function PluginConfigSection({
     const projects = kind === 'plugin' ? allPluginProjects : skillProjects;
     const Icon = kind === 'plugin' ? Puzzle : Sparkles;
     const title = kind === 'plugin' ? '插件' : '技能';
-    const description =
-      kind === 'plugin' ? '让智能体调用外部插件来实现复杂功能' : '为智能体提供专项技能指令';
+    const description = kind === 'plugin' ? '选择可调用的工具与外部服务' : '选择可复用的技能指令';
     if (layout === 'compact') {
       return (
         <div className="agent-plugin-compact-row" key={kind}>
@@ -562,7 +564,7 @@ export function PluginConfigSection({
           <Icon size={16} />
         </span>
         <div className="agent-plugin-row-copy">
-          <strong>{kind === 'plugin' ? '添加插件' : '添加技能'}</strong>
+          <strong>{title}</strong>
           <Text type="secondary">{description}</Text>
           {renderSelected(kind, projects)}
         </div>
@@ -594,8 +596,8 @@ export function PluginConfigSection({
             <GitBranch size={16} />
           </span>
           <div className="agent-plugin-row-copy">
-            <strong>添加工作流</strong>
-            <Text type="secondary">让智能体调用工作流实现复杂功能，仅支持添加 1 个</Text>
+            <strong>工作流</strong>
+            <Text type="secondary">最多关联 1 个工作流</Text>
             {selectedWorkflowId ? (
               <Space wrap size={[6, 6]} className="agent-plugin-selected">
                 <Tag closable={!disabled && !workflowMutationPending} onClose={clearWorkflow}>
@@ -605,6 +607,7 @@ export function PluginConfigSection({
             ) : null}
           </div>
           <Button
+            type="text"
             disabled={disabled || workflowMutationPending}
             icon={<GitBranch size={14} />}
             onClick={() => setWorkflowPickerOpen(true)}
@@ -630,11 +633,10 @@ export function PluginConfigSection({
         </span>
         <div className="agent-plugin-row-copy">
           <strong>插件组合</strong>
-          <Text type="secondary">
-            决定智能体发布时使用哪些插件，并查看哪些扩展可在运行时按需接入。
-          </Text>
+          <Text type="secondary">配置发布时的插件与按需扩展。</Text>
         </div>
         <Button
+          type="text"
           ref={marketComposerTrigger}
           disabled={disabled || !currentAgentId}
           icon={<Compass size={14} />}

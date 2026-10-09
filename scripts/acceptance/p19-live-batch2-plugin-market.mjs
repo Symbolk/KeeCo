@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 2 — Plugin Market live verification. Logs in with
 // the development system administrator against the assembled stack and
 // asserts every endpoint of the ported surface answers its deterministic

@@ -2,7 +2,6 @@ import {
   Alert,
   App,
   Button,
-  Card,
   Col,
   Collapse,
   Form,
@@ -164,7 +163,7 @@ export function ExternalWorkflowImportForm({ tenantId }: { tenantId: string }) {
   }
 
   return (
-    <Card className="agent-create-card" variant="borderless">
+    <div className="workflow-import-form">
       <Form<ImportWorkflowValues>
         form={form}
         layout="vertical"
@@ -251,7 +250,7 @@ export function ExternalWorkflowImportForm({ tenantId }: { tenantId: string }) {
           </Button>
         </div>
       </Form>
-    </Card>
+    </div>
   );
 }
 

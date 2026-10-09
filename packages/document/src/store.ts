@@ -60,6 +60,18 @@ export interface DocumentStore {
     documentId: string,
     version: number
   ): Promise<DocumentRevisionMetadata>;
+  /** Optional batch capability: positional exact-version metadata, including duplicates.
+   * Any missing/invalid source rejects the whole read; never returns partial evidence. */
+  readRevisionMetadataMany?(
+    actor: DocumentActor,
+    references: readonly { documentId: string; version: number }[]
+  ): Promise<DocumentRevisionMetadata[]>;
+  /** Current committed heads, in request order (including duplicates), without content bytes.
+   * A missing or invalid source rejects the whole batch. Not a write authorization or CAS token. */
+  readCurrentMetadataMany?(
+    actor: DocumentActor,
+    documentIds: readonly string[]
+  ): Promise<DocumentRevisionMetadata[]>;
   /**
    * Legacy CommitBatch: atomically applies one CAS revision, proposal changes
    * and the unique idempotency receipt. Replay with the same key and digest

@@ -152,7 +152,7 @@ describe('AgentObservabilityPage', () => {
     expect(screen.getAllByText('运行版本').length).toBeGreaterThan(0);
     expect(screen.getByText('exec-failed-1').tagName).toBe('CODE');
     expect(screen.queryByRole('link', { name: 'exec-failed-1' })).toBeNull();
-    expect(screen.getByText(/不代表智能体执行/)).toBeTruthy();
+    expect(screen.getByText(/仅统计独立工作流执行/)).toBeTruthy();
     expect(
       screen.queryByText(/Execution|RuntimeRevision|dead_letter|model_provider_timeout|Trace/)
     ).toBeNull();

@@ -96,20 +96,29 @@
   font-size: 13px;
   background: rgba(0, 0, 0, 0.45);
   border-radius: inherit;
-  cursor: pointer;
   opacity: 0;
   transition: opacity 0.2s ease;
 }
 
 .branding-asset-thumb:hover .branding-asset-thumb-mask,
-.branding-asset-thumb-mask:focus-visible {
+.branding-asset-thumb:focus-within .branding-asset-thumb-mask {
   opacity: 1;
 }
 
-.branding-asset-thumb-mask.is-disabled {
-  pointer-events: none;
+.branding-asset-thumb-mask .ant-upload-wrapper,
+.branding-asset-thumb-mask .ant-btn {
+  color: inherit;
 }
 
-.branding-asset-thumb-mask .lucide-eye {
-  cursor: zoom-in;
+.branding-asset-thumb-mask .ant-btn:hover:not(:disabled) {
+  color: inherit;
+  background: rgb(255 255 255 / 16%);
+}
+
+@media (hover: none) {
+  .branding-asset-thumb-mask {
+    inset-block-start: auto;
+    min-height: 40px;
+    opacity: 1;
+  }
 }

@@ -330,6 +330,15 @@ export class AccountIdentityService {
       return rows.rows[0]?.id ?? null;
     });
   }
+
+  /** Revalidate independent account proof without requiring a current enterprise or personal space. */
+  authorizeAccount(source: AccountAuthentication): Promise<string> {
+    return this.run(async () => {
+      const account = await readAuthenticatedAccount(this.pool, source);
+      if (!account) throw new AccountIdentityError('account_unavailable');
+      return account.account_id;
+    });
+  }
   logout(token: string): Promise<void> {
     return this.run(async () => {
       await this.pool.query(

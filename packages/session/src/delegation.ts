@@ -339,6 +339,15 @@ export interface SessionDelegationStore {
     followUpRequested?: boolean
   ): Promise<'answered' | 'replay' | 'answer_conflict' | 'not_found' | 'permission_denied'>;
 
+  answerQuestions(
+    scope: SessionTenantScope,
+    sessionId: string,
+    answers: readonly { questionId: string; answer: unknown }[],
+    actor: { type: PrincipalType; id: string },
+    now: Date,
+    followUpRequested?: boolean
+  ): Promise<'answered' | 'replay' | 'answer_conflict' | 'not_found' | 'permission_denied'>;
+
   setFollowUpInput(
     scope: SessionTenantScope,
     sessionId: string,
@@ -1067,6 +1076,29 @@ export class SessionDelegation {
     questionId: string,
     input: { answer: unknown; followUp?: boolean }
   ): Promise<AnswerResult> {
+    return this.answerBatch(
+      scope,
+      actor,
+      sessionId,
+      [{ questionId, answer: input.answer }],
+      input.followUp
+    );
+  }
+
+  async answerBatch(
+    scope: SessionTenantScope & { workspaceId: string },
+    actor: SessionActorRef,
+    sessionId: string,
+    answers: readonly { questionId: string; answer: unknown }[],
+    followUp = true
+  ): Promise<AnswerResult> {
+    if (
+      !answers.length ||
+      answers.length > 50 ||
+      new Set(answers.map((a) => a.questionId)).size !== answers.length
+    )
+      return { outcome: 'invalid_answer', message: '请一次提交所有问题的回答，问题不能重复。' };
+    const records: SessionQuestionRecord[] = [];
     const memberships = await this.store.listMemberships(scope, sessionId);
     const role = effectiveRole(memberships, actor.type, actor.id);
     if (!role || !roleAllows(role, 'interaction.respond')) {
@@ -1074,33 +1106,43 @@ export class SessionDelegation {
     }
     const session = await this.store.getSession(scope, sessionId);
     const position = session ? readingPositionOf(session, memberships, actor.type, actor.id) : null;
-    const question = await this.delegations.getQuestion(scope, sessionId, questionId);
-    if (!question) return { outcome: 'not_found', message: '问题不存在。' };
-    if (!position || !contentVisible(position, 'members', question.sourceInputSeq ?? null))
-      return { outcome: 'permission_denied', message: '无权访问问题来源。' };
-    if (
-      !roleAllows(role, 'input.submit') &&
-      (typeof input.answer !== 'string' || !question.options?.includes(input.answer))
-    )
-      return { outcome: 'invalid_answer', message: '当前权限仅允许选择问题预设的选项。' };
-    if (question.options !== null) {
-      // Options are suggestions for members who may submit conversation input.
-      // The composer also offers a free-text answer; reviewer-only members
-      // remain restricted to the exact choices by the permission gate above
-      // and the transactional store check.
-      const valid = typeof input.answer === 'string' && input.answer.trim().length > 0;
-      if (!valid) {
-        return { outcome: 'invalid_answer', message: '请选择一个选项或输入补充回答。' };
+    for (const { questionId, answer } of answers) {
+      const question = await this.delegations.getQuestion(scope, sessionId, questionId);
+      if (!question) return { outcome: 'not_found', message: '问题不存在。' };
+      if (!position || !contentVisible(position, 'members', question.sourceInputSeq ?? null))
+        return { outcome: 'permission_denied', message: '无权访问问题来源。' };
+      if (
+        !roleAllows(role, 'input.submit') &&
+        (typeof answer !== 'string' || !question.options?.includes(answer))
+      )
+        return { outcome: 'invalid_answer', message: '当前权限仅允许选择问题预设的选项。' };
+      if (question.options !== null) {
+        // Options are suggestions for members who may submit conversation input.
+        // The composer also offers a free-text answer; reviewer-only members
+        // remain restricted to the exact choices by the permission gate above
+        // and the transactional store check.
+        const valid = typeof answer === 'string' && answer.trim().length > 0;
+        if (!valid) {
+          return { outcome: 'invalid_answer', message: '请选择一个选项或输入补充回答。' };
+        }
       }
+      records.push(question);
     }
-    const outcome = await this.delegations.answerQuestion(
+    const first = records[0]!;
+    if (
+      records.some(
+        (q) => q.askedByRun !== first.askedByRun || q.sourceInputSeq !== first.sourceInputSeq
+      ) ||
+      (records.length > 1 && !first.askedByRun)
+    )
+      return { outcome: 'invalid_answer', message: '请分别提交不同请求的问题。' };
+    const outcome = await this.delegations.answerQuestions(
       scope,
       sessionId,
-      questionId,
-      input.answer,
+      answers,
       { type: actor.type, id: actor.id },
       this.now(),
-      input.followUp !== false
+      followUp
     );
     if (outcome === 'not_found') return { outcome: 'not_found', message: '问题不存在。' };
     if (outcome === 'permission_denied')
@@ -1108,11 +1150,13 @@ export class SessionDelegation {
     if (outcome === 'answer_conflict') {
       return { outcome: 'answer_conflict', message: '该问题已绑定不同回答。' };
     }
-    const current = await this.delegations.getQuestion(scope, sessionId, questionId);
-    const followUpInputId = current ? await this.applyQuestionAnswer(scope, current) : null;
-    // First-answer binding: the store already recorded this exact answer —
-    // the identical re-answer replays (DC03), never rebinds.
-    const answered = await this.delegations.getQuestion(scope, sessionId, questionId);
+    let followUpInputId: string | null = null;
+    for (const { questionId } of answers) {
+      const current = await this.delegations.getQuestion(scope, sessionId, questionId);
+      if (current)
+        followUpInputId = (await this.applyQuestionAnswer(scope, current)) ?? followUpInputId;
+    }
+    const answered = await this.delegations.getQuestion(scope, sessionId, first.questionId);
     return outcome === 'replay'
       ? { outcome: 'replay', question: answered! }
       : { outcome: 'answered', question: answered!, followUpInputId };
@@ -1134,17 +1178,6 @@ export class SessionDelegation {
     const sessionId = question.sessionId;
     const questionId = question.questionId;
     if (!question.answerEffectsPending) return question.followUpInputId;
-    if (
-      question.followUpRequested &&
-      !question.followUpInputId &&
-      this.now().getTime() - question.answeredAt.getTime() >= 5 * 60_000
-    ) {
-      await this.refuseFollowUp(scope, sessionId, questionId, {
-        reason: 'follow_up_deadline',
-        message: '回答已记录，续行重试超过期限，可继续提交新输入。'
-      });
-      return null;
-    }
     // Back off before attempting effects, including when a process dies here.
     await this.delegations.markQuestionEffects(
       scope,
@@ -1195,12 +1228,38 @@ export class SessionDelegation {
     await this.dispatchJoinUnblocked(scope, sessionId);
     let followUpInputId = question.followUpInputId;
     if (question.followUpRequested === true && followUpInputId === null) {
+      const sameGroup = (q: SessionQuestionRecord) =>
+        question.askedByRun !== null &&
+        q.askedByRun === question.askedByRun &&
+        q.sourceInputSeq === question.sourceInputSeq;
+      if (remainingQuestions.some(sameGroup)) return null;
+      const group = (await this.delegations.listQuestions(scope, sessionId, { status: 'answered' }))
+        .filter((q) => (q.questionId === questionId || sameGroup(q)) && q.followUpRequested)
+        .sort(
+          (a, b) =>
+            b.answeredAt!.getTime() - a.answeredAt!.getTime() ||
+            a.questionId.localeCompare(b.questionId)
+        );
+      const leader = group[0]!;
+      const existingInput = group.find((q) => q.followUpInputId)?.followUpInputId;
+      if (existingInput) {
+        await this.delegations.setFollowUpInput(scope, sessionId, questionId, existingInput);
+        await this.delegations.markQuestionEffects(scope, sessionId, questionId, true, null);
+        return existingInput;
+      }
+      if (this.now().getTime() - leader.answeredAt!.getTime() >= 5 * 60_000) {
+        await this.refuseFollowUp(scope, sessionId, questionId, {
+          reason: 'follow_up_deadline',
+          message: '回答已记录，续行重试超过期限，可继续提交新输入。'
+        });
+        return null;
+      }
       // P1-03: the follow-up continues the ORIGINAL task, so it must be
       // re-authorized by that task's sealed authority — never by the
       // answerer (a reviewer may legitimately answer while holding no
       // input.submit). The answerer's provenance rides the content below
       // and the question.answered event above, not the authority ceiling.
-      const authorizer = await this.continuationAuthorizer(scope, question);
+      const authorizer = await this.continuationAuthorizer(scope, leader);
       if (!authorizer) {
         await this.refuseFollowUp(scope, sessionId, questionId, {
           reason: 'continuation_authorization_unavailable',
@@ -1219,20 +1278,31 @@ export class SessionDelegation {
           }
         },
         {
-          submissionToken: `answer:${sessionId}:${questionId}`,
+          submissionToken: `answer:${sessionId}:${leader.questionId}`,
           sessionId,
           kind: 'advance',
           content: {
-            text: `${question.question}\n回应：${typeof question.answer === 'string' ? question.answer : JSON.stringify(question.answer)}`,
-            questionId,
-            answer: question.answer,
-            answeredBy: { type: question.answeredByType, id: question.answeredById }
+            text: [...group]
+              .sort(
+                (a, b) =>
+                  a.createdAt.getTime() - b.createdAt.getTime() ||
+                  a.questionId.localeCompare(b.questionId)
+              )
+              .map(
+                (q) =>
+                  `${q.question}\n回应：${typeof q.answer === 'string' ? q.answer : JSON.stringify(q.answer)}`
+              )
+              .join('\n\n'),
+            questionId: leader.questionId,
+            answer: leader.answer,
+            answeredBy: { type: leader.answeredByType, id: leader.answeredById }
           }
         }
       );
       if (submitted.ok) {
         followUpInputId = submitted.inputId;
-        await this.delegations.setFollowUpInput(scope, sessionId, questionId, followUpInputId);
+        for (const q of group)
+          await this.delegations.setFollowUpInput(scope, sessionId, q.questionId, followUpInputId);
       } else if (submitted.code === 'model_admission_refused') {
         // Infra-level admission trouble is transient-capable: the effect
         // stays pending and the 30s recovery pass retries (unchanged).

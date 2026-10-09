@@ -1,0 +1,18 @@
+.management-capability-pending {
+  max-width: 760px;
+  padding: 28px var(--app-page-padding-x, 24px);
+  color: var(--app-muted, #64748b);
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+.management-capability-pending h2 {
+  margin: 0 0 12px;
+  color: var(--app-heading, #181c23);
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.management-capability-pending p {
+  margin: 0 0 8px;
+}

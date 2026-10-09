@@ -435,6 +435,14 @@ describe('ProfilePage', () => {
         ?.classList.contains('app-page-container-scrollable')
     ).toBe(true);
   });
+  it('does not expose a parallel memory system inside the personal center', () => {
+    renderProfile();
+    expect(screen.queryByRole('link', { name: '个人偏好' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '任务经验' })).toBeNull();
+    expect(screen.queryByRole('link', { name: '个人材料' })).toBeNull();
+    expect(screen.queryByText('记忆与经验')).toBeNull();
+    expect(screen.getByRole('link', { name: 'API Keys' })).toBeTruthy();
+  });
 
   it('renders the overview page with live self-service data and focused summary modules', () => {
     const { container } = renderProfile();

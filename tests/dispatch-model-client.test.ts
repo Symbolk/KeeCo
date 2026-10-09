@@ -10,6 +10,8 @@ import {
   ProviderProbe,
   TenantScopeModelAccessPolicy,
   createDispatchModelClient,
+  createTracedModelClient,
+  type GatewayTraceRecord,
   resolveAuthorizedModel,
   resolveAuthorizedModelById,
   type CatalogActor,
@@ -17,8 +19,10 @@ import {
 } from '@keeco/model-gateway';
 import {
   modelSemanticDigest,
+  createContextPackManifest,
   parameterProfileDigest,
   type InvocationContext,
+  type ModelGenerateRequest,
   type ModelClient
 } from '@keeco/agent-runtime';
 
@@ -208,6 +212,277 @@ const resolveDefault = async (store: ModelCatalogStore): Promise<string> => {
 };
 
 describe('dispatch model client: sealed semantics verified at the final resolution (round-4 defect 3)', () => {
+  it.each([false, true])(
+    'does not substitute the budget guard for a missing source validator (counting=%s)',
+    async (counting) => {
+      const { store, service, credentials } = await makeCatalog();
+      const provider = await loopbackProvider();
+      await seed(service, { baseUrl: provider.baseUrl, apiKey: 'fixture' });
+      const client = createDispatchModelClient({
+        store,
+        credentials,
+        policy: new TenantScopeModelAccessPolicy(store),
+        fallbackPrincipal: { tenantId: 't1', userId: 'user-a' },
+        resolveDefaultIdentifier: resolveDefault,
+        ...(counting
+          ? { contextBudget: { counter: { execution: 'local' as const, count: async () => null } } }
+          : {})
+      });
+      const request: ModelGenerateRequest = {
+        transcript: [{ role: 'user', content: 'private material' }],
+        tools: []
+      };
+      request.contextPack = createContextPackManifest(request, {
+        strategyVersion: 'fixture',
+        inputValidators: [{ id: 'required-source', version: '1' }]
+      });
+      await expect(client.generate(request)).rejects.toThrow(
+        'context_adoption_validator_unavailable'
+      );
+      expect(provider.requests).toHaveLength(0);
+    }
+  );
+
+  it('does not let a diagnostics callback rewrite an exceeded capacity decision', async () => {
+    const { store, service, credentials } = await makeCatalog();
+    const provider = await loopbackProvider();
+    await seed(service, { baseUrl: provider.baseUrl, apiKey: 'fixture' });
+    const [model] = await store.listModels('t1', { status: 'enabled' });
+    await store.updateModel('t1', model!.id, { contextLength: 100, maxOutputTokens: 30 });
+    const client = createDispatchModelClient({
+      store,
+      credentials,
+      policy: new TenantScopeModelAccessPolicy(store),
+      fallbackPrincipal: { tenantId: 't1', userId: 'user-a' },
+      resolveDefaultIdentifier: resolveDefault,
+      contextBudget: {
+        reservedOutputTokens: 20,
+        counter: {
+          execution: 'local',
+          count: async () => ({
+            method: 'fixture',
+            version: '1',
+            scope: 'provider-input',
+            lowerBound: 90,
+            upperBound: 90
+          })
+        }
+      }
+    });
+    await expect(
+      client.generate({
+        transcript: [{ role: 'user', content: 'complete required material' }],
+        tools: [],
+        onContextBudget: (assessment) => {
+          Object.assign(assessment, { decision: 'fits', count: null });
+        }
+      })
+    ).rejects.toMatchObject({
+      code: 'context_capacity_exceeded',
+      assessment: { decision: 'exceeded' }
+    });
+    expect(provider.requests).toHaveLength(0);
+  });
+
+  it.each([
+    'counter-budget',
+    'observer-budget',
+    'observer-input',
+    'dispatch-input',
+    'dispatch-budget',
+    'dispatch-capacity',
+    'counter-capacity',
+    'unchanged'
+  ] as const)(
+    'binds the capacity assessment through the last dispatch boundary: %s',
+    async (mode) => {
+      const { store, service, credentials } = await makeCatalog();
+      const provider = await loopbackProvider();
+      await seed(service, { baseUrl: provider.baseUrl, apiKey: 'fixture' });
+      const [model] = await store.listModels('t1', { status: 'enabled' });
+      await store.updateModel('t1', model!.id, { contextLength: 100, maxOutputTokens: 30 });
+      let currentBinding: Parameters<
+        NonNullable<Parameters<typeof createDispatchModelClient>[0]['wrap']>
+      >[1];
+      let checks = 0;
+      const budget = { maxInputTokens: 70, maxOutputTokens: 20 };
+      const request: ModelGenerateRequest = {
+        transcript: [{ role: 'user', content: '完整内容 😀' }],
+        tools: [],
+        callBudget: budget,
+        onContextBudget: () => {
+          if (mode === 'observer-input') request.transcript[0]!.content = 'changed';
+          if (mode === 'observer-budget') budget.maxOutputTokens = 25;
+        },
+        beforeDispatch: async (current) => {
+          checks++;
+          if (checks < 2) return;
+          if (mode === 'dispatch-input') current.instructions = ['new instructions after counting'];
+          if (mode === 'dispatch-budget')
+            current.callBudget = { maxInputTokens: 80, maxOutputTokens: 25 };
+          if (mode === 'dispatch-capacity')
+            Object.assign(currentBinding.model, { contextLength: 60 });
+        }
+      };
+      const client = createDispatchModelClient({
+        store,
+        credentials,
+        policy: new TenantScopeModelAccessPolicy(store),
+        fallbackPrincipal: { tenantId: 't1', userId: 'user-a' },
+        resolveDefaultIdentifier: resolveDefault,
+        wrap: (inner, binding) => {
+          currentBinding = binding;
+          return inner;
+        },
+        contextBudget: {
+          counter: {
+            execution: 'local',
+            count: async () => {
+              if (mode === 'counter-budget') budget.maxInputTokens = 80;
+              if (mode === 'counter-capacity')
+                Object.assign(currentBinding.model, { contextLength: 60 });
+              return {
+                method: 'fixture',
+                version: '1',
+                scope: 'provider-input',
+                lowerBound: 60,
+                upperBound: 60
+              };
+            }
+          }
+        }
+      });
+      if (mode === 'unchanged') {
+        await expect(client.generate(request)).resolves.toHaveProperty(
+          'content',
+          'loopback says hi'
+        );
+        expect(provider.requests).toHaveLength(1);
+        expect(provider.requests[0]!.body).toMatchObject({ max_tokens: 20 });
+        expect(provider.requests[0]!.body).not.toHaveProperty('contextBudget');
+      } else {
+        await expect(client.generate(request)).rejects.toThrow(
+          mode.endsWith('budget')
+            ? 'model_call_budget_changed'
+            : mode.endsWith('capacity')
+              ? 'context_budget_capability_changed'
+              : 'context_budget_input_changed'
+        );
+        expect(provider.requests).toHaveLength(0);
+      }
+    }
+  );
+
+  it.each(['timeout', 'cancel'] as const)(
+    'ends a stalled capacity counter on %s without sending input',
+    async (mode) => {
+      const { store, service, credentials } = await makeCatalog();
+      const provider = await loopbackProvider();
+      await seed(service, { baseUrl: provider.baseUrl, apiKey: 'fixture' });
+      const controller = new AbortController();
+      const client = createDispatchModelClient({
+        store,
+        credentials,
+        policy: new TenantScopeModelAccessPolicy(store),
+        fallbackPrincipal: { tenantId: 't1', userId: 'user-a' },
+        resolveDefaultIdentifier: resolveDefault,
+        contextBudget: {
+          countingTimeoutMs: 10,
+          counter: {
+            execution: 'local',
+            count: async () => {
+              if (mode === 'cancel') controller.abort(new Error('count-cancelled'));
+              return new Promise(() => {});
+            }
+          }
+        }
+      });
+      await expect(
+        client.generate({
+          transcript: [{ role: 'user', content: 'private' }],
+          tools: [],
+          signal: controller.signal
+        })
+      ).rejects.toThrow(mode === 'timeout' ? 'context_counter_timeout' : 'count-cancelled');
+      expect(provider.requests).toHaveLength(0);
+    }
+  );
+
+  it('assesses the current model capacity, traces refusals, and never maps reservations to wire limits', async () => {
+    const { store, service, credentials } = await makeCatalog();
+    const provider = await loopbackProvider();
+    await seed(service, { baseUrl: provider.baseUrl, apiKey: 'fixture' });
+    const [model] = await store.listModels('t1', { status: 'enabled' });
+    await store.updateModel('t1', model!.id, { contextLength: 100, maxOutputTokens: 30 });
+    const records: GatewayTraceRecord[] = [];
+    let size = 81;
+    const client = createDispatchModelClient({
+      store,
+      credentials,
+      policy: new TenantScopeModelAccessPolicy(store),
+      fallbackPrincipal: { tenantId: 't1', userId: 'user-a' },
+      resolveDefaultIdentifier: resolveDefault,
+      contextBudget: {
+        reservedOutputTokens: 20,
+        counter: {
+          execution: 'local',
+          count: async ({ input }) => {
+            expect(input.instructions).toEqual(['fixed instruction']);
+            return {
+              method: 'fixture',
+              version: '1',
+              scope: 'provider-input',
+              lowerBound: size,
+              upperBound: size
+            };
+          }
+        }
+      },
+      wrap: (inner, binding, principal) =>
+        createTracedModelClient(
+          inner,
+          {
+            ...principal,
+            requestId: `capacity-${size}`,
+            modelCatalogId: binding.model.id,
+            modelId: binding.model.modelId,
+            upstreamModel: binding.route.upstreamModelId,
+            providerId: binding.provider.id,
+            providerName: binding.provider.name,
+            protocol: binding.route.protocol
+          },
+          {
+            sink: {
+              write: async (record) => {
+                records.push(record);
+              }
+            }
+          }
+        )
+    });
+    const request = {
+      transcript: [{ role: 'user' as const, content: 'keep full input' }],
+      tools: [],
+      instructions: ['fixed instruction']
+    };
+    await expect(client.generate(request)).rejects.toThrow('input-exceeds-capacity');
+    expect(provider.requests).toHaveLength(0);
+    expect(records.at(-1)).toMatchObject({
+      status: 'refused',
+      errorReason: 'context_capacity_exceeded',
+      requestSummary: { contextBudget: { decision: 'exceeded', reservedOutputTokens: 20 } }
+    });
+    size = 80;
+    await client.generate(request);
+    expect(provider.requests).toHaveLength(1);
+    expect(provider.requests[0]!.body).not.toHaveProperty('max_tokens');
+    expect(provider.requests[0]!.body).not.toHaveProperty('contextBudget');
+    expect(records.at(-1)?.requestSummary).toHaveProperty('contextBudget.decision', 'fits');
+    await store.updateModel('t1', model!.id, { contextLength: 70 });
+    await expect(client.generate(request)).rejects.toThrow('input-exceeds-capacity');
+    expect(provider.requests).toHaveLength(1);
+  });
+
   it('uses the chosen private model among shared names and never falls back after revocation', async () => {
     const { store, service, credentials } = await makeCatalog();
     const shared = await loopbackProvider();
@@ -397,6 +672,85 @@ describe('dispatch model client: sealed semantics verified at the final resoluti
     expect(providerB.requests).toHaveLength(0);
     // Refusal precedes quota: nothing was consumed.
     expect(quotaCalls).toEqual([]);
+  });
+
+  it('recoverable failure then route rotation → the retry re-verifies the seal and never lands on another route/protocol', async () => {
+    const { store, service, credentials } = await makeCatalog();
+    // Sealed provider A always answers HTTP 500 — recoverable, so the
+    // dispatch retry loop will call attempt() again after backoff.
+    const requestsA: Captured[] = [];
+    const failing = createServer((request, response) => {
+      const chunks: Buffer[] = [];
+      request.on('data', (chunk: Buffer) => chunks.push(chunk));
+      request.on('end', () => {
+        requestsA.push({
+          url: request.url ?? '',
+          auth: request.headers.authorization ?? null,
+          tier: undefined,
+          body: {}
+        });
+        // A real HTTP 500: recoverable, so the dispatch retry loop calls
+        // attempt() again after backoff.
+        response.writeHead(500, { 'content-type': 'application/json' });
+        response.end(JSON.stringify({ error: { message: 'upstream exploded' } }));
+      });
+    });
+    servers.push(failing);
+    await new Promise<void>((resolve) => failing.listen(0, '127.0.0.1', resolve));
+    const addressA = failing.address() as AddressInfo;
+    const providerB = await loopbackProvider();
+    await seed(service, {
+      baseUrl: `http://127.0.0.1:${addressA.port}/v1`,
+      apiKey: 'sk-retry-0005'
+    });
+    const sealed = await sealCurrentDigest(store);
+    const client: ModelClient = createDispatchModelClient({
+      store,
+      policy: new TenantScopeModelAccessPolicy(store),
+      credentials,
+      fallbackPrincipal: { tenantId: 't1', userId: 'worker-1' },
+      resolveDefaultIdentifier: resolveDefault
+    });
+
+    const pending = client.generate({
+      transcript: [{ role: 'user', content: 'hello' }],
+      tools: [],
+      invocation: invocation(sealed.digest, sealed.modelCatalogId)
+    });
+    // Wait for the first (failing) request to reach the sealed provider…
+    for (let i = 0; i < 500 && requestsA.length === 0; i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(requestsA).toHaveLength(1);
+    // …then rotate the route table during the retry backoff window. The
+    // retry's fresh resolution must disagree with the sealed digest and
+    // refuse — a failed call is never replayed onto another route (and
+    // thereby another protocol), even recoverably.
+    const failover = await service.createProvider(ADMIN, {
+      providerKey: 'loopback-retry-failover',
+      name: 'Failover',
+      baseUrl: providerB.baseUrl,
+      apiKey: 'sk-retry-0006',
+      rpmLimit: null,
+      tpmLimit: null
+    });
+    const current = await resolveAuthorizedModel(
+      store,
+      new TenantScopeModelAccessPolicy(store),
+      { tenantId: 't1', userId: RUN_PRINCIPAL.subjectId },
+      'gpt-loopback'
+    );
+    await service.createManualRoute(ADMIN, {
+      modelCatalogId: current.model.id,
+      providerId: failover.id,
+      upstreamModelId: 'failover-upstream',
+      priority: 300,
+      weight: 100,
+      complianceTags: []
+    });
+
+    await expect(pending).rejects.toThrow(/model_route_drift/);
+    expect(requestsA).toHaveLength(1);
+    expect(providerB.requests).toHaveLength(0);
   });
 
   it('dispatched invocation without a sealed digest refuses with zero requests', async () => {

@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 22 — the enterprise-auth live network actions over
 // the assembled stack, plus the batch-10 caliber re-verification of the
 // five sibling settings branches (this round's literal refactor of the

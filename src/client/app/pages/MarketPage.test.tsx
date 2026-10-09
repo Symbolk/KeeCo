@@ -237,7 +237,7 @@ describe('MarketPage', () => {
 
   it('expands the desktop exploration design and switches catalogs', () => {
     renderPage('/market?view=explore');
-    expect(screen.getByRole('heading', { name: '为你的工作，添一种能力' })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: '应用目录' })).toBeTruthy();
     fireEvent.click(
       within(screen.getByRole('navigation', { name: '应用商店分类' })).getByRole('button', {
         name: '插件'
@@ -486,7 +486,7 @@ describe('MarketPage', () => {
     expect(screen.getByRole('menuitem', { name: '新建模型' })).toBeTruthy();
   });
 
-  it('opens collaboration with the selected agent when the card is clicked', () => {
+  it('opens the selected agent detail when the row is clicked', () => {
     renderPage();
 
     const card = screen
@@ -496,9 +496,7 @@ describe('MarketPage', () => {
     if (!card) throw new Error('Custom Worker card not found');
     fireEvent.click(card);
 
-    expect(screen.getByTestId('location').textContent).toBe('/session');
-    expect(screen.getByTestId('location-state').textContent).toContain('mentionAgent');
-    expect(screen.getByTestId('location-state').textContent).toContain('Custom Worker');
+    expect(screen.getByTestId('location').textContent).toBe('/market/agents/detail?id=ta-custom');
     expect(launchMutate).not.toHaveBeenCalled();
   });
 
@@ -512,7 +510,7 @@ describe('MarketPage', () => {
     expect(within(card).queryByRole('button', { name: /收藏/ })).toBeNull();
     expect(within(card).queryByRole('button', { name: '立即体验' })).toBeNull();
     expect(card.getAttribute('role')).toBe('link');
-    expect(card.getAttribute('aria-label')).toBe('在写作中使用 Custom Worker');
+    expect(card.getAttribute('aria-label')).toBe('Custom Worker，查看详情');
   });
   it('renders real usage counts on agent cards', () => {
     renderPage();
@@ -520,7 +518,7 @@ describe('MarketPage', () => {
     expect(screen.getAllByText('使用 12 次').length).toBeGreaterThan(0);
   });
 
-  it('opens a regular platform-native agent on the collaboration home with a directed mention', () => {
+  it('opens a platform-native agent detail before launching a session', () => {
     renderPage();
 
     const card = screen
@@ -530,14 +528,13 @@ describe('MarketPage', () => {
     if (!card) throw new Error('BaseAgent card not found');
     fireEvent.click(card);
 
-    expect(screen.getByTestId('location').textContent).toBe('/session');
-    expect(screen.getByTestId('location-state').textContent).toContain('mentionAgent');
-    expect(screen.getByTestId('location-state').textContent).toContain('8739e4ffd940');
-    expect(screen.getByTestId('location-state').textContent).toContain('BaseAgent');
+    expect(screen.getByTestId('location').textContent).toBe(
+      '/market/agents/detail?id=8739e4ffd940'
+    );
     expect(launchMutate).not.toHaveBeenCalled();
   });
 
-  it('filters skills by their visible labels and keeps the view action in the hover layer', () => {
+  it('filters skills by their visible labels without duplicate detail buttons', () => {
     sharedMock.useSelfSkills.mockReturnValue({
       data: [
         skillView({
@@ -562,7 +559,8 @@ describe('MarketPage', () => {
     const filter = screen.getByLabelText('技能标签');
     expect(within(filter).getByRole('option', { name: 'summarize' })).toBeTruthy();
     const summaryCard = screen.getByText('周报摘要技能').closest('.market-product-card');
-    expect(summaryCard?.querySelector('.market-product-actions')).toBeTruthy();
+    expect(summaryCard?.querySelector('.market-product-actions')).toBeNull();
+    expect(summaryCard?.getAttribute('role')).toBe('link');
     expect(summaryCard?.querySelector('.market-product-footer button')).toBeNull();
 
     fireEvent.click(within(filter).getByRole('option', { name: 'summarize' }));
@@ -617,7 +615,7 @@ describe('MarketPage', () => {
     expect(within(filter).getByRole('option', { name: '大模型调用' })).toBeTruthy();
     expect(container.querySelector('.market-plugin-tag-count')?.textContent).toBe('2');
     const workflowCard = screen.getByText('内容生成工作流').closest('.market-plugin-card');
-    expect(workflowCard?.querySelector('.market-plugin-actions')).toBeTruthy();
+    expect(workflowCard?.querySelector('.market-plugin-actions')).toBeNull();
 
     fireEvent.click(within(filter).getByRole('option', { name: '人工审批' }));
 

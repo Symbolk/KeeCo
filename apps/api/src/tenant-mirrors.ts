@@ -203,26 +203,6 @@ export function registerTenantMirrorRoutes(
     });
   });
 
-  // ---- model specs mirror (v1 tenant surface) ----
-  app.get('/api/v1/model-specs', async (request, reply) => {
-    const actor = await requireActor(request, reply);
-    if (!actor) return reply;
-    const rows = await pool
-      .query<QueryResultRow>(
-        `SELECT * FROM model_specs WHERE tenant_id IN ('', $1) ORDER BY display_name`,
-        [actor.tenantId]
-      )
-      .catch(() => ({ rows: [] as QueryResultRow[] }));
-    return reply.send({
-      data: rows.rows.map((r) => ({
-        id: r['id'],
-        displayName: r['display_name'],
-        baseModelName: r['base_model_name'],
-        vendor: r['vendor']
-      }))
-    });
-  });
-
   // (enterprise-auth test/sync-dry-run/rotate-certificate are registered by
   // enterprise-auth.ts — duplicating them here made Fastify abort boot with
   // "Method 'POST' already declared".)

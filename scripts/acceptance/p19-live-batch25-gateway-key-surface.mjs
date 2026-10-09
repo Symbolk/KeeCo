@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 25 — the API-key gateway surface (/api/gateway/v1/*),
 // LIVE STACK. Batch 25 composes the Bearer-key inference plane next to the
 // session-authenticated self gateway: model list + chat completions proxy

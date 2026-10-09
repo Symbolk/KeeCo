@@ -155,13 +155,17 @@ describe('PlatformAgentRuntime', () => {
       />
     );
 
-    expect(screen.getByText('本次协作的插件插槽')).toBeTruthy();
+    expect(screen.getByText('本次运行的插件')).toBeTruthy();
     expect(screen.getByText('客户资料')).toBeTruthy();
     expect(screen.getByText('已找到客户资料')).toBeTruthy();
     expect(screen.getByText('可用')).toBeTruthy();
     expect(screen.getByText('待接入插件')).toBeTruthy();
     expect(screen.getByRole('button', { name: '插入本次协作' })).toBeTruthy();
     expect(screen.queryByText('provider.mcp.v1')).toBeNull();
+    expect(screen.queryByText(/harness\.(tool|skill)\.v1/)).toBeNull();
+    expect(screen.getByText('工具')).toBeTruthy();
+    expect(screen.getByText('技能')).toBeTruthy();
+    expect(screen.getByRole('status').textContent).toBe('正在等待关联工作完成');
   });
 
   it('replaces a removable plugin atomically at a collaboration pause', async () => {
@@ -273,7 +277,7 @@ describe('PlatformAgentRuntime', () => {
     expect(screen.getByText('该插件当前缺少可用的运行服务，请联系管理员完成配置。')).toBeTruthy();
   });
 
-  it('explains that terminal executions cannot accept new plugins', () => {
+  it('keeps unavailable future actions out of completed executions', () => {
     hookState.execution = succeededExecution;
     hookState.plugins = {
       revision: 2,
@@ -309,13 +313,12 @@ describe('PlatformAgentRuntime', () => {
       />
     );
 
-    expect(
-      (screen.getByRole('button', { name: '当前状态不可接入' }) as HTMLButtonElement).disabled
-    ).toBe(true);
+    expect(screen.queryByText('待接入插件')).toBeNull();
+    expect(screen.queryByRole('button', { name: '当前状态不可接入' })).toBeNull();
   });
 
   it('explains unavailable plugins without offering a broken attachment', () => {
-    hookState.execution = succeededExecution;
+    hookState.execution = { ...succeededExecution, status: 'waiting' };
     hookState.plugins = {
       revision: 2,
       revisionToken: 'opaque-revision-token',
@@ -397,7 +400,7 @@ describe('PlatformAgentRuntime', () => {
       />
     );
 
-    expect(screen.getByText('执行进入死信')).toBeTruthy();
+    expect(screen.getByText('执行未完成')).toBeTruthy();
     expect(screen.getByText('processor_rejected')).toBeTruthy();
     expect(screen.queryByText('执行中')).toBeNull();
   });

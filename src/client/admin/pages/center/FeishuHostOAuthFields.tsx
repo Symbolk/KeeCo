@@ -1,27 +1,16 @@
 import {
-  Alert,
   Button,
-  Card,
   Col,
   Form,
   Input,
   Row,
   Space,
-  Steps,
   Switch,
   Tag,
   Typography,
   type FormInstance
 } from 'antd';
-import {
-  Bot,
-  CheckCircle2,
-  Copy,
-  ExternalLink,
-  KeyRound,
-  MessageCircle,
-  ShieldCheck
-} from 'lucide-react';
+import { Bot, CheckCircle2, Copy, ExternalLink, MessageCircle, ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { HostOAuthSettings } from '@tlaic/shared/api';
@@ -72,71 +61,15 @@ export function FeishuHostOAuthFields({
   };
   const readiness = getFeishuSetupReadiness(values, settings);
   const appInUse = enabled || messagingEnabled;
-  const allEnabledCapabilitiesReady =
-    appInUse &&
-    readiness.credentialsReady &&
-    (!enabled || readiness.loginReady) &&
-    (!messagingEnabled || readiness.messagingReady);
   const developerBaseUrl = clientId.trim()
     ? `https://open.feishu.cn/app/${encodeURIComponent(clientId.trim())}`
     : '';
 
   return (
     <div className="feishu-setup-flow">
-      <Alert
-        showIcon
-        type={allEnabledCapabilitiesReady ? 'success' : 'info'}
-        title={
-          allEnabledCapabilitiesReady
-            ? t('loginHostDetailPage.feishuSetupReady')
-            : t('loginHostDetailPage.feishuSetupTitle')
-        }
-        description={t('loginHostDetailPage.feishuSetupDescription')}
-      />
-
-      <Steps
-        className="feishu-setup-steps"
-        responsive
-        size="small"
-        items={[
-          {
-            title: t('loginHostDetailPage.feishuSetupCredentials'),
-            status: readiness.credentialsReady ? 'finish' : appInUse ? 'error' : 'wait',
-            content: readiness.credentialsReady
-              ? t('loginHostDetailPage.feishuStepReady')
-              : t('loginHostDetailPage.feishuStepCredentialsHelp')
-          },
-          {
-            title: t('loginHostDetailPage.feishuSetupLogin'),
-            status: !enabled ? 'wait' : readiness.loginReady ? 'finish' : 'error',
-            content: !enabled
-              ? t('loginHostDetailPage.feishuStepNotEnabled')
-              : readiness.loginReady
-                ? t('loginHostDetailPage.feishuStepReady')
-                : t('loginHostDetailPage.feishuStepLoginHelp')
-          },
-          {
-            title: t('loginHostDetailPage.feishuSetupMessaging'),
-            status: !messagingEnabled ? 'wait' : readiness.messagingReady ? 'finish' : 'error',
-            content: !messagingEnabled
-              ? t('loginHostDetailPage.feishuStepNotEnabled')
-              : readiness.messagingReady
-                ? t('loginHostDetailPage.feishuStepReady')
-                : t('loginHostDetailPage.feishuStepMessagingHelp')
-          }
-        ]}
-      />
-
-      <Card
-        className="feishu-setup-card"
-        size="small"
-        title={
-          <SetupCardTitle
-            icon={<KeyRound size={18} />}
-            title={t('loginHostDetailPage.feishuCredentialsTitle')}
-            description={t('loginHostDetailPage.feishuCredentialsDescription')}
-          />
-        }
+      <SetupSection
+        title={t('loginHostDetailPage.feishuCredentialsTitle')}
+        description={t('loginHostDetailPage.feishuCredentialsDescription')}
         extra={
           readiness.credentialsReady ? (
             <Tag color="success" icon={<CheckCircle2 size={13} />}>
@@ -204,18 +137,10 @@ export function FeishuHostOAuthFields({
             </Form.Item>
           </Col>
         </Row>
-      </Card>
+      </SetupSection>
 
-      <Card
-        className="feishu-setup-card"
-        size="small"
-        title={
-          <SetupCardTitle
-            icon={<ShieldCheck size={18} />}
-            title={t('loginHostDetailPage.feishuLoginTitle')}
-            description={t('loginHostDetailPage.feishuLoginDescription')}
-          />
-        }
+      <SetupSection
+        title={t('loginHostDetailPage.feishuLoginTitle')}
         extra={
           <Form.Item name="enabled" valuePropName="checked" noStyle>
             <Switch
@@ -258,18 +183,10 @@ export function FeishuHostOAuthFields({
         ) : (
           <Text type="secondary">{t('loginHostDetailPage.feishuLoginDisabledHelp')}</Text>
         )}
-      </Card>
+      </SetupSection>
 
-      <Card
-        className="feishu-setup-card"
-        size="small"
-        title={
-          <SetupCardTitle
-            icon={<MessageCircle size={18} />}
-            title={t('loginHostDetailPage.messageChannelTitle')}
-            description={t('loginHostDetailPage.messageChannelDescription')}
-          />
-        }
+      <SetupSection
+        title={t('loginHostDetailPage.messageChannelTitle')}
         extra={
           <Form.Item name="messagingEnabled" valuePropName="checked" noStyle>
             <Switch
@@ -282,12 +199,12 @@ export function FeishuHostOAuthFields({
       >
         {messagingEnabled ? (
           <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-            <Alert
-              showIcon
-              type="success"
-              title={t('loginHostDetailPage.feishuLongConnectionTitle')}
-              description={t('loginHostDetailPage.feishuLongConnectionDescription')}
-            />
+            <div className="feishu-connection-help">
+              <Text strong>{t('loginHostDetailPage.feishuLongConnectionTitle')}</Text>
+              <Text type="secondary">
+                {t('loginHostDetailPage.feishuLongConnectionDescription')}
+              </Text>
+            </div>
             <div className="feishu-backend-checklist">
               <div>
                 <Bot size={18} />
@@ -444,28 +361,31 @@ export function FeishuHostOAuthFields({
         ) : (
           <Text type="secondary">{t('loginHostDetailPage.feishuMessagingDisabledHelp')}</Text>
         )}
-      </Card>
+      </SetupSection>
     </div>
   );
 }
 
-function SetupCardTitle({
-  icon,
+function SetupSection({
   title,
-  description
+  description,
+  extra,
+  children
 }: {
-  icon: ReactNode;
   title: string;
-  description: string;
+  description?: string;
+  extra?: ReactNode;
+  children: ReactNode;
 }) {
   return (
-    <div className="feishu-setup-card-title">
-      <span className="channel-config-icon">{icon}</span>
-      <span>
-        <Text strong>{title}</Text>
-        <Text type="secondary">{description}</Text>
-      </span>
-    </div>
+    <section className="feishu-setup-section" aria-label={title}>
+      <header className="feishu-setup-section-header">
+        <h3>{title}</h3>
+        {extra}
+      </header>
+      {description && <p className="feishu-setup-description">{description}</p>}
+      {children}
+    </section>
   );
 }
 

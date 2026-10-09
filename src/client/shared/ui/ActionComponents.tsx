@@ -301,6 +301,7 @@ export function TableActionGroup({
               <Button
                 aria-label={moreLabel}
                 icon={<MoreHorizontal size={15} aria-hidden />}
+                type="text"
                 size={size}
                 onClick={stopActionPropagation}
                 onMouseDown={stopActionPropagation}
@@ -325,9 +326,8 @@ export function TableActionGroup({
 function resolveTableActionType(action: TableActionItem): ButtonProps['type'] {
   if (action.type) return action.type;
   if (action.primary) return 'primary';
-  // Delete / high-risk row actions use filled danger (primary + danger).
-  if (action.danger || action.confirm?.tone === 'danger') return 'primary';
-  return 'default';
+  // Row actions share a quiet default; confirmation dialogs own the emphasis.
+  return 'text';
 }
 
 function renderTableActionButton(

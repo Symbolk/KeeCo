@@ -531,6 +531,7 @@ export default function DesktopWorkspace({
             }
             toolbarNavigation={
               !mobile &&
+              !/^\/(settings|profile|center|tenant|market)(\/|$)/.test(item.location.pathname) &&
               (item.history.length > 0 || item.forwardHistory.length > 0) && (
                 <>
                   <button

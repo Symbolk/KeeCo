@@ -6,6 +6,7 @@ import {
   Empty,
   Form,
   Input,
+  Radio,
   Select,
   Space,
   Spin,
@@ -20,21 +21,16 @@ import {
   Clock3,
   Cpu,
   Database,
-  FileArchive,
   FileCode2,
   Folder,
-  Globe,
   HardDriveDownload,
-  KeyRound,
   Layers3,
   Network,
   Package,
-  ScanSearch,
   ShieldCheck,
   Tags,
   TerminalSquare,
-  UserRound,
-  type LucideIcon
+  UserRound
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { agentLifecycleApi, type SandboxRuntimePackageImageInspection } from '@tlaic/shared/api';
@@ -75,13 +71,6 @@ interface OciImageSelectionStepProps {
     archive?: File
   ) => Promise<void>;
 }
-
-const sourceIcons: Record<OciImageSourceKind, LucideIcon> = {
-  public_registry: Globe,
-  private_registry: KeyRound,
-  docker_archive: FileArchive,
-  local_image: ScanSearch
-};
 
 function formatByteSize(bytes: number) {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
@@ -368,8 +357,8 @@ export function OciImageSelectionStep({
       className="agent-import-studio-parse"
       footer={
         <div className="agent-import-studio-actions agent-import-studio-parse-actions">
-          <Button onClick={onBack}>返回</Button>
-          {hasInspection ? <Button onClick={() => setDetailOpen(true)}>解析详情</Button> : null}
+          <Button type="text" onClick={onBack}>返回</Button>
+          {hasInspection ? <Button type="text" onClick={() => setDetailOpen(true)}>解析详情</Button> : null}
           {agentExists && onContinue ? <Button onClick={onContinue}>下一步：配置</Button> : null}
           <Button
             type="primary"
@@ -382,54 +371,29 @@ export function OciImageSelectionStep({
         </div>
       }
     >
-      <ProCard variant="outlined" className="agent-import-studio-stage-card">
+      <section className="agent-import-studio-stage-card">
         <Form
           form={form}
           className="agent-import-studio-form"
-          layout="horizontal"
-          labelCol={{ xs: 24, sm: 4 }}
-          wrapperCol={{ xs: 24, sm: 20 }}
+          layout="vertical"
           colon={false}
           autoComplete="off"
           onFinish={(values) => void onSubmit(values, source, archiveFiles[0]?.originFileObj)}
         >
-          <Form.Item label="镜像来源" required>
-            <div
+          <Form.Item label="镜像来源" required extra={selectedSource.support}>
+            <Radio.Group
               className="agent-import-studio-source-grid"
-              role="radiogroup"
               aria-label="镜像来源"
-            >
-              {OCI_IMAGE_SOURCES.map((option) => {
-                const SourceIcon = sourceIcons[option.kind];
-                const selected = source === option.kind;
-                return (
-                  <div key={option.kind}>
-                    <button
-                      type="button"
-                      role="radio"
-                      className={
-                        selected
-                          ? 'agent-import-studio-source-card agent-import-studio-source-card-selected'
-                          : 'agent-import-studio-source-card'
-                      }
-                      aria-checked={selected}
-                      onClick={() => {
-                        setSource(option.kind);
-                        setArchiveFiles([]);
-                      }}
-                    >
-                      <span className="agent-import-studio-source-card-icon" aria-hidden>
-                        <SourceIcon size={18} />
-                      </span>
-                      <span className="agent-import-studio-source-card-main">
-                        <strong>{option.title}</strong>
-                        <Typography.Text type="secondary">{option.support}</Typography.Text>
-                      </span>
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+              value={source}
+              onChange={(event) => {
+                setSource(event.target.value);
+                setArchiveFiles([]);
+              }}
+              options={OCI_IMAGE_SOURCES.map((option) => ({
+                value: option.kind,
+                label: option.title
+              }))}
+            />
           </Form.Item>
 
           {isRegistryOciImageSource(source) ? (
@@ -462,14 +426,14 @@ export function OciImageSelectionStep({
                 extra={agentExists ? '凭据不会持久化；更换镜像时需要重新输入。' : undefined}
                 rules={[{ required: !agentExists, whitespace: true, message: '请输入仓库用户名' }]}
               >
-                <Input autoComplete="username" placeholder="registry 用户名" />
+                <Input autoComplete="off" placeholder="镜像仓库用户名" />
               </Form.Item>
               <Form.Item
                 name="registryPassword"
                 label="访问令牌"
                 rules={[{ required: !agentExists, message: '请输入访问令牌或密码' }]}
               >
-                <Input.Password autoComplete="current-password" placeholder="密码或 Token" />
+                <Input.Password autoComplete="new-password" placeholder="密码或 Token" />
               </Form.Item>
             </>
           ) : null}
@@ -531,7 +495,7 @@ export function OciImageSelectionStep({
             />
           </Form.Item>
         </Form>
-      </ProCard>
+      </section>
 
       {pending && !agentExists ? (
         <div className="agent-import-studio-pending" role="status" aria-live="polite">

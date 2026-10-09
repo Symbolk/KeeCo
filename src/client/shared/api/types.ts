@@ -2403,6 +2403,7 @@ export interface ProviderRouteMutationRequest {
 }
 
 export interface CreateCatalogRequest {
+  protocol?: ModelProtocol;
   webSearchEnabled?: boolean;
   inferencePricing?: Partial<Record<ModelProtocol, InferencePrice>>;
   providerId: string;
@@ -5765,63 +5766,4 @@ export interface CollaborationEventView {
 }
 export interface CollaborationEventPayload {
   [key: string]: unknown;
-}
-
-export type CoreMemoryEntityType = 'tenant' | 'team' | 'user' | 'agent' | 'collaboration';
-export type CoreMemorySection = 'text' | 'private';
-
-export interface CollaborationMemoryDocumentView {
-  entityType: CoreMemoryEntityType;
-  entityId: string;
-  label: string;
-  layer: CoreMemoryEntityType;
-  text: string;
-  private?: string;
-  revision: number;
-  updatedAt?: string;
-  canEditText: boolean;
-  canViewPrivate: boolean;
-  canEditPrivate: boolean;
-  privateAvailableToAgents: boolean;
-}
-
-export interface CollaborationMemoryContributionView {
-  layer: CoreMemoryEntityType;
-  label: string;
-  characters: number;
-  percent: number;
-}
-
-export interface CollaborationMemoryView {
-  collaborationId: string;
-  documents: CollaborationMemoryDocumentView[];
-  contributions: CollaborationMemoryContributionView[];
-  privateMemoryAvailableToAgents: boolean;
-}
-
-export interface UpdateCollaborationMemoryRequest {
-  collaborationId: string;
-  entityType: CoreMemoryEntityType;
-  entityId: string;
-  section: CoreMemorySection;
-  text: string;
-  expectedRevision: number;
-}
-
-export interface SelfCoreMemoryUserView extends CollaborationMemoryDocumentView {
-  entityType: 'user';
-  layer: 'user';
-  private: string;
-}
-
-export interface SelfCoreMemoryView {
-  user: SelfCoreMemoryUserView;
-  teams: CollaborationMemoryDocumentView[];
-  tenant: CollaborationMemoryDocumentView;
-}
-
-export interface UpdateSelfCoreMemoryRequest {
-  section: CoreMemorySection;
-  text: string;
-  expectedRevision: number;
 }

@@ -50,15 +50,15 @@ export async function databaseStatus(
   schema: string = 'keeco'
 ): Promise<'ready' | 'unavailable' | 'migration-required'> {
   try {
-    const objects = await pool.query<{ metadata: boolean; ledger: boolean; firstTurn: boolean }>(
-      'SELECT to_regclass($1) IS NOT NULL AS metadata, to_regclass($2) IS NOT NULL AS ledger, to_regclass($3) IS NOT NULL AS "firstTurn"',
+    const objects = await pool.query<{ metadata: boolean; ledger: boolean; sessions: boolean }>(
+      'SELECT to_regclass($1) IS NOT NULL AS metadata, to_regclass($2) IS NOT NULL AS ledger, to_regclass($3) IS NOT NULL AS sessions',
       [
         `${schema}.keeco_metadata`,
         `${schema}.keeco_schema_migrations`,
-        `${schema}.collaboration_initial_requests`
+        `${schema}.sessions`
       ]
     );
-    if (!objects.rows[0]?.metadata || !objects.rows[0].ledger || !objects.rows[0].firstTurn)
+    if (!objects.rows[0]?.metadata || !objects.rows[0].ledger || !objects.rows[0].sessions)
       return 'migration-required';
     const expected = await releaseMigrations();
     const applied = await pool.query<{ name: string; checksum: string }>(

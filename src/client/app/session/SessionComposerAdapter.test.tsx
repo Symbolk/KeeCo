@@ -303,6 +303,7 @@ function renderComposer(session: UseSessionViewResult): QueryClient {
 function renderWithProps(
   session: UseSessionViewResult,
   props: {
+    onSubmitted?: () => void;
     showStart?: boolean;
     scope?: SessionDraftScope;
     agentId?: string;
@@ -323,6 +324,7 @@ function renderWithProps(
           showStart={props.showStart}
           scope={scope}
           session={session}
+          onSubmitted={props.onSubmitted}
           {...(props.agentId ? { agentId: props.agentId } : {})}
           {...(props.prefill ? { prefill: props.prefill } : {})}
         />
@@ -339,6 +341,7 @@ function renderWithProps(
               showStart={next.showStart}
               scope={next.scope ?? scope}
               session={session}
+              onSubmitted={next.onSubmitted}
               {...(next.agentId ? { agentId: next.agentId } : {})}
               {...(next.prefill ? { prefill: next.prefill } : {})}
             />
@@ -350,6 +353,20 @@ function renderWithProps(
 }
 
 const okSubmit = () => vi.fn().mockResolvedValue({ ok: true, sessionId: 's1' });
+it('requests bottom-follow only after a successful send, including queued messages', async () => {
+  const submit = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: false, error: '发送失败' })
+    .mockResolvedValueOnce({ ok: true, sessionId: 's1', disposition: 'queued' });
+  const onSubmitted = vi.fn();
+  renderWithProps(hookWith(submit), { scope: 'session:s1', onSubmitted });
+  fireEvent.change(screen.getByRole('textbox'), { target: { value: '继续处理' } });
+  fireEvent.click(screen.getByText('send'));
+  await screen.findByText('发送失败');
+  expect(onSubmitted).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('send'));
+  await waitFor(() => expect(onSubmitted).toHaveBeenCalledTimes(1));
+});
 function mockScenarioPreparation() {
   get.mockResolvedValue({ items: [] });
   command.mockImplementation(async (_path, selection) => {

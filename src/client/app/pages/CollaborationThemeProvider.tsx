@@ -23,6 +23,7 @@ export function CollaborationThemeProvider({
         colorText: token.colorText,
         colorTextHeading: token.colorTextHeading,
         colorTextSecondary: token.colorTextSecondary,
+        colorTextDescription: token.colorTextDescription,
         colorTextTertiary: token.colorTextTertiary,
         colorTextPlaceholder: token.colorTextPlaceholder,
         colorBorder: token.colorBorder,

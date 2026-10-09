@@ -152,10 +152,11 @@ describe('PluginsPage', () => {
 
   it('keeps degraded offers inspectable without presenting discovery as selection', async () => {
     renderPage();
+    expect(screen.getByRole('button', { name: '安装到当前租户' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '能力合同' }));
     expect(await screen.findByText('Weather ledger')).toBeTruthy();
     expect(screen.getByText('状态异常')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /选择/ })).toBeNull();
-    expect(screen.getByRole('button', { name: '安装到当前租户' })).toBeTruthy();
 
     fireEvent.click(screen.getAllByRole('button', { name: '查看详情' })[0]);
     await waitFor(() => expect(screen.getByText('network-read')).toBeTruthy());
@@ -166,6 +167,7 @@ describe('PluginsPage', () => {
 
   it('stores only safe catalog filters in the URL and sends them to the server', async () => {
     renderPage();
+    fireEvent.click(screen.getByRole('tab', { name: '能力合同' }));
     await screen.findByText('Weather ledger');
     fireEvent.change(screen.getByPlaceholderText('搜索名称、用途、提供方或合同'), {
       target: { value: 'weather' }

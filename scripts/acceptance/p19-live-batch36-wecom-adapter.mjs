@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 36 — the REAL wecom channel adapter live on the
 // assembled stack: a fidelity port of the legacy Go plugin
 // (plugins/builtin/channel/wecom). WeCom signs callbacks with

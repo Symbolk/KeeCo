@@ -16,3 +16,5 @@ docs/site/build/
 docs/site/.docusaurus/
 .vitest/
 runtime/mobile-auth-build/
+.codegraph/
+output/

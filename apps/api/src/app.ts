@@ -1,5 +1,9 @@
+import { scopedMemoryLineageGuard } from '@keeco/execution-plane';
+import { PgCoreMemoryProvider } from '@keeco/execution-plane';
+import { CommunityModelHub, registerCommunityModelHubRoutes } from './community-model-hub.js';
 import { sessionActivityIsSettled } from './session-activity-read.js';
 import { SharedSessionPreviewHub } from './shared-session-preview.js';
+import { workingSetStrategy } from '@keeco/agent-context';
 import {
   PgDocumentCollaboration,
   registerDocumentCollaborationRoutes
@@ -41,24 +45,20 @@ import { AkoError, PgAkoStore, SkillsAdmin, type SkillsHost } from '@keeco/skill
 import {
   SESSION_OFFICE_CAPABILITY,
   NativeAutomationExecution,
-  PgCollaborationObservations,
   createSessionOfficeTarget,
   agentMemoryContributor,
+  coreMemoryInputGuard,
+  withCoreMemoryEvidence,
+  nativeReferenceRequest,
+  nativeSessionHistoryContext,
+  nativeCurrentRunContext,
+  createLedgerNativeRunResolver,
   createAgentDriverPlugin,
   createNativeAgentToolsPlugin,
   createExecutionScopedTarget
 } from '@keeco/execution-plane';
-import { registerCollaborationObservationRoutes } from './collaboration-observations.js';
 import { registerWorkspaceSearchRoutes } from './workspace-search.js';
 import { ApiStartupCleanup } from './startup-cleanup.js';
-import { registerCollaborationResourceRoutes } from './collaboration-resources.js';
-import {
-  PgCollaborationResources,
-  DocumentResourceSources,
-  PgCollaborationResourceProjection,
-  PgCollaborationLegacyReader,
-  LegacyCollaborationResourceService
-} from '@keeco/execution-plane';
 import { createPgRateWindows } from '@keeco/quota';
 import { OrgSyncService } from '@keeco/identity';
 import { orgSnapshotLoader } from './org-sync-source.js';
@@ -117,6 +117,7 @@ import {
   OpenAIChatModelAdapter,
   PgExecutionPublicationStore,
   PgRunStore,
+  PgWorkingCheckpointStore,
   createRunHistoryReader,
   runMatchesComposition,
   type ModelClient,
@@ -143,6 +144,17 @@ import {
   SessionAdvance,
   SessionTitleGeneration,
   PgSessionModelMessages,
+  SessionEvidenceReader,
+  officeEvidenceAuthorizer,
+  officeHistoryStrategy,
+  officeHistoryFactsStrategy,
+  officeHistoryInspectionStrategy,
+  officeRunEvidenceAuthorizer,
+  officeCurrentRunStrategy,
+  officeCombinedStrategy,
+  taskWorkingStateContributor,
+  createPgOfficeWorkingResourceContributor,
+  createPgTaskContinuationContributor,
   PgSessionArtifacts,
   sessionModelMessageItemId,
   recordSessionSkillAdoption,
@@ -163,7 +175,6 @@ import {
   EnterpriseCodeService,
   IdentityAuthorizationService,
   AccountParticipationService,
-  ParticipationError,
   IdentityService,
   LoginThrottle,
   PgChannelEnterpriseTenantReader,
@@ -192,6 +203,7 @@ import {
   ProviderCredentialResolver,
   ProviderProbe,
   TenantScopeModelAccessPolicy,
+  createAssemblyModelCapacity,
   type CatalogActor,
   type ModelCatalogStore,
   type ModelPrincipal
@@ -236,15 +248,6 @@ import {
 import { NotificationService, PgNotificationStore } from '@keeco/notifications';
 import { AsrService, PgAsrStore } from '@keeco/asr';
 import {
-  PgCoreMemoryAgentStore,
-  PgCoreMemoryCollaborationStore,
-  PgCoreMemoryIdentityStore,
-  PgMemoryStoreRepository,
-  loadBundledCoreMemoryGuide,
-  type CoreMemoryService,
-  type MemoryService
-} from '@keeco/memory';
-import {
   ChannelError,
   ChannelHostTokenSigner,
   ChannelRateLimitError,
@@ -284,11 +287,10 @@ import { registerPluginRuntimeLifecycleRoutes } from './plugin-runtime-lifecycle
 import { createHarnessTextToolInvoker } from './harness-text-invoker.js';
 import { registerNotificationRoutes } from './notifications.js';
 import { ASR_STREAM_PROTOCOL, registerAsrRoutes, registerAsrStreamRoute } from './asr.js';
-import { registerMemoryRoutes } from './memory.js';
 import { registerCoreMemoryRoutes } from './core-memory.js';
+import { registerSessionMemoryRoutes } from './session-memory.js';
 import { registerMatterRoutes } from './matter.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
-import { registerMemoryWorkbenchRoutes } from './memory-workbench.js';
 import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
 import { registerLoginHostRoutes } from './login-hosts.js';
 import { registerOAuthAuthRoutes } from './oauth-auth.js';
@@ -319,7 +321,6 @@ import { registerAgentPluginRoutes } from './agent-plugins.js';
 import { registerAgentPluginResolutionRoutes } from './agent-plugin-resolutions.js';
 import { registerWorkflowPluginResolutionRoutes } from './workflow-plugin-resolutions.js';
 import { registerSessionPluginRoutes } from './collaboration-plugins.js';
-import { registerCollaborationRunPluginRoutes } from './collaboration-run-plugins.js';
 import { StandardSkillOwner } from './standard-skill-owner.js';
 import { FirstPartyOfficeCatalog } from './first-party-office-catalog.js';
 import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
@@ -330,13 +331,6 @@ import {
   cordisPluginAuthority
 } from './cordis-native-text.js';
 import { unavailableBundledChannels } from './bundled-plugin-readiness.js';
-import {
-  OpenVikingMemoryPlugin,
-  PgMemoryWorkbenchStore,
-  UnavailableMemoryPlugin,
-  type MemoryWorkbenchPlugin,
-  type MemoryWorkbenchService
-} from '@keeco/memory-workbench';
 import {
   EmbeddedKnowledgeEngine,
   FakeKnowledgeEngine,
@@ -374,13 +368,11 @@ import { createUpgradeBridge, registerDevUiProxy } from './devUi.js';
 import { archiveDueTraces, createGatewayTraceSink } from '@keeco/traces';
 import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
 import { registerAuthRoutes } from './auth.js';
-import { createSessionGuard, readSessionToken } from './session-auth.js';
+import { createSessionGuard } from './session-auth.js';
 import { registerModelCatalogRoutes } from './model-catalog.js';
 import { nativeRuntimeModeReadiness, registerRuntimeModeRoutes } from './runtime-modes.js';
 import { registerAgentCenterRoutes } from './agent-center.js';
 import { registerAutomationRoutes } from './automations.js';
-import { registerCollaborationDefaultsRoutes } from './collaboration-defaults.js';
-import { PgCollaborationDefaultsStore } from './collaboration-defaults-store.js';
 import { registerUsageStatisticsRoutes } from './usage-statistics.js';
 import { registerTraceRoutes } from './traces.js';
 import { registerTelemetryRoutes } from './telemetry.js';
@@ -445,7 +437,6 @@ import {
   conversionRegistration,
   governedGatewayKeysRegistration,
   memoryRegistration,
-  memoryWorkbenchRegistration,
   officeRegistration,
   officeScopeBundle,
   openComposition,
@@ -539,7 +530,6 @@ import {
   type SessionActorRef,
   type SessionStore,
   createArtifactExportChannel,
-  createCollaborationSessionResourceMirror,
   createDocumentVersionPropagation
 } from '@keeco/session';
 import {
@@ -556,14 +546,6 @@ import { registerSessionSurfaceRoutes } from './session-surfaces.js';
 import { registerSessionGoalRoutes } from './session-goals.js';
 import { registerSessionSkillRoutes } from './session-skills.js';
 import { registerSessionMemberRoutes } from './session-members.js';
-import { registerCollaborationRoutes } from './collaborations.js';
-import { CollaborationCompat } from './collaboration-compat.js';
-import { registerCollaborationLegacyRoutes } from './collaboration-legacy.js';
-import {
-  CHANNEL_PROTOCOL,
-  RUNTIME_PROTOCOL,
-  registerCollaborationWebSockets
-} from './collaboration-ws.js';
 
 function createProductionChannelAdapter(
   provider: ChannelProvider,
@@ -685,6 +667,8 @@ function createSessionDocumentChangePort(store: DocumentStore): SessionDocumentC
 }
 
 type BuildAppOptions = {
+  /** Host-owned capacity policy shared by catalog Run, native, ad-hoc and consolidation calls. */
+  contextBudget?: import('@keeco/model-gateway').ContextBudgetPolicy;
   uiDirectory?: string;
   /** Explicit deployment generation; the API proves its real mounted Loader before readiness. */
   publishedCompositionId?: string;
@@ -800,10 +784,6 @@ async function buildAppCore(
   const traceSink = pool ? createGatewayTraceSink(pool) : null;
   const importStore = pool ? new PgImportStore(pool) : new InMemoryImportStore();
   // US11 slice (d): the write authority over the retired aggregate is gone —
-  // one read-only legacy reader serves every historical-collaboration lookup
-  // (skill-owner checks, skillCollaboration lineage, memory contexts). Null
-  // without a pool: all its consumers are pool-gated features.
-  const legacyCollaborations = pool ? new PgCollaborationLegacyReader(pool) : null;
   // Identity needs durable users/sessions: with a database the PG store is the
   // authority; without one the feature stays unavailable (no in-memory login
   // pretending to be persistent). Tests may inject a service explicitly.
@@ -911,6 +891,7 @@ async function buildAppCore(
     '/api/self/v1/agent',
     '/api/center/v1/model-specs',
     '/api/v1/model-specs',
+    '/api/v1/model-hub',
     '/api/v1/agent-center/grants',
     '/api/v1/models/protocol-route-graph',
     '/api/v1/org/import',
@@ -950,7 +931,6 @@ async function buildAppCore(
     '/api/v1/collaboration-activities',
     '/api/v1/collaboration-resources',
     '/api/v1/collaboration-resource-history',
-    '/api/self/v1/collaboration-memory/update',
     '/api/self/v1/matter-impact',
     '/api/self/v1/matter-goal-bindings',
     '/api/self/v1/matter-reentry',
@@ -980,10 +960,8 @@ async function buildAppCore(
     '/api/self/v1/notifications',
     '/api/center/v1/settings/asr',
     '/api/v1/memory',
-    '/api/v1/memory-workbench',
+    '/api/v1/search',
     '/api/v1/knowledge',
-    '/api/self/v1/core-memory',
-    '/api/self/v1/collaboration-memory',
     '/api/self/v1/knowledge',
     '/api/self/v1/matters',
     '/api/self/v1/matter',
@@ -1070,6 +1048,12 @@ async function buildAppCore(
   const catalogStore = pool && secretsBox ? new PgModelCatalogStore(pool) : null;
   const catalogCredentials = secretsBox ? new ProviderCredentialResolver(secretsBox) : null;
   const modelPolicy = catalogStore ? new TenantScopeModelAccessPolicy(catalogStore) : null;
+  // Four-module separation D-1/C-1: one advisory capacity resolver shared by
+  // the assembly port and both native history bridges of this process.
+  const assemblyModelCapacity =
+    catalogStore && modelPolicy
+      ? createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy })
+      : undefined;
   const modelPublicationRevisions =
     pool && catalogStore && modelPolicy
       ? new ModelPublicationRevisionService(
@@ -1083,6 +1067,7 @@ async function buildAppCore(
   const catalogGovernedClient: { current: import('@keeco/agent-runtime').ModelClient | null } = {
     current: null
   };
+  const communityModelHub = config.modelHub ? new CommunityModelHub(config.modelHub) : null;
   const modelCatalog =
     catalogStore && catalogCredentials && modelPolicy
       ? new ModelCatalogService(
@@ -1108,7 +1093,12 @@ async function buildAppCore(
                           ledger: apiRunLedger,
                           runs: apiRunBindingReader
                         })
-                      : undefined
+                      : undefined,
+                    nativeCurrentRunContext(
+                      runStore,
+                      () => runtime.agentContext,
+                      assemblyModelCapacity
+                    )
                   )
                 )
               )
@@ -1486,7 +1476,15 @@ async function buildAppCore(
               agentOptions: { provider: agentOptions.provider, model: agentOptions.model },
               ...(facts.binding ? { executionBinding: facts.binding } : {}),
               ...(facts.input?.sessionContext
-                ? { sessionContext: facts.input.sessionContext }
+                ? {
+                    sessionContext: facts.input.sessionContext,
+                    historyContext: nativeSessionHistoryContext(
+                      runStore,
+                      runtime.agentContext,
+                      config.runtime.context.contributorTimeoutMs,
+                      assemblyModelCapacity
+                    )
+                  }
                 : {}),
               resume: false,
               // The writer fence is minted per actual hold by the ledger's
@@ -2112,12 +2110,9 @@ async function buildAppCore(
   // KeeCoMem (P16): the memory Cordis plugins mount after collaboration
   // access exists. Without a database the routes stay unmounted (honest 404).
   // The fibers are disposed on shutdown before the pool ends.
-  let memoryStores: MemoryService | null = null;
-  let coreMemory: CoreMemoryService | null = null;
+  const coreMemory = pool ? new PgCoreMemoryProvider(pool) : null;
   let websearch: WebSearchService | null = null;
   let memoryFiber: Fiber | null = null;
-  let memoryWorkbench: MemoryWorkbenchService | null = null;
-  let memoryWorkbenchFiber: Fiber | null = null;
   // Knowledge bases (P16 batches 3+4): database-backed only (legacy module
   // refused to build without it). The engine assembles from configuration —
   // legacy module.go: '' (unset) is degraded mode, an unknown type fails
@@ -2140,41 +2135,6 @@ async function buildAppCore(
   const knowledge = pool
     ? new KnowledgeService(new PgKnowledgeRepository(pool), knowledgeEngine)
     : null;
-  // Memory workbench (P16 batch 5): database-backed only (legacy module
-  // refused to build without it). Plugin specs assemble from configuration —
-  // legacy module.go parsePluginSpecs/newPlugin: CSV "id=baseUrl" entries,
-  // the default provider appended when missing, unknown ids become
-  // unavailablePlugin (a registered id whose every call fails bounded).
-  const memoryWorkbenchPlugins: MemoryWorkbenchPlugin[] = (() => {
-    const configured = config.memoryWorkbench;
-    if (!configured) return [];
-    const specs: { id: string; baseUrl: string }[] = [];
-    for (const part of configured.plugins.split(',')) {
-      const trimmed = part.trim();
-      if (trimmed === '') continue;
-      const cut = trimmed.indexOf('=');
-      const id = (cut >= 0 ? trimmed.slice(0, cut) : trimmed).trim().toLowerCase();
-      if (id === '') continue;
-      specs.push({ id, baseUrl: cut >= 0 ? trimmed.slice(cut + 1).trim() : '' });
-    }
-    const provider = configured.provider.trim().toLowerCase();
-    if (provider !== '' && !specs.some((spec) => spec.id === provider)) {
-      specs.push({ id: provider, baseUrl: configured.baseUrl.trim() });
-    }
-    const seen = new Set<string>();
-    const plugins: MemoryWorkbenchPlugin[] = [];
-    for (const spec of specs) {
-      if (seen.has(spec.id)) continue;
-      seen.add(spec.id);
-      const baseUrl = spec.baseUrl.replace(/\/+$/, '');
-      plugins.push(
-        spec.id === 'openviking' || spec.id === 'tl-memory-svc'
-          ? new OpenVikingMemoryPlugin(baseUrl)
-          : new UnavailableMemoryPlugin(spec.id, baseUrl)
-      );
-    }
-    return plugins;
-  })();
   // ASR bridging (P15 batch 4): settings/preferences persist sealed provider
   // credentials, so the surface needs both the database and the secrets box;
   // without them the routes stay unmounted (honest 404, never faked).
@@ -2801,9 +2761,11 @@ async function buildAppCore(
       );
     return first.modelId;
   };
+  const contextBudget = { ...config.modelGateway?.contextBudget, ...options.contextBudget };
   const databaseModelClient: ModelClient | null =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedDispatchModelClient({
+          contextBudget,
           store: catalogStore,
           policy: modelPolicy,
           credentials: catalogCredentials,
@@ -2822,6 +2784,7 @@ async function buildAppCore(
   const sessionModelCall =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
+          contextBudget,
           store: catalogStore,
           policy: modelPolicy,
           credentials: catalogCredentials,
@@ -2861,7 +2824,11 @@ async function buildAppCore(
           catalogInvocationResolver({
             ledger: apiRunLedger!,
             runs: apiRunBindingReader!
-          })
+          }),
+          // Review 2026-10-09 #5: the SAME advisory capacity resolver the
+          // catalog hot-update path passes — cold start, hot update and the
+          // worker give the capacity-aware policy identical inputs.
+          nativeCurrentRunContext(runStore, () => runtime.agentContext, assemblyModelCapacity)
         )
       );
     } catch (error) {
@@ -3175,8 +3142,7 @@ async function buildAppCore(
     plugin: createNativeAgentToolsPlugin({
       session: () => nativeSessionCapabilities,
       store: runStore,
-      ...(legacyCollaborations ? { memoryContexts: legacyCollaborations.memoryContexts } : {}),
-      ...(pool ? { memory: () => coreMemory } : {}),
+      ...(pool ? { memory: () => coreMemory, memoryCommands: () => coreMemory } : {}),
       ...(pool && secretsBox && nonModelUsage ? { web: () => websearch } : {}),
       ...(skills ? { instructions: () => executionBinding } : {}),
       ...(skillsAdmin
@@ -3496,6 +3462,18 @@ async function buildAppCore(
           : {}),
       store: runStore,
       targets,
+      // Four-module separation D-1/C-1: advisory capacity facts from the
+      // sealed model identity into context assembly. Needs the catalog
+      // (secrets-gated); without it assembly proceeds capacity-less and the
+      // dispatch-time budget check stays the sole authority.
+      ...(catalogStore && modelPolicy
+        ? {
+            modelCapacity: createAssemblyModelCapacity({
+              store: catalogStore,
+              policy: modelPolicy
+            })
+          }
+        : {}),
       ...(pool ? { approvalPolicy: createPgSessionApprovalPolicy(pool) } : {}),
       onSessionModelDelta: publishSessionModelDelta,
       authority: config.runtime.authority,
@@ -3594,6 +3572,17 @@ async function buildAppCore(
         revalidator: workflowGraphResolver,
         instructions: workflowGraphResolver,
         history: createRunHistoryReader(runStore),
+        // Graph agent nodes assemble through the same site as the ordinary
+        // loop (prepareGraphAgentModel → assembleModelCall), so the advisory
+        // capacity port applies identically.
+        ...(catalogStore && modelPolicy
+          ? {
+              modelCapacity: createAssemblyModelCapacity({
+                store: catalogStore,
+                policy: modelPolicy
+              })
+            }
+          : {}),
         defaultExecutionKind: () => 'legacy',
         onObservation: recordRunObservation,
         onDispatchSettled: () => kickSessionLane(),
@@ -3618,82 +3607,6 @@ async function buildAppCore(
   }
   /** P14/F06: the workflow_executions claim/reconcile runtime (routes + pump). */
   const workflowRuntime: PgWorkflowRuntime | null = workflowRunsHost?.runtime ?? null;
-  const collaborationDefaults = pool ? new PgCollaborationDefaultsStore(pool) : null;
-  const collaborationObservations = pool ? new PgCollaborationObservations(pool) : null;
-  const collaborationResourceStore =
-    pool && documentStore ? new PgCollaborationResources(pool) : null;
-  // US09→US11 mirror adapter: verified collaboration saves/ingests and each
-  // verified office call's CAS base become session resource facts. Lazy by
-  // necessity (session services compose later) and honest when unbound —
-  // 'skipped' never fails the verified save that fired it.
-  const collaborationSessionMirror = pool
-    ? createCollaborationSessionResourceMirror({
-        pool,
-        resources: () => sessionSurfaceResourcesRef
-      })
-    : null;
-  const collaborationResources =
-    collaborationResourceStore && documentStore
-      ? new LegacyCollaborationResourceService(
-          collaborationResourceStore,
-          new DocumentResourceSources(documentStore, documentAttachments),
-          collaborationSessionMirror ?? undefined
-        )
-      : null;
-  const resourceProjection =
-    pool && collaborationResources
-      ? new PgCollaborationResourceProjection(
-          pool,
-          collaborationResources,
-          async (actor) => {
-            if (!identity || !roleDirectory)
-              throw new Error('Resource subject authority unavailable');
-            const user = await identity.userById(actor.userId);
-            return (
-              !!user &&
-              user.status === 'active' &&
-              user.tenantId === actor.tenantId &&
-              (await roleDirectory.getTenantStatus(actor.tenantId)) === 'active'
-            );
-          },
-          collaborationResourceStore,
-          collaborationSessionMirror
-        )
-      : null;
-  // US11 slice (c): the collaboration orchestration outer-run authority and
-  // the collaboration-work plugin host retired with the aggregate — no new
-  // collaboration roots or legacy work items are created. Compatibility
-  // projections above retain historical storage, while current access is
-  // authorized by Session membership; conversation and delegation live on
-  // Session. Independent WorkItem tracking is formally retired (see
-  // runtime/WORK-ITEM-RETIREMENT.md), not implemented by the placeholder table.
-  // The reconcileAll pumps and the orchestration
-  // settle phases were removed together with the mount.
-  const decideSkillUpgrade = skillsAdmin
-    ? async (input: {
-        tenantId: string;
-        userId: string;
-        collaborationId: string;
-        content: string;
-      }): Promise<void> => {
-        const actor = { tenantId: input.tenantId, userId: input.userId };
-        const alias = pool
-          ? await new PgSessionStore(pool).resolveAlias(
-              input.tenantId,
-              'collaboration',
-              input.collaborationId
-            )
-          : null;
-        if (!alias || !(await canApproveSkillUpgrade(actor, alias.sessionId)))
-          throw new Error('Session owner is required');
-        const result = await skillsAdmin.decideFromHumanMessage({
-          actor,
-          sessionId: alias.sessionId,
-          content: input.content
-        });
-        if (!result) throw new Error('Skill upgrade decision is invalid');
-      }
-    : null;
   // P12 → US11 (全入口收敛): the inbound channel plane admits into real
   // conversations through the UNIFIED session surface — one neutral Session
   // per channel conversation (alias 'channel'), one input per message with
@@ -3828,36 +3741,42 @@ async function buildAppCore(
   // updates over identity/agent/Session memory columns. Database-
   // backed only; without a pool the routes stay unmounted (honest 404).
   if (pool) {
-    // Compatibility names map to the same Session membership and memory authority.
-    const memoryLegacy = legacyCollaborations!;
-    memoryFiber = await composition.mount(
-      memoryRegistration({
-        stores: new PgMemoryStoreRepository(pool),
-        core: {
-          collaborations: memoryLegacy.memoryAccess,
-          memory: new PgCoreMemoryCollaborationStore(pool),
-          identities: new PgCoreMemoryIdentityStore(pool),
-          agents: new PgCoreMemoryAgentStore(pool),
-          guide: loadBundledCoreMemoryGuide()
-        }
-      })
-    );
-    memoryStores = runtime.context.memory.stores;
-    coreMemory = runtime.context.memory.core;
-    memoryFiber.ctx.effect(
+    runtime.context.effect(
       () =>
         runtime.agentContext.addContributor(
-          agentMemoryContributor(coreMemory!, memoryLegacy.memoryContexts)
+          taskWorkingStateContributor(runStore, new PgWorkingCheckpointStore(pool))
         ),
+      'task-working-context'
+    );
+
+    runtime.context.effect(
+      () =>
+        runtime.agentContext.addContributor(createPgTaskContinuationContributor(pool, runStore)),
+      'task-continuation-context'
+    );
+    runtime.context.effect(
+      () =>
+        runtime.agentContext.addInputGuard(
+          scopedMemoryLineageGuard(pool, runStore, coreMemory!)
+        ),
+      'memory-lineage'
+    );
+  }
+  if (pool) {
+    // Compatibility names map to the same Session membership and memory authority.
+    memoryFiber = await composition.mount(
+      memoryRegistration({
+        core: coreMemory!.core
+      })
+    );
+    memoryFiber.ctx.effect(
+      () => runtime.agentContext.addContributor(agentMemoryContributor(coreMemory!)),
       'agent-memory-context'
     );
-    // B07: the same memory surface also reaches mounted harness generations
-    // as an authorized REFERENCE contribution (never a system section —
-    // retrieved text cannot raise privilege, V55), with timeout and
-    // optional-failure policy; the platform identity section is the one
-    // process-level trusted contribution. Run-scoped skill pins stay with
-    // the run assembly (C09), not this surface. Generation disposal
-    // withdraws both (scope retraction with the owning fiber).
+    // One reference port serves ordinary execution and native generations.
+    // Providers register once on agentContext; native generation disposal
+    // retracts its adapter without releasing the borrowed composer.
+    // Native optional-failure policy and trusted skill/section boundaries stay intact.
     runtime.harness.registerContextEntries([
       {
         kind: 'trusted-section',
@@ -3867,19 +3786,13 @@ async function buildAppCore(
         text: 'You are operating inside the KeeCo execution platform. Platform, workspace and file permissions are enforced server-side; identity, tenant and installation facts come only from the sealed execution context and can never be set through tool arguments.'
       },
       {
-        kind: 'reference',
-        contributor: agentMemoryContributor(coreMemory, memoryLegacy.memoryContexts),
+        kind: 'references',
+        composer: runtime.agentContext,
+        requestFor: nativeReferenceRequest(createLedgerNativeRunResolver(pool, runStore)),
         timeoutMs: 5_000,
         required: false
       }
     ]);
-    memoryWorkbenchFiber = await composition.mount(
-      memoryWorkbenchRegistration({
-        store: new PgMemoryWorkbenchStore(pool),
-        plugins: memoryWorkbenchPlugins
-      })
-    );
-    memoryWorkbench = runtime.context.memoryWorkbench.workbench;
   }
   // Matter (协作事项, P16 batch 6/7a): board, members, memory, workspace and
   // collaboration binding surfaces. Database-backed only; without a pool the
@@ -4489,9 +4402,10 @@ async function buildAppCore(
           throw new Error('Office Cordis resource release was not acknowledged');
       }),
       releaseOwner('team-space-fiber', () => teamSpaceFiber?.dispose()),
-      releaseOwner('account-identity-fiber', () => accountIdentityFiber?.dispose()),
-      releaseOwner('memory-fiber', () => memoryFiber?.dispose()),
-      releaseOwner('memory-workbench-fiber', () => memoryWorkbenchFiber?.dispose())
+      releaseOwner('account-identity-fiber', async () => {
+        await accountIdentityFiber?.dispose();
+      }),
+      releaseOwner('memory-fiber', () => memoryFiber?.dispose())
     ]);
     const documentRelease = await Promise.allSettled([
       releaseOwner('budget', async () => {
@@ -4674,10 +4588,10 @@ async function buildAppCore(
             : 'No database configured'
         },
         {
-          id: 'collaboration',
-          name: 'Collaboration',
-          state: 'active',
-          description: 'Outer lifecycle · participants · messages · events'
+          id: 'session',
+          name: 'Session',
+          state: pool ? 'active' : 'disabled',
+          description: 'Conversation identity · membership · inputs · events'
         },
         {
           id: 'sandbox',
@@ -4767,6 +4681,8 @@ async function buildAppCore(
     });
     app.get('/api/v1/monitor/events', async () => monitor.snapshot());
     if (accountParticipation) registerAccountContextRoutes(app, accountParticipation);
+    if (coreMemory) registerCoreMemoryRoutes(app, coreMemory.core);
+
     if (teamSpaces) registerTeamSpaceRoutes(app, teamSpaces);
     registerRunRoutes(app, {
       ...(apiRouteRun ? { routeRun: apiRouteRun } : {}),
@@ -4809,56 +4725,6 @@ async function buildAppCore(
         };
       }
     });
-    // US11 slice (c): the collaboration work-items REST face retired with the
-    // outer-run authority. Independent WorkItem tracking is formally retired;
-    // historical rows remain audit data, with no product read/write API.
-    // Session delegation and plans do not claim its reviewer/deadline contract.
-    // US11 slice (a): the collaboration REST face resolves through the
-    // session-backed compat layer, NOT the CollaborationService. The mount
-    // here precedes the session block that composes the compat (the
-    // channel-bridge idiom): per-call resolution, honest 503 until the
-    // session block lands (never on the no-database profile).
-    const collaborationCompatRef: { current: CollaborationCompat | null } = { current: null };
-    registerCollaborationRoutes(app, {
-      compat: () => collaborationCompatRef.current,
-      monitor,
-      ...(decideSkillUpgrade ? { decideSkillUpgrade } : {}),
-      workspaceId: scope.workspaceId,
-      ...(identity
-        ? {
-            revalidateSession: async (request: import('fastify').FastifyRequest) => {
-              const token = readSessionToken(request.headers.cookie, config.identity.cookieName);
-              const current =
-                token && sessionGuard
-                  ? await sessionGuard
-                      .resolve(token, request.sessionPrincipal?.user.id)
-                      .catch((error: unknown) => {
-                        if (error instanceof ParticipationError) return null;
-                        throw error;
-                      })
-                  : null;
-              return (
-                current !== null &&
-                current.user.id === request.sessionPrincipal?.user.id &&
-                current.user.tenantId === request.sessionPrincipal.user.tenantId
-              );
-            }
-          }
-        : {}),
-      kickExecution
-    });
-    // Legacy frontend REST read models (/api/self/v1/collaboration*), US11
-    // slice (a): the same compat translation as the v1 face (per-call ref —
-    // the session block below composes it later). The session guard is
-    // enforced inside the handlers when identity is active; historical run
-    // views keep the observation projection until the slice-(c) migration.
-    registerCollaborationLegacyRoutes(app, {
-      compat: () => collaborationCompatRef.current,
-      monitor,
-      guard: sessionGuard,
-      workspaceId: scope.workspaceId,
-      ...(collaborationObservations ? { observations: collaborationObservations } : {})
-    });
     registerAgentPluginRoutes(app, {
       catalog: agentPluginCatalog,
       cordis: readCordisCatalog,
@@ -4879,23 +4745,8 @@ async function buildAppCore(
         return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
       }
     });
-    // US11 slice (b): the sealed-plugin projection reads through the compat
-    // translation (lazy ref — composition lands in the session block below).
-    registerCollaborationRunPluginRoutes(app, {
-      cordis: readCordisCatalog,
-      catalog: agentPluginCatalog,
-      compat: () => collaborationCompatRef.current,
-      ledger: runStore,
-      workspaceId: scope.workspaceId,
-      resolveActor: (request) => {
-        const principal = request.sessionPrincipal;
-        return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
-      }
-    });
-    registerCollaborationObservationRoutes(app, collaborationObservations);
-    registerCollaborationResourceRoutes(app, collaborationResources, resourceProjection);
-    // Session is the single product conversation root. Previous source tables
-    // remain read-only migration evidence; no previous product service mounts.
+    // Session is the single product conversation root. The old aggregate's
+    // tables and compatibility service mounts have been removed.
     // Unified neutral Session surface (US03+US04): T1 admission, T2 evidence
     // and T3 control over the 0164 tables, plus the convergence lane that
     // projects run settlements, delivers steers onto bridged runs, re-queues
@@ -4942,6 +4793,89 @@ async function buildAppCore(
       sessionDocumentRepair = () =>
         reconcileSessionDocumentVersions({ pool, resources: sessionSurfaceResources });
       const sessionMessages = new PgSessionModelMessages(pool, apiRunLedger!, unifiedSessionStore);
+      const sessionEvidence: SessionEvidenceReader | undefined = documentStore
+        ? new SessionEvidenceReader({
+            store: unifiedSessionStore,
+            messages: sessionMessages,
+            authorizeSources: withCoreMemoryEvidence(
+              officeEvidenceAuthorizer(pool, documentStore),
+              () => coreMemory,
+              { runs: runStore, reader: () => sessionEvidence }
+            )
+          })
+        : undefined;
+      runtime.context.effect(
+        () =>
+          runtime.agentContext.addInputGuard(
+            coreMemoryInputGuard(
+              runStore,
+              () => coreMemory,
+              () => sessionEvidence
+            )
+          ),
+        'core-memory-input'
+      );
+      if (sessionEvidence)
+        runtime.context.effect(() => {
+          const removeResources = runtime.agentContext.addContributor(
+            createPgOfficeWorkingResourceContributor(
+              pool,
+              runStore,
+              documentStore!,
+              sessionEvidence
+            )
+          );
+          const remove = runtime.agentContext.addStrategy(
+            officeHistoryStrategy(runStore, sessionEvidence)
+          );
+          const removeFacts = runtime.agentContext.addStrategy(
+            officeHistoryFactsStrategy(runStore, sessionEvidence)
+          );
+          const removeInspections = runtime.agentContext.addStrategy(
+            officeHistoryInspectionStrategy(runStore, sessionEvidence)
+          );
+          const removeCurrent = runtime.agentContext.addStrategy(
+            officeCurrentRunStrategy(
+              runStore,
+              officeRunEvidenceAuthorizer(pool, documentStore!, runStore)
+            )
+          );
+          const removeCombined = runtime.agentContext.addStrategy(
+            officeCombinedStrategy(
+              runStore,
+              sessionEvidence,
+              officeRunEvidenceAuthorizer(pool, documentStore!, runStore)
+            )
+          );
+          const removeCombinedInspections = runtime.agentContext.addStrategy(
+            officeCombinedStrategy(
+              runStore,
+              sessionEvidence,
+              officeRunEvidenceAuthorizer(pool, documentStore!, runStore),
+              'office-combined-v2'
+            )
+          );
+          const removeWorkingSet = runtime.agentContext.addStrategy(
+            workingSetStrategy([
+              officeCombinedStrategy(
+                runStore,
+                sessionEvidence,
+                officeRunEvidenceAuthorizer(pool, documentStore!, runStore),
+                'office-combined-v2'
+              )
+            ])
+          );
+          return () => {
+            removeWorkingSet();
+            removeResources();
+            removeCombinedInspections();
+            removeCombined();
+            removeCurrent();
+            removeInspections();
+            removeFacts();
+            remove();
+          };
+        }, 'office-history-context');
       const sessionArtifacts = new PgSessionArtifacts(
         pool,
         sessionSurfaceResources,
@@ -5055,21 +4989,6 @@ async function buildAppCore(
             ? sessionDelegationRef.current.fanoutAgentSelections(scope, sessionId, hint)
             : Promise.resolve()
       });
-      // US11 slice (a): the collaboration compat layer over the SAME store,
-      // admission and submit surface — the retired aggregate's REST face
-      // translates onto the unified Session from here on (historical rows
-      // read-only, new handles minted as sessions, writes as inputs/control).
-      collaborationCompatRef.current = new CollaborationCompat({
-        store: unifiedSessionStore,
-        pool,
-        sessions: unifiedSessions,
-        // Slice (b): historical-row run views for the WS/REST legacy read
-        // faces; translated handles never consult this port.
-        ...(collaborationObservations ? { observations: collaborationObservations } : {})
-      });
-      // US11 slice (d): the skills admin's notices translate onto the session
-      // fact surface through the same compat authority (the retired
-      // postMessage writer is gone).
       // US04 run facts: the ledger row plus its session binding role.
       const runFactsPort = {
         getRun: async (tenantId: string, runId: string): Promise<RunFacts | null> => {
@@ -5379,7 +5298,11 @@ async function buildAppCore(
         delegations: sessionDelegation,
         resources: sessionSurfaceResources,
         surfaces: sessionSurfaceService,
-        titles: sessionTitles
+        titles: sessionTitles,
+        ...(sessionEvidence ? { evidence: sessionEvidence } : {}),
+        ...(documentStore
+          ? { officeRunEvidence: officeRunEvidenceAuthorizer(pool, documentStore, runStore) }
+          : {})
       };
       registerSessionSurfaceRoutes(app, {
         resources: sessionSurfaceResources,
@@ -5431,10 +5354,8 @@ async function buildAppCore(
         workspaceId: scope.workspaceId,
         resolveActor: sessionResolveActor
       });
-      // US11 deferred wiring now live: verified collaboration saves and the
-      // resource projection mirror into the session authority (unbound =
-      // honest skip), and a confirmed office version supersedes its
-      // predecessor in every session holding the document.
+      // A confirmed Office version supersedes its predecessor in every
+      // Session holding the document, without a legacy resource projection.
       sessionSurfaceResourcesRef = sessionSurfaceResources;
       officeVersionPropagation = createDocumentVersionPropagation({
         pool,
@@ -5591,6 +5512,11 @@ async function buildAppCore(
           });
           // Agent conversations + model specs.
           if (pool) {
+            registerCommunityModelHubRoutes(
+              app,
+              communityModelHub,
+              (request) => request.sessionPrincipal
+            );
             registerAgentConvRoutes(app, {
               pool,
               resolveActor: (request) => {
@@ -5814,6 +5740,9 @@ async function buildAppCore(
       await composition.mount(
         webSearchRegistration({
           dnsServers: config.websearch.dnsServers,
+          proxyUrl: config.websearch.proxyUrl,
+          proxyMode: config.websearch.proxyMode,
+          noProxy: config.websearch.noProxy,
           store: new PgPolicyStore(pool, dbSchema),
           audit: new PgWebSearchAudit(pool, dbSchema),
           credentials: new BoundCredentialCodec(secretsBox),
@@ -6309,7 +6238,6 @@ async function buildAppCore(
           : null
     });
     if (pool) {
-      registerCollaborationDefaultsRoutes(app, collaborationDefaults!);
       registerUsageStatisticsRoutes(app, pool);
       registerTraceRoutes(app, {
         pool,
@@ -6476,22 +6404,7 @@ async function buildAppCore(
     // exist; other installations stay 404; without Office the port is null
     // and the route answers the legacy bounded 503 plugin_tool_unavailable.
     const officeInvoker = officeRuntime
-      ? createOfficePluginToolInvoker(
-          officeRuntime.service,
-          collaborationResourceStore
-            ? async (revision) => {
-                await collaborationResourceStore.advanceDocumentRevision(revision);
-              }
-            : undefined,
-          () =>
-            monitor.record({
-              layer: 'L1',
-              level: 'warn',
-              component: 'collaboration-resources',
-              name: 'document.revision_projection_pending',
-              message: 'Document saved; collaboration resource projection will retry'
-            })
-        )
+      ? createOfficePluginToolInvoker(officeRuntime.service)
       : null;
     // Office is the primary dispatch: its 404 ("not this installation's
     // package") falls through to the first-party text tool so both owners
@@ -6554,53 +6467,13 @@ async function buildAppCore(
         }
       });
     }
-    if (memoryStores) {
-      registerMemoryRoutes(app, {
-        service: memoryStores,
-        resolveActor: async (request) => {
-          const principal = request.sessionPrincipal;
-          if (!principal) throw new Error('Memory route reached without a session principal');
-          return {
-            tenantId: principal.user.tenantId,
-            userId: principal.user.id,
-            admin: await isCatalogAdmin(principal.user)
-          };
-        }
-      });
-    }
-    if (coreMemory) {
-      registerCoreMemoryRoutes(app, {
-        service: coreMemory,
-        ...(pool ? { sessionMemory: new PgCoreMemoryCollaborationStore(pool) } : {}),
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          if (!principal) throw new Error('Core memory route reached without a session principal');
-          return { tenantId: principal.user.tenantId, userId: principal.user.id };
-        }
-      });
-    }
+    if (pool) registerSessionMemoryRoutes(app, pool);
     if (matter) {
       registerMatterRoutes(app, {
         service: matter,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           if (!principal) throw new Error('Matter route reached without a session principal');
-          return { tenantId: principal.user.tenantId, userId: principal.user.id };
-        }
-      });
-    }
-    // Memory workbench: legacy module refused to build without a database, so
-    // the surface stays unmounted in the no-database profile (honest 404).
-    if (memoryWorkbench) {
-      registerMemoryWorkbenchRoutes(app, {
-        service: memoryWorkbench,
-        // Health surfaces the real bundled-memory Cordis inventory
-        // (connections stays for the legacy MCP view it deprecates).
-        cordis: readCordisCatalog,
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          if (!principal)
-            throw new Error('Memory workbench route reached without a session principal');
           return { tenantId: principal.user.tenantId, userId: principal.user.id };
         }
       });
@@ -6860,28 +6733,18 @@ async function buildAppCore(
         });
       }
     }
-    // Legacy frontend collaboration WebSockets: only the two old subprotocols
-    // are accepted; anything else fails the upgrade. The plugin attaches its
-    // router to a private, never-listening dispatch server because the real
-    // server's upgrade event is arbitrated below — that is what keeps a Vite
-    // HMR bridge and a websocket route from racing for the same socket.
+    // ASR and Vite HMR share the HTTP upgrade dispatcher.
     const wsDispatch = createServer();
     await app.register(websocket, {
       options: {
         server: wsDispatch,
         handleProtocols: (protocols: Set<string>) =>
-          protocols.has(CHANNEL_PROTOCOL)
-            ? CHANNEL_PROTOCOL
-            : protocols.has(RUNTIME_PROTOCOL)
-              ? RUNTIME_PROTOCOL
-              : protocols.has(ASR_STREAM_PROTOCOL)
-                ? ASR_STREAM_PROTOCOL
-                : false
+          protocols.has(ASR_STREAM_PROTOCOL) ? ASR_STREAM_PROTOCOL : false
       },
       // A graceful WebSocket close waits for every browser to answer the close
       // handshake. During process shutdown that can hold Fastify's underlying
       // HTTP server open past the bounded shutdown deadline. Stop admission and
-      // terminate the transport here; collaboration state is already durable
+      // terminate the transport here; durable state survives reconnects
       // and reconnect/replay is the recovery contract.
       preClose(done) {
         const started = performance.now();
@@ -6890,7 +6753,7 @@ async function buildAppCore(
           this.log.info(
             {
               component: 'shutdown',
-              phase: 'collaboration-websocket',
+              phase: 'websocket',
               durationMs: Math.round(performance.now() - started)
             },
             'Pre-close phase settled'
@@ -6899,37 +6762,6 @@ async function buildAppCore(
         });
       }
     });
-    // Legacy collaboration WebSockets translate onto the unified Session
-    // through the compat authority built in the session block above; without
-    // a database there is no compat layer and the legacy sockets stay
-    // unregistered (no in-memory session pretending to be durable).
-    if (collaborationCompatRef.current) {
-      registerCollaborationWebSockets(app, {
-        compat: collaborationCompatRef.current,
-        monitor,
-        kickExecution,
-        tenantId: config.runtime.tenantId,
-        ...(config.runtime.workspaceId ? { workspaceId: config.runtime.workspaceId } : {}),
-        // Connection-lifetime session revocation (P01/P06): when identity is
-        // active, established collaboration sockets re-validate periodically
-        // and before every command. Trusted-local (no identity) keeps the
-        // legacy ungated semantics.
-        ...(sessionGuard
-          ? {
-              sessionRevalidation: {
-                validate: (token: string, contextId?: string) =>
-                  sessionGuard
-                    .resolve(token, contextId)
-                    .then((live) => live !== null)
-                    .catch((error: unknown) => {
-                      if (error instanceof ParticipationError) return false;
-                      throw error;
-                    })
-              }
-            }
-          : {})
-      });
-    }
     // ASR streaming relay (P15 batch 4): one authenticated connection bridges
     // browser PCM audio to the tenant/user-configured upstream provider.
     if (asr) {
@@ -6959,11 +6791,7 @@ async function buildAppCore(
         // only runs when the client offered one), so the legacy-subprotocol
         // requirement is enforced here, before the websocket router.
         const offered = offeredProtocols(request.headers['sec-websocket-protocol']);
-        if (
-          !offered.includes(CHANNEL_PROTOCOL) &&
-          !offered.includes(RUNTIME_PROTOCOL) &&
-          !offered.includes(ASR_STREAM_PROTOCOL)
-        ) {
+        if (!offered.includes(ASR_STREAM_PROTOCOL)) {
           socket.destroy();
           return;
         }

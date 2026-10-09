@@ -208,7 +208,7 @@
   margin: 0;
   color: var(--tlaic-settings-heading);
   font-size: 20px;
-  font-weight: 720;
+  font-weight: 600;
   letter-spacing: -0.03em;
 }
 
@@ -237,10 +237,10 @@
 .tlaic-settings-section-panel {
   display: grid;
   gap: 12px;
-  padding: 18px 20px 20px;
-  background: var(--tlaic-settings-surface);
-  border: 1px solid var(--tlaic-settings-border);
-  border-radius: 8px;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 
 .tlaic-settings-section-panel > header {
@@ -252,7 +252,7 @@
   margin: 0;
   color: var(--tlaic-settings-heading);
   font-size: 16px;
-  font-weight: 750;
+  font-weight: 600;
 }
 
 .tlaic-settings-section-panel > header p {

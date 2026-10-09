@@ -25,7 +25,7 @@ describe('GuestAccessEmpty', () => {
 
     expect(document.querySelector('.guest-access-empty-page')).toBeTruthy();
     expect(screen.getByText('登录后查看智能体')).toBeTruthy();
-    expect(screen.getByText('同步会话、目录和个人能力')).toBeTruthy();
+    expect(screen.queryByText('同步会话、目录和个人能力')).toBeNull();
     expect(screen.queryByRole('button', { name: '去登录' })).toBeNull();
   });
 

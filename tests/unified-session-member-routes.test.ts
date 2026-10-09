@@ -389,6 +389,45 @@ describe('US11 session member/fork/question routes', () => {
     await app.close();
   });
 
+  it('batch answer route validates and saves the whole card, and replays safely', async () => {
+    const stack = await makeApp();
+    const sessionId = await startSession(stack);
+    for (const questionId of ['q1', 'q2'])
+      await stack.store.createQuestion(scope, sessionId, {
+        questionId,
+        question: questionId,
+        options: ['yes', 'no'],
+        blocking: 'run',
+        askedByRun: 'source',
+        sourceInputSeq: 1,
+        waitingDelegationIds: [],
+        now: new Date()
+      });
+    const url = `/api/v1/sessions/${sessionId}/questions/answers`;
+    expect(
+      (await stack.app.inject({ method: 'POST', url, payload: { answers: [] } })).statusCode
+    ).toBe(400);
+    const payload = {
+      answers: [
+        { questionId: 'q1', answer: 'yes' },
+        { questionId: 'q2', answer: 'no' }
+      ]
+    };
+    expect(
+      (await stack.app.inject({ method: 'POST', url, payload, headers: { 'x-test-user': 'anon' } }))
+        .statusCode
+    ).toBe(401);
+    expect((await stack.app.inject({ method: 'POST', url, payload })).statusCode).toBe(200);
+    expect((await stack.app.inject({ method: 'POST', url, payload })).json().outcome).toBe(
+      'replay'
+    );
+    expect((await stack.store.listQuestions(scope, sessionId)).map((q) => q.answer)).toEqual([
+      'yes',
+      'no'
+    ]);
+    await stack.app.close();
+  });
+
   it('questions: empty list for a real session, 404 unknown session/question', async () => {
     const stack = await makeApp();
     const { app } = stack;

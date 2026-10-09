@@ -39,7 +39,17 @@ describe('legacy Agent catalog projection', () => {
         .mockImplementation(async ({ agentId }: { agentId: string }) => {
           if (agentId === 'revoked')
             throw new AgentPlatformError('agent_release_revoked', 'release revoked');
-          return {};
+          return {
+            canonicalSpec: {
+              metadata: { name: agentId, description: '已发布的公开介绍', tags: ['文档'] },
+              dependencyRequirements: [
+                { id: 'office', kind: 'plugin' },
+                { id: 'document-review', kind: 'skill' }
+              ],
+              instructions: { system: 'private-system-instruction' },
+              graph: { nodes: [{ config: { secret: 'private-node-configuration' } }] }
+            }
+          };
         })
     } as unknown as AgentLifecycleService;
     const app = Fastify({ logger: false });
@@ -75,6 +85,14 @@ describe('legacy Agent catalog projection', () => {
           { id: 'other-owner', name: 'other-owner', status: 'enabled' }
         ]
       });
+      expect(response.json().data[0]).toMatchObject({
+        description: '已发布的公开介绍',
+        tags: ['文档'],
+        availablePlugins: ['office'],
+        availableSkills: ['document-review']
+      });
+      expect(response.body).not.toContain('private-system-instruction');
+      expect(response.body).not.toContain('private-node-configuration');
       expect(response.json().data[0]).not.toHaveProperty('favorite');
     }
     expect(lifecycle.resolveInstalledConfig).not.toHaveBeenCalledWith({

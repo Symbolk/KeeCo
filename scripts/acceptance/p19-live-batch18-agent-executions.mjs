@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 18 — the agent executions surface and the self agent
 // conversation surface over the assembled stack:
 //

@@ -5,6 +5,7 @@ import {
   HarnessBootstrap,
   defineNativeToolDefinitions
 } from '@keeco/execution-plane';
+import { createUserMessage } from '@keeco/harness/runtime/types';
 import type { ToolDefinition, ToolRuntime } from '@keeco/harness/runtime/tools';
 import {
   FixtureSessionTable,
@@ -154,6 +155,81 @@ describe('native tools use durable intent and receipt under the held writer', ()
       await h.close();
     }
   });
+
+  it('does not let receipt capture bypass validation of an around-wrapper value', async () => {
+    const h = await fixture();
+    let effects = 0;
+    h.tools.register(
+      definition(async () => {
+        effects++;
+        return { revision: 1 };
+      })
+    );
+    h.run.agent.ctx.on('tools/execute', async (_exec, next) => {
+      await next();
+      return { isError: false, value: 'violates the object output contract', content: [] };
+    });
+    const input = {
+      callId: 'invalid-wrapper' as never,
+      name: 'write.document',
+      arguments: {},
+      agent: h.run.agent,
+      signal: new AbortController().signal
+    };
+    try {
+      expect(await h.tools.execute(input)).toMatchObject({
+        isError: true,
+        error: { info: { code: 'INVALID_TOOL_OUTPUT' } }
+      });
+      expect(await h.tools.execute(input)).toMatchObject({
+        isError: true,
+        error: { info: { code: 'INVALID_TOOL_OUTPUT' } }
+      });
+      expect(effects).toBe(1);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it.each([false, true])(
+    'preserves deferred context in durable replay (failure=%s)',
+    async (failed) => {
+      const h = await fixture();
+      let effects = 0;
+      const message = createUserMessage({
+        source: { kind: 'tool', callId: 'context-call' as never },
+        content: [{ type: 'text', text: 'Complete deferred facts' }]
+      });
+      h.tools.register(
+        definition(async (_args, exec) => {
+          effects++;
+          exec.deferContext(message);
+          if (failed) throw new Error('Known fixture failure');
+          return { revision: 1 };
+        })
+      );
+      const input = {
+        callId: 'context-call' as never,
+        name: 'write.document',
+        arguments: {},
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      };
+      try {
+        const result = await h.tools.execute(input);
+        expect(result.isError).toBe(failed);
+        expect(result.additionalContexts).toEqual([message]);
+        expect(h.ledger.correlationsOf('tool-run')[0]?.receipt).toMatchObject({
+          toolResultVersion: 'native-tool-result-v1',
+          result: { additionalContexts: [message] }
+        });
+        expect(await h.tools.execute(input)).toEqual(result);
+        expect(effects).toBe(1);
+      } finally {
+        await h.close();
+      }
+    }
+  );
 
   it('keeps an uncertain external effect unresolved and never repeats it', async () => {
     const h = await fixture();

@@ -12,13 +12,7 @@ import {
   Tooltip,
   Typography
 } from 'antd';
-import {
-  CheckCard,
-  DrawerForm,
-  ProCard,
-  ProDescriptions,
-  ProList
-} from '@ant-design/pro-components';
+import { CheckCard, DrawerForm, ProDescriptions } from '@ant-design/pro-components';
 import {
   ChevronDown,
   ChevronUp,
@@ -590,65 +584,51 @@ export default function ProvidersPage() {
         emptyDescription="暂无供应商"
       >
         {(data) => (
-          <ProList<ProviderView>
-            className="provider-pro-list"
-            rowKey="id"
-            ghost
-            grid={{ gutter: 16, column: 1 }}
-            dataSource={data}
-            pagination={false}
-            cardProps={{
-              styles: { body: { padding: 0 } },
-              variant: 'borderless',
-              className: 'provider-pro-list-card'
-            }}
-            metas={{
-              content: {
-                render: (_, provider) => (
-                  <ProviderCard
-                    provider={provider}
-                    linkedModels={modelCountsByProvider.get(provider.id) ?? 0}
-                    evidence={protocolEvidenceByProvider[provider.id] ?? []}
-                    automaticChecks={automaticProtocolChecks}
-                    modelsState={
-                      modelsByProvider[provider.id] ?? {
-                        status: 'idle',
-                        models: [],
-                        total: 0
-                      }
-                    }
-                    modelsExpanded={Boolean(expandedModelsByProvider[provider.id])}
-                    configuredModelIDs={
-                      new Set(
-                        catalog
-                          .filter((model) => model.providerId === provider.id)
-                          .map((model) => model.upstreamModelId)
-                      )
-                    }
-                    onToggleModels={() =>
-                      setExpandedModelsByProvider((current) => ({
-                        ...current,
-                        [provider.id]: !current[provider.id]
-                      }))
-                    }
-                    onEdit={() => openEdit(provider, 'config')}
-                    onProtocols={() => openEdit(provider, 'protocols')}
-                    onManageModels={() => manageModels(provider)}
-                    onAddModel={(model) => addDiscoveredModel(provider, model)}
-                    onViewModel={(model) => viewConfiguredModel(provider, model)}
-                    onDelete={() => confirmRemoveProvider(provider)}
-                    deleteDisabledReason={
-                      catalogQuery.isLoading || Boolean(catalogQuery.error)
-                        ? '正在确认关联模型，请稍后'
-                        : (modelCountsByProvider.get(provider.id) ?? 0) > 0
-                          ? `仍关联 ${modelCountsByProvider.get(provider.id)} 个模型，请先解除模型绑定`
-                          : undefined
-                    }
-                  />
-                )
-              }
-            }}
-          />
+          <div className="provider-list">
+            {data.map((provider) => (
+              <ProviderCard
+                key={provider.id}
+                provider={provider}
+                linkedModels={modelCountsByProvider.get(provider.id) ?? 0}
+                evidence={protocolEvidenceByProvider[provider.id] ?? []}
+                automaticChecks={automaticProtocolChecks}
+                modelsState={
+                  modelsByProvider[provider.id] ?? {
+                    status: 'idle',
+                    models: [],
+                    total: 0
+                  }
+                }
+                modelsExpanded={Boolean(expandedModelsByProvider[provider.id])}
+                configuredModelIDs={
+                  new Set(
+                    catalog
+                      .filter((model) => model.providerId === provider.id)
+                      .map((model) => model.upstreamModelId)
+                  )
+                }
+                onToggleModels={() =>
+                  setExpandedModelsByProvider((current) => ({
+                    ...current,
+                    [provider.id]: !current[provider.id]
+                  }))
+                }
+                onEdit={() => openEdit(provider, 'config')}
+                onProtocols={() => openEdit(provider, 'protocols')}
+                onManageModels={() => manageModels(provider)}
+                onAddModel={(model) => addDiscoveredModel(provider, model)}
+                onViewModel={(model) => viewConfiguredModel(provider, model)}
+                onDelete={() => confirmRemoveProvider(provider)}
+                deleteDisabledReason={
+                  catalogQuery.isLoading || Boolean(catalogQuery.error)
+                    ? '正在确认关联模型，请稍后'
+                    : (modelCountsByProvider.get(provider.id) ?? 0) > 0
+                      ? `仍关联 ${modelCountsByProvider.get(provider.id)} 个模型，请先解除模型绑定`
+                      : undefined
+                }
+              />
+            ))}
+          </div>
         )}
       </QueryState>
 
@@ -845,7 +825,7 @@ function ProviderCard({
   const canExpand = modelsReady && !filtering && filteredModels.length > PROVIDER_MODELS_PREVIEW;
 
   return (
-    <ProCard className="provider-card" variant="outlined" hoverable>
+    <section className="provider-card" aria-label={provider.name}>
       <header className="provider-card-header">
         <button type="button" className="provider-card-identity" onClick={onEdit}>
           <BrandLogoAvatar
@@ -870,15 +850,16 @@ function ProviderCard({
           </div>
         </button>
         <Space wrap className="provider-card-header-actions">
-          <Button icon={<Layers size={14} />} onClick={onManageModels}>
+          <Button type="text" icon={<Layers size={14} />} onClick={onManageModels}>
             管理模型
           </Button>
-          <Button type="primary" icon={<Pencil size={14} />} onClick={onEdit}>
+          <Button type="text" icon={<Pencil size={14} />} onClick={onEdit}>
             编辑
           </Button>
           <Tooltip title={deleteDisabledReason}>
             <Button
               danger
+              type="text"
               icon={<Trash2 size={14} />}
               disabled={Boolean(deleteDisabledReason)}
               onClick={onDelete}
@@ -1041,7 +1022,7 @@ function ProviderCard({
           </>
         ) : null}
       </section>
-    </ProCard>
+    </section>
   );
 }
 

@@ -80,7 +80,10 @@
       minmax(220px, var(--app-right-rail-width));
   }
 
-  .self-theme .profile-center-page:not(.profile-center-page-with-right-rail) {
+  .self-theme
+    .profile-center-page:not(.profile-center-page-embedded):not(
+      .profile-center-page-with-right-rail
+    ) {
     grid-template-columns: var(--app-workspace-left-rail-width) minmax(0, 1fr);
   }
 }
@@ -96,14 +99,15 @@
     padding-left: var(--app-workspace-left-rail-width-compact);
   }
 
-  .self-theme .profile-center-page,
+  .self-theme .profile-center-page:not(.profile-center-page-embedded),
   .self-theme .profile-center-page-with-right-rail,
   .self-theme .usage-center-page {
     grid-template-columns: var(--app-workspace-left-rail-width-compact) minmax(0, 1fr);
   }
 }
 
-.app-header-shell :where(.core-module-page, .profile-center-page) {
+.app-header-shell
+  :where(.core-module-page, .profile-center-page:not(.profile-center-page-embedded)) {
   gap: 18px;
   padding: 0 var(--app-page-padding-x) 0 0;
 }
@@ -472,7 +476,8 @@
     display: none;
   }
 
-  .app-header-shell :where(.core-module-page, .profile-center-page) {
+  .app-header-shell
+    :where(.core-module-page, .profile-center-page:not(.profile-center-page-embedded)) {
     padding: 12px;
   }
 
@@ -626,7 +631,6 @@
 }
 
 .self-theme .maas-left-rail {
-  display: flex;
   flex-direction: column;
   align-self: stretch;
   gap: 10px;
@@ -1091,7 +1095,6 @@
   font-size: 14px !important;
   font-weight: 700 !important;
   border-radius: 8px !important;
-  box-shadow: 0 8px 18px rgba(124, 58, 237, 0.2) !important;
 }
 
 .self-theme .aaas-right-rail-create.ant-btn .ant-btn-icon {
@@ -1218,7 +1221,7 @@
   overflow: hidden;
   color: var(--app-heading);
   font-size: 18px;
-  font-weight: 720;
+  font-weight: 600;
   line-height: 1.22;
   text-overflow: ellipsis;
   white-space: nowrap;

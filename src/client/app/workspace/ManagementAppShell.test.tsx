@@ -34,6 +34,9 @@ function setup(path: string, options: { foreground?: boolean } = {}) {
   let shell = (
     <Routes>
       <Route path="/tenant/*" element={<ManagementAppShell scope="tenant" />} />
+      <Route path="/center" element={<ManagementAppShell scope="platform" />}>
+        <Route path="branding" element={<div>品牌配置内容</div>} />
+      </Route>
       <Route path="*" element={<Location />} />
     </Routes>
   );
@@ -70,6 +73,18 @@ afterEach(() => {
 });
 
 describe('ManagementAppShell（管理端窗口外壳）', () => {
+  it('keeps single-page desktop apps focused on their content', () => {
+    const { container } = setup('/center/branding', { foreground: true });
+    expect(screen.getByText('品牌配置内容')).toBeTruthy();
+    expect(container.querySelector('.management-shell-side')).toBeNull();
+    expect(screen.queryByRole('button', { name: '收起侧栏' })).toBeNull();
+  });
+
+  it('keeps navigation for desktop apps with multiple destinations', () => {
+    setup('/tenant/users?tid=t1', { foreground: true });
+    expect(screen.getByRole('navigation', { name: '组织与访问菜单' })).toBeTruthy();
+  });
+
   it('previews the full menu without mounting protected content or binding a tenant', () => {
     mocks.auth.mockReturnValue({ status: 'unauthenticated', user: null });
     const ProtectedPage = vi.fn(() => <div>受保护内容</div>);

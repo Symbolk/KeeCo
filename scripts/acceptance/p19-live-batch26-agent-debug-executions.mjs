@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 26 — the agent/workflow debug compile + execution
 // admission surface, used end to end over the assembled stack: mint a debug
 // snapshot (replay idempotent), compile a debug runtime revision (real

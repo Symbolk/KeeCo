@@ -247,15 +247,15 @@ WHERE matter.tenant_id=$1 AND matter.id=$3
 FOR UPDATE OF matter`;
 
 const INSERT_COLLABORATION_MATTER_BINDING_SQL = `INSERT INTO session_matter_bindings(
-  id,tenant_id,collaboration_id,matter_id,state,
+  id,tenant_id,session_id,matter_id,state,
   created_by_type,created_by_id,created_at,row_version
 ) VALUES($1,$2,$3,$4,'active',$5,$6,$7,1)`;
 
 const REMOVE_COLLABORATION_MATTER_BINDING_SQL = `UPDATE session_matter_bindings
 SET state='removed',removed_by_type='human',removed_by_id=$2,removed_at=$5,
     row_version=row_version+1
-WHERE tenant_id=$1 AND collaboration_id=$3 AND matter_id=$4 AND state='active'
-RETURNING id,tenant_id,collaboration_id,matter_id,created_by_type,created_by_id,created_at`;
+WHERE tenant_id=$1 AND session_id=$3 AND matter_id=$4 AND state='active'
+RETURNING id,tenant_id,session_id,matter_id,created_by_type,created_by_id,created_at`;
 
 const ACTIVE_GOAL_BINDINGS_COUNT_SQL = `(
     SELECT COUNT(*)
@@ -289,7 +289,7 @@ const COLLABORATION_MATTER_CONTEXT_SQL = `SELECT
   member_briefs.member_count AS member_count,member_briefs.members AS member_briefs,
   COALESCE(NULLIF(owner_user.display_name,''),'') AS owner_display,
   binding.id AS binding_id,binding.tenant_id AS binding_tenant_id,
-  binding.collaboration_id AS binding_collaboration_id,binding.matter_id AS binding_matter_id,
+  binding.session_id AS binding_collaboration_id,binding.matter_id AS binding_matter_id,
   binding.created_by_type AS binding_created_by_type,
   binding.created_by_id AS binding_created_by_id,
   binding.created_at AS binding_created_at,
@@ -299,7 +299,7 @@ JOIN session_memberships collaboration_member
   ON collaboration_member.session_id=collaboration.id AND collaboration_member.tenant_id=collaboration.tenant_id
 JOIN session_matter_bindings binding
   ON binding.tenant_id=collaboration.tenant_id
- AND binding.collaboration_id=collaboration.id AND binding.state='active'
+ AND binding.session_id=collaboration.id AND binding.state='active'
 JOIN matters matter
   ON matter.tenant_id=binding.tenant_id AND matter.id=binding.matter_id
 JOIN matter_members matter_member
@@ -367,10 +367,10 @@ WHERE matter.tenant_id=$1 AND matter.id=$3 AND matter.accountable_owner_id=$2
   AND matter.row_version=$4 AND matter.state IN ('active','blocked')
   AND matter.closure_policy_ref='closure:manual-review'
   AND NOT EXISTS (
-    SELECT 1 FROM matter_run_contexts context
-    JOIN collaboration_runs run ON run.tenant_id=context.tenant_id AND run.id=context.collaboration_run_id
-    WHERE context.tenant_id=matter.tenant_id AND context.matter_id=matter.id
-      AND run.status NOT IN ('succeeded','partial','failed','cancelled')
+    SELECT 1 FROM session_matter_bindings binding
+    JOIN agent_runs run ON run.tenant_id=binding.tenant_id AND run.session_id=binding.session_id
+    WHERE binding.tenant_id=matter.tenant_id AND binding.matter_id=matter.id
+      AND binding.state='active' AND run.status NOT IN ('succeeded','failed','canceled')
   )
   AND NOT EXISTS (
     SELECT 1 FROM matter_goal_bindings binding
@@ -532,7 +532,7 @@ const ENTRY_ADVISORY_LOCK_SQL = `SELECT pg_advisory_xact_lock(hashtextextended(j
 const SELECT_MATTER_ENTRY_COLLABORATION_SQL = `SELECT collaboration.id
 FROM sessions collaboration
 JOIN session_matter_bindings binding
-  ON binding.tenant_id=collaboration.tenant_id AND binding.collaboration_id=collaboration.id
+  ON binding.tenant_id=collaboration.tenant_id AND binding.session_id=collaboration.id
 JOIN session_memberships member
   ON member.session_id=collaboration.id AND member.tenant_id=collaboration.tenant_id
 WHERE collaboration.tenant_id=$1 AND binding.matter_id=$3 AND binding.state='active'
@@ -547,7 +547,7 @@ LIMIT 1`;
 
 const LOCK_LINKED_COLLABORATIONS_SQL = `SELECT c.id FROM sessions c
 WHERE c.tenant_id=$1 AND EXISTS (SELECT 1 FROM session_matter_bindings b
-  WHERE b.tenant_id=c.tenant_id AND b.collaboration_id=c.id AND b.matter_id=$2 AND b.state='active')
+  WHERE b.tenant_id=c.tenant_id AND b.session_id=c.id AND b.matter_id=$2 AND b.state='active')
 ORDER BY c.id FOR UPDATE OF c NOWAIT`;
 
 const INSERT_ENTRY_COLLABORATION_SQL = `INSERT INTO sessions
@@ -561,7 +561,7 @@ VALUES ($1,$2,$3,'human',$4,'owner',true,'active',$5,$5)`;
 const TOUCH_LINKED_COLLABORATIONS_SQL = `UPDATE sessions c SET updated_at=$3
 WHERE c.tenant_id=$1 AND EXISTS (
   SELECT 1 FROM session_matter_bindings b
-  WHERE b.tenant_id=c.tenant_id AND b.collaboration_id=c.id
+  WHERE b.tenant_id=c.tenant_id AND b.session_id=c.id
     AND b.matter_id=$2 AND b.state='active'
 ) RETURNING c.id`;
 
@@ -703,7 +703,7 @@ interface MemberRow extends QueryResultRow {
 interface BindingRow extends QueryResultRow {
   id: string;
   tenant_id: string;
-  collaboration_id: string;
+  session_id: string;
   matter_id: string;
   created_by_type: 'human';
   created_by_id: string;
@@ -914,7 +914,7 @@ function rowToBinding(row: BindingRow): CollaborationMatterBinding {
   const binding: CollaborationMatterBinding = {
     id: row.id,
     tenantId: row.tenant_id,
-    collaborationId: row.collaboration_id,
+    collaborationId: row.session_id,
     matterId: row.matter_id,
     createdBy: { type: row.created_by_type, id: row.created_by_id },
     createdAt: row.created_at
@@ -1812,7 +1812,7 @@ export class PgMatterStore
         const binding = rowToBinding({
           id: row['binding_id'] as string,
           tenant_id: row['binding_tenant_id'] as string,
-          collaboration_id: row['binding_collaboration_id'] as string,
+          session_id: row['binding_collaboration_id'] as string,
           matter_id: row['binding_matter_id'] as string,
           created_by_type: row['binding_created_by_type'] as 'human',
           created_by_id: row['binding_created_by_id'] as string,

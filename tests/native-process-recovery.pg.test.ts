@@ -1,0 +1,1062 @@
+import { randomUUID } from 'node:crypto';
+import { fork, type ChildProcess } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import type { Pool } from 'pg';
+import { loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import {
+  AgentRunService,
+  LocalTrustedTarget,
+  PgRunStore,
+  ScriptedModelAdapter,
+  builtinTestCapabilities
+} from '@keeco/agent-runtime';
+import { PgRunLedgerPort } from '@keeco/plugin-platform';
+import { foldInputProcessing } from '@keeco/harness';
+import type { SessionEvent } from '@keeco/harness/runtime/session';
+import { SessionSeq } from '@keeco/harness/runtime/session';
+import { createUserMessage } from '@keeco/harness/runtime/types';
+import { nativeToolRecoveryPlan } from '../packages/execution-plane/src/harness/native-tool-recovery.js';
+import type { NativeProcessScenario } from './fixtures/native-process-recovery.js';
+
+const configPath = resolve('.local/test-database.yaml');
+const schema = `nativecrash_${randomUUID().replaceAll('-', '')}`;
+type Message = {
+  kind: string;
+  boundary?: string;
+  callId?: string;
+  error?: string;
+  pid: number;
+  settlement?: { settled: boolean; outcome: string };
+};
+interface Worker {
+  child: ChildProcess;
+  next(): Promise<Message>;
+  exit: Promise<{ code: number | null; signal: NodeJS.Signals | null }>;
+}
+
+describe.skipIf(!existsSync(configPath))(
+  'native recovery across killed OS processes (PostgreSQL)',
+  () => {
+    let pool: Pool;
+    let store: PgRunStore;
+    let ledger: PgRunLedgerPort;
+    const workers = new Set<Worker>();
+    beforeAll(async () => {
+      const loaded = await loadConfig(configPath);
+      if (!loaded.database) throw new Error('Integration database is not configured');
+      pool = createPool({ ...loaded.database, schema, maxConnections: 3 }, () => undefined);
+      await migrate(pool, resolve('migrations'), schema);
+      await pool.query(
+        `CREATE TABLE native_crash_effects(id bigserial PRIMARY KEY,run_id text NOT NULL,pid integer NOT NULL,kind text NOT NULL,body jsonb NOT NULL)`
+      );
+      await pool.query(
+        `CREATE TABLE native_crash_material(run_id text PRIMARY KEY,content text NOT NULL,revision integer NOT NULL)`
+      );
+      store = new PgRunStore(pool);
+      ledger = new PgRunLedgerPort(pool);
+    });
+    afterEach(async () => {
+      await Promise.all(
+        [...workers].map(async (worker) => {
+          if (worker.child.exitCode === null && worker.child.signalCode === null)
+            worker.child.kill('SIGKILL');
+          await worker.exit;
+          workers.delete(worker);
+        })
+      );
+    });
+    afterAll(async () => {
+      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      await pool.end();
+    });
+
+    function launch(scenario: Omit<NativeProcessScenario, 'schema'>): Worker {
+      const child = fork(
+        resolve('tests/fixtures/native-process-recovery.ts'),
+        [JSON.stringify({ ...scenario, schema })],
+        {
+          execPath: process.execPath,
+          execArgv: ['--import', 'tsx'],
+          silent: true
+        }
+      );
+      let diagnostics = '';
+      child.stdout?.on('data', (data: Buffer) => {
+        diagnostics = (diagnostics + data.toString()).slice(-6000);
+      });
+      child.stderr?.on('data', (data: Buffer) => {
+        diagnostics = (diagnostics + data.toString()).slice(-6000);
+      });
+      const messages: Message[] = [];
+      let notify: (() => void) | undefined;
+      let exited = false;
+      child.on('message', (message) => {
+        messages.push(message as Message);
+        notify?.();
+      });
+      const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+        (resolveExit, reject) => {
+          child.once('error', reject);
+          child.once('exit', (code, signal) => {
+            exited = true;
+            notify?.();
+            resolveExit({ code, signal });
+          });
+        }
+      );
+      const worker: Worker = {
+        child,
+        exit,
+        next: async () => {
+          if (!messages.length && !exited)
+            await new Promise<void>((resolveMessage, reject) => {
+              const timer = setTimeout(() => {
+                notify = undefined;
+                reject(new Error(`Child IPC timeout: ${diagnostics}`));
+              }, 15000);
+              notify = () => {
+                clearTimeout(timer);
+                notify = undefined;
+                resolveMessage();
+              };
+            });
+          const message = messages.shift();
+          if (!message) throw new Error(`Child exited before a barrier: ${diagnostics}`);
+          return message;
+        }
+      };
+      workers.add(worker);
+      return worker;
+    }
+
+    async function killAndExpire(worker: Worker, runId: string) {
+      expect(worker.child.kill('SIGKILL')).toBe(true);
+      expect(await worker.exit).toEqual({ code: null, signal: 'SIGKILL' });
+      // Observe the real remaining DB lease. No graceful release, timestamp
+      // rewrites, reconstructed log or copied in-memory state enters recovery.
+      const deadline = Date.now() + 10000;
+      while (true) {
+        const lease = await pool.query<{ ms: number; expired: boolean; released: boolean }>(
+          `SELECT GREATEST(0,EXTRACT(EPOCH FROM lease_expires_at-clock_timestamp())*1000)::float AS ms,
+         lease_expires_at<=clock_timestamp() AS expired,released_at IS NOT NULL AS released
+         FROM agent_session_mappings WHERE run_id=$1`,
+          [runId]
+        );
+        expect(lease.rows[0]!.released).toBe(false);
+        if (lease.rows[0]!.expired) return;
+        if (Date.now() >= deadline) throw new Error('Killed writer lease has not expired');
+        // A renewal already in flight can become visible after process exit.
+        // Wait for authoritative expiry rather than trusting a single estimate.
+        await delay(Math.max(50, Math.min(1500, Math.ceil(lease.rows[0]!.ms) + 50)));
+      }
+    }
+
+    it.each([
+      'model-consumed',
+      'model-consumed-empty',
+      'model-consumed-split',
+      'model-consumed-max-tokens',
+      'model-consumed-max-tokens-tools',
+      'model-consumed-max-tokens-tools-partial',
+      'model-consumed-invalid',
+      'model-consumed-content-mismatch',
+      'model-consumed-new-input',
+      'model-consumed-repaired',
+      'model-consumed-hook-failed',
+      'model-consumed-steer',
+      'model-consumed-steer-crash',
+      'model-consumed-steer-revoked',
+      'model-consumed-new-input-revoked',
+      'tool-receipt',
+      'tool-receipt-context',
+      'tool-receipt-conclude',
+      'tool-receipt-fail',
+      'tool-receipt-deny',
+      'tool-receipt-schema',
+      'tool-receipt-post',
+      'tool-receipt-unknown',
+      'tool-receipt-invalid',
+      'tool-receipt-new-input',
+      'tool-receipt-repaired',
+      'tool-receipt-next-model',
+      'tool-receipt-revoked',
+      'tool-receipt-context-revoked',
+      'tool-receipt-context-repaired',
+      'tool-receipt-context-conclude',
+      'tool-receipt-consumed',
+      'tool-receipt-consumed-steer',
+      'tool-receipt-consumed-steer-revoked',
+      'tool-receipt-consumed-hook-failed',
+      'tool-receipt-conclude-steer',
+      'tool-receipt-conclude-after-max-tokens',
+      'tool-receipt-consumed-after-max-tokens',
+      'prepared',
+      'after-tool',
+      'new-input',
+      'new-input-after-tool',
+      'before-successor',
+      'successor',
+      'reference-revised',
+      'entered',
+      'provider',
+      'model-receipt',
+      'model-receipt-tools',
+      'failed-model-receipt',
+      'model-receipt-invalid',
+      'model-receipt-new-input',
+      'model-receipt-revoked',
+      'model-receipt-adoption-revoked',
+      'failed-model-receipt-legacy'
+    ] as const)(
+      'recovers from an actual SIGKILL at %s',
+      async (mode) => {
+        const service = new AgentRunService({
+          store,
+          targets: [
+            new LocalTrustedTarget(
+              new ScriptedModelAdapter([{ content: 'unused', toolCalls: [] }]),
+              builtinTestCapabilities()
+            )
+          ],
+          authority: 'native-process-test',
+          scope: { tenantId: 'native-process-tenant', workspaceId: 'native-process-workspace' },
+          workerId: 'parent-test',
+          leaseTtlMs: 60000,
+          defaultExecutionKind: () => 'harness'
+        });
+        const submitted = await service.submit({
+          prompt: 'Original goal',
+          idempotencyKey: mode,
+          budget: { maxCalls: 8, maxAttemptsPerCall: 4, runDeadlineMs: 120000 }
+        });
+        if (submitted.outcome !== 'created') throw new Error('Submission failed');
+        const runId = submitted.run.id;
+        await pool.query('INSERT INTO native_crash_material VALUES($1,$2,1)', [
+          runId,
+          'original authorized material'
+        ]);
+        const stoppedTools = mode.startsWith('model-consumed-max-tokens-tools');
+        const earlierMaxTokens = mode.endsWith('-after-max-tokens');
+        const modelConsumed = mode.startsWith('model-consumed');
+        const stopSteer = mode.includes('steer');
+        const modelSteer = modelConsumed && stopSteer;
+        const modelRevoked = modelConsumed && mode.endsWith('-revoked');
+        const modelAdditional = modelSteer || (modelConsumed && mode.includes('new-input'));
+        const toolReceipt = mode.startsWith('tool-receipt');
+        const toolConsumed = mode.startsWith('tool-receipt-consumed');
+        const toolConcludes = mode.startsWith('tool-receipt-conclude') || toolConsumed;
+        const concludes = toolConcludes && !stopSteer;
+        const toolSourceRevoked = toolReceipt && mode.endsWith('-revoked');
+        const repairAgain = toolReceipt && mode.endsWith('-repaired');
+        const receiptReplay = mode.includes('model-receipt');
+        const responseCorrection = mode === 'model-receipt-new-input';
+        const failedReceipt = mode.startsWith('failed-model-receipt');
+        const base = {
+          runId,
+          ...(modelConsumed &&
+          ['empty', 'split', 'max-tokens'].includes(mode.slice('model-consumed-'.length))
+            ? {
+                modelBehavior: mode.slice('model-consumed-'.length) as NonNullable<
+                  NativeProcessScenario['modelBehavior']
+                >
+              }
+            : {}),
+          ...(stoppedTools ? { modelBehavior: 'max-tokens' as const } : {}),
+          ...(mode.endsWith('-tools-partial') ? { partialToolArguments: true } : {}),
+          ...(earlierMaxTokens ? { modelBehavior: 'max-tokens-first' as const } : {}),
+          ...(stopSteer ? { stopBehavior: 'steer' as const } : {}),
+          ...(toolConcludes
+            ? { toolBehavior: 'conclude' as const }
+            : mode === 'tool-receipt-context-revoked' || mode === 'tool-receipt-context-repaired'
+              ? { toolBehavior: 'context' as const }
+              : toolReceipt &&
+                  [
+                    'context',
+                    'context-conclude',
+                    'conclude',
+                    'fail',
+                    'deny',
+                    'schema',
+                    'post'
+                  ].includes(mode.slice('tool-receipt-'.length))
+                ? {
+                    toolBehavior: mode.slice('tool-receipt-'.length) as NonNullable<
+                      NativeProcessScenario['toolBehavior']
+                    >
+                  }
+                : {}),
+          hasTool:
+            stoppedTools ||
+            toolReceipt ||
+            mode.includes('after-tool') ||
+            mode === 'model-receipt-tools' ||
+            mode === 'model-receipt-new-input',
+          references:
+            modelRevoked ||
+            toolSourceRevoked ||
+            mode === 'reference-revised' ||
+            mode === 'model-receipt-revoked' ||
+            mode === 'model-receipt-adoption-revoked'
+        };
+        const first = launch({
+          ...base,
+          resume: false,
+          boundary: modelConsumed
+            ? 'model-consumed'
+            : toolReceipt
+              ? toolConsumed
+                ? 'tool-consumed'
+                : 'tool-receipt'
+              : receiptReplay
+                ? failedReceipt
+                  ? 'failed-model-receipt'
+                  : 'model-receipt'
+                : mode === 'entered' || mode === 'provider'
+                  ? mode
+                  : 'prepared'
+        });
+        const firstPause = await first.next();
+        expect(firstPause).toMatchObject({
+          kind: 'paused',
+          boundary: modelConsumed
+            ? 'model-consumed'
+            : toolReceipt
+              ? toolConsumed
+                ? 'tool-consumed'
+                : 'tool-receipt'
+              : receiptReplay
+                ? failedReceipt
+                  ? 'failed-model-receipt'
+                  : 'model-receipt'
+                : mode === 'entered' || mode === 'provider'
+                  ? mode
+                  : 'prepared'
+        });
+        const before = await ledger.loadCorrelations(runId);
+        // The child reports the exact barrier identity. Timestamp ordering is
+        // not a causal identity (remote DB clock adjustments can reorder rows).
+        const barrierCallId =
+          firstPause.callId ??
+          (toolReceipt
+            ? 'tool:confirmed-tool'
+            : before.find((call) => call.kind === 'model')?.callId);
+        const originalCall = before.find((call) => call.callId === barrierCallId)!;
+        expect(originalCall).toBeDefined();
+        if (!toolReceipt)
+          expect(originalCall.modelInput?.entry?.phase).toBe(
+            modelConsumed || receiptReplay || mode === 'entered' || mode === 'provider'
+              ? 'entered'
+              : 'prepared'
+          );
+        if (modelConsumed || receiptReplay || toolReceipt)
+          expect(originalCall.receipt?.outcome).toBe(
+            failedReceipt || mode === 'tool-receipt-fail' ? 'failed' : 'succeeded'
+          );
+        else expect(originalCall.receipt).toBeUndefined();
+        if (toolReceipt) {
+          const owner = (await ledger.resolveRunForSession(`session:${runId}`))!;
+          const rows = (
+            await pool.query<{ event: SessionEvent }>(
+              'SELECT event FROM agent_session_events WHERE runtime_session_id=$1 ORDER BY seq',
+              [`session:${runId}`]
+            )
+          ).rows.map((row) => row.event);
+          const inputRows = await ledger.loadRunInputs(runId);
+          expect(nativeToolRecoveryPlan(owner, rows, inputRows, before)).toBeDefined();
+          if (mode === 'tool-receipt') {
+            expect(
+              nativeToolRecoveryPlan(
+                owner,
+                rows,
+                inputRows,
+                before.filter((call) => call.kind !== 'tool')
+              )
+            ).toBeUndefined();
+            expect(
+              nativeToolRecoveryPlan(
+                owner,
+                rows,
+                inputRows,
+                before.map((call) =>
+                  call.kind === 'tool'
+                    ? { ...call, intent: { ...call.intent!, arguments: { changed: true } } }
+                    : call
+                )
+              )
+            ).toBeUndefined();
+            expect(
+              nativeToolRecoveryPlan(
+                owner,
+                rows,
+                inputRows,
+                before.map((call) =>
+                  call.kind === 'tool' ? { ...call, runtimeCallId: 'unrelated-call' } : call
+                )
+              )
+            ).toBeUndefined();
+            const priorUsage = (await store.getRun(runId))!.usage;
+            expect(
+              await ledger.beginDispatch({
+                ownership: owner,
+                callId: 'missing-receipt',
+                attemptId: 'must-not-create',
+                providerOrTool: originalCall.providerOrTool,
+                kind: 'tool',
+                intent: originalCall.intent!,
+                replayOnly: true
+              })
+            ).toEqual({ state: 'refused', reason: 'dispatch_receipt_missing' });
+            expect((await store.getRun(runId))!.usage).toEqual(priorUsage);
+            expect(await ledger.loadCorrelations(runId)).toEqual(before);
+          }
+        }
+        await killAndExpire(first, runId);
+
+        const newInput =
+          mode.includes('new-input') || mode === 'before-successor' || mode === 'successor';
+        if (newInput)
+          await ledger.recordRunInput({
+            runId,
+            inputId: 'correction',
+            content: 'Use the new title; do not publish'
+          });
+        if (mode === 'reference-revised')
+          await pool.query(
+            'UPDATE native_crash_material SET content=$2,revision=2 WHERE run_id=$1',
+            [runId, 'updated authorized material']
+          );
+        if (mode === 'tool-receipt-unknown')
+          await pool.query(
+            "UPDATE agent_call_correlations SET receipt=jsonb_set(receipt,'{outcome}','\"external-unknown\"'),dispatch_state='external-unknown' WHERE run_id=$1 AND call_id=$2",
+            [runId, originalCall.callId]
+          );
+        if (
+          mode === 'model-consumed-invalid' ||
+          mode === 'model-receipt-invalid' ||
+          mode === 'tool-receipt-invalid'
+        )
+          await pool.query(
+            "UPDATE agent_call_correlations SET receipt=jsonb_set(receipt,'{result}','{}') WHERE run_id=$1 AND call_id=$2",
+            [runId, originalCall.callId]
+          );
+        if (mode === 'model-receipt-revoked' || toolSourceRevoked || modelRevoked)
+          await pool.query('UPDATE native_crash_material SET revision=-1 WHERE run_id=$1', [runId]);
+        if (mode === 'model-consumed-content-mismatch')
+          await pool.query(
+            "UPDATE agent_session_events SET event=jsonb_set(event,'{data,message,content,0,text}','\"Unproven output\"') WHERE runtime_session_id=$1 AND event->>'type'='assistant/message'",
+            [`session:${runId}`]
+          );
+        if (mode === 'failed-model-receipt-legacy')
+          await pool.query(
+            "UPDATE agent_call_correlations SET receipt=receipt-'result' WHERE run_id=$1 AND call_id=$2",
+            [runId, originalCall.callId]
+          );
+        const second = launch({
+          ...base,
+          denyReferenceAdoption: mode === 'model-receipt-adoption-revoked',
+          ...(mode.endsWith('-hook-failed') ? { stopBehavior: 'fail' as const } : {}),
+          resume: true,
+          boundary:
+            mode === 'model-consumed-repaired'
+              ? 'model-finished'
+              : mode === 'model-consumed-steer-crash'
+                ? 'model-staged'
+                : mode === 'tool-receipt-next-model'
+                  ? 'model-receipt'
+                  : repairAgain
+                    ? 'tool-repaired'
+                    : ['before-successor', 'successor', 'reference-revised'].includes(mode)
+                      ? (mode as 'before-successor' | 'successor' | 'reference-revised')
+                      : 'none'
+        });
+        let result = await second.next();
+        let final = second;
+        if (
+          mode === 'model-consumed-repaired' ||
+          mode === 'model-consumed-steer-crash' ||
+          mode === 'tool-receipt-next-model' ||
+          repairAgain ||
+          ['before-successor', 'successor', 'reference-revised'].includes(mode)
+        ) {
+          expect(result).toMatchObject({
+            kind: 'paused',
+            boundary:
+              mode === 'model-consumed-repaired'
+                ? 'model-finished'
+                : mode === 'model-consumed-steer-crash'
+                  ? 'model-staged'
+                  : mode === 'tool-receipt-next-model'
+                    ? 'model-receipt'
+                    : repairAgain
+                      ? 'tool-repaired'
+                      : mode
+          });
+          await killAndExpire(second, runId);
+          final = launch({ ...base, resume: true, boundary: 'none' });
+          result = await final.next();
+        }
+        expect(await final.exit).toEqual({ code: 0, signal: null });
+        if (mode.endsWith('-hook-failed')) {
+          expect(result.kind).toBe('refused');
+          expect(result.error).toContain('Fixture stop hook failed');
+          expect((await ledger.loadRunInputs(runId)).every((row) => !row.processedAt)).toBe(true);
+          final = launch({ ...base, resume: true, boundary: 'none' });
+          result = await final.next();
+          expect(await final.exit).toEqual({ code: 0, signal: null });
+        }
+        if (
+          modelRevoked ||
+          toolSourceRevoked ||
+          mode === 'model-receipt-revoked' ||
+          mode === 'model-receipt-adoption-revoked'
+        ) {
+          expect(result).toMatchObject({ kind: 'done', settlement: { settled: false } });
+          if (mode === 'model-consumed-new-input-revoked') {
+            const blocked = await ledger.loadRunInputs(runId);
+            expect(blocked.find((row) => row.inputId === 'original')?.processedAt).toBeTruthy();
+            expect(
+              blocked.find((row) => row.inputId === 'correction')?.processedAt
+            ).toBeUndefined();
+          } else
+            expect((await ledger.loadRunInputs(runId)).every((row) => !row.processedAt)).toBe(true);
+          const blockedEvents = (
+            await pool.query<{ event: SessionEvent }>(
+              'SELECT event FROM agent_session_events WHERE runtime_session_id=$1 ORDER BY seq',
+              [`session:${runId}`]
+            )
+          ).rows.map((row) => row.event);
+          expect(
+            foldInputProcessing(blockedEvents).unresolved.has(
+              mode === 'model-consumed-new-input-revoked' ? 'correction' : 'original'
+            )
+          ).toBe(true);
+          expect(blockedEvents.filter((event) => event.type === 'assistant/message')).toHaveLength(
+            toolReceipt || modelConsumed ? 1 : 0
+          );
+          await pool.query('UPDATE native_crash_material SET revision=1 WHERE run_id=$1', [runId]);
+          final = launch({ ...base, resume: true, boundary: 'none' });
+          result = await final.next();
+          expect(await final.exit).toEqual({ code: 0, signal: null });
+        }
+
+        const effects = (
+          await pool.query<{ kind: string; pid: number; body: unknown }>(
+            'SELECT kind,pid,body FROM native_crash_effects WHERE run_id=$1 ORDER BY id',
+            [runId]
+          )
+        ).rows;
+        const calls = await ledger.loadCorrelations(runId);
+        const inputs = await ledger.loadRunInputs(runId);
+        if (
+          [
+            'tool-receipt-unknown',
+            'tool-receipt-invalid',
+            'tool-receipt-deny',
+            'tool-receipt-schema'
+          ].includes(mode)
+        ) {
+          expect(result.kind).toBe('refused');
+          expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(1);
+          expect(effects.filter((row) => row.kind === 'model')).toHaveLength(1);
+          expect(inputs.every((row) => !row.processedAt)).toBe(true);
+          expect((await store.getRun(runId))?.status).toBe('running');
+          return;
+        }
+        if (mode === 'model-consumed-invalid' || mode === 'model-consumed-content-mismatch') {
+          expect(result.kind).toBe('refused');
+          expect(effects.filter((row) => row.kind === 'model')).toHaveLength(1);
+          expect(inputs.every((row) => !row.processedAt)).toBe(true);
+          expect((await store.getRun(runId))?.status).toBe('running');
+          return;
+        }
+        if (mode === 'model-receipt-invalid') {
+          expect(result.kind).toBe('refused');
+          expect(result.error).toContain('input_reconciliation_required');
+          expect(effects.filter((row) => row.kind === 'model')).toHaveLength(1);
+          expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(0);
+          expect(calls).toHaveLength(1);
+          expect(calls[0]!.dispatchState).toBe('completed');
+          expect(inputs.every((row) => !row.processedAt)).toBe(true);
+          expect((await store.getRun(runId))?.status).toBe('running');
+          return;
+        }
+        if (toolReceipt)
+          expect(result, JSON.stringify(result)).toMatchObject({
+            kind: 'done',
+            settlement: { settled: true }
+          });
+        const unsafe = mode === 'entered' || mode === 'provider';
+        expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(
+          base.hasTool && !stoppedTools ? 1 : 0
+        );
+        expect(effects.filter((row) => row.kind === 'model')).toHaveLength(
+          unsafe
+            ? mode === 'provider'
+              ? 1
+              : 0
+            : responseCorrection
+              ? 3
+              : earlierMaxTokens || modelAdditional || (base.hasTool && !concludes && !stoppedTools)
+                ? 2
+                : 1
+        );
+        if (unsafe) {
+          expect(result.kind).toBe('refused');
+          expect(result.error).toContain('input_reconciliation_required');
+          expect(calls).toHaveLength(1);
+          expect(calls[0]).toMatchObject({
+            dispatchState: 'external-unknown',
+            modelInput: { entry: { phase: 'entered' } }
+          });
+          expect(calls[0]!.receipt).toBeUndefined();
+          expect(inputs.every((row) => !row.processedAt)).toBe(true);
+          expect((await store.getRun(runId))?.status).toBe('running');
+          return;
+        }
+        expect(result).toMatchObject({
+          kind: 'done',
+          settlement: { settled: true, outcome: failedReceipt ? 'failed' : 'succeeded' }
+        });
+        expect(inputs.every((row) => row.processedAt)).toBe(true);
+        expect((await store.getRun(runId))?.status).toBe(failedReceipt ? 'failed' : 'succeeded');
+        const lastEffect = effects.filter((row) => row.kind === 'model').at(-1)!;
+        expect(lastEffect.pid).toBe(
+          mode === 'tool-receipt-next-model'
+            ? second.child.pid
+            : (modelConsumed && !modelAdditional) || (receiptReplay && !base.hasTool) || concludes
+              ? first.child.pid
+              : final.child.pid
+        );
+        const transcript = JSON.stringify(lastEffect.body);
+        expect(transcript).toContain('Keep the original goal; preserve the source');
+        if (stopSteer) expect(transcript).toContain('Durable stop-hook steering');
+        if (newInput) expect(transcript).toContain('Use the new title; do not publish');
+        if (mode === 'reference-revised') {
+          expect(transcript).toContain('updated authorized material');
+          expect(transcript).not.toContain('original authorized material');
+          expect(
+            calls.find((call) => call.callId === originalCall.callId)?.modelInput?.entry?.revisions
+          ).toHaveLength(1);
+        }
+        const events = (
+          await pool.query<{ event: SessionEvent }>(
+            'SELECT event FROM agent_session_events WHERE runtime_session_id=$1 ORDER BY seq',
+            [`session:${runId}`]
+          )
+        ).rows.map((row) => row.event);
+        expect(foldInputProcessing(events).unresolved.size).toBe(0);
+        if (modelConsumed) {
+          expect(events.filter((event) => event.type === 'assistant/message')).toHaveLength(
+            modelAdditional ? 2 : 1
+          );
+          if (mode.startsWith('model-consumed-max-tokens'))
+            expect(events.findLast((event) => event.type === 'turn/end')?.data).toMatchObject({
+              reason: { kind: 'max-tokens' }
+            });
+        }
+        if (earlierMaxTokens)
+          expect(events.findLast((event) => event.type === 'turn/end')?.data).toMatchObject({
+            reason: { kind: 'max-tokens' }
+          });
+        if (stoppedTools) {
+          expect(originalCall.receipt?.result).toMatchObject({
+            toolCalls: [
+              {
+                id: 'confirmed-tool',
+                name: 'durable_probe',
+                arguments: base.partialToolArguments ? '{"partial":' : '{}'
+              }
+            ]
+          });
+          expect(events.filter((event) => event.type === 'tool/call')).toHaveLength(0);
+          expect(calls.filter((call) => call.kind === 'tool')).toHaveLength(0);
+        }
+        if (toolReceipt) {
+          const results = events.filter((event) => event.type === 'tool/result');
+          expect(results).toHaveLength(1);
+          expect(results[0]!.data.message.isError).toBe(
+            mode === 'tool-receipt-fail' || mode === 'tool-receipt-post'
+          );
+          if (mode.startsWith('tool-receipt-context')) {
+            expect(transcript).toContain('Durable deferred tool context');
+            expect(
+              events.filter(
+                (event) => event.type === 'user/message' && event.data.source.kind === 'tool'
+              )
+            ).toHaveLength(1);
+          }
+          if (mode === 'tool-receipt-post') {
+            expect(transcript).not.toContain('Durable deferred tool context');
+            expect(transcript).toContain('Fixture policy blocked tool output');
+          }
+        }
+        for (const inputId of newInput ? ['original', 'correction'] : ['original'])
+          expect(
+            events.filter(
+              (event) =>
+                event.type === 'user/message' &&
+                event.data.source.kind === 'user' &&
+                event.data.source.inputId === inputId
+            )
+          ).toHaveLength(1);
+        const original = calls.find((call) => call.callId === originalCall.callId)!;
+        if (newInput && !toolReceipt && !modelConsumed && !responseCorrection) {
+          expect(original.dispatchState).toBe('superseded');
+          expect(original.receipt).toBeUndefined();
+          expect(
+            calls.find((call) => call.callId === original.modelInput!.entry!.supersededBy)?.receipt
+              ?.outcome
+          ).toBe('succeeded');
+        } else if (!toolReceipt)
+          expect(original.modelInput?.entry?.attempts).toBe(modelConsumed || receiptReplay ? 1 : 2);
+        if (modelConsumed || receiptReplay || toolReceipt) {
+          const { result: _emptyResult, ...legacyReceipt } = originalCall.receipt!;
+          expect(original.receipt).toEqual(
+            mode === 'failed-model-receipt-legacy' ? legacyReceipt : originalCall.receipt
+          );
+          expect(original.attemptId).toBe(originalCall.attemptId);
+          expect(original.writerFence).toBe(originalCall.writerFence);
+          const usage = (await store.getRun(runId))!.usage;
+          const expectedCalls = responseCorrection
+            ? 4
+            : earlierMaxTokens
+              ? 3
+              : stoppedTools
+                ? 1
+                : concludes || modelAdditional
+                  ? 2
+                  : base.hasTool
+                    ? 3
+                    : 1;
+          expect(usage.callsCreated).toBe(expectedCalls);
+          expect(usage.attemptsCreated).toBe(expectedCalls);
+        }
+      },
+      45000
+    );
+
+    it.each([
+      'plain',
+      'tools',
+      'accepted',
+      'tools-accepted',
+      'tools-repaired',
+      'tools-revoked',
+      'tools-block-mismatch',
+      'max-tokens',
+      'split'
+    ] as const)(
+      'coordinates a committed response and a new correction: %s',
+      async (mode) => {
+        const service = new AgentRunService({
+          store,
+          targets: [
+            new LocalTrustedTarget(new ScriptedModelAdapter([]), builtinTestCapabilities())
+          ],
+          authority: 'native-process-test',
+          scope: { tenantId: 'native-process-tenant', workspaceId: 'native-process-workspace' },
+          workerId: 'parent-test',
+          leaseTtlMs: 60000,
+          defaultExecutionKind: () => 'harness'
+        });
+        const submitted = await service.submit({
+          prompt: 'Original goal',
+          idempotencyKey: `response-${mode}`,
+          budget: { maxCalls: 8, maxAttemptsPerCall: 4, runDeadlineMs: 120000 }
+        });
+        if (submitted.outcome !== 'created') throw new Error('Submission failed');
+        const runId = submitted.run.id;
+        await pool.query('INSERT INTO native_crash_material VALUES($1,$2,1)', [
+          runId,
+          'original authorized material'
+        ]);
+        const base = {
+          runId,
+          coordinateResponse: true,
+          hasTool: mode.startsWith('tools') || mode === 'max-tokens',
+          references: mode === 'tools-revoked',
+          ...(mode === 'max-tokens' || mode === 'split' ? { modelBehavior: mode } : {})
+        };
+        const first = launch({ ...base, resume: false, boundary: 'model-receipt' });
+        expect(await first.next()).toMatchObject({ kind: 'paused', boundary: 'model-receipt' });
+        const original = (await ledger.loadCorrelations(runId))[0]!;
+        const content = 'Do not execute the remaining action';
+        await ledger.recordRunInput({ runId, inputId: 'correction', content });
+        if (mode.endsWith('accepted')) {
+          const ownership = (await ledger.resolveRunForSession(`session:${runId}`))!;
+          const count = (
+            await pool.query<{ count: string }>(
+              'SELECT count(*)::text AS count FROM agent_session_events WHERE runtime_session_id=$1',
+              [`session:${runId}`]
+            )
+          ).rows[0]!;
+          const seq = Number(count.count);
+          await ledger.acceptRunInput({
+            runId,
+            runtimeSessionId: `session:${runId}`,
+            inputId: 'correction',
+            tenantId: ownership.tenantId,
+            writerFence: ownership.writerFence,
+            expectedSessionEventCount: seq,
+            event: {
+              type: 'user/message',
+              seq: SessionSeq(seq),
+              time: Date.now(),
+              surfaceOp: 'append',
+              data: createUserMessage({
+                source: { kind: 'user', inputId: 'correction' },
+                content: [{ type: 'text', text: content }]
+              })
+            }
+          });
+        }
+        await killAndExpire(first, runId);
+        if (mode === 'tools-block-mismatch')
+          await pool.query(
+            "UPDATE agent_call_correlations SET receipt=jsonb_set(receipt,'{blocks,0,text}','\"Different response\"') WHERE run_id=$1 AND kind='model'",
+            [runId]
+          );
+        if (mode === 'tools-revoked')
+          await pool.query('UPDATE native_crash_material SET revision=-1 WHERE run_id=$1', [runId]);
+        let final = launch({
+          ...base,
+          resume: true,
+          boundary: mode === 'tools-repaired' ? 'response-repaired' : 'none'
+        });
+        let result = await final.next();
+        if (mode === 'tools-repaired') {
+          expect(result).toMatchObject({ kind: 'paused', boundary: 'response-repaired' });
+          await killAndExpire(final, runId);
+          final = launch({ ...base, resume: true, boundary: 'none' });
+          result = await final.next();
+        }
+        expect(await final.exit).toEqual({ code: 0, signal: null });
+        if (mode === 'tools-revoked') {
+          expect(result).toMatchObject({ kind: 'done', settlement: { settled: false } });
+          expect((await ledger.loadRunInputs(runId)).every((row) => !row.processedAt)).toBe(true);
+          await pool.query('UPDATE native_crash_material SET revision=1 WHERE run_id=$1', [runId]);
+          final = launch({ ...base, resume: true, boundary: 'none' });
+          result = await final.next();
+          expect(await final.exit).toEqual({ code: 0, signal: null });
+        }
+        const effects = (
+          await pool.query<{ kind: string; body: unknown }>(
+            'SELECT kind,body FROM native_crash_effects WHERE run_id=$1 ORDER BY id',
+            [runId]
+          )
+        ).rows;
+        expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(0);
+        if (mode === 'tools-block-mismatch') {
+          expect(result.kind).toBe('refused');
+          expect(effects).toHaveLength(1);
+          expect((await ledger.loadRunInputs(runId)).every((row) => !row.processedAt)).toBe(true);
+          return;
+        }
+        expect(result, JSON.stringify(result)).toMatchObject({
+          kind: 'done',
+          settlement: { settled: true, outcome: 'succeeded' }
+        });
+        expect(effects.filter((row) => row.kind === 'model')).toHaveLength(2);
+        const transcript = JSON.stringify(effects[1]!.body);
+        expect(transcript).toContain('Fixture completed response');
+        expect(transcript).toContain(content);
+        if (base.hasTool && mode !== 'max-tokens')
+          expect(transcript).toContain('Tool was not dispatched');
+        const calls = await ledger.loadCorrelations(runId);
+        expect(calls.filter((call) => call.callId !== `bridge:${runId}:settlement`)).toHaveLength(
+          2
+        );
+        expect(calls.filter((call) => call.kind === 'tool')).toHaveLength(0);
+        expect(calls.find((row) => row.callId === original.callId)).toEqual(original);
+        expect((await ledger.loadRunInputs(runId)).every((row) => row.processedAt)).toBe(true);
+        const events = (
+          await pool.query<{ event: SessionEvent }>(
+            'SELECT event FROM agent_session_events WHERE runtime_session_id=$1 ORDER BY seq',
+            [`session:${runId}`]
+          )
+        ).rows.map((row) => row.event);
+        const recovered = events.filter(
+          (event) => event.type === 'assistant/message' && event.data.receiptRecovery
+        );
+        expect(recovered).toHaveLength(1);
+        expect(events.filter((event) => event.type === 'assistant/message')).toHaveLength(2);
+        for (const inputId of ['original', 'correction'])
+          expect(
+            events.filter(
+              (event) =>
+                event.type === 'user/message' &&
+                event.data.source.kind === 'user' &&
+                event.data.source.inputId === inputId
+            )
+          ).toHaveLength(1);
+        expect(foldInputProcessing(events).unresolved.size).toBe(0);
+        const usage = (await store.getRun(runId))!.usage;
+        expect(usage.callsCreated).toBe(2);
+        expect(usage.attemptsCreated).toBe(2);
+      },
+      45000
+    );
+
+    it.each([
+      'mixed',
+      'correction',
+      'revoked',
+      'repaired',
+      'unknown',
+      'proof-mismatch',
+      'pre-dispatch',
+      'second-receipt',
+      'concluding'
+    ] as const)(
+      'continues a mixed tool batch after SIGKILL: %s',
+      async (mode) => {
+        const service = new AgentRunService({
+          store,
+          targets: [
+            new LocalTrustedTarget(new ScriptedModelAdapter([]), builtinTestCapabilities())
+          ],
+          authority: 'native-process-test',
+          scope: { tenantId: 'native-process-tenant', workspaceId: 'native-process-workspace' },
+          workerId: 'parent-test',
+          leaseTtlMs: 60000,
+          defaultExecutionKind: () => 'harness'
+        });
+        const submitted = await service.submit({
+          prompt: 'Original goal',
+          idempotencyKey: `mixed-${mode}`,
+          budget: { maxCalls: 8, maxAttemptsPerCall: 4, runDeadlineMs: 120000 }
+        });
+        if (submitted.outcome !== 'created') throw new Error('Submission failed');
+        const runId = submitted.run.id;
+        await pool.query('INSERT INTO native_crash_material VALUES($1,$2,1)', [
+          runId,
+          'original authorized material'
+        ]);
+        const base = {
+          runId,
+          hasTool: true,
+          mixedTools: true,
+          references: mode === 'revoked',
+          ...(mode === 'concluding' ? { toolBehavior: 'conclude' as const } : {})
+        };
+        const first = launch({
+          ...base,
+          resume: false,
+          boundary: mode === 'pre-dispatch' ? 'tool-prepared' : 'tool-receipt'
+        });
+        expect(await first.next()).toMatchObject({ kind: 'paused', callId: 'tool:confirmed-tool' });
+        const originalCalls = await ledger.loadCorrelations(runId);
+        expect(originalCalls).toHaveLength(mode === 'pre-dispatch' ? 1 : 2);
+        expect(originalCalls.some((call) => call.callId === 'tool:remaining-tool')).toBe(false);
+        await killAndExpire(first, runId);
+        if (mode === 'unknown')
+          await pool.query(
+            "UPDATE agent_call_correlations SET dispatch_state='external-unknown',receipt=jsonb_set(receipt,'{outcome}','\"external-unknown\"') WHERE run_id=$1 AND kind='tool'",
+            [runId]
+          );
+        if (mode === 'correction')
+          await ledger.recordRunInput({
+            runId,
+            inputId: 'correction',
+            content: 'Do not execute the remaining action'
+          });
+        if (mode === 'revoked')
+          await pool.query('UPDATE native_crash_material SET revision=-1 WHERE run_id=$1', [runId]);
+        const second = launch({
+          ...base,
+          resume: true,
+          boundary:
+            mode === 'repaired' || mode === 'proof-mismatch'
+              ? 'tool-repaired'
+              : mode === 'second-receipt'
+                ? 'tool-receipt'
+                : 'none'
+        });
+        let final = second;
+        let result = await second.next();
+        if (['repaired', 'proof-mismatch', 'second-receipt'].includes(mode)) {
+          expect(result).toMatchObject({ kind: 'paused' });
+          await killAndExpire(second, runId);
+          if (mode === 'proof-mismatch')
+            await pool.query(
+              "UPDATE agent_session_events SET event=jsonb_set(event,'{data,notDispatched,requestDigest}',to_jsonb($2::text)) WHERE runtime_session_id=$1 AND event#>>'{data,notDispatched,version}'='native-unstarted-tool-v1'",
+              [`session:${runId}`, `sha256:${'0'.repeat(64)}`]
+            );
+          final = launch({ ...base, resume: true, boundary: 'none' });
+          result = await final.next();
+        }
+        expect(await final.exit).toEqual({ code: 0, signal: null });
+        if (mode === 'revoked') {
+          expect(result).toMatchObject({ kind: 'done', settlement: { settled: false } });
+          expect((await ledger.loadRunInputs(runId)).every((row) => !row.processedAt)).toBe(true);
+          await pool.query('UPDATE native_crash_material SET revision=1 WHERE run_id=$1', [runId]);
+          final = launch({ ...base, resume: true, boundary: 'none' });
+          result = await final.next();
+          expect(await final.exit).toEqual({ code: 0, signal: null });
+        }
+        const effects = (
+          await pool.query<{ kind: string; pid: number; body: { callId?: string } }>(
+            'SELECT kind,pid,body FROM native_crash_effects WHERE run_id=$1 ORDER BY id',
+            [runId]
+          )
+        ).rows;
+        const calls = await ledger.loadCorrelations(runId);
+        const inputs = await ledger.loadRunInputs(runId);
+        const events = (
+          await pool.query<{ event: SessionEvent }>(
+            'SELECT event FROM agent_session_events WHERE runtime_session_id=$1 ORDER BY seq',
+            [`session:${runId}`]
+          )
+        ).rows.map((row) => row.event);
+        if (mode === 'unknown' || mode === 'proof-mismatch') {
+          expect(result).toMatchObject({ kind: 'refused' });
+          expect(effects.filter((row) => row.kind === 'tool')).toHaveLength(1);
+          expect(effects.filter((row) => row.kind === 'model')).toHaveLength(1);
+          expect(inputs.every((row) => !row.processedAt)).toBe(true);
+          return;
+        }
+        expect(result, JSON.stringify(result)).toMatchObject({
+          kind: 'done',
+          settlement: { settled: true, outcome: 'succeeded' }
+        });
+        const toolEffects = effects.filter((row) => row.kind === 'tool');
+        expect(toolEffects).toHaveLength(mode === 'correction' ? 1 : 2);
+        expect(toolEffects.filter((row) => row.body.callId === 'confirmed-tool')).toHaveLength(
+          mode === 'pre-dispatch' ? 0 : 1
+        );
+        expect(toolEffects.some((row) => row.body.callId === 'remaining-tool')).toBe(false);
+        expect(effects.filter((row) => row.kind === 'model')).toHaveLength(
+          mode === 'correction' || mode === 'concluding' ? 2 : 3
+        );
+        expect(inputs.every((row) => row.processedAt)).toBe(true);
+        expect(foldInputProcessing(events).unresolved.size).toBe(0);
+        const skipped = events.filter(
+          (event) => event.type === 'tool/result' && event.data.notDispatched
+        );
+        expect(skipped).toHaveLength(mode === 'pre-dispatch' ? 2 : 1);
+        for (const event of skipped) {
+          if (event.type !== 'tool/result') throw new Error('Unexpected event');
+          expect(event.data.message.isError).toBe(true);
+          expect(event.data.error?.code).toBe('TOOL_NOT_STARTED');
+          expect(
+            calls.some((call) => call.callId === `tool:${event.data.message.source.callId}`)
+          ).toBe(false);
+        }
+        for (const call of originalCalls)
+          expect(calls.find((entry) => entry.callId === call.callId)).toEqual(call);
+        const usage = (await store.getRun(runId))!.usage;
+        expect(usage.callsCreated).toBe(mode === 'correction' ? 3 : mode === 'concluding' ? 4 : 5);
+        expect(usage.attemptsCreated).toBe(usage.callsCreated);
+        const continuation = JSON.stringify(effects.filter((row) => row.kind === 'model')[1]!.body);
+        expect(continuation).toContain('Tool was not dispatched');
+        if (mode === 'correction')
+          expect(continuation).toContain('Do not execute the remaining action');
+      },
+      45000
+    );
+  }
+);

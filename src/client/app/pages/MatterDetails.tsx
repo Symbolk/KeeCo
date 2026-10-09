@@ -1,11 +1,9 @@
 import {
   App as AntdApp,
   Alert,
-  Avatar,
   Button,
   Checkbox,
   Dropdown,
-  Empty,
   Form,
   Input,
   Modal,
@@ -21,7 +19,6 @@ import {
   CheckCheck,
   ChevronRight,
   Clock,
-  FileCheck2,
   FileText,
   MessageSquare,
   MoreHorizontal,
@@ -70,6 +67,7 @@ import {
   useUsers
 } from '@tlaic/shared/hooks';
 import { useOfficePreview } from '@tlaic/shared/agent';
+import { ContentState } from '@tlaic/shared/ui';
 import './MatterDetails.css';
 import { ExperienceSkillDraft } from './ExperienceSkillDraft';
 import { CollaborationReentry } from './collaborationReentry';
@@ -98,11 +96,6 @@ const memberRoles: Record<MatterMemberView['role'], string> = {
   reviewer: '评审者',
   observer: '观察者'
 };
-
-function memberInitials(name: string): string {
-  const trimmed = name.trim();
-  return trimmed ? trimmed.slice(0, 1) : '成';
-}
 
 const matterPriorityLabels: Record<string, string> = {
   low: '低优先级',
@@ -477,7 +470,6 @@ export function MatterDetails({
           >
             继续协作
           </Button>
-          <p>带上已有背景和成果，接着处理这个事项。</p>
           {entryError && <Alert type="error" title="协作暂时无法打开" description={entryError} />}
         </div>
       )}
@@ -502,14 +494,8 @@ export function MatterDetails({
 
       {section === 'discussion' && (
         <div className="matter-details-body">
-          <p className="matter-details-hint">
-            协作中指派到这个事项的消息。消息内容留在会话里，这里只记录来源。
-          </p>
           {!collaborationId ? (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="从协作页打开事项时，这里会显示指派的讨论。"
-            />
+            <ContentState title="暂无关联讨论" description="从会话中指派消息后，可在这里查看。" />
           ) : assignments.isLoading ? (
             <Skeleton active />
           ) : assignments.error ? (
@@ -536,19 +522,14 @@ export function MatterDetails({
               ))}
             </ul>
           ) : (
-            <Empty
-              image={Empty.PRESENTED_IMAGE_SIMPLE}
-              description="还没有指派到这个事项的讨论。"
-            />
+            <ContentState title="暂无关联讨论" />
           )}
         </div>
       )}
 
       {section === 'artifacts' && (
         <div className="matter-details-body">
-          <p className="matter-details-hint">
-            已核验的交付物。每条都记录来源执行与摘要，不会冒充文档的当前版本。
-          </p>
+          <p className="matter-details-hint">显示验收时保留的文档版本。</p>
           {documents.isLoading ? (
             <Skeleton active />
           ) : documents.error ? (
@@ -604,7 +585,7 @@ export function MatterDetails({
               ) : null}
             </>
           ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="还没有已核验的成果。" />
+            <ContentState title="暂无已核验成果" />
           )}
         </div>
       )}
@@ -613,9 +594,7 @@ export function MatterDetails({
         <div className="matter-details-body">
           <h3 className="matter-details-section-title">目标</h3>
           <div className="matter-details-description">
-            <ReactMarkdown>
-              {item.description || '补充背景、协作边界与验收标准，让下一次接手更顺畅。'}
-            </ReactMarkdown>
+            <ReactMarkdown>{item.description || '尚未填写目标说明。'}</ReactMarkdown>
           </div>
           {item.workspace?.stages?.length ? (
             <>
@@ -739,26 +718,6 @@ export function MatterDetails({
           ) : (
             <p className="matter-details-hint">还没有已核验的成果。</p>
           )}
-          <h3 className="matter-details-section-title">相关成员</h3>
-          <div className="matter-member-strip" aria-label="相关成员">
-            {(members.data?.data ?? [])
-              .filter((member) => member.status === 'active')
-              .map((member) => (
-                <Tooltip key={member.principal.id} title={memberRoles[member.role]}>
-                  <Avatar>{memberInitials(userName(member.principal.id))}</Avatar>
-                </Tooltip>
-              ))}
-            {owned && !terminal ? (
-              <button
-                type="button"
-                className="matter-member-add"
-                aria-label="添加事项成员"
-                onClick={() => setMemberOpen(true)}
-              >
-                <Plus size={14} aria-hidden />
-              </button>
-            ) : null}
-          </div>
           <MatterImpactNotice
             impacts={impact.data?.data ?? []}
             loading={impact.isLoading && pendingKeys.length > 0}
@@ -786,60 +745,6 @@ export function MatterDetails({
                 : undefined
             }
           />
-          <h3 className="matter-details-section-title">背景与验收标准</h3>
-          <div className="matter-details-references">
-            <span>
-              验收由负责人确认；交付物与来源保存在「成果」与「动态」里，验收前不会被改写。
-            </span>
-          </div>
-          <div className="matter-journey" aria-label="事项推进与沉淀">
-            <button type="button" onClick={() => changeSection('relations')}>
-              <span className="matter-journey-icon">
-                <Target size={17} aria-hidden />
-              </span>
-              <span>
-                <strong>跟进目标</strong>
-                <small>
-                  {bindings.isLoading
-                    ? '正在读取进展'
-                    : bindings.error
-                      ? '进展暂不可用'
-                      : linkedGoals.length
-                        ? `${completedGoals.length} / ${linkedGoals.length} 个目标已完成`
-                        : '关联目标，持续推进'}
-                </small>
-              </span>
-              <ChevronRight size={14} aria-hidden />
-            </button>
-            <button type="button" onClick={() => changeSection('artifacts')}>
-              <span className="matter-journey-icon">
-                <FileCheck2 size={17} aria-hidden />
-              </span>
-              <span>
-                <strong>成果与交付</strong>
-                <small>
-                  {memory.data?.text.trim() ? '已沉淀持续记忆与成果' : '沉淀事实与交付物'}
-                </small>
-              </span>
-              <ChevronRight size={14} aria-hidden />
-            </button>
-            <button type="button" onClick={() => changeSection('activity')}>
-              <span className="matter-journey-icon">
-                <CheckCheck size={17} aria-hidden />
-              </span>
-              <span>
-                <strong>验收记录</strong>
-                <small>
-                  {item.state === 'completed'
-                    ? '已人工验收 · 查看依据'
-                    : item.state === 'cancelled'
-                      ? '事项已取消 · 记录保留'
-                      : '交付后，由负责人验收'}
-                </small>
-              </span>
-              <ChevronRight size={14} aria-hidden />
-            </button>
-          </div>
           {item.businessObjectRefs.length > 0 && (
             <details className="matter-details-references">
               <summary>
@@ -850,12 +755,9 @@ export function MatterDetails({
               ))}
             </details>
           )}
-          <details className="matter-details-references">
-            <summary>执行依据</summary>
-            <div className="matter-details-meta">
-              <span>更新于 {new Date(item.updatedAt).toLocaleString('zh-CN')}</span>
-            </div>
-          </details>
+          <p className="matter-details-hint">
+            更新于 {new Date(item.updatedAt).toLocaleString('zh-CN')}
+          </p>
           {owned && !terminal && item.state === 'draft' && (
             <div className="matter-details-actions">
               <Button loading={update.isPending} onClick={() => changeState('active')}>
@@ -883,9 +785,6 @@ export function MatterDetails({
 
       {section === 'details' && (
         <div className="matter-details-body">
-          <p className="matter-details-hint">
-            保存长期有效的事实、约定与交接要点。每轮执行会读取最新内容。
-          </p>
           {memory.isLoading ? (
             <Skeleton active />
           ) : memory.error ? (
@@ -1009,7 +908,6 @@ export function MatterDetails({
 
       {section === 'relations' && (
         <div className="matter-details-body">
-          <p className="matter-details-hint">目标保留明确的验收约定，任务进展来自实际协作运行。</p>
           {bindings.isLoading ? (
             <Skeleton active />
           ) : bindings.error ? (
@@ -1203,7 +1101,7 @@ export function MatterDetails({
               );
             })
           ) : (
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="尚未关联执行目标" />
+            <ContentState title="尚未关联执行目标" />
           )}
           {owned &&
             !terminal &&
@@ -1242,10 +1140,9 @@ export function MatterDetails({
       )}
 
       {section === 'details' && (
-        <div className="matter-details-body">
-          <p className="matter-details-hint">
-            事项成员负责持续工作与交接。加入事项后可访问这里的事实与记忆。
-          </p>
+        <section className="matter-details-body" aria-label="相关成员">
+          <h3 className="matter-details-section-title">事项成员</h3>
+          <p className="matter-details-hint">成员可访问此事项的事实与记忆。</p>
           {members.isLoading ? (
             <Skeleton active />
           ) : members.error ? (
@@ -1309,7 +1206,7 @@ export function MatterDetails({
               添加事项成员
             </Button>
           )}
-        </div>
+        </section>
       )}
 
       {section === 'activity' && (
@@ -1318,6 +1215,8 @@ export function MatterDetails({
             <Skeleton active />
           ) : events.error ? (
             <Alert type="error" title="事项记录读取失败" />
+          ) : !events.data?.data.length ? (
+            <ContentState title="暂无事项动态" />
           ) : (
             <ol className="matter-details-history">
               {events.data?.data.map((event) => (

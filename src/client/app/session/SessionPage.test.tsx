@@ -27,7 +27,7 @@ vi.mock('react-router-dom', async (original) => ({
 vi.mock('./sessionApi', () => ({
   archiveSession: mocks.archive,
   restoreSession: mocks.restore,
-  answerSessionQuestion: vi.fn(),
+  answerSessionQuestions: vi.fn(),
   decideRunApproval: vi.fn(),
   compactSessionContext: vi.fn()
 }));

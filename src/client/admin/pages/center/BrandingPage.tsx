@@ -1,4 +1,4 @@
-import { App, Button, Form, Image, Popconfirm, Space, Spin, Tag, Typography } from 'antd';
+import { App, Button, Form, Image, Popconfirm, Space, Tag, Typography } from 'antd';
 import {
   FooterToolbar,
   ProCard,
@@ -7,7 +7,7 @@ import {
   ProFormText
 } from '@ant-design/pro-components';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, RotateCcw, Save } from 'lucide-react';
+import { Eye, RotateCcw, Save, Upload as UploadIcon } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBlocker, useSearchParams } from 'react-router-dom';
@@ -443,39 +443,32 @@ function BrandAssetThumb({
         alt={t('brandingPage.previewAlt', { title: definition.title })}
         preview={{ open: previewOpen, onOpenChange: setPreviewOpen, mask: null }}
       />
-      <BrandingAssetCropUpload
-        slot={definition.slot}
-        accept={definition.accept}
-        labels={labels}
-        beforeUpload={onUpload}
-      >
-        <div
-          className={`branding-asset-thumb-mask${disabled ? ' is-disabled' : ''}`}
-          aria-label={
-            customAsset ? t('brandingPage.assetHoverUpdate') : t('brandingPage.assetHoverUpload')
-          }
+      <div className="branding-asset-thumb-mask">
+        <Button
+          type="text"
+          icon={<Eye size={16} />}
+          aria-label={t('brandingPage.previewAlt', { title: definition.title })}
+          onClick={() => setPreviewOpen(true)}
+        />
+        <BrandingAssetCropUpload
+          slot={definition.slot}
+          accept={definition.accept}
+          labels={labels}
+          disabled={disabled}
+          beforeUpload={onUpload}
         >
-          {busy ? (
-            <Spin size="small" />
-          ) : (
-            <>
-              <Eye
-                size={16}
-                aria-hidden
-                onClick={(event) => {
-                  event.stopPropagation();
-                  setPreviewOpen(true);
-                }}
-              />
-              <span className="branding-asset-thumb-action">
-                {customAsset
-                  ? t('brandingPage.assetHoverUpdate')
-                  : t('brandingPage.assetHoverUpload')}
-              </span>
-            </>
-          )}
-        </div>
-      </BrandingAssetCropUpload>
+          <Button
+            type="text"
+            icon={<UploadIcon size={16} />}
+            loading={busy}
+            disabled={disabled}
+          >
+            {customAsset
+              ? t('brandingPage.assetHoverUpdate')
+              : t('brandingPage.assetHoverUpload')}
+          </Button>
+        </BrandingAssetCropUpload>
+      </div>
     </div>
   );
 }

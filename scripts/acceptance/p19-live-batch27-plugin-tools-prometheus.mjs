@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 27 — the plugin tool invocation route and the
 // Prometheus query proxy surface, over the assembled stack.
 //

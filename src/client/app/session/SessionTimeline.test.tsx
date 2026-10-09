@@ -24,6 +24,7 @@ import * as sessionApi from './sessionApi';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 const detail: SessionDetail = {
@@ -68,7 +69,242 @@ function stateWith(items: SessionItemView[], overrides: Partial<SessionDetail> =
   });
 }
 
+function mockQuestionRects(entries: unknown[]) {
+  vi.spyOn(screen.getByLabelText('会话时间线'), 'getBoundingClientRect').mockReturnValue({
+    top: 0,
+    bottom: 600,
+    height: 600
+  } as DOMRect);
+  for (const entry of entries as { target: Element; boundingClientRect: { bottom: number } }[]) {
+    const bottom = entry.boundingClientRect.bottom;
+    vi.spyOn(entry.target, 'getBoundingClientRect').mockReturnValue({
+      top: bottom - 80,
+      bottom,
+      height: 80
+    } as DOMRect);
+  }
+}
+
 describe('SessionTimeline', () => {
+  it('returns to the bottom after sending or switching sessions, then follows the reply', () => {
+    const current = item('current', 'agent_message', { text: '当前内容' });
+    const state = stateWith([current]);
+    const props = { state, draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} sessionKey="s1" bottomRequest={0} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 400, configurable: true }
+    });
+    scroll.scrollTop = 100;
+    fireEvent.scroll(scroll);
+    view.rerender(<SessionTimeline {...props} sessionKey="s1" bottomRequest={1} />);
+    expect(scroll.scrollTop).toBe(600);
+    expect(screen.queryByRole('button', { name: '滚动到底部' })).toBeNull();
+    fireEvent.scroll(scroll);
+    Object.defineProperty(scroll, 'scrollHeight', { value: 1200, configurable: true });
+    const reply = { ...state, items: { current: { ...current, revision: 2 } } };
+    view.rerender(<SessionTimeline {...props} state={reply} sessionKey="s1" bottomRequest={1} />);
+    expect(scroll.scrollTop).toBe(800);
+    scroll.scrollTop = 100;
+    fireEvent.scroll(scroll);
+    // Re-renders of the same send do not repeatedly pull the reader down.
+    view.rerender(<SessionTimeline {...props} state={reply} sessionKey="s1" bottomRequest={1} />);
+    expect(scroll.scrollTop).toBe(100);
+    view.rerender(<SessionTimeline {...props} sessionKey="s2" bottomRequest={1} />);
+    expect(scroll.scrollTop).toBe(800);
+    expect(screen.queryByRole('button', { name: '有新内容' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '滚动到底部' })).toBeNull();
+  });
+
+  it('avoids duplicate positioning and preserves manual disclosure and reading positions', () => {
+    let resize!: () => void;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+        observe() {}
+        disconnect() {}
+      }
+    );
+    const current = item('current', 'agent_message', { text: '当前内容' });
+    const state = stateWith([current]);
+    const props = { state, draft: false, onSurfaceApplied: vi.fn() };
+    const content = (
+      <details>
+        <summary>展开历史详情</summary>详细内容
+      </details>
+    );
+    const view = render(<SessionTimeline {...props}>{content}</SessionTimeline>);
+    const scroll = screen.getByLabelText('会话时间线');
+    let top = 0;
+    const writeTop = vi.fn((value: number) => {
+      top = value;
+    });
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 400, configurable: true },
+      scrollTop: { get: () => top, set: writeTop, configurable: true }
+    });
+    act(() => resize());
+    expect(top).toBe(600);
+    fireEvent.scroll(scroll);
+    act(() => {
+      resize();
+      resize();
+    });
+    view.rerender(
+      <SessionTimeline
+        {...props}
+        state={{
+          ...state,
+          items: {
+            current: { ...current, revision: 2 }
+          }
+        }}
+      >
+        {content}
+      </SessionTimeline>
+    );
+    expect(writeTop).toHaveBeenCalledTimes(1);
+    // A manual expansion pauses follow before the resulting resize notification.
+    fireEvent.click(screen.getByText('展开历史详情'));
+    Object.defineProperty(scroll, 'scrollHeight', { value: 1400, configurable: true });
+    act(() => resize());
+    expect(top).toBe(600);
+    expect(writeTop).toHaveBeenCalledTimes(1);
+    scroll.scrollTop = 100;
+    fireEvent.scroll(scroll);
+    act(() => resize());
+    expect(top).toBe(100);
+    // Entering the follow threshold does not itself snap the scrollbar.
+    scroll.scrollTop = 950;
+    fireEvent.scroll(scroll);
+    expect(top).toBe(950);
+    act(() => resize());
+    expect(top).toBe(1000);
+  });
+
+  it('does not mistake programmatic bottom scrolling for reaching the history threshold', () => {
+    const current = item('current', 'agent_message', { text: '当前内容' });
+    const state = stateWith([current]);
+    const onLoadOlder = vi.fn().mockResolvedValue(undefined);
+    const props = { state, draft: false, onSurfaceApplied: vi.fn(), hasOlder: true, onLoadOlder };
+    const view = render(<SessionTimeline {...props} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 440, configurable: true },
+      clientHeight: { value: 400, configurable: true }
+    });
+    view.rerender(<SessionTimeline {...props} bottomRequest={1} />);
+    expect(scroll.scrollTop).toBe(40);
+    fireEvent.scroll(scroll);
+    expect(onLoadOlder).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: '滚动到底部' })).toBeNull();
+  });
+  it('loads history near the top without a button or concurrent duplicate requests', async () => {
+    let finish!: () => void;
+    const loadOlder = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish = resolve;
+        })
+    );
+    const state = stateWith([item('current', 'agent_message', { text: '当前内容' })]);
+    const props = { state, draft: false, onSurfaceApplied: vi.fn(), onLoadOlder: loadOlder };
+    const view = render(<SessionTimeline {...props} hasOlder />);
+    const scroll = screen.getByLabelText('会话时间线');
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 400, configurable: true }
+    });
+    expect(screen.queryByRole('button', { name: /加载.*消息/ })).toBeNull();
+    expect(loadOlder).not.toHaveBeenCalled();
+    scroll.scrollTop = 100;
+    fireEvent.scroll(scroll);
+    expect(loadOlder).not.toHaveBeenCalled();
+    scroll.scrollTop = 64;
+    // Near both ends of a short viewport, browsing history takes priority over bottom-follow.
+    Object.defineProperty(scroll, 'scrollHeight', { value: 500, configurable: true });
+    fireEvent.scroll(scroll);
+    fireEvent.scroll(scroll);
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+    expect(scroll.scrollTop).toBe(64);
+    expect(screen.getByRole('button', { name: '滚动到底部' })).toBeTruthy();
+    await act(async () => finish());
+    view.rerender(<SessionTimeline {...props} hasOlder loadingOlder />);
+    fireEvent.scroll(scroll);
+    expect(screen.getByRole('status').textContent).toBe('正在加载历史消息…');
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+    view.rerender(<SessionTimeline {...props} hasOlder={false} />);
+    fireEvent.scroll(scroll);
+    expect(loadOlder).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves the reading anchor when history arrives alongside a growing reply', () => {
+    const current = item('current', 'user_message', { text: '当前问题' });
+    const initial = stateWith([current]);
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={initial} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 400, configurable: true }
+    });
+    const anchor = scroll.querySelector<HTMLElement>('[data-timeline-anchor="current"]')!;
+    let anchorTop = 20;
+    vi.spyOn(anchor, 'getBoundingClientRect').mockImplementation(
+      () =>
+        ({
+          top: anchorTop,
+          bottom: anchorTop + 200
+        }) as DOMRect
+    );
+    scroll.scrollTop = 40;
+    fireEvent.scroll(scroll);
+    const older = item('older', 'user_message', {
+      text: '历史问题',
+      historical: true,
+      historicalAt: '2020-01-01'
+    });
+    const history = sessionViewReducer(initial, { type: 'olderItemsLoaded', items: [older] });
+    // History moves the anchor by 300px; a simultaneous reply adds another 200px below it.
+    anchorTop = 320;
+    Object.defineProperty(scroll, 'scrollHeight', { value: 1500, configurable: true });
+    view.rerender(<SessionTimeline {...props} state={history} />);
+    expect(scroll.scrollTop).toBe(340);
+    expect(screen.queryByRole('button', { name: '有新内容' })).toBeNull();
+  });
+
+  it('follows content at the bottom but does not pull a reader back after scrolling up', () => {
+    const current = item('current', 'agent_message', { text: '当前内容' });
+    const initial = stateWith([current]);
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(<SessionTimeline {...props} state={initial} />);
+    const scroll = screen.getByLabelText('会话时间线');
+    Object.defineProperties(scroll, {
+      scrollHeight: { value: 1000, configurable: true },
+      clientHeight: { value: 400, configurable: true }
+    });
+    const updated = { ...initial, items: { current: { ...current, revision: 2 } } };
+    view.rerender(<SessionTimeline {...props} state={updated} />);
+    expect(scroll.scrollTop).toBe(600);
+    scroll.scrollTop = 100;
+    fireEvent.scroll(scroll);
+    view.rerender(
+      <SessionTimeline
+        {...props}
+        state={{
+          ...updated,
+          items: { current: { ...current, revision: 3 } }
+        }}
+      />
+    );
+    expect(scroll.scrollTop).toBe(100);
+  });
+
   it('distinguishes manual scrolling and history loading from incoming content', () => {
     const current = item('current', 'agent_message', { text: '当前内容' });
     const initial = stateWith([current]);
@@ -104,7 +340,7 @@ describe('SessionTimeline', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: '有新内容' }));
-    expect(scroll.scrollTop).toBe(1000);
+    expect(scroll.scrollTop).toBe(600);
     expect(screen.queryByRole('button', { name: '有新内容' })).toBeNull();
   });
   it('only treats received preview text as new content, not preview bookkeeping', () => {
@@ -787,6 +1023,73 @@ describe('SessionTimeline rounds and branching', () => {
     });
   });
 
+  it('moves model usage from the live row to the persistent reply toolbar after settlement', () => {
+    const messages = [
+      item('input:i5', 'user_message', { text: '写一份季度复盘', inputSeq: 5 }),
+      item('model:r1', 'call', {
+        runId: 'r1',
+        answeringInputSeq: 5,
+        kind: 'model',
+        tool: 'model.generate',
+        modelName: 'DeepSeek-V3.2',
+        status: 'succeeded',
+        detail: JSON.stringify({ usage: { totalTokens: 1234 } })
+      }),
+      item('message:r1', 'agent_message', {
+        runId: 'r1',
+        answeringInputSeq: 5,
+        text: '复盘如下。'
+      })
+    ];
+    const props = { draft: false, onSurfaceApplied: vi.fn() };
+    const view = render(
+      <SessionTimeline
+        {...props}
+        state={stateWith(messages, {
+          session: { ...detail.session, mainRunId: 'r1' },
+          liveRun: { runId: 'r1' }
+        })}
+      />
+    );
+    expect(document.querySelector('.sess-live')?.textContent).toContain('1,234 tokens');
+    expect(screen.queryByRole('group', { name: '回复操作' })).toBeNull();
+
+    const settled = [
+      ...messages,
+      item('run:r1', 'notice', {
+        runId: 'r1',
+        answeringInputSeq: 5,
+        status: 'succeeded',
+        lastEventType: 'run.settled',
+        modelMessageProjection: true
+      })
+    ];
+    view.rerender(<SessionTimeline {...props} state={stateWith(settled)} />);
+    expect(document.querySelector('.sess-live')).toBeNull();
+    const toolbar = screen.getByRole('group', { name: '回复操作' });
+    expect(within(toolbar).getByText('DeepSeek-V3.2')).toBeTruthy();
+    expect(within(toolbar).getByText('1,234 tokens')).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: '复制回复' })).toBeTruthy();
+
+    view.rerender(
+      <SessionTimeline
+        {...props}
+        state={stateWith([
+          ...settled,
+          item('input:i6', 'user_message', { text: '继续', inputSeq: 6 }),
+          item('message:r2', 'agent_message', {
+            runId: 'r2',
+            answeringInputSeq: 6,
+            text: '下一轮回复。'
+          })
+        ])}
+      />
+    );
+    const previous = screen.getAllByRole('group', { name: '回复操作' })[0];
+    expect(previous.textContent).toContain('DeepSeek-V3.2');
+    expect(previous.textContent).toContain('1,234 tokens');
+  });
+
   it('reports a refused clipboard instead of claiming a copy', async () => {
     vi.stubGlobal('navigator', {
       clipboard: { writeText: vi.fn().mockRejectedValue(new Error('denied')) }
@@ -818,7 +1121,10 @@ describe('SessionTimeline rounds and branching', () => {
       'IntersectionObserver',
       class {
         constructor(callback: (entries: unknown[]) => void) {
-          report = callback;
+          report = (entries) => {
+            mockQuestionRects(entries);
+            callback(entries);
+          };
         }
         observe() {}
         disconnect() {}
@@ -837,7 +1143,12 @@ describe('SessionTimeline rounds and branching', () => {
       expect(screen.queryByRole('button', pin)).toBeNull();
       act(() =>
         report?.([
-          { isIntersecting: false, boundingClientRect: { bottom: -12 }, rootBounds: { top: 0 } }
+          {
+            target: document.querySelector('.sess-round-question'),
+            isIntersecting: false,
+            boundingClientRect: { bottom: -12 },
+            rootBounds: { top: 0 }
+          }
         ])
       );
       fireEvent.click(screen.getByRole('button', pin));
@@ -847,7 +1158,12 @@ describe('SessionTimeline rounds and branching', () => {
       // Below the viewport (not yet reached) is not "scrolled away".
       act(() =>
         report?.([
-          { isIntersecting: false, boundingClientRect: { bottom: 900 }, rootBounds: { top: 0 } }
+          {
+            target: document.querySelector('.sess-round-question'),
+            isIntersecting: false,
+            boundingClientRect: { bottom: 900 },
+            rootBounds: { top: 0 }
+          }
         ])
       );
       expect(screen.queryByRole('button', pin)).toBeNull();
@@ -857,13 +1173,80 @@ describe('SessionTimeline rounds and branching', () => {
     }
   });
 
+  it('hides the pin while any user message is visible, including partial and batched intersections', () => {
+    let report!: (entries: unknown[]) => void;
+    const disconnect = vi.fn();
+    vi.stubGlobal(
+      'IntersectionObserver',
+      class {
+        constructor(callback: typeof report) {
+          report = (entries) => {
+            mockQuestionRects(entries);
+            callback(entries);
+          };
+        }
+        observe() {}
+        disconnect = disconnect;
+      }
+    );
+    const props = {
+      state: stateWith([
+        item('q1', 'user_message', { text: '第一条消息', inputSeq: 1 }),
+        item('a1', 'agent_message', { text: '第一段回复' }),
+        item('q2', 'user_message', { text: '第二条消息', inputSeq: 2 }),
+        item('a2', 'agent_message', { text: '第二段回复' })
+      ]),
+      draft: false,
+      onSurfaceApplied: vi.fn()
+    };
+    const view = render(<SessionTimeline {...props} />);
+    const questions = document.querySelectorAll('.sess-round-question');
+    const entry = (index: number, visible: boolean, bottom: number) => ({
+      target: questions[index],
+      isIntersecting: visible,
+      boundingClientRect: { bottom },
+      rootBounds: { top: 0 }
+    });
+    const pins = () => screen.queryAllByRole('button', { name: /^回到这条消息：/ });
+    // A partial observer batch still considers every question currently visible.
+    mockQuestionRects([entry(1, true, 400)]);
+    act(() => report([entry(0, false, -20)]));
+    expect(pins()).toHaveLength(0);
+    act(() => report([entry(1, true, 400)]));
+    expect(pins()).toHaveLength(0);
+    // The next question is below the viewport; show the previous question only.
+    act(() => report([entry(1, false, 900)]));
+    expect(pins().map((node) => node.textContent)).toEqual(['第一条消息']);
+    act(() => report([entry(1, true, 1)]));
+    expect(pins()).toHaveLength(0);
+    act(() => report([entry(1, false, -1)]));
+    expect(pins().map((node) => node.textContent)).toEqual(['第二条消息']);
+    // A jump from above to below can keep both intersection ratios at zero.
+    // Scroll must refresh geometry even without an observer notification.
+    mockQuestionRects([entry(1, false, 900)]);
+    fireEvent.scroll(screen.getByLabelText('会话时间线'));
+    expect(pins().map((node) => node.textContent)).toEqual(['第一条消息']);
+    // Scrolling upward can change several questions in a single observer batch.
+    act(() => report([entry(0, true, 50), entry(1, false, 900)]));
+    expect(pins()).toHaveLength(0);
+    act(() => report([entry(0, false, -20)]));
+    expect(pins()).toHaveLength(1);
+    mockQuestionRects([entry(0, true, 100)]);
+    view.rerender(<SessionTimeline {...props} sessionKey="another-session" />);
+    expect(disconnect).toHaveBeenCalled();
+    expect(pins()).toHaveLength(0);
+  });
+
   it('keeps the rewrite control on the pinned question, and covers lines past three', () => {
     let report: ((entries: unknown[]) => void) | undefined;
     vi.stubGlobal(
       'IntersectionObserver',
       class {
         constructor(callback: (entries: unknown[]) => void) {
-          report = callback;
+          report = (entries) => {
+            mockQuestionRects(entries);
+            callback(entries);
+          };
         }
         observe() {}
         disconnect() {}
@@ -898,7 +1281,12 @@ describe('SessionTimeline rounds and branching', () => {
       );
       act(() =>
         report?.([
-          { isIntersecting: false, boundingClientRect: { bottom: -12 }, rootBounds: { top: 0 } }
+          {
+            target: document.querySelector('.sess-round-question'),
+            isIntersecting: false,
+            boundingClientRect: { bottom: -12 },
+            rootBounds: { top: 0 }
+          }
         ])
       );
       const undo = document.querySelector('.sess-round-pin-undo');

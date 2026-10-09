@@ -97,7 +97,7 @@
 .tlaic-appearance-language-card {
   position: relative;
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   align-items: center;
   gap: 10px;
   min-width: 0;
@@ -107,63 +107,17 @@
   text-align: left;
   cursor: pointer;
   background: transparent;
-  border: 1px solid var(--tlaic-appearance-border);
+  border: 0;
   border-radius: 10px;
-}
-
-.tlaic-appearance-language-tone {
-  width: 36px;
-  height: 36px;
-  display: grid;
-  place-items: center;
-  color: var(--tlaic-appearance-text);
-  font-size: 15px;
-  font-weight: 720;
-  line-height: 1;
-  border-radius: 8px;
-}
-
-.tlaic-appearance-language-tone.is-red {
-  color: #b91c1c;
-  background: color-mix(in srgb, #ef4444 14%, transparent);
-}
-
-.tlaic-appearance-language-tone.is-violet {
-  color: #6d28d9;
-  background: color-mix(in srgb, #7c3aed 14%, transparent);
-}
-
-.tlaic-appearance-language-tone.is-blue {
-  color: #1d4ed8;
-  background: color-mix(in srgb, #2563eb 14%, transparent);
-}
-
-.tlaic-appearance-language-tone.is-rose {
-  color: #be123c;
-  background: color-mix(in srgb, #e11d48 14%, transparent);
-}
-
-.tlaic-appearance-language-tone.is-cyan {
-  color: #0e7490;
-  background: color-mix(in srgb, #0891b2 14%, transparent);
-}
-
-.tlaic-appearance-language-card > span:nth-child(2) {
-  min-width: 0;
 }
 
 .tlaic-appearance-language-card:hover,
 .tlaic-appearance-choice:hover:not(.tlaic-appearance-choice-selected) {
-  border-color: var(--tlaic-appearance-accent-border);
-}
-
-.tlaic-appearance-language-card-selected,
-.tlaic-appearance-theme-card-selected {
   background: var(--tlaic-appearance-accent-soft);
-  border-color: var(--tlaic-appearance-accent);
 }
 
-.tlaic-appearance-selected-check {
+.tlaic-appearance-selected-check,
+.tlaic-appearance-selected-badge {
   position: absolute;
   top: 8px;
   right: 8px;
@@ -174,46 +128,33 @@
   box-sizing: border-box;
   width: 20px;
   height: 20px;
-  color: #ffffff;
-  background: var(--tlaic-appearance-accent);
-  border: 2px solid var(--tlaic-appearance-panel);
+  color: var(--tlaic-appearance-accent);
+  background: transparent;
+  border: 0;
   border-radius: 999px;
 }
 
-.tlaic-appearance-selected-check svg {
+.tlaic-appearance-selected-check svg,
+.tlaic-appearance-selected-badge svg {
   width: 12px;
   height: 12px;
   flex: 0 0 auto;
 }
 
-.tlaic-appearance-language-card-selected > span:nth-child(2),
+.tlaic-appearance-language-card-selected > span:first-child,
 .tlaic-appearance-theme-card-selected > span:nth-child(2) {
-  padding-right: 28px;
+  padding-right: 18px;
 }
 
-.tlaic-appearance-choice-selected .tlaic-appearance-option-icon {
-  background: var(--tlaic-appearance-panel);
-}
-
-.tlaic-appearance-language-card strong,
-.tlaic-appearance-language-card small {
+.tlaic-appearance-language-card strong {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.tlaic-appearance-language-card strong {
   color: var(--tlaic-appearance-text);
   font-size: 13px;
   font-weight: 650;
   line-height: 1.3;
-}
-
-.tlaic-appearance-language-card small {
-  color: var(--tlaic-appearance-muted);
-  font-size: 11px;
-  line-height: 1.35;
 }
 
 .tlaic-appearance-choice-grid {
@@ -229,37 +170,26 @@
 .tlaic-appearance-theme-card {
   position: relative;
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr);
+  grid-template-columns: 20px minmax(0, 1fr);
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
   min-height: 52px;
   overflow: hidden;
-  padding: 8px 12px;
+  padding: 8px;
   text-align: left;
   cursor: pointer;
   background: transparent;
-  border: 1px solid var(--tlaic-appearance-border);
+  border: 0;
   border-radius: 10px;
 }
 
 .tlaic-appearance-theme-tone {
-  width: 36px;
-  height: 36px;
-  min-height: 36px;
-  border-radius: 8px;
-}
-
-.tlaic-appearance-theme-card.is-light .tlaic-appearance-theme-tone {
-  background: #f8fafc;
-}
-
-.tlaic-appearance-theme-card.is-dark .tlaic-appearance-theme-tone {
-  background: #0f172a;
-}
-
-.tlaic-appearance-theme-card.is-system .tlaic-appearance-theme-tone {
-  background: linear-gradient(180deg, #f8fafc 0 50%, #0f172a 50% 100%);
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  color: var(--tlaic-appearance-muted);
 }
 
 .tlaic-appearance-theme-card > span:nth-child(2) {
@@ -267,7 +197,7 @@
 }
 
 .tlaic-appearance-theme-card:hover {
-  border-color: var(--tlaic-appearance-accent);
+  background: var(--tlaic-appearance-accent-soft);
 }
 
 .tlaic-appearance-theme-card strong {
@@ -285,6 +215,11 @@
   line-height: 1.35;
 }
 
+.tlaic-appearance-language-card-selected,
+.tlaic-appearance-theme-card-selected {
+  background: var(--tlaic-appearance-accent-soft);
+}
+
 .tlaic-appearance-choice {
   position: relative;
   min-width: 0;
@@ -296,7 +231,7 @@
   padding: 8px 12px;
   text-align: left;
   background: transparent;
-  border: 1px solid var(--tlaic-appearance-border);
+  border: 0;
   border-radius: 10px;
   cursor: pointer;
 }
@@ -329,8 +264,7 @@
 }
 
 .tlaic-appearance-choice.tlaic-appearance-choice-selected {
-  background: color-mix(in srgb, var(--tlaic-appearance-accent) 16%, var(--tlaic-appearance-panel));
-  border-color: var(--tlaic-appearance-accent);
+  background: var(--tlaic-appearance-accent-soft);
 }
 
 .tlaic-appearance-option-icon {
@@ -341,31 +275,8 @@
   justify-content: center;
   flex: 0 0 auto;
   color: var(--tlaic-appearance-accent);
-  background: var(--tlaic-appearance-accent-soft);
+  background: transparent;
   border-radius: 8px;
-}
-
-.tlaic-appearance-selected-badge {
-  position: absolute;
-  top: 8px;
-  right: 8px;
-  z-index: 1;
-  width: 20px;
-  height: 20px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  box-sizing: border-box;
-  color: #ffffff;
-  background: var(--tlaic-appearance-accent);
-  border: 2px solid var(--tlaic-appearance-panel);
-  border-radius: 999px;
-}
-
-.tlaic-appearance-selected-badge svg {
-  width: 13px;
-  height: 13px;
-  flex: 0 0 auto;
 }
 
 .tlaic-appearance-slider-row {
@@ -379,7 +290,7 @@
 
 .tlaic-appearance-slider-row > span {
   color: var(--tlaic-appearance-text);
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .tlaic-appearance-theme-package-block {
@@ -403,17 +314,16 @@
   text-align: left;
   cursor: pointer;
   background: transparent;
-  border: 1px solid var(--tlaic-appearance-border);
+  border: 0;
   border-radius: 10px;
 }
 
 .tlaic-appearance-theme-package-card:hover {
-  border-color: var(--tlaic-appearance-accent-border);
+  background: var(--tlaic-appearance-accent-soft);
 }
 
 .tlaic-appearance-theme-package-card-selected {
   background: var(--tlaic-appearance-accent-soft);
-  border-color: var(--tlaic-appearance-accent);
 }
 
 .tlaic-appearance-theme-custom {
@@ -425,13 +335,12 @@
   min-height: 52px;
   padding: 8px 12px;
   background: transparent;
-  border: 1px solid var(--tlaic-appearance-border);
+  border: 0;
   border-radius: 10px;
 }
 
 .tlaic-appearance-theme-custom-selected {
   background: var(--tlaic-appearance-accent-soft);
-  border-color: var(--tlaic-appearance-accent);
 }
 
 .tlaic-appearance-theme-custom-copy {
@@ -606,36 +515,6 @@
   min-height: 40px;
 }
 
-.theme-dark .tlaic-appearance-row-heading strong,
-.theme-dark .tlaic-appearance-choice strong,
-.theme-dark .tlaic-appearance-motion-inline strong,
-.theme-dark .tlaic-appearance-language-card strong {
-  color: #f8fafc;
-}
-
-.theme-dark .tlaic-appearance-choice,
-.theme-dark .tlaic-appearance-language-card,
-.theme-dark .tlaic-appearance-theme-card,
-.theme-dark .tlaic-appearance-theme-package-card,
-.theme-dark .tlaic-appearance-theme-custom {
-  background: transparent;
-  border-color: rgba(148, 163, 184, 0.16);
-}
-
-.theme-dark .tlaic-appearance-row-panel {
-  background: transparent;
-  border-bottom-color: rgba(148, 163, 184, 0.12);
-}
-
-.theme-dark .tlaic-appearance-choice.tlaic-appearance-choice-selected,
-.theme-dark .tlaic-appearance-language-card-selected,
-.theme-dark .tlaic-appearance-theme-card-selected,
-.theme-dark .tlaic-appearance-theme-package-card-selected,
-.theme-dark .tlaic-appearance-theme-custom-selected {
-  background: color-mix(in srgb, var(--tlaic-appearance-accent) 16%, transparent);
-  border-color: var(--tlaic-appearance-accent);
-}
-
 @container appearance-settings (max-width: 1100px) {
   .tlaic-appearance-theme-package-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -682,4 +561,9 @@
   .tlaic-appearance-theme-choice-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+/* Short choices retain a compact, readable row on narrow screens. */
+.tlaic-appearance-choice-grid:has(> .tlaic-appearance-choice-plain) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }

@@ -78,10 +78,9 @@
   min-height: 0;
   height: 100%;
   max-height: 100%;
-  padding: 14px 12px;
-  background: var(--admin-color-bg-container);
-  border: 1px solid var(--admin-color-border);
-  border-radius: 8px;
+  padding: 0 16px 0 0;
+  background: transparent;
+  border-right: 1px solid var(--admin-color-border);
   overflow: hidden;
 }
 
@@ -182,13 +181,12 @@
   overflow: hidden;
 }
 
-.tenant-teams-query-filter {
+.tenant-teams-query-filter.ant-pro-query-filter {
   flex: 0 0 auto;
   margin-bottom: 0;
-  padding: 12px 12px 0;
-  background: var(--admin-color-bg-container);
-  border: 1px solid var(--admin-color-border);
-  border-radius: 8px;
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 
 .tenant-teams-detail-scroll {
@@ -209,14 +207,11 @@
   justify-content: center;
   min-height: 160px;
   padding: 24px;
-  background: var(--admin-color-bg-container);
-  border: 1px solid var(--admin-color-border);
-  border-radius: 8px;
+  background: transparent;
 }
 
 .tenant-teams-empty-state--inline {
   min-height: 120px;
-  border-style: dashed;
 }
 
 .tenant-teams-search-hint {
@@ -234,10 +229,9 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 14px;
-  background: var(--admin-color-bg-fill, var(--admin-color-bg-layout, #f5f7fa));
-  border: 1px solid var(--admin-color-border);
-  border-radius: 8px;
+  padding: 0 0 12px;
+  background: transparent;
+  border-bottom: 1px solid var(--admin-color-border);
 }
 
 .tenant-teams-context-strip--unassigned {
@@ -390,7 +384,7 @@
   left: 0;
   width: 5px;
   height: 5px;
-  background: color-mix(in srgb, var(--admin-color-primary, #7c3aed) 72%, #94a3b8);
+  background: color-mix(in srgb, var(--admin-color-primary, #7c3aed) 72%, var(--tlaic-color-text-tertiary, #94a3b8));
   border-radius: 999px;
 }
 
@@ -526,9 +520,9 @@
 .tenant-team-detail-panel .panel.ant-card {
   width: 100%;
   min-width: 0;
-  border-color: var(--admin-color-border);
-  border-radius: 8px;
-  box-shadow: 0 8px 22px rgba(23, 48, 96, 0.05);
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .tenant-team-detail-panel > .ant-space,
@@ -567,6 +561,12 @@
 /* --- Responsive: stack panes, unlock shell scroll --- */
 
 @media (max-width: 991px) {
+  .tenant-teams-tree-panel {
+    padding: 0 0 16px;
+    border-right: 0;
+    border-bottom: 1px solid var(--admin-color-border);
+  }
+
   .admin-pro-layout-root .ant-layout-content.ant-pro-layout-content:has(.tenant-teams-page) {
     display: block !important;
     overflow: auto !important;

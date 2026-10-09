@@ -1,0 +1,121 @@
+.model-setup-guide .ant-modal-container {
+  padding: 28px;
+}
+.model-setup-heading {
+  text-align: center;
+}
+.model-setup-accessible-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.model-setup-guide .ant-modal-header {
+  margin: 0;
+}
+.model-setup-form .ant-form-item {
+  margin-bottom: 16px;
+}
+.model-setup-form .ant-collapse-header {
+  padding-inline: 0 !important;
+}
+.model-setup-heading h2.ant-typography {
+  font-size: 26px;
+  margin-top: 8px;
+  margin-bottom: 8px;
+}
+.model-setup-heading .ant-typography {
+  margin-top: 8px;
+}
+.model-setup-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 12px;
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  color: var(--tlaic-color-primary, #7c3aed);
+  background: var(--tlaic-color-primary-soft, #f3e8ff);
+}
+.model-setup-form,
+.model-setup-done {
+  margin-top: 24px;
+}
+.model-setup-services {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.model-setup-provider {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px 12px;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--welcome-line, #d9d9d9);
+  border-radius: 9px;
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+.model-setup-provider img {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+}
+.model-setup-provider strong {
+  font-size: 13px;
+  font-weight: 600;
+  padding-right: 10px;
+}
+.model-setup-provider > span {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--welcome-muted, #64748b);
+}
+.model-setup-provider.is-selected {
+  border-color: var(--welcome-accent, #7c3aed);
+  background: var(--welcome-accent-soft, #f3e8ff);
+}
+.model-setup-provider-check {
+  position: absolute;
+  right: 9px;
+  top: 9px;
+  color: var(--welcome-accent, #7c3aed);
+}
+.model-setup-provider:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+.model-setup-note {
+  font-size: 12px;
+}
+.model-setup-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 20px 0 12px;
+}
+.model-setup-done .ant-btn {
+  margin-top: 24px;
+}
+@media (max-width: 480px) {
+  .model-setup-services {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .model-setup-provider {
+    padding: 14px 9px;
+  }
+  .model-setup-guide .ant-modal-container {
+    padding: 20px;
+  }
+}

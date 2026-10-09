@@ -259,8 +259,7 @@ export function MarketPanel({
         {section === 'explore' ? (
           <>
             <div className="market-explore-heading">
-              <h1>为你的工作，添一种能力</h1>
-              <p>找到合适的伙伴、工具与经验。</p>
+              <h1>应用目录</h1>
             </div>
             <div className="market-category-grid">
               {[

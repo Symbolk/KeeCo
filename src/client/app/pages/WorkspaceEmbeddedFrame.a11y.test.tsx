@@ -19,9 +19,9 @@ describe('WorkspaceEmbeddedFrame accessibility and responsive contract', () => {
         />
       </div>
     );
-    const region = screen.getByRole('region', { name: /工作区（embedded_frame）/ });
+    const region = screen.getByRole('region', { name: '工作区' });
     expect(region.tabIndex).toBe(0);
-    expect(region.getAttribute('aria-label')).toContain('embedded_frame');
+    expect(region.getAttribute('aria-label')).toBe('工作区');
     region.focus();
     expect(document.activeElement).toBe(region);
     const root = container.querySelector('[data-workspace-frame-root="true"]') as HTMLElement;

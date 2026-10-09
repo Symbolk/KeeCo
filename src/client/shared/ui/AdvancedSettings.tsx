@@ -106,7 +106,7 @@ export function AdvancedSettings({
           <CloseIcon />
         </button>
       ) : null}
-      {navTitle ? (
+      {navTitle && !embedded ? (
         <div className="tlaic-advanced-settings-nav-intro">
           <strong>{navTitle}</strong>
           {navDescription ? <span>{navDescription}</span> : null}
@@ -149,7 +149,7 @@ export function AdvancedSettings({
       <section className="tlaic-advanced-settings-panel" aria-label={active?.label ?? title}>
         {active ? (
           <>
-            {showSectionTitle ? (
+            {showSectionTitle && !embedded ? (
               <WindowToolbar
                 as="header"
                 disabled={variant !== 'page'}

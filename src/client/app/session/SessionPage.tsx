@@ -25,7 +25,7 @@ import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../age
 import { readSkillLaunchNavigationState } from '../skillLaunchNavigation';
 import { ApiError } from '@tlaic/shared/api';
 import {
-  answerSessionQuestion,
+  answerSessionQuestions,
   archiveSession,
   restoreSession,
   decideRunApproval,
@@ -46,6 +46,7 @@ import GoalPane from './GoalPane';
 import ForkPane from './ForkPane';
 import { useSessionView } from './useSessionView';
 import { artifactItems, openQuestions, orderedItems, queuedInputs } from './sessionReducer';
+import type { SessionItemView } from './types';
 import type { SessionLayoutContext } from './SessionLayout';
 
 type Panel = 'artifacts' | 'participants' | 'goals' | 'fork';
@@ -71,6 +72,7 @@ function SessionPageContent() {
   const desktopWindow = useDesktopWindow();
   const { sessionId } = useParams<{ sessionId: string }>();
   const session = useSessionView(sessionId ?? null);
+  const [bottomRequest, setBottomRequest] = useState(0);
   const layout = useOutletContext<SessionLayoutContext | undefined>();
   const navigate = useNavigate();
   const location = useLocation();
@@ -264,9 +266,14 @@ function SessionPageContent() {
       if (activeSession.current === sessionId) setChangingLifecycle(false);
     }
   };
-  const answer = async (questionId: string | undefined, text: string) => {
-    if (!sessionId || !questionId) throw new Error('问题已失效，请刷新后重试。');
-    await answerSessionQuestion(sessionId, questionId, { answer: text, followUp: true });
+  const answer = async (answers: { item: SessionItemView; answer: string }[]) => {
+    const payload = answers.map(({ item, answer }) => ({
+      questionId: (item.payload as { questionId?: string } | null)?.questionId,
+      answer
+    }));
+    if (!sessionId || payload.some((a) => !a.questionId))
+      throw new Error('问题已失效，请刷新后重试。');
+    await answerSessionQuestions(sessionId, payload as { questionId: string; answer: string }[]);
     await session.refresh();
   };
   const decideApproval = async (
@@ -441,16 +448,6 @@ function SessionPageContent() {
           data-panel-open={Boolean(panel)}
         >
           <div className="sess-conversation" data-start={showStart || undefined}>
-            {session.hasOlder ? (
-              <button
-                type="button"
-                className="sess-chip-button"
-                disabled={session.loadingOlder}
-                onClick={() => void session.loadOlder()}
-              >
-                {session.loadingOlder ? '正在加载…' : '加载更早的消息'}
-              </button>
-            ) : null}
             {!user ? (
               <div className="sess-load-state" role="status">
                 <p>{authStatus === 'loading' ? '正在验证登录状态…' : '登录后继续查看会话。'}</p>
@@ -477,8 +474,13 @@ function SessionPageContent() {
               </div>
             ) : showStart ? null : (
               <SessionTimeline
+                sessionKey={sessionId ?? 'new'}
+                bottomRequest={bottomRequest}
                 state={state}
                 draft={!sessionId}
+                hasOlder={session.hasOlder}
+                loadingOlder={session.loadingOlder}
+                onLoadOlder={session.loadOlder}
                 onSurfaceApplied={() => void session.refresh()}
                 onOpenArtifact={(resourceId, versionRef) => {
                   setArtifactFocus((prior) => ({
@@ -524,6 +526,7 @@ function SessionPageContent() {
               key={sessionId ?? 'new'}
               scope={sessionId ? `session:${sessionId}` : 'new'}
               session={session}
+              onSubmitted={() => setBottomRequest((request) => request + 1)}
               showStart={showStart}
               agentId={selectedAgent?.id}
               agentName={selectedAgent?.name}
@@ -543,9 +546,7 @@ function SessionPageContent() {
                   <InteractionDock
                     questions={questions}
                     approvals={approvals}
-                    onAnswer={(item, text) =>
-                      answer((item.payload as { questionId?: string } | null)?.questionId, text)
-                    }
+                    onAnswer={answer}
                     onDecideApproval={(request, decision) =>
                       decideApproval(request.runId, request.callId, request.requestDigest, decision)
                     }

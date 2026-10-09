@@ -1,4 +1,4 @@
-import { Button, Card, Col, Flex, Row, ConfigProvider, Skeleton, Spin } from 'antd';
+import { Button, Card, Col, Flex, Row, Skeleton, Spin } from 'antd';
 import {
   BadgeCheck,
   Bot,
@@ -33,7 +33,6 @@ import {
 } from '@tlaic/shared/ui';
 import { useTranslation } from 'react-i18next';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
-import { agentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
 import {
   marketAgentEditorHref,
   marketPluginHref,
@@ -91,13 +90,7 @@ const agentIconMap: Record<string, LucideIcon> = {
 };
 
 export default function MarketPage() {
-  return (
-    <ConfigProvider
-      theme={{ token: { colorPrimary: '#654bfb', colorLink: '#654bfb', borderRadius: 8 } }}
-    >
-      <MarketPageContent />
-    </ConfigProvider>
-  );
+  return <MarketPageContent />;
 }
 
 function MarketPageContent() {
@@ -208,6 +201,7 @@ function PluginLibraryPanel() {
   return (
     <section className="plugin-library-page">
       <EnterpriseCatalogSurface
+        mode="browse"
         tenantId={user.tenantId}
         canManage={hasPermission(user.roles ?? [], 'tenant.manage')}
         browse={{
@@ -267,13 +261,7 @@ function AgentMarketplacePanel() {
   }, [activeListTag, agentsQuery.data, sort]);
 
   function openAgent(agent: AaasAgent) {
-    const summary: AgentLaunchSummary = {
-      id: agent.id,
-      name: agent.name,
-      subtitle: agent.subtitle,
-      avatarUrl: agent.avatarUrl
-    };
-    navigate('/session', { state: agentMentionNavigationState(summary) });
+    navigate(`/market/agents/detail?id=${encodeURIComponent(agent.id)}`);
   }
 
   function editAgent(agent: AaasAgent) {
@@ -462,7 +450,9 @@ function WorkflowMarketplacePanel() {
               <WorkflowMarketCard
                 key={workflow.id}
                 workflow={workflow}
-                onOpen={() => navigate(marketWorkflowEditorHref(workflow.id))}
+                onOpen={() =>
+                  navigate(`/market/workflows/detail?id=${encodeURIComponent(workflow.id)}`)
+                }
               />
             ))}
           </div>
@@ -481,7 +471,7 @@ function WorkflowMarketCard({ workflow, onOpen }: { workflow: Workflow; onOpen: 
       actionsClassName="market-plugin-actions"
       item={{
         title: workflow.name,
-        description: workflow.description?.trim() || '暂无描述',
+        description: workflow.description?.trim() || '',
         icon: <Sparkles size={22} strokeWidth={1.75} />,
         source: '工作流',
         tags: tags.map((tag) => tag.label),
@@ -495,11 +485,6 @@ function WorkflowMarketCard({ workflow, onOpen }: { workflow: Workflow; onOpen: 
         )
       }}
       onOpen={onOpen}
-      actions={
-        <Button size="small" onClick={onOpen}>
-          打开编排
-        </Button>
-      }
     />
   );
 }
@@ -592,17 +577,17 @@ function AgentCard({
     <CatalogItem
       className="aaas-agent-card"
       actionsClassName="aaas-agent-actions"
-      ariaLabel={`在写作中使用 ${agent.name}`}
+      ariaLabel={`${agent.name}，查看详情`}
       item={{
         title: agent.name,
-        description: agent.description || agent.subtitle || '暂无描述',
+        description: agent.description || agent.subtitle || '',
         icon: agent.avatarUrl ? <img src={agent.avatarUrl} alt="" /> : <Icon size={22} />,
         source: agent.publisher || '平台',
         tags: agent.tags.filter(
           (tag) => !Object.values(agentListTagLabels).includes(tag) && tag !== '我的'
         ),
         status: resolveStatusBadge(agent)?.label,
-        meta: `使用 ${formatCompactNumber(agent.usage)} 次`
+        meta: agent.usage > 0 ? `使用 ${formatCompactNumber(agent.usage)} 次` : undefined
       }}
       onOpen={() => onLaunch(agent)}
       actions={
@@ -610,6 +595,7 @@ function AgentCard({
           {agent.authoringId ? (
             <Button
               className="aaas-edit-button"
+              type="text"
               size="small"
               icon={<Pencil size={14} />}
               onClick={() => onEdit(agent)}

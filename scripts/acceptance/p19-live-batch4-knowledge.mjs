@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 4 — the knowledge surface, used end to end over the
 // assembled stack: create a base, read/update/list it, drive the chunk
 // pipeline (add → query → update → delete), upload a real document through

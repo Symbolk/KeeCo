@@ -92,12 +92,6 @@
   letter-spacing: -0.045em;
   line-height: 1.4;
 }
-.os-desktop:is(.os-ios, .os-android) .os-session-compose-heading p {
-  margin: 8px 0 0;
-  color: var(--os-muted);
-  font-size: 13px;
-  line-height: 1.6;
-}
 .os-desktop:is(.os-ios, .os-android) .os-home-composer {
   margin: 0;
 }
@@ -156,9 +150,12 @@ html:is([data-system-style='ios'], [data-system-style='android'])
   justify-content: center;
   font-size: 12px;
   background: transparent;
-  border: 1px solid var(--os-line);
-  border-radius: 12px;
+  border: 0;
+  border-radius: 8px;
   color: var(--os-muted);
+}
+.os-desktop:is(.os-ios, .os-android) .os-capabilities button:hover {
+  background: var(--os-inner);
 }
 .os-desktop:is(.os-ios, .os-android) .os-suggestions {
   display: none;
@@ -316,6 +313,10 @@ html:is([data-system-style='ios'], [data-system-style='android'])
 }
 html:is([data-system-style='ios'], [data-system-style='android']) .sess-composer-wrap {
   padding: 8px 12px 12px;
+}
+html:is([data-system-style='ios'], [data-system-style='android'])
+  .sess-conversation:not([data-start='true'])
+  > .sess-composer-wrap {
   max-height: 48%;
   min-height: 0;
   overflow-y: auto;

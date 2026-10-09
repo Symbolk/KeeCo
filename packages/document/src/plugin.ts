@@ -31,6 +31,20 @@ export class DocumentHost extends Service {
       listProposals: (...args) => this.enter(() => store.listProposals(...args)),
       readReceipt: (...args) => this.enter(() => store.readReceipt(...args)),
       readRevisionMetadata: (...args) => this.enter(() => store.readRevisionMetadata(...args)),
+      ...(store.readCurrentMetadataMany
+        ? {
+            readCurrentMetadataMany: (
+              ...args: Parameters<NonNullable<DocumentStore['readCurrentMetadataMany']>>
+            ) => this.enter(() => store.readCurrentMetadataMany!(...args))
+          }
+        : {}),
+      ...(store.readRevisionMetadataMany
+        ? {
+            readRevisionMetadataMany: (
+              ...args: Parameters<NonNullable<DocumentStore['readRevisionMetadataMany']>>
+            ) => this.enter(() => store.readRevisionMetadataMany!(...args))
+          }
+        : {}),
       commitBatch: (...args) => this.enter(() => store.commitBatch(...args))
     };
   }

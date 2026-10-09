@@ -3,7 +3,6 @@ import {
   Alert,
   App as AntApp,
   Button,
-  Card,
   Drawer,
   Empty,
   Form,
@@ -141,6 +140,7 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
           </Paragraph>
         </div>
         <Button
+          type="text"
           icon={<RefreshCw size={15} />}
           loading={packages.isFetching}
           onClick={() => {
@@ -152,7 +152,7 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
         </Button>
       </div>
 
-      <Card className="plugin-install-card" size="small">
+      <section className="plugin-install-card" aria-label="添加插件">
         {!tenantId ? (
           <Alert type="warning" showIcon title="请先选择租户，再管理插件生命周期。" />
         ) : null}
@@ -201,7 +201,7 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
           </Form.Item>
         </Form>
         <Text type="secondary">目录由平台维护，安装时使用当前登记的插件内容。</Text>
-      </Card>
+      </section>
 
       {packages.error ? (
         <Alert
@@ -342,12 +342,12 @@ function InstalledPluginCard({
 
   if (plugin.managedBy === 'cordis-native' && plugin.native)
     return (
-      <Card className="plugin-package-card" size="small">
+      <section className="plugin-package-card">
         <CordisInstallationControls plugin={plugin} tenantId={tenantId} />
-      </Card>
+      </section>
     );
   return (
-    <Card className="plugin-package-card" size="small">
+    <section className="plugin-package-card">
       <div className="plugin-package-card__header">
         <PluginIdentity
           plugin={{
@@ -455,7 +455,7 @@ function InstalledPluginCard({
           />
         ) : null}
       </Drawer>
-    </Card>
+    </section>
   );
 }
 

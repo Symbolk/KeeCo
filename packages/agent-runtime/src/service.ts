@@ -1,11 +1,23 @@
+import { modelFacingToolSchema } from './execution/tool-schema.js';
+import { initializeModelInput, canReassembleModelInput } from './model-input-recovery.js';
 import type { GraphDriverState } from './graph/driver-state.js';
 import { createHash } from 'node:crypto';
+import {
+  assertContextPackInput,
+  createContextPackManifest,
+  type ContextPackManifest
+} from './context-pack.js';
+import { validateModelDispatch, type ModelGenerateRequest } from './execution/model.js';
+import { assertHistoryAdoption } from './context-history.js';
+import { projectReferenceAssembly, ReferenceMaterialChangedError } from './context-references.js';
 import { newEntityId } from '@keeco/ids';
 import { GraphRunDriver, hasGraphDriverState, type GraphExecutionPort } from './graph/run.js';
 import type { ExecutionReceipt, RunBudget, RunSubmit, SideEffect } from '@keeco/contracts';
 import { runBudgetSchema, toolApprovalModeSchema } from '@keeco/contracts';
 import {
   defaultAgentDriver,
+  driverRecoveryOf,
+  restartOnlyExecutorOf,
   type AgentDriver,
   type DriverAction,
   isDriverState,
@@ -59,6 +71,8 @@ import {
   type ToolCapability
 } from './execution/target.js';
 import type { ModelStreamDelta, ModelToolSpec } from './execution/model.js';
+import { measureModelInputSize } from './model-input-size.js';
+import { sessionToolEvidence } from './context-evidence.js';
 import {
   passthroughAgentContextComposer,
   sessionContextTranscript,
@@ -69,6 +83,7 @@ import {
   type AgentContextComposer,
   type AgentSkillInstruction
 } from './context.js';
+import type { ContextModelCapacity } from '@keeco/agent-protocol';
 
 const PROCESS_SHUTDOWN_ABORT = new Error('agent runtime process shutdown');
 
@@ -153,6 +168,21 @@ export interface AgentRunServiceOptions {
   approvalPolicy?: ToolApprovalPolicy;
   /** Builds the derived model view without mutating the authoritative run transcript. */
   context?: AgentContextComposer;
+  /**
+   * Advisory model capacity for assembly (four-module separation D-1/C-1):
+   * given the run's sealed model identity, resolve neutral window/output
+   * facts. Resolution failures are observed and assembly proceeds without
+   * capacity — the dispatch-time budget check stays authoritative. The
+   * resolution is raced against the run's assembly signal and a total
+   * deadline (review 2026-10-09 #4): optional facts never block assembly.
+   */
+  modelCapacity?: (input: {
+    modelCatalogId: string;
+    principal: { tenantId: string; userId: string } | null;
+    signal?: AbortSignal;
+  }) => Promise<ContextModelCapacity | null>;
+  /** Total deadline for one advisory capacity resolution. Default 5s. */
+  modelCapacityTimeoutMs?: number;
   /** Optional sealed-graph adapter. Production graph admission remains separate. */
   graph?: GraphExecutionPort;
   /**
@@ -194,47 +224,6 @@ export interface AgentRunServiceOptions {
    * (0154); seals are only ever written by this option's two known values.
    */
   defaultExecutionKind?: (info: { binding: ExecutionBinding | null }) => 'harness' | 'legacy';
-}
-
-/**
- * Model-facing schema for one sealed tool (E01 round-5): the target's declared
- * schema with its `operation` enum narrowed to the operations THIS binding
- * sealed. A declaring schema keeps every other property untouched; a sealed
- * tool whose target declared no schema still gets the operation constraint so
- * the model sees what it may call. Unchanged when there is nothing to narrow
- * (no sealed operations, or no enum to filter).
- */
-function modelFacingSchema(
-  schema: Record<string, unknown> | undefined,
-  sealed: { operations: readonly string[] } | null
-): Record<string, unknown> {
-  const base = schema ?? { type: 'object', properties: {} as Record<string, unknown> };
-  if (!sealed || sealed.operations.length === 0) return base;
-  const properties =
-    typeof base['properties'] === 'object' && base['properties'] !== null
-      ? { ...(base['properties'] as Record<string, unknown>) }
-      : {};
-  const declared = properties['operation'];
-  const declaredEnum =
-    typeof declared === 'object' &&
-    declared !== null &&
-    Array.isArray((declared as Record<string, unknown>)['enum'])
-      ? ((declared as Record<string, unknown>)['enum'] as unknown[])
-      : null;
-  const allowed = new Set(sealed.operations);
-  const enumValues = declaredEnum
-    ? declaredEnum.filter(
-        (value): value is string => typeof value === 'string' && allowed.has(value)
-      )
-    : [...sealed.operations];
-  properties['operation'] = {
-    type: 'string',
-    ...(declared && typeof declared === 'object'
-      ? { description: (declared as Record<string, unknown>)['description'] }
-      : {}),
-    enum: enumValues
-  };
-  return { ...base, properties };
 }
 
 /** Everything the admission policy needs to decide one tool dispatch. */
@@ -322,6 +311,14 @@ export class AgentRunService {
   private readonly skipUnserviceable: boolean;
   private dispatchPass: Promise<unknown> = Promise.resolve();
   private readonly workerId: string;
+  /**
+   * H-1 (review 2026-10-09 #2): identity of THIS service instance, pinned
+   * into restart-only checkpoints. Always freshly generated at construction —
+   * deliberately independent of the config workerId, which may be stable
+   * across process restarts and must never fake checkpoint ownership for a
+   * rebuilt executor.
+   */
+  private readonly executorId: string;
   private readonly leaseTtlMs: number;
   private readonly maxConcurrentAttempts: number;
   private readonly leaseRenewIntervalMs: number;
@@ -344,6 +341,8 @@ export class AgentRunService {
   private readonly admission: ToolAdmissionPolicy;
   private readonly approvalPolicy: ToolApprovalPolicy | null;
   private readonly context: AgentContextComposer;
+  private readonly modelCapacity: AgentRunServiceOptions['modelCapacity'] | null;
+  private readonly modelCapacityTimeoutMs: number;
   private readonly driver: AgentDriver;
   private readonly graph: GraphRunDriver | null;
   private readonly resolver: SubmissionResolver | null;
@@ -365,13 +364,15 @@ export class AgentRunService {
   constructor(options: AgentRunServiceOptions) {
     this.contextReader = options.contextReader ?? null;
     this.store = options.store;
-    this.canServeRun = (run) => run.authority === options.authority && (options.canServeRun?.(run) ?? true);
+    this.canServeRun = (run) =>
+      run.authority === options.authority && (options.canServeRun?.(run) ?? true);
     this.targets = options.targets;
     this.authority = options.authority;
     this.scopeValue = options.scope;
     this.principalScope = options.principalScope ?? false;
     this.skipUnserviceable = options.skipUnserviceable ?? false;
     this.workerId = options.workerId ?? newEntityId();
+    this.executorId = newEntityId();
     this.leaseTtlMs = options.leaseTtlMs ?? 120_000;
     this.maxConcurrentAttempts = Math.max(1, Math.floor(options.maxConcurrentAttempts ?? 1));
     this.leaseRenewIntervalMs =
@@ -386,6 +387,8 @@ export class AgentRunService {
     this.admission = options.admission ?? runDeclaredToolsAdmissionPolicy();
     this.approvalPolicy = options.approvalPolicy ?? null;
     this.context = options.context ?? passthroughAgentContextComposer;
+    this.modelCapacity = options.modelCapacity ?? null;
+    this.modelCapacityTimeoutMs = Math.max(1, Math.floor(options.modelCapacityTimeoutMs ?? 5_000));
     this.driver = options.driver ?? defaultAgentDriver;
     if (!this.driver.id || !this.driver.version)
       throw new Error('Agent driver requires an identity and version');
@@ -935,7 +938,7 @@ export class AgentRunService {
         // allows, or what recovery rebuilds.
         const prepared = await this.assembleModelCall(run, action.transcript, action.iteration);
         if (!prepared) return;
-        const { assembled, tools, projectionId, appliedSkills } = prepared;
+        const { assembled } = prepared;
         const committed = await this.store.commitDriver({
           runId,
           expectedVersion: run.driverVersion,
@@ -948,37 +951,9 @@ export class AgentRunService {
               kind: 'model',
               capabilityId: MODEL_CAPABILITY_ID,
               capabilityVersion: '1.0.0',
-              input: {
-                transcript: assembled.transcript,
-                context: {
-                  ...(appliedSkills.length ? { appliedSkills } : {}),
-                  ...(run.input.context ? { reference: run.input.context, projectionId } : {}),
-                  strategyVersion: assembled.strategyVersion,
-                  sourceEntryCount: assembled.sourceEntryCount,
-                  compactedEntryCount: assembled.compactedEntryCount,
-                  sourceCharacterCount: assembled.sourceCharacterCount,
-                  assembledCharacterCount: assembled.assembledCharacterCount,
-                  ...(assembled.contributions ? { contributions: assembled.contributions } : {}),
-                  ...(assembled.estimatedInputTokens !== undefined
-                    ? { estimatedInputTokens: assembled.estimatedInputTokens }
-                    : {})
-                },
-                ...(assembled.instructions.length > 0 || run.input.sessionContext
-                  ? {
-                      instructions: [
-                        ...(run.input.sessionContext
-                          ? [
-                              SESSION_EXECUTION_INSTRUCTIONS,
-                              `Current server time (UTC): ${this.now().toISOString()}. Use this current time rather than timestamps in older conversation messages.`
-                            ]
-                          : []),
-                        ...assembled.instructions
-                      ]
-                    }
-                  : {}),
-                tools,
-                round: action.iteration
-              },
+              input: this.store.transitionModelInput
+                ? initializeModelInput(this.ordinaryModelInput(run, prepared, action.iteration))
+                : this.ordinaryModelInput(run, prepared, action.iteration),
               idempotencyKey: `${runId}:model:g${run.leaseGeneration}:${action.iteration}`,
               sideEffect: 'none',
               deadlineAt: null
@@ -1003,7 +978,13 @@ export class AgentRunService {
           }
           if (created.reason === 'run-missing') return;
           if (created.reason === 'duplicate') {
-            const existing = (await this.store.listCalls(runId, undefined, {kind:'model',generation:run.leaseGeneration,round:action.iteration})).find(
+            const existing = (
+              await this.store.listCalls(runId, undefined, {
+                kind: 'model',
+                generation: run.leaseGeneration,
+                round: action.iteration
+              })
+            ).find(
               (call) =>
                 call.kind === 'model' &&
                 call.generation === run.leaseGeneration &&
@@ -1047,7 +1028,13 @@ export class AgentRunService {
           return;
         }
         const existingKeys = new Set(
-          (await this.store.listCalls(runId, undefined, {kind:'tool',generation:run.leaseGeneration,round:state.iteration})).map((call) => call.idempotencyKey)
+          (
+            await this.store.listCalls(runId, undefined, {
+              kind: 'tool',
+              generation: run.leaseGeneration,
+              round: state.iteration
+            })
+          ).map((call) => call.idempotencyKey)
         );
         const pending = action.tools
           .map((tool) => ({
@@ -1214,7 +1201,8 @@ export class AgentRunService {
     transcript: readonly DriverTranscriptEntry[],
     round: number,
     tools: ExecutionBinding['tools'],
-    nodeInstructions: readonly string[]
+    nodeInstructions: readonly string[],
+    signal?: AbortSignal
   ): Promise<Record<string, unknown> | undefined> {
     if (
       !run.binding?.graph ||
@@ -1235,15 +1223,25 @@ export class AgentRunService {
       );
       return;
     }
-    const prepared = await this.assembleModelCall(run, transcript, round, tools);
+    const prepared = await this.assembleModelCall(run, transcript, round, tools, signal);
     if (!prepared) return;
     const { assembled, projectionId, appliedSkills } = prepared;
+    const instructions = [...nodeInstructions, ...assembled.instructions];
     return {
       transcript: assembled.transcript,
-      instructions: [...nodeInstructions, ...assembled.instructions],
+      instructions,
       tools: prepared.tools,
       round,
       context: {
+        pack: createContextPackManifest(
+          { transcript: assembled.transcript, instructions, tools: prepared.tools },
+          {
+            strategyVersion: assembled.strategyVersion,
+            ...(assembled.inputValidators ? { inputValidators: assembled.inputValidators } : {}),
+            ...(assembled.references ? { references: assembled.references } : {}),
+            ...(assembled.historyAdoption ? { historyAdoption: assembled.historyAdoption } : {})
+          }
+        ),
         ...(appliedSkills.length ? { appliedSkills } : {}),
         ...(run.input.context ? { reference: run.input.context, projectionId } : {}),
         strategyVersion: assembled.strategyVersion,
@@ -1251,6 +1249,11 @@ export class AgentRunService {
         compactedEntryCount: assembled.compactedEntryCount,
         sourceCharacterCount: assembled.sourceCharacterCount,
         assembledCharacterCount: assembled.assembledCharacterCount,
+        inputSize: measureModelInputSize({
+          transcript: assembled.transcript,
+          instructions,
+          tools: prepared.tools
+        }),
         ...(assembled.contributions ? { contributions: assembled.contributions } : {}),
         ...(assembled.estimatedInputTokens !== undefined
           ? { estimatedInputTokens: assembled.estimatedInputTokens }
@@ -1259,12 +1262,63 @@ export class AgentRunService {
     };
   }
 
+  private ordinaryModelInput(
+    run: RunRecord,
+    prepared: NonNullable<Awaited<ReturnType<AgentRunService['assembleModelCall']>>>,
+    round: number
+  ): Record<string, unknown> {
+    const { assembled, tools, projectionId, appliedSkills } = prepared;
+    const instructions = [
+      ...(run.input.sessionContext
+        ? [
+            SESSION_EXECUTION_INSTRUCTIONS,
+            `Current server time (UTC): ${this.now().toISOString()}. Use this current time rather than timestamps in older conversation messages.`
+          ]
+        : []),
+      ...assembled.instructions
+    ];
+    return {
+      transcript: assembled.transcript,
+      context: {
+        pack: createContextPackManifest(
+          { transcript: assembled.transcript, instructions, tools },
+          {
+            strategyVersion: assembled.strategyVersion,
+            ...(assembled.inputValidators ? { inputValidators: assembled.inputValidators } : {}),
+            ...(assembled.references ? { references: assembled.references } : {}),
+            ...(assembled.historyAdoption ? { historyAdoption: assembled.historyAdoption } : {})
+          }
+        ),
+        ...(appliedSkills.length ? { appliedSkills } : {}),
+        ...(run.input.context ? { reference: run.input.context, projectionId } : {}),
+        strategyVersion: assembled.strategyVersion,
+        sourceEntryCount: assembled.sourceEntryCount,
+        compactedEntryCount: assembled.compactedEntryCount,
+        sourceCharacterCount: assembled.sourceCharacterCount,
+        assembledCharacterCount: assembled.assembledCharacterCount,
+        inputSize: measureModelInputSize({
+          transcript: assembled.transcript,
+          instructions,
+          tools
+        }),
+        ...(assembled.contributions ? { contributions: assembled.contributions } : {}),
+        ...(assembled.estimatedInputTokens !== undefined
+          ? { estimatedInputTokens: assembled.estimatedInputTokens }
+          : {})
+      },
+      ...(instructions.length > 0 ? { instructions } : {}),
+      tools,
+      round: round
+    };
+  }
+
   /** Shared context/skill preparation for loop turns and graph agent nodes. */
   private async assembleModelCall(
     run: RunRecord,
     transcript: readonly DriverTranscriptEntry[],
     iteration: number,
-    selectedTools?: ExecutionBinding['tools']
+    selectedTools?: ExecutionBinding['tools'],
+    outerSignal?: AbortSignal
   ) {
     const runId = run.id;
     const binding = run.binding;
@@ -1303,14 +1357,16 @@ export class AgentRunService {
       let resolved: Awaited<ReturnType<ExecutionInstructionProvider['instructionsFor']>>;
       try {
         resolved = await this.instructions.instructionsFor(binding, {
-          signal: instructionController.signal,
+          signal: outerSignal
+            ? AbortSignal.any([instructionController.signal, outerSignal])
+            : instructionController.signal,
           runId
         });
       } finally {
         instructionRunControllers.delete(instructionController);
         if (instructionRunControllers.size === 0) this.inflight.delete(runId);
       }
-      if (instructionController.signal.aborted) {
+      if (instructionController.signal.aborted || outerSignal?.aborted) {
         // The ledger already holds the cancel; no model call is created
         // and the run converges canceled — the refusal text of an
         // aborted read must not be recorded as a run failure.
@@ -1427,11 +1483,47 @@ export class AgentRunService {
     this.inflight.set(runId, contextControllers);
     contextControllers.add(contextController);
     const tools = this.toolSpecs(toolIds, binding?.targetRequirements ?? null, sealedTools);
+    let modelCapacity: ContextModelCapacity | null = null;
+    if (this.modelCapacity && binding?.model) {
+      const principal = run.input.principal ?? null;
+      // Review 2026-10-09 #4: the advisory resolution is raced against this
+      // run's assembly signal (cancel aborts it immediately) and a total
+      // deadline (timeout omits the facts) — an optional fact never blocks
+      // input assembly.
+      const capacitySignal = outerSignal
+        ? AbortSignal.any([contextController.signal, outerSignal])
+        : contextController.signal;
+      try {
+        modelCapacity = await this.resolveModelCapacity(
+          {
+            modelCatalogId: binding.model.modelCatalogId,
+            principal: principal
+              ? { tenantId: principal.tenantId, userId: principal.subject.id }
+              : null
+          },
+          capacitySignal
+        );
+      } catch (error) {
+        // Advisory facts only: a model that changed between submit and
+        // assembly fails authoritatively at dispatch; assembly proceeds.
+        this.observe({
+          layer: 'L2',
+          level: 'warn',
+          component: 'agent-runtime',
+          name: 'context.model_capacity_unavailable',
+          message: error instanceof Error ? error.message : 'Model capacity unavailable',
+          runId
+        });
+      }
+    }
     try {
       assembled = await this.context.assemble({
         runId,
         iteration: iteration,
         transcript: combinedTranscript,
+        ...(!run.input.context && run.input.sessionContext
+          ? { historicalEvidence: sessionToolEvidence(run.input.sessionContext.sections) }
+          : {}),
         ...(run.input.sessionContext?.sessionId
           ? { sessionId: run.input.sessionContext.sessionId }
           : {}),
@@ -1439,13 +1531,16 @@ export class AgentRunService {
         scope: { tenantId: run.tenantId, workspaceId: run.workspaceId },
         ...(run.input.context ? { reference: run.input.context } : {}),
         tools,
-        signal: contextController.signal,
+        ...(modelCapacity ? { capacity: modelCapacity } : {}),
+        signal: outerSignal
+          ? AbortSignal.any([contextController.signal, outerSignal])
+          : contextController.signal,
         ...(skills.length > 0
           ? { skills: skills.filter((skill) => skill.sourceTrust !== 'hub') }
           : {})
       });
     } catch (error) {
-      if (contextController.signal.aborted) return;
+      if (contextController.signal.aborted || outerSignal?.aborted) return;
       this.observe({
         layer: 'L2',
         level: 'error',
@@ -1454,13 +1549,27 @@ export class AgentRunService {
         message: error instanceof Error ? error.message : 'Context assembly failed',
         runId
       });
-      await this.failRun(run, 'internal_error', 'Context assembly failed');
+      const cause = error instanceof Error ? error.message : '';
+      // Persist bounded host reason codes for restart-safe diagnostics, never
+      // provider messages, URLs, document contents or arbitrary exception text.
+      const reason =
+        cause === 'Context assembly timed out' || cause === 'Context history projection timed out'
+          ? 'context_timeout'
+          : /^(?:office_|working_state_|task_continuation_|session_evidence_|context_)[a-z0-9_]{1,100}$/.test(
+                cause
+              )
+            ? cause
+            : 'context_assembly_failed';
+      await this.failRun(run, 'internal_error', 'Context assembly failed', {
+        phase: 'context-assembly',
+        reason
+      });
       return;
     } finally {
       contextControllers.delete(contextController);
       if (contextControllers.size === 0) this.inflight.delete(runId);
     }
-    if (contextController.signal.aborted) return;
+    if (contextController.signal.aborted || outerSignal?.aborted) return;
     // Persist adoption only for verified documents actually retained in the
     // model input. Binding a skill alone is not evidence that it was loaded.
     const appliedSkills = (binding?.skills ?? [])
@@ -1496,7 +1605,7 @@ export class AgentRunService {
           id,
           ...(capability.description ? { description: capability.description } : {}),
           ...(capability.inputSchema || sealedTool
-            ? { inputSchema: modelFacingSchema(capability.inputSchema, sealedTool) }
+            ? { inputSchema: modelFacingToolSchema(capability.inputSchema, sealedTool) }
             : {})
         };
       }
@@ -1505,7 +1614,12 @@ export class AgentRunService {
   }
 
   /** A failure belongs to the exact driver decision, never a later rewind/round. */
-  private async failRun(run: RunRecord, code: RunFailureCode, message: string): Promise<void> {
+  private async failRun(
+    run: RunRecord,
+    code: RunFailureCode,
+    message: string,
+    diagnostic?: { phase: 'context-assembly'; reason: string }
+  ): Promise<void> {
     const done = await this.store.commitDriver({
       runId: run.id,
       expectedVersion: run.driverVersion,
@@ -1514,7 +1628,7 @@ export class AgentRunService {
       patch: {
         status: 'failed',
         failure: { code, message },
-        event: { type: 'run.failed', payload: { code } }
+        event: { type: 'run.failed', payload: { code, ...(diagnostic ? { diagnostic } : {}) } }
       },
       now: this.now()
     });
@@ -1653,6 +1767,34 @@ export class AgentRunService {
 
   /** Executes one claimed attempt: gates, heartbeat-renewed execution, receipt. */
   private async executeClaim(claim: DispatchClaim): Promise<void> {
+    // H-1 (review 2026-10-09 #2): dispatch must never execute a restart-only
+    // checkpoint's calls from an instance other than the one that advanced
+    // it. The claimed attempt settles as a fact and the run converges — a
+    // re-queued intent can never resurrect a dead executor's checkpoint.
+    if (
+      isDriverState(claim.run.driverState) &&
+      !this.ownsRestartOnlyCheckpoint(claim.run.driverState)
+    ) {
+      await this.store.applyReceipt({
+        attemptId: claim.attempt.id,
+        receipt: {
+          attemptId: claim.attempt.id,
+          leaseGeneration: claim.attempt.generation,
+          outcome: 'failed',
+          error: {
+            code: 'recovery_unavailable',
+            message: 'Restart-only checkpoint belongs to another executor lifetime'
+          }
+        },
+        now: this.now()
+      });
+      await this.failRun(
+        claim.run,
+        'recovery_unavailable',
+        'Restart-only checkpoint belongs to another executor lifetime; the run ends here — continue from standard Session history in a new run'
+      );
+      return;
+    }
     if (isDriverState(claim.run.driverState) && !this.matchesDriver(claim.run.driverState)) {
       await this.store.applyReceipt({
         attemptId: claim.attempt.id,
@@ -1878,13 +2020,16 @@ export class AgentRunService {
     heartbeat.unref();
     let receipt: ExecutionReceipt;
     try {
-      receipt = await executor.execute(
-        {
-          ...claim.command,
-          input: { ...claim.command.input, invocation: invocationOf(claim, claim.attempt) }
-        },
-        this.modelStreamRuntime(claim, controller.signal)
-      );
+      const prepared = await this.prepareSavedModelInput(claim, controller.signal);
+      receipt =
+        prepared ??
+        (await executor.execute(
+          {
+            ...claim.command,
+            input: { ...claim.command.input, invocation: invocationOf(claim, claim.attempt) }
+          },
+          this.modelStreamRuntime(claim, controller.signal)
+        ));
     } catch (error) {
       if (this.shutdownAbort || controller.signal.reason === PROCESS_SHUTDOWN_ABORT) return;
       throw error;
@@ -1920,11 +2065,227 @@ export class AgentRunService {
     await this.submitReceipt(claim.attempt.id, receipt);
   }
 
+  /** Only this pre-executor boundary may replace a sealed input. HTTP recovery
+   * and target-level validation continue to reject drift without rewriting it. */
+  private async prepareSavedModelInput(
+    claim: DispatchClaim,
+    signal: AbortSignal
+  ): Promise<ExecutionReceipt | null> {
+    if (claim.call.kind !== 'model') return null;
+    // Old Graph calls have no node-specific adoption fence. Keep their existing
+    // validation path without inferring proof from a global Driver version.
+    if (hasGraphDriverState(claim.run.driverState) && claim.call.input.modelDispatch === undefined)
+      return null;
+    if (!this.store.transitionModelInput)
+      return claim.call.input.modelDispatch === undefined
+        ? null
+        : {
+            attemptId: claim.attempt.id,
+            leaseGeneration: claim.attempt.generation,
+            outcome: 'failed',
+            error: {
+              code: 'context_predispatch_refused',
+              message: 'Saved context requires a store with the model dispatch protocol'
+            }
+          };
+    const savedPack = (claim.call.input.context as { pack?: ContextPackManifest } | undefined)
+      ?.pack;
+    if (
+      !savedPack?.references?.references.some((entry) => entry.content) &&
+      claim.call.input.modelDispatch === undefined
+    )
+      return null;
+    signal = AbortSignal.any([
+      signal,
+      AbortSignal.timeout(Math.max(1, Math.ceil(claim.command.deadlineMs)))
+    ]);
+    const started = performance.now();
+    const assertActive = () => {
+      signal.throwIfAborted();
+      if (performance.now() - started >= claim.command.deadlineMs)
+        throw new Error('context_reassembly_deadline');
+    };
+    try {
+      while (true) {
+        assertActive();
+        try {
+          const input = claim.call.input;
+          await validateModelDispatch(
+            {
+              transcript: input.transcript as DriverTranscriptEntry[],
+              tools: input.tools as ModelToolSpec[],
+              signal,
+              beforeDispatch: this.modelStreamRuntime(claim, signal).beforeModelDispatch!,
+              ...(input.instructions ? { instructions: input.instructions as string[] } : {})
+            },
+            signal
+          );
+          assertActive();
+          const entered = await this.store.transitionModelInput({
+            attemptId: claim.attempt.id,
+            generation: claim.attempt.generation,
+            driverVersion: claim.run.driverVersion,
+            expectedInput: claim.call.input,
+            action: { kind: 'begin' },
+            now: this.now()
+          });
+          if (!entered) throw new Error('context_reassembly_fence_changed');
+          claim.call = entered;
+          claim.command.input = entered.input;
+          claim.command.deadlineMs = Math.floor(
+            Math.max(1, claim.command.deadlineMs - (performance.now() - started))
+          );
+          return null;
+        } catch (error) {
+          const pack = (claim.call.input.context as { pack?: ContextPackManifest } | undefined)
+            ?.pack;
+          if (
+            !(error instanceof ReferenceMaterialChangedError) ||
+            !canReassembleModelInput(claim.call) ||
+            !pack?.references?.references.some(
+              (entry) => entry.id === error.sourceId && entry.content
+            )
+          )
+            throw error;
+          let freshInput: Record<string, unknown>;
+          if (hasGraphDriverState(claim.run.driverState)) {
+            if (!this.graph)
+              throw new Error('context_graph_reassembly_unavailable', { cause: error });
+            freshInput = await this.graph.reassembleModelInput(claim.run.id, claim.call, signal);
+          } else {
+            if (!isDriverState(claim.run.driverState)) throw error;
+            const action = this.driver.next(structuredClone(claim.run.driverState));
+            if (
+              action.action !== 'create-model-call' ||
+              action.iteration !== claim.call.input.round
+            )
+              throw error;
+            const fresh = await this.assembleModelCall(
+              claim.run,
+              action.transcript,
+              action.iteration,
+              undefined,
+              signal
+            );
+            if (!fresh) throw new Error('context_reassembly_unavailable', { cause: error });
+            freshInput = this.ordinaryModelInput(claim.run, fresh, action.iteration);
+          }
+          assertActive();
+          const replaced = await this.store.transitionModelInput({
+            attemptId: claim.attempt.id,
+            generation: claim.attempt.generation,
+            driverVersion: claim.run.driverVersion,
+            expectedInput: claim.call.input,
+            action: {
+              kind: 'replace',
+              sourceId: error.sourceId,
+              input: freshInput
+            },
+            now: this.now()
+          });
+          if (!replaced) throw new Error('context_reassembly_fence_changed', { cause: error });
+          claim.call = replaced;
+          claim.command.input = replaced.input;
+        }
+      }
+    } catch (error) {
+      // The executor was never entered. A failure here must not be mistaken for
+      // provider transport failure or trigger a tool/model retry.
+      return {
+        attemptId: claim.attempt.id,
+        leaseGeneration: claim.attempt.generation,
+        outcome: 'failed',
+        error: {
+          code: 'context_predispatch_refused',
+          message:
+            error instanceof ReferenceMaterialChangedError
+              ? 'Context source kept changing before dispatch'
+              : 'Context validation or reassembly was refused before dispatch'
+        }
+      };
+    }
+  }
+
   /**
    * Session and legacy collaboration model calls share the streaming path.
    * Coalesced content is flushed before the receipt, preserving its channel.
    */
   private modelStreamRuntime(claim: DispatchClaim, signal: AbortSignal): ExecutionRuntimeContext {
+    const beforeModelDispatch = async (
+      request: ModelGenerateRequest,
+      activeSignal?: AbortSignal
+    ) => {
+      activeSignal?.throwIfAborted();
+      const savedContext = claim.call.input.context as
+        | {
+            pack?: ContextPackManifest;
+            contributions?: { characters: number }[];
+            compactedEntryCount?: number;
+          }
+        | undefined;
+      const pack = savedContext?.pack;
+      if (!pack && savedContext?.contributions?.some((entry) => entry.characters > 0))
+        throw new Error('context_adoption_manifest_unavailable');
+      if (savedContext?.compactedEntryCount && !pack?.historyAdoption)
+        throw new Error('context_history_adoption_unavailable');
+      if (pack) {
+        assertContextPackInput(request, pack);
+        if (pack.historyAdoption) {
+          if (!this.context.validateHistory)
+            throw new Error('context_history_validator_unavailable');
+          const expected = {
+            runId: claim.run.id,
+            principal: claim.run.input.principal ?? null,
+            scope: { tenantId: claim.run.tenantId, workspaceId: claim.run.workspaceId },
+            ...(claim.run.input.sessionContext
+              ? { sessionId: claim.run.input.sessionContext.sessionId }
+              : {}),
+            ...(claim.run.input.context ? { reference: claim.run.input.context } : {}),
+            ...(activeSignal ? { signal: activeSignal } : {})
+          };
+          assertHistoryAdoption(expected, pack.historyAdoption, request.transcript, request.tools);
+          await this.context.validateHistory(expected, structuredClone(pack.historyAdoption));
+        }
+        if (pack.references?.references.some((entry) => Boolean(entry.content))) {
+          if (!this.context.validateReferences)
+            throw new Error('context_adoption_validator_unavailable');
+          const references = pack.references;
+          const expected = {
+            runId: claim.run.id,
+            principal: claim.run.input.principal ?? null,
+            scope: { tenantId: claim.run.tenantId, workspaceId: claim.run.workspaceId },
+            ...(claim.run.input.sessionContext
+              ? { sessionId: claim.run.input.sessionContext.sessionId }
+              : {}),
+            ...(claim.run.input.context ? { reference: claim.run.input.context } : {})
+          };
+          projectReferenceAssembly(expected, references);
+          await this.context.validateReferences(
+            { ...expected, ...(activeSignal ? { signal: activeSignal } : {}) },
+            structuredClone(references)
+          );
+        }
+      }
+      if (pack?.inputValidators?.length && !this.context.validateInput)
+        throw new Error('context_input_guard_unavailable');
+      await this.context.validateInput?.(
+        {
+          runId: claim.run.id,
+          principal: claim.run.input.principal ?? null,
+          scope: { tenantId: claim.run.tenantId, workspaceId: claim.run.workspaceId },
+          ...(claim.run.input.sessionContext
+            ? { sessionId: claim.run.input.sessionContext.sessionId }
+            : {}),
+          ...(claim.run.input.context ? { reference: claim.run.input.context } : {}),
+          transcript: request.transcript,
+          ...(activeSignal ? { signal: activeSignal } : {})
+        },
+        pack?.inputValidators
+      );
+      const authorization = await this.revalidate(claim);
+      if (!authorization.ok) throw new Error('context_dispatch_authorization_refused');
+      activeSignal?.throwIfAborted();
+    };
     const publish = this.onModelDelta;
     const contextId =
       claim.call.kind === 'model' && claim.run.input.context?.kind === 'collaboration'
@@ -1933,7 +2294,7 @@ export class AgentRunService {
     const sessionId =
       claim.call.kind === 'model' ? claim.run.input.sessionContext?.sessionId : undefined;
     const sessionPublish = sessionId ? this.onSessionModelDelta : undefined;
-    if ((!publish || !contextId) && !sessionPublish) return { signal };
+    if ((!publish || !contextId) && !sessionPublish) return { signal, beforeModelDispatch };
     let chunkIndex = 0;
     const round = claim.call.input['round'];
     const turn = typeof round === 'number' && Number.isSafeInteger(round) && round >= 1 ? round : 1;
@@ -2043,6 +2404,7 @@ export class AgentRunService {
     };
     return {
       signal,
+      beforeModelDispatch,
       onModelDelta: (delta: ModelStreamDelta) => {
         if (delta.reasoning || delta.text)
           for (const [index, draft] of drafts) if (draft.pending) flushDraft(index);
@@ -2406,7 +2768,13 @@ export class AgentRunService {
     if (state.phase !== 'tools' || state.pendingTools.length === 0) return;
     const open = await this.store.listCalls(runId, ['intended', 'dispatched']);
     if (open.length > 0) return;
-    const roundCalls = (await this.store.listCalls(runId, undefined, {kind:'tool',generation:run.leaseGeneration,round:state.iteration})).filter(
+    const roundCalls = (
+      await this.store.listCalls(runId, undefined, {
+        kind: 'tool',
+        generation: run.leaseGeneration,
+        round: state.iteration
+      })
+    ).filter(
       (call) =>
         call.kind === 'tool' &&
         call.generation === run.leaseGeneration &&
@@ -2477,14 +2845,94 @@ export class AgentRunService {
     return typeof text === 'string' ? text : JSON.stringify(call.result ?? {});
   }
 
+  /**
+   * Review 2026-10-09 #4: one advisory capacity resolution is bounded in time
+   * and ends immediately on cancellation. Timeout, cancel and port failure
+   * all reject to the caller's advisory catch — the facts are omitted and
+   * the dispatch-time budget check stays authoritative.
+   */
+  private async resolveModelCapacity(
+    input: {
+      modelCatalogId: string;
+      principal: { tenantId: string; userId: string } | null;
+    },
+    signal: AbortSignal
+  ): Promise<ContextModelCapacity | null> {
+    const port = this.modelCapacity;
+    if (!port) return null;
+    const controller = new AbortController();
+    const timer = setTimeout(
+      () => controller.abort(new Error('model_capacity_timed_out')),
+      this.modelCapacityTimeoutMs
+    );
+    timer.unref();
+    const bounded = AbortSignal.any([controller.signal, signal]);
+    let onAbort: (() => void) | undefined;
+    try {
+      return await Promise.race([
+        port({ ...input, signal: bounded }),
+        new Promise<never>((_resolve, reject) => {
+          onAbort = () =>
+            reject(
+              bounded.reason instanceof Error
+                ? bounded.reason
+                : new Error('model_capacity_resolution_aborted')
+            );
+          bounded.addEventListener('abort', onAbort, { once: true });
+          if (bounded.aborted) onAbort();
+        })
+      ]);
+    } finally {
+      clearTimeout(timer);
+      if (onAbort) bounded.removeEventListener('abort', onAbort);
+    }
+  }
+
   /** One optimistic driver-state write; a lost race means someone else advanced. */
   private pinDriver(state: DriverState): DriverState {
     if (!isDriverState(state)) throw new Error('Agent driver returned invalid state');
-    return { ...state, strategy: { id: this.driver.id, version: this.driver.version } };
+    return {
+      ...state,
+      strategy: {
+        id: this.driver.id,
+        version: this.driver.version,
+        // H-1: pin the non-default recovery contract with every checkpoint;
+        // the compatible default stays byte-identical to historical rows.
+        // The executor pin scopes a restart-only checkpoint to the service
+        // instance that advanced it (review 2026-10-09 #2).
+        ...(this.driver.recovery === 'restart-only'
+          ? { recovery: 'restart-only' as const, executor: this.executorId }
+          : {})
+      }
+    };
+  }
+
+  /**
+   * H-1 (review 2026-10-09 #2): a restart-only checkpoint is admissible only
+   * for the service instance that advanced it. Checkpoint-compatible states
+   * stay resumable by any same-driver holder, exactly as before. A
+   * restart-only row without an executor pin is unattributable — the
+   * fail-safe direction is to converge, never to silently resume it.
+   */
+  private ownsRestartOnlyCheckpoint(state: unknown): boolean {
+    if (driverRecoveryOf(state) !== 'restart-only') return true;
+    const executor = restartOnlyExecutorOf(state);
+    return executor !== null && executor === this.executorId;
   }
 
   private async acceptDriver(run: RunRecord): Promise<boolean> {
     if (!isDriverState(run.driverState)) return false;
+    // H-1: folding receipts or continuing the loop for a restart-only
+    // checkpoint is reserved for the instance that advanced it; a rebuilt
+    // service converges the run instead of consuming its receipts.
+    if (!this.ownsRestartOnlyCheckpoint(run.driverState)) {
+      await this.failRun(
+        run,
+        'recovery_unavailable',
+        'Restart-only checkpoint belongs to another executor lifetime; the run ends here — continue from standard Session history in a new run'
+      );
+      return false;
+    }
     if (this.matchesDriver(run.driverState)) return true;
     await this.failRun(
       run,
@@ -2727,6 +3175,27 @@ export class AgentRunService {
         continue;
       }
       if (run.status === 'running') {
+        // H-1: the adoption nudge never resumes a restart-only executor from
+        // its persisted checkpoint. A dead holder's in-flight attempt is
+        // converged by the lease scan below (explicit failure); a live holder
+        // advances through its own dispatch/receipt path. Reading standard
+        // Session history is a NEW run's input, never proof that this
+        // checkpoint resumed.
+        if (driverRecoveryOf(run.driverState) === 'restart-only') {
+          // Review 2026-10-09 #2: a restart-only run left behind by another
+          // executor's lifetime (initialization done but unclaimed calls; a
+          // settled receipt the dead holder never consumed) has no in-flight
+          // attempt, so the lease scan alone would never converge it. The
+          // owner's own adoption stays silent; a foreign one ends the run.
+          if (!this.ownsRestartOnlyCheckpoint(run.driverState)) {
+            await this.failRun(
+              run,
+              'recovery_unavailable',
+              'Restart-only checkpoint belongs to another executor lifetime; the run ends here — continue from standard Session history in a new run'
+            );
+          }
+          continue;
+        }
         await this.step(runId);
         continue;
       }
@@ -2753,6 +3222,18 @@ export class AgentRunService {
         (run.binding === null && this.resolver !== null)
       )
         continue;
+      // H-1: an expired lease is a provably lost holder. A restart-only
+      // executor's checkpoint is not an admissible resumption point from
+      // here — the run ends explicitly and the work continues as a NEW run
+      // from standard Session history, never as a fake resume.
+      if (driverRecoveryOf(run.driverState) === 'restart-only') {
+        await this.failRun(
+          run,
+          'recovery_unavailable',
+          'Executor declared restart-only recovery; the interrupted checkpoint is not resumable — continue from standard Session history in a new run'
+        );
+        continue;
+      }
       this.observe({
         layer: 'L3',
         level: 'warn',

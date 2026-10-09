@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 8 — the agents authoring/lifecycle surface, used end
 // to end over the assembled stack: create an agent, round-trip the draft and
 // the editor document with CAS versions, exercise the runtime-package draft

@@ -1,0 +1,77 @@
+import {
+  nativeModelBoundary,
+  validNativeModelEntry,
+  type CallCorrelationRecord,
+  type SessionOwnershipRecord
+} from '@keeco/harness';
+import type { SessionEvent } from '@keeco/harness/runtime/session';
+
+/** Recovered responses retain the original request boundary even when a
+ * correction was accepted into the session before the response was consumed. */
+export function nativeAssistantBoundary(
+  ownership: SessionOwnershipRecord,
+  events: readonly SessionEvent[],
+  calls: readonly CallCorrelationRecord[],
+  assistant: Extract<SessionEvent, { type: 'assistant/message' }>
+) {
+  const proof = assistant.data.receiptRecovery;
+  if (!proof) return nativeModelBoundary(events.filter((event) => event.seq < assistant.seq));
+  const call = calls.find((entry) => entry.callId === proof.callId);
+  if (
+    !call ||
+    call.runId !== ownership.runId ||
+    !validNativeModelEntry(call.modelInput) ||
+    call.modelInput.request.sessionId !== ownership.runtimeSessionId ||
+    call.modelInput.requestDigest !== proof.requestDigest
+  )
+    return;
+  const seq = (call.modelInput.request.boundary as { seq?: number } | undefined)?.seq;
+  if (
+    seq === undefined ||
+    seq >= assistant.seq ||
+    calls.some(
+      (entry) =>
+        validNativeModelEntry(entry.modelInput) &&
+        Number((entry.modelInput.request.boundary as { seq?: number } | undefined)?.seq) > seq &&
+        Number((entry.modelInput.request.boundary as { seq?: number } | undefined)?.seq) <
+          assistant.seq
+    )
+  )
+    return;
+  const boundary = nativeModelBoundary(events.filter((event) => event.seq <= seq));
+  return boundary?.seq === seq &&
+    proof.callId === `dsh:${ownership.runtimeSessionId}:boundary:${seq}`
+    ? boundary
+    : undefined;
+}
+
+/** All effects are known. Supersession is valid only with its reciprocal
+ * ledger-owned successor link; it is not an invented success receipt. */
+export function nativeRecoveryCallsSettled(
+  runId: string,
+  calls: readonly CallCorrelationRecord[]
+): boolean {
+  const byId = new Map(calls.map((call) => [call.callId, call]));
+  return calls.every((call) => {
+    if (call.runId !== runId) return false;
+    if (call.dispatchState === 'superseded' && validNativeModelEntry(call.modelInput)) {
+      const successor = byId.get(call.modelInput.entry.supersededBy ?? '');
+      return (
+        call.kind === 'model' &&
+        !call.receipt &&
+        !call.receiptRecordedAt &&
+        successor?.kind === 'model' &&
+        successor.runId === runId &&
+        validNativeModelEntry(successor.modelInput) &&
+        successor.modelInput.entry.continuedFrom?.callId === call.callId &&
+        successor.modelInput.entry.continuedFrom.requestDigest === call.modelInput.requestDigest
+      );
+    }
+    return (
+      call.dispatchState === 'completed' &&
+      !!call.receiptRecordedAt &&
+      !!call.receipt &&
+      ['succeeded', 'failed', 'cancelled'].includes(call.receipt.outcome)
+    );
+  });
+}

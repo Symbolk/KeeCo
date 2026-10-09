@@ -9,7 +9,7 @@ import { createPool, migrate, databaseStatus } from '@keeco/storage';
 
 const filename = resolve('.local/test-database.yaml');
 it.skipIf(!existsSync(filename))(
-  'real PostgreSQL: readiness requires the first-turn migration without requiring the UUID rewrite',
+  'real PostgreSQL: readiness requires the complete release manifest and Session authority',
   async () => {
     const config = await loadConfig(filename);
     if (!config.database) throw new Error('Integration database is not configured');
@@ -21,16 +21,12 @@ it.skipIf(!existsSync(filename))(
       await admin.query(`CREATE SCHEMA "${schema}"`);
       created = true;
       expect(await databaseStatus(scoped, schema)).toBe('migration-required');
-      await scoped.query('CREATE TABLE keeco_metadata (id integer)');
+      await migrate(scoped, resolve('migrations'), schema, { throughVersion: '0202' });
       expect(await databaseStatus(scoped, schema)).toBe('migration-required');
-      await scoped.query('CREATE TABLE keeco_schema_migrations (name text PRIMARY KEY)');
-      expect(await databaseStatus(scoped, schema)).toBe('migration-required');
-      await scoped.query('INSERT INTO keeco_schema_migrations (name) VALUES ($1)', [
-        '0111_collaboration_initial_request_ids.sql'
-      ]);
-      expect(await databaseStatus(scoped, schema)).toBe('migration-required');
-      await scoped.query('CREATE TABLE collaboration_initial_requests (id integer)');
+      await migrate(scoped, resolve('migrations'), schema);
       expect(await databaseStatus(scoped, schema)).toBe('ready');
+      await scoped.query('ALTER TABLE sessions RENAME TO missing_sessions');
+      expect(await databaseStatus(scoped, schema)).toBe('migration-required');
     } finally {
       await scoped.end();
       try {
@@ -113,7 +109,7 @@ it.skipIf(!existsSync(filename))(
       // existence rather than the formatted name.
       const ours = await pool.query<{ exists: boolean }>(
         'SELECT to_regclass($1) IS NOT NULL AS exists',
-        [`${schema}.collaborations`]
+        [`${schema}.sessions`]
       );
       expect(ours.rows[0]?.exists).toBe(true);
       // No public table is created, altered or dropped by migrating.

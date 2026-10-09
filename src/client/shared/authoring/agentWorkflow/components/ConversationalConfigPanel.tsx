@@ -1,4 +1,4 @@
-import { App, Button, Form, Input, Select, Upload } from 'antd';
+import { App, Button, Form, Input, Popover, Select, Upload } from 'antd';
 import { ImagePlus, Rocket, Save } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
@@ -147,6 +147,7 @@ export function ConversationalConfigPanel({
   const { message } = App.useApp();
   const [form] = Form.useForm<ConfigFormValues>();
   const [modelChanging, setModelChanging] = useState(false);
+  const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
 
   useEffect(() => {
     const resolved = valuesFromSpec(spec, agentName, models, modelDependencyId);
@@ -325,23 +326,38 @@ export function ConversationalConfigPanel({
                   </span>
                 </button>
               </Upload>
-              <div className="agent-studio-avatar-library" role="listbox" aria-label="选择头像">
-                {DEFAULT_AGENT_AVATARS.map((avatar) => (
-                  <button
-                    key={avatar.id}
-                    type="button"
-                    role="option"
-                    aria-selected={avatarUrl === avatar.src}
-                    aria-label={avatar.label}
-                    title={avatar.label}
-                    className={avatarUrl === avatar.src ? 'is-active' : undefined}
-                    disabled={disabled}
-                    onClick={() => onAvatarChange(avatar.src)}
-                  >
-                    <img src={avatar.src} alt="" />
-                  </button>
-                ))}
-              </div>
+              <Popover
+                trigger="click"
+                placement="bottomLeft"
+                open={avatarPickerOpen && !disabled}
+                onOpenChange={setAvatarPickerOpen}
+                content={
+                  <div className="agent-studio-avatar-library" role="listbox" aria-label="选择头像">
+                    {DEFAULT_AGENT_AVATARS.map((avatar) => (
+                      <button
+                        key={avatar.id}
+                        type="button"
+                        role="option"
+                        aria-selected={avatarUrl === avatar.src}
+                        aria-label={avatar.label}
+                        title={avatar.label}
+                        className={avatarUrl === avatar.src ? 'is-active' : undefined}
+                        disabled={disabled}
+                        onClick={() => {
+                          onAvatarChange(avatar.src);
+                          setAvatarPickerOpen(false);
+                        }}
+                      >
+                        <img src={avatar.src} alt="" />
+                      </button>
+                    ))}
+                  </div>
+                }
+              >
+                <Button type="text" disabled={disabled} aria-expanded={avatarPickerOpen}>
+                  选择头像
+                </Button>
+              </Popover>
             </div>
 
             <Form.Item label="简介" name="description">

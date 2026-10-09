@@ -1,3 +1,4 @@
+import { useModelReferenceRevision } from '@tlaic/shared/hooks/useCommunityModelHub';
 import { App, Alert, Button, Form, Modal, Space, Switch, Table, Typography } from 'antd';
 import { ExternalLink, Pencil } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -91,6 +92,7 @@ export default function ModelDetailPage() {
 
   const catalogQuery = useCatalog();
   const providersQuery = useProviders();
+  const modelHubRevision = useModelReferenceRevision();
   const modelSpecsQuery = useModelSpecs();
   const grantsQuery = useGrants();
   const routesQuery = useProviderRoutes(modelId || undefined);
@@ -178,7 +180,7 @@ export default function ModelDetailPage() {
       displayName: model.displayName,
       providerName: providersById.get(model.providerId)?.name
     });
-  }, [model, providersById]);
+  }, [modelHubRevision, model, providersById]);
 
   const tenantGrantEnabled = useMemo(() => {
     if (!model || !tenantId) return false;

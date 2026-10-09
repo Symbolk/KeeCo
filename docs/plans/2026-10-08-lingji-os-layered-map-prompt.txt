@@ -1,0 +1,116 @@
+Create a substantially expanded, exquisitely aligned Chinese software architecture infographic. Use the attached previous diagram only as reference for the three MACRO boundaries and the two true geometric overlaps. Replace its interior with the detailed grid specified below. This is a new larger version, not a collage or a screenshot. Landscape 16:10, highest available resolution, aim for 3840 pixels wide. It must be legible on enlargement. Do not render it as a narrow vertical tower.
+
+Title: 灵玑 OS｜分层能力与场景大图
+Small subtitle: 概念设计 v2 · 候选能力，非实现清单
+
+LAYOUT IS THE PRIORITY: a single strict SIX-COLUMN grid across the entire diagram. All content cards share identical column positions, baseline alignment, padding and border radius. Narrow left label rail for section names, same content left and right edges everywhere. Equal cards in a row have equal sizes. A half-width panel spans THREE columns; a third-width panel spans TWO. Do not give every layer a different alignment. Use restrained pale blue for Harness and interfaces, pale amber for shared core, pale green for scenarios, pale slate for traditional OS. Same-row peers have the SAME fill. Modern dark ink Chinese sans serif, crisp legible type. No decorative icons, gradients, 3D, shadows, or oversized empty heading boxes. All primary and secondary text is readable. Dense but orderly architecture poster with thin dividers and generous width, minimal outer whitespace.
+
+There are exactly THREE macro domains: solid BLUE Harness above, DASHED AMBER 灵玑 OS in the middle, solid SLATE traditional OS below. The middle is largest and has named internal horizontal sections. Uppermost application strip sits outside these domains.
+CRITICAL: the central dashed boundary includes a narrow bottom portion of Harness and a narrow top portion of traditional OS. Draw both as ACTUAL intersections, with opposite diagonal hatches. Dashed top border is at the TOP of the upper hatch; solid Harness bottom border is at the BOTTOM of that hatch. Solid OS top border is at TOP of lower hatch; dashed middle bottom border is at BOTTOM of lower hatch. Most of Harness and most of traditional OS stay OUTSIDE the dashed region. Do not enclose the whole OS in the middle.
+
+Suggested relative geometry in a 2560x1600 coordinate system:
+Title y20–70. Application strip y85–145.
+Harness solid box y164–352; six content cards within y215–300.
+Central DASHED box y312–1434, slightly wider than the other two boxes.
+Upper overlap strip y312–352.
+Interface strip y378–488.
+Two ToC / ToB scenario panels y510–772.
+Shared runtime section y796–960.
+Resource section y980–1144.
+Capability ecosystem section y1164–1274.
+Delivery / platform strip y1294–1354.
+Lower overlap strip y1380–1434.
+Traditional OS solid box y1380–1570; six content cards below y1470.
+If needed adjust vertical spacings uniformly for type readability, but preserve all content, proportions, alignment and BOTH overlaps. Content grid approximately x190–2490; left rail x45–175. Use the full page width.
+
+APPLICATION STRIP:
+Left label Agent Application; across remainder: MiClaw · CoClaw · OpenClaw · 自建 Agent / 应用
+
+HARNESS DOMAIN: heading Agent Harness / Runtime / Context
+SIX equal cards, heading then short secondary line:
+1 决策推进 / 规划 · 反思 · 停止判断
+2 上下文策略 / 组装 · 压缩 · 记忆选择
+3 工具策略 / 选择 · 参数 · 结果解释
+4 协作编排 / 角色 · 委派 · 结果汇总
+5 领域流程 / 模板 · 业务逻辑 · 验收
+6 恢复语义 / 会话 · 业务恢复 · 重试判断
+
+UPPER OVERLAP: subtle forward-slash hatch and centered label Harness 可下沉的公共机制. The entire hatched strip belongs to both Harness and central dashed region.
+Central boundary caption 灵玑 OS small and integrated, not a new giant box.
+
+SECTION: 交互接口
+Make this a pair of SLIM INTERFACE RAILS spanning three columns each, not ordinary backend-service cards. Show small port ticks and short two-way arrows so they visually read as connections between client and runtime. These interfaces share horizontal position and height, with labels and capabilities clearly legible; no confusing arrow that suggests one must invoke the other.
+Left rail title: Agent-UI｜交互契约
+Left details: 用户输入与事件 · 状态同步 · 中断确认
+Right rail title: AtomUI｜呈现与回传
+Right details: 组件与表单 · 成果预览 · 操作回传
+A small common label: 客户端 ⇄ 公共运行时
+
+SECTION: 使用场景
+Two equal half-width PANELS, each spans THREE grid columns. Each contains SIX compact cards arranged in TWO ROWS of THREE. Thus the entire page has six cards across each scenario row, aligned exactly with the six-column grid.
+LEFT HALF heading: ToC｜个人独立使用
+Its row 1 cards:
+个人助理 / 日程 · 提醒 · 消息
+知识学习 / 检索 · 笔记 · 个人记忆
+内容创作 / 文档 · 演示 · 图像
+Its row 2 cards:
+研究决策 / 调研 · 对比 · 总结
+编程自动化 / 代码 · 浏览器 · 重复任务
+跨端生活 / 手机 · 桌面 · 家庭设备
+RIGHT HALF heading: ToB｜成员关系扩展
+Its row 1 cards:
+知识协作 / 知识库 · 会议 · 项目
+业务运营 / 客服 · 销售 · 营销
+办公流程 / 财务 · 人事 · 审批
+Its row 2 cards:
+研发运维 / 开发 · 测试 · 运维
+行业任务 / 报表 · 巡检 · 生产作业
+组织治理 / 成员 · 授权 · 审计 · 预算
+One concise full-width policy strip below the two panels:
+个人独立可用｜企业通过成员关系扩展资源｜策略随任务、数据与资源归属
+These are product scenario views, not two duplicated runtimes.
+
+SECTION: Agent OS 运行时
+SIX equal cards in ONE row, same exact x positions as Harness:
+1 Run 生命周期 / 启动 · 状态 · 取消
+2 状态与恢复 / 检查点存储 · 恢复信号
+3 事件与通信 / 事件流 · 投递 · 订阅
+4 执行与隔离 / 工具执行 · 沙箱 · 副作用记录
+5 身份与授权 / 主体 · 空间 · 策略校验
+6 观测与计量 / 日志 · 追踪 · 费用账本
+
+SECTION: 资源接入与调度
+SIX equal cards in ONE row aligned with all other six-column rows:
+1 模型网关 / 协议适配 · 渠道 · 额度
+2 工具连接 / 连接器 · 凭证 · 健康检查
+3 数据与知识 / 文件 · 检索 · 索引
+4 记忆存储 / 持久化 · 版本 · 来源
+5 设备与算力 / 本地 · 边缘 · 云
+6 任务资源调度 / 队列 · 并发 · 优先级
+
+SECTION: 能力生态
+THREE equal modules, each spanning TWO columns, aligned with the overall grid. Short arrows in the gutters show packaging to distribution to evaluation, with feedback from evaluation to distribution.
+Left module: 能力转化引擎（建议） / API、工具、流程 → Skill / 描述 · 封装 · 校验
+Middle module: Skill Hub / 注册 · 版本 · 分发 · 回滚
+Right module: Skill 评测平台 / 功能 · 权限 · 成本 · 回归
+
+SECTION: 交付与承载
+THREE aligned slim segments spanning TWO columns each:
+客户端 / Web · 桌面 · 移动端
+系统适配 / Android · Linux（含统信）
+部署形态 / 本地 · 边缘 · 云 · 私有与混合
+Do NOT bind ToC exclusively to Android, or ToB exclusively to Linux. Scenarios and deployment are separate dimensions.
+
+LOWER OVERLAP: subtle opposite-direction hatch and centered label 传统 OS 能力的 Agent 化适配. The ENTIRE hatched strip belongs to BOTH the central dashed region and traditional OS solid region.
+
+TRADITIONAL OS DOMAIN: heading 传统 OS 基础能力
+SIX equal cards in one row, aligned to exact same six columns:
+1 进程与线程 / 创建 · 生命周期
+2 CPU 调度 / 执行 · 时间片
+3 内存管理 / 分配 · 保护
+4 文件与存储 / 文件系统 · 持久化
+5 网络与 IPC / 连接 · 进程间通信
+6 设备与系统保护 / I/O · 权限 · 隔离
+
+IMPORTANT TEXT AND SCOPE RULES:
+Keep all supplied labels accurate, especially 灵玑 (玑 = 王 + 几), AtomUI, Agent-UI, 能力转化引擎, 统信. Do not rename Agent-UI to AG-UI, and do not rename AtomUI to A2UI. Do not insert compatibility badges, implementation status ticks, invented logos, or claims of completed functionality. Use only the text above. Every row must remain aligned. Readable large text is more important than decorative space. Preserve the original two overlap relationships while expanding the middle into this coherent layered architecture.

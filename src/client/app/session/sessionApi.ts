@@ -363,6 +363,16 @@ export function listSessionMembers(sessionId: string): Promise<SessionMembersVie
  * question row and mints the follow-up input through the SAME admission —
  * the client never submits a second, unbound input for an answer.
  */
+export function answerSessionQuestions(
+  sessionId: string,
+  answers: { questionId: string; answer: string }[]
+): Promise<SessionAnswerResult> {
+  return apiCommand<SessionAnswerResult>(
+    `${BASE}/sessions/${encodeURIComponent(sessionId)}/questions/answers`,
+    { answers }
+  );
+}
+
 export function answerSessionQuestion(
   sessionId: string,
   questionId: string,

@@ -1,0 +1,25 @@
+{
+  "name": "@keeco/model-adapters",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "import": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "dependencies": {
+    "@keeco/agent-protocol": "0.1.0",
+    "@keeco/contracts": "0.1.0",
+    "@keeco/ids": "0.1.0",
+    "zod": "4.6.5"
+  }
+}

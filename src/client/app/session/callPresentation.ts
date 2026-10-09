@@ -2,7 +2,8 @@ import { sessionActivitySchema, type SessionActivity } from '@keeco/contracts';
 import { resourceVersionLabel } from './artifactPayload';
 import type { SessionItemView } from './types';
 /** Derive a user-facing call view from durable facts without changing their identities. */
-export type CallStatus = 'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown' | 'waiting';
+export type CallStatus =
+  'running' | 'succeeded' | 'failed' | 'cancelled' | 'unknown' | 'waiting' | 'superseded';
 
 export function hasPendingApproval(payload: unknown): boolean {
   const value = record(payload);
@@ -19,7 +20,7 @@ export function record(value: unknown): RecordValue | undefined {
     ? (value as RecordValue)
     : undefined;
 }
-function decode(value: unknown): unknown {
+export function decodeCallValue(value: unknown): unknown {
   for (let depth = 0; depth < 3 && typeof value === 'string'; depth++) {
     try {
       value = JSON.parse(value);
@@ -29,6 +30,7 @@ function decode(value: unknown): unknown {
   }
   return value;
 }
+const decode = decodeCallValue;
 
 /** Match only a committed mutation receipt, never a requested document id or prose. */
 export function officeArtifactReceipt(
@@ -389,20 +391,23 @@ export function presentCall(value: unknown) {
                             : 'tool';
   const raw = typeof payload.status === 'string' ? payload.status.toLowerCase() : '';
   const approval = record(payload.approval);
-  const status: CallStatus = ['succeeded', 'completed', 'ok'].includes(raw)
-    ? 'succeeded'
-    : ['failed', 'error', 'rejected', 'refused'].includes(raw)
-      ? 'failed'
-      : ['canceled', 'cancelled'].includes(raw)
-        ? 'cancelled'
-        : raw === 'external-unknown'
-          ? 'unknown'
-          : approval?.status === 'pending' || raw === 'waiting_question'
-            ? 'waiting'
-            : ['running', 'intended', 'dispatched', 'pending'].includes(raw) ||
-                payload.lastEventType === 'call.started'
-              ? 'running'
-              : 'unknown';
+  const status: CallStatus =
+    raw === 'superseded'
+      ? 'superseded'
+      : ['succeeded', 'completed', 'ok'].includes(raw)
+        ? 'succeeded'
+        : ['failed', 'error', 'rejected', 'refused'].includes(raw)
+          ? 'failed'
+          : ['canceled', 'cancelled'].includes(raw)
+            ? 'cancelled'
+            : raw === 'external-unknown'
+              ? 'unknown'
+              : approval?.status === 'pending' || raw === 'waiting_question'
+                ? 'waiting'
+                : ['running', 'intended', 'dispatched', 'pending'].includes(raw) ||
+                    payload.lastEventType === 'call.started'
+                  ? 'running'
+                  : 'unknown';
   let input =
     operation && envelope && Object.hasOwn(envelope, 'arguments')
       ? decode(envelope.arguments)
@@ -528,12 +533,29 @@ export function presentCall(value: unknown) {
     if (typeof file.format === 'string') details['格式'] = file.format.toUpperCase();
     if (typeof file.version === 'number') details['版本'] = file.version;
     const metadata = record(file.metadata);
+    let hasSlideText = false;
     if (typeof metadata?.text === 'string') documentText = metadata.text;
     else if (Array.isArray(metadata?.blocks)) {
       documentText = metadata.blocks
         .map((block) => record(block)?.text)
         .filter((text): text is string => typeof text === 'string')
         .join('\n');
+    } else if (Array.isArray(metadata?.slides)) {
+      const slides = metadata.slides
+        .map((slide) => {
+          const elements = record(slide)?.elements;
+          return Array.isArray(elements)
+            ? elements
+                .map((element) => record(element)?.text)
+                .filter((text): text is string => typeof text === 'string' && text.length > 0)
+                .join('\n\n')
+            : '';
+        })
+        .filter(Boolean);
+      if (slides.length) {
+        documentText = slides.join('\n\n────\n\n');
+        hasSlideText = true;
+      }
     }
     const statistics = record(metadata?.statistics);
     for (const [key, name] of Object.entries({
@@ -553,13 +575,15 @@ export function presentCall(value: unknown) {
         ([key]) => !['sourceName', 'format', 'version'].includes(key)
       )
     );
-    if (documentText !== undefined) {
+    if (record(visible.metadata)) {
       // Preserve separately returned body content alongside prose. The
       // remaining Office layout/style/editability metadata is diagnostic,
       // not another user-facing result card.
       const remaining = Object.fromEntries(
-        Object.entries(record(visible.metadata) ?? {}).filter(([key]) =>
-          ['content', 'tables', 'sheets', 'worksheets', 'slides'].includes(key)
+        Object.entries(record(visible.metadata) ?? {}).filter(
+          ([key]) =>
+            ['content', 'tables', 'sheets', 'worksheets', 'slides'].includes(key) &&
+            !(key === 'slides' && hasSlideText)
         )
       );
       if (Object.keys(remaining).length) visible.metadata = remaining;
@@ -628,7 +652,8 @@ export function presentCall(value: unknown) {
       failed: '执行失败',
       cancelled: '已取消',
       unknown: '结果待核对',
-      waiting: '等待回应'
+      waiting: '等待回应',
+      superseded: '已由新输入接续'
     }[status],
     input,
     output,

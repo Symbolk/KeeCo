@@ -63,7 +63,7 @@
   width: 30px;
   height: 30px;
   place-items: center;
-  color: #64748b;
+  color: var(--tlaic-color-text-secondary, #64748b);
   background: #f1f5f9;
   border-radius: 7px;
 }

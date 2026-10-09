@@ -67,12 +67,14 @@ export function governedCatalogClientFactory(client: ModelClient): (route: strin
 export function catalogRouteRegistration(
   providers: readonly ProviderRecord[],
   client: ModelClient,
-  resolveInvocation?: GovernedInvocationResolver
+  resolveInvocation?: GovernedInvocationResolver,
+  historyProjection?: import('./models.js').GovernedHistoryProjection
 ): GovernedRouteRegistration {
   return {
     routes: buildCatalogRouteMapping(providers).routes,
     clientFor: governedCatalogClientFactory(client),
-    ...(resolveInvocation ? { resolveInvocation } : {})
+    ...(resolveInvocation ? { resolveInvocation } : {}),
+    ...(historyProjection ? { historyProjection } : {})
   };
 }
 

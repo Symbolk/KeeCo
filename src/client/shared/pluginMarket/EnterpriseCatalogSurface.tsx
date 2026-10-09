@@ -13,6 +13,7 @@ import { BundleImportForm } from './BundleImportForm';
 type CatalogProps = {
   tenantId: string;
   canManage?: boolean;
+  mode?: 'browse' | 'governance';
   onOpen?: (document: PluginDisplayDocument) => void;
   browse?: {
     search: string;
@@ -30,10 +31,12 @@ export function EnterpriseCatalogSurface(props: CatalogProps) {
 function EnterpriseCatalog({
   tenantId,
   canManage = false,
+  mode = 'governance',
   onOpen,
   browse,
   onBrowseChange
 }: CatalogProps) {
+  const showGovernance = mode === 'governance';
   const queryClient = useQueryClient();
   const [searchInput, setSearchInput] = useState('');
   const [localBrowse, setLocalBrowse] = useState<NonNullable<CatalogProps['browse']>>({
@@ -87,12 +90,12 @@ function EnterpriseCatalog({
     queryFn: ({ signal, pageParam }) =>
       pluginMarketApi.searchCommunity(communityQuery, signal, pageParam || undefined, sourceId),
     getNextPageParam: (page) => page.nextCursor || undefined,
-    enabled: Boolean(tenantId)
+    enabled: showGovernance && Boolean(tenantId)
   });
   const sourcePolicies = useQuery({
     queryKey: queryKeys.pluginMarket.sources(tenantId),
     queryFn: ({ signal }) => pluginMarketApi.listPluginSources(signal),
-    enabled: Boolean(tenantId) && canManage
+    enabled: showGovernance && Boolean(tenantId) && canManage
   });
   const localEntryLookup = useQuery({
     queryKey: queryKeys.pluginMarket.catalogEntry(
@@ -228,7 +231,7 @@ function EnterpriseCatalog({
 
   return (
     <div className="lk-plugin">
-      {canManage && (
+      {showGovernance && canManage && (
         <BundleImportForm
           onImported={() => {
             void queryClient.invalidateQueries({
@@ -287,143 +290,149 @@ function EnterpriseCatalog({
           {catalogQuery.isFetchingNextPage ? '正在加载' : '加载更多'}
         </button>
       )}
-      <section className="lk-community-search" aria-label="搜索社区">
-        <h2>搜索社区</h2>
-        <p>社区结果不会写入企业目录，引入后才会出现在上方。</p>
-        {canManage && sourcePolicies.data && sourcePolicies.data.items.length > 0 && (
-          <div className="lk-source-policies" aria-label="企业插件来源策略">
-            {sourcePolicies.data.items.map((policy) => (
-              <div key={policy.sourceId}>
-                <span>{policy.sourceId}</span>
-                <span>{policy.enabled ? '已开放' : '未开放'}</span>
-                <button
-                  type="button"
-                  disabled={updateSourcePolicy.isPending}
-                  onClick={() =>
-                    updateSourcePolicy.mutate({
-                      sourceId: policy.sourceId,
-                      enabled: !policy.enabled,
-                      expectedRevision: policy.revision
-                    })
-                  }
-                >
-                  {policy.enabled ? '停用来源' : '开放来源'}
-                </button>
+      {showGovernance && (
+        <>
+          <section className="lk-community-search" aria-label="搜索社区">
+            <h2>搜索社区</h2>
+            <p>社区结果不会写入企业目录，引入后才会出现在上方。</p>
+            {canManage && sourcePolicies.data && sourcePolicies.data.items.length > 0 && (
+              <div className="lk-source-policies" aria-label="企业插件来源策略">
+                {sourcePolicies.data.items.map((policy) => (
+                  <div key={policy.sourceId}>
+                    <span>{policy.sourceId}</span>
+                    <span>{policy.enabled ? '已开放' : '未开放'}</span>
+                    <button
+                      type="button"
+                      disabled={updateSourcePolicy.isPending}
+                      onClick={() =>
+                        updateSourcePolicy.mutate({
+                          sourceId: policy.sourceId,
+                          enabled: !policy.enabled,
+                          expectedRevision: policy.revision
+                        })
+                      }
+                    >
+                      {policy.enabled ? '停用来源' : '开放来源'}
+                    </button>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
-        )}
-        {updateSourcePolicy.isError && <p role="alert">来源策略已变化，请刷新后重试。</p>}
-        {sourceOptions.length > 1 && (
-          <label className="lk-source-picker">
-            插件来源
-            <select
-              value={sourceId}
-              onChange={(event) => {
-                setSourceId(event.target.value);
-                setSelected(null);
+            )}
+            {updateSourcePolicy.isError && <p role="alert">来源策略已变化，请刷新后重试。</p>}
+            {sourceOptions.length > 1 && (
+              <label className="lk-source-picker">
+                插件来源
+                <select
+                  value={sourceId}
+                  onChange={(event) => {
+                    setSourceId(event.target.value);
+                    setSelected(null);
+                  }}
+                >
+                  {sourceOptions.map((option) => (
+                    <option key={option} value={option}>
+                      {option === 'all' ? '全部已开放来源' : option}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                setCommunityQuery(searchInput.trim());
               }}
             >
-              {sourceOptions.map((option) => (
-                <option key={option} value={option}>
-                  {option === 'all' ? '全部已开放来源' : option}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            setCommunityQuery(searchInput.trim());
-          }}
-        >
-          <label>
-            <span className="sr-only">社区搜索词</span>
-            <input
-              type="search"
-              value={searchInput}
-              placeholder="搜索社区插件"
-              onChange={(event) => setSearchInput(event.target.value)}
-            />
-          </label>
-          <button type="submit">搜索</button>
-        </form>
-        {sourceStatus === 'unconfigured' && <p>当前插件来源尚未配置，企业目录可独立使用。</p>}
-        {sourceStatus === 'disabled' && <p>当前插件来源尚未对本企业开放。</p>}
-        {(sourceStatus === 'unavailable' || communitySearch.isError) && (
-          <p role="status">社区搜索暂时不可用。</p>
-        )}
-        {failedSources.length > 0 && communityDocuments.length > 0 && (
-          <p role="status">
-            部分来源暂时不可用：{failedSources.join('、')}。已显示其他来源的结果。
-          </p>
-        )}
-        {(sourceStatus === 'ok' || sourceStatus === 'partial' || communityDocuments.length > 0) && (
-          <CommunityProductList
-            documents={communityDocuments}
-            loading={communitySearch.isLoading}
-            onOpen={(document) => {
-              if (importRelease.isPending) return;
-              importRelease.reset();
-              setSelected(document);
-            }}
-          />
-        )}
-        {communitySearch.hasNextPage && (
-          <button
-            type="button"
-            disabled={communitySearch.isFetchingNextPage}
-            onClick={() => void communitySearch.fetchNextPage()}
-          >
-            更多社区结果
-          </button>
-        )}
-      </section>
-      <section className="lk-community-search" aria-label="社区交接">
-        <h2>从社区交接</h2>
-        <p>粘贴社区交接链接，核对后引入企业目录。</p>
-        <form
-          onSubmit={(event) => {
-            event.preventDefault();
-            void resolveHandoff();
-          }}
-        >
-          <label>
-            <span className="sr-only">社区交接链接</span>
-            <input
-              type="url"
-              required
-              value={handoff}
-              placeholder="粘贴社区交接链接"
-              onChange={(event) => setHandoff(event.target.value)}
-            />
-          </label>
-          <button type="submit" disabled={importRelease.isPending}>
-            核对发行
-          </button>
-        </form>
-        {hubError && <p role="status">{hubError}</p>}
-        {hubIntent && (
-          <div>
-            <p>
-              {hubIntent.releaseId} ·{' '}
-              {hubIntent.sourceStatus === 'ok' ? '发行已核对' : '来源未配置或发行不可用'}
-            </p>
-            <button
-              type="button"
-              disabled={
-                hubIntent.sourceStatus !== 'ok' ||
-                importRelease.isPending ||
-                importRelease.isSuccess
-              }
-              onClick={() => importRelease.mutate(hubIntent)}
+              <label>
+                <span className="sr-only">社区搜索词</span>
+                <input
+                  type="search"
+                  value={searchInput}
+                  placeholder="搜索社区插件"
+                  onChange={(event) => setSearchInput(event.target.value)}
+                />
+              </label>
+              <button type="submit">搜索</button>
+            </form>
+            {sourceStatus === 'unconfigured' && <p>当前插件来源尚未配置，企业目录可独立使用。</p>}
+            {sourceStatus === 'disabled' && <p>当前插件来源尚未对本企业开放。</p>}
+            {(sourceStatus === 'unavailable' || communitySearch.isError) && (
+              <p role="status">社区搜索暂时不可用。</p>
+            )}
+            {failedSources.length > 0 && communityDocuments.length > 0 && (
+              <p role="status">
+                部分来源暂时不可用：{failedSources.join('、')}。已显示其他来源的结果。
+              </p>
+            )}
+            {(sourceStatus === 'ok' ||
+              sourceStatus === 'partial' ||
+              communityDocuments.length > 0) && (
+              <CommunityProductList
+                documents={communityDocuments}
+                loading={communitySearch.isLoading}
+                onOpen={(document) => {
+                  if (importRelease.isPending) return;
+                  importRelease.reset();
+                  setSelected(document);
+                }}
+              />
+            )}
+            {communitySearch.hasNextPage && (
+              <button
+                type="button"
+                disabled={communitySearch.isFetchingNextPage}
+                onClick={() => void communitySearch.fetchNextPage()}
+              >
+                更多社区结果
+              </button>
+            )}
+          </section>
+          <section className="lk-community-search" aria-label="社区交接">
+            <h2>从社区交接</h2>
+            <p>粘贴社区交接链接，核对后引入企业目录。</p>
+            <form
+              onSubmit={(event) => {
+                event.preventDefault();
+                void resolveHandoff();
+              }}
             >
-              引入企业市场
-            </button>
-          </div>
-        )}
-      </section>
+              <label>
+                <span className="sr-only">社区交接链接</span>
+                <input
+                  type="url"
+                  required
+                  value={handoff}
+                  placeholder="粘贴社区交接链接"
+                  onChange={(event) => setHandoff(event.target.value)}
+                />
+              </label>
+              <button type="submit" disabled={importRelease.isPending}>
+                核对发行
+              </button>
+            </form>
+            {hubError && <p role="status">{hubError}</p>}
+            {hubIntent && (
+              <div>
+                <p>
+                  {hubIntent.releaseId} ·{' '}
+                  {hubIntent.sourceStatus === 'ok' ? '发行已核对' : '来源未配置或发行不可用'}
+                </p>
+                <button
+                  type="button"
+                  disabled={
+                    hubIntent.sourceStatus !== 'ok' ||
+                    importRelease.isPending ||
+                    importRelease.isSuccess
+                  }
+                  onClick={() => importRelease.mutate(hubIntent)}
+                >
+                  引入企业市场
+                </button>
+              </div>
+            )}
+          </section>
+        </>
+      )}
       {importRelease.isPending && !selected && (
         <p role="status">
           正在下载并校验社区签名包…{' '}

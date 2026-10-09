@@ -1,3 +1,4 @@
+import { useModelReferenceRevision } from '@tlaic/shared/hooks/useCommunityModelHub';
 import {
   App,
   Button,
@@ -258,6 +259,7 @@ function ModelsCatalogPage() {
   const currentTenantId = user?.tenantId;
   const grantsQuery = useGrants();
   const providersQuery = useProviders();
+  useModelReferenceRevision();
   const modelSpecsQuery = useModelSpecs();
 
   const updateCatalog = useUpdateCatalog();

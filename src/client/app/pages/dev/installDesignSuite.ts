@@ -6,7 +6,6 @@ import {
   designMatters,
   designMatterFacts,
   designMembers,
-  designMemory,
   designUsers
 } from './collaborationDesignData';
 import { setDesignSuiteState } from './designSuiteState';
@@ -104,23 +103,6 @@ export function installDesignSuite() {
         });
       if (path === '/api/self/v1/collaborators' && request.method === 'GET')
         return json({ data: members });
-      if (path === '/api/self/v1/collaboration-memory')
-        return json({
-          collaborationId,
-          documents: designMemory,
-          contributions: [],
-          privateMemoryAvailableToAgents: false
-        });
-      if (path === '/api/self/v1/collaboration-memory/update') {
-        const document = designMemory.find((item) => item.entityId === body.entityId);
-        if (!document) return json({ error: '找不到演示记忆' }, 404);
-        if (body.expectedRevision !== document.revision)
-          return json({ error: '记忆版本已更新' }, 409);
-        document.text = String(body.text ?? '');
-        document.revision += 1;
-        document.updatedAt = new Date().toISOString();
-        return json(document);
-      }
       if (request.method !== 'GET')
         return json({ error: '设计演示不会修改真实协作，请在普通页面执行此操作。' }, 400);
     }

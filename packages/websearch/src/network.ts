@@ -1,3 +1,5 @@
+import { ProxyAgent } from 'proxy-agent';
+import { webProxyForUrl, type WebProxyOptions } from './proxy-policy.js';
 import { Resolver } from 'node:dns/promises';
 import { request as httpRequest, type ClientRequest, type IncomingMessage } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -84,14 +86,17 @@ export interface NetworkResponse {
   /** Recheck the already-observed destinations before publishing their result. */
   revalidate(): Promise<void>;
 }
-/** One-use, pinned-IP sockets; no DNS-to-connect gap, proxy, automatic redirect or pooled socket. */
+/** Direct hops pin validated DNS; configured proxy hops delegate DNS to the proxy (DSH). */
 export class SafeWebTransport {
   private readonly controllers = new Set<AbortController>();
   private readonly jobs = new Set<Promise<unknown>>();
   private closing: Promise<void> | null = null;
   private closed = false;
   constructor(
-    private readonly options: { resolver?: AddressResolver; exceptions?: EgressExceptionPort } = {}
+    private readonly options: {
+      resolver?: AddressResolver;
+      exceptions?: EgressExceptionPort;
+    } & WebProxyOptions = {}
   ) {}
 
   request(input: NetworkRequest): Promise<NetworkResponse> {
@@ -134,10 +139,23 @@ export class SafeWebTransport {
         }))
       )
         throw new WebSearchError('policy_denied', 'ssrf_blocked');
-      const addresses = isIP(host)
-        ? [host]
-        : await (this.options.resolver ?? new DNSAddressResolver()).resolve(host, input.signal);
-      if (!addresses.length || addresses.length > 64 || addresses.some((ip) => !isIP(ip)))
+      // DSH web-fetch-http: proxy routing owns origin DNS. Direct hops retain
+      // DNS validation/pinning; literal private addresses never use the shortcut.
+      const local = /(?:^localhost$|\.(?:localhost|local|internal|intranet|corp)$)/i.test(host);
+      const proxyUrl =
+        local || (isIP(host) && nonPublicAddress(host))
+          ? undefined
+          : webProxyForUrl(url, this.options);
+      const addresses = proxyUrl
+        ? []
+        : isIP(host)
+          ? [host]
+          : await (this.options.resolver ?? new DNSAddressResolver()).resolve(host, input.signal);
+      if (
+        (!proxyUrl && !addresses.length) ||
+        addresses.length > 64 ||
+        addresses.some((ip) => !isIP(ip))
+      )
         throw new WebSearchError('policy_denied', 'dns_unavailable');
       if (addresses.some(blockedMetadata))
         throw new WebSearchError('policy_denied', 'ssrf_blocked');
@@ -170,7 +188,7 @@ export class SafeWebTransport {
       // before the request is created, together with the same current ACL.
       await validateCurrent();
       checks.push(validateCurrent);
-      const result = await this.one(input, url, addresses[0]!);
+      const result = await this.one(input, url, addresses[0], proxyUrl);
       if (result.location !== null) {
         if (!input.redirects || hop === 5)
           throw new WebSearchError('policy_denied', 'redirect_blocked');
@@ -197,8 +215,11 @@ export class SafeWebTransport {
   private async one(
     input: NetworkRequest,
     url: URL,
-    address: string
+    address: string | undefined,
+    proxyUrl?: string
   ): Promise<Omit<NetworkResponse, 'revalidate'> & { location: string | null }> {
+    // Standard proxy-agent adapter, as used by ZCode's proxy-fetch.ts.
+    const proxyAgent = proxyUrl ? new ProxyAgent({ getProxyForUrl: () => proxyUrl }) : undefined;
     let request: ClientRequest | undefined;
     let response: IncomingMessage | undefined;
     let decoder: Transform | undefined;
@@ -210,11 +231,11 @@ export class SafeWebTransport {
         const requester = url.protocol === 'https:' ? httpsRequest : httpRequest;
         request = requester({
           protocol: url.protocol,
-          hostname: address,
+          hostname: proxyUrl ? normalizeHost(url.hostname) : address,
           port: url.port || undefined,
           method: input.method ?? 'GET',
           path: `${url.pathname}${url.search}`,
-          agent: false,
+          agent: proxyAgent ?? false,
           servername: isIP(normalizeHost(url.hostname)) ? undefined : normalizeHost(url.hostname),
           rejectUnauthorized: true,
           signal: input.signal,
@@ -238,19 +259,31 @@ export class SafeWebTransport {
           clientSocket = socket;
           socketClosed = new Promise<void>((done) => socket.once('close', () => done()));
           socket.once('connect', () => {
-            if (canonicalAddress(socket.remoteAddress ?? '') !== canonicalAddress(address))
+            if (
+              !proxyUrl &&
+              address &&
+              canonicalAddress(socket.remoteAddress ?? '') !== canonicalAddress(address)
+            )
               request?.destroy(new Error('destination mismatch'));
           });
         });
         request.once('response', resolve);
-        request.on('error', () => {
+        request.on('error', (error: NodeJS.ErrnoException) => {
           decoder?.destroy();
-          reject(new WebSearchError('upstream_error'));
+          const tls = /CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY/.test(error.code ?? '');
+          reject(
+            new WebSearchError(
+              'upstream_error',
+              tls ? 'tls_failed' : proxyUrl ? 'proxy_connection_failed' : 'connection_failed'
+            )
+          );
         });
         request.end(input.body);
         if (input.observation) input.observation.requestCount += 1;
       });
       const statusCode = response.statusCode ?? 502;
+      if (proxyUrl && statusCode === 407)
+        throw new WebSearchError('upstream_error', 'proxy_denied');
       const location = [301, 302, 303, 307, 308].includes(statusCode)
         ? (response.headers.location ?? null)
         : null;
@@ -265,7 +298,7 @@ export class SafeWebTransport {
         };
       const encoding = (response.headers['content-encoding'] ?? 'identity').toLowerCase();
       if (!['identity', 'gzip', 'deflate', 'br'].includes(encoding))
-        throw new WebSearchError('upstream_error');
+        throw new WebSearchError('upstream_error', 'invalid_encoding');
       decoder =
         encoding === 'gzip'
           ? createGunzip()
@@ -281,11 +314,18 @@ export class SafeWebTransport {
       });
       const chunks: Buffer[] = [];
       let total = 0;
+      let truncated = false;
       for await (const value of stream) {
         input.signal.throwIfAborted();
         const chunk = Buffer.isBuffer(value) ? value : Buffer.from(value as Uint8Array);
+        if (total + chunk.length > input.limit) {
+          if (!input.allowTruncation)
+            throw new WebSearchError('upstream_error', 'response_too_large');
+          chunks.push(chunk.subarray(0, input.limit - total));
+          truncated = true;
+          break;
+        }
         total += chunk.length;
-        if (total > input.limit) throw new WebSearchError('upstream_error', 'response_too_large');
         chunks.push(chunk);
       }
       input.signal.throwIfAborted();
@@ -294,7 +334,7 @@ export class SafeWebTransport {
         contentType: (response.headers['content-type'] ?? '').split(';')[0]!.trim(),
         body: Buffer.concat(chunks),
         finalUrl: url.href,
-        truncated: false,
+        truncated,
         location: null
       };
     } catch (error) {
@@ -306,6 +346,7 @@ export class SafeWebTransport {
       decoder?.destroy();
       response?.destroy();
       request?.destroy();
+      proxyAgent?.destroy();
       await Promise.all([requestClosed, socketClosed]);
       // Node retains the closed one-use socket's counter; agent:false means it carried only this request.
       const written = clientSocket?.bytesWritten;

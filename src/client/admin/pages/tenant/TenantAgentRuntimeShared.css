@@ -23,7 +23,7 @@
 }
 
 .agent-center-tabs .ant-tabs-tab {
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .tenant-instances-page-embedded {
@@ -38,7 +38,9 @@
   grid-template-columns: 42px minmax(0, 1fr);
   min-height: 84px;
   gap: 12px;
-  padding: 14px 16px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
 }
 
 .agent-center-kpi-grid .admin-ui-kpi-icon {
@@ -145,7 +147,7 @@
 .agent-install-preview strong {
   color: var(--admin-ui-heading);
   font-size: 15px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .agent-install-preview small {
@@ -162,7 +164,7 @@
   place-items: center;
   color: var(--admin-ui-blue);
   font-size: 18px;
-  font-weight: 860;
+  font-weight: 600;
   background: color-mix(in srgb, var(--admin-ui-blue) 12%, var(--admin-color-bg-container));
   border: 1px solid color-mix(in srgb, var(--admin-ui-blue) 20%, var(--admin-color-bg-container));
   border-radius: 999px;
@@ -213,13 +215,13 @@
 .agent-policy-row span {
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .agent-policy-row strong {
   color: var(--admin-color-text-heading);
   font-size: 13px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .agent-policy-row small {
@@ -256,7 +258,7 @@
 .agent-runtime-profile-strip strong {
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .agent-runtime-profile-strip small {
@@ -285,7 +287,7 @@
   margin: 0 0 4px;
   color: var(--admin-ui-heading);
   font-size: 20px;
-  font-weight: 840;
+  font-weight: 600;
 }
 
 .agent-installed-grid {
@@ -326,7 +328,7 @@
   display: block;
   color: var(--admin-ui-heading);
   font-size: 15px;
-  font-weight: 840;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -459,7 +461,7 @@
 .tenant-agent-runtime-copy strong {
   color: var(--admin-ui-heading);
   font-size: 15px;
-  font-weight: 840;
+  font-weight: 600;
 }
 
 .tenant-agent-runtime-copy small {
@@ -498,13 +500,13 @@
 .tenant-agent-runtime-stat small {
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .tenant-agent-runtime-stat strong {
   color: var(--admin-ui-heading);
   font-size: 24px;
-  font-weight: 860;
+  font-weight: 600;
   line-height: 1.1;
 }
 

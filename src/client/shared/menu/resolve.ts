@@ -24,6 +24,35 @@ interface RouteCandidate {
   isDetail: boolean;
 }
 
+// Redirect aliases must share their destination's window and menu identity.
+const legacyManagementPaths: Record<string, string> = {
+  '/tenant/gateway-requests': '/tenant/traces',
+  '/tenant/roles': '/tenant/users',
+  '/tenant/sso': '/tenant/enterprise-integration',
+  '/tenant/runtime-policy': '/tenant/sandboxes',
+  '/tenant/agent/sorcestudio': '/tenant/agent/source-studio',
+  '/center/tenants': '/center/workspaces',
+  '/center/feishu-app': '/center/login-hosts'
+};
+
+/** Destination shared by the old settings redirect and desktop window ownership. */
+export function legacyTenantSettingsTarget(section: string): string {
+  switch (section) {
+    case 'appearance':
+    case 'account':
+    case 'about':
+      return `/settings?section=${section}`;
+    case 'help-feedback':
+      return '/settings?section=access';
+    case 'default-initial-password':
+      return '/tenant/default-password';
+    case 'speech-recognition':
+      return '/tenant/speech-recognition';
+    default:
+      return '/tenant/enterprise-integration';
+  }
+}
+
 /**
  * 旧管理站前缀规范化：`/admin/tenant|center/*` → `/tenant|center/*`，
  * `/platform/*` → `/center/*`。其余 `/admin/*` 交由路由层的旧链接重定向处理。
@@ -47,7 +76,7 @@ export function normalizeManagementPathname(pathname: string): string | null {
     return null;
   }
   if (value.length > 1) value = value.replace(/\/+$/, '') || value;
-  return value;
+  return legacyManagementPaths[value] ?? value;
 }
 
 function scopeOfPathname(pathname: string): ManagementScope | null {

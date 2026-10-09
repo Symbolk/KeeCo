@@ -6,6 +6,8 @@ import {
   LocalTrustedTarget,
   EchoModelAdapter,
   passthroughAgentContextComposer,
+  measureModelInputSize,
+  type ModelInputSizeRequest,
   type CallRecord,
   type RunRecord,
   type ToolCapability
@@ -130,6 +132,15 @@ function fixture(dropSkillInstructions = false) {
 }
 
 describe('production graph AgentStep port', () => {
+  it('does not prepare a model command when recovery is canceled', async () => {
+    const f = fixture();
+    const controller = new AbortController();
+    controller.abort(new Error('recovery canceled'));
+    expect(await f.port.advance(f.request, f.run, [], { signal: controller.signal })).toEqual({
+      kind: 'waiting'
+    });
+  });
+
   it('refuses to claim adoption if context assembly drops the supplement', async () => {
     const f = fixture();
     f.run.driverState = {
@@ -228,6 +239,10 @@ describe('production graph AgentStep port', () => {
       f.run.binding,
       expect.objectContaining({ runId: f.run.id, signal: expect.any(AbortSignal) })
     );
+    if (next?.kind !== 'call') throw new Error('expected model call');
+    expect(next.call.input.context).toMatchObject({
+      inputSize: measureModelInputSize(next.call.input as unknown as ModelInputSizeRequest)
+    });
   });
 
   it('does not record adoption when the assembled model input omits the verified document', async () => {

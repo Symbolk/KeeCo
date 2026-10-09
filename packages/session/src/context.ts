@@ -25,10 +25,12 @@ import { SessionItemProjection, type SessionProjectionStore } from './projection
 
 /** Read-only run text from the execution ledger (no second authority). */
 export interface ContextRunPort {
-  /** Per-build reader: reuse authorized Run reads, never cache across snapshots. */
+  /** Per-build reader: reuse authorized Run reads, never cache across snapshots.
+   * Optional calls restrict reads to these exact pairs; [] allows no calls. */
   createContextReader?(
     tenantId: string,
-    sessionId: string
+    sessionId: string,
+    calls?: readonly { runId: string; callId: string }[]
   ): {
     getMessage(runId: string, callId: string): Promise<string | null>;
     getCall(runId: string, callId: string): Promise<unknown | null>;
@@ -103,6 +105,8 @@ export interface BuildContextOptions {
   readonly position?: ReadingPosition;
   /** Exclude the current prompt and any inputs accepted after it. */
   readonly beforeInputSeq?: number;
+  /** Sealed continuation ancestry only. Independent requests inherit no plans. */
+  readonly planRunIds?: readonly string[];
   /** Only facts first recorded at or before this event seq (a fork boundary). */
   readonly throughEventSeq?: number;
   /** History visibility of the requesting reader (default: full). */
@@ -409,6 +413,11 @@ export class SessionContextService {
     for (const item of callItems) {
       const payload = this.payloadOf(item);
       if (typeof payload.runId !== 'string' || typeof payload.callId !== 'string') continue;
+      if (
+        ['agent.plan', 'agent.finish'].includes(String(payload.tool)) &&
+        !options.planRunIds?.includes(payload.runId)
+      )
+        continue;
       const trace = await (reader
         ? reader.getCall(payload.runId, payload.callId)
         : this.runs.getCall?.(scope.tenantId, sessionId, payload.runId, payload.callId));

@@ -1,4 +1,4 @@
-import { Button, Flex, Result, Tabs } from 'antd';
+import { Button, Flex, Tabs } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { AaaSAvailableGrant } from '@tlaic/shared/api';
@@ -9,7 +9,7 @@ import {
 } from '@tlaic/shared/agent';
 import { useTranslation } from 'react-i18next';
 import { useSelfAgentGrants } from '@tlaic/shared/hooks';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import { ContentState, ProPageContainer } from '@tlaic/shared/ui';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import FailedView from './states/FailedView';
 import { ArtifactWorkspaceRuntime } from './ArtifactWorkspaceRuntime';
@@ -42,7 +42,7 @@ export default function AgentWorkspacePage() {
   if (installationsQuery.isLoading) {
     return (
       <ProPageContainer>
-        <Result status="info" title="正在加载工作区…" />
+        <ContentState busy title="正在加载工作区…" />
       </ProPageContainer>
     );
   }
@@ -50,10 +50,14 @@ export default function AgentWorkspacePage() {
   if (installationsQuery.isError) {
     return (
       <ProPageContainer>
-        <Result
-          status="error"
+        <ContentState
+          tone="error"
           title="无法加载智能体安装信息"
-          extra={<Button onClick={() => void installationsQuery.refetch()}>重试</Button>}
+          actions={
+            <Button type="text" onClick={() => void installationsQuery.refetch()}>
+              重试
+            </Button>
+          }
         />
       </ProPageContainer>
     );
@@ -62,15 +66,10 @@ export default function AgentWorkspacePage() {
   if (!installation) {
     return (
       <ProPageContainer>
-        <Result
-          status="404"
+        <ContentState
           title="工作区不可用"
-          subTitle="未找到可见的安装记录，或当前账号无权访问该智能体。"
-          extra={
-            <Button type="primary">
-              <Link to="/market/agents">返回智能体目录</Link>
-            </Button>
-          }
+          description="未找到可见的安装记录，或当前账号无权访问该智能体。"
+          actions={<Link to="/market/agents">返回智能体目录</Link>}
         />
       </ProPageContainer>
     );
@@ -102,19 +101,15 @@ function ExperienceSpecErrorBoundary({ result }: { result: ExperienceResolutionR
   const preferredMissing = result.code === 'preferred_surface_missing';
   return (
     <ProPageContainer>
-      <Result
-        status="warning"
-        title={preferredMissing ? '指定展示面不可用' : 'ExperienceSpec 无法呈现'}
-        subTitle={
+      <ContentState
+        tone="warning"
+        title={preferredMissing ? '所选页面不可用' : '工作区配置有误'}
+        description={
           preferredMissing
-            ? '请求的展示面不在闭合 ExperienceSpec 中，不会回退到其他敏感展示面。'
-            : result.message
+            ? '这个智能体未提供所选页面，请返回目录选择其他入口。'
+            : '无法打开这个智能体的工作区，请联系发布者检查配置。'
         }
-        extra={
-          <Button type="primary">
-            <Link to="/market/agents">返回智能体目录</Link>
-          </Button>
-        }
+        actions={<Link to="/market/agents">返回智能体目录</Link>}
       />
     </ProPageContainer>
   );
@@ -152,7 +147,7 @@ function AgentWorkspaceRuntime({
   }
   if (runtimeRevisionId && runtimeRevisionDigest && runtimeSessionId && triggerId && triggerKind) {
     return (
-      <Flex vertical gap="small" style={{ minHeight: '100%', minWidth: 0, width: '100%' }}>
+      <Flex vertical gap="small" style={{ height: '100%', minHeight: 0, minWidth: 0, width: '100%', overflow: 'auto' }}>
         {resolution.surfaces.length > 1 ? (
           <Tabs
             activeKey={activeSurface.id}

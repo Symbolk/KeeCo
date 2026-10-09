@@ -12,24 +12,10 @@
   height: 100dvh;
   overflow: hidden;
   color: var(--app-text, #1b2044);
-  background: #cddcf4 url('/desktop/alpine-workspace.png') center / cover;
-}
-.desktop-workspace.workspace-windows {
-  background-image: url('/desktop/blue-bloom.png');
+  background: var(--tlaic-color-bg-layout, #f4f6fa);
 }
 .desktop-workspace-home {
   height: 100%;
-  overflow: auto;
-}
-.desktop-workspace.has-active-window .desktop-workspace-home {
-  filter: saturate(0.88);
-}
-.desktop-workspace.has-active-window .desktop-workspace-home::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: #c9d6ec24;
-  pointer-events: none;
 }
 .desktop-workspace-switchbar {
   position: absolute;
@@ -107,13 +93,12 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border: 1px solid #ffffffdc;
+  border: 1px solid var(--app-border-soft, #e2e8f0);
   border-radius: var(--system-popup-radius, 14px);
   overflow: hidden;
   background: var(--app-surface, #fafdff);
   box-shadow:
-    0 28px 90px #23395b38,
-    0 5px 18px #23395b22;
+    0 16px 48px rgb(15 23 42 / 14%), 0 2px 8px rgb(15 23 42 / 6%);
 }
 .desktop-application-window[hidden] {
   display: none;
@@ -272,6 +257,7 @@
   padding: 0;
 }
 .app-site-shell-in-window .app-site-content {
+  height: 100%;
   min-width: 0;
   min-height: 0;
   max-width: none;
@@ -310,7 +296,7 @@
   flex: 1;
   min-height: 0;
 }
-.app-site-shell-in-window :is(.matters-page, .memory-workbench-page, .knowledge-hub-page) {
+.app-site-shell-in-window :is(.matters-page, .scoped-memory, .knowledge-hub-page) {
   min-height: 100%;
 }
 .app-site-shell-in-window .app-page-container-scrollable {
@@ -684,9 +670,6 @@ html.theme-dark .desktop-workspace-switchbar {
 .desktop-workspace.has-active-window .desktop-workspace-home {
   filter: none;
 }
-.desktop-workspace.has-active-window .desktop-workspace-home::after {
-  display: none;
-}
 .desktop-workspace.has-active-window .os-desktop-grid {
   filter: saturate(0.88);
 }
@@ -962,36 +945,6 @@ html.theme-dark .desktop-workspace-switchbar {
     > :is(.os-files, .os-tasks, .os-workspace-preview, .os-knowledge, .os-market, .os-memory) {
     --desktop-pane-offset: 0px;
     --desktop-pane-bottom: 0px;
-  }
-  .desktop-workspace .os-desktop:is(.os-web, .os-macos, .os-windows) .os-desktop-grid > .os-files {
-    grid-column: 1 / 6;
-    grid-row: 1 / 6;
-  }
-  .desktop-workspace .os-desktop:is(.os-web, .os-macos, .os-windows) .os-desktop-grid > .os-tasks {
-    grid-column: 1 / 6;
-    grid-row: 6 / 9;
-  }
-  .desktop-workspace .os-desktop:is(.os-web, .os-macos, .os-windows) .os-desktop-grid > .os-memory {
-    grid-column: 1 / 6;
-    grid-row: 9 / -1;
-  }
-  .desktop-workspace
-    .os-desktop:is(.os-web, .os-macos, .os-windows)
-    .os-desktop-grid
-    > .os-workspace-preview {
-    grid-column: 6 / -1;
-    grid-row: 1 / 6;
-  }
-  .desktop-workspace .os-desktop:is(.os-web, .os-macos, .os-windows) .os-desktop-grid > .os-market {
-    grid-column: 6 / -1;
-    grid-row: 6 / 9;
-  }
-  .desktop-workspace
-    .os-desktop:is(.os-web, .os-macos, .os-windows)
-    .os-desktop-grid
-    > .os-knowledge {
-    grid-column: 6 / -1;
-    grid-row: 9 / 12;
   }
   .desktop-workspace .os-desktop-compose-dock {
     grid-column: 6 / -1;
@@ -1417,4 +1370,10 @@ html.theme-dark .desktop-workspace-switchbar {
 }
 .desktop-window-titlebar button:disabled:hover {
   background: transparent;
+}
+.desktop-workspace.has-active-window .os-desktop {
+  background-color: var(--tlaic-color-bg-layout);
+}
+.desktop-workspace.has-active-window .os-desktop::before {
+  opacity: 0.35;
 }

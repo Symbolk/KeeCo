@@ -1,3 +1,6 @@
+import { GovernedLlmAdapter } from '@keeco/execution-plane';
+import { createUserMessage } from '@keeco/harness/runtime/types';
+import { measureModelInputSize } from '@keeco/agent-runtime';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createTracedModelClient, type GatewayTraceRecord } from '@keeco/model-gateway';
 
@@ -100,4 +103,89 @@ it('reports absent output types as unknown rather than instantaneous output', as
     firstTextLatencyMs: null,
     firstToolCallLatencyMs: null
   });
+});
+
+it('persists input size before inference and on failure, excluding private prompt text', async () => {
+  const records: GatewayTraceRecord[] = [];
+  const input = {
+    transcript: [
+      { role: 'user' as const, content: '私有正文😀' },
+      {
+        role: 'assistant' as const,
+        content: '',
+        toolCalls: [{ id: 'call', name: 'read', arguments: '{"id":"private"}' }]
+      },
+      { role: 'tool' as const, toolCallId: 'call', toolName: 'read', content: '原始证据' }
+    ],
+    tools: [{ id: 'read', description: '读取', inputSchema: { type: 'object' } }],
+    instructions: ['可信指令']
+  };
+  const client = createTracedModelClient(
+    {
+      id: 'fixture',
+      generate: async () => {
+        throw new Error('failed');
+      }
+    },
+    context,
+    {
+      sink: {
+        write: async (record) => {
+          records.push(record);
+        }
+      }
+    }
+  );
+  await expect(client.generate(input)).rejects.toThrow('failed');
+  expect(records.map((record) => record.status)).toEqual(['started', 'failed']);
+  for (const record of records) {
+    expect(record.requestSummary.inputSize).toEqual(measureModelInputSize(input));
+    expect(JSON.stringify(record.requestSummary)).not.toContain('私有正文');
+    expect(JSON.stringify(record.requestSummary)).not.toContain('原始证据');
+    expect(JSON.stringify(record.requestSummary)).not.toContain('可信指令');
+  }
+});
+
+it('measures the native Harness request after mapping into the governed model port', async () => {
+  const records: GatewayTraceRecord[] = [];
+  const request = {
+    transcript: [{ role: 'user' as const, content: '本轮问题😀' }],
+    tools: [],
+    instructions: ['系统指令']
+  };
+  const client = createTracedModelClient(
+    {
+      id: 'fixture',
+      generate: async (received) => {
+        expect(received.transcript).toEqual(request.transcript);
+        expect(received.instructions).toEqual(request.instructions);
+        return { content: 'answer', toolCalls: [] };
+      }
+    },
+    context,
+    {
+      sink: {
+        write: async (record) => {
+          records.push(record);
+        }
+      }
+    }
+  );
+  const adapter = new GovernedLlmAdapter({ route: { name: 'fixture' } }, () => client);
+  const chunks = [];
+  for await (const chunk of adapter.stream({
+    provider: 'route',
+    model: 'model',
+    system: request.instructions[0]!,
+    messages: [
+      createUserMessage({
+        content: [{ type: 'text', text: '本轮问题😀' }],
+        source: { kind: 'user' }
+      })
+    ]
+  }))
+    chunks.push(chunk);
+  expect(chunks.length).toBeGreaterThan(0);
+  expect(records).toHaveLength(2);
+  expect(records[1]!.requestSummary.inputSize).toEqual(measureModelInputSize(request));
 });

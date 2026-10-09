@@ -9,7 +9,7 @@ import {
   TimePicker,
   Typography
 } from 'antd';
-import { Bot, CalendarClock, ShieldCheck, Sparkles } from 'lucide-react';
+import { Bot, ShieldCheck, Sparkles } from 'lucide-react';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { useAaasAgents, useSelfModels } from '@tlaic/shared/hooks';
@@ -159,6 +159,7 @@ export function AutomationEditorModal({
   return (
     <Modal
       className="automation-editor-modal"
+      centered
       open={open}
       title={titleOverride ?? title}
       width={modalWidth}
@@ -173,16 +174,6 @@ export function AutomationEditorModal({
       onCancel={onCancel}
       onOk={save}
     >
-      <div className="automation-editor-intro">
-        <span className="automation-editor-intro-icon" aria-hidden>
-          <CalendarClock size={18} />
-        </span>
-        <div>
-          <strong>{mode === 'edit' ? '调整任务设置' : '完成任务设置'}</strong>
-          <Text type="secondary">任务会按设定的频率执行，你可以随时回到这里暂停或修改。</Text>
-        </div>
-      </div>
-
       {error || submitError ? (
         <div className="automation-form-error" role="alert">
           {error || submitError}

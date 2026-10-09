@@ -47,12 +47,15 @@ const DesktopHomePage = lazy(() => import('./desktop/DesktopHomePage'));
 const ApplicationsWindow = lazy(() => import('./desktop/ApplicationsWindow'));
 const AutomationPage = lazy(() => import('./pages/AutomationPage'));
 const MarketPage = lazy(() => import('./pages/MarketPage'));
+const MaasPage = lazy(() => import('./pages/MaasPage'));
+const MarketWorkflowDetailPage = lazy(() => import('./pages/MarketWorkflowDetailPage'));
+const MarketAgentDetailPage = lazy(() => import('./pages/MarketAgentDetailPage'));
 const MarketSkillDetailPage = lazy(() => import('./pages/MarketSkillDetailPage'));
 const MarketPluginDetailPage = lazy(() => import('./pages/MarketPluginDetailPage'));
 const MarketAuthoringPage = lazy(() => import('./pages/MarketAuthoringPage'));
 const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'));
 const AssetConversionPage = lazy(() => import('./pages/AssetConversionPage'));
-const MemoryWorkbenchPage = lazy(() => import('./pages/memory/MemoryWorkbenchPage'));
+const MemoryPage = lazy(() => import('./pages/memory/MemoryPage'));
 const KnowledgeHubPage = lazy(() => import('./pages/knowledge/KnowledgeHubPage'));
 const FilesPage = lazy(() => import('./pages/FilesPage'));
 const CodingAgentPage = lazy(() => import('./pages/CodingAgentPage'));
@@ -62,6 +65,7 @@ const NotificationsPage = lazy(() => import('./pages/NotificationsPage'));
 const MattersPage = lazy(() => import('./pages/MattersPage'));
 const MatterPage = lazy(() => import('./pages/MatterPage'));
 const AdminApp = lazy(() => import('../admin/App'));
+const WelcomePage = lazy(() => import('./onboarding/WelcomePage'));
 
 export const applicationRoutes: RouteObject[] = [
   // The small-window desktop is the home surface; /desktop remains an alias.
@@ -84,6 +88,9 @@ export const applicationRoutes: RouteObject[] = [
   { path: '/automations/create/*', element: <LegacyAutomationConversationRedirect /> },
   { path: '/market', element: <MarketPage /> },
   { path: '/market/agents', element: <MarketPage /> },
+  { path: '/market/agents/detail', element: <MarketAgentDetailPage /> },
+  { path: '/market/workflows/detail', element: <MarketWorkflowDetailPage /> },
+  { path: '/market/models/detail', element: <MaasPage view="detail" /> },
   { path: marketModelsPath, element: <MarketPage /> },
   { path: '/market/skills', element: <MarketPage /> },
   { path: marketWorkflowsPath, element: <MarketPage /> },
@@ -120,15 +127,16 @@ export const applicationRoutes: RouteObject[] = [
   { path: '/memory', element: <Navigate to="/memory/personal" replace /> },
   {
     path: '/memory/personal',
-    element: <MemoryWorkbenchPage />
+    element: <MemoryPage />
   },
   {
     path: '/memory/team',
-    element: <Navigate to="/memory/personal" replace />
+    element: <Navigate to="/memory/personal?section=team" replace />
   },
+  { path: '/memory/agent', element: <Navigate to="/memory/personal?section=agent" replace /> },
   {
     path: '/memory/global',
-    element: <Navigate to="/memory/personal" replace />
+    element: <Navigate to="/memory/personal?section=global" replace />
   },
   { path: '/asset-conversion', element: <AssetConversionPage /> },
   { path: '/asset-conversion/create', element: <AssetConversionPage /> },
@@ -166,6 +174,7 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
       element: <App />,
       errorElement: <RouteErrorBoundary />,
       children: [
+        { path: '/welcome', element: <WelcomePage /> },
         { path: '/login', element: <LoginPage /> },
         { path: '/login/continue', element: <LoginTransitionPage /> },
         { path: '/auth/processing', element: <AuthProcessingPage /> },
@@ -197,6 +206,10 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
                 ]
               }
             ]),
+        ...['memory', 'experiences', 'materials'].map((section) => ({
+          path: `/profile/${section}`,
+          element: <Navigate to="/memory/personal" replace />
+        })),
         {
           path: '/profile/models',
           element: <Navigate to="/profile" replace />

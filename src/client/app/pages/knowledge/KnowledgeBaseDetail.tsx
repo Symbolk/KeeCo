@@ -13,7 +13,7 @@ import {
   Typography,
   Upload
 } from 'antd';
-import { CircleAlert, Database, Inbox, Pencil, Search, Trash2 } from 'lucide-react';
+import { Inbox, Pencil, Search, Trash2 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type {
@@ -34,7 +34,7 @@ import {
   useUpdateKnowledgeBase,
   useUploadKnowledgeDocument
 } from '@tlaic/shared/hooks';
-import { CopyableText, QueryState } from '@tlaic/shared/ui';
+import { ContentState, CopyableText, QueryState } from '@tlaic/shared/ui';
 import { marketWorkflowEditorHref } from '../marketRoutes';
 import { KnowledgeChunksDrawer } from './KnowledgeChunksDrawer';
 import { KnowledgeBaseFormModal, type KnowledgeBaseFormValues } from './KnowledgeBaseFormModal';
@@ -138,7 +138,7 @@ function DocumentsTab({
 
   const columns = useMemo(
     () => [
-      { title: '文件名', dataIndex: 'name', key: 'name', ellipsis: true },
+      { title: '文件名', dataIndex: 'name', key: 'name', width: 240, ellipsis: true },
       {
         title: '类型',
         dataIndex: 'mimeType',
@@ -270,6 +270,7 @@ function DocumentsTab({
             size="small"
             columns={columns}
             dataSource={data}
+            scroll={{ x: 900 }}
             pagination={data.length > 20 ? { pageSize: 20, showSizeChanger: false } : false}
           />
         )}
@@ -308,17 +309,14 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
       <p className="knowledge-panel-lead">输入问题，查看这个知识库实际召回的切片与相似度。</p>
 
       {!canRetrieve ? (
-        <div className="knowledge-panel-empty" role="status">
-          <span className="knowledge-panel-empty-icon" aria-hidden="true">
-            <CircleAlert size={22} />
-          </span>
-          <strong>{base.enabled ? '知识库尚未准备好' : '知识库已停用'}</strong>
-          <p>
-            {base.enabled
+        <ContentState
+          title={base.enabled ? '知识库尚未准备好' : '知识库已停用'}
+          description={
+            base.enabled
               ? '请确认检索服务已配置，并且至少有一份文档完成索引。'
-              : '启用后即可在这里测试召回效果。'}
-          </p>
-        </div>
+              : '启用后即可在这里测试召回效果。'
+          }
+        />
       ) : (
         <>
           <form
@@ -365,13 +363,10 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
             </div>
           ) : retrieve.data ? (
             retrieve.data.length === 0 ? (
-              <div className="knowledge-panel-empty" role="status">
-                <span className="knowledge-panel-empty-icon" aria-hidden="true">
-                  <Search size={22} />
-                </span>
-                <strong>没有召回结果</strong>
-                <p>换个问法，或确认文档已经完成解析后再试。</p>
-              </div>
+              <ContentState
+                title="没有召回结果"
+                description="换个问法，或确认文档已经完成解析后再试。"
+              />
             ) : (
               <section className="knowledge-retrieval-results" aria-live="polite">
                 <header className="knowledge-retrieval-results-head">
@@ -409,13 +404,10 @@ function RetrievalTestTab({ scope, base }: { scope: KnowledgeScope; base: Knowle
               </section>
             )
           ) : (
-            <div className="knowledge-panel-empty" role="status">
-              <span className="knowledge-panel-empty-icon" aria-hidden="true">
-                <Search size={22} />
-              </span>
-              <strong>还没有开始测试</strong>
-              <p>用文档里的原话，或一个具体业务问题，最容易看出召回是否准确。</p>
-            </div>
+            <ContentState
+              title="输入问题开始检索"
+              description="可以使用文档里的原话，或一个具体业务问题。"
+            />
           )}
         </>
       )}
@@ -443,7 +435,6 @@ function SettingsTab({
   onEdit: () => void;
   onDelete: () => void;
 }) {
-  const engineBound = Boolean(base.engineType);
   const description = base.description?.trim();
 
   return (
@@ -455,7 +446,7 @@ function SettingsTab({
             <p>名称、描述与谁可以看见这份知识。</p>
           </div>
           {canManage ? (
-            <Button icon={<Pencil size={14} />} onClick={onEdit}>
+            <Button type="text" icon={<Pencil size={14} />} onClick={onEdit}>
               编辑
             </Button>
           ) : null}
@@ -493,11 +484,6 @@ function SettingsTab({
           </Tag>
         </header>
         <dl className="knowledge-settings-fields">
-          <SettingsField label="引擎绑定">
-            {engineBound
-              ? `${engineTypeLabel(base.engineType)} · ${baseStatusLabels[base.status] ?? base.status}`
-              : '未配置（知识库服务为空时仅保留元数据）'}
-          </SettingsField>
           <SettingsField label="引擎类型">{engineTypeLabel(base.engineType)}</SettingsField>
           <SettingsField label="数据集 ID">
             {base.engineDatasetId ? (
@@ -507,15 +493,14 @@ function SettingsTab({
             )}
           </SettingsField>
         </dl>
-        <div className="knowledge-settings-config">
-          <div className="knowledge-settings-config-label">
-            <Database size={14} aria-hidden="true" />
-            引擎配置
-          </div>
-          <pre className="knowledge-config-json">
-            {JSON.stringify(base.engineConfig ?? {}, null, 2)}
-          </pre>
-        </div>
+        {Object.keys(base.engineConfig ?? {}).length > 0 && (
+          <details className="knowledge-settings-config">
+            <summary className="knowledge-settings-config-label">引擎配置</summary>
+            <pre className="knowledge-config-json">
+              {JSON.stringify(base.engineConfig, null, 2)}
+            </pre>
+          </details>
+        )}
       </section>
 
       {canManage ? (
@@ -527,7 +512,7 @@ function SettingsTab({
                 删除「{base.name}」后，文档与切片一并移除，引用它的检索节点将失效。此操作不可恢复。
               </p>
             </div>
-            <Button danger icon={<Trash2 size={14} />} onClick={onDelete}>
+            <Button type="text" danger icon={<Trash2 size={14} />} onClick={onDelete}>
               删除知识库
             </Button>
           </header>

@@ -10,6 +10,7 @@ import {
   SessionContextService,
   PgSessionAdmission
 } from '@keeco/session';
+import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { PgSessionModelMessages } from '@keeco/execution-plane';
 
 const configPath = resolve('.local/test-database.yaml');
@@ -82,6 +83,20 @@ it.skipIf(!existsSync(configPath))(
         'message:reasoning:reasoning',
         'message:reply:reply'
       ]);
+      expect(await store.listItems(scope, 'session', { itemIds: [] })).toEqual([]);
+      expect(
+        (await store.listItems(scope, 'session', { itemIds: ['message:reply:reply'] })).map(
+          (item) => item.itemId
+        )
+      ).toEqual(['message:reply:reply']);
+      expect(
+        await store.listItems({ tenantId: 'other' }, 'session', {
+          itemIds: ['message:reply:reply']
+        })
+      ).toEqual([]);
+      expect(
+        await store.listItems(scope, 'other-session', { itemIds: ['message:reply:reply'] })
+      ).toEqual([]);
       const events = await store.listEvents(scope, 'session', { afterSeq: -1 });
       expect(
         events.events.filter((event) => event.type === 'agent.message.committed')
@@ -142,6 +157,35 @@ it.skipIf(!existsSync(configPath))(
         store
       );
       expect(await fenced.getCall('tenant', 'session', 'reply', 'office-succeeded')).toBeNull();
+      const ledger = new PgRunLedgerPort(pool, { leaseMs: 30_000 });
+      for (const id of ['native-one', 'native-two']) {
+        await pool.query(
+          `INSERT INTO agent_call_correlations(runtime_call_id,call_id,run_id,attempt_id,kind,provider_or_tool,dispatch_state,intent,receipt,receipt_recorded_at)
+          VALUES ($1,$1,'reply',$1,'tool','read','completed',$2,$3,now())`,
+          [id, { arguments: { id } }, { outcome: 'succeeded', result: { text: id } }]
+        );
+      }
+      expect(
+        (await ledger.loadCorrelations('reply', ['native-one'])).map((entry) => entry.callId)
+      ).toEqual(['native-one']);
+      expect(await ledger.loadCorrelations('reply', [])).toEqual([]);
+      expect(await ledger.loadCorrelations('foreign', ['native-one'])).toEqual([]);
+      const targeted = new PgSessionModelMessages(pool, ledger, store).createContextReader(
+        'tenant',
+        'session',
+        [
+          { runId: 'reply', callId: 'native-one' },
+          { runId: 'reply', callId: 'office-succeeded' }
+        ]
+      );
+      expect(await targeted.getCall('reply', 'native-one')).toMatchObject({
+        result: { text: 'native-one' }
+      });
+      expect(await targeted.getCall('reply', 'office-succeeded')).toMatchObject({
+        result: savedDocument
+      });
+      expect(await targeted.getCall('reply', 'native-two')).toBeNull();
+      expect(await targeted.getCall('reply', 'office-failed')).toBeNull();
       await store.appendEvents(scope, 'session', [
         {
           eventId: 'office-receipt',

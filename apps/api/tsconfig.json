@@ -50,9 +50,6 @@
       "path": "../../packages/memory"
     },
     {
-      "path": "../../packages/memory-workbench"
-    },
-    {
       "path": "../../packages/model-gateway"
     },
     {

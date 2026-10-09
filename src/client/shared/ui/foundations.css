@@ -1,0 +1,19 @@
+/* Shared rhythm and type scale. Pages own layout; these tokens own the visual language. */
+:root {
+  --tlaic-page-padding: 24px;
+  --tlaic-section-gap: 20px;
+  --tlaic-page-title-size: 24px;
+  --tlaic-section-title-size: 15px;
+  --tlaic-body-size: 14px;
+  --tlaic-label-size: 13px;
+  --tlaic-caption-size: 12px;
+  --tlaic-content-width: 1280px;
+}
+
+@media (max-width: 767px) {
+  :root {
+    --tlaic-page-padding: 16px;
+    --tlaic-section-gap: 16px;
+    --tlaic-page-title-size: 22px;
+  }
+}

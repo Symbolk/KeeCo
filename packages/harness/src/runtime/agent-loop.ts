@@ -48,6 +48,7 @@ import type { Fiber } from '@keeco/cordis';
 import type { Volatile } from '@keeco/cosmokit';
 import z from '@keeco/schemastery';
 import { agentEvents, assembleContextFor } from './agent.js';
+import { nativeModelBoundary } from '../model-input.js';
 import type {
   Agent,
   AssistantStreamFrame,
@@ -98,6 +99,8 @@ import {
   AssistantStreamAccumulator,
   BlockAssembler,
   LlmError,
+  LlmDispatchBlockedError,
+  LlmInputRefreshRequired,
   markAgentLoopRequest
 } from './models.js';
 import type { AssistantStreamRecord, LlmCallConfig, PreparedLlmCall } from './models.js';
@@ -902,6 +905,11 @@ function appendToolResult(
       turn,
       step,
       message,
+      continuation: {
+        version: 'native-tool-consumption-v1',
+        contextIds: (result.additionalContexts ?? []).map((context) => context.id),
+        concludesTurn: result.concludesTurn === true
+      },
       ...(result.error?.info ? { error: result.error.info } : {}),
       // The tool's private presentation payload (e.g. a result-time diff),
       // persisted so a UI bridge reproduces the card on replay.
@@ -1162,6 +1170,8 @@ export class ReactLoopAgent implements Agent {
   readonly inbox: ReactLoopInbox;
   private phase: Phase;
   private activityDone: Promise<void> = Promise.resolve();
+  /** A failed preparation must not acknowledge a restored durable claim. */
+  private recoveringInputs = false;
 
   /** The agent-scoped registration boundary; the lifecycle owner unwinds it after the driver exits. */
   readonly scope: ScopeHandle;
@@ -1245,7 +1255,10 @@ export class ReactLoopAgent implements Agent {
     if (this.phase.kind !== 'idle') this.phase.abort.abort(cause);
   }
 
-  runMaintenance<T>(job: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  runMaintenance<T>(
+    job: (signal: AbortSignal) => Promise<T>,
+    options?: { readonly deferWake?: boolean }
+  ): Promise<T> {
     if (this.phase.kind !== 'idle') throw new Error(`agent "${this.id}" already has active work`);
     const done = deferred<void>();
     const maintenance: Phase = {
@@ -1262,7 +1275,12 @@ export class ReactLoopAgent implements Agent {
       } finally {
         this.setPhase({ kind: 'idle', lastTurn: maintenance.lastTurn });
         const cause = abortedCancelCause(maintenance.abort.signal);
-        if (cause?.kind !== 'disposed' && maintenance.wakeRequested && this.inbox.hasPending)
+        if (
+          !options?.deferWake &&
+          cause?.kind !== 'disposed' &&
+          maintenance.wakeRequested &&
+          this.inbox.hasPending
+        )
           this.wakeDriver();
         done.resolve();
       }
@@ -1277,7 +1295,8 @@ export class ReactLoopAgent implements Agent {
    * @param wakeAfterAbort - the `send` classification, captured before
    *   the inbox insertion so a reentrant cancel cannot reclassify it.
    */
-  resumePending(): void {
+  resumePending(options?: { recoveringInputs?: boolean }): void {
+    if (options?.recoveringInputs) this.recoveringInputs = true;
     if (this.inbox.hasPending) this.wakeDriver();
   }
 
@@ -1345,22 +1364,30 @@ export class ReactLoopAgent implements Agent {
       throw new Error(`agent "${this.id}": pre-step outside running phase`);
     const signal = this.phase.abort.signal;
     const claimed = this.inbox.claim(target, position.turn);
-    const assembly = await this.loopCtx.systemPrompt.assemble(assembleContextFor(this, signal));
-    signal.throwIfAborted();
-    const sections = renderContextSections(assembly);
-    const context = this.runtimeContext.project(joinContextSections(sections), sections);
-    const decision = await this.dispatch.waterfall(
-      'agent/pre-step',
-      { messages: claimed, ...position, signal },
-      (): Promise<PreStepDecision> =>
-        Promise.resolve<PreStepDecision>({
-          kind: 'enter',
-          messages: context === undefined ? claimed : [...claimed, context]
-        })
-    );
-    signal.throwIfAborted();
-    if (decision.kind === 'reject') return decision;
-    return { ...decision, assembly };
+    try {
+      const assembly = await this.loopCtx.systemPrompt.assemble(assembleContextFor(this, signal));
+      signal.throwIfAborted();
+      const sections = renderContextSections(assembly);
+      const context = this.runtimeContext.project(joinContextSections(sections), sections);
+      const decision = await this.dispatch.waterfall(
+        'agent/pre-step',
+        { messages: claimed, ...position, signal },
+        (): Promise<PreStepDecision> =>
+          Promise.resolve<PreStepDecision>({
+            kind: 'enter',
+            messages: context === undefined ? claimed : [...claimed, context]
+          })
+      );
+      signal.throwIfAborted();
+      if (decision.kind === 'reject') return decision;
+      return { ...decision, assembly };
+    } catch (cause) {
+      if (this.recoveringInputs)
+        throw new LlmDispatchBlockedError('recovered_input_preparation_failed', { cause });
+      throw cause;
+    } finally {
+      this.recoveringInputs = false;
+    }
   }
 
   /** Whether the assembled tool schemas differ from the logged request header's. */
@@ -1431,13 +1458,16 @@ export class ReactLoopAgent implements Agent {
       }
       // Every failure is structured: an `LlmError` keeps its facts, anything
       // else flattens to `errorChain` text under the `UNKNOWN` code.
-      turnEnds = {
-        kind: 'error',
-        error:
-          error instanceof LlmError
-            ? error.failure
-            : { message: errorChain(error), code: 'UNKNOWN' }
-      };
+      turnEnds =
+        error instanceof LlmDispatchBlockedError
+          ? { kind: 'blocked' }
+          : {
+              kind: 'error',
+              error:
+                error instanceof LlmError
+                  ? error.failure
+                  : { message: errorChain(error), code: 'UNKNOWN' }
+            };
       this.throwError(error);
     } finally {
       try {
@@ -1467,8 +1497,10 @@ export class ReactLoopAgent implements Agent {
     } = this.phase;
     signal.throwIfAborted();
 
-    const { assembly } = decision;
-    const renderedPrompt = renderPrompt(assembly);
+    let { assembly } = decision;
+    let renderedPrompt = renderPrompt(assembly);
+    let inputRefreshContinuation: object | undefined;
+    let inputRefreshes = 0;
     let firstAttempt = true;
     while (true) {
       const { config, preparedCall } = await this.prepareRequest(turn, step, signal);
@@ -1502,8 +1534,11 @@ export class ReactLoopAgent implements Agent {
         assembly.tools,
         { turn, step },
         startsRequestSeries,
-        signal
+        signal,
+        assembly,
+        inputRefreshContinuation
       );
+      inputRefreshContinuation = undefined;
       const live = new AssistantStreamAttempt(
         this.session.id,
         ++this.assistantAttemptCounter,
@@ -1578,6 +1613,21 @@ export class ReactLoopAgent implements Agent {
             { cause: error }
           );
           /* eslint-enable preserve-caught-error */
+        }
+        if (error instanceof LlmInputRefreshRequired && !signal.aborted && inputRefreshes < 2) {
+          inputRefreshes++;
+          inputRefreshContinuation = error.continuation;
+          try {
+            assembly = await this.loopCtx.systemPrompt.assemble(assembleContextFor(this, signal));
+            signal.throwIfAborted();
+            const sections = renderContextSections(assembly);
+            const context = this.runtimeContext.project(joinContextSections(sections), sections);
+            if (context) this.session.append('user/message', context, { surfaceOp: 'append' });
+            renderedPrompt = renderPrompt(assembly);
+          } catch (cause) {
+            throw new LlmDispatchBlockedError('model_input_refresh_assembly_failed', { cause });
+          }
+          continue;
         }
         throw error;
       }
@@ -1715,7 +1765,9 @@ export class ReactLoopAgent implements Agent {
     tools: GenerateOptions['tools'] & object,
     position: { turn: number; step: number },
     startsRequestSeries: boolean,
-    signal: AbortSignal
+    signal: AbortSignal,
+    assembly: PromptAssembly,
+    inputRefreshContinuation?: object
   ): GenerateOptions {
     const { session } = this;
     const surfaceGeneration = session.surface.contentGeneration;
@@ -1798,6 +1850,10 @@ export class ReactLoopAgent implements Agent {
       this.frozenMessages.add(message);
     }
     Object.freeze(boundaryMessages);
+    const boundary = nativeModelBoundary(
+      session.snapshotEvents(),
+      new Set(boundaryMessages.map((message) => String(message.id)))
+    );
     const request = markAgentLoopRequest(
       Object.freeze({
         ...header.config,
@@ -1805,6 +1861,10 @@ export class ReactLoopAgent implements Agent {
         toolHistory: session.toolHistory(),
         ...(header.tools !== undefined ? { tools: header.tools } : {}),
         sessionId: this.session.id,
+        ...(boundary ? { requestBoundary: boundary } : {}),
+        ...(assembly.validate ? { beforeDispatch: assembly.validate } : {}),
+        ...(assembly.evidence ? { contextEvidence: assembly.evidence } : {}),
+        ...(inputRefreshContinuation ? { inputRefreshContinuation } : {}),
         signal
       })
     );
@@ -2577,7 +2637,8 @@ export class AgentLoop extends Service implements AgentFactory {
     signal: AbortSignal | undefined,
     source: SessionStartSource,
     stored?: StoredSession,
-    parentAgent?: Agent
+    parentAgent?: Agent,
+    recover?: ResumeAgentOptions['recover']
   ): Promise<AgentHandle> {
     try {
       const session = preparation.session;
@@ -2596,16 +2657,33 @@ export class AgentLoop extends Service implements AgentFactory {
         await stored?.handle.close().catch(() => {});
         throw error;
       }
-      return await this.initializeAgent(prepared, async () => {
-        const setupCommit = await raceAbort(
-          setup?.(prepared.agent.ctx, prepared.agent),
-          prepared.signal,
-          id
-        );
-        setupCommit?.commit();
-        await this.appendUnstoredSuffix(stored, session);
-        return await prepared.publish(source);
-      });
+      return await this.initializeAgent(
+        prepared,
+        async () => {
+          const setupCommit = await raceAbort(
+            setup?.(prepared.agent.ctx, prepared.agent),
+            prepared.signal,
+            id
+          );
+          setupCommit?.commit();
+          if (recover) {
+            await raceAbort(recover(prepared.agent, prepared.signal), prepared.signal, id);
+            prepared.signal.throwIfAborted();
+            for (const event of interruptedTurnClosers(session.snapshotEvents())) {
+              if (event.type === 'tool/result')
+                session.append(event.type, event.data, {
+                  surfaceOp: 'append',
+                  ...(event.sourceEventSeqs ? { sourceEventSeqs: event.sourceEventSeqs } : {})
+                });
+              else if (event.type === 'step/end' || event.type === 'turn/end')
+                session.append(event.type, event.data);
+            }
+          }
+          await this.appendUnstoredSuffix(stored, session);
+          return await prepared.publish(source);
+        },
+        recover !== undefined
+      );
     } finally {
       preparation[Symbol.dispose]();
     }
@@ -2613,18 +2691,22 @@ export class AgentLoop extends Service implements AgentFactory {
 
   private async initializeAgent(
     prepared: PreparedAgent,
-    initialize: () => Promise<AgentHandle>
+    initialize: () => Promise<AgentHandle>,
+    deferWake = false
   ): Promise<AgentHandle> {
     try {
-      return await prepared.agent.runMaintenance(async () => {
-        try {
-          return await initialize();
-        } catch (error: unknown) {
-          // Teardown owns inbox cleanup and may already have removed its projection.
-          prepared.agent.cancel({ kind: 'disposed' }, { keepInbox: true });
-          throw error;
-        }
-      });
+      return await prepared.agent.runMaintenance(
+        async () => {
+          try {
+            return await initialize();
+          } catch (error: unknown) {
+            // Teardown owns inbox cleanup and may already have removed its projection.
+            prepared.agent.cancel({ kind: 'disposed' }, { keepInbox: true });
+            throw error;
+          }
+        },
+        { deferWake }
+      );
     } catch (error: unknown) {
       // Rollback swallows a disposal rejection (a failing final handle close):
       // the setup failure is the primary error the caller must see.
@@ -2694,7 +2776,7 @@ export class AgentLoop extends Service implements AgentFactory {
           const coldRead = await handle.read(0, undefined, { signal: fused });
           fused.throwIfAborted();
           const persisted = coldRead.events;
-          const closers = interruptedTurnClosers(persisted);
+          const closers = options.recover ? [] : interruptedTurnClosers(persisted);
           if (closers.length > 0) await handle.append(closers);
           preparation = SessionPreparation.create(
             this.runtime.ctx.sessions.prepare(id, {
@@ -2722,7 +2804,8 @@ export class AgentLoop extends Service implements AgentFactory {
           options.signal,
           'resume',
           owned,
-          options.parentAgent
+          options.parentAgent,
+          options.recover
         );
       } finally {
         preparation?.[Symbol.dispose]();

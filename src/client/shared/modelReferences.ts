@@ -1,4 +1,3 @@
-import rawCatalog from './modelReferenceCatalog.json';
 import { formatTokenWindow, parseTokenWindow } from './format';
 import type { ModelSource, ProviderKind } from './api/types';
 
@@ -44,18 +43,23 @@ export interface ModelReference {
   verifiedAt: string;
 }
 
-interface ModelReferenceCatalog {
+export interface ModelReferenceCatalog {
   version: string;
   verifiedAt: string;
   providers: ModelProviderReference[];
   models: ModelReference[];
 }
 
-export const MODEL_REFERENCE_CATALOG = rawCatalog as ModelReferenceCatalog;
-export const MODEL_REFERENCE_PROVIDERS = MODEL_REFERENCE_CATALOG.providers;
-export const MODEL_REFERENCES = MODEL_REFERENCE_CATALOG.models;
-export const MODEL_REFERENCE_VERSION = MODEL_REFERENCE_CATALOG.version;
-export const MODEL_REFERENCE_VERIFIED_AT = MODEL_REFERENCE_CATALOG.verifiedAt;
+export let MODEL_REFERENCE_CATALOG: ModelReferenceCatalog = {
+  version: '',
+  verifiedAt: '',
+  providers: [],
+  models: []
+};
+export let MODEL_REFERENCE_PROVIDERS = MODEL_REFERENCE_CATALOG.providers;
+export let MODEL_REFERENCES = MODEL_REFERENCE_CATALOG.models;
+export let MODEL_REFERENCE_VERSION = MODEL_REFERENCE_CATALOG.version;
+export let MODEL_REFERENCE_VERIFIED_AT = MODEL_REFERENCE_CATALOG.verifiedAt;
 
 export const MODEL_REFERENCE_BY_ID = new Map(MODEL_REFERENCES.map((model) => [model.id, model]));
 export const MODEL_REFERENCE_PROVIDER_BY_ID = new Map(
@@ -200,4 +204,18 @@ function normalizeReferenceToken(value?: string) {
 function normalizeUrl(value?: string) {
   const raw = (value ?? '').trim().replace(/\/+$/, '');
   return raw ? raw.toLowerCase() : '';
+}
+
+/** The community snapshot is the sole public-definition authority. */
+export function installModelReferenceCatalog(catalog: ModelReferenceCatalog) {
+  MODEL_REFERENCE_CATALOG = catalog;
+  MODEL_REFERENCE_PROVIDERS = catalog.providers;
+  MODEL_REFERENCES = catalog.models;
+  MODEL_REFERENCE_VERSION = catalog.version;
+  MODEL_REFERENCE_VERIFIED_AT = catalog.verifiedAt;
+  MODEL_REFERENCE_BY_ID.clear();
+  MODEL_REFERENCE_PROVIDER_BY_ID.clear();
+  for (const model of catalog.models) MODEL_REFERENCE_BY_ID.set(model.id, model);
+  for (const provider of catalog.providers)
+    MODEL_REFERENCE_PROVIDER_BY_ID.set(provider.id, provider);
 }

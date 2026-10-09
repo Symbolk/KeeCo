@@ -1,5 +1,4 @@
 import type { KeyboardEvent, ReactNode } from 'react';
-import { ArrowUpRight } from 'lucide-react';
 import './CatalogItem.css';
 
 export interface CatalogItemData {
@@ -35,7 +34,12 @@ export function CatalogItem({
   actions?: ReactNode;
 }) {
   const openOnKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!onOpen || (event.key !== 'Enter' && event.key !== ' ')) return;
+    if (
+      event.target !== event.currentTarget ||
+      !onOpen ||
+      (event.key !== 'Enter' && event.key !== ' ')
+    )
+      return;
     event.preventDefault();
     onOpen();
   };
@@ -72,30 +76,36 @@ export function CatalogItem({
           {item.status ? <span className="catalog-item__status">{item.status}</span> : null}
           <span className="catalog-item__source">{item.source}</span>
         </div>
-        <p className="catalog-item__description">{item.description || '暂无描述'}</p>
-        <div className={`catalog-item__footer ${footerClassName}`.trim()}>
-          <div className="catalog-item__tags" aria-label={`${item.title}的标签`}>
-            {(item.tags ?? []).slice(0, 4).map((tag) => (
-              <span key={tag} className="catalog-item__tag market-plugin-tag">
-                {tag}
-                {(item.tagCounts?.[tag] ?? 0) > 1 ? (
-                  <span className="market-plugin-tag-count">{item.tagCounts?.[tag]}</span>
-                ) : null}
-              </span>
-            ))}
-            {(item.tags?.length ?? 0) > 4 ? (
-              <span className="catalog-item__tag">+{(item.tags?.length ?? 0) - 4}</span>
-            ) : null}
+        {item.description && item.description !== '暂无描述' ? (
+          <p className="catalog-item__description">{item.description}</p>
+        ) : null}
+        {item.tags?.length || item.meta ? (
+          <div className={`catalog-item__footer ${footerClassName}`.trim()}>
+            <div className="catalog-item__tags" aria-label={`${item.title}的标签`}>
+              {(item.tags ?? []).slice(0, 4).map((tag) => (
+                <span key={tag} className="catalog-item__tag market-plugin-tag">
+                  {tag}
+                  {(item.tagCounts?.[tag] ?? 0) > 1 ? (
+                    <span className="market-plugin-tag-count">{item.tagCounts?.[tag]}</span>
+                  ) : null}
+                </span>
+              ))}
+              {(item.tags?.length ?? 0) > 4 ? (
+                <span className="catalog-item__tag">+{(item.tags?.length ?? 0) - 4}</span>
+              ) : null}
+            </div>
+            {item.meta ? <small className="catalog-item__meta">{item.meta}</small> : null}
           </div>
-          {item.meta ? <small className="catalog-item__meta">{item.meta}</small> : null}
+        ) : null}
+      </div>
+      {actions ? (
+        <div
+          className={`catalog-item__actions ${actionsClassName}`.trim()}
+          onClick={(event) => event.stopPropagation()}
+        >
+          {actions}
         </div>
-      </div>
-      <div
-        className={`catalog-item__actions ${actionsClassName}`.trim()}
-        onClick={(event) => event.stopPropagation()}
-      >
-        {actions ?? (onOpen ? <ArrowUpRight size={17} aria-hidden="true" /> : null)}
-      </div>
+      ) : null}
     </div>
   );
 }

@@ -29,12 +29,6 @@
   color: #ffffff;
   background: var(--tlaic-color-danger, var(--admin-color-danger, #dc2626));
   border-color: var(--tlaic-color-danger, var(--admin-color-danger, #dc2626));
-  box-shadow: 0 6px 14px
-    color-mix(
-      in srgb,
-      var(--tlaic-color-danger, var(--admin-color-danger, #dc2626)) 22%,
-      transparent
-    );
 }
 
 .tm-high-impact-action-button.ant-btn-dangerous.ant-btn-primary:not(:disabled):not(
@@ -47,14 +41,16 @@
 
 .tm-high-impact-action-button-warning.ant-btn {
   color: var(--admin-color-warning, #d46b08);
+}
+
+.tm-high-impact-action-button-warning.ant-btn-default {
   border-color: color-mix(in srgb, var(--admin-color-warning, #fa8c16) 52%, #ffffff);
 }
 
 .tm-high-impact-action-button-warning.ant-btn:not(:disabled):hover,
 .tm-high-impact-action-button-warning.ant-btn:not(.ant-btn-disabled):hover {
   color: var(--admin-color-warning, #d46b08);
-  border-color: var(--admin-color-warning, #fa8c16);
-  background: color-mix(in srgb, var(--admin-color-warning, #fa8c16) 9%, #ffffff);
+  background: color-mix(in srgb, var(--admin-color-warning, #fa8c16) 9%, var(--tlaic-color-bg-container, #ffffff));
 }
 
 .tm-high-impact-confirm {
@@ -102,7 +98,6 @@
 .tm-high-impact-confirm-ok-warning.ant-btn-primary {
   background: var(--admin-color-warning, #fa8c16);
   border-color: var(--admin-color-warning, #fa8c16);
-  box-shadow: 0 6px 14px color-mix(in srgb, var(--admin-color-warning, #fa8c16) 22%, transparent);
 }
 
 .tm-high-impact-confirm-ok-warning.ant-btn-primary:not(:disabled):hover {

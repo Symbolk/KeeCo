@@ -144,6 +144,9 @@ export async function closeAccountInTransaction(
   );
   await client.query('DELETE FROM identity_account_sessions WHERE account_id=$1', [accountId]);
   await client.query('DELETE FROM identity_account_credentials WHERE account_id=$1', [accountId]);
+  // Account-owned memory is independent of tenant membership. Only explicit
+  // account closure removes it; version and command rows cascade with the head.
+  await client.query('DELETE FROM memory_records WHERE owner_account_id=$1', [accountId]);
   await client.query("UPDATE identity_accounts SET status='disabled' WHERE id=$1", [accountId]);
   await client.query(
     `INSERT INTO identity_audit_log(tenant_id,actor_user_id,actor_kind,actor_subject_id,action,resource_type,resource_id,payload,created_at)

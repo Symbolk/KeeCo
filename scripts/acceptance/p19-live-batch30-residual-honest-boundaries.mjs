@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 30 — the 44 residual.ts endpoints that were still
 // implemented-unverified after batch 29, exercised live over the assembled
 // stack with a real admin session. Every endpoint serves its real wire
@@ -72,7 +74,6 @@ if (me.status !== 200) fail(`me/profile: ${me.status} ${JSON.stringify(me.json).
 // [method, path, expectedStatus, expectedBody, payload]
 // `expect.any(String)`-style spots are handled by predicates below.
 const contracts = [
-  ['GET', '/api/self/v1/collaboration-memory/update', 200, { requiresUpdate: false }],
   ['POST', '/api/self/v1/collaboration-resources/reconcile', 200, { status: 'accepted' }],
   ['POST', '/api/self/v1/collaboration-runs/delete', 200, { status: 'accepted' }],
   ['GET', '/api/self/v1/collaboration-runs/plugins', 200, { data: [] }],

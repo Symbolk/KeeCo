@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 42 — the channel identity binding plane, exercised
 // live over the assembled stack (real login session → real issued code →
 // real webhook bind):

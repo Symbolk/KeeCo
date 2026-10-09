@@ -1,7 +1,7 @@
 import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
 import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
 import { Alert, Button, Input, Select, Skeleton } from 'antd';
-import { ArrowDown, ArrowUpRight, ListTodo, Search, SquarePen, UserRound } from 'lucide-react';
+import { ArrowDown, ListTodo, Search, SquarePen, UserRound } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import type { MatterListParams, MatterState } from '@tlaic/shared/api';
 import { useAuth } from '@tlaic/shared/auth';
@@ -63,14 +63,8 @@ export default function MattersPage() {
     <main className="matters-page" aria-label="事项">
       <WindowToolbar as="header" className="matters-page-heading">
         <div>
-          {!embedded && (
-            <span className="matters-page-eyebrow">
-              <ListTodo size={16} aria-hidden />
-              持续工作
-            </span>
-          )}
-          <h1>事项</h1>
-          {!embedded && <p>找到正在推进的工作，把目标、成果与下一步留在一起。</p>}
+          {!embedded && <h1>事项</h1>}
+          {!embedded && <p>查看和跟进你负责、参与的事项。</p>}
         </div>
         <Link className="matters-start-link" to="/agent">
           <SquarePen size={15} aria-hidden />
@@ -116,12 +110,12 @@ export default function MattersPage() {
             </div>
           </div>
 
-          <div className="matters-list-heading">
-            <span>{cursor ? '较早更新的事项' : '最近更新'}</span>
-            {!matters.isLoading && !matters.error && items.length > 0 && (
+          {!matters.isLoading && !matters.error && items.length > 0 && (
+            <div className="matters-list-heading">
+              <span>{cursor ? '较早更新的事项' : '最近更新'}</span>
               <span>本页 {items.length} 项</span>
-            )}
-          </div>
+            </div>
+          )}
 
           {matters.isLoading ? (
             <div className="matters-list-loading" aria-label="正在加载事项">
@@ -144,27 +138,17 @@ export default function MattersPage() {
           ) : items.length === 0 ? (
             <div className="matters-empty">
               {filtered ? <Search size={25} aria-hidden /> : <ListTodo size={25} aria-hidden />}
-              <h2>
-                {filtered
-                  ? '没有符合条件的事项'
-                  : cursor
-                    ? '已到最后一页'
-                    : '把值得持续跟进的工作留下来'}
-              </h2>
+              <h2>{filtered ? '没有符合条件的事项' : cursor ? '已到最后一页' : '暂无事项'}</h2>
               <p>
                 {filtered
                   ? '试试其他关键词或筛选条件。'
-                  : '在协作中将工作保存为事项，之后可以在这里找回、跟进与验收。'}
+                  : '在会话中保存为事项后，可以在这里持续跟进。'}
               </p>
               {filtered ? (
                 <Button onClick={() => setSearch({})}>清除筛选</Button>
               ) : cursor ? (
                 <Button onClick={() => movePage('')}>回到最新</Button>
-              ) : (
-                <Link to="/agent">
-                  发起协作 <ArrowUpRight size={14} aria-hidden />
-                </Link>
-              )}
+              ) : null}
             </div>
           ) : (
             <ul className="matters-list" aria-label="事项列表">
@@ -203,7 +187,6 @@ export default function MattersPage() {
                         </time>
                       </div>
                     </div>
-                    <ArrowUpRight className="matter-list-arrow" size={18} aria-hidden />
                   </Link>
                 </li>
               ))}

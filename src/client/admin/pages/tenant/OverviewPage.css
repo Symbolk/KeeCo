@@ -24,16 +24,11 @@
   display: grid;
   min-width: 0;
   gap: 14px;
-  padding: 18px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--tenant-command-tone) 9%, var(--admin-color-bg-container)),
-    var(--admin-color-bg-container) 44%,
-    color-mix(in srgb, var(--admin-ui-teal) 8%, var(--admin-color-bg-container))
-  );
-  border: 1px solid color-mix(in srgb, var(--tenant-command-tone) 18%, #dfe8f6);
-  border-radius: 10px;
-  box-shadow: 0 14px 34px rgba(23, 48, 96, 0.055);
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .tenant-command-header {
@@ -75,7 +70,7 @@
   margin: 0;
   color: var(--admin-ui-heading);
   font-size: 25px;
-  font-weight: 860;
+  font-weight: 600;
   line-height: 1.16;
 }
 
@@ -131,7 +126,7 @@
   place-items: center;
   color: var(--admin-ui-heading);
   font-size: 26px;
-  font-weight: 860;
+  font-weight: 600;
   background: color-mix(
     in srgb,
     var(--admin-ui-tone, var(--admin-ui-blue)) 12%,
@@ -159,7 +154,7 @@
   color: var(--admin-color-text-secondary);
   font-size: 12px;
   font-style: normal;
-  font-weight: 720;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -169,7 +164,7 @@
   overflow: hidden;
   color: var(--admin-ui-heading);
   font-size: 18px;
-  font-weight: 840;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -235,14 +230,14 @@
 .tenant-command-focus-card strong {
   color: var(--admin-ui-heading);
   font-size: 18px;
-  font-weight: 820;
+  font-weight: 600;
   line-height: 1.1;
 }
 
 .tenant-command-focus-card small {
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .tenant-command-focus-card em {
@@ -281,7 +276,7 @@
   overflow: hidden;
   color: var(--admin-color-text-secondary);
   font-size: 11px;
-  font-weight: 760;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -298,14 +293,10 @@
 }
 
 .theme-dark .tenant-command-hero {
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--tenant-command-tone) 14%, #171c2e),
-    #171c2e 46%,
-    color-mix(in srgb, var(--admin-ui-teal) 10%, #171c2e)
-  );
-  border-color: color-mix(in srgb, var(--tenant-command-tone) 24%, #34405f);
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.18);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .theme-dark .tenant-command-copy p,
@@ -314,12 +305,12 @@
 .theme-dark .tenant-command-focus-card small,
 .theme-dark .tenant-command-focus-card em,
 .theme-dark .tenant-kpi-progress b {
-  color: #94a3b8;
+  color: var(--tlaic-color-text-tertiary, #94a3b8);
 }
 
 .theme-dark .tenant-command-health-card,
 .theme-dark .tenant-command-focus-card {
-  color: #cbd5e1;
+  color: var(--tlaic-color-text-body, #cbd5e1);
   background: rgba(23, 28, 46, 0.82);
   border-color: rgba(92, 110, 146, 0.38);
 }
@@ -341,7 +332,9 @@
 
 @container admin-content (max-width: 760px) {
   .tenant-command-hero {
-    padding: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
   }
 
   .tenant-command-copy h2 {
@@ -389,7 +382,7 @@
   color: var(--admin-color-text-body);
   font-size: 13px;
   font-style: normal;
-  font-weight: 720;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -416,7 +409,7 @@
   gap: 14px;
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 720;
+  font-weight: 600;
 }
 
 .tenant-mini-trend-legend span {
@@ -475,7 +468,7 @@
   overflow: hidden;
   color: var(--admin-color-text-secondary);
   font-size: 11px;
-  font-weight: 760;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -485,7 +478,7 @@
   overflow: hidden;
   color: var(--admin-ui-heading);
   font-size: 16px;
-  font-weight: 840;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -498,7 +491,7 @@
 .theme-dark .tenant-trend-summary-row small,
 .theme-dark .tenant-mini-trend-legend,
 .theme-dark .tenant-mini-trend-bars small {
-  color: #94a3b8;
+  color: var(--tlaic-color-text-tertiary, #94a3b8);
 }
 
 .tenant-trend-empty-state {
@@ -507,11 +500,11 @@
   align-items: center;
   min-height: 112px;
   gap: 10px;
-  padding: 14px;
+  padding: 0;
   color: var(--admin-color-text-body);
-  background: linear-gradient(135deg, rgba(124, 58, 237, 0.06), rgba(19, 194, 194, 0.05)), #f8fbff;
-  border: 1px dashed #d9e6f8;
-  border-radius: 8px;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
 }
 
 .tenant-trend-empty-state-compact {
@@ -539,7 +532,7 @@
 .tenant-trend-empty-state strong {
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .tenant-trend-empty-state small {
@@ -550,11 +543,11 @@
 }
 
 .theme-dark .tenant-trend-empty-state {
-  color: #cbd5e1;
+  color: var(--tlaic-color-text-body, #cbd5e1);
   background:
-    linear-gradient(135deg, rgba(82, 139, 255, 0.11), rgba(45, 212, 191, 0.08)),
-    rgba(21, 24, 41, 0.92);
-  border-color: rgba(92, 110, 146, 0.42);
+    transparent;
+  border: 0;
+  border-radius: 0;
 }
 
 .theme-dark .tenant-trend-empty-state > span {
@@ -563,7 +556,7 @@
 }
 
 .theme-dark .tenant-trend-empty-state small {
-  color: #94a3b8;
+  color: var(--tlaic-color-text-tertiary, #94a3b8);
 }
 
 .theme-dark .tenant-model-donut span {
@@ -639,7 +632,7 @@
 .tenant-model-donut strong {
   color: var(--admin-ui-heading);
   font-size: 16px;
-  font-weight: 860;
+  font-weight: 600;
 }
 
 .tenant-model-donut small {
@@ -665,7 +658,7 @@
 
 .tenant-model-list strong {
   overflow: visible;
-  font-weight: 760;
+  font-weight: 600;
   line-height: 1.3;
   text-overflow: clip;
   white-space: normal;
@@ -675,7 +668,7 @@
 .tenant-model-list small {
   color: var(--admin-color-text-tertiary);
   font-style: normal;
-  font-weight: 720;
+  font-weight: 600;
 }
 
 .tenant-governance-card > .ant-card-body {
@@ -741,7 +734,7 @@
   overflow: hidden;
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 820;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -763,12 +756,12 @@
   gap: 4px;
   color: var(--admin-ui-blue);
   font-size: 12px;
-  font-weight: 780;
+  font-weight: 600;
   white-space: nowrap;
 }
 
 .theme-dark .tenant-governance-item {
-  color: #cbd5e1;
+  color: var(--tlaic-color-text-body, #cbd5e1);
   background: rgba(21, 24, 41, 0.92);
   border-color: rgba(92, 110, 146, 0.34);
 }
@@ -778,7 +771,7 @@
 }
 
 .theme-dark .tenant-governance-copy small {
-  color: #94a3b8;
+  color: var(--tlaic-color-text-tertiary, #94a3b8);
 }
 
 .tenant-model-dot {
@@ -855,7 +848,7 @@
 .tenant-recommendation-item strong {
   color: var(--admin-color-text-heading);
   font-size: 13px;
-  font-weight: 780;
+  font-weight: 600;
 }
 
 .tenant-action-item small,
@@ -872,7 +865,7 @@
   color: var(--admin-ui-tone, var(--admin-ui-blue));
   font-size: 13px;
   font-style: normal;
-  font-weight: 860;
+  font-weight: 600;
   background: color-mix(
     in srgb,
     var(--admin-ui-tone, var(--admin-ui-blue)) 11%,

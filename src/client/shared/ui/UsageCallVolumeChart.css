@@ -66,12 +66,11 @@
   font-size: 22px;
   line-height: 1;
   cursor: pointer;
-  background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
-  border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
-  border-radius: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
   transition:
     color 0.16s ease,
-    border-color 0.16s ease,
     background 0.16s ease;
 }
 
@@ -79,12 +78,17 @@
 .usage-natural-period-toolbar-nav:focus-visible {
   color: var(--app-primary, var(--admin-color-primary, #7c3aed));
   background: var(--app-primary-soft, var(--admin-color-primary-bg, #f3e8ff));
-  border-color: rgba(124, 58, 237, 0.28);
-  outline: none;
+}
+
+.usage-natural-period-toolbar-nav:focus-visible {
+  outline: 2px solid var(--app-primary, var(--admin-color-primary, #7c3aed));
+  outline-offset: 2px;
 }
 
 .usage-natural-period-toolbar-date.usage-natural-period-picker,
 .usage-natural-period-toolbar-date.usage-natural-period-picker.ant-picker {
+  flex: 1 1 auto;
+  min-width: 0;
   width: min(280px, 42vw);
   min-height: 44px;
   padding-inline: 16px;
@@ -93,7 +97,7 @@
 
 .usage-natural-period-toolbar-date .ant-picker-input > input {
   font-size: 15px;
-  font-weight: 780;
+  font-weight: 600;
 }
 
 .usage-natural-period-toolbar-current {
@@ -101,7 +105,7 @@
   min-height: 44px;
   padding-inline: 4px;
   color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
-  font-weight: 720;
+  font-weight: 600;
 }
 
 .usage-natural-period-toolbar-current:hover {
@@ -115,7 +119,7 @@
   padding: 0 16px;
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font-size: 14px;
-  font-weight: 780;
+  font-weight: 600;
   background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
   border: 1px solid var(--app-border-soft, var(--admin-color-split, #e2e8f0));
   border-radius: 12px;
@@ -132,7 +136,7 @@
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font: inherit;
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
   text-align: left;
   cursor: pointer;
   background: var(--app-surface, var(--admin-color-bg-container, #ffffff));
@@ -158,7 +162,7 @@
 .usage-natural-period-picker .ant-picker-input > input {
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .usage-natural-period-picker.ant-picker:hover,
@@ -201,13 +205,13 @@
 .usage-natural-period-billing-panel > span {
   color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .usage-natural-period-billing-panel > strong {
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font-size: clamp(20px, 3vw, 28px);
-  font-weight: 820;
+  font-weight: 600;
   letter-spacing: -0.02em;
 }
 
@@ -232,7 +236,7 @@
   margin-bottom: 2px;
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   line-height: 1.2;
 }
 
@@ -283,7 +287,7 @@
   overflow: hidden;
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font-size: 16px;
-  font-weight: 820;
+  font-weight: 600;
   line-height: 1.2;
   text-align: center;
   text-overflow: ellipsis;
@@ -372,7 +376,7 @@
   padding: 12px 26px 4px;
   color: var(--app-muted, var(--admin-color-text-secondary, #64748b));
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
   text-align: center;
 }
 
@@ -500,7 +504,7 @@
 .usage-call-volume-chart-state > strong {
   color: var(--app-heading, var(--admin-color-text-heading, #0f172a));
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .usage-call-volume-chart-state .ant-alert {
@@ -569,7 +573,7 @@
   margin-bottom: 6px;
   color: var(--app-heading, #0f172a);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .usage-call-volume-tooltip-row {
@@ -585,7 +589,7 @@
 
 .usage-call-volume-tooltip-row strong {
   color: var(--app-heading, #0f172a);
-  font-weight: 760;
+  font-weight: 600;
   text-align: right;
 }
 

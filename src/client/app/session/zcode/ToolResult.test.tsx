@@ -1,18 +1,14 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import ToolResult from './ToolResult';
 afterEach(cleanup);
 describe('inline tool results', () => {
-  it('expands the full document in place without a dialog or JSON card', () => {
+  it('retains the entire result for scrolling without extra controls', () => {
     const text = '正文\n'.repeat(1000) + 'END-完整结尾';
     render(<ToolResult text={text} label="文档内容" />);
-    expect(screen.queryByText(/END-完整结尾/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '展开全文' }));
     expect(screen.getByText(/END-完整结尾/).textContent).toBe(text);
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(document.querySelector('pre')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '收起内容' }));
-    expect(screen.queryByText(/END-完整结尾/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
   it('renders search sources as links and snippets as ordinary lines', () => {
     render(
@@ -39,8 +35,8 @@ describe('inline tool results', () => {
         })}
       />
     );
-    expect(screen.getByText('false')).toBeTruthy();
-    expect(screen.getByText('0')).toBeTruthy();
+    expect(screen.getByLabelText('结果').textContent).toContain('false');
+    expect(screen.getByLabelText('结果').textContent).toContain('0');
     expect(screen.queryByRole('link')).toBeNull();
     expect(document.querySelector('img')).toBeNull();
   });

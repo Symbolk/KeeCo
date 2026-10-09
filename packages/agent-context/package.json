@@ -14,8 +14,8 @@
   ],
   "dependencies": {
     "@keeco/config": "0.1.0",
-    "@keeco/agent-runtime": "0.1.0",
     "@keeco/cordis": "0.1.0",
-    "zod": "4.6.5"
+    "zod": "4.6.5",
+    "@keeco/agent-protocol": "0.1.0"
   }
 }

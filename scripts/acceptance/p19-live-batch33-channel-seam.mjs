@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 33 — the real-channel seam, verified live on the
 // assembled stack. The channel HTTP surface, registry, inbound admission
 // pipeline (PG limiter, completion routes, outbox) and host callbacks are

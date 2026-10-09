@@ -1,5 +1,9 @@
 export * from './adapters.js';
 export * from './agent-memory-context.js';
+export * from './core-memory-evidence.js';
+export * from './core-memory-input.js';
+export * from './task-working-context.js';
+export * from './task-continuation-context.js';
 export * from './agent-run-plugin.js';
 export * from './native-agent-tools.js';
 export * from './worker.js';
@@ -31,6 +35,13 @@ export * from './budget-plugin.js';
 // existing ledgers — no new authority.
 export * from './session-advance.js';
 export * from './session-messages.js';
+export * from './session-evidence.js';
+export * from './office-history-context.js';
+export * from './office-run-evidence.js';
+export * from './office-working-context.js';
+export * from './office-history-resources.js';
+export * from './office-current-run-context.js';
+export * from './office-combined-context.js';
 export * from './session-title-generation.js';
 export * from './session-resource-context.js';
 export * from './session-artifacts.js';
@@ -44,3 +55,6 @@ export * from './harness/index.js';
 export { sanitizeSnapshot } from '@keeco/harness';
 
 export { createSessionAgentResolver } from './session-agent-resolver.js';
+export * from './scoped-memory-authority.js';
+export * from './core-memory-provider.js';
+export * from './scoped-memory-lineage.js';

@@ -7,6 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import SettingsPage from '../pages/SettingsPage';
 import AppLayout, { sandboxMenuVerticalPositionStorageKey } from './AppLayout';
 import { useAppFrame } from './AppFrame';
+import { DesktopWindowProvider } from '../../shared/workspace/DesktopWindowContext';
 
 const sharedMock = vi.hoisted(() => ({
   useAuth: vi.fn(),
@@ -514,6 +515,27 @@ describe('AppLayout', () => {
     );
   });
 
+  it('uses the desktop navigation instead of a second floating workspace menu', () => {
+    renderWithQueries(
+      <AntdApp>
+        <DesktopWindowProvider
+          value={{ embedded: true, setCloseWarning: vi.fn(), preservesDestination: () => false }}
+        >
+          <MemoryRouter initialEntries={['/workspace/install-1']}>
+            <Routes>
+              <Route element={<AppLayout />}>
+                <Route path="/workspace/:id" element={<div>Embedded workspace</div>} />
+              </Route>
+            </Routes>
+          </MemoryRouter>
+        </DesktopWindowProvider>
+      </AntdApp>
+    );
+    expect(screen.getByText('Embedded workspace')).toBeTruthy();
+    expect(screen.queryByRole('group', { name: '沙箱工作区控制' })).toBeNull();
+    expect(screen.queryByRole('button', { name: '打开平台菜单' })).toBeNull();
+  });
+
   it.each([
     ['/market/agent', '智能体编辑器'],
     ['/market/workflow', '工作流编辑器']
@@ -702,7 +724,7 @@ describe('AppLayout', () => {
       within(nav)
         .getAllByRole('button')
         .map((button) => button.textContent)
-    ).toEqual(['高级设置', ...expectedSections]);
+    ).toEqual([...expectedSections.slice(0, -1), '高级设置', expectedSections.at(-1)]);
     for (const label of expectedSections) {
       expect(within(nav).getByRole('button', { name: label })).toBeTruthy();
     }

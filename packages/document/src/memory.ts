@@ -331,6 +331,41 @@ export class InMemoryDocumentStore implements DocumentStore {
     );
   }
 
+  async readRevisionMetadataMany(
+    actor: DocumentActor,
+    references: readonly { documentId: string; version: number }[]
+  ): Promise<DocumentRevisionMetadata[]> {
+    if (
+      !validActor(actor) ||
+      references.some(
+        (entry) =>
+          !validId(entry.documentId) || !Number.isSafeInteger(entry.version) || entry.version < 1
+      )
+    )
+      throw new DocumentError('document_invalid', 'document: invalid request');
+    return Promise.all(
+      references.map((entry) => this.readRevisionMetadata(actor, entry.documentId, entry.version))
+    );
+  }
+
+  async readCurrentMetadataMany(
+    actor: DocumentActor,
+    documentIds: readonly string[]
+  ): Promise<DocumentRevisionMetadata[]> {
+    if (!validActor(actor) || documentIds.some((id) => !validId(id)))
+      throw new DocumentError('document_invalid', 'document: invalid request');
+    return Promise.all(
+      documentIds.map((documentId) => {
+        const revisions = this.revisions.get(scopeKey(actor, documentId));
+        let version = 0;
+        for (const candidate of revisions?.keys() ?? []) version = Math.max(version, candidate);
+        if (!Number.isSafeInteger(version) || version < 1)
+          throw new DocumentError('document_not_found', 'document: not found');
+        return this.readRevisionMetadata(actor, documentId, version);
+      })
+    );
+  }
+
   /** Synchronous existence probe used by staged INSERT conflict checks. */
   hasProposal(actor: DocumentActor, documentId: string, proposalId: string): boolean {
     return this.proposals.get(scopeKey(actor, documentId))?.has(proposalId) ?? false;

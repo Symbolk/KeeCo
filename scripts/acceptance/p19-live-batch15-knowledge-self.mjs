@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 15 — the knowledge SELF-surface aliases, used end to
 // end over the assembled stack. Batch 4 proved the unified /api/v1 handlers;
 // this batch proves the legacy /api/self/v1/knowledge/* path mapping drives

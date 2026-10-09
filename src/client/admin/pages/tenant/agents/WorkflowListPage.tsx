@@ -1,6 +1,6 @@
 import { App, Button, Modal, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
 import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
-import { FileUp, GitBranch, Pencil, Plus } from 'lucide-react';
+import { FileUp, Pencil, Plus } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import type { Workflow } from '@tlaic/shared/api';
@@ -50,9 +50,6 @@ export function WorkflowIdentityCell({ workflow }: { workflow: Workflow }) {
 
   return (
     <div className="agent-table-name-cell">
-      <span className="agent-center-card-mark" aria-hidden>
-        <GitBranch size={18} />
-      </span>
       <div className="agent-table-name-main">
         <strong title={name}>{name}</strong>
         <Text type="secondary" ellipsis={{ tooltip: description }}>
@@ -273,7 +270,7 @@ export default function WorkflowListPage() {
         footer={null}
         onCancel={() => setImportOpen(false)}
         destroyOnHidden
-        width="72vw"
+        width="min(92vw, 760px)"
       >
         <ExternalWorkflowImportForm tenantId={tenantId} />
       </Modal>

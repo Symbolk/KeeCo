@@ -42,31 +42,6 @@ body {
   overflow-y: auto;
 }
 
-.theme-dark {
-  --aurora-panel: var(--admin-color-bg-container, #151f32);
-  --aurora-border: var(--admin-color-border, rgba(148, 163, 184, 0.32));
-  --aurora-muted: var(--admin-color-text-secondary, #94a3b8);
-  --aurora-heading: var(--admin-color-text-heading, #f8fafc);
-  --aurora-text: var(--admin-color-text-body, #dbeafe);
-  --aurora-soft: var(--admin-color-primary-soft, rgba(124, 58, 237, 0.18));
-  --aurora-accent: var(--admin-color-info, #7c3aed);
-  --aurora-accent-strong: var(--admin-color-primary, #7c3aed);
-  --aurora-accent-mint: var(--admin-color-success, #22c55e);
-  --aurora-accent-primary: var(--admin-color-primary, #7c3aed);
-  --aurora-accent-info: var(--admin-color-info, #7c3aed);
-  --aurora-status-success: var(--admin-color-success, #22c55e);
-  --aurora-status-warning: var(--admin-color-warning, #fa8c16);
-  --aurora-status-error: var(--admin-color-error, #f5222d);
-  --aurora-accent-soft: var(--admin-color-primary-soft, rgba(124, 58, 237, 0.2));
-  background: var(--admin-color-bg-layout, #0f172a);
-  color: var(--admin-color-text-body, #dbeafe);
-}
-
-.theme-dark body,
-html:has(.theme-dark) body {
-  background: var(--admin-color-bg-layout, #0f172a);
-}
-
 .app-sider {
   position: sticky !important;
   top: 0;
@@ -247,7 +222,7 @@ html:has(.theme-dark) body {
   overflow: hidden;
   color: var(--tlaic-color-text-heading, var(--admin-color-text-heading));
   font-size: 13px;
-  font-weight: 720;
+  font-weight: 600;
   line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -323,7 +298,7 @@ html:has(.theme-dark) body {
   overflow: hidden;
   color: var(--tlaic-color-text-heading, var(--admin-color-text-heading));
   font-size: 14px;
-  font-weight: 760;
+  font-weight: 600;
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -445,7 +420,7 @@ html:has(.theme-dark) body {
 .sidebar-account-menu-item-copy strong {
   color: var(--tlaic-color-text-heading, var(--admin-color-text-heading));
   font-size: 13px;
-  font-weight: 720;
+  font-weight: 600;
   line-height: 1.3;
 }
 
@@ -496,10 +471,10 @@ html:has(.theme-dark) body {
 .panel,
 .metric-card {
   overflow: hidden;
-  background: var(--aurora-panel) !important;
-  border: 1px solid var(--aurora-border) !important;
-  border-radius: 8px;
-  box-shadow: 0 8px 22px rgba(16, 94, 145, 0.08);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .panel > .ant-card-head {
@@ -553,7 +528,7 @@ html:has(.theme-dark) body {
 
 .admin-brand-logo-fallback {
   font-size: 12px;
-  font-weight: 900;
+  font-weight: 600;
   line-height: 1;
 }
 
@@ -564,5 +539,5 @@ html:has(.theme-dark) body {
 
 .theme-dark footer {
   border-color: rgba(148, 163, 184, 0.18);
-  color: #94a3b8;
+  color: var(--tlaic-color-text-tertiary, #94a3b8);
 }

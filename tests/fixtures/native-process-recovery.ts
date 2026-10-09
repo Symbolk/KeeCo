@@ -1,0 +1,440 @@
+/** An actual child process: production PG persistence + ledger + AgentLoop.
+ * Only the external provider/tool and deterministic crash barriers are fixtures. */
+import { resolve } from 'node:path';
+import { loadConfig } from '@keeco/config';
+import { createPool } from '@keeco/storage';
+import { createPgSessionPersistencePlugin, PgRunLedgerPort } from '@keeco/plugin-platform';
+import {
+  AgentRunOrchestrator,
+  HarnessBootstrap,
+  registerReferenceComposer
+} from '@keeco/execution-plane';
+import {
+  createReferenceAssembly,
+  ReferenceMaterialChangedError,
+  type ModelClient
+} from '@keeco/agent-runtime';
+import { ModuleResolver } from '@keeco/harness';
+import { createUserMessage } from '@keeco/harness/runtime/types';
+import type { ToolRuntime } from '@keeco/harness/runtime/tools';
+
+export type CrashBoundary =
+  | 'none'
+  | 'prepared'
+  | 'entered'
+  | 'provider'
+  | 'model-finished'
+  | 'model-staged'
+  | 'response-repaired'
+  | 'model-consumed'
+  | 'tool-consumed'
+  | 'tool-repaired'
+  | 'tool-prepared'
+  | 'tool-receipt'
+  | 'model-receipt'
+  | 'failed-model-receipt'
+  | 'before-successor'
+  | 'successor'
+  | 'reference-revised';
+export interface NativeProcessScenario {
+  schema: string;
+  runId: string;
+  resume: boolean;
+  hasTool: boolean;
+  mixedTools?: boolean;
+  coordinateResponse?: boolean;
+  partialToolArguments?: boolean;
+  references: boolean;
+  denyReferenceAdoption?: boolean;
+  toolBehavior?: 'context-conclude' | 'context' | 'conclude' | 'fail' | 'deny' | 'schema' | 'post';
+  modelBehavior?: 'empty' | 'max-tokens' | 'max-tokens-first' | 'split';
+  stopBehavior?: 'steer' | 'fail';
+  boundary: CrashBoundary;
+}
+
+const scenario = JSON.parse(process.argv[2]!) as NativeProcessScenario;
+if (!/^nativecrash_[a-f0-9]+$/.test(scenario.schema))
+  throw new Error('Invalid isolated test schema');
+process.channel?.ref();
+const send = (message: Record<string, unknown>) =>
+  new Promise<void>((resolveSend, reject) => {
+    if (!process.send) return reject(new Error('IPC channel required'));
+    process.send({ ...message, pid: process.pid }, (error) =>
+      error ? reject(error) : resolveSend()
+    );
+  });
+const pause = async (boundary: CrashBoundary, callId?: string): Promise<never> => {
+  await send({ kind: 'paused', boundary, callId });
+  return new Promise<never>(() => {
+    /* Parent verifies the DB, then sends SIGKILL. */
+  });
+};
+
+const loaded = await loadConfig(resolve('.local/test-database.yaml'));
+if (!loaded.database) throw new Error('Integration database is not configured');
+const pool = createPool(
+  { ...loaded.database, schema: scenario.schema, maxConnections: 3 },
+  () => undefined
+);
+const ledger = new PgRunLedgerPort(pool);
+const bootstrap = new HarnessBootstrap({
+  role: 'api',
+  ownerId: `native-process-${process.pid}`,
+  sessionPersistence: createPgSessionPersistencePlugin({ pool })
+});
+const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
+const effects = async (kind: string) =>
+  Number(
+    (
+      await pool.query<{ count: string }>(
+        'SELECT count(*)::text AS count FROM native_crash_effects WHERE run_id=$1 AND kind=$2',
+        [scenario.runId, kind]
+      )
+    ).rows[0]!.count
+  );
+const effect = (kind: string, body: unknown) =>
+  pool.query('INSERT INTO native_crash_effects(run_id,pid,kind,body) VALUES($1,$2,$3,$4::jsonb)', [
+    scenario.runId,
+    process.pid,
+    kind,
+    JSON.stringify(body)
+  ]);
+
+const begin = ledger.beginDispatch.bind(ledger);
+ledger.beginDispatch = async (input) => {
+  if (scenario.boundary === 'tool-prepared' && input.kind === 'tool')
+    await pause('tool-prepared', input.callId);
+  if (scenario.boundary === 'before-successor' && input.continuedFrom)
+    await pause('before-successor', input.callId);
+  const result = await begin(input);
+  if (result.state === 'new' && input.deferModelEntry) {
+    if (scenario.boundary === 'prepared' && (!scenario.hasTool || (await effects('tool')) > 0))
+      await pause('prepared', input.callId);
+    if (scenario.boundary === 'successor' && input.continuedFrom)
+      await pause('successor', input.callId);
+  }
+  return result;
+};
+const enter = ledger.enterModelDispatch.bind(ledger);
+ledger.enterModelDispatch = async (input) => {
+  const entered = await enter(input);
+  if (entered && scenario.boundary === 'entered') await pause('entered', input.callId);
+  return entered;
+};
+const revise = ledger.replacePreparedModelInput.bind(ledger);
+ledger.replacePreparedModelInput = async (input) => {
+  const revised = await revise(input);
+  if (revised && scenario.boundary === 'reference-revised')
+    await pause('reference-revised', input.callId);
+  return revised;
+};
+const receipt = ledger.recordReceipt.bind(ledger);
+ledger.recordReceipt = async (record, result) => {
+  await receipt(record, result);
+  if (record.kind === 'tool' && scenario.boundary === 'tool-receipt')
+    await pause('tool-receipt', record.callId);
+  if (
+    record.kind === 'model' &&
+    ['model-receipt', 'failed-model-receipt'].includes(scenario.boundary)
+  )
+    await pause(scenario.boundary, record.callId);
+};
+
+const loadInputs = ledger.loadRunInputs.bind(ledger);
+ledger.loadRunInputs = async (runId) => {
+  if (scenario.boundary === 'response-repaired') {
+    const repaired = await pool.query(
+      "SELECT 1 FROM agent_session_events WHERE runtime_session_id=$1 AND event#>>'{data,receiptRecovery,version}'='native-model-receipt-v1' LIMIT 1",
+      [`session:${runId}`]
+    );
+    if (repaired.rowCount) await pause('response-repaired');
+  }
+  if (scenario.boundary === 'model-finished' || scenario.boundary === 'model-staged') {
+    const repaired = await pool.query(
+      "SELECT 1 FROM agent_session_events WHERE runtime_session_id=$1 AND event->>'type'='turn/end' AND event#>>'{data,reason,kind}'=$2 LIMIT 1",
+      [`session:${runId}`, scenario.boundary === 'model-finished' ? 'completed' : 'interrupted']
+    );
+    if (repaired.rowCount) await pause(scenario.boundary);
+  }
+  if (scenario.boundary === 'tool-repaired') {
+    const repaired = await pool.query(
+      "SELECT 1 FROM agent_session_events WHERE runtime_session_id=$1 AND event->>'type'='tool/result' LIMIT 1",
+      [`session:${runId}`]
+    );
+    if (repaired.rowCount) await pause('tool-repaired');
+  }
+  return loadInputs(runId);
+};
+
+try {
+  const generation = await bootstrap.mount({
+    role: 'api',
+    ownerId: `native-process-${process.pid}`,
+    publicationId: 'native-process-publication',
+    entries: [],
+    moduleResolver: new ModuleResolver({ mode: 'release' })
+  });
+  (generation.internalContext().get('tools') as ToolRuntime).register({
+    name: 'durable_probe',
+    description: 'Create one fixture artifact',
+    sideEffect: 'idempotent',
+    parameters: {
+      type: 'object',
+      additionalProperties: false,
+      ...(scenario.resume && scenario.toolBehavior === 'schema'
+        ? { description: 'changed contract' }
+        : {})
+    },
+    output: { schema: { type: 'null' }, render: () => [] },
+    execute: async (_args, exec) => {
+      await effect('tool', { version: 7, callId: exec.callId });
+      if (scenario.toolBehavior?.startsWith('context') || scenario.toolBehavior === 'post')
+        exec.deferContext(
+          createUserMessage({
+            source: { kind: 'tool', callId: exec.callId },
+            content: [{ type: 'text', text: 'Durable deferred tool context' }]
+          })
+        );
+      if (scenario.toolBehavior === 'conclude' || scenario.toolBehavior === 'context-conclude')
+        exec.concludeTurn();
+      if (scenario.toolBehavior === 'fail') throw new Error('Fixture tool failed');
+      return null;
+    }
+  });
+  if (scenario.modelBehavior === 'max-tokens-first')
+    generation.internalContext().on('agent/turn-stopping', async ({ agent }) => {
+      if ((await effects('model')) === 1 && !scenario.resume)
+        agent.steer(
+          createUserMessage({
+            source: { kind: 'tool-registry' },
+            content: [{ type: 'text', text: 'Continue after the output limit' }]
+          })
+        );
+    });
+  if (scenario.boundary === 'tool-consumed' || scenario.boundary === 'model-consumed')
+    generation.internalContext().on('agent/turn-stopping', async () => {
+      if (scenario.modelBehavior === 'max-tokens-first' && (await effects('tool')) === 0) return;
+      const sessions = generation
+        .internalContext()
+        .get('sessions') as import('@keeco/harness/runtime/session').SessionStore;
+      const session = sessions.get(
+        `session:${scenario.runId}` as import('@keeco/harness/runtime/session').SessionId
+      )!;
+      await sessions.flush(session);
+      await pause(scenario.boundary);
+    });
+  if (scenario.resume && scenario.stopBehavior)
+    generation.internalContext().on('agent/turn-stopping', async ({ agent }) => {
+      if (scenario.stopBehavior === 'fail') throw new Error('Fixture stop hook failed');
+      const existing = agent.session
+        .snapshotEvents()
+        .some(
+          (event) =>
+            event.type === 'agent/inbox/spliced' &&
+            event.data.inserted.some((message) =>
+              message.content.some(
+                (block) => block.type === 'text' && block.text === 'Durable stop-hook steering'
+              )
+            )
+        );
+      if (!existing)
+        agent.steer(
+          createUserMessage({
+            source: { kind: 'tool-registry' },
+            content: [{ type: 'text', text: 'Durable stop-hook steering' }]
+          })
+        );
+    });
+  if (scenario.resume && scenario.toolBehavior === 'deny')
+    generation.internalContext().on('tools/pre-execute', async () => ({
+      kind: 'deny',
+      reason: 'Fixture revoked tool access'
+    }));
+  if (scenario.toolBehavior === 'post')
+    generation.internalContext().on('tools/post-execute', async () => ({
+      kind: 'block',
+      feedback: [{ type: 'text', text: 'Fixture policy blocked tool output' }]
+    }));
+  if (scenario.references) {
+    const material = async () =>
+      (
+        await pool.query<{ content: string; revision: number }>(
+          'SELECT content,revision FROM native_crash_material WHERE run_id=$1',
+          [scenario.runId]
+        )
+      ).rows[0]!;
+    registerReferenceComposer(
+      generation.internalContext(),
+      {
+        assembleReferences: async (request) => {
+          const current = await material();
+          if (current.revision < 0) throw new Error('Fixture source authority revoked');
+          return createReferenceAssembly(request, [
+            { id: 'memory', version: `v${current.revision}`, content: current.content }
+          ]);
+        },
+        validateReferences: async (_request, assembly) => {
+          if (scenario.denyReferenceAdoption) throw new Error('Fixture adoption authority revoked');
+          const current = await material();
+          if (
+            assembly.references[0]?.version !== `v${current.revision}` ||
+            assembly.references[0]?.content !== current.content
+          )
+            throw new ReferenceMaterialChangedError('memory');
+        }
+      },
+      {
+        required: true,
+        requestFor: async (_context, signal) => ({ runId: scenario.runId, signal })
+      }
+    );
+  }
+  const client: ModelClient = {
+    id: 'native-process-provider',
+    generate: async (request) => {
+      await effect('model', { transcript: request.transcript });
+      if (scenario.boundary === 'provider') await pause('provider');
+      if (scenario.boundary === 'failed-model-receipt') throw new Error('Fixture provider failed');
+      if (scenario.coordinateResponse) {
+        return {
+          content: 'Fixture completed response',
+          toolCalls:
+            scenario.hasTool && (await effects('model')) === 1
+              ? [{ id: 'old-tool', name: 'durable_probe', arguments: '{}' }]
+              : [],
+          usage: { promptTokens: 3, completionTokens: 5, totalTokens: 8 }
+        };
+      }
+      if (scenario.mixedTools) {
+        const first = (await effects('model')) === 1;
+        const corrected = JSON.stringify(request.transcript).includes(
+          'Do not execute the remaining action'
+        );
+        return {
+          content: 'Fixture mixed batch',
+          toolCalls: first
+            ? ['confirmed-tool', 'remaining-tool'].map((id) => ({
+                id,
+                name: 'durable_probe',
+                arguments: '{}'
+              }))
+            : corrected || (await effects('tool')) >= 2
+              ? []
+              : Array.from({ length: 2 - (await effects('tool')) }, (_, index) => ({
+                  id: `resumed-tool-${index}`,
+                  name: 'durable_probe',
+                  arguments: '{}'
+                })),
+          usage: { promptTokens: 3, completionTokens: 5, totalTokens: 8 }
+        };
+      }
+      return {
+        content: scenario.modelBehavior === 'empty' ? '' : 'Fixture completed',
+        toolCalls:
+          scenario.hasTool &&
+          (await effects('tool')) === 0 &&
+          (scenario.modelBehavior !== 'max-tokens-first' || (await effects('model')) > 1)
+            ? [
+                {
+                  id: 'confirmed-tool',
+                  name: 'durable_probe',
+                  arguments: scenario.partialToolArguments ? '{"partial":' : '{}'
+                }
+              ]
+            : [],
+        usage: { promptTokens: 3, completionTokens: 5, totalTokens: 8 }
+      };
+    }
+  };
+  bootstrap.registerGovernedRoutes({
+    routes: { governed: { name: 'Fixture provider' } },
+    clientFor: () => client,
+    resolveInvocation: async (input) => {
+      const owner = await ledger.resolveRunForSession(input.sessionId!);
+      return owner
+        ? {
+            runId: owner.runId,
+            callId: input.callId,
+            attemptId: `attempt:${input.callId}`,
+            generation: 1,
+            bindingDigest: null,
+            principal: {
+              tenantId: owner.tenantId,
+              workspaceId: '',
+              subjectId: 'native-process-user',
+              subjectKind: 'user',
+              source: 'trusted-local'
+            },
+            modelIdentifier: null,
+            modelCatalogId: null,
+            modelSemanticDigest: null,
+            agentReleaseId: null,
+            tool: null
+          }
+        : null;
+    }
+  });
+  const selection = await orchestrator.selectOrCreate({
+    ownership: {
+      tenantId: 'native-process-tenant',
+      conversationId: 'native-process-conversation',
+      runId: scenario.runId,
+      runtimeSessionId: `session:${scenario.runId}`,
+      publicationId: 'native-process-publication',
+      generationId: generation.id,
+      createdAt: new Date().toISOString()
+    },
+    agentOptions: { provider: 'governed', model: 'fixture' },
+    resume: scenario.resume,
+    leaseMs: 1200
+  });
+  if (selection.path !== 'bridge')
+    throw new Error(`Unexpected legacy selection: ${selection.reason}`);
+  if (['max-tokens', 'max-tokens-first', 'split'].includes(scenario.modelBehavior ?? ''))
+    generation.internalContext().on('llm/stream', async function* (_options, next) {
+      for await (const chunk of next()) {
+        if (
+          chunk.type === 'finish' &&
+          (scenario.modelBehavior === 'max-tokens' ||
+            (scenario.modelBehavior === 'max-tokens-first' && (await effects('model')) === 1))
+        )
+          yield { ...chunk, reason: { kind: 'max-tokens' } };
+        else {
+          if (chunk.type === 'finish' && scenario.modelBehavior === 'split') {
+            yield { type: 'block-start', index: 70, blockType: 'reasoning' };
+            yield {
+              type: 'block-end',
+              index: 70,
+              block: { type: 'reasoning', text: 'Fixture reasoning' }
+            };
+            yield { type: 'block-start', index: 71, blockType: 'text' };
+            yield {
+              type: 'block-end',
+              index: 71,
+              block: { type: 'text', text: 'Second text block' }
+            };
+          }
+          yield chunk;
+        }
+      }
+    });
+  if (!scenario.resume)
+    await orchestrator.deliver(
+      scenario.runId,
+      'original',
+      'Keep the original goal; preserve the source'
+    );
+  await selection.run.whenIdle();
+  const settlement = await ledger.settleBridgedRun(scenario.runId, {
+    output: null,
+    writerFence: selection.run.ownership.writerFence
+  });
+  await send({ kind: 'done', settlement });
+} catch (error) {
+  await send({ kind: 'refused', error: String(error) });
+} finally {
+  await orchestrator.dispose();
+  await bootstrap.close();
+  await pool.end();
+  process.disconnect?.();
+}

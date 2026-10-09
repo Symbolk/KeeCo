@@ -181,10 +181,9 @@
 .coding-agent-usage-grid span {
   display: grid;
   gap: 6px;
-  padding: 14px;
-  background: var(--coding-agent-card-bg);
-  border: 1px solid var(--coding-agent-border);
-  border-radius: var(--app-card-radius);
+  padding: 12px 0;
+  background: transparent;
+  border: 0;
 }
 
 .coding-agent-usage-grid small {
@@ -201,6 +200,16 @@
   color: var(--app-heading);
 }
 
+.coding-agent-config-card {
+  display: grid;
+  gap: 24px;
+}
+.coding-agent-config-card h1 {
+  margin: 0;
+  color: var(--app-heading);
+  font-size: var(--tlaic-page-title-size, 24px);
+  font-weight: 600;
+}
 .coding-agent-config-card,
 .coding-agent-docs-card {
   width: 100%;
@@ -213,7 +222,6 @@
   scroll-margin-top: 16px;
 }
 
-.coding-agent-config-card .ant-card-body,
 .coding-agent-docs-card .ant-card-body {
   display: grid;
   gap: 16px;
@@ -237,7 +245,7 @@
   gap: 8px;
   color: var(--app-heading);
   font-size: 16px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .coding-agent-config-head p {
@@ -250,8 +258,7 @@
   display: grid;
   gap: 14px;
   min-width: 0;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--app-border-soft);
+  padding-bottom: 0;
 }
 
 .coding-agent-key-table-head {
@@ -283,11 +290,11 @@
 }
 
 .coding-agent-page .maas-action-primary {
-  font-weight: 780;
+  font-weight: 600;
 }
 
 .coding-agent-page .maas-action-primary:not(:disabled) {
-  color: var(--app-surface) !important;
+  color: #fff !important;
   background: var(--app-primary) !important;
   border-color: transparent !important;
 }
@@ -349,10 +356,10 @@
   grid-template-columns: minmax(0, 1fr) minmax(0, 0.58fr);
   align-items: center;
   gap: 16px;
-  padding: 14px;
-  background: var(--coding-agent-soft-bg);
-  border: 1px solid var(--coding-agent-border);
-  border-radius: var(--app-card-radius);
+  padding: 20px 0;
+  background: transparent;
+  border: 0;
+  border-top: 1px solid var(--coding-agent-border);
 }
 
 .coding-agent-usage-panel strong {
@@ -461,7 +468,7 @@
 .coding-agent-doc-kicker {
   color: var(--app-primary);
   font-size: 12px;
-  font-weight: 780;
+  font-weight: 600;
 }
 
 .coding-agent-doc-model-alert {
@@ -490,7 +497,7 @@
 
 .coding-agent-doc-toolbar span {
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .coding-agent-doc-markdown {

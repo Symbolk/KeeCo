@@ -16,6 +16,7 @@ export interface BrandingAssetCropUploadProps {
   accept: string;
   labels: BrandingCropLabels;
   children: ReactElement;
+  disabled?: boolean;
   beforeUpload: NonNullable<UploadProps['beforeUpload']>;
 }
 
@@ -71,6 +72,7 @@ export function BrandingAssetCropUpload({
   accept,
   labels,
   children,
+  disabled = false,
   beforeUpload
 }: BrandingAssetCropUploadProps) {
   const crop = cropConfigForSlot(slot);
@@ -94,7 +96,7 @@ export function BrandingAssetCropUpload({
       modalWidth="min(92vw, 640px)"
       beforeCrop={(file) => !shouldSkipCrop(file as File)}
     >
-      <Upload accept={accept} showUploadList={false} beforeUpload={beforeUpload}>
+      <Upload accept={accept} showUploadList={false} beforeUpload={beforeUpload} disabled={disabled}>
         {children}
       </Upload>
     </ImgCrop>

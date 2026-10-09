@@ -60,6 +60,7 @@ import {
   type DeveloperMessage,
   type LlmFailure,
   type Message,
+  type MessageId,
   type SystemMessage,
   type SystemPromptUpdate,
   type TokenUsage,
@@ -417,6 +418,12 @@ export interface SessionEventMap {
     message: AssistantMessage;
     /** Exact timed model stream, compacted without joining delta boundaries. */
     stream: AssistantStreamRecord[];
+    /** Reconstructed from a committed response, not a new upstream stream. */
+    receiptRecovery?: {
+      version: 'native-model-receipt-v1';
+      callId: string;
+      requestDigest: string;
+    };
     usage?: TokenUsage;
     interrupted?: true;
   };
@@ -452,6 +459,20 @@ export interface SessionEventMap {
      */
     error?: { name: string; code: string; reason?: string };
     meta?: JsonValue;
+    /** Final policy outcome, outside model content. A continuation is safe only
+     * after all listed contexts have also reached the durable inbox/history. */
+    continuation?: {
+      version: 'native-tool-consumption-v1';
+      contextIds: MessageId[];
+      concludesTurn: boolean;
+    };
+    /** Fenced recovery proved no durable dispatch for this model declaration.
+     * This records non-execution, never a successful effect or tool receipt. */
+    notDispatched?: {
+      version: 'native-unstarted-tool-v1';
+      modelCallId: string;
+      requestDigest: string;
+    };
   };
   /**
    * Full header for the next request, appended inside its step before dispatch.
@@ -845,6 +866,22 @@ function validateSessionEventData(event: EventDataLike, subject: string): void {
       }
     }
   }
+  if (
+    event.type === 'assistant/message' &&
+    isRecord(data) &&
+    data['receiptRecovery'] !== undefined
+  ) {
+    const recovery = data['receiptRecovery'];
+    if (
+      !isRecord(recovery) ||
+      recovery['version'] !== 'native-model-receipt-v1' ||
+      typeof recovery['callId'] !== 'string' ||
+      !recovery['callId'] ||
+      typeof recovery['requestDigest'] !== 'string' ||
+      !/^sha256:[a-f0-9]{64}$/.test(recovery['requestDigest'])
+    )
+      throw new Error(`${subject} has invalid model receipt recovery metadata`);
+  }
   if (event.type === 'request/header') {
     if (!isRecord(data)) throw new Error(`${subject} data must be an object`);
     const header = data['header'];
@@ -858,6 +895,41 @@ function validateSessionEventData(event: EventDataLike, subject: string): void {
       throw new Error(`${subject} must omit empty adapterDefaults`);
   } else if (event.type === 'tool/result') {
     if (!isRecord(data)) throw new Error(`${subject} data must be an object`);
+    const continuation = data['continuation'];
+    const notDispatched = data['notDispatched'];
+    if (notDispatched !== undefined) {
+      const message = data['message'];
+      const error = data['error'];
+      if (
+        !isRecord(notDispatched) ||
+        notDispatched['version'] !== 'native-unstarted-tool-v1' ||
+        typeof notDispatched['modelCallId'] !== 'string' ||
+        !notDispatched['modelCallId'] ||
+        typeof notDispatched['requestDigest'] !== 'string' ||
+        !/^sha256:[a-f0-9]{64}$/.test(notDispatched['requestDigest']) ||
+        !isRecord(message) ||
+        message['isError'] !== true ||
+        !isRecord(error) ||
+        error['code'] !== 'TOOL_NOT_STARTED' ||
+        !isRecord(continuation) ||
+        continuation['concludesTurn'] !== false ||
+        !Array.isArray(continuation['contextIds']) ||
+        continuation['contextIds'].length !== 0
+      )
+        throw new Error(`${subject} has invalid non-dispatch evidence`);
+    }
+    if (continuation !== undefined) {
+      const message = data['message'];
+      if (
+        !isRecord(continuation) ||
+        continuation['version'] !== 'native-tool-consumption-v1' ||
+        typeof continuation['concludesTurn'] !== 'boolean' ||
+        !Array.isArray(continuation['contextIds']) ||
+        !continuation['contextIds'].every((id) => typeof id === 'string' && id.length > 0) ||
+        (continuation['concludesTurn'] && (!isRecord(message) || message['isError'] !== false))
+      )
+        throw new Error(`${subject} has invalid tool continuation metadata`);
+    }
     if (data['error'] === undefined) return;
     const message = data['message'];
     if (!isRecord(message) || message['isError'] !== true)

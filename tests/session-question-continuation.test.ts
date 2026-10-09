@@ -101,6 +101,7 @@ async function fixture(omitRunId = false) {
         sessionId: 'session',
         sourceInputSeq: 1,
         answeringInputSeq: 1,
+        sections: [],
         executionOptions: {
           approvalMode: 'on_demand',
           thinkingEffort: 'high',
@@ -195,6 +196,45 @@ async function fixture(omitRunId = false) {
 }
 
 describe('question continuation preserves the original capability ceiling', () => {
+  it('seals exact question ancestry in the submitted Run but not in an independent request', async () => {
+    const h = await fixture();
+    const submit = vi.spyOn(h.runs, 'submit').mockImplementation(async (_request, context) => ({
+      outcome: 'created',
+      run: {
+        ...h.source(),
+        id: 'continued',
+        createdAt: new Date(),
+        input: { ...h.source().input, sessionContext: context!.sessionContext }
+      } as RunRecord
+    }));
+    await h.answer();
+    expect((await h.realPort.submitRun(h.submitted[0]!)).outcome).toBe('created');
+    expect(submit.mock.calls[0]![1]!.sessionContext).toMatchObject({ continuationRunId: 'source' });
+    const actor = {
+      type: 'human' as const,
+      id: 'owner',
+      authorityCeiling: { ...scope, executionBinding: h.sealed }
+    };
+    const draft = await h.admission.createDraft(scope.tenantId, 'owner', 60000, new Date());
+    const accepted = await h.admission.accept({
+      ...scope,
+      actor,
+      sessionId: 'session',
+      submissionToken: draft.submissionToken,
+      payloadDigest: 'new',
+      kind: 'advance',
+      content: { text: 'new request' },
+      now: new Date()
+    });
+    if (accepted.outcome !== 'accepted') throw new Error('missing input');
+    await h.realPort.submitRun({
+      ...h.submitted[0]!,
+      inputId: accepted.inputId,
+      actor,
+      prompt: 'new request'
+    });
+    expect(submit.mock.calls[1]![1]!.sessionContext).not.toHaveProperty('continuationRunId');
+  });
   it('inherits all sealed execution options when resuming an answered question', async () => {
     const h = await fixture();
     expect(await h.answer()).toMatchObject({ outcome: 'answered' });

@@ -1,25 +1,12 @@
+import { useQuery } from '@tanstack/react-query';
+import { scopedMemoryApi } from '../../shared/api/scopedMemory';
+import { scopedMemorySections } from '../pages/memory/MemoryPage';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import {
-  BookOpen,
-  Users,
-  Brain,
-  LockKeyhole,
-  Globe,
-  Archive,
-  CalendarClock,
-  CirclePause,
-  History,
-  ListTodo
-} from 'lucide-react';
+import { BookOpen, Users, CalendarClock, CirclePause, History, ListTodo } from 'lucide-react';
 import type { KnowledgeBase } from '@tlaic/shared/api';
 import { useAuth } from '@tlaic/shared/auth';
-import {
-  useKnowledgeBases,
-  useSelfCoreMemory,
-  useAutomationTasks,
-  useAutomationRuns
-} from '@tlaic/shared/hooks';
+import { useKnowledgeBases, useAutomationTasks, useAutomationRuns } from '@tlaic/shared/hooks';
 import { ResourceExplorer, ExplorerLayoutSwitch, type ExplorerSection } from './ResourceExplorer';
 import { ApplicationIcon } from './applications';
 import { QueryMessage } from './WorkspacePanelPrimitives';
@@ -29,14 +16,8 @@ export const knowledgeSections: ExplorerSection<'self' | 'tenant'>[] = [
   { value: 'self', label: '我的知识库', icon: BookOpen },
   { value: 'tenant', label: '团队知识库', icon: Users }
 ];
-export type MemorySection = 'text' | 'private' | 'team' | 'tenant' | 'archive';
-export const memorySections: ExplorerSection<MemorySection>[] = [
-  { value: 'text', label: '个人公开记忆', icon: Brain },
-  { value: 'private', label: '隐私记忆', icon: LockKeyhole },
-  { value: 'team', label: '所属团队记忆', icon: Users },
-  { value: 'tenant', label: '全局记忆', icon: Globe },
-  { value: 'archive', label: '导入与浏览', icon: Archive }
-];
+export type MemorySection = 'global' | 'team' | 'personal' | 'agent';
+export const memorySections = scopedMemorySections;
 export type AutomationSection = 'all' | 'enabled' | 'paused' | 'runs';
 export const automationSections: ExplorerSection<AutomationSection>[] = [
   { value: 'all', label: '全部任务', icon: ListTodo },
@@ -139,49 +120,47 @@ export function CompactMemoryPanel({
   onLocationChange: (href: string) => void;
 }) {
   const signedIn = useAuth().status === 'authenticated';
-  const [section, setSection] = useState<MemorySection>('text');
-  const query = useSelfCoreMemory({ enabled: signedIn, retry: false });
-  const data = query.data;
-  const text =
-    section === 'text' || section === 'private'
-      ? data?.user[section]
-      : section === 'team'
-        ? data?.teams.map((team) => `${team.label || '团队'}\n${team.text}`).join('\n\n')
-        : data?.tenant.text;
-  const href = memorySectionHref(section);
+  const [section, setSection] = useState<'global' | 'team' | 'personal' | 'agent'>('personal');
+  const scopes = useQuery({
+    queryKey: ['memory-scopes'],
+    queryFn: scopedMemoryApi.scopes,
+    enabled: signedIn
+  });
+  const scope = scopes.data?.find((item) => item.kind === section);
+  const records = useQuery({
+    queryKey: ['memory-records', section, scope?.id],
+    queryFn: () => scopedMemoryApi.list(scope!),
+    enabled: signedIn && Boolean(scope)
+  });
+  const href = '/memory/personal?section=' + section;
   useEffect(() => onLocationChange(href), [href, onLocationChange]);
   return (
     <ResourceExplorer
       compact
       title="记忆"
       section={section}
-      sections={memorySections.filter((item) => item.value !== 'archive')}
+      sections={scopedMemorySections}
       onChange={setSection}
-      footer={
-        <>
-          <span>
-            {section === 'private'
-              ? '仅自己可见'
-              : section === 'text'
-                ? '在对话中使用'
-                : '共享 · 只读'}
-          </span>
-          <Link to={href}>
-            {section === 'text' || section === 'private' ? '编辑记忆' : '查看全部'}
-          </Link>
-        </>
-      }
+      footer={<Link to={href}>管理记忆</Link>}
     >
       <QueryMessage
         signedIn={signedIn}
-        loading={query.isLoading}
-        error={query.error}
-        retry={query.refetch}
-        count={text?.trim() ? 1 : 0}
+        loading={scopes.isLoading || records.isFetching}
+        error={scopes.error ?? records.error}
+        retry={() => {
+          void scopes.refetch();
+          void records.refetch();
+        }}
+        count={records.data?.length ?? 0}
         empty="值得记住的事，留在这里"
       >
         <div className="compact-memory-preview">
-          <p>{text}</p>
+          {records.data?.map((record) => (
+            <div key={record.id}>
+              <strong>{record.title}</strong>
+              <p>{record.body}</p>
+            </div>
+          ))}
         </div>
       </QueryMessage>
     </ResourceExplorer>

@@ -55,7 +55,7 @@
 
 .market-plugin-avatar-plugin {
   color: var(--app-runtime, #13c2c2);
-  background: color-mix(in srgb, var(--app-runtime, #13c2c2) 12%, #ffffff);
+  background: color-mix(in srgb, var(--app-runtime, #13c2c2) 12%, var(--tlaic-color-bg-container, #ffffff));
 }
 
 .market-plugin-copy {

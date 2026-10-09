@@ -17,11 +17,6 @@ import {
   memoryConfigSchema,
   type MemoryPluginDeps
 } from '@keeco/memory';
-import {
-  createMemoryWorkbenchPlugin,
-  memoryWorkbenchConfigSchema,
-  type MemoryWorkbenchServicePluginDeps
-} from '@keeco/memory-workbench';
 import { GovernedGatewayKeyServiceHost } from '@keeco/model-gateway';
 import { monitorPlugin } from '@keeco/monitor';
 import { createOfficePlugin, type OfficePluginOptions } from '@keeco/office';
@@ -72,16 +67,6 @@ export function memoryRegistration(deps: MemoryPluginDeps): PluginRegistration {
     name: '@keeco/memory',
     plugin: createMemoryPlugin(deps),
     config: memoryConfigSchema.parse({})
-  };
-}
-
-export function memoryWorkbenchRegistration(
-  deps: MemoryWorkbenchServicePluginDeps
-): PluginRegistration {
-  return {
-    name: '@keeco/memory-workbench',
-    plugin: createMemoryWorkbenchPlugin(deps),
-    config: memoryWorkbenchConfigSchema.parse({})
   };
 }
 

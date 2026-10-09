@@ -2,7 +2,6 @@ import {
   Alert,
   App,
   Button,
-  Card,
   Form,
   Input,
   InputNumber,
@@ -14,8 +13,8 @@ import {
   Tag,
   Typography
 } from 'antd';
-import { Globe, Save, Shield } from 'lucide-react';
-import { useEffect, useMemo } from 'react';
+import { Globe, Save } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   type AuditEntry,
   type WebSearchProviderKind,
@@ -29,10 +28,10 @@ import {
   useWebSearchOverview,
   useWebSearchPolicy
 } from '@tlaic/shared/hooks';
-import { QueryState } from '@tlaic/shared/ui';
+import { ProPageContainer, QueryState } from '@tlaic/shared/ui';
 import { auditPayloadSummary } from '../shared/auditDisplay';
 
-const { Text, Paragraph } = Typography;
+const { Text } = Typography;
 const { TextArea } = Input;
 
 interface PolicyFormValues {
@@ -73,6 +72,7 @@ function toFormValues(policy: WebSearchTenantPolicy): PolicyFormValues {
 export default function WebSearchPolicyPage() {
   const { message } = App.useApp();
   const canManage = useCan('websearch.manage');
+  const [activeTab, setActiveTab] = useState('policy');
   const [form] = Form.useForm<PolicyFormValues>();
   const policyQuery = useWebSearchPolicy();
   const overviewQuery = useWebSearchOverview();
@@ -126,27 +126,30 @@ export default function WebSearchPolicyPage() {
         'message' in err &&
         typeof (err as { message: unknown }).message === 'string'
           ? (err as { message: string }).message
-          : '保存失败，请确认 Admin 已用 VITE_API_BASE_URL=http://127.0.0.1:18080 启动';
+          : '保存失败，请稍后重试';
       message.error(msg);
     }
   };
 
   return (
-    <Space orientation="vertical" size="middle" style={{ width: '100%' }}>
-      <Card className="panel">
-        <Space align="start">
-          <Shield size={22} />
-          <div>
-            <Typography.Title level={4} style={{ margin: 0 }}>
-              WebSearch 网关
-            </Typography.Title>
-            <Paragraph type="secondary" style={{ marginBottom: 0 }}>
-              管理出站搜索与抓取的安全策略、速率限制、搜索供应商与 SIEM 联动。
-            </Paragraph>
-          </div>
-        </Space>
-      </Card>
-
+    <ProPageContainer
+      surface="admin"
+      extra={
+        activeTab === 'policy' ? (
+          <RequirePermission perm="websearch.manage" fallback={null}>
+            <Button
+              type="primary"
+              icon={<Save size={16} />}
+              disabled={!policy}
+              loading={updatePolicy.isPending}
+              onClick={() => void onSave()}
+            >
+              保存策略
+            </Button>
+          </RequirePermission>
+        ) : undefined
+      }
+    >
       {!canManage ? (
         <Alert
           type="info"
@@ -156,12 +159,14 @@ export default function WebSearchPolicyPage() {
       ) : null}
 
       <Tabs
+        activeKey={activeTab}
+        onChange={setActiveTab}
         items={[
           {
             key: 'policy',
             label: '策略配置',
             children: (
-              <Card className="panel">
+              <section aria-label="策略配置">
                 <QueryState
                   isLoading={policyQuery.isLoading}
                   error={policyQuery.error}
@@ -172,7 +177,7 @@ export default function WebSearchPolicyPage() {
                 >
                   {(loaded) => (
                     <>
-                      <Form form={form} layout="vertical" disabled={!canManage}>
+                      <Form form={form} layout="vertical" disabled={!canManage} style={{ maxWidth: 840 }}>
                         <Typography.Title level={5}>地址 ACL</Typography.Title>
                         <Form.Item
                           name="internetBlacklist"
@@ -265,29 +270,17 @@ export default function WebSearchPolicyPage() {
                           />
                         </Form.Item>
                       </Form>
-                      <RequirePermission perm="websearch.manage" fallback={null}>
-                        <Button
-                          type="primary"
-                          htmlType="button"
-                          icon={<Save size={16} />}
-                          loading={updatePolicy.isPending}
-                          onClick={() => void onSave()}
-                          style={{ marginTop: 8 }}
-                        >
-                          保存策略
-                        </Button>
-                      </RequirePermission>
                     </>
                   )}
                 </QueryState>
-              </Card>
+              </section>
             )
           },
           {
             key: 'modules',
             label: '安全模块',
             children: (
-              <Card className="panel" title="已启用安全链路">
+              <section aria-label="已启用安全链路">
                 <QueryState
                   isLoading={overviewQuery.isLoading}
                   error={overviewQuery.error}
@@ -326,14 +319,14 @@ export default function WebSearchPolicyPage() {
                     />
                   )}
                 </QueryState>
-              </Card>
+              </section>
             )
           },
           {
             key: 'audit',
             label: 'WebSearch 审计',
             children: (
-              <Card className="panel" title="最近 WebSearch 事件">
+              <section aria-label="最近 WebSearch 事件">
                 <QueryState
                   isLoading={auditQuery.isLoading}
                   error={auditQuery.error}
@@ -377,11 +370,11 @@ export default function WebSearchPolicyPage() {
                     />
                   )}
                 </QueryState>
-              </Card>
+              </section>
             )
           }
         ]}
       />
-    </Space>
+    </ProPageContainer>
   );
 }

@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 24 — legacy collaboration rename, LIVE STACK.
 //
 // Batch 23 left POST /api/self/v1/collaborations/rename as an honest 503

@@ -18,6 +18,7 @@ import {
   modelUpdateSchema,
   paginationQuery,
   preferenceUpdateSchema,
+  personalModelConnectionCheckSchema,
   providerCreateSchema,
   providerUpdateSchema
 } from '@keeco/model-gateway';
@@ -461,6 +462,19 @@ export function registerModelCatalogRoutes(
     '/api/v1/model-providers/protocol-checks',
     { preValidation: mapCatalogQuery() },
     onGETModelProvidersProtocolChecks
+  );
+
+  app.post(
+    '/api/self/v1/maas/providers/test-connection',
+    { preValidation: mapCatalogQuery({ scope: 'own' }) },
+    async (request, reply) => {
+      const who = await actor(request);
+      const body = parseBody(personalModelConnectionCheckSchema, request, reply);
+      if (!body) return reply;
+      return handle(request, reply, async () => ({
+        data: await service.checkProtocol(who, body.providerId, body.protocol, body.upstreamModelId)
+      }));
+    }
   );
 
   // ---- /api/v1/models (tenant admin, platform catalog) ----

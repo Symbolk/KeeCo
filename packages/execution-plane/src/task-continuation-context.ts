@@ -1,0 +1,168 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { Pool } from 'pg';
+import type { AgentContextContributor } from '@keeco/agent-context';
+import {
+  projectTaskContinuation,
+  type AgentReferenceRequest,
+  type RunStore,
+  type WorkingRunIdentity,
+  type RunWorkingSnapshot
+} from '@keeco/agent-runtime';
+
+export interface TaskContinuationAccess {
+  /** Destination audience and source visibility, independent of task lineage. */
+  resolveOwner(run: WorkingRunIdentity): Promise<string | null>;
+}
+type Source = Pick<RunStore, 'getWorkingIdentity' | 'getWorkingSnapshot' | 'revalidateSessionRun'>;
+
+/** First personal closure: automation provenance is retained, and only sealed mainline continuations qualify. */
+export class PgPersonalTaskContinuationAccess implements TaskContinuationAccess {
+  constructor(private readonly pool: Pool) {}
+  async resolveOwner(run: WorkingRunIdentity) {
+    const principal = run.input.principal;
+    const context = run.input.sessionContext;
+    if (
+      !principal ||
+      principal.subject.kind !== 'user' ||
+      principal.delegatedBy ||
+      run.input.context ||
+      !context ||
+      context.parentRunId ||
+      !['http-session', 'ws-session', 'automation'].includes(principal.source) ||
+      (principal.source === 'automation' && !context.continuationRunId) ||
+      !Number.isSafeInteger(context.sourceInputSeq) ||
+      context.sourceInputSeq < 0
+    )
+      return null;
+    const result = await this.pool.query<{ account_id: string }>(
+      `SELECT a.id AS account_id FROM identity_accounts a
+       JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
+       JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
+       JOIN identity_tenants t ON t.id=u.tenant_id AND t.kind='personal' AND t.status='active'
+       JOIN sessions s ON s.id=$3 AND s.tenant_id=t.id AND s.workspace_id=$4
+         AND s.owner_type='human' AND s.owner_id=u.id AND s.lifecycle='open'
+       WHERE a.status='active' AND a.authentication_mode='account' AND t.id=$1 AND u.id=$2
+       AND NOT EXISTS (SELECT 1 FROM identity_users other WHERE other.tenant_id=t.id AND other.id<>u.id)
+       AND EXISTS (SELECT 1 FROM session_memberships sm WHERE sm.session_id=s.id AND sm.tenant_id=t.id
+         AND sm.principal_type='human' AND sm.principal_id=u.id AND sm.role='owner' AND sm.status='active'
+         AND (sm.history_grant OR COALESCE(sm.history_from_input_seq,s.next_input_seq)<=$5))
+       AND NOT EXISTS (SELECT 1 FROM session_memberships sm WHERE sm.session_id=s.id AND sm.status='active'
+         AND (sm.principal_type<>'human' OR sm.principal_id<>u.id))`,
+      [
+        run.tenantId,
+        principal.subject.id,
+        context.sessionId,
+        run.workspaceId,
+        context.sourceInputSeq
+      ]
+    );
+    return result.rows.length === 1 ? result.rows[0]!.account_id : null;
+  }
+}
+
+export function taskContinuationContributor(options: {
+  source: Source;
+  access: TaskContinuationAccess;
+}): AgentContextContributor {
+  const read = async (request: AgentReferenceRequest) => {
+    if (!request.principal) return null;
+    const { source, access } = options;
+    if (!source.getWorkingIdentity || !source.getWorkingSnapshot)
+      throw new Error('task_continuation_source_unavailable');
+    const destination = await source.getWorkingIdentity(request.runId);
+    const context = destination?.input.sessionContext;
+    if (!context?.continuationRunId) return null;
+    const assertRun = async (run: WorkingRunIdentity | null) => {
+      request.signal?.throwIfAborted();
+      if (
+        !run ||
+        !run.input.principal ||
+        !isDeepStrictEqual(run.input.principal, run.binding?.principal) ||
+        run.tenantId !== request.scope?.tenantId ||
+        run.workspaceId !== request.scope?.workspaceId ||
+        run.input.principal.tenantId !== run.tenantId ||
+        run.input.principal.workspaceId !== run.workspaceId ||
+        !isDeepStrictEqual(run.input.principal.subject, request.principal!.subject) ||
+        run.input.sessionContext?.sessionId !== request.sessionId ||
+        run.input.sessionContext?.parentRunId ||
+        !Number.isSafeInteger(run.input.sessionContext?.sourceInputSeq) ||
+        run.input.sessionContext!.sourceInputSeq < 0 ||
+        run.input.context ||
+        !['legacy', 'harness'].includes(run.executionKind ?? 'legacy') ||
+        !(await source.revalidateSessionRun?.(run.id))?.ok
+      )
+        throw new Error('task_continuation_access_denied');
+      return run;
+    };
+    await assertRun(destination);
+    if (
+      !destination ||
+      destination.id !== request.runId ||
+      destination.status !== 'running' ||
+      !isDeepStrictEqual(destination.input.principal, request.principal) ||
+      !isDeepStrictEqual(destination.input.context, request.reference)
+    )
+      throw new Error('task_continuation_access_denied');
+    const owner = await access.resolveOwner(destination);
+    if (!owner) return null; // Enterprise/shared destinations retain their existing full context.
+    const snapshots: RunWorkingSnapshot[] = [];
+    const seen = new Set([destination.id]);
+    let child = destination;
+    for (;;) {
+      const id = child.input.sessionContext?.continuationRunId;
+      if (!id) break;
+      if (typeof id !== 'string' || !id.trim() || seen.has(id))
+        throw new Error('task_continuation_lineage_invalid');
+      seen.add(id);
+      const run = await assertRun(await source.getWorkingIdentity(id));
+      const prior = run.input.sessionContext!;
+      const next = child.input.sessionContext!;
+      if (
+        run.id !== id ||
+        !['succeeded', 'failed', 'canceled'].includes(run.status) ||
+        !Number.isSafeInteger(prior.answeringInputSeq) ||
+        !Number.isSafeInteger(next.answeringInputSeq) ||
+        prior.answeringInputSeq! >= next.answeringInputSeq! ||
+        prior.answeringInputSeq! < 1 ||
+        !Number.isSafeInteger(prior.sourceInputSeq) ||
+        prior.sourceInputSeq < context.sourceInputSeq ||
+        (await access.resolveOwner(run)) !== owner
+      )
+        throw new Error('task_continuation_access_denied');
+      const snapshot = await source.getWorkingSnapshot(id);
+      if (!snapshot || !isDeepStrictEqual(snapshot.run, run))
+        throw new Error('task_continuation_changed');
+      snapshots.push(snapshot);
+      child = run;
+    }
+    // Final checks include call facts: a terminal Run can still gain a reconciled receipt.
+    for (const snapshot of snapshots) {
+      const fresh = await source.getWorkingSnapshot(snapshot.run.id);
+      if (!fresh || !isDeepStrictEqual(fresh, snapshot))
+        throw new Error('task_continuation_changed');
+      await assertRun(fresh.run);
+      if ((await access.resolveOwner(fresh.run)) !== owner)
+        throw new Error('task_continuation_access_denied');
+    }
+    const after = await assertRun(await source.getWorkingIdentity(destination.id));
+    if (!isDeepStrictEqual(after, destination) || (await access.resolveOwner(after)) !== owner)
+      throw new Error('task_continuation_changed');
+    request.signal?.throwIfAborted();
+    return JSON.stringify(projectTaskContinuation(snapshots.reverse()));
+  };
+  return {
+    id: 'keeco.task-continuation',
+    version: '2',
+    order: -210,
+    contribute: read,
+    async validate(request, content) {
+      if (((await read(request)) ?? '') !== content) throw new Error('task_continuation_changed');
+    }
+  };
+}
+export function createPgTaskContinuationContributor(pool: Pool, source: Source) {
+  return taskContinuationContributor({
+    source,
+    access: new PgPersonalTaskContinuationAccess(pool)
+  });
+}

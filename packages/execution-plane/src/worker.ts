@@ -1,3 +1,5 @@
+import { PgCoreMemoryProvider } from './core-memory-provider.js';
+import { scopedMemoryLineageGuard } from './scoped-memory-lineage.js';
 import { createSessionAgentResolver } from './session-agent-resolver.js';
 import { createBudgetPlugin, type BudgetHost } from './budget-plugin.js';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
@@ -12,11 +14,34 @@ import { NativeAutomationExecution } from './automation.js';
 import {
   agentContextConfigSchema,
   agentContextPlugin,
+  workingSetStrategy,
   type AgentContextService
 } from '@keeco/agent-context';
+import {
+  nativeReferenceRequest,
+  nativeSessionHistoryContext,
+  type NativeSessionHistoryContext
+} from './harness/context.js';
 import { agentMemoryContributor } from './agent-memory-context.js';
+import { coreMemoryInputGuard, withCoreMemoryEvidence } from './core-memory-input.js';
+import { createPgOfficeWorkingResourceContributor } from './office-working-context.js';
+import { taskWorkingStateContributor } from './task-working-context.js';
+import { PgWorkingCheckpointStore } from '@keeco/agent-runtime';
+import { createPgTaskContinuationContributor } from './task-continuation-context.js';
+import { SessionEvidenceReader } from './session-evidence.js';
+import { officeRunEvidenceAuthorizer } from './office-run-evidence.js';
+import { officeCurrentRunStrategy } from './office-current-run-context.js';
+import { officeCombinedStrategy } from './office-combined-context.js';
+import { nativeCurrentRunContext } from './harness/current-context.js';
+import { PgSessionModelMessages } from './session-messages.js';
+import {
+  officeEvidenceAuthorizer,
+  officeHistoryStrategy,
+  officeHistoryInspectionStrategy,
+  officeHistoryFactsStrategy
+} from './office-history-context.js';
+import { PgRunLedgerPort } from '@keeco/plugin-platform';
 import { PgCollaborationLegacyReader } from './collaboration-legacy-reader.js';
-import { createWorkerMemory } from './worker-memory.js';
 import { createNativeAgentToolsPlugin } from './native-agent-tools.js';
 import { createAgentDriverPlugin, createAgentLoopPlugin } from './agent-run-plugin.js';
 import {
@@ -95,6 +120,7 @@ import {
   PgModelCatalogStore,
   ProviderCredentialResolver,
   TenantScopeModelAccessPolicy,
+  createAssemblyModelCapacity,
   type ModelCatalogStore,
   type ModelPrincipal,
   type ProviderRecord
@@ -234,6 +260,7 @@ export interface ProvidedWorkerCapabilities {
     bind(refs: {
       session?: import('./native-agent-tools.js').NativeSessionCapabilities | null;
       memory?: unknown;
+      memoryCommands?: unknown;
       instructions?: unknown;
       web?: Pick<WebSearchService, 'search' | 'fetch'> | null;
     }): void;
@@ -241,6 +268,8 @@ export interface ProvidedWorkerCapabilities {
 }
 
 export interface ExecutionWorkerOptions {
+  /** Host-owned capacity policy shared by catalog Run, native, ad-hoc and consolidation calls. */
+  contextBudget?: import('@keeco/model-gateway').ContextBudgetPolicy;
   /** Root Context belongs to application bootstrap, including programmatic hosts. */
   context: Context;
   config: AppConfig;
@@ -298,7 +327,11 @@ export interface ExecutionWorkerOptions {
    * LLM routes on its harness generation so native ctx.llm calls share the
    * Run pipeline (quota/metering/trace).
    */
-  registerModelRoutes?: (client: ModelClient, providers: readonly ProviderRecord[]) => void;
+  registerModelRoutes?: (
+    client: ModelClient,
+    providers: readonly ProviderRecord[],
+    historyProjection?: import('./harness/models.js').GovernedHistoryProjection
+  ) => void;
   /**
    * B05: receives this worker's projected native tool definitions (built
    * from the mounted native-tools host with a fail-closed run resolver);
@@ -331,7 +364,10 @@ export interface ExecutionWorkerOptions {
    * bridge start — null in trusted-local mode, where pinned runs refuse. */
   routeAutomationRun?: (
     run: { readonly id: string },
-    authority: { instructions: ExecutionInstructionProvider | null }
+    authority: {
+      instructions: ExecutionInstructionProvider | null;
+      historyContext?: NativeSessionHistoryContext;
+    }
   ) => Promise<'bridge' | 'legacy' | 'unrouted'>;
   /**
    * F01.5 (§28.2): invoked ONCE after the automation mount is ready, with the
@@ -343,6 +379,7 @@ export interface ExecutionWorkerOptions {
    */
   adoptRecoverableRuns?: (authority: {
     instructions: ExecutionInstructionProvider | null;
+    historyContext?: NativeSessionHistoryContext;
   }) => Promise<void>;
   /** B08: run ids the bridge loop holds; the ledger loop excludes them. */
   bridgedRunIds?: () => readonly string[];
@@ -468,7 +505,9 @@ export async function composeExecutionWorker(
   if (!options.context) throw new Error('Execution worker requires the application Cordis Context');
   const log = options.onLog ?? (() => undefined);
   const ownsPool = options.pool === undefined;
-  const pool = options.pool ?? createPool(config.database, () => log('Database connection lost'), config.runtime.authority);
+  const pool =
+    options.pool ??
+    createPool(config.database, () => log('Database connection lost'), config.runtime.authority);
   const preparationReleases: { name: string; close: () => Promise<unknown> }[] = ownsPool
     ? [{ name: 'pool', close: () => pool.end() }]
     : [];
@@ -600,9 +639,11 @@ async function composeExecutionWorkerWithPool(
     preparationReleases.push({ name: 'document-host', close: () => documentHost.close() });
   }
   const traceSink = createGatewayTraceSink(pool);
+  const contextBudget = { ...config.modelGateway?.contextBudget, ...options.contextBudget };
   const sessionModelCall =
     catalogStore && catalogCredentials && modelPolicy
       ? createGovernedAdHocModelCall({
+          contextBudget,
           store: catalogStore,
           policy: modelPolicy,
           credentials: catalogCredentials,
@@ -619,6 +660,7 @@ async function composeExecutionWorkerWithPool(
         governed:
           catalogStore && catalogCredentials && modelPolicy
             ? createGovernedDispatchModelClient({
+                contextBudget,
                 quotaGuard,
                 usageMeter,
                 traceSink,
@@ -638,18 +680,6 @@ async function composeExecutionWorkerWithPool(
         echo: EchoModelAdapter
       }
     );
-  // B04: hand the tenant's catalog providers to the entry's harness route
-  // registration — one governed client serves both Run calls and native
-  // ctx.llm dispatch (C08.3/C08.4). Failure is logged, never fatal to the
-  // worker loop: an ungoverned fallback does not exist to fall to.
-  if (options.registerModelRoutes && catalogStore) {
-    try {
-      options.registerModelRoutes(modelClient, await catalogStore.listProviders(scope.tenantId));
-    } catch (error) {
-      log(`governed LLM route registration failed: ${String(error)}`);
-    }
-  }
-
   // Tool code runs in an isolated child process, never in the worker itself —
   // same rule and same configuration surface as the API composition.
   const sandbox = config.sandbox
@@ -1051,7 +1081,43 @@ async function composeExecutionWorkerWithPool(
     await contextFiber;
     agentContextService = contextScope.agentContext;
   }
-  const memory = options.trustedLocal ? null : createWorkerMemory(pool);
+  const memory = options.trustedLocal ? null : new PgCoreMemoryProvider(pool);
+  // Register only once the shared Composer is available to native dispatch.
+  if (options.registerModelRoutes && catalogStore) {
+    try {
+      options.registerModelRoutes(
+        modelClient,
+        await catalogStore.listProviders(scope.tenantId),
+        nativeCurrentRunContext(
+          runStore,
+          () => agentContextService,
+          catalogStore && modelPolicy
+            ? createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy })
+            : undefined
+        )
+      );
+    } catch (error) {
+      log(`governed LLM route registration failed: ${String(error)}`);
+    }
+  }
+  if (!options.trustedLocal && !consumeAgentContext) {
+    contextFiber!.ctx.effect(
+      () =>
+        agentContextService.addContributor(
+          taskWorkingStateContributor(runStore, new PgWorkingCheckpointStore(pool))
+        ),
+      'worker-task-working-context'
+    );
+
+    contextFiber!.ctx.effect(
+      () => agentContextService.addContributor(createPgTaskContinuationContributor(pool, runStore)),
+      'worker-task-continuation-context'
+    );
+    contextFiber!.ctx.effect(
+      () => agentContextService.addInputGuard(scopedMemoryLineageGuard(pool, runStore, memory!)),
+      'worker-memory-lineage'
+    );
+  }
   if (memory) {
     // Worker-owned effects attach to the local agent-context fiber when one
     // exists; a consumed owner-mounted service gets them on the worker's root
@@ -1074,9 +1140,8 @@ async function composeExecutionWorkerWithPool(
     );
   }
   if (options.registerContext) {
-    // B07: the same memory surface reaches mounted harness generations as an
-    // authorized reference contribution; the platform identity section is
-    // the one process-level trusted contribution (same rule as the API).
+    // Native generations consume the same reference port as ordinary execution.
+    // Preserve trusted-local mode's exclusion of reference retrieval.
     options.registerContext([
       {
         kind: 'trusted-section',
@@ -1085,11 +1150,12 @@ async function composeExecutionWorkerWithPool(
         trust: 'platform-trusted',
         text: 'You are operating inside the KeeCo execution worker. Platform, workspace and file permissions are enforced server-side; identity, tenant and installation facts come only from the sealed execution context.'
       },
-      ...(memory
+      ...(!options.trustedLocal
         ? [
             {
-              kind: 'reference' as const,
-              contributor: agentMemoryContributor(memory, legacyCollaborations.memoryContexts),
+              kind: 'references' as const,
+              composer: agentContextService,
+              requestFor: nativeReferenceRequest(createLedgerNativeRunResolver(pool, runStore)),
               timeoutMs: 5_000,
               required: false
             }
@@ -1106,6 +1172,9 @@ async function composeExecutionWorkerWithPool(
   } else if (secretsBox && webAuthorization) {
     const plugin = createWebSearchPlugin({
       dnsServers: options.config.websearch.dnsServers,
+      proxyUrl: options.config.websearch.proxyUrl,
+      proxyMode: options.config.websearch.proxyMode,
+      noProxy: options.config.websearch.noProxy,
       store: new PgPolicyStore(pool, databaseConfig.schema),
       audit: new PgWebSearchAudit(pool, databaseConfig.schema),
       credentials: new BoundCredentialCodec(secretsBox),
@@ -1133,7 +1202,7 @@ async function composeExecutionWorkerWithPool(
     // Hand this worker's assembled lazy references to the owner-mounted
     // plugin before its target joins the dispatch list (B01).
     consumeNativeTools.bind({
-      ...(memory ? { memory } : { memory: null }),
+      ...(memory ? { memory, memoryCommands: memory } : { memory: null, memoryCommands: null }),
       ...(resolver ? { instructions: resolver } : { instructions: null }),
       ...(websearchService ? { web: websearchService } : { web: null })
     });
@@ -1143,7 +1212,7 @@ async function composeExecutionWorkerWithPool(
     const nativeToolPlugin = createNativeAgentToolsPlugin({
       store: runStore,
       memoryContexts: legacyCollaborations.memoryContexts,
-      ...(memory ? { memory: () => memory } : {}),
+      ...(memory ? { memory: () => memory, memoryCommands: () => memory } : {}),
       ...(websearchService ? { web: () => websearchService! } : {}),
       ...(resolver ? { instructions: () => resolver } : {})
     });
@@ -1223,6 +1292,13 @@ async function composeExecutionWorkerWithPool(
     },
     store: runStore,
     targets,
+    // Four-module separation D-1/C-1: advisory capacity facts from the
+    // sealed model identity into context assembly. Without the catalog
+    // (secrets-gated) assembly proceeds capacity-less; the dispatch-time
+    // budget check stays the sole authority.
+    ...(catalogStore && modelPolicy
+      ? { modelCapacity: createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }) }
+      : {}),
     approvalPolicy: createPgSessionApprovalPolicy(pool),
     authority: config.runtime.authority,
     scope,
@@ -1268,6 +1344,95 @@ async function composeExecutionWorkerWithPool(
   // Same Session/Run owners as the API, independent of who holds the lease.
   const nativeSessionStore = new PgSessionStore(pool);
   const nativeSessionAdmission = new PgSessionAdmission(pool);
+  const sessionEvidence: SessionEvidenceReader = new SessionEvidenceReader({
+    store: nativeSessionStore,
+    messages: new PgSessionModelMessages(
+      pool,
+      new PgRunLedgerPort(pool, { leaseMs: 30_000 }),
+      nativeSessionStore
+    ),
+    authorizeSources: withCoreMemoryEvidence(
+      officeEvidenceAuthorizer(pool, documentHost.store),
+      () => memory ?? null,
+      { runs: runStore, reader: () => sessionEvidence }
+    )
+  });
+  if (!consumeAgentContext)
+    (contextFiber ? contextFiber.ctx : options.context).effect(
+      () =>
+        agentContextService.addInputGuard(
+          coreMemoryInputGuard(
+            runStore,
+            () => memory ?? null,
+            () => sessionEvidence,
+            legacyCollaborations.memoryContexts
+          )
+        ),
+      'worker-core-memory-input'
+    );
+  if (!consumeAgentContext)
+    (contextFiber ? contextFiber.ctx : options.context).effect(() => {
+      const removeResources = !options.trustedLocal
+        ? agentContextService.addContributor(
+            createPgOfficeWorkingResourceContributor(
+              pool,
+              runStore,
+              documentHost.store,
+              sessionEvidence
+            )
+          )
+        : () => {};
+      const remove = agentContextService.addStrategy(
+        officeHistoryStrategy(runStore, sessionEvidence)
+      );
+      const removeFacts = agentContextService.addStrategy(
+        officeHistoryFactsStrategy(runStore, sessionEvidence)
+      );
+      const removeInspections = agentContextService.addStrategy(
+        officeHistoryInspectionStrategy(runStore, sessionEvidence)
+      );
+      const removeCurrent = agentContextService.addStrategy(
+        officeCurrentRunStrategy(
+          runStore,
+          officeRunEvidenceAuthorizer(pool, documentHost.store, runStore)
+        )
+      );
+      const removeCombined = agentContextService.addStrategy(
+        officeCombinedStrategy(
+          runStore,
+          sessionEvidence,
+          officeRunEvidenceAuthorizer(pool, documentHost.store, runStore)
+        )
+      );
+      const removeCombinedInspections = agentContextService.addStrategy(
+        officeCombinedStrategy(
+          runStore,
+          sessionEvidence,
+          officeRunEvidenceAuthorizer(pool, documentHost.store, runStore),
+          'office-combined-v2'
+        )
+      );
+      const removeWorkingSet = agentContextService.addStrategy(
+        workingSetStrategy([
+          officeCombinedStrategy(
+            runStore,
+            sessionEvidence,
+            officeRunEvidenceAuthorizer(pool, documentHost.store, runStore),
+            'office-combined-v2'
+          )
+        ])
+      );
+      return () => {
+        removeWorkingSet();
+        removeResources();
+        removeCombinedInspections();
+        removeCombined();
+        removeCurrent();
+        removeInspections();
+        removeFacts();
+        remove();
+      };
+    }, 'worker-office-history-context');
   const nativeSessionResources = new SessionResources({
     store: nativeSessionStore,
     resources: new PgSessionResourceStore(pool),
@@ -1328,6 +1493,8 @@ async function composeExecutionWorkerWithPool(
     })
   });
   const capabilities = {
+    evidence: sessionEvidence,
+    officeRunEvidence: officeRunEvidenceAuthorizer(pool, documentHost.store, runStore),
     delegations: nativeDelegations,
     resources: nativeSessionResources,
     surfaces: nativeSurfaces,
@@ -1378,6 +1545,17 @@ async function composeExecutionWorkerWithPool(
       resolver: workflowGraphResolver,
       revalidator: workflowGraphResolver,
       instructions: workflowGraphResolver,
+      // Graph agent nodes assemble through the same site as the ordinary
+      // loop; the workflow lane composes only with a catalog, so the port is
+      // always present here.
+      ...(modelPolicy
+        ? {
+            modelCapacity: createAssemblyModelCapacity({
+              store: catalogStore!,
+              policy: modelPolicy
+            })
+          }
+        : {}),
       defaultExecutionKind: () => 'legacy',
       ...(options.onObservation ? { onObservation: options.onObservation } : {}),
       onDispatchSettled: () => {
@@ -1420,6 +1598,14 @@ async function composeExecutionWorkerWithPool(
     };
   }
 
+  const historyContext = nativeSessionHistoryContext(
+    runStore,
+    agentContextService,
+    contextConfig.contributorTimeoutMs,
+    catalogStore && modelPolicy
+      ? createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy })
+      : undefined
+  );
   const automation =
     options.mountAutomation && resolver && lifecycle
       ? await options.mountAutomation(
@@ -1435,7 +1621,10 @@ async function composeExecutionWorkerWithPool(
                   // R09.5: hand the callback this worker's binding authority
                   // for verified skill-instruction reads at routing time.
                   routeRun: (routedRun: { readonly id: string }) =>
-                    options.routeAutomationRun!(routedRun, { instructions: resolver })
+                    options.routeAutomationRun!(routedRun, {
+                      instructions: resolver,
+                      historyContext
+                    })
                 }
               : {})
           }),
@@ -1449,7 +1638,7 @@ async function composeExecutionWorkerWithPool(
   // fatal: unadopted runs stay pending and the steady passes still see them.
   if (options.adoptRecoverableRuns) {
     try {
-      await options.adoptRecoverableRuns({ instructions: resolver });
+      await options.adoptRecoverableRuns({ instructions: resolver, historyContext });
     } catch (error) {
       log(
         `startup run adoption did not complete: ${

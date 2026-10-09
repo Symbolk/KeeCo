@@ -143,6 +143,25 @@ describe('apiRequest', () => {
     });
     expect(getSessionFlag()).toBe(false);
   });
+  it('preserves a workspace login when personal memory requires an independent account', async () => {
+    const reasons: string[] = [];
+    const stop = onAuthChallenge((reason) => reasons.push(reason));
+    try {
+      fetchMock.mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            error: { code: 'independent_account_required', message: '此功能需要独立个人账号' }
+          }),
+          { status: 403 }
+        )
+      );
+      await expect(apiQuery('/api/v1/account/memory')).rejects.toMatchObject({ status: 403 });
+      expect(getSessionFlag()).toBe(true);
+      expect(reasons).toEqual([]);
+    } finally {
+      stop();
+    }
+  });
 
   it('drops the session for raw streaming responses before the caller reads the body', async () => {
     fetchMock.mockResolvedValueOnce(

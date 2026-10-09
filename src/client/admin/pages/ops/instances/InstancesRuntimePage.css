@@ -10,7 +10,7 @@
 
 /* ---------- 左面板 ---------- */
 .instances-left {
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   border-radius: 8px;
   border: 1px solid #f0f0f0;
   display: flex;
@@ -112,7 +112,7 @@
 
 /* ---------- 右面板 ---------- */
 .instances-right {
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   border-radius: 8px;
   border: 1px solid #f0f0f0;
   padding: 16px;

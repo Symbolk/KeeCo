@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 10 — three surfaces over the assembled stack:
 //
 //  1. admin-surfaces: full user lifecycle (create → list-visible → suspend →

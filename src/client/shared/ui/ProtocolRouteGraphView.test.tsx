@@ -239,7 +239,49 @@ describe('ProtocolRouteGraphView', () => {
 
     expect(screen.getByLabelText('协议路由流图')).toBeTruthy();
     expect(screen.queryByLabelText('已开通通路')).toBeNull();
-    expect(screen.getByText(/选中线路后右键，可调整为原生/)).toBeTruthy();
+    expect(screen.getByText(/右键线路调整策略/)).toBeTruthy();
+  });
+
+  it('configures a route through labeled controls without a drag or context menu', () => {
+    const onChange = vi.fn();
+    render(
+      <AntdApp>
+        <ProtocolRouteGraphView
+          mode="edit"
+          graph={{ ...defaultProtocolRouteGraph('model-1'), edges: [] }}
+          onChange={onChange}
+        />
+      </AntdApp>
+    );
+    const apply = screen.getByRole('button', { name: '应用策略' });
+    expect(apply.hasAttribute('disabled')).toBe(true);
+    const choose = (label: string, option: string) => {
+      fireEvent.mouseDown(screen.getByRole('combobox', { name: label }));
+      const item = [
+        ...document.querySelectorAll(
+          '.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option-content'
+        )
+      ].findLast((el) => el.textContent === option);
+      expect(item).toBeTruthy();
+      fireEvent.click(item!);
+    };
+    choose('客户端协议', 'OpenAI Chat');
+    choose('上游协议', 'OpenAI Chat');
+    fireEvent.click(apply);
+    expect(
+      onChange.mock.calls[0][0].find(
+        (edge: { ingressProtocol: string; upstreamProtocol: string }) =>
+          edge.ingressProtocol === 'openai.chat' && edge.upstreamProtocol === 'openai.chat'
+      ).strategy
+    ).toBe('native');
+    choose('通路策略', '拒绝');
+    fireEvent.click(apply);
+    expect(
+      onChange.mock.calls[1][0].find(
+        (edge: { ingressProtocol: string; upstreamProtocol: string }) =>
+          edge.ingressProtocol === 'openai.chat' && edge.upstreamProtocol === 'openai.chat'
+      ).strategy
+    ).toBe('reject');
   });
 
   it('renders reject legend as a text chip without Ban icon', () => {

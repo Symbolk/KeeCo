@@ -551,13 +551,43 @@ export function createAgentRunSessionExecutionPort(options: {
               : {})
           }
         });
+        // Follow only server-sealed question continuations. A fresh advance/queue
+        // starts a new request even when older plans remain in the timeline.
+        const planRunIds: string[] = [];
+        const continuation =
+          accepted?.actorType === 'service' && accepted.actorId === 'delegation'
+            ? (accepted.authorityCeiling as { continuationRunId?: string } | null)
+                ?.continuationRunId
+            : undefined;
+        if (continuation) {
+          const prior = await options.runStore.getRun(continuation);
+          if (
+            prior?.tenantId === scope.tenantId &&
+            prior.input.sessionContext?.sessionId === session.id
+          ) {
+            planRunIds.push(continuation);
+            // A yielded continuation may have inherited the original plan without
+            // writing another one; the previous snapshot already limits its ancestry.
+            for (const section of prior.input.sessionContext.sections) {
+              if (section.role !== 'notice') continue;
+              try {
+                const id = (JSON.parse(section.text) as { historicalPlan?: { runId?: unknown } })
+                  .historicalPlan?.runId;
+                if (typeof id === 'string' && !planRunIds.includes(id)) planRunIds.push(id);
+              } catch {
+                /* ordinary notices are not JSON */
+              }
+            }
+          }
+        }
         // A members-visible answer cannot consume owner-only reference data.
         const built =
           input.runRole === 'child'
             ? { sections: [] }
             : await context.buildSnapshot(scope, session.id, {
                 position: { ...position, audience: 'members' },
-                beforeInputSeq: accepted!.inputSeq
+                beforeInputSeq: accepted!.inputSeq,
+                planRunIds
               });
         const sections = [...built.sections];
         if (input.runRole === 'child')
@@ -785,6 +815,8 @@ export function createAgentRunSessionExecutionPort(options: {
           sourceInputSeq: position.historyFromInputSeq || 1,
           ...(answeringInputSeq !== undefined ? { answeringInputSeq } : {}),
           ...(input.parentRunId ? { parentRunId: input.parentRunId } : {}),
+          ...(continuation && planRunIds.includes(continuation) && input.runRole !== 'child'
+            ? { continuationRunId: continuation } : {}),
           executionOptions: structuredClone(
             (
               input.actor.authorityCeiling as

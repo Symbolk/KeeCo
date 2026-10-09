@@ -16,9 +16,10 @@
 .admin-ui-page-heading h3.ant-typography {
   margin: 0 0 6px;
   color: var(--admin-ui-heading);
-  font-size: 26px;
-  font-weight: 860;
-  line-height: 1.18;
+  font-size: var(--tlaic-page-title-size, 24px);
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -0.025em;
 }
 
 .admin-ui-page-heading .ant-typography-secondary {
@@ -41,10 +42,10 @@
 .tenant-instances-page > .panel,
 .tenant-observability-page .panel,
 .tenant-observability-page .metric-card {
-  background: var(--admin-color-bg-container, rgba(255, 255, 255, 0.96)) !important;
-  border-color: var(--admin-color-border, rgba(217, 227, 243, 0.98)) !important;
-  border-radius: 8px;
-  box-shadow: var(--admin-shadow-card, 0 14px 36px rgba(23, 48, 96, 0.06));
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .admin-ui-card > .ant-card-head,
@@ -57,7 +58,7 @@
 .admin-ui-card > .ant-card-head .ant-card-head-title,
 .tenant-instances-page > .panel > .ant-card-head .ant-card-head-title {
   color: var(--admin-ui-heading);
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .admin-ui-kpi-grid {
@@ -75,10 +76,10 @@
 
 .admin-ui-card.ant-card {
   min-width: 0;
-  background: var(--admin-color-bg-container, rgba(255, 255, 255, 0.96));
-  border-color: var(--admin-color-border, rgba(217, 227, 243, 0.98));
-  border-radius: 8px;
-  box-shadow: var(--admin-shadow-card, 0 12px 28px rgba(23, 48, 96, 0.045));
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .admin-ui-card > .ant-card-head {
@@ -91,6 +92,8 @@
 
 .admin-ui-metric-grid .admin-ui-card.ant-card {
   box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .admin-ui-metric-grid .admin-ui-card > .ant-card-body {
@@ -106,7 +109,7 @@
   overflow: hidden;
   color: var(--admin-color-text-secondary, #617091);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
   line-height: 1.25;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -117,7 +120,7 @@
   overflow: hidden;
   color: var(--admin-ui-heading);
   font-size: 22px;
-  font-weight: 850;
+  font-weight: 600;
   line-height: 1.05;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -128,7 +131,7 @@
   max-width: 100%;
   margin-inline-end: 0;
   overflow: hidden;
-  font-weight: 720;
+  font-weight: 600;
   text-overflow: ellipsis;
 }
 
@@ -156,6 +159,8 @@
 
 .admin-ui-split-grid > .admin-ui-card {
   min-width: 0;
+  border: 0;
+  border-radius: 0;
 }
 
 .admin-ui-list-stack {
@@ -170,11 +175,11 @@
   align-items: center;
   min-height: 116px;
   gap: 16px;
-  padding: 20px;
-  background: var(--admin-color-bg-container);
-  border: 1px solid var(--admin-color-border);
-  border-radius: 8px;
-  box-shadow: 0 14px 36px rgba(23, 48, 96, 0.06);
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .admin-provider-kpi-grid,
@@ -215,7 +220,7 @@
 .tenant-runtime-op-card small {
   color: var(--admin-color-text-secondary, #52617e);
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .admin-ui-kpi-card strong,
@@ -225,7 +230,7 @@
   overflow: hidden;
   color: var(--admin-ui-heading);
   font-size: 28px;
-  font-weight: 860;
+  font-weight: 600;
   line-height: 1.12;
   text-overflow: ellipsis;
   white-space: nowrap;

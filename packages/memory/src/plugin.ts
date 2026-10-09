@@ -1,12 +1,10 @@
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
-import { CoreMemoryService, type CoreMemoryServiceOptions } from './core-memory-service.js';
-import { MemoryService } from './service.js';
-import type { MemoryStoreRepository } from './store.js';
+import { CoreMemory } from './core-memory.js';
 
 declare module '@keeco/cordis' {
   interface Context {
-    memory: MemoryServiceHost;
+    memory: CoreMemoryHost;
   }
 }
 
@@ -15,54 +13,38 @@ export const memoryConfigSchema = z.strictObject({});
 export type MemoryConfig = z.infer<typeof memoryConfigSchema>;
 
 export interface MemoryPluginDeps {
-  /** Per-tenant memory-store configuration repository. The pool stays with the composition root. */
-  stores: MemoryStoreRepository;
-  /** Self and collaboration core-memory ports. Collaboration access is injected, not discovered. */
-  core: CoreMemoryServiceOptions;
+  /** Shared four-scope engine. Ownership authority is injected at the composition root. */
+  core: CoreMemory<unknown>;
 }
 
 /** Product name of the memory Cordis plugin, matching the 记忆（KeeCoMem） surface. */
 export const KEECO_MEM_PLUGIN_NAME = 'KeeCoMem';
 
-/**
- * KeeCoMem: official-Cordis host for the memory domain (store registry and
- * core memory). The plugin owns lifecycle only. Both services are constructed
- * once, exposed as `ctx.memory`, and on dispose their gates CLOSE then drain
- * so admitted writes finish before the pool owner closes the connection.
- * Injected stores are never closed here.
- */
-export class MemoryServiceHost extends Service {
-  readonly stores: MemoryService;
-  readonly core: CoreMemoryService;
+/** Cordis owns the engine lifetime; close admission before draining writes. */
+export class CoreMemoryHost extends Service {
+  readonly core: CoreMemory<unknown>;
 
   constructor(ctx: Context, deps: MemoryPluginDeps) {
     super(ctx, 'memory');
-    this.stores = new MemoryService(deps.stores);
-    this.core = new CoreMemoryService(deps.core);
+    this.core = deps.core;
   }
 
   release(): Promise<void> {
-    this.stores.close();
     this.core.close();
-    return Promise.all([this.stores.drain(), this.core.drain()]).then(() => undefined);
+    return this.core.drain();
   }
 
   get closed(): boolean {
-    return this.stores.closed && this.core.closed;
+    return this.core.closed;
   }
 }
 
-/**
- * Memory plugin factory. Repositories and the collaboration access port come
- * from the composition root — the plugin does not open a database or invent
- * a membership check.
- */
 export function createMemoryPlugin(deps: MemoryPluginDeps): Plugin.Object<MemoryConfig> {
   return {
     name: KEECO_MEM_PLUGIN_NAME,
     Config: memoryConfigSchema,
     apply(ctx) {
-      const host = new MemoryServiceHost(ctx, deps);
+      const host = new CoreMemoryHost(ctx, deps);
       ctx.effect(() => {
         return () => host.release();
       }, KEECO_MEM_PLUGIN_NAME);

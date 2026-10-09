@@ -21,7 +21,6 @@ export * from './errorCodes';
 export * from './errors';
 export * from './gateway';
 export * from './idempotency';
-export * from './memoryWorkbenchTypes';
 export * from './session';
 export * from './tenantScope';
 export * from './types';

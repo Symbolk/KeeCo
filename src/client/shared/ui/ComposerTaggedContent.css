@@ -27,11 +27,11 @@
 }
 
 .composer-tag-chip.is-command {
-  color: color-mix(in srgb, var(--app-primary, #7c3aed) 70%, #0f172a);
+  color: color-mix(in srgb, var(--app-primary, #7c3aed) 70%, var(--tlaic-color-text-heading, #0f172a));
   background: color-mix(in srgb, var(--app-primary, #7c3aed) 22%, var(--app-surface, #ffffff));
 }
 
 .agent-home-user-message .composer-tag-chip {
   color: #5b21b6;
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 18%, #ffffff);
+  background: color-mix(in srgb, var(--app-primary, #7c3aed) 18%, var(--tlaic-color-bg-container, #ffffff));
 }

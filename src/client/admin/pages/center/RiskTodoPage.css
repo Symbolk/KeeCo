@@ -92,7 +92,7 @@
   min-height: 32px;
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
   white-space: nowrap;
 }
 
@@ -212,7 +212,7 @@
   overflow: hidden;
   color: var(--admin-ui-heading);
   font-size: 14px;
-  font-weight: 820;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -236,7 +236,7 @@
   gap: 8px;
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 720;
+  font-weight: 600;
 }
 
 .risk-activity-feed-item {
@@ -325,7 +325,7 @@
 .risk-sla-compact-item span {
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .risk-title-button {
@@ -352,7 +352,7 @@
 .risk-title-button strong {
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .risk-title-button small {
@@ -394,7 +394,7 @@
 .risk-detail-summary h3 {
   color: var(--admin-ui-heading);
   font-size: 16px;
-  font-weight: 840;
+  font-weight: 600;
   line-height: 1.35;
 }
 
@@ -450,13 +450,13 @@
 .risk-detail-facts small {
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .risk-detail-facts strong {
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .risk-timeline span,
@@ -490,7 +490,7 @@
   min-width: 0;
   color: var(--admin-ui-heading);
   font-size: 14px;
-  font-weight: 820;
+  font-weight: 600;
   white-space: normal;
 }
 
@@ -554,7 +554,7 @@
 .risk-detail-empty strong {
   color: var(--admin-ui-heading);
   font-size: 14px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .risk-detail-empty small,

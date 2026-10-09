@@ -10,6 +10,8 @@ import { GRAPH_DRIVER_VERSION, GraphDriverError, type GraphDriverState } from '.
 import type { GraphPlan } from './plan-types.js';
 import { encodeGraphValue, type GraphValue } from './value.js';
 import { graphSequenceCallKey } from './request-key.js';
+import { initializeModelInput } from '../model-input-recovery.js';
+import { graphModelFence, graphModelInputCurrent } from './model-input.js';
 
 /** Trusted application composition. load must verify the run's sealed graph
  * artifact; null means a legacy loop run, never a missing graph dependency.
@@ -32,7 +34,8 @@ export interface GraphExecutionPort {
   advance?(
     request: GraphNodeRequest,
     run: RunRecord,
-    calls: readonly CallRecord[]
+    calls: readonly CallRecord[],
+    context?: { signal?: AbortSignal }
   ): Promise<GraphPortAdvanceResult | null>;
   /** Durable waits/local values/effect reconciliation. null uses the Call lane.
    * Waiting holds no executor lease; ready values still commit through the
@@ -46,7 +49,8 @@ export interface GraphExecutionPort {
   load(run: RunRecord): Promise<{ plan: GraphPlan; input: GraphValue } | null>;
   prepare(
     request: GraphNodeRequest,
-    run: RunRecord
+    run: RunRecord,
+    context?: { signal?: AbortSignal }
   ): Promise<Omit<CreateCallInput, 'callId' | 'runId' | 'idempotencyKey' | 'now'>>;
   decode(
     request: GraphNodeRequest,
@@ -79,6 +83,60 @@ export class GraphRunDriver {
       ) => CreateCallInput['sideEffect'];
     }
   ) {}
+
+  /** Rebuild a still-pending model command from the sealed plan and prior receipts.
+   * This prepares data only; it never advances the driver or executes a tool. */
+  async reassembleModelInput(
+    runId: string,
+    call: CallRecord,
+    signal: AbortSignal
+  ): Promise<Record<string, unknown>> {
+    signal.throwIfAborted();
+    const run = await this.options.store.getRun(runId);
+    if (!run || run.status !== 'running' || !graphModelInputCurrent(run, call))
+      throw new Error('context_graph_node_changed');
+    const loaded = await this.options.execution.load(run);
+    if (!loaded) throw new Error('context_graph_plan_unavailable');
+    this.checkBinding(run, loaded.plan);
+    const driver = new GraphDriver(loaded.plan);
+    const identity = call.input.graphRequest as { key: string; sequence?: number };
+    const request = driver
+      .pendingRequests(run.driverState)
+      .find((entry) => entry.key === identity.key);
+    if (!request) throw new Error('context_graph_node_changed');
+    let prepared: GraphPreparedCall;
+    if (identity.sequence !== undefined) {
+      if (!this.options.execution.advance) throw new Error('context_graph_reassembly_unavailable');
+      const calls = (await this.options.store.listCalls(runId)).filter((entry) => {
+        const sequence = (entry.input.graphRequest as { sequence?: number } | undefined)?.sequence;
+        return (
+          entry.generation === run.leaseGeneration &&
+          sequence !== undefined &&
+          Number.isSafeInteger(sequence) &&
+          sequence >= 0 &&
+          sequence < identity.sequence! &&
+          entry.idempotencyKey === graphSequenceCallKey(identity.key, sequence)
+        );
+      });
+      const next = await this.options.execution.advance(request, run, calls, { signal });
+      if (next?.kind !== 'call' || next.sequence !== identity.sequence)
+        throw new Error('context_graph_call_changed');
+      prepared = next.call;
+    } else prepared = await this.options.execution.prepare(request, run, { signal });
+    signal.throwIfAborted();
+    if (
+      prepared.kind !== 'model' ||
+      prepared.capabilityId !== call.capabilityId ||
+      prepared.capabilityVersion !== call.capabilityVersion ||
+      prepared.sideEffect !== call.sideEffect
+    )
+      throw new Error('context_graph_call_changed');
+    return {
+      ...prepared.input,
+      graphRequest: call.input.graphRequest,
+      graphContextFence: call.input.graphContextFence
+    };
+  }
 
   async supportsSteerInput(runId: string): Promise<boolean | null> {
     const run = await this.options.store.getRun(runId);
@@ -482,6 +540,14 @@ export class GraphRunDriver {
       if (!changed && !intents.length) return;
       // The journal and driver state share the existing CAS transaction.
       // A rejected/stale transition must never leave a visible execution fact.
+      for (const intent of intents) {
+        if (intent.kind !== 'model' || !store.transitionModelInput) continue;
+        const identity = intent.input.graphRequest as { key: string };
+        intent.input = initializeModelInput({
+          ...intent.input,
+          graphContextFence: graphModelFence(state, identity.key)
+        });
+      }
       const transitionPayload = {
         driver: GRAPH_DRIVER_VERSION,
         planDigest: state.planDigest,

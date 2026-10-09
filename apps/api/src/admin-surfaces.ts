@@ -454,10 +454,4 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
       }))
     });
   });
-
-  app.get('/api/v1/protocol-specs', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
-    if (reply.sent) return reply;
-    return reply.send({ data: [] });
-  });
 }

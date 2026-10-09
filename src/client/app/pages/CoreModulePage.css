@@ -77,7 +77,7 @@
   padding: 0 12px;
   color: var(--app-primary);
   font-size: 12px;
-  font-weight: 800;
+  font-weight: 600;
   background: var(--app-primary-soft);
   border: 1px solid var(--app-border-soft);
   border-radius: 999px;
@@ -111,7 +111,7 @@
 .core-module-actions .ant-btn {
   height: 36px;
   padding-inline: 16px;
-  font-weight: 800;
+  font-weight: 600;
   border-radius: var(--app-control-radius);
 }
 
@@ -172,7 +172,7 @@
 
 .core-module-hero-feature strong {
   font-size: 14px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .core-module-hero-feature small {
@@ -204,7 +204,7 @@
 
 .core-module-catalog header strong {
   font-size: 16px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .core-module-catalog header span {
@@ -232,7 +232,7 @@
 
 .core-module-empty-state strong {
   font-size: 15px;
-  font-weight: 850;
+  font-weight: 600;
 }
 
 .core-module-empty-state > span {

@@ -1,23 +1,11 @@
 /* App console navigation aligned with the admin menu design reference. */
 .app-console-shell.app-site-shell {
   --app-header-height: 60px;
-  --app-console-bg: var(--app-bg);
-  --app-console-panel: var(--app-surface);
-  --app-console-line: var(--app-border);
-  --app-console-soft-line: var(--app-border-soft);
-  --app-console-heading: var(--app-heading);
-  --app-console-muted: var(--app-muted);
-  --app-console-blue: var(--app-primary);
-  --app-console-green: var(--app-success);
-  --app-console-orange: var(--app-warning);
-  --app-console-purple: var(--app-ai);
-  --app-console-red: var(--app-error);
   display: flex;
   min-width: 0;
   min-height: 100dvh;
   height: auto;
   color: var(--app-console-heading);
-  background: var(--app-console-bg);
   overflow: visible;
 }
 
@@ -74,7 +62,7 @@
 .app-mobile-brand .app-brand-copy strong {
   color: var(--app-console-heading);
   font-size: 16px;
-  font-weight: 850;
+  font-weight: 600;
   line-height: 1.2;
 }
 
@@ -253,7 +241,7 @@
 .app-sidebar-account-copy strong {
   color: currentColor;
   font-size: 13px;
-  font-weight: 800;
+  font-weight: 600;
 }
 
 .app-sidebar-account-copy small {
@@ -767,48 +755,6 @@
   letter-spacing: 0;
   white-space: nowrap;
   box-shadow: none;
-}
-
-.self-theme:not(:has(.admin-console-shell))
-  :where(
-    .ant-btn-primary,
-    .aaas-primary-button.ant-btn,
-    .agent-new-collaboration-button.ant-btn,
-    .agent-send-button.ant-btn
-  ) {
-  color: var(--app-surface) !important;
-  background: var(--app-primary) !important;
-  border-color: var(--app-primary) !important;
-  box-shadow: 0 2px 6px rgba(124, 58, 237, 0.18) !important;
-  transform: none;
-}
-
-.self-theme:not(:has(.admin-console-shell))
-  :where(
-    .ant-btn-primary:hover,
-    .aaas-primary-button.ant-btn:hover,
-    .agent-new-collaboration-button.ant-btn:hover,
-    .agent-send-button.ant-btn:hover
-  ) {
-  background: var(--app-primary-hover) !important;
-  border-color: var(--app-primary-hover) !important;
-  box-shadow: 0 4px 12px rgba(124, 58, 237, 0.2) !important;
-  transform: none;
-}
-
-.self-theme:not(:has(.admin-console-shell))
-  :where(.ant-btn-default, .aaas-soft-button.ant-btn, .aaas-card-action.ant-btn) {
-  color: var(--app-primary);
-  background: var(--app-surface);
-  border-color: var(--app-border);
-}
-
-.self-theme:not(:has(.admin-console-shell))
-  :where(.ant-btn-default:hover, .aaas-soft-button.ant-btn:hover, .aaas-card-action.ant-btn:hover) {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-  border-color: var(--app-primary);
-  transform: none;
 }
 
 .self-theme:not(:has(.admin-console-shell))
@@ -1544,10 +1490,6 @@
     --app-header-height: 0px;
   }
 
-  .app-site-shell-with-sidebar:not(.app-header-shell-docs) > .app-site-header {
-    display: none;
-  }
-
   .app-site-body-with-sidebar > .app-site-content {
     overflow: hidden;
     background: var(--app-surface, #ffffff);
@@ -1787,7 +1729,8 @@
   background: var(--app-bg);
 }
 
-.app-header-shell .app-site-content:not(.app-site-content-workspace) {
+.app-header-shell:not(.app-site-shell-in-window)
+  .app-site-content:not(.app-site-content-workspace) {
   height: auto;
   min-height: calc(100dvh - var(--app-header-height));
   overflow: visible;
@@ -1818,7 +1761,8 @@
     overflow: hidden;
   }
 
-  .app-header-shell .app-site-content:not(.app-site-content-workspace) {
+  .app-header-shell:not(.app-site-shell-in-window)
+    .app-site-content:not(.app-site-content-workspace) {
     height: 100%;
     min-height: 0;
     overflow: hidden;

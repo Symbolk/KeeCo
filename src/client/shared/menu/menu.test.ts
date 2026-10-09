@@ -25,9 +25,19 @@ function context(roles: string[], tenantId = 'tenant-0001') {
 }
 
 describe('complete management menu registry', () => {
-  it('preserves the original 46 pages within 17 large applications', () => {
+  it('keeps memory in its existing work application instead of personal-center submenus', () => {
     expect(menuApplications).toHaveLength(17);
     expect(countRegistryPages()).toBe(46);
+    expect(menuApplicationById('personal.center')!.pages.map((page) => page.id)).toEqual([
+      'overview',
+      'token',
+      'billing',
+      'model-access',
+      'api-keys'
+    ]);
+    expect(menuGroups.find((group) => group.id === 'group.work')!.applicationIds).toContain(
+      'memory'
+    );
   });
 
   it('keeps application and page ids unique', () => {
@@ -130,6 +140,19 @@ describe('management route resolution', () => {
     expect(resolveManagementRoute('/admin/center/model-specs')).toEqual(
       expect.objectContaining({ applicationId: 'platform.ai-resources', pageId: 'model-specs' })
     );
+  });
+
+  it.each([
+    ['/tenant/gateway-requests', '/tenant/traces'],
+    ['/tenant/roles', '/tenant/users'],
+    ['/tenant/sso', '/tenant/enterprise-integration'],
+    ['/tenant/runtime-policy', '/tenant/sandboxes'],
+    ['/tenant/agent/sorcestudio', '/tenant/agent/source-studio'],
+    ['/center/tenants', '/center/workspaces'],
+    ['/center/feishu-app', '/center/login-hosts']
+  ])('keeps legacy %s in the destination window', (legacy, destination) => {
+    expect(resolveManagementRoute(legacy)).toEqual(resolveManagementRoute(destination));
+    expect(resolveManagementRoute(`/admin${legacy}`)).toEqual(resolveManagementRoute(destination));
   });
 
   it('matches tenant subpages by path prefix (e.g. team details)', () => {

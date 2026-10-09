@@ -30,6 +30,7 @@
  *   (R03.5).
  */
 
+import type {} from '@keeco/harness/runtime/agent-loop';
 import {
   LlmAdapter,
   type PreparedAdapterCall,
@@ -55,7 +56,7 @@ import type {
   ModelResponse,
   ModelStreamDelta
 } from '@keeco/agent-runtime';
-import { dispatchCallId } from './runs.js';
+import { assertNativeModelInput, enterNativeModelInput, dispatchCallId } from './runs.js';
 
 /** Builds the governed client one adapter generation binds to (C08.5). */
 export type GovernedClientFactory = (providerRoute: string) => ModelClient;
@@ -86,6 +87,20 @@ export type GovernedInvocationResolver = (
   input: GovernedInvocationInput
 ) => Promise<InvocationContext | null>;
 
+/** Host-owned context policy applied to the complete mapped current Run transcript. */
+export interface GovernedHistoryProjection {
+  project(
+    invocation: InvocationContext,
+    request: ModelGenerateRequest
+  ): Promise<{
+    transcript: DriverTranscriptEntry[];
+    strategyVersion: string;
+    inputValidators?: readonly import('@keeco/agent-runtime').AgentInputValidatorIdentity[];
+    adoption?: import('@keeco/agent-runtime').AgentHistoryAdoption;
+    validate(signal?: AbortSignal): Promise<void>;
+  }>;
+}
+
 /**
  * Content the governed pipeline cannot carry (R03.5): the block type and role
  * are named in the refusal — never silently converted to empty text.
@@ -112,7 +127,8 @@ export class GovernedLlmAdapter extends LlmAdapter {
   constructor(
     private readonly routes: Readonly<Record<string, GovernedRouteInfo>>,
     private readonly clientFactory: GovernedClientFactory,
-    private readonly resolveInvocation?: GovernedInvocationResolver
+    private readonly resolveInvocation?: GovernedInvocationResolver,
+    private readonly historyProjection?: GovernedHistoryProjection
   ) {
     super();
   }
@@ -162,6 +178,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     const resolved = await this.resolveModel(provider, model, signal);
     return {
       model: resolved,
+      inputEntryProtocol: 'native-model-entry-v1',
       stream: (options) => this.dispatch(client, options)
     };
   }
@@ -175,6 +192,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
     client: ModelClient,
     options: GenerateOptions
   ): AsyncIterable<StreamChunk> {
+    assertNativeModelInput(options);
     // R03.1/R03.2: a registered resolver is the ONLY source of identity. A
     // call it cannot bind — unmapped session, sessionless request, run
     // without a sealed binding — refuses here, before any external effect:
@@ -210,6 +228,49 @@ export class GovernedLlmAdapter extends LlmAdapter {
       // binding and verified by the governed client (R03.2) — an unsealed
       // knob must never override them.
     };
+    const projected =
+      this.historyProjection && invocation
+        ? await this.historyProjection.project(invocation, {
+            ...request,
+            ...(options.signal ? { signal: options.signal } : {})
+          })
+        : undefined;
+    if (projected) request.transcript = projected.transcript;
+    const receipts =
+      options.contextEvidence?.filter((entry) => entry.kind === 'keeco.references') ?? [];
+    if (receipts.length > 1) throw new Error('native_context_adoption_ambiguous');
+    const references = receipts[0]?.value as AgentReferenceAssembly | undefined;
+    if (references?.references.some((entry) => entry.content) && !options.beforeDispatch)
+      throw new Error('native_context_adoption_validator_unavailable');
+    const historyReceipts =
+      options.contextEvidence?.filter((entry) => entry.kind === 'keeco.history') ?? [];
+    if (historyReceipts.length > 1) throw new Error('native_history_adoption_ambiguous');
+    const history = historyReceipts[0]?.value as
+      | { strategyVersion: string; adoption: import('@keeco/agent-runtime').AgentHistoryAdoption }
+      | undefined;
+    if (historyReceipts.length && (!history?.adoption?.containerDigest || !options.beforeDispatch))
+      throw new Error('native_history_adoption_validator_unavailable');
+    if (history && history.strategyVersion !== history.adoption.strategy.version)
+      throw new Error('native_history_strategy_mismatch');
+    const historyAdoption = mergeHistoryAdoptions([
+      ...(history ? [history.adoption] : []),
+      ...(projected?.adoption ? [projected.adoption] : [])
+    ]);
+    request.contextPack = createContextPackManifest(request, {
+      strategyVersion: projected?.adoption
+        ? projected.strategyVersion
+        : (history?.strategyVersion ?? 'native-complete-v2'),
+      ...(historyAdoption ? { historyAdoption } : {}),
+      ...(projected?.inputValidators ? { inputValidators: projected.inputValidators } : {}),
+      ...(references ? { references } : {})
+    });
+    const manifest = request.contextPack;
+    request.beforeDispatch = async (current, signal) => {
+      assertNativeModelInput(options);
+      assertContextPackInput(current, manifest);
+      await options.beforeDispatch?.(signal);
+      await projected?.validate(signal);
+    };
 
     // R03.4: the consumer aborts upstream work when IT stops consuming
     // (early return/break), and the upstream signal aborts the governed
@@ -227,8 +288,13 @@ export class GovernedLlmAdapter extends LlmAdapter {
     request.onDelta = (delta) => {
       for (const chunk of blocks.onDelta(delta)) queue.push(chunk);
     };
-    void client
-      .generate(request)
+    void validateModelDispatch(request)
+      .then(async () => {
+        await enterNativeModelInput(options);
+        assertNativeModelInput(options);
+        request.signal?.throwIfAborted();
+        return client.generate(request);
+      })
       .then((response) => {
         // R03.4: settle under the same stable block ids the deltas used —
         // streamed content is never replayed, missing tails are completed,
@@ -496,7 +562,20 @@ function mapRequest(options: GenerateOptions): {
   const instructions: string[] = [];
   if (options.system !== undefined) instructions.push(options.system);
   const transcript: DriverTranscriptEntry[] = [];
-  for (const message of options.messages) {
+  // The native journal keeps superseded dynamic snapshots. Only the latest
+  // host-owned snapshot enters the model view, including after policy rollback;
+  // ordinary user messages, tools and the durable journal remain complete.
+  const latestRuntimeContext = options.messages.findLastIndex(
+    (message) => message.role === 'user' && message.source?.kind === 'runtime-context'
+  );
+  for (const [index, message] of options.messages.entries()) {
+    if (
+      latestRuntimeContext >= 0 &&
+      index < latestRuntimeContext &&
+      message.role === 'user' &&
+      message.source?.kind === 'runtime-context'
+    )
+      continue;
     const role = (message as { role?: unknown }).role;
     const blocks = contentBlocks(message);
     switch (role) {
@@ -585,3 +664,10 @@ function joinText(blocks: readonly ContentBlock[], role: string): string {
   }
   return text.join('');
 }
+import {
+  createContextPackManifest,
+  mergeHistoryAdoptions,
+  assertContextPackInput,
+  validateModelDispatch,
+  type AgentReferenceAssembly
+} from '@keeco/agent-runtime';

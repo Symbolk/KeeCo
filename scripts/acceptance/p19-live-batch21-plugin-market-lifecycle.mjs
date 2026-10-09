@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 21 — the plugin-market lifecycle tail over the
 // assembled stack, plus the batch-2 caliber re-verification of the sixteen
 // sibling lifecycle branches (this round adds the vendor ZIP content-type

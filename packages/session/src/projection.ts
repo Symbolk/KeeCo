@@ -37,6 +37,13 @@ export interface FoldOutcome {
  * object wires the whole session package.
  */
 export interface SessionProjectionStore {
+  /** Exact selected items, without payload bodies. Fresh fingerprints cover the whole
+   * source item, including fields omitted from this evidence view. Missing IDs are absent. */
+  readItemEvidence?(
+    scope: SessionTenantScope,
+    sessionId: string,
+    itemIds: readonly string[]
+  ): Promise<import('./item-evidence.js').SessionItemEvidence[]>;
   /**
    * Idempotently fold one event into its item: absent items are created at
    * revision 1; an event whose seq is not strictly past the item's
@@ -52,7 +59,13 @@ export interface SessionProjectionStore {
   listItems(
     scope: SessionTenantScope,
     sessionId: string,
-    options?: { limit?: number; afterSeq?: number; beforeSeq?: number; actionableOnly?: boolean }
+    options?: {
+      limit?: number;
+      afterSeq?: number;
+      beforeSeq?: number;
+      actionableOnly?: boolean;
+      itemIds?: readonly string[];
+    }
   ): Promise<SessionItemView[]>;
 
   /** Current watermark for a projection kind (0 = nothing folded). */

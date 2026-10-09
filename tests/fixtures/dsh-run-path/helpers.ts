@@ -13,6 +13,7 @@
  * exercise the REAL persistence protocol.
  */
 import type { Context, Plugin } from '@keeco/cordis';
+import { validNativeReferenceRevision } from '@keeco/agent-runtime';
 import type {
   SessionId,
   SessionEvent,
@@ -48,7 +49,13 @@ import {
   LateWriteError,
   ModuleResolver,
   RunInputConflictError,
-  mintWriterFence
+  mintWriterFence,
+  sameModelDispatchInput,
+  validNativeModelEntry,
+  validNativeInputContinuation,
+  validNativeInputSuccessor,
+  validModelDispatchInput,
+  nativeModelBoundary
 } from '@keeco/harness';
 import type {
   BeginDispatchResult,
@@ -155,7 +162,8 @@ export interface CorrelationRow {
   providerOrTool: string;
   kind: 'model' | 'tool';
   intent?: import('@keeco/harness').ToolDispatchIntent;
-  dispatchState: 'in-flight' | 'completed' | 'external-unknown' | 'refused';
+  modelInput?: import('@keeco/harness').ModelDispatchInput;
+  dispatchState: import('@keeco/harness').DispatchState;
   writerFence?: string;
   intentRecordedAt?: string;
   receiptRecordedAt?: string;
@@ -254,6 +262,9 @@ export function fixtureUserEvent(seq: number, inputId: string, text: string): Se
 }
 
 export class MemoryRunLedger implements RunLedgerPort {
+  readonly modelInputProtocol = 'native-model-input-v1' as const;
+  readonly modelEntryProtocol = 'native-model-entry-v1' as const;
+  readonly modelInputContinuationProtocol = 'native-input-continuation-v1' as const;
   /** Ordered trace shared with the scripted client: begin:new < provider < receipt. */
   readonly events: string[] = [];
   /**
@@ -525,15 +536,50 @@ export class MemoryRunLedger implements RunLedgerPort {
     readonly providerOrTool: string;
     readonly kind: 'model' | 'tool';
     readonly intent?: import('@keeco/harness').ToolDispatchIntent;
+    readonly modelInput?: import('@keeco/harness').ModelDispatchInput;
+    readonly deferModelEntry?: boolean;
+    readonly continuedFrom?: import('@keeco/harness').NativeInputContinuation;
   }): Promise<BeginDispatchResult> {
+    if (
+      input.modelInput &&
+      (!validModelDispatchInput(input.modelInput) || input.modelInput.entry !== undefined)
+    )
+      return { state: 'refused', reason: 'dispatch_model_input_invalid' };
     const existing = this.correlations.get(input.callId);
     if (existing) {
+      if (existing.dispatchState === 'superseded')
+        return { state: 'refused', reason: 'native_model_superseded' };
       if (
         existing.providerOrTool !== input.providerOrTool ||
         existing.kind !== input.kind ||
-        (input.intent && JSON.stringify(existing.intent) !== JSON.stringify(input.intent))
+        (input.intent && JSON.stringify(existing.intent) !== JSON.stringify(input.intent)) ||
+        (input.modelInput && !sameModelDispatchInput(existing.modelInput, input.modelInput)) ||
+        (existing.modelInput && !input.modelInput)
       )
         return { state: 'refused', reason: 'dispatch_identity_conflict' };
+      if (
+        input.deferModelEntry &&
+        existing.writerFence !== input.ownership.writerFence &&
+        existing.receipt === undefined &&
+        validNativeModelEntry(existing.modelInput) &&
+        existing.modelInput.entry.phase === 'prepared'
+      ) {
+        existing.modelInput = {
+          ...existing.modelInput,
+          entry: {
+            ...existing.modelInput.entry,
+            attempts: existing.modelInput.entry.attempts + 1,
+            priorAttempts: [
+              ...existing.modelInput.entry.priorAttempts,
+              { attemptId: existing.attemptId, writerFence: existing.writerFence ?? null }
+            ]
+          }
+        };
+        existing.writerFence = input.ownership.writerFence;
+        existing.attemptId = input.attemptId;
+        existing.dispatchState = 'in-flight';
+        return { state: 'new', fence: input.ownership.writerFence };
+      }
       if (existing.dispatchState === 'completed')
         return { state: 'completed', receipt: existing.receipt! };
       if (existing.dispatchState === 'in-flight')
@@ -549,6 +595,51 @@ export class MemoryRunLedger implements RunLedgerPort {
       if (status !== undefined && status !== 'running')
         return { state: 'refused', reason: 'run-not-running' };
     }
+    if (input.continuedFrom) {
+      const link = input.continuedFrom;
+      const old = this.correlations.get(link.callId);
+      if (
+        !input.deferModelEntry ||
+        !input.modelInput ||
+        !validNativeInputContinuation(link) ||
+        !old ||
+        old.kind !== 'model' ||
+        !['in-flight', 'external-unknown'].includes(old.dispatchState) ||
+        old.receipt ||
+        !validNativeModelEntry(old.modelInput) ||
+        old.modelInput.entry.phase !== 'prepared' ||
+        old.modelInput.requestDigest !== link.requestDigest ||
+        [...this.correlations.values()].some(
+          (row) =>
+            row.callId !== link.callId &&
+            row.runId === input.ownership.runId &&
+            !['completed', 'superseded'].includes(row.dispatchState)
+        )
+      )
+        return { state: 'refused', reason: 'native_model_continuation_unproven' };
+      const inputs = await this.loadRunInputs(input.ownership.runId);
+      const seq = (old.modelInput.request.boundary as { seq: number }).seq;
+      const accepted = inputs.filter(
+        (row) =>
+          row.sessionEventSeq !== undefined &&
+          row.sessionEventSeq > seq &&
+          !row.processedAt &&
+          !row.recoveryRequired
+      );
+      const events = accepted.map(
+        (row) => this.table.peek(input.ownership.runtimeSessionId)![row.sessionEventSeq!]!
+      );
+      if (
+        JSON.stringify(accepted.map((row) => row.inputId)) !== JSON.stringify(link.inputIds) ||
+        !validNativeInputSuccessor(old.modelInput, input.modelInput, events)
+      )
+        return { state: 'refused', reason: 'native_model_continuation_inputs_invalid' };
+      old.modelInput = {
+        ...old.modelInput,
+        entry: { ...old.modelInput.entry, supersededBy: input.callId }
+      };
+      old.dispatchState = 'superseded';
+    }
     this.correlations.set(input.callId, {
       runId: input.ownership.runId,
       callId: input.callId,
@@ -556,12 +647,113 @@ export class MemoryRunLedger implements RunLedgerPort {
       providerOrTool: input.providerOrTool,
       kind: input.kind,
       ...(input.intent ? { intent: input.intent } : {}),
+      ...(input.modelInput
+        ? {
+            modelInput: {
+              ...structuredClone(input.modelInput),
+              ...(input.deferModelEntry
+                ? {
+                    entry: {
+                      version: 'native-model-entry-v1' as const,
+                      phase: 'prepared' as const,
+                      attempts: 1,
+                      priorAttempts: [],
+                      ...(input.continuedFrom
+                        ? { continuedFrom: structuredClone(input.continuedFrom) }
+                        : {})
+                    }
+                  }
+                : {})
+            }
+          }
+        : {}),
       dispatchState: 'in-flight',
       writerFence: input.ownership.writerFence,
       intentRecordedAt: new Date().toISOString()
     });
     this.events.push(`begin:new:${input.callId}`);
     return { state: 'new', fence: input.ownership.writerFence };
+  }
+
+  async enterModelDispatch(input: {
+    ownership: SessionOwnershipRecord;
+    callId: string;
+    attemptId: string;
+    requestDigest: string;
+  }): Promise<boolean> {
+    const row = this.correlations.get(input.callId);
+    const claim = this.claims.get(input.ownership.runtimeSessionId);
+    const boundary = row?.modelInput?.request.boundary as
+      import('@keeco/harness').NativeModelBoundary | undefined;
+    const event = boundary
+      ? this.table.peek(input.ownership.runtimeSessionId)?.[boundary.seq]
+      : undefined;
+    if (
+      !claim ||
+      claim.released ||
+      claim.leaseExpiresAt <= Date.now() ||
+      claim.ownership.writerFence !== input.ownership.writerFence ||
+      !row ||
+      row.attemptId !== input.attemptId ||
+      row.writerFence !== input.ownership.writerFence ||
+      row.dispatchState !== 'in-flight' ||
+      !validNativeModelEntry(row.modelInput) ||
+      row.modelInput.entry.phase !== 'prepared' ||
+      row.modelInput.requestDigest !== input.requestDigest ||
+      !event ||
+      nativeModelBoundary([event])?.messageId !== boundary?.messageId
+    )
+      return false;
+    row.modelInput = { ...row.modelInput, entry: { ...row.modelInput.entry, phase: 'entered' } };
+    return true;
+  }
+
+  async replacePreparedModelInput(input: {
+    ownership: SessionOwnershipRecord;
+    callId: string;
+    expectedDigest: string;
+    sourceId: string;
+    attemptId?: string;
+    modelInput: import('@keeco/harness').ModelDispatchInput;
+  }): Promise<boolean> {
+    const claim = this.claims.get(input.ownership.runtimeSessionId);
+    const row = this.correlations.get(input.callId);
+    if (
+      !claim ||
+      claim.released ||
+      claim.leaseExpiresAt <= Date.now() ||
+      claim.ownership.writerFence !== input.ownership.writerFence ||
+      !row ||
+      row.runId !== input.ownership.runId ||
+      row.kind !== 'model' ||
+      row.receipt ||
+      (input.attemptId === undefined
+        ? row.writerFence === input.ownership.writerFence
+        : row.writerFence !== input.ownership.writerFence ||
+          row.attemptId !== input.attemptId ||
+          row.dispatchState !== 'in-flight') ||
+      !validNativeModelEntry(row.modelInput) ||
+      row.modelInput.entry.phase !== 'prepared' ||
+      row.modelInput.requestDigest !== input.expectedDigest ||
+      (row.modelInput.entry.revisions?.length ?? 0) >= 2 ||
+      !validModelDispatchInput(input.modelInput) ||
+      input.modelInput.entry !== undefined ||
+      !validNativeReferenceRevision(
+        row.modelInput.request,
+        input.modelInput.request,
+        input.sourceId
+      )
+    )
+      return false;
+    const { entry, ...previous } = row.modelInput;
+    row.modelInput = {
+      ...structuredClone(input.modelInput),
+      entry: {
+        ...entry,
+        revisions: [...(entry.revisions ?? []), { sourceId: input.sourceId, input: previous }]
+      }
+    };
+    return true;
   }
 
   async recordReceipt(

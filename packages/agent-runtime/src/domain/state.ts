@@ -17,7 +17,13 @@ export type RunFailureCode =
   | 'task_blocked'
   | 'internal_error'
   /** E01 H1: the run's accepted history could not be loaded/revalidated — never degraded to empty history. */
-  | 'history_unavailable';
+  | 'history_unavailable'
+  /**
+   * H-1: the executor declared 'restart-only' recovery and its advancing
+   * lease was provably lost — the persisted checkpoint is never resumed;
+   * explicit re-submission from standard Session history continues the work.
+   */
+  | 'recovery_unavailable';
 
 /**
  * P09 execution-authority vocabulary: 'harness' (bridge-only; the value

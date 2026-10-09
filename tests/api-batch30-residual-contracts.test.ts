@@ -38,13 +38,6 @@ interface ContractCase {
 }
 
 const contracts: ContractCase[] = [
-  // collaboration legacy misc
-  {
-    method: 'GET',
-    url: '/api/self/v1/collaboration-memory/update',
-    status: 200,
-    body: { requiresUpdate: false }
-  },
   {
     method: 'POST',
     // Historical resource writers are retired; malformed bodies must not

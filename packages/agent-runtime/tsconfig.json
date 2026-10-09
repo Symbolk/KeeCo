@@ -12,6 +12,12 @@
     },
     {
       "path": "../ids"
+    },
+    {
+      "path": "../agent-protocol"
+    },
+    {
+      "path": "../model-adapters"
     }
   ]
 }

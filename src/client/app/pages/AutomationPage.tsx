@@ -298,10 +298,6 @@ export default function AutomationPage() {
                 onLayoutChange={setCatalogLayout}
               />
             </div>
-            <Text className="automation-visible-count" type="secondary">
-              显示 {visibleTasks.length} 个任务
-            </Text>
-
             <QueryState
               isLoading={tasksQuery.isLoading}
               error={tasksQuery.error}
@@ -488,9 +484,8 @@ function SuggestionList({ onSelect }: { onSelect: (template: AutomationTemplate)
     <section className="automation-suggestions" aria-labelledby="automation-suggestions-title">
       <div className="automation-suggestion-heading">
         <div>
-          <Text className="automation-eyebrow">建议</Text>
           <Title level={2} id="automation-suggestions-title">
-            从一个常用场景开始
+            常用模板
           </Title>
         </div>
       </div>

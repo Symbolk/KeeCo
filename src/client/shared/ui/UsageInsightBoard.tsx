@@ -317,7 +317,6 @@ export function UsageInsightBoard({
     const isRequestMetric = resolvedMetric === 'requests';
     const isStackedMetric = isTokenMetric || isRequestMetric;
     const isBar = chartType === 'bar';
-    const unitLabel = isTokenMetric ? '单位：Token' : isRequestMetric ? '单位：次' : '单位：元';
 
     return {
       aria: {
@@ -368,20 +367,6 @@ export function UsageInsightBoard({
         top: isStackedMetric ? 40 : 20,
         bottom: 36
       },
-      graphic: isStackedMetric
-        ? [
-            {
-              type: 'text',
-              right: 16,
-              top: 4,
-              style: {
-                text: unitLabel,
-                fill: palette.muted,
-                font: '12px sans-serif'
-              }
-            }
-          ]
-        : undefined,
       tooltip: {
         trigger: 'axis',
         confine: true,
@@ -678,7 +663,7 @@ export function UsageInsightBoard({
                   />
                 </div>
               ) : !hasTrendData ? (
-                <div className="usage-insight-chart-state">
+                <div className="usage-insight-chart-state is-empty">
                   <Empty
                     description={
                       <Text type="secondary" className="usage-insight-empty-text">
@@ -1306,7 +1291,7 @@ function UsageInsightBreakdown({
 
   if (chartItems.length === 0) {
     return (
-      <div className="usage-insight-chart-state">
+      <div className="usage-insight-chart-state is-empty">
         <Empty
           description={
             <Text type="secondary" className="usage-insight-empty-text">

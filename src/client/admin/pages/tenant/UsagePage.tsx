@@ -1,9 +1,8 @@
-import { Card, Space } from 'antd';
 import { useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usageApi, type UsageBreakdown, type UsageQueryParams } from '@tlaic/shared/api';
 import { useTenantUsage } from '@tlaic/shared/hooks';
-import { UsageInsightBoard } from '@tlaic/shared/ui';
+import { ProPageContainer, UsageInsightBoard } from '@tlaic/shared/ui';
 import {
   TENANT_USAGE_INSIGHT_SECTIONS,
   agentBreakdownFromSummary,
@@ -83,58 +82,51 @@ export default function UsagePage() {
   const loading = insightQuery.isLoading && !insightQuery.data;
 
   return (
-    <Space
-      className="usage-quota-page admin-ui-page tenant-usage-page"
-      orientation="vertical"
-      size="middle"
-      style={{ width: '100%' }}
-    >
-      <Card className="panel tenant-usage-insight-panel" title="用量分析">
-        <UsageInsightBoard
-          subject={{
-            scope: 'tenant',
-            type: 'tenant',
-            id: tenantId || undefined,
-            name: '本租户',
-            detail: '租户维度'
-          }}
-          summary={summary}
-          trend={trend}
-          billingPeriod={insightQuery.data?.billingPeriod}
-          activeMetric={insight.activeMetric}
-          onMetricChange={insight.setActiveMetric}
-          period={insight.period}
-          anchorDate={insight.anchorDate}
-          onPeriodChange={insight.setPeriod}
-          onAnchorDateChange={insight.setAnchorDate}
-          isLoading={loading}
-          error={insightQuery.error ?? null}
-          onRetry={() => void insightQuery.refetch()}
-          chartType="bar"
-          breakdown={agentBreakdown}
-          breakdownTitle="智能体分布"
-          breakdownLoading={loading}
-          breakdownError={insightQuery.error ?? null}
-          breakdownEmptyDescription="暂无智能体调用分布"
-          onBreakdownRetry={() => void insightQuery.refetch()}
-          onBreakdownItemClick={openAgentRequests}
-          modelBreakdown={modelBreakdown}
-          modelBreakdownTitle="模型用量"
-          modelBreakdownLoading={loading}
-          modelBreakdownError={insightQuery.error ?? null}
-          modelBreakdownEmptyDescription="暂无模型调用数据"
-          onModelBreakdownRetry={() => void insightQuery.refetch()}
-          onModelBreakdownItemClick={openModelRequests}
-          apiKeyBreakdown={apiKeyBreakdown}
-          apiKeyBreakdownTitle="API Key 用量"
-          apiKeyBreakdownLoading={loading}
-          apiKeyBreakdownError={insightQuery.error ?? null}
-          apiKeyBreakdownEmptyDescription="暂无 API Key 调用数据"
-          onApiKeyBreakdownRetry={() => void insightQuery.refetch()}
-          fetchExportInsight={fetchExportInsight}
-          height={292}
-        />
-      </Card>
-    </Space>
+    <ProPageContainer surface="admin" className="usage-quota-page tenant-usage-page">
+      <UsageInsightBoard
+        subject={{
+          scope: 'tenant',
+          type: 'tenant',
+          id: tenantId || undefined,
+          name: '本租户',
+          detail: '租户维度'
+        }}
+        summary={summary}
+        trend={trend}
+        billingPeriod={insightQuery.data?.billingPeriod}
+        activeMetric={insight.activeMetric}
+        onMetricChange={insight.setActiveMetric}
+        period={insight.period}
+        anchorDate={insight.anchorDate}
+        onPeriodChange={insight.setPeriod}
+        onAnchorDateChange={insight.setAnchorDate}
+        isLoading={loading}
+        error={insightQuery.error ?? null}
+        onRetry={() => void insightQuery.refetch()}
+        chartType="bar"
+        breakdown={agentBreakdown}
+        breakdownTitle="智能体分布"
+        breakdownLoading={loading}
+        breakdownError={insightQuery.error ?? null}
+        breakdownEmptyDescription="暂无智能体调用分布"
+        onBreakdownRetry={() => void insightQuery.refetch()}
+        onBreakdownItemClick={openAgentRequests}
+        modelBreakdown={modelBreakdown}
+        modelBreakdownTitle="模型用量"
+        modelBreakdownLoading={loading}
+        modelBreakdownError={insightQuery.error ?? null}
+        modelBreakdownEmptyDescription="暂无模型调用数据"
+        onModelBreakdownRetry={() => void insightQuery.refetch()}
+        onModelBreakdownItemClick={openModelRequests}
+        apiKeyBreakdown={apiKeyBreakdown}
+        apiKeyBreakdownTitle="API Key 用量"
+        apiKeyBreakdownLoading={loading}
+        apiKeyBreakdownError={insightQuery.error ?? null}
+        apiKeyBreakdownEmptyDescription="暂无 API Key 调用数据"
+        onApiKeyBreakdownRetry={() => void insightQuery.refetch()}
+        fetchExportInsight={fetchExportInsight}
+        height={292}
+      />
+    </ProPageContainer>
   );
 }

@@ -675,12 +675,12 @@
     "clawFailed": {
       "degradedTitle": "服务性能下降",
       "unavailableTitle": "实例当前不可用",
-      "degradedSubtitle": "服务性能下降，平台正在处理。",
-      "unavailableSubtitle": "平台正在尝试恢复，请稍候。",
+      "degradedSubtitle": "当前响应较慢，请稍后重新打开。",
+      "unavailableSubtitle": "暂时无法连接智能体，请稍后重试。",
       "launchUnwiredTitle": "该智能体暂时无法启动",
-      "launchUnwiredSubtitle": "安装记录正常，但启动接口仍只识别旧的 TenantAgent 标识，尚未接入安装标识。刷新与重试都不会生效，需要平台先打通启动链路。",
+      "launchUnwiredSubtitle": "这个智能体的启动功能尚未接通，请联系发布者。",
       "refreshButton": "刷新页面",
-      "hint": "平台已通知您的管理员，恢复完成后会自动切回运行中。"
+      "hint": "如问题持续，请联系管理员。"
     },
     "agentCenterAccess": {
       "invalidEntryUrl": "智能体入口地址无效",

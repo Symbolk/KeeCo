@@ -1,3 +1,4 @@
+import { legacyTenantSettingsTarget } from '../shared/menu/resolve';
 import EnterpriseCapabilityPendingPage from './pages/EnterpriseCapabilityPendingPage';
 import RestoredManagementCapabilityPage from './pages/RestoredManagementCapabilityPage';
 import CenterLandingPage from './pages/center/CenterLandingPage';
@@ -269,25 +270,12 @@ function QueryPreservingNavigate({
   return <Navigate to={withRouteQuery(`${to}${location.search}`, query)} replace />;
 }
 
-const legacyGlobalSettingsRedirects: Record<string, string> = {
-  appearance: '/settings?section=appearance',
-  account: '/settings?section=account',
-  about: '/settings?section=about',
-  'help-feedback': '/settings?section=access'
-};
-
 /** Route the dissolved tenant Settings sections to their new pages. */
 function TenantSettingsRedirect() {
   const { tid, section } = useAdminRouteQuery();
-  const legacyTarget = legacyGlobalSettingsRedirects[section];
-  if (legacyTarget) {
-    return <ExternalRedirect to={legacyTarget} />;
+  const target = legacyTenantSettingsTarget(section);
+  if (target.startsWith('/settings')) {
+    return <ExternalRedirect to={target} />;
   }
-  const target =
-    section === 'default-initial-password'
-      ? '../default-password'
-      : section === 'speech-recognition'
-        ? '../speech-recognition'
-        : '../enterprise-integration';
   return <Navigate to={withRouteQuery(target, { tid })} replace />;
 }

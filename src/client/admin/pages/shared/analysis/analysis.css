@@ -83,10 +83,10 @@
   height: 100%;
   min-width: 0;
   max-width: 100%;
-  background: var(--admin-color-bg-container, #fff);
-  border: 1px solid var(--admin-color-border, #f0f0f0);
-  border-radius: 8px;
+  background: transparent;
   box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .analysis-chart-card-meta {
@@ -150,10 +150,10 @@
 .analysis-side-card.ant-card {
   min-width: 0;
   max-width: 100%;
-  background: var(--admin-color-bg-container, #fff);
-  border: 1px solid var(--admin-color-border, #f0f0f0);
-  border-radius: 8px;
+  background: transparent;
   box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .analysis-sales-card .ant-row,

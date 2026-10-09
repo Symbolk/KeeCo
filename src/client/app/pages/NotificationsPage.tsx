@@ -38,7 +38,7 @@ export default function NotificationsPage() {
     <main className="app-notifications-page" aria-label="通知中心">
       <WindowToolbar as="header" className="app-notifications-header">
         <div>
-          <h1>通知中心</h1>
+          {!embedded && <h1>通知中心</h1>}
           {!embedded && <p>查看与你相关的最近站内通知。</p>}
         </div>
         {signedIn ? <span>{`${items.length} 条最近通知`}</span> : null}
@@ -110,7 +110,6 @@ function NotificationList({
       <div className="app-notifications-empty-state">
         <Bell size={20} aria-hidden />
         <strong>暂无通知</strong>
-        <span>暂无新的站内通知。</span>
       </div>
     );
   }

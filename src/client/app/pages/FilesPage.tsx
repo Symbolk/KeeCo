@@ -249,7 +249,7 @@ function FilesBrowserPage() {
             className="files-collaborate"
             to={`/session?${selectedFile.kind === 'document' ? 'documentId' : 'attachmentId'}=${encodeURIComponent(selectedFile.id)}`}
           >
-            与 AI 协作
+            在会话中打开
           </Link>
         ) : null}
         <button

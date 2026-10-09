@@ -1,16 +1,6 @@
 import { App, Button, Drawer, Grid, Modal, Space, Tag, Typography } from 'antd';
 import { type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
-import {
-  ArrowRight,
-  Bot,
-  Boxes,
-  Code2,
-  GitBranch,
-  Layers3,
-  Pencil,
-  Plus,
-  Rocket
-} from 'lucide-react';
+import { Boxes, Code2, GitBranch, Pencil, Plus, Rocket } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { Agent } from '@tlaic/shared/api';
@@ -58,36 +48,26 @@ export function canEditAgentFromLibrary(agent: Agent) {
   return isPlatformNativeAgent(agent.sourceKind) || Boolean(importStudioForAgent(agent.sourceKind));
 }
 
-type AgentAccessKind = 'native' | 'git' | 'oci' | 'source';
+type AgentAccessKind = 'native' | 'git' | 'oci';
 
 const AGENT_ACCESS_METHODS = [
   {
+    kind: 'native',
+    title: '从空白开始',
+    description: '配置目标、模型和可用工具',
+    icon: Code2
+  },
+  {
     kind: 'oci',
     title: 'OCI 镜像',
-    description: '从容器镜像仓库导入',
-    support: '支持 Docker / OCI 标准',
+    description: '导入 Docker 或 OCI 容器镜像',
     icon: Boxes
   },
   {
     kind: 'git',
     title: 'Git 仓库',
-    description: '从 Git 仓库导入',
-    support: '支持 GitHub / GitLab / 自建',
+    description: '从 GitHub、GitLab 或自建仓库导入',
     icon: GitBranch
-  },
-  {
-    kind: 'source',
-    title: '源代码',
-    description: '上传源代码包导入',
-    support: '支持 .zip / .tar.gz',
-    icon: Layers3
-  },
-  {
-    kind: 'native',
-    title: '平台原生',
-    description: '在 Studio 中从空配置开始',
-    support: '无需外部资源',
-    icon: Code2
   }
 ] as const;
 
@@ -101,18 +81,17 @@ export function agentEditPath(tenantId: string, agentId: string, sourceKind: Age
 
 export function AgentIdentityCell({ agent }: { agent: Agent }) {
   const name = agent.name.trim() || agent.id;
-  const description = agent.description?.trim() || '暂无简介';
+  const description = agent.description?.trim();
 
   return (
     <div className="agent-table-name-cell">
-      <span className="agent-center-card-mark" aria-hidden>
-        <Bot size={18} />
-      </span>
       <div className="agent-table-name-main">
         <strong title={name}>{name}</strong>
-        <Text type="secondary" ellipsis={{ tooltip: description }}>
-          {description}
-        </Text>
+        {description && (
+          <Text type="secondary" ellipsis={{ tooltip: description }}>
+            {description}
+          </Text>
+        )}
       </div>
     </div>
   );
@@ -267,7 +246,6 @@ export default function AgentCenterPage() {
               key: 'publish',
               label: '发布',
               icon: <Rocket size={14} />,
-              primary: true,
               onClick: () => openPublish(agent)
             });
           }
@@ -363,15 +341,13 @@ export default function AgentCenterPage() {
         open={createOpen}
         onCancel={() => setCreateOpen(false)}
         footer={null}
-        width={screens.lg ? '64vw' : '92vw'}
+        title="新建智能体"
+        width={520}
         centered
         destroyOnHidden
       >
-        <div className="agent-access-heading">
-          <Typography.Title level={4}>新建智能体</Typography.Title>
-        </div>
         <div className="agent-access-grid">
-          {AGENT_ACCESS_METHODS.map(({ kind, title, description, support, icon: Icon }) => (
+          {AGENT_ACCESS_METHODS.map(({ kind, title, description, icon: Icon }) => (
             <button
               key={kind}
               type="button"
@@ -379,15 +355,11 @@ export default function AgentCenterPage() {
               onClick={() => chooseAccessMethod(kind)}
             >
               <span className="agent-access-card-icon" aria-hidden>
-                <Icon size={26} />
+                <Icon size={22} />
               </span>
               <span className="agent-access-card-main">
                 <strong>{title}</strong>
                 <Text type="secondary">{description}</Text>
-                <span className="agent-access-card-footer">
-                  <Text type="secondary">{support}</Text>
-                  <ArrowRight size={16} aria-hidden />
-                </span>
               </span>
             </button>
           ))}

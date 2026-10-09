@@ -1,8 +1,7 @@
 import { CollaborationDetailPanel as Drawer } from './CollaborationDetailPanel';
-import { Dropdown, Empty, Skeleton, Tabs } from 'antd';
+import { Dropdown, Empty, Tabs } from 'antd';
 import type { MatterView, UserDTO } from '@tlaic/shared/api';
 import { CatalogItem, NameAvatar, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
-import { useCollaborationMemory } from '@tlaic/shared/hooks';
 import {
   Bot,
   Brain,
@@ -50,7 +49,6 @@ const DRAWER_TITLE_ID = 'collaboration-member-drawer-title';
 const DRAWER_TITLE = <span id={DRAWER_TITLE_ID}>成员详情</span>;
 
 export function CollaborationMemberDetailDrawer({
-  collaborationId,
   member,
   open,
   usersById,
@@ -75,9 +73,6 @@ export function CollaborationMemberDetailDrawer({
   onClose: () => void;
 }) {
   const drawerWidth = useResponsiveDrawerWidth('44vw');
-  const memory = useCollaborationMemory(collaborationId, {
-    enabled: open && Boolean(collaborationId)
-  });
 
   if (!member) {
     return (
@@ -94,10 +89,6 @@ export function CollaborationMemberDetailDrawer({
     );
   }
 
-  const principalId = member.member.principal.id;
-  const memoryDocuments = (memory.data?.documents ?? []).filter(
-    (document) => document.entityType === member.type && document.entityId === principalId
-  );
   const ledMatters = mattersLedByCollaborationMember(matters, member);
   const creator =
     member.agent?.ownerUserId !== undefined ? usersById.get(member.agent.ownerUserId) : undefined;
@@ -302,27 +293,6 @@ export function CollaborationMemberDetailDrawer({
                     description={member.type === 'agent' ? '暂无能力配置' : '人类成员暂无能力配置'}
                   />
                 )
-            },
-            {
-              key: 'memory',
-              label: '记忆',
-              children: memory.isLoading ? (
-                <Skeleton active title={false} paragraph={{ rows: 3 }} />
-              ) : memoryDocuments.length > 0 ? (
-                <div className="collaboration-member-drawer-sections">
-                  {memoryDocuments.map((document) => (
-                    <section
-                      className="collaboration-member-drawer-card"
-                      key={document.entityId + document.layer}
-                    >
-                      <h4>{document.label || '协作记忆'}</h4>
-                      <p className="collaboration-member-drawer-memory-text">{document.text}</p>
-                    </section>
-                  ))}
-                </div>
-              ) : (
-                <Empty description="该成员在此协作中暂无记忆文档" />
-              )
             },
             {
               key: 'matters',

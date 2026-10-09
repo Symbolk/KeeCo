@@ -40,7 +40,8 @@ export default function ToolSummaryRow({
   running,
   open,
   onToggle,
-  children
+  children,
+  fileLink
 }: {
   label: string;
   title?: string;
@@ -50,28 +51,32 @@ export default function ToolSummaryRow({
   open: boolean;
   onToggle: () => void;
   children?: ReactNode;
+  fileLink?: ReactNode;
 }) {
   const Icon = toolIcon(category);
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      aria-expanded={open}
-      aria-label={label}
-      title={title}
-      className="sess-zcode-summary"
-      onClick={onToggle}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onToggle();
-        }
-      }}
-    >
-      <Icon size={16} aria-hidden />
-      <span className="sess-zcode-primary" data-running={running || undefined}>
-        {children}
-      </span>
+    <div className="sess-zcode-summary" data-open={open}>
+      <button
+        type="button"
+        className="sess-zcode-summary-toggle"
+        aria-expanded={open}
+        aria-label={label}
+        title={title}
+        onClick={onToggle}
+        onKeyDown={(event) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            onToggle();
+          }
+        }}
+      >
+        <Icon size={16} aria-hidden />
+        <span className="sess-zcode-primary" data-running={running || undefined}>
+          {children}
+        </span>
+        <ChevronRight size={14} className="sess-zcode-chevron" aria-hidden />
+      </button>
+      {fileLink}
       {status ? (
         <>
           <span className="sess-zcode-separator" aria-hidden>
@@ -80,7 +85,6 @@ export default function ToolSummaryRow({
           <span className="sess-zcode-status">{status}</span>
         </>
       ) : null}
-      <ChevronRight size={16} className="sess-zcode-chevron" aria-hidden />
     </div>
   );
 }

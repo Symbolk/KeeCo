@@ -526,7 +526,7 @@ export default function TagsPage() {
                   htmlType="button"
                   onClick={() => form.setFieldsValue({ colorTheme: 'system', colorHex: '' })}
                 >
-                  Primary
+                  主题色
                 </Button>
                 <Form.Item
                   name="label"

@@ -11,10 +11,10 @@
       "path": "../config"
     },
     {
-      "path": "../agent-runtime"
+      "path": "../cordis"
     },
     {
-      "path": "../cordis"
+      "path": "../agent-protocol"
     }
   ]
 }

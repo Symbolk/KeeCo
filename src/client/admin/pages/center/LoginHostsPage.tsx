@@ -19,7 +19,7 @@ interface CreateHostForm {
 export default function LoginHostsPage() {
   const { t } = useTranslation();
   const { message } = App.useApp();
-  const createModalWidth = useResponsiveModalWidth('42vw');
+  const createModalWidth = useResponsiveModalWidth('min(92vw, 520px)');
   const [createOpen, setCreateOpen] = useState(false);
   const [basicHost, setBasicHost] = useState<LoginHost | null>(null);
   const [oauthHost, setOAuthHost] = useState<LoginHost | null>(null);
@@ -110,12 +110,13 @@ export default function LoginHostsPage() {
             {
               key: 'basic',
               label: t('loginHostsPage.basicInfoAction'),
-              primary: true,
+              type: 'text',
               onClick: () => setBasicHost(host)
             },
             {
               key: 'oauth',
               label: t('loginHostsPage.oauthAction'),
+              type: 'text',
               onClick: () => setOAuthHost(host)
             }
           ]}

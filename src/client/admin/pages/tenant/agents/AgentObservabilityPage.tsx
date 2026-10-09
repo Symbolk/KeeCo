@@ -303,13 +303,9 @@ export default function AgentObservabilityPage() {
 
   return (
     <ProPageContainer surface="admin">
-      <Alert
-        type="info"
-        showIcon
-        style={{ marginBottom: 16 }}
-        title="工作流运行监控"
-        description="这里仅汇总独立的工作流执行，不代表智能体执行。工作流调试证据在对应工作流的调试面板内展开查看。"
-      />
+      <Typography.Paragraph type="secondary">
+        仅统计独立工作流执行。节点详情见对应工作流的调试面板。
+      </Typography.Paragraph>
       {executionsQuery.error ? (
         <Alert
           type="error"
@@ -447,7 +443,7 @@ export default function AgentObservabilityPage() {
       <Card style={{ marginTop: 16 }} title="继续排查">
         <Space wrap>
           <Link to="../observability">
-            <Button>查看平台告警</Button>
+            <Button type="text">查看平台告警</Button>
           </Link>
           <Text type="secondary">
             节点级执行路径在工作流调试面板内查看；平台告警用于查看服务容量与运行环境。

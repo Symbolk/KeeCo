@@ -66,6 +66,33 @@ describe('office scenario skills', () => {
     await expect(ensureOfficeScenarioSkills(service, tenant, selection)).rejects.toThrow();
   });
 
+  it('upgrades an outdated builtin copy to the shipped definition through a new revision', async () => {
+    const service = new SkillService(new InMemorySkillStore());
+    // Seed an older builtin revision the way a previous release shipped it.
+    const stale = await service.createFromInstruction({
+      tenantId: tenant,
+      actor: 'system:office-scenarios',
+      key: 'builtin.office.v1.task-understanding',
+      name: '任务理解（旧版）',
+      description: '旧描述',
+      instruction: '# 任务理解与材料整理\n旧内容：读取材料，理解任务。'
+    });
+    const pins = await ensureOfficeScenarioSkills(service, tenant, selection);
+    expect(pins[0]!.skillId).toBe(stale.id);
+    expect(pins[0]!.revisionId).not.toBe(stale.latestRevisionId);
+    const upgraded = await service.getSkill(tenant, { id: stale.id });
+    // The profile follows the shipped definition; the old revision stays intact.
+    expect(upgraded.name).toBe('任务理解与材料整理');
+    expect(upgraded.latestRevisionNumber).toBe(2);
+    const instruction = await service.readInstruction(tenant, pins[0]!.revisionId);
+    expect(instruction.text).toContain('任务画像');
+    const sealedOldBytes = await service.readInstruction(tenant, stale.latestRevisionId!);
+    expect(sealedOldBytes.text).toContain('旧内容');
+    // Re-running with the shipped content is idempotent.
+    const replay = await ensureOfficeScenarioSkills(service, tenant, selection);
+    expect(replay[0]!.revisionId).toBe(pins[0]!.revisionId);
+  });
+
   it('accepts only a fixed preset and rejects hidden scene metadata on submission', () => {
     expect(sessionOfficeScenarioSchema.safeParse(selection).success).toBe(true);
     for (const value of [

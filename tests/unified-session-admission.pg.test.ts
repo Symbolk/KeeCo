@@ -28,7 +28,7 @@ afterEach(async () => {
   for (const close of cleanup.splice(0).reverse()) await close();
 });
 
-async function freshSchema(): Promise<Pool> {
+async function freshSchema(throughVersion?: string): Promise<Pool> {
   const config = await loadConfig(configPath);
   if (!config.database) throw new Error('Missing test database');
   const schema = `session_admission_${randomBytes(8).toString('hex')}`;
@@ -41,7 +41,12 @@ async function freshSchema(): Promise<Pool> {
       await pool.end();
     }
   });
-  await migrate(pool, resolve('migrations'), schema);
+  await migrate(
+    pool,
+    resolve('migrations'),
+    schema,
+    throughVersion ? { throughVersion } : undefined
+  );
   return pool;
 }
 
@@ -592,8 +597,8 @@ describePg('PgSessionAdmission (US03 admission, evidence, control)', () => {
     expect(row.rows[0]).toMatchObject({ outcome: 'acknowledged' });
   });
 
-  it('keeps the migration SQL re-runnable (idempotent DDL + backfill)', async () => {
-    const pool = await freshSchema();
+  it('keeps the historical migration re-runnable before its source tables retire', async () => {
+    const pool = await freshSchema('0202');
     const sql = await readFile(resolve('migrations/0164_unified_sessions.sql'), 'utf8');
     await pool.query(sql);
     const admission = new PgSessionAdmission(pool);

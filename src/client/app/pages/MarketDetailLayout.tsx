@@ -1,0 +1,90 @@
+import type { ReactNode } from 'react';
+import { Button, Tag } from 'antd';
+import { ArrowLeft } from 'lucide-react';
+import './MarketSkillDetailPage.css';
+
+export function MarketDetailLayout({
+  name,
+  description,
+  icon,
+  status,
+  tags = [],
+  onBack,
+  backLabel = '返回目录',
+  actions,
+  facts,
+  children
+}: {
+  name: string;
+  description?: string;
+  icon: ReactNode;
+  status?: string;
+  tags?: string[];
+  onBack?: () => void;
+  backLabel?: string;
+  actions?: ReactNode;
+  facts: Array<{ label: string; value: ReactNode }>;
+  children: ReactNode;
+}) {
+  return (
+    <div className="market-skill-detail">
+      <section className="market-skill-hero is-skill" aria-label={name}>
+        <div className="market-skill-hero-identity">
+          <div className="market-skill-hero-icon is-skill" aria-hidden>
+            {icon}
+          </div>
+        </div>
+        <div className="market-skill-hero-copy">
+          <div className="market-skill-hero-title">
+            <h1>{name}</h1>
+            {status && (
+              <Tag variant="filled" className="market-skill-status">
+                {status}
+              </Tag>
+            )}
+          </div>
+          {description && <p className="market-skill-hero-description">{description}</p>}
+          {tags.length > 0 && (
+            <ul className="market-skill-scenario-tags">
+              {tags.map((tag) => (
+                <li key={tag}>{tag}</li>
+              ))}
+            </ul>
+          )}
+        </div>
+        {onBack && (
+          <Button
+            type="text"
+            size="small"
+            className="market-skill-hero-back"
+            icon={<ArrowLeft size={14} />}
+            aria-label={backLabel}
+            onClick={onBack}
+          >
+            返回
+          </Button>
+        )}
+      </section>
+      <div className="market-skill-detail-layout">
+        <section className="market-skill-product-content is-skill" aria-label={`${name}详情`}>
+          {children}
+        </section>
+        <aside className="market-skill-sidebar" aria-label="使用与来源">
+          {actions && (
+            <section className="market-skill-acquire">
+              <div className="market-skill-hero-actions">{actions}</div>
+            </section>
+          )}
+          <dl className="market-skill-sidebar-facts">
+            {facts.map(({ label, value }) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value ?? '未提供'}</dd>
+              </div>
+            ))}
+          </dl>
+        </aside>
+      </div>
+    </div>
+  );
+}

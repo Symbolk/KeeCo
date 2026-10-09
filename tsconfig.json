@@ -62,9 +62,6 @@
       "path": "packages/memory"
     },
     {
-      "path": "packages/memory-workbench"
-    },
-    {
       "path": "packages/model-gateway"
     },
     {
@@ -144,6 +141,12 @@
     },
     {
       "path": "packages/cordis-plugin-include"
+    },
+    {
+      "path": "packages/agent-protocol"
+    },
+    {
+      "path": "packages/model-adapters"
     }
   ]
 }

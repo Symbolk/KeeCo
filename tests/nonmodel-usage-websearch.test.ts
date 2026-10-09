@@ -72,14 +72,14 @@ describe('real WebSearch execution to existing non-model usage authority', () =>
     await service.fetch(actor, { url: `${net.origin}/redirect?to=${encodeURIComponent('/json')}` });
     await expect(
       service.fetch(actor, { url: `${net.origin}/utf8`, maxBytes: 5 })
-    ).rejects.toMatchObject({ code: 'upstream_error', reason: 'response_too_large' });
+    ).resolves.toMatchObject({ result: { truncated: true } });
     const { events } = await ledger.listNonModel('tenant');
     expect(events).toHaveLength(3);
     expect(events.map((row) => row.requestCount).sort()).toEqual([1, 1, 2]);
     expect(
       events.every((row) => row.subject.kind === 'service' && row.subject.id === 'service-account')
     ).toBe(true);
-    expect(events.find((row) => row.status === 'failed')).toMatchObject({
+    expect(events.find((row) => row.receivedBytes === 12)).toMatchObject({
       receivedBytes: 12
     });
     // Sent bytes are the measured request headers on our one-use sockets: real, positive, never invented.
@@ -88,7 +88,7 @@ describe('real WebSearch execution to existing non-model usage authority', () =>
     );
     const redirected = events.find((row) => row.requestCount === 2)!;
     expect(redirected.sentBytes!).toBeGreaterThan(
-      events.find((row) => row.status === 'failed')!.sentBytes!
+      events.find((row) => row.receivedBytes === 12)!.sentBytes!
     );
     const totals = await ledger.totalsNonModel('tenant');
     expect(totals.requestCount).toBe('4');

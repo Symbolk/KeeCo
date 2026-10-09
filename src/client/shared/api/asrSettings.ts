@@ -1,4 +1,5 @@
 import { apiQuery, apiUpdate } from './client';
+import type { AsrConfigValue } from './asrStream';
 
 export type AsrProviderKey = 'xfyun_rtasr' | 'aliyun_dashscope' | 'openai_compatible';
 
@@ -29,8 +30,8 @@ export const asrProviderFields: Record<
 export interface AsrSettings {
   enabled: boolean;
   provider: AsrProviderKey;
-  /** 字段名 → 脱敏值（如 "••••ab12"）；secret 字段未配置时为空 */
-  providerConfig: Record<string, string>;
+  /** Non-secret text or the server's configured/last4 secret mask. */
+  providerConfig: Record<string, AsrConfigValue>;
   updatedAt?: string;
 }
 

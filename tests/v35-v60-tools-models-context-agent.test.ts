@@ -753,6 +753,16 @@ describe('V57 — 会话恢复处置（C10.14）', () => {
 describe('V57/V60 — 有真实 generation 的 Agent 路径（创建/输入/循环/终态/恢复/代次切换）', () => {
   const ledger = new MemoryRunLedger({ table: persistenceTable });
   const client = new ScriptedGovernedClient(ledger.events);
+  const generate = client.generate.bind(client);
+  vi.spyOn(client, 'generate').mockImplementation(async (request) => {
+    if (request.invocation?.runId === 'run-v57') {
+      const row = ledger
+        .correlationsOf('run-v57')
+        .find((entry) => entry.callId === request.invocation?.callId);
+      expect(row?.modelInput?.entry?.phase).toBe('entered');
+    }
+    return generate(request);
+  });
   const resolverInputs: GovernedInvocationInput[] = [];
   const bootstrap = new HarnessBootstrap({ role: 'api', ownerId: 'v57-owner' });
   const orchestrator = new AgentRunOrchestrator({ bootstrap, ledger });
@@ -839,6 +849,8 @@ describe('V57/V60 — 有真实 generation 的 Agent 路径（创建/输入/循�
     expect(correlation).toBeDefined();
     if (!correlation) throw new Error('V57: missing model correlation');
     expect(correlation.kind).toBe('model');
+    expect(correlation.callId).toMatch(/^dsh:sess-v57:boundary:\d+$/);
+    expect(correlation.modelInput?.entry).toMatchObject({ phase: 'entered', attempts: 1 });
     expect(correlation.dispatchState).toBe('completed');
     expect(correlation.receipt?.outcome).toBe('succeeded');
     const result = correlation.receipt?.result as { text?: string } | undefined;

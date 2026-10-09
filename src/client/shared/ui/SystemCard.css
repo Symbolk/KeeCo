@@ -3,7 +3,7 @@
   border: 1px solid var(--system-outline, #e0e5ed);
   border-radius: var(--system-card-radius, 14px);
   background: var(--system-surface, #fff);
-  color: var(--tlaic-color-text, inherit);
+  color: var(--tlaic-color-text-body, inherit);
   overflow: hidden;
 }
 .keeco-system-card-heading {

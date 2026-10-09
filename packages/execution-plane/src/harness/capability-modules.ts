@@ -36,6 +36,7 @@ import { PgModelCatalogStore } from '@keeco/model-gateway';
 import { createBudgetPlugin, type BudgetHost } from '../budget-plugin.js';
 import { createNativeAgentToolsPlugin } from '../native-agent-tools.js';
 import type { AgentMemorySource } from '../agent-memory-context.js';
+import type { MemoryCommands } from '@keeco/memory';
 import { PgRunStore } from '@keeco/agent-runtime';
 import type { ExecutionInstructionProvider, ExecutionTarget } from '@keeco/agent-runtime';
 import { PgCollaborationLegacyReader } from '../collaboration-legacy-reader.js';
@@ -178,6 +179,8 @@ export interface WorkerCapabilityBuildDeps {
 export interface NativeToolRefs {
   session?: import('../native-agent-tools.js').NativeSessionCapabilities | null;
   memory?: unknown;
+  /** The process's single memory write authority, bound like `memory`. */
+  memoryCommands?: MemoryCommands | null;
   instructions?: unknown;
   web?: Pick<WebSearchService, 'search' | 'fetch'> | null;
 }
@@ -276,6 +279,7 @@ export function buildWorkerCapabilityRegistrations(
   });
 
   const memoryHolder: { current: AgentMemorySource | null } = { current: null };
+  const memoryCommandsHolder: { current: MemoryCommands | null } = { current: null };
   const instructionsHolder: { current: ExecutionInstructionProvider | null } = { current: null };
   const webHolder: { current: Pick<WebSearchService, 'search' | 'fetch'> | null } = {
     current: null
@@ -285,13 +289,15 @@ export function buildWorkerCapabilityRegistrations(
   } = { current: null };
   const nativeToolsPlugin = sources.createNativeAgentToolsPlugin({
     // Pool-constructed stores; the worker's memory/binding references enter
-    // through the lazy holders bound by bindNativeRefs before first dispatch.
-    // memoryContexts is the read-only historical outer-run reader (US11 slice
-    // (c)): unified Session runs carry no collaboration context reference, so
-    // only historical in-flight runs still resolve here.
+    // through the lazy holders bound by bindNativeRefs before first dispatch —
+    // including the single memory write authority; this row never constructs
+    // its own provider. memoryContexts is the read-only historical outer-run
+    // reader (US11 slice (c)): unified Session runs carry no collaboration
+    // context reference, so only historical in-flight runs still resolve here.
     store: new PgRunStore(pool),
     memoryContexts: new PgCollaborationLegacyReader(pool).memoryContexts,
     memory: () => memoryHolder.current,
+    memoryCommands: () => memoryCommandsHolder.current,
     web: () => webHolder.current,
     instructions: () => instructionsHolder.current,
     session: () => sessionHolder.current
@@ -308,6 +314,8 @@ export function buildWorkerCapabilityRegistrations(
   const bindNativeRefs = (refs: NativeToolRefs): void => {
     if (refs.memory !== undefined)
       memoryHolder.current = (refs.memory as AgentMemorySource | null) ?? null;
+    if (refs.memoryCommands !== undefined)
+      memoryCommandsHolder.current = refs.memoryCommands ?? null;
     if (refs.instructions !== undefined)
       instructionsHolder.current =
         (refs.instructions as ExecutionInstructionProvider | null) ?? null;

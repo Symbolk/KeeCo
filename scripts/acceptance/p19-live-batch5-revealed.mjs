@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 5 — the newly revealed implemented surfaces, verified
 // live over the assembled stack (local dev container, embedded knowledge
 // engine): automation reads (200 honest-empty) + writes (501 by design),

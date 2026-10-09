@@ -8,9 +8,6 @@
   "include": ["src/**/*.ts"],
   "references": [
     {
-      "path": "../agent-runtime"
-    },
-    {
       "path": "../contracts"
     },
     {
@@ -27,6 +24,12 @@
     },
     {
       "path": "../cordis"
+    },
+    {
+      "path": "../agent-protocol"
+    },
+    {
+      "path": "../model-adapters"
     }
   ]
 }

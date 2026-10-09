@@ -5,12 +5,14 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   createMemoryRouter,
   RouterProvider,
+  Navigate,
   Link,
   useLocation,
   type RouteObject
 } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DesktopWorkspace from './DesktopWorkspace';
+import { applicationForLocation } from './applications';
 import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
 
 const appearance = vi.hoisted(() => ({ style: 'macos', compact: false }));
@@ -69,11 +71,33 @@ function setup(initial = '/desktop', uxReview = false) {
   const routes: RouteObject[] = [
     { path: '/desktop', element: <div /> },
     { path: '/agent', element: <Editor name="协作" /> },
+    { path: '/session', element: <Editor name="会话" /> },
+    { path: '/asset-conversion', element: <Navigate to="/?purpose=conversion" replace /> },
+    { path: '/', element: <Navigate to="/session" replace /> },
     { path: '/knowledge', element: <Editor name="知识库" /> },
     { path: '/automations', element: <Editor name="任务" /> },
     { path: '/settings', element: <Editor name="设置" /> },
+    ...[
+      'plugins',
+      'agents',
+      'agent',
+      'workflow',
+      'skills',
+      'models',
+      'workflows',
+      'agents/detail',
+      'models/detail',
+      'workflows/detail'
+    ].map((section) => ({
+      path: `/market/${section}`,
+      element: <Editor name="商店" />
+    })),
     { path: '/tenant/users', element: <Editor name="组织" /> },
-    { path: '/tenant/models', element: <Editor name="模型" /> }
+    { path: '/tenant/settings', element: <Navigate to="/tenant/enterprise-integration" replace /> },
+    { path: '/tenant/enterprise-integration', element: <Editor name="企业集成" /> },
+    { path: '/tenant/models', element: <Editor name="模型" /> },
+    { path: '/tenant/gateway-requests', element: <Navigate to="/tenant/traces" replace /> },
+    { path: '/tenant/traces', element: <Editor name="调用记录" /> }
   ];
   const router = createMemoryRouter(
     [{ element: <DesktopWorkspace routes={routes} uxReview={uxReview} />, children: routes }],
@@ -93,6 +117,72 @@ afterEach(() => {
 });
 
 describe('desktop application windows', () => {
+  it.each([
+    ['appearance', '/settings'],
+    ['account', '/settings'],
+    ['about', '/settings'],
+    ['help-feedback', '/settings'],
+    ['default-initial-password', '/tenant/default-password'],
+    ['speech-recognition', '/tenant/speech-recognition'],
+    ['', '/tenant/enterprise-integration'],
+    ['unknown', '/tenant/enterprise-integration']
+  ])('assigns old settings section %s to its destination window', (section, destination) => {
+    const expected = applicationForLocation({ pathname: destination, search: '' });
+    for (const pathname of ['/tenant/settings', '/admin/tenant/settings']) {
+      expect(applicationForLocation({ pathname, search: `?section=${section}&tid=local` }).id).toBe(
+        expected.id
+      );
+    }
+  });
+
+  it('redirects old tenant settings without an empty overview window', async () => {
+    setup('/tenant/settings');
+    expect(await screen.findByRole('textbox', { name: '企业集成草稿' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: '工作区总览窗口' })).toBeNull();
+  });
+
+  it('opens legacy gateway links without leaving an overview window behind', async () => {
+    setup('/tenant/gateway-requests');
+    await screen.findByLabelText('调用记录地址');
+    expect(screen.getAllByRole('region', { name: '模型与供应商窗口' })).toHaveLength(1);
+    expect(screen.queryByRole('region', { name: '工作区总览窗口' })).toBeNull();
+  });
+  it.each(['/asset-conversion', '/?purpose=conversion', '/?purpose=automation'])(
+    'redirects legacy %s into one session window without an empty application',
+    async (path) => {
+      setup(path);
+      await screen.findByLabelText('会话地址');
+      expect(screen.getAllByRole('region', { name: '会话窗口' })).toHaveLength(1);
+      expect(screen.queryByRole('region', { name: '能力转化窗口' })).toBeNull();
+      expect(screen.queryByRole('region', { name: '自动化任务窗口' })).toBeNull();
+      expect(screen.getByLabelText('会话地址').textContent).toBe('/session');
+    }
+  );
+
+  it('keeps every marketplace category in the same application window', async () => {
+    const router = setup('/market/plugins');
+    await screen.findByRole('region', { name: '应用商店窗口' });
+    for (const section of [
+      'agents',
+      'agent',
+      'workflow',
+      'skills',
+      'models',
+      'workflows',
+      'plugins',
+      'agents/detail',
+      'models/detail',
+      'workflows/detail'
+    ]) {
+      await act(async () => {
+        await router.navigate(`/market/${section}`);
+      });
+      expect(screen.getAllByRole('region', { name: '应用商店窗口' })).toHaveLength(1);
+      expect(screen.queryByRole('region', { name: '智能体中心窗口' })).toBeNull();
+      expect(screen.getByLabelText('商店地址').textContent).toBe(`/market/${section}`);
+    }
+  });
+
   it.each(['web', 'windows', 'macos'])(
     'places page navigation in the toolbar for %s and supports forward history',
     async (style) => {

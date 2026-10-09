@@ -471,8 +471,9 @@ html
 /* Flatten AI-era card chrome inside Pro shell: keep borders, drop hover lift */
 .admin-pro-layout-root .admin-ui-card.panel,
 .admin-pro-layout-root .admin-data-card.panel {
-  box-shadow: none !important;
-  border-radius: var(--admin-radius-card, 8px) !important;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .admin-pro-layout-root .admin-ui-card.panel:hover,
@@ -488,7 +489,9 @@ html
 
 /* KPI / table chrome: drop lift + fake gradients from design-overrides */
 .admin-pro-layout-root .admin-ui-kpi-card {
-  box-shadow: none !important;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
 }
 
 .admin-pro-layout-root .admin-ui-kpi-card:hover {

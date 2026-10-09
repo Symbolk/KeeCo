@@ -9,6 +9,7 @@ const SESSION_INTERNAL_TOOLS: ReadonlySet<string> = new Set([
   'agent.plan',
   'agent.finish',
   'agent.result',
+  'session.evidence.read',
   'session.question',
   'session.delegate',
   'session.surface.publish',

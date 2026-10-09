@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 1 — LIVE STACK verification of the authenticated read
 // surface. Logs in with the development smoke administrator against a real
 // KeeCo assembly (PostgreSQL identity + catalog + session guard) and asserts
@@ -52,9 +54,6 @@ const READS = [
   ['GET', '/api/v1/agents/candidates/evidence'],
   ['GET', '/api/v1/identity/roles-governance'],
   ['GET', '/api/v1/me'],
-  ['POST', '/api/v1/memory-workbench/graph'],
-  ['POST', '/api/v1/memory-workbench/items/list'],
-  ['POST', '/api/v1/memory-workbench/plugin/health'],
   ['GET', '/api/v1/model-grants'],
   ['GET', '/api/v1/model-providers'],
   ['GET', '/api/v1/models'],

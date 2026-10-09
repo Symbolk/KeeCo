@@ -44,7 +44,7 @@ button.catalog-card:hover {
 }
 
 button.catalog-card:focus-visible {
-  outline: 2px solid #7c3aed;
+  outline: 2px solid var(--tlaic-color-primary, #7c3aed);
   outline-offset: 1px;
 }
 
@@ -59,14 +59,14 @@ button.catalog-card:focus-visible {
   overflow: hidden;
   color: #101828;
   font-size: 13px;
-  font-weight: 720;
+  font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .catalog-card-head > svg {
   flex: none;
-  color: #7c3aed;
+  color: var(--tlaic-color-primary, #7c3aed);
 }
 
 .catalog-card small {
@@ -83,8 +83,8 @@ button.catalog-card:focus-visible {
 .catalog-card-selected:hover,
 .catalog-card-active,
 .catalog-card-active:hover {
-  background: color-mix(in srgb, #7c3aed 7%, transparent);
-  border-color: color-mix(in srgb, #7c3aed 45%, transparent);
+  background: color-mix(in srgb, var(--tlaic-color-primary, #7c3aed) 7%, transparent);
+  border-color: color-mix(in srgb, var(--tlaic-color-primary, #7c3aed) 45%, transparent);
 }
 
 .theme-dark .catalog-cards-empty {
@@ -104,7 +104,7 @@ button.catalog-card:focus-visible {
 }
 
 .theme-dark .catalog-card-head strong {
-  color: #f8fafc;
+  color: var(--tlaic-color-text-heading, #f8fafc);
 }
 
 .theme-dark .catalog-card small {

@@ -227,8 +227,8 @@ export function NodeCatalog({
   return (
     <section className="agent-workbench-catalog is-expanded" aria-label="节点组件">
       <div className="agent-workbench-panel-heading">
-        <div>
-          <strong>节点组件</strong>
+        <div aria-label={`${visible.length} 个可用节点`}>
+          <Text type="secondary">{visible.length} 个可用节点</Text>
         </div>
         {!keyword.trim() ? (
           <Button
@@ -242,7 +242,6 @@ export function NodeCatalog({
             {showAdvanced ? '只看常用' : '高级节点'}
           </Button>
         ) : null}
-        <span aria-label={`${visible.length} 个可用节点`}>{visible.length}</span>
       </div>
       <Input
         allowClear
@@ -263,12 +262,7 @@ export function NodeCatalog({
                 <div className="agent-workbench-material-list">
                   {materials.map(({ key, title, description, icon: Icon, disabledReason }) => (
                     <Tooltip
-                      title={
-                        <span className="agent-workbench-material-tooltip">
-                          <strong>{title}</strong>
-                          <span>{disabledReason ?? description}</span>
-                        </span>
-                      }
+                      title={disabledReason}
                       placement="right"
                       classNames={{ root: 'agent-workbench-material-tooltip-popup' }}
                       key={key}

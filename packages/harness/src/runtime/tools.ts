@@ -41,6 +41,7 @@ import {
 import {
   assertNever,
   deepFreeze,
+  deepEqualJson,
   isJsonValue,
   snapshotJsonValue,
   type JsonObject,
@@ -2309,6 +2310,29 @@ export class ToolRuntime extends Service {
     };
   }
 
+  /** Snapshot dispatch output and execution-deferred context for a durable
+   * receipt. This is pre-post-policy data, never a final model projection. */
+  captureDispatchResult(exec: ToolRunContext, result: ToolExecutionResult): ToolExecutionResult {
+    const deferred = this.deferredContexts.get(exec);
+    if (deferred === undefined) throw new Error('tool execution state is unavailable');
+    const contexts = new Map<string, UserMessage>();
+    for (const context of [...deferred, ...(result.additionalContexts ?? [])]) {
+      const previous = contexts.get(context.id);
+      if (previous && !deepEqualJson(previous, context))
+        throw new Error('tool deferred context identity conflict');
+      contexts.set(context.id, context);
+    }
+    const captured = this.materializeFinalResult({
+      ...result,
+      ...(contexts.size ? { additionalContexts: [...contexts.values()] } : {})
+    });
+    // A durability wrapper must not bless another wrapper's authored value.
+    // Only preserve canonical status that already belongs to this execution.
+    return this.canonicalResults.get(result) === exec.token
+      ? this.markCanonical(exec, captured)
+      : captured;
+  }
+
   /**
    * Project visible definitions onto the allowlisted model-facing schema fields,
    * excluding execution and presentation callbacks.
@@ -2645,17 +2669,7 @@ export class ToolRuntime extends Service {
         this.dispatchToolBody(exec)
       );
       const normalized = this.normalizeDispatchResult(exec, result);
-      const deferredContexts = this.deferredContexts.get(exec);
-      /* v8 ignore next -- dispatch only receives executions minted by this registry's prepare stage */
-      if (deferredContexts === undefined)
-        throw new Error('tool registry scheduler invariant violated: unprepared execution');
-      const resultWithDeferredContexts =
-        deferredContexts.length === 0
-          ? normalized
-          : this.markCanonical(exec, {
-              ...normalized,
-              additionalContexts: [...deferredContexts, ...(normalized.additionalContexts ?? [])]
-            });
+      const resultWithDeferredContexts = this.captureDispatchResult(exec, normalized);
       return {
         kind: 'post-result',
         result:

@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 9 — two surfaces over the assembled stack:
 //
 //  1. tenants (center): full lifecycle — create a tenant, list it, update

@@ -248,7 +248,7 @@ it('connects the matter overview to persisted goals and memory without counting 
     }
   ];
   render(page());
-  expect(screen.getByText('1 / 1 个目标已完成')).toBeTruthy();
+  expect(screen.getByRole('button', { name: '关联' }).textContent).toBe('关联1');
   expect(screen.getByText('原有交接约定')).toBeTruthy();
   expect(screen.queryByText('版本 3')).toBeNull();
   expect(mocks.save).not.toHaveBeenCalled();
@@ -430,7 +430,7 @@ describe('matter facts board', () => {
     expect(pending.textContent).toContain('待确认');
     expect(pending.textContent).not.toContain('发布日期 10/16');
     expect(
-      pending.compareDocumentPosition(screen.getByRole('button', { name: /跟进目标/ })) &
+      pending.compareDocumentPosition(screen.getByRole('region', { name: '相关成员' })) &
         Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(mocks.confirmFact).not.toHaveBeenCalled();
@@ -740,7 +740,7 @@ describe('matter detail workspace tabs', () => {
     ];
     render(page());
     fireEvent.click(screen.getByRole('button', { name: '讨论' }));
-    expect(screen.getByText(/从协作页打开事项时/)).toBeTruthy();
+    expect(screen.getByText(/从会话中指派消息后/)).toBeTruthy();
     expect(screen.queryByText('message-9')).toBeNull();
   });
 

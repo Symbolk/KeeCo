@@ -5,7 +5,8 @@
  * Intent rows land in `agent_call_correlations` BEFORE external dispatch and
  * carry a dispatch state: `in-flight` under a live writer, `completed` with a
  * replayable receipt payload, `external-unknown` when a prior attempt
- * crashed unsettled, `refused` by policy. Recovery consumes recorded
+ * crashed unsettled, `refused` by policy, `superseded` for a proven unsent
+ * input replaced atomically by a new-input successor. Recovery consumes recorded
  * receipts instead of re-calling providers (V58).
  *
  * Writer ownership is a fenced lease in `agent_session_mappings` evaluated
@@ -27,7 +28,12 @@
  */
 
 import type { Pool, PoolClient } from 'pg';
-import { revalidateSessionRun, runDeadlineExceeded, type RunRecord } from '@keeco/agent-runtime';
+import {
+  revalidateSessionRun,
+  runDeadlineExceeded,
+  validNativeReferenceRevision,
+  type RunRecord
+} from '@keeco/agent-runtime';
 import {
   AcceptRunInputRefusalError,
   LateWriteError,
@@ -40,6 +46,14 @@ import {
   type DispatchReceipt,
   type DispatchState,
   type ToolDispatchIntent,
+  type ModelDispatchInput,
+  validModelDispatchInput,
+  sameModelDispatchInput,
+  validNativeModelEntry,
+  validNativeInputContinuation,
+  validNativeInputSuccessor,
+  type NativeInputContinuation,
+  nativeModelBoundary,
   type QueuedRunClaim,
   type RunInputRecord,
   type RunInputResult,
@@ -84,7 +98,7 @@ interface CorrelationRow {
   readonly intent_recorded_at: Date;
   readonly receipt_recorded_at: Date | null;
   readonly receipt: unknown;
-  readonly intent?: ToolDispatchIntent | null;
+  readonly intent?: ToolDispatchIntent | ModelDispatchInput | null;
 }
 
 /** One `agent_run_inputs` row after migration 0153 (P05 three-state form). */
@@ -104,6 +118,11 @@ interface RunInputRow {
 }
 
 export class PgRunLedgerPort implements RunLedgerPort {
+  readonly modelInputProtocol = 'native-model-input-v1' as const;
+  readonly modelEntryProtocol = 'native-model-entry-v1' as const;
+  readonly toolReceiptRecoveryProtocol = 'native-tool-receipt-v1' as const;
+  readonly toolBatchRecoveryProtocol = 'native-tool-batch-v1' as const;
+  readonly modelInputContinuationProtocol = 'native-input-continuation-v1' as const;
   private readonly leaseMs: number;
 
   constructor(
@@ -113,6 +132,210 @@ export class PgRunLedgerPort implements RunLedgerPort {
     this.leaseMs = options.leaseMs ?? 30_000;
   }
 
+  private async modelBoundaryExists(
+    client: PoolClient,
+    ownership: SessionOwnershipRecord,
+    callId: string,
+    input: ModelDispatchInput
+  ): Promise<boolean> {
+    const boundary = input.request.boundary as
+      import('@keeco/harness').NativeModelBoundary | undefined;
+    if (
+      !boundary ||
+      boundary.version !== 'native-session-boundary-v1' ||
+      !Number.isSafeInteger(boundary.seq) ||
+      boundary.seq < 0 ||
+      input.request.sessionId !== ownership.runtimeSessionId ||
+      callId !== `dsh:${ownership.runtimeSessionId}:boundary:${boundary.seq}`
+    )
+      return false;
+    const row = await client.query<{
+      event: import('@keeco/harness/runtime/session').SessionEvent;
+    }>('SELECT event FROM agent_session_events WHERE runtime_session_id=$1 AND seq=$2', [
+      ownership.runtimeSessionId,
+      boundary.seq
+    ]);
+    if (!row.rows[0]) return false;
+    const event = row.rows[0].event;
+    const actual = nativeModelBoundary([event]);
+    const original =
+      event.type === 'user/message'
+        ? event.data
+        : event.type === 'assistant/message' || event.type === 'tool/result'
+          ? event.data.message
+          : undefined;
+    return (
+      actual?.seq === boundary.seq &&
+      actual.messageId === boundary.messageId &&
+      Array.isArray(input.request.messages) &&
+      input.request.messages.some(
+        (message: { id?: unknown }) =>
+          message?.id === boundary.messageId &&
+          canonicalIntent(message) === canonicalIntent(original)
+      )
+    );
+  }
+
+  async replacePreparedModelInput(input: {
+    ownership: SessionOwnershipRecord;
+    callId: string;
+    expectedDigest: string;
+    sourceId: string;
+    attemptId?: string;
+    modelInput: ModelDispatchInput;
+  }): Promise<boolean> {
+    if (!validModelDispatchInput(input.modelInput) || input.modelInput.entry !== undefined)
+      return false;
+    input = { ...input, modelInput: structuredClone(input.modelInput) };
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const runs = await client.query<{
+        status: string;
+        budget: RunRecord['budget'];
+        input: RunRecord['input'];
+        created_at: Date;
+      }>(
+        'SELECT status,budget,input,created_at FROM agent_runs WHERE id=$1 AND keeco_owns_execution(execution_scope) FOR UPDATE',
+        [input.ownership.runId]
+      );
+      await this.assertLiveHold(client, input.ownership);
+      const run = runs.rows[0];
+      const authorization =
+        run?.status === 'running' && (await revalidateSessionRun(client, input.ownership.runId));
+      const calls = await client.query<CorrelationRow>(
+        'SELECT * FROM agent_call_correlations WHERE run_id=$1 AND call_id=$2',
+        [input.ownership.runId, input.callId]
+      );
+      const row = calls.rows[0];
+      if (
+        !run ||
+        !authorization ||
+        !authorization.ok ||
+        runDeadlineExceeded(
+          {
+            budget: { ...run.budget, runDeadlineMs: run.budget.runDeadlineMs ?? null },
+            input: run.input,
+            createdAt: run.created_at
+          },
+          new Date()
+        ) ||
+        !row ||
+        row.kind !== 'model' ||
+        row.receipt_recorded_at ||
+        !['in-flight', 'external-unknown'].includes(row.dispatch_state) ||
+        (input.attemptId === undefined
+          ? row.writer_fence === input.ownership.writerFence
+          : row.writer_fence !== input.ownership.writerFence ||
+            row.attempt_id !== input.attemptId ||
+            row.dispatch_state !== 'in-flight') ||
+        !validNativeModelEntry(row.intent) ||
+        row.intent.entry.phase !== 'prepared' ||
+        row.intent.requestDigest !== input.expectedDigest ||
+        (row.intent.entry.revisions?.length ?? 0) >= 2 ||
+        (input.attemptId === undefined &&
+          row.intent.entry.attempts >= (run.budget.maxAttemptsPerCall ?? Infinity)) ||
+        !validNativeReferenceRevision(
+          row.intent.request,
+          input.modelInput.request,
+          input.sourceId
+        ) ||
+        !(await this.modelBoundaryExists(client, input.ownership, input.callId, input.modelInput))
+      ) {
+        await client.query('COMMIT');
+        return false;
+      }
+      const { entry, ...previous } = row.intent;
+      const revised: ModelDispatchInput = {
+        ...input.modelInput,
+        entry: {
+          ...entry,
+          revisions: [...(entry.revisions ?? []), { sourceId: input.sourceId, input: previous }]
+        }
+      };
+      await this.assertLiveHold(client, input.ownership);
+      await client.query(
+        'UPDATE agent_call_correlations SET intent=$3::jsonb WHERE run_id=$1 AND call_id=$2',
+        [input.ownership.runId, input.callId, JSON.stringify(revised)]
+      );
+      await client.query('COMMIT');
+      return true;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async enterModelDispatch(input: {
+    ownership: SessionOwnershipRecord;
+    callId: string;
+    attemptId: string;
+    requestDigest: string;
+  }): Promise<boolean> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const run = await client.query<{
+        status: string;
+        budget: RunRecord['budget'];
+        input: RunRecord['input'];
+        created_at: Date;
+      }>(
+        'SELECT status,budget,input,created_at FROM agent_runs WHERE id=$1 AND keeco_owns_execution(execution_scope) FOR UPDATE',
+        [input.ownership.runId]
+      );
+      await this.assertLiveHold(client, input.ownership);
+      const active = run.rows[0];
+      const authorization =
+        active?.status === 'running' && (await revalidateSessionRun(client, input.ownership.runId));
+      const result = await client.query<CorrelationRow>(
+        'SELECT * FROM agent_call_correlations WHERE run_id=$1 AND call_id=$2',
+        [input.ownership.runId, input.callId]
+      );
+      const row = result.rows[0];
+      if (
+        !active ||
+        !authorization ||
+        !authorization.ok ||
+        runDeadlineExceeded(
+          {
+            budget: { ...active.budget, runDeadlineMs: active.budget.runDeadlineMs ?? null },
+            input: active.input,
+            createdAt: active.created_at
+          },
+          new Date()
+        ) ||
+        !row ||
+        row.kind !== 'model' ||
+        row.dispatch_state !== 'in-flight' ||
+        row.receipt_recorded_at ||
+        row.writer_fence !== input.ownership.writerFence ||
+        row.attempt_id !== input.attemptId ||
+        !validNativeModelEntry(row.intent) ||
+        row.intent.entry.phase !== 'prepared' ||
+        row.intent.requestDigest !== input.requestDigest ||
+        !(await this.modelBoundaryExists(client, input.ownership, input.callId, row.intent))
+      ) {
+        await client.query('COMMIT');
+        return false;
+      }
+      const entered = { ...row.intent, entry: { ...row.intent.entry, phase: 'entered' as const } };
+      await client.query(
+        'UPDATE agent_call_correlations SET intent=$3::jsonb WHERE run_id=$1 AND call_id=$2',
+        [input.ownership.runId, input.callId, JSON.stringify(entered)]
+      );
+      await client.query('COMMIT');
+      return true;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async beginDispatch(input: {
     readonly ownership: SessionOwnershipRecord;
     readonly callId: string;
@@ -120,7 +343,44 @@ export class PgRunLedgerPort implements RunLedgerPort {
     readonly providerOrTool: string;
     readonly kind: 'model' | 'tool';
     readonly intent?: ToolDispatchIntent;
+    readonly replayOnly?: boolean;
+    readonly modelInput?: ModelDispatchInput;
+    readonly deferModelEntry?: boolean;
+    readonly continuedFrom?: NativeInputContinuation;
   }): Promise<BeginDispatchResult> {
+    if (
+      input.continuedFrom &&
+      (!input.deferModelEntry ||
+        input.kind !== 'model' ||
+        !validNativeInputContinuation(input.continuedFrom) ||
+        input.continuedFrom.callId === input.callId)
+    )
+      return { state: 'refused', reason: 'native_model_continuation_invalid' };
+    if (
+      input.modelInput &&
+      (input.kind !== 'model' ||
+        input.intent ||
+        input.modelInput.entry !== undefined ||
+        !validModelDispatchInput(input.modelInput))
+    )
+      return { state: 'refused', reason: 'dispatch_model_input_invalid' };
+    if (input.modelInput) input = { ...input, modelInput: structuredClone(input.modelInput) };
+    if (input.continuedFrom)
+      input = { ...input, continuedFrom: structuredClone(input.continuedFrom) };
+    if (input.deferModelEntry && !input.modelInput)
+      return { state: 'refused', reason: 'dispatch_model_input_invalid' };
+    const evidence = input.deferModelEntry
+      ? {
+          ...input.modelInput!,
+          entry: {
+            version: 'native-model-entry-v1' as const,
+            phase: 'prepared' as const,
+            attempts: 1,
+            priorAttempts: [],
+            ...(input.continuedFrom ? { continuedFrom: input.continuedFrom } : {})
+          }
+        }
+      : (input.modelInput ?? input.intent);
     const { ownership } = input;
     const client = await this.pool.connect();
     try {
@@ -133,9 +393,10 @@ export class PgRunLedgerPort implements RunLedgerPort {
         usage: RunRecord['usage'];
         input: RunRecord['input'];
         created_at: Date;
-      }>('SELECT status,budget,usage,input,created_at FROM agent_runs WHERE id=$1 AND keeco_owns_execution(execution_scope) FOR UPDATE', [
-        ownership.runId
-      ]);
+      }>(
+        'SELECT status,budget,usage,input,created_at FROM agent_runs WHERE id=$1 AND keeco_owns_execution(execution_scope) FOR UPDATE',
+        [ownership.runId]
+      );
       await this.assertLiveHold(client, ownership);
       if (runStatus.rows[0]?.status !== 'running') {
         const replay = await client.query<CorrelationRow>(
@@ -167,8 +428,186 @@ export class PgRunLedgerPort implements RunLedgerPort {
         [ownership.runId, input.callId]
       );
       if (replay.rows[0]) {
+        const row = replay.rows[0];
+        if (input.replayOnly) {
+          await client.query('COMMIT');
+          return this.mapExisting(row, ownership.writerFence, input);
+        }
+        const run = runStatus.rows[0]!;
+        if (
+          input.continuedFrom &&
+          (!validNativeModelEntry(row.intent) ||
+            canonicalIntent(row.intent.entry.continuedFrom) !==
+              canonicalIntent(input.continuedFrom))
+        ) {
+          await client.query('COMMIT');
+          return { state: 'refused', reason: 'native_model_continuation_conflict' };
+        }
+        if (
+          input.deferModelEntry &&
+          row.writer_fence !== ownership.writerFence &&
+          row.kind === 'model' &&
+          !row.receipt_recorded_at &&
+          ['in-flight', 'external-unknown'].includes(row.dispatch_state) &&
+          validNativeModelEntry(row.intent) &&
+          row.intent.entry.phase === 'prepared'
+        ) {
+          if (
+            !input.modelInput ||
+            !sameModelDispatchInput(row.intent, input.modelInput) ||
+            row.provider_or_tool !== input.providerOrTool ||
+            !(await this.modelBoundaryExists(client, ownership, input.callId, input.modelInput))
+          ) {
+            await client.query('COMMIT');
+            return { state: 'refused', reason: 'dispatch_identity_conflict' };
+          }
+          if (
+            row.intent.entry.attempts >= (run.budget.maxAttemptsPerCall ?? Infinity) ||
+            runDeadlineExceeded(
+              {
+                budget: { ...run.budget, runDeadlineMs: run.budget.runDeadlineMs ?? null },
+                createdAt: run.created_at,
+                input: run.input
+              },
+              new Date()
+            )
+          ) {
+            await client.query('COMMIT');
+            return { state: 'refused', reason: 'budget_exhausted' };
+          }
+          const recovered = {
+            ...row.intent,
+            entry: {
+              ...row.intent.entry,
+              attempts: row.intent.entry.attempts + 1,
+              priorAttempts: [
+                ...row.intent.entry.priorAttempts,
+                { attemptId: row.attempt_id, writerFence: row.writer_fence }
+              ]
+            }
+          };
+          await client.query(
+            "UPDATE agent_call_correlations SET writer_fence=$3,attempt_id=$4,intent=$5::jsonb,dispatch_state='in-flight' WHERE run_id=$1 AND call_id=$2",
+            [
+              ownership.runId,
+              input.callId,
+              ownership.writerFence,
+              input.attemptId,
+              JSON.stringify(recovered)
+            ]
+          );
+          await client.query('UPDATE agent_runs SET usage=$2::jsonb WHERE id=$1', [
+            ownership.runId,
+            JSON.stringify({ ...run.usage, attemptsCreated: (run.usage.attemptsCreated ?? 0) + 1 })
+          ]);
+          await client.query('COMMIT');
+          return { state: 'new', fence: ownership.writerFence };
+        }
         await client.query('COMMIT');
         return this.mapExisting(replay.rows[0], ownership.writerFence, input);
+      }
+      let superseded: CorrelationRow | undefined;
+      if (input.replayOnly) {
+        await client.query('COMMIT');
+        return { state: 'refused', reason: 'dispatch_receipt_missing' };
+      }
+      if (input.continuedFrom) {
+        const link = input.continuedFrom;
+        const previous = await client.query<CorrelationRow>(
+          'SELECT * FROM agent_call_correlations WHERE run_id=$1 AND call_id=$2',
+          [ownership.runId, link.callId]
+        );
+        const row = previous.rows[0];
+        const otherPending = await client.query(
+          `SELECT 1 FROM agent_call_correlations WHERE run_id=$1 AND call_id<>$2
+           AND dispatch_state <> 'superseded'
+           AND (dispatch_state <> 'completed' OR receipt_recorded_at IS NULL OR receipt IS NULL
+                OR receipt->>'outcome'='external-unknown') LIMIT 1`,
+          [ownership.runId, link.callId]
+        );
+        if (
+          !row ||
+          row.kind !== 'model' ||
+          row.receipt ||
+          row.receipt_recorded_at ||
+          !['in-flight', 'external-unknown'].includes(row.dispatch_state) ||
+          !validNativeModelEntry(row.intent) ||
+          row.intent.entry.phase !== 'prepared' ||
+          row.intent.entry.supersededBy ||
+          row.intent.request.purpose !== undefined ||
+          row.intent.requestDigest !== link.requestDigest ||
+          otherPending.rowCount ||
+          row.provider_or_tool !== input.providerOrTool ||
+          !(await this.modelBoundaryExists(client, ownership, link.callId, row.intent))
+        ) {
+          await client.query('COMMIT');
+          return { state: 'refused', reason: 'native_model_continuation_unproven' };
+        }
+        // Inbox acceptance and these reads serialize under the writer mapping.
+        // Read all newly accepted inputs, so a caller cannot omit a correction.
+        const accepted = await client.query<{
+          input_id: string;
+          event: import('@keeco/harness/runtime/session').SessionEvent;
+        }>(
+          `SELECT i.input_id,e.event FROM agent_run_inputs i
+           JOIN agent_session_events e ON e.runtime_session_id=$2 AND e.seq=i.session_event_seq
+           WHERE i.run_id=$1 AND i.session_event_seq>$3 AND i.accepted_at IS NOT NULL
+             AND i.processed_at IS NULL AND i.processed_event_seq IS NULL
+             AND i.legacy_processed_at IS NULL
+           ORDER BY i.input_seq,i.created_at,i.input_id`,
+          [
+            ownership.runId,
+            ownership.runtimeSessionId,
+            (row.intent.request.boundary as { seq: number }).seq
+          ]
+        );
+        if (
+          canonicalIntent(accepted.rows.map((item) => item.input_id)) !==
+            canonicalIntent(link.inputIds) ||
+          !accepted.rows.every(
+            (item) =>
+              item.event.type === 'user/message' &&
+              item.event.data.source.kind === 'user' &&
+              item.event.data.source.inputId === item.input_id
+          ) ||
+          !validNativeInputSuccessor(
+            row.intent,
+            input.modelInput!,
+            accepted.rows.map((item) => item.event)
+          )
+        ) {
+          await client.query('COMMIT');
+          return { state: 'refused', reason: 'native_model_continuation_inputs_invalid' };
+        }
+        superseded = row;
+      }
+      if (input.deferModelEntry) {
+        if (!(await this.modelBoundaryExists(client, ownership, input.callId, input.modelInput!))) {
+          await client.query('COMMIT');
+          return { state: 'refused', reason: 'native_model_boundary_invalid' };
+        }
+        const pending = await client.query(
+          `SELECT 1 FROM agent_call_correlations WHERE run_id=$1 AND kind='model'
+          AND receipt_recorded_at IS NULL AND dispatch_state IN ('in-flight','external-unknown')
+          AND intent #>> '{request,purpose}' IS NULL AND ($2::text IS NULL OR call_id<>$2) LIMIT 1`,
+          [ownership.runId, superseded?.call_id ?? null]
+        );
+        if (pending.rowCount) {
+          await client.query('COMMIT');
+          return { state: 'refused', reason: 'native_model_prior_unsettled' };
+        }
+        // A pre-protocol ordinary model could belong to this same unfinished
+        // turn. Do not invent a new stable identity alongside ambiguous history.
+        const legacy = await client.query(
+          `SELECT 1 FROM agent_call_correlations WHERE run_id=$1 AND kind='model'
+          AND provider_or_tool <> 'bridge-settlement' AND intent #>> '{request,purpose}' IS NULL
+          AND intent #>> '{request,boundary,version}' IS DISTINCT FROM 'native-session-boundary-v1' LIMIT 1`,
+          [ownership.runId]
+        );
+        if (legacy.rowCount) {
+          await client.query('COMMIT');
+          return { state: 'refused', reason: 'native_model_legacy_run' };
+        }
       }
       const run = runStatus.rows[0]!;
       // Historical Harness dispatches predate usage accounting. Include them
@@ -204,13 +643,28 @@ export class PgRunLedgerPort implements RunLedgerPort {
       const inserted = await client.query(
         `INSERT INTO agent_call_correlations
            (run_id, call_id, attempt_id, provider_or_tool, kind, writer_fence,
-            dispatch_state, intent_recorded_at${input.intent ? ', intent' : ''})
-         VALUES ($1, $2, $3, $4, $5, $6, 'in-flight', now()${input.intent ? ', $7::jsonb' : ''})
+            dispatch_state, intent_recorded_at${evidence ? ', intent' : ''})
+         VALUES ($1, $2, $3, $4, $5, $6, 'in-flight', now()${evidence ? ', $7::jsonb' : ''})
          ON CONFLICT (run_id, call_id) DO NOTHING
          RETURNING intent_recorded_at`,
-        input.intent ? [...values, JSON.stringify(input.intent)] : values
+        evidence ? [...values, JSON.stringify(evidence)] : values
       );
       if (inserted.rowCount === 1) {
+        if (superseded && validNativeModelEntry(superseded.intent)) {
+          await this.assertLiveHold(client, ownership);
+          await client.query(
+            `UPDATE agent_call_correlations SET dispatch_state='superseded',intent=$3::jsonb
+             WHERE run_id=$1 AND call_id=$2`,
+            [
+              ownership.runId,
+              superseded.call_id,
+              JSON.stringify({
+                ...superseded.intent,
+                entry: { ...superseded.intent.entry, supersededBy: input.callId }
+              })
+            ]
+          );
+        }
         await client.query('UPDATE agent_runs SET usage=$2::jsonb WHERE id=$1', [
           ownership.runId,
           JSON.stringify({
@@ -319,15 +773,42 @@ export class PgRunLedgerPort implements RunLedgerPort {
   }
 
   /** Existing intents/receipts (with payload) for recovery (C10.6, R04.3). */
-  async loadCorrelations(runId: string): Promise<readonly CallCorrelationRecord[]> {
+  async loadCorrelations(
+    runId: string,
+    callIds?: readonly string[]
+  ): Promise<readonly CallCorrelationRecord[]> {
     const rows = await this.pool.query<CorrelationRow>(
       `SELECT run_id, call_id, attempt_id, runtime_call_id, provider_or_tool, kind,
               dispatch_state, writer_fence, intent_recorded_at, receipt_recorded_at, receipt,
                   to_jsonb(agent_call_correlations)->'intent' AS intent
-       FROM agent_call_correlations WHERE run_id = $1 ORDER BY intent_recorded_at`,
-      [runId]
+       FROM agent_call_correlations WHERE run_id = $1
+         AND ($2::text[] IS NULL OR call_id = ANY($2::text[])) ORDER BY intent_recorded_at`,
+      [runId, callIds ?? null]
     );
     return rows.rows.map((row) => this.toRecord(row));
+  }
+
+  async loadCorrelationsBatch(
+    calls: readonly { runId: string; callId: string }[]
+  ): Promise<readonly CallCorrelationRecord[]> {
+    const unique = [
+      ...new Map(calls.map((call) => [JSON.stringify([call.runId, call.callId]), call])).values()
+    ];
+    const records: CallCorrelationRecord[] = [];
+    for (let offset = 0; offset < unique.length; offset += 256) {
+      const batch = unique.slice(offset, offset + 256);
+      const rows = await this.pool.query<CorrelationRow>(
+        `SELECT c.run_id, c.call_id, c.attempt_id, c.runtime_call_id, c.provider_or_tool, c.kind,
+                c.dispatch_state, c.writer_fence, c.intent_recorded_at, c.receipt_recorded_at, c.receipt,
+                to_jsonb(c)->'intent' AS intent
+         FROM unnest($1::text[], $2::text[]) AS requested(run_id, call_id)
+         JOIN agent_call_correlations c ON c.run_id=requested.run_id AND c.call_id=requested.call_id
+         ORDER BY c.run_id, c.intent_recorded_at, c.call_id`,
+        [batch.map((call) => call.runId), batch.map((call) => call.callId)]
+      );
+      records.push(...rows.rows.map((row) => this.toRecord(row)));
+    }
+    return records;
   }
 
   async claimWriter(
@@ -1203,16 +1684,31 @@ export class PgRunLedgerPort implements RunLedgerPort {
   private mapExisting(
     row: CorrelationRow,
     callerFence: string,
-    expected?: { providerOrTool: string; kind: string; intent?: ToolDispatchIntent }
+    expected?: {
+      providerOrTool: string;
+      kind: string;
+      intent?: ToolDispatchIntent;
+      modelInput?: ModelDispatchInput;
+      continuedFrom?: NativeInputContinuation;
+    }
   ): BeginDispatchResult {
+    if (
+      expected?.continuedFrom &&
+      (!validNativeModelEntry(row.intent) ||
+        canonicalIntent(row.intent.entry.continuedFrom) !== canonicalIntent(expected.continuedFrom))
+    )
+      return { state: 'refused', reason: 'native_model_continuation_conflict' };
     if (
       expected &&
       (row.provider_or_tool !== expected.providerOrTool ||
         row.kind !== expected.kind ||
-        (expected.intent && canonicalIntent(row.intent) !== canonicalIntent(expected.intent)))
+        (expected.intent && canonicalIntent(row.intent) !== canonicalIntent(expected.intent)) ||
+        (expected.modelInput && !sameModelDispatchInput(row.intent, expected.modelInput)) ||
+        (row.kind === 'model' && row.intent && !expected.modelInput))
     )
       return { state: 'refused', reason: 'dispatch_identity_conflict' };
     const state = row.dispatch_state as DispatchState;
+    if (state === 'superseded') return { state: 'refused', reason: 'native_model_superseded' };
     if (state === 'completed') return { state: 'completed', receipt: this.toReceipt(row.receipt) };
     if (state === 'refused') return { state: 'refused', reason: 'policy refused this dispatch' };
     if (state === 'external-unknown')
@@ -1230,6 +1726,9 @@ export class PgRunLedgerPort implements RunLedgerPort {
       return { outcome: 'external-unknown', reason: 'dispatch_receipt_invalid' };
     return {
       outcome: value.outcome!,
+      ...(value.toolResultVersion === 'native-tool-result-v1'
+        ? { toolResultVersion: value.toolResultVersion }
+        : {}),
       ...(value.result !== undefined ? { result: value.result } : {}),
       ...(value.blocks !== undefined ? { blocks: value.blocks } : {}),
       ...(value.usage !== undefined ? { usage: value.usage } : {}),
@@ -1244,7 +1743,10 @@ export class PgRunLedgerPort implements RunLedgerPort {
       attemptId: row.attempt_id,
       ...(row.runtime_call_id !== null ? { runtimeCallId: row.runtime_call_id } : {}),
       providerOrTool: row.provider_or_tool,
-      ...(row.intent ? { intent: row.intent } : {}),
+      ...(row.intent && row.kind === 'tool' ? { intent: row.intent as ToolDispatchIntent } : {}),
+      ...(row.intent && row.kind === 'model'
+        ? { modelInput: row.intent as ModelDispatchInput }
+        : {}),
       kind: row.kind === 'tool' ? 'tool' : 'model',
       dispatchState: row.dispatch_state as DispatchState,
       ...(row.writer_fence !== null ? { writerFence: row.writer_fence } : {}),

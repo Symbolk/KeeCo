@@ -94,30 +94,34 @@ export function AppSidebar({
         }`}
         aria-label="设置导航"
       >
-        <div className="app-app-sidebar-settings-toolbar">
-          <button
-            type="button"
-            className="app-app-sidebar-back"
-            onClick={() => {
-              const state = location.state as { from?: unknown } | null;
-              navigate(settingsReturnPath(state?.from));
-              onNavigate?.();
-            }}
-          >
-            <ArrowLeft size={16} aria-hidden />
-            <span>{t('settings.common.backToApp', { defaultValue: '返回应用' })}</span>
-          </button>
-          {mobileOpen ? (
-            <Button
-              className="app-app-sidebar-toggle app-app-sidebar-toggle-end"
-              type="text"
-              aria-label="收起侧栏"
-              aria-expanded
-              icon={<PanelLeft size={18} aria-hidden />}
-              onClick={() => onNavigate?.()}
-            />
-          ) : null}
-        </div>
+        {!embedded || mobileOpen ? (
+          <div className="app-app-sidebar-settings-toolbar">
+            {!embedded && (
+              <button
+                type="button"
+                className="app-app-sidebar-back"
+                onClick={() => {
+                  const state = location.state as { from?: unknown } | null;
+                  navigate(settingsReturnPath(state?.from));
+                  onNavigate?.();
+                }}
+              >
+                <ArrowLeft size={16} aria-hidden />
+                <span>{t('settings.common.backToApp', { defaultValue: '返回应用' })}</span>
+              </button>
+            )}
+            {mobileOpen ? (
+              <Button
+                className="app-app-sidebar-toggle app-app-sidebar-toggle-end"
+                type="text"
+                aria-label="收起侧栏"
+                aria-expanded
+                icon={<PanelLeft size={18} aria-hidden />}
+                onClick={() => onNavigate?.()}
+              />
+            ) : null}
+          </div>
+        ) : null}
         <div ref={settingsNavHostRef} className="app-app-sidebar-settings-nav-host" />
       </aside>
     );

@@ -18,22 +18,6 @@ import { createClientIdempotencyKey } from './idempotency';
 import { ApiError } from './errors';
 import type { ClientApp } from './clientApp';
 import type {
-  MemoryGraphResponse,
-  MemoryImportRequest,
-  MemoryImportResponse,
-  MemoryItem,
-  MemoryItemFilters,
-  MemoryItemsResponse,
-  MemoryPluginDirectoryResponse,
-  MemoryPluginFileEntry,
-  MemoryPluginFileResponse,
-  MemoryPluginHealth,
-  MemoryPluginPushResponse,
-  MemoryPluginSearchRequest,
-  MemoryPluginSearchResponse,
-  MemoryPluginSessionsResponse
-} from './memoryWorkbenchTypes';
-import type {
   AgentLaunchResult,
   ActivateLoginRequest,
   APIKeyGovernanceView,
@@ -177,12 +161,6 @@ import type {
   CollaborationThreadView,
   CollaborationMessageView,
   CollaborationEventView,
-  CollaborationMemoryDocumentView,
-  CollaborationMemoryView,
-  UpdateCollaborationMemoryRequest,
-  SelfCoreMemoryView,
-  SelfCoreMemoryUserView,
-  UpdateSelfCoreMemoryRequest,
   CollaborationUsageView,
   CollaborationRunView,
   CollaborationRunActivityHistoryPageView,
@@ -990,6 +968,12 @@ export const selfModelsApi = {
 };
 
 export const selfMaasProvidersApi = {
+  testConnection: (body: {
+    providerId: string;
+    upstreamModelId: string;
+    protocol: 'openai.chat' | 'anthropic.messages';
+  }) =>
+    apiCommand<ProviderProtocolCheckResult>('/api/self/v1/maas/providers/test-connection', body),
   list: () => apiQuery<ListResponse<SelfMaasProviderView>>('/api/self/v1/maas/providers'),
   discoverModels: (providerId: string) =>
     apiCommand<DiscoverProviderModelsResponse>('/api/self/v1/maas/providers/discover-models', {
@@ -1464,13 +1448,7 @@ export const collaborationsApi = {
   events: (collaborationId: string, afterSequence = 0) =>
     apiQuery<ListResponse<CollaborationEventView>>('/api/self/v1/collaboration-events', {
       query: { collaborationId, afterSequence }
-    }),
-  memory: (collaborationId: string) =>
-    apiQuery<CollaborationMemoryView>('/api/self/v1/collaboration-memory', {
-      query: { collaborationId }
-    }),
-  updateMemory: (input: UpdateCollaborationMemoryRequest) =>
-    apiCommand<CollaborationMemoryDocumentView>('/api/self/v1/collaboration-memory/update', input)
+    })
 };
 
 export const mattersApi = {
@@ -1610,14 +1588,6 @@ export const auditApi = {
     apiQuery<ListResponse<AuditEntry>>('/api/v1/audit', { query: asQuery(params) })
 };
 
-// ---- Authenticated user's core memory ----
-
-export const selfCoreMemoryApi = {
-  get: () => apiQuery<SelfCoreMemoryView>('/api/self/v1/core-memory'),
-  update: (body: UpdateSelfCoreMemoryRequest) =>
-    apiCommand<SelfCoreMemoryUserView>('/api/self/v1/core-memory/update', body)
-};
-
 export const websearchApi = {
   getPolicy: () => apiQuery<WebSearchTenantPolicy>('/api/v1/websearch/policy'),
   updatePolicy: (body: UpdateWebSearchPolicyRequest) =>
@@ -1627,162 +1597,3 @@ export const websearchApi = {
   updateACL: (body: WebSearchACLPolicy) =>
     apiUpsert<WebSearchACLPolicy>('/api/v1/websearch/acl/upsert', body)
 };
-
-// ---- Employee memory workbench ----
-
-export const memoryWorkbenchApi = {
-  queryItems: async (filters: MemoryItemFilters = {}): Promise<MemoryItemsResponse> => {
-    const response = await apiCommand<{ data: MemoryItem[] }>(
-      '/api/v1/memory-workbench/items/list',
-      filters
-    );
-    return { items: response.data };
-  },
-  getItem: async (id: string): Promise<MemoryItem> => {
-    const response = await apiQuery<{ data: MemoryItem }>('/api/v1/memory-workbench/items/detail', {
-      query: { id }
-    });
-    return response.data;
-  },
-  importItems: async (body: MemoryImportRequest): Promise<MemoryImportResponse> => {
-    const response = await apiCommand<{
-      data: MemoryItem[];
-      imported: number;
-    }>('/api/v1/memory-workbench/import', {
-      adapter: body.adapter,
-      bundleName: body.bundleName,
-      items: body.items.map(serializeMemoryItem)
-    });
-    return { imported: response.imported, items: response.data };
-  },
-  queryGraph: async (centerId?: string): Promise<MemoryGraphResponse> => {
-    const response = await apiCommand<{
-      data: {
-        nodes: Array<{
-          id: string;
-          title: string;
-          kind: MemoryGraphResponse['nodes'][number]['kind'];
-        }>;
-        edges: Array<{ from: string; to: string; rel: string }>;
-      };
-    }>('/api/v1/memory-workbench/graph', { centerId });
-    return {
-      nodes: response.data.nodes.map((node) => ({ ...node, label: node.title })),
-      edges: response.data.edges.map((edge, index) => ({
-        id: `${edge.from}:${edge.rel}:${edge.to}:${index}`,
-        source: edge.from,
-        target: edge.to,
-        rel: edge.rel
-      }))
-    };
-  },
-  pluginHealth: () => apiCommand<MemoryPluginHealth>('/api/v1/memory-workbench/plugin/health', {}),
-  pluginSessions: async (pluginId?: string): Promise<MemoryPluginSessionsResponse> => {
-    const response = await apiCommand<{ data: unknown }>(
-      '/api/v1/memory-workbench/plugin/sessions/list',
-      { pluginId }
-    );
-    const data = response.data as { sessions?: MemoryPluginSessionsResponse['sessions'] };
-    return { sessions: Array.isArray(response.data) ? response.data : (data.sessions ?? []) };
-  },
-  pluginFiles: async (pluginId?: string, uri?: string): Promise<MemoryPluginDirectoryResponse> => {
-    const response = await apiCommand<{ data: unknown }>(
-      '/api/v1/memory-workbench/plugin/files/list',
-      { pluginId, uri }
-    );
-    const data = asRecord(response.data);
-    const entries = Array.isArray(data.entries) ? data.entries.map(normalizePluginFileEntry) : [];
-    return { uri: typeof data.uri === 'string' ? data.uri : (uri ?? ''), entries };
-  },
-  pluginFile: async (uri: string, pluginId?: string): Promise<MemoryPluginFileResponse> => {
-    const response = await apiCommand<{ data: unknown }>(
-      '/api/v1/memory-workbench/plugin/files/read',
-      { pluginId, uri }
-    );
-    const data = asRecord(response.data);
-    const raw = data.content;
-    return {
-      uri: typeof data.uri === 'string' ? data.uri : uri,
-      content: typeof raw === 'string' ? raw : raw == null ? '' : JSON.stringify(raw, null, 2),
-      raw
-    };
-  },
-  pluginSearch: async (body: MemoryPluginSearchRequest): Promise<MemoryPluginSearchResponse> => {
-    const response = await apiCommand<{ data: MemoryPluginSearchResponse }>(
-      '/api/v1/memory-workbench/plugin/search',
-      body
-    );
-    return response.data;
-  },
-  pluginPush: async (ids: string[], pluginId?: string): Promise<MemoryPluginPushResponse> => {
-    const response = await apiCommand<{
-      data: Array<{ id: string; status: string }>;
-    }>('/api/v1/memory-workbench/plugin/push', { ids, pluginId });
-    return {
-      synced: response.data.filter((item) => item.status === 'synced').map((item) => item.id),
-      failed: response.data.filter((item) => item.status !== 'synced').map((item) => item.id)
-    };
-  }
-};
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : {};
-}
-
-function normalizePluginFileEntry(value: unknown): MemoryPluginFileEntry {
-  const entry = asRecord(value);
-  const uri = typeof entry.uri === 'string' ? entry.uri : '';
-  const name =
-    typeof entry.name === 'string'
-      ? entry.name
-      : uri
-        ? uri.replace(/\/$/, '').split('/').pop() || uri
-        : '未命名';
-  const isDirectory =
-    entry.isDirectory === true ||
-    entry.is_dir === true ||
-    entry.type === 'directory' ||
-    entry.kind === 'directory';
-  return {
-    ...entry,
-    name,
-    uri,
-    isDirectory,
-    size: typeof entry.size === 'number' ? entry.size : undefined,
-    modifiedAt:
-      typeof entry.modifiedAt === 'string'
-        ? entry.modifiedAt
-        : typeof entry.modified_at === 'string'
-          ? entry.modified_at
-          : typeof entry.mtime === 'string'
-            ? entry.mtime
-            : undefined,
-    abstract:
-      typeof entry.abstract === 'string'
-        ? entry.abstract
-        : typeof entry.summary === 'string'
-          ? entry.summary
-          : undefined
-  };
-}
-
-function serializeMemoryItem(item: MemoryItem): MemoryItem {
-  return {
-    id: item.id,
-    occurredAt: item.occurredAt,
-    title: item.title,
-    summary: item.summary,
-    source: item.source,
-    kind: item.kind,
-    sessionId: item.sessionId,
-    sourcePath: item.sourcePath,
-    rawMarkdown: item.rawMarkdown,
-    links: item.links,
-    pluginStatus: item.pluginStatus,
-    sourceChannel: item.sourceChannel,
-    attachmentCount: item.attachmentCount,
-    trajectoryCount: item.trajectoryCount
-  };
-}

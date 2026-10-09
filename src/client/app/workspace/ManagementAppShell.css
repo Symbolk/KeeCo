@@ -20,7 +20,7 @@
   min-height: 0;
   padding: 12px 10px;
   border-right: 1px solid color-mix(in srgb, var(--app-border, #dde2ee) 75%, transparent);
-  background: color-mix(in srgb, var(--app-surface-alt, #f4f6fc) 55%, transparent);
+  background: color-mix(in srgb, var(--app-surface-soft, #f4f6fc) 70%, var(--app-surface, #fff));
   overflow: hidden auto;
 }
 
@@ -188,14 +188,23 @@
 }
 
 .management-shell-body {
+  container: app-content / inline-size;
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
   overflow: auto;
 }
 
+.management-shell-body > .admin-page-container {
+  padding: 20px 24px;
+}
+
 /* compact（≤767px）：侧栏折叠为顶部横向小菜单条。 */
 @media (max-width: 767px) {
+  .management-shell-body > .admin-page-container {
+    padding: 16px;
+  }
+
   .management-shell {
     flex-direction: column;
   }

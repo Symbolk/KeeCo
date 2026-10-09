@@ -185,7 +185,7 @@
 }
 .agent-approval-card-reject {
   color: var(--coll-text, #344054);
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   border: 1px solid #d9cbb9;
 }
 .agent-approval-card-approve {

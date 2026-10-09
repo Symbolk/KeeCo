@@ -1,11 +1,11 @@
 .app-data-table {
-  --table-header-bg: #f5f9ff;
-  --table-cell-bg: #ffffff;
-  --table-cell-bg-alt: #fbfdff;
-  --table-cell-bg-hover: #eefaf8;
-  --table-row-alt: rgba(8, 120, 242, 0.026);
-  --table-row-hover: rgba(15, 183, 165, 0.095);
-  --table-grid: rgba(148, 177, 205, 0.18);
+  --table-header-bg: var(--tlaic-color-bg-fill);
+  --table-cell-bg: var(--tlaic-color-bg-container);
+  --table-cell-bg-alt: var(--tlaic-color-bg-container);
+  --table-cell-bg-hover: var(--tlaic-color-bg-fill);
+  --table-row-alt: var(--tlaic-color-bg-fill);
+  --table-row-hover: var(--tlaic-color-bg-fill);
+  --table-grid: var(--tlaic-color-split);
 }
 
 .app-data-table-shell {
@@ -49,16 +49,16 @@
 .app-data-table .ant-table-container {
   max-width: 100%;
   overflow: hidden;
-  border: 1px solid rgba(148, 177, 205, 0.2);
+  border: 1px solid var(--tlaic-color-split);
   border-radius: 8px;
 }
 
 .app-data-table .ant-table-thead > tr > th {
   height: 48px;
   padding: 12px 16px;
-  color: #24405f;
+  color: var(--tlaic-color-text-secondary);
   font-size: 13px;
-  font-weight: 760;
+  font-weight: 600;
   line-height: 1.25;
   background: var(--table-header-bg) !important;
   border-bottom: 1px solid rgba(148, 177, 205, 0.24);
@@ -95,7 +95,7 @@
 }
 
 .app-data-table .ant-table-column-sorter {
-  color: #8aa0ba;
+  color: var(--tlaic-color-text-secondary);
 }
 
 .app-data-table .ant-table-column-sorters {
@@ -158,10 +158,9 @@
 
 .app-table-query-form {
   margin-bottom: 14px;
-  padding: 12px;
-  background: linear-gradient(180deg, #f8fbff 0%, #f5fffd 100%);
-  border: 1px solid rgba(148, 177, 205, 0.2);
-  border-radius: 8px;
+  padding: 0;
+  background: transparent;
+  border: 0;
 }
 
 .app-table-query-grid {
@@ -194,24 +193,6 @@
 .app-table-query-actions .ant-form-item-control-input-content {
   display: flex;
   justify-content: flex-end;
-}
-
-.theme-dark .app-data-table {
-  --table-header-bg: #171d2d;
-  --table-cell-bg: #141414;
-  --table-cell-bg-alt: #1a1d2a;
-  --table-cell-bg-hover: #1f2438;
-  --table-row-alt: rgba(91, 199, 255, 0.035);
-  --table-row-hover: rgba(34, 200, 168, 0.11);
-  --table-grid: rgba(148, 163, 184, 0.12);
-}
-
-.theme-dark .app-data-table .ant-table-placeholder .ant-table-cell {
-  background: #151829;
-}
-
-.theme-dark .app-data-table .ant-table-thead > tr > th {
-  color: #dbeafe;
 }
 
 @container admin-content (max-width: 720px) {
@@ -294,27 +275,11 @@
   }
 }
 
-.metric-icon {
-  display: grid;
-  width: 32px;
-  height: 32px;
-  place-items: center;
-  border-radius: 8px;
-}
-
-.tone-blue .metric-icon,
-.tone-green .metric-icon,
-.tone-amber .metric-icon,
-.tone-red .metric-icon {
-  color: #ffffff;
-  background: linear-gradient(135deg, var(--admin-ui-blue), var(--admin-ui-teal));
-}
-
 .metric-value {
   margin-top: 12px;
   color: var(--aurora-heading);
   font-size: 28px;
-  font-weight: 760;
+  font-weight: 600;
   line-height: 1.2;
 }
 

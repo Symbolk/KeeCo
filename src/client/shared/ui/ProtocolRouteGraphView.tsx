@@ -16,8 +16,19 @@ import {
   useEdgesState,
   useNodesState
 } from '@xyflow/react';
-import { App, Flex, Menu, Space, Tag, Typography, theme, type MenuProps } from 'antd';
-import { Check, OctagonX, X } from 'lucide-react';
+import {
+  App,
+  Button,
+  Flex,
+  Menu,
+  Select,
+  Space,
+  Tag,
+  Typography,
+  theme,
+  type MenuProps
+} from 'antd';
+import { Check, Maximize, Minus, OctagonX, Plus, X } from 'lucide-react';
 import {
   createContext,
   useContext,
@@ -538,6 +549,21 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
   const [activeEdge, setActiveEdge] = useState<{ ingress: string; upstream: string } | null>(null);
   const [contextMenu, setContextMenu] = useState<RouteContextMenuState | null>(null);
   const canEdit = mode === 'edit' && !disabled;
+  const { zoomIn, zoomOut, fitView } = useReactFlow();
+  const [routeIngress, setRouteIngress] = useState<string>();
+  const [routeUpstream, setRouteUpstream] = useState<string>();
+  const [routeStrategy, setRouteStrategy] = useState<ProtocolRouteStrategy>();
+  const selectedRouteStrategy =
+    routeStrategy ?? defaultOpenStrategy(routeIngress ?? '', routeUpstream ?? '');
+  const selectedRouteValid = Boolean(
+    routeIngress &&
+    routeUpstream &&
+    isValidProtocolRouteEdge({
+      ingressProtocol: routeIngress,
+      upstreamProtocol: routeUpstream,
+      strategy: selectedRouteStrategy
+    })
+  );
   const endpointBases = useMemo<RouteGraphEndpointBases>(
     () => ({ gatewayOrigin, providerBaseUrl }),
     [gatewayOrigin, providerBaseUrl]
@@ -722,6 +748,11 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
         ? { ...edge, strategy }
         : edge
     );
+    if (
+      !next.some((edge) => edge.ingressProtocol === ingress && edge.upstreamProtocol === upstream)
+    ) {
+      next.push(candidate);
+    }
     onChange?.(next);
     // Rejected routes stay off-canvas; clear selection so the ban marker does not linger.
     setActiveEdge(strategy === 'reject' ? null : { ingress, upstream });
@@ -861,6 +892,65 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
         </div>
       ) : null}
 
+      {canEdit ? (
+        <div className="protocol-route-graph__route-editor" aria-label="配置协议通路">
+          <Select
+            aria-label="客户端协议"
+            placeholder="客户端协议"
+            value={routeIngress}
+            onChange={(value) => {
+              setRouteIngress(value);
+              setRouteStrategy(undefined);
+            }}
+            options={protocols.map((value) => ({
+              value,
+              label: protocolRouteProtocolLabel(value)
+            }))}
+          />
+          <span aria-hidden>→</span>
+          <Select
+            aria-label="上游协议"
+            placeholder="上游协议"
+            value={routeUpstream}
+            onChange={(value) => {
+              setRouteUpstream(value);
+              setRouteStrategy(undefined);
+            }}
+            options={protocols.map((value) => ({
+              value,
+              label: protocolRouteProtocolLabel(value)
+            }))}
+          />
+          <Select
+            aria-label="通路策略"
+            value={selectedRouteStrategy}
+            onChange={setRouteStrategy}
+            options={STRATEGY_OPTIONS.map((option) => ({
+              ...option,
+              disabled:
+                !routeIngress ||
+                !routeUpstream ||
+                !isValidProtocolRouteEdge({
+                  ingressProtocol: routeIngress,
+                  upstreamProtocol: routeUpstream,
+                  strategy: option.value
+                })
+            }))}
+          />
+          <Button
+            type="text"
+            disabled={!selectedRouteValid}
+            onClick={() => {
+              if (routeIngress && routeUpstream) {
+                applyStrategy(routeIngress, routeUpstream, selectedRouteStrategy);
+              }
+            }}
+          >
+            应用策略
+          </Button>
+        </div>
+      ) : null}
+
       <div
         ref={canvasRef}
         className={[
@@ -874,6 +964,29 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
         data-no-open-routes={noOpenRoutes ? 'true' : 'false'}
         data-verifying={verifying ? 'true' : 'false'}
       >
+        <div className="protocol-route-graph__viewport-actions" aria-label="流图视图操作">
+          <Button
+            type="text"
+            aria-label="放大流图"
+            title="放大"
+            icon={<Plus size={16} />}
+            onClick={() => void zoomIn()}
+          />
+          <Button
+            type="text"
+            aria-label="缩小流图"
+            title="缩小"
+            icon={<Minus size={16} />}
+            onClick={() => void zoomOut()}
+          />
+          <Button
+            type="text"
+            aria-label="适应画布"
+            title="适应画布"
+            icon={<Maximize size={16} />}
+            onClick={() => void fitView(FIT_VIEW_OPTIONS)}
+          />
+        </div>
         <RouteGraphEndpointContext.Provider value={endpointBases}>
           <RouteGraphEditContext.Provider value={editActions}>
             <ReactFlow
@@ -923,10 +1036,10 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
               nodesConnectable={canEdit}
               elementsSelectable={canEdit}
               edgesReconnectable={false}
-              panOnDrag={false}
+              panOnDrag
               panOnScroll={false}
               zoomOnScroll={false}
-              zoomOnPinch={false}
+              zoomOnPinch
               zoomOnDoubleClick={false}
               preventScrolling={false}
               fitView
@@ -994,7 +1107,7 @@ function ProtocolRouteGraphCanvas(props: ProtocolRouteGraphViewProps) {
 
       {canEdit ? (
         <Space size={8} wrap className="protocol-route-graph__hint">
-          <Text type="secondary">选中线路后右键，可调整为原生 / 通路 / 拒绝</Text>
+          <Text type="secondary">可拖动画布或放大查看；右键线路调整策略。</Text>
         </Space>
       ) : null}
     </div>

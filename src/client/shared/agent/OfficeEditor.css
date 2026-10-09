@@ -238,7 +238,7 @@
 .office-theme-eyebrow {
   color: #bad4d9;
   font-size: 10px;
-  font-weight: 750;
+  font-weight: 600;
   letter-spacing: 0.17em;
 }
 .office-theme-heading {
@@ -1289,7 +1289,7 @@
 }
 .office-ppt-text-input {
   outline: none;
-  background: #ffffff;
+  background: var(--tlaic-color-bg-container, #ffffff);
 }
 .office-ppt-object.is-editing {
   z-index: 2;
@@ -1299,7 +1299,7 @@
   width: 8px;
   height: 8px;
   border: 1px solid var(--app-primary, #7c3aed);
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   border-radius: 1px;
   touch-action: none;
   z-index: 3;
@@ -1618,7 +1618,7 @@
 .office-word-reference-select[aria-pressed='true'] {
   border-color: var(--app-primary, #7c3aed);
   color: var(--app-primary, #7c3aed);
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 10%, #fff);
+  background: color-mix(in srgb, var(--app-primary, #7c3aed) 10%, var(--tlaic-color-bg-container, #fff));
 }
 .office-word-reference-select:focus-visible {
   outline: 2px solid var(--app-primary, #7c3aed);
@@ -1708,7 +1708,7 @@
   padding: 0;
   align-items: stretch;
   justify-content: stretch;
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   overflow: visible;
 }
 .office-document-editor .office-preview-stage:has(.office-word-editor) {
@@ -1756,7 +1756,7 @@
 .office-formula-bar form input {
   width: 100%;
   padding: 4px 6px;
-  background: #fff;
+  background: var(--tlaic-color-bg-container, #fff);
   border: 1px solid #e1e6ec;
   border-radius: 4px;
 }

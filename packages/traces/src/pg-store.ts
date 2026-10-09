@@ -269,6 +269,7 @@ export class PgTraceStore {
        ) ON CONFLICT (request_id) DO UPDATE SET
          status = EXCLUDED.status, stage = EXCLUDED.stage, status_code = EXCLUDED.status_code,
          error_reason = EXCLUDED.error_reason, error_message = EXCLUDED.error_message,
+         request_snapshot = EXCLUDED.request_snapshot,
          response_snapshot = EXCLUDED.response_snapshot, stage_events = EXCLUDED.stage_events,
          spans = EXCLUDED.spans, prompt_tokens = EXCLUDED.prompt_tokens,
          completion_tokens = EXCLUDED.completion_tokens, total_tokens = EXCLUDED.total_tokens,

@@ -104,11 +104,15 @@ export interface Agent {
    * synchronously after claiming that phase; later waking input remains in the
    * inbox until the task settles, while public status stays `idle`.
    * `whenIdle()` follows both the task and any waking work released behind it.
+   * @param options.deferWake - keep staged input parked until an explicit resumePending (unpublished recovery).
    * @param task - operation whose fulfillment or rejection is preserved, with a signal aborted by {@link cancel}.
    * @throws synchronously when turn-driving or another maintenance task already owns the agent.
    * @returns the task promise.
    */
-  runMaintenance<T>(task: (signal: AbortSignal) => Promise<T>): Promise<T>;
+  runMaintenance<T>(
+    task: (signal: AbortSignal) => Promise<T>,
+    options?: { readonly deferWake?: boolean }
+  ): Promise<T>;
 
   /**
    * Route identified input to an inbox boundary and optionally wake the driver.
@@ -129,8 +133,10 @@ export interface Agent {
    * @param message - identified prompt content and the source that supplied it.
    */
   followup(message: UserMessage): void;
-  /** Wake persisted pending work without replacing/canceling its messages. */
-  resumePending(): void;
+  /** Wake persisted pending work without replacing/canceling its messages.
+   * recoveringInputs preserves restored claims if first-step preparation fails;
+   * it grants no dispatch or replay authority. */
+  resumePending(options?: { recoveringInputs?: boolean }): void;
 
   /**
    * Submit steering for the nearest step. An idle driver starts a turn;
@@ -1104,6 +1110,11 @@ export interface ResumeAgentOptions {
    * or owner disposal rolls the transaction back without publishing either id.
    */
   readonly setup?: AgentSetup;
+  /** Trusted host recovery after scoped setup, before publication or synthetic
+   * interrupted-turn closers. May append proven results to the owned session;
+   * must not drive the loop. Wake requests remain parked until resumePending.
+   * Failure leaves the persisted tail unrepaired. */
+  readonly recover?: (agent: Agent, signal: AbortSignal) => Promise<void>;
 }
 
 /**

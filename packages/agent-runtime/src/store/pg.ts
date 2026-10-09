@@ -1,3 +1,18 @@
+import {
+  modelInputTransition,
+  claimModelInput,
+  modelInputDeadlineMs,
+  type ModelInputTransition
+} from '../model-input-recovery.js';
+import type {
+  RunWorkingSnapshot,
+  NativeWorkingInputFact,
+  WorkingCallFact,
+  WorkingRunIdentity
+} from '../task-working-state.js';
+import { nativeWorkingInputAdoption } from '../task-working-state.js';
+import { legacyToolEvidence, nativeToolEvidence, type RunToolEvidence } from '../tool-evidence.js';
+import { runHistorySource, type RunHistorySource } from '../context-evidence.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
@@ -76,6 +91,49 @@ interface RunRow extends QueryResultRow {
   created_at: Date;
   updated_at: Date;
 }
+
+// Explicit columns/JSON paths keep multi-megabyte history out of authorization reads.
+const workingIdentitySql = `jsonb_build_object(
+  'id',r.id,'tenantId',r.tenant_id,'workspaceId',r.workspace_id,'status',r.status,
+  'executionKind',COALESCE(r.execution_kind,'legacy'),
+  'driverVersion',r.driver_version,'leaseGeneration',r.lease_generation,
+  'binding',CASE WHEN r.binding IS NULL OR r.binding='null'::jsonb THEN NULL
+    ELSE jsonb_build_object('principal',r.binding->'principal') END,
+  'input',jsonb_build_object('principal',r.input->'principal')
+    || CASE WHEN r.input ? 'context' THEN jsonb_build_object('context',r.input->'context') ELSE '{}'::jsonb END
+    || CASE WHEN jsonb_typeof(r.input->'sessionContext')='object' THEN jsonb_build_object('sessionContext',
+      jsonb_build_object('sessionId',r.input->'sessionContext'->'sessionId',
+        'sourceInputSeq',r.input->'sessionContext'->'sourceInputSeq',
+        'policyRevision',r.input->'sessionContext'->'policyRevision','digest',r.input->'sessionContext'->'digest')
+        || CASE WHEN r.input->'sessionContext' ? 'answeringInputSeq' THEN jsonb_build_object('answeringInputSeq',r.input#>'{sessionContext,answeringInputSeq}') ELSE '{}'::jsonb END
+        || CASE WHEN r.input->'sessionContext' ? 'parentRunId' THEN jsonb_build_object('parentRunId',r.input#>'{sessionContext,parentRunId}') ELSE '{}'::jsonb END
+        || CASE WHEN r.input->'sessionContext' ? 'continuationRunId' THEN jsonb_build_object('continuationRunId',r.input#>'{sessionContext,continuationRunId}') ELSE '{}'::jsonb END)
+      ELSE '{}'::jsonb END
+)`;
+
+// Mirrors isDriverState's header contract without transferring its transcript,
+// pending tool arguments or final output. Adoption payload validation stays in the reducer.
+const workingAdoptionSql = `CASE WHEN
+  (r.driver_state->'version' IS NULL OR jsonb_typeof(r.driver_state->'version')='number')
+  AND jsonb_typeof(r.driver_state->'iteration')='number'
+  AND jsonb_typeof(r.driver_state->'transcript')='array'
+  AND jsonb_typeof(r.driver_state->'pendingTools')='array'
+  AND r.driver_state->>'phase' IN ('model','tools','done')
+  AND jsonb_typeof(r.driver_state->'finalOutput') IN ('null','string')
+  THEN jsonb_build_object('coverage','driver-recorded',
+    'adopted',COALESCE(r.driver_state->'adoptedSteers','[]'::jsonb),
+    'pending',COALESCE(r.driver_state->'pendingSteers','[]'::jsonb))
+  ELSE jsonb_build_object('coverage','unavailable','adopted','[]'::jsonb,'pending','[]'::jsonb) END`;
+
+// Same MVCC statement as the Run and call facts. Acceptance/delivery alone is
+// never promoted to processing; the durable ledger's event receipt is required.
+const nativeWorkingInputsSql = `CASE WHEN r.execution_kind='harness' THEN
+  COALESCE((SELECT jsonb_agg(jsonb_build_object(
+    'inputId',i.input_id,'inputSeq',i.input_seq,'text',i.content,
+    'accepted',i.accepted_at IS NOT NULL,'processed',i.processed_at IS NOT NULL,
+    'sessionEventSeq',i.session_event_seq,'processedEventSeq',i.processed_event_seq
+  ) ORDER BY i.input_seq) FROM agent_run_inputs i WHERE i.run_id=r.id AND i.role='user'), '[]'::jsonb)
+  ELSE NULL END`;
 
 interface CallRow extends QueryResultRow {
   approval: CallRecord['approval'];
@@ -715,6 +773,19 @@ export class PgRunStore implements RunStore {
     );
   }
 
+  async getHistorySource(runId: string): Promise<RunHistorySource | null> {
+    const result = await this.pool.query<RunHistorySource & QueryResultRow>(
+      `SELECT id, tenant_id AS "tenantId", workspace_id AS "workspaceId",
+        (SELECT COALESCE(jsonb_object_agg(key,value), '{}'::jsonb)
+          FROM jsonb_each(input) WHERE key IN ('principal','sessionContext')) AS input,
+        CASE WHEN binding IS NULL OR binding='null'::jsonb THEN NULL ELSE
+          jsonb_build_object('principal',binding->'principal','tools',binding->'tools') END AS binding
+       FROM agent_runs WHERE id=$1`,
+      [runId]
+    );
+    return result.rows[0] ? runHistorySource(result.rows[0]) : null;
+  }
+
   async getRun(runId: string): Promise<RunRecord | null> {
     const result = await this.pool.query<RunRow>('SELECT * FROM agent_runs WHERE id = $1', [runId]);
     return result.rows[0] ? toRun(result.rows[0]) : null;
@@ -997,7 +1068,11 @@ export class PgRunStore implements RunStore {
     });
   }
 
-  async listCalls(runId: string, statuses?: CallRecord['status'][], filter?: { kind: CallRecord['kind']; generation: number; round: number }): Promise<CallRecord[]> {
+  async listCalls(
+    runId: string,
+    statuses?: CallRecord['status'][],
+    filter?: { kind: CallRecord['kind']; generation: number; round: number }
+  ): Promise<CallRecord[]> {
     const values: unknown[] = [runId];
     let clause = '';
     if (statuses?.length) {
@@ -1007,13 +1082,97 @@ export class PgRunStore implements RunStore {
     if (filter) {
       values.push(filter.kind, filter.generation, filter.round);
       const n = values.length;
-      clause += ` AND kind=$${n-2} AND generation=$${n-1} AND input->>'round'=$${n}::text`;
+      clause += ` AND kind=$${n - 2} AND generation=$${n - 1} AND input->>'round'=$${n}::text`;
     }
     const result = await this.pool.query<CallRow>(
       `SELECT * FROM agent_calls WHERE run_id = $1 ${clause} ORDER BY created_at, id`,
       values
     );
     return result.rows.map(toCall);
+  }
+
+  async getWorkingIdentity(runId: string): Promise<WorkingRunIdentity | null> {
+    const result = await this.pool.query<{ identity: WorkingRunIdentity }>(
+      `SELECT ${workingIdentitySql} AS identity FROM agent_runs r WHERE r.id=$1`,
+      [runId]
+    );
+    return result.rows[0]?.identity ?? null;
+  }
+
+  async getWorkingQuery(runId: string) {
+    const result = await this.pool.query<{
+      run: WorkingRunIdentity;
+      prompt: string;
+      inputAdoption: RunWorkingSnapshot['inputAdoption'];
+      native_inputs: NativeWorkingInputFact[] | null;
+    }>(
+      `SELECT ${workingIdentitySql} AS run, r.input->>'prompt' AS prompt,
+      ${workingAdoptionSql} AS "inputAdoption", ${nativeWorkingInputsSql} AS native_inputs
+      FROM agent_runs r WHERE r.id=$1`,
+      [runId]
+    );
+    const row = result.rows[0];
+    if (!row) return null;
+    return {
+      run: row.run,
+      prompt: row.prompt,
+      inputAdoption:
+        row.native_inputs === null
+          ? row.inputAdoption
+          : nativeWorkingInputAdoption(row.native_inputs)
+    };
+  }
+
+  async getWorkingSnapshot(runId: string): Promise<RunWorkingSnapshot | null> {
+    // One MVCC statement: run generation and the selected receipt metadata agree.
+    // No transcript, Session history, tool arguments or large result bodies cross the wire.
+    const result = await this.pool.query<{
+      identity: WorkingRunIdentity;
+      prompt: string;
+      adoption: RunWorkingSnapshot['inputAdoption'];
+      working_calls: WorkingCallFact[];
+      native_inputs: NativeWorkingInputFact[] | null;
+    }>(
+      `SELECT ${workingIdentitySql} AS identity, r.input->>'prompt' AS prompt,
+        ${workingAdoptionSql} AS adoption, ${nativeWorkingInputsSql} AS native_inputs,
+        CASE WHEN r.execution_kind='harness' THEN
+        COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'callId', c.call_id, 'tool', c.provider_or_tool, 'generation', NULL,
+          'status', CASE c.dispatch_state
+            WHEN 'in-flight' THEN 'running' WHEN 'refused' THEN 'refused'
+            WHEN 'completed' THEN CASE c.receipt->>'outcome'
+              WHEN 'succeeded' THEN 'succeeded' WHEN 'failed' THEN 'failed'
+              WHEN 'cancelled' THEN 'canceled' ELSE 'unknown' END ELSE 'unknown' END,
+          'recordedAt', COALESCE(c.receipt_recorded_at,c.intent_recorded_at),
+          'plan', CASE WHEN c.dispatch_state='completed' AND c.receipt->>'outcome'='succeeded'
+            AND c.provider_or_tool IN ('agent.plan','agent.finish')
+            THEN c.receipt->'result'->'value'->'steps' ELSE NULL END
+        )) FROM agent_call_correlations c WHERE c.run_id=r.id AND c.kind='tool'), '[]'::jsonb)
+        ELSE COALESCE((SELECT jsonb_agg(jsonb_build_object(
+          'callId', c.id, 'tool', c.capability_id, 'generation', c.generation,
+          'status', CASE c.status WHEN 'intended' THEN 'pending' WHEN 'dispatched' THEN 'running' ELSE c.status END,
+          'recordedAt', c.updated_at,
+          'plan', CASE WHEN c.status='succeeded' AND c.capability_id IN ('agent.plan','agent.finish') THEN c.result->'steps' ELSE NULL END
+        )) FROM agent_calls c WHERE c.run_id=r.id AND c.kind='tool'), '[]'::jsonb)
+        END AS working_calls FROM agent_runs r WHERE r.id=$1
+          AND (r.execution_kind IS NULL OR r.execution_kind IN ('legacy','harness'))`,
+      [runId]
+    );
+    const row = result.rows[0];
+    return row
+      ? {
+          run: row.identity,
+          prompt: row.prompt,
+          inputAdoption:
+            row.native_inputs === null
+              ? row.adoption
+              : nativeWorkingInputAdoption(row.native_inputs),
+          calls: row.working_calls.map((fact) => ({
+            ...fact,
+            recordedAt: new Date(fact.recordedAt).toISOString()
+          }))
+        }
+      : null;
   }
 
   async listNativeToolResults(runId: string) {
@@ -1036,6 +1195,105 @@ export class PgRunStore implements RunStore {
       value: row.receipt.result?.value,
       recordedAt: new Date(row.receipt_recorded_at)
     }));
+  }
+
+  async readToolEvidence(runId: string, callId: string): Promise<RunToolEvidence | null> {
+    // Resolve identities before transferring bodies. Only the selected successful
+    // call crosses the wire, even when many earlier receipts are very large.
+    const result = await this.pool.query<{
+      native: boolean;
+      call_id: string;
+      tool: string;
+      input: Record<string, unknown>;
+      result: Record<string, unknown> | null;
+      matches: number;
+    }>(
+      `WITH run AS (SELECT id,execution_kind FROM agent_runs WHERE id=$1),
+      candidates AS (
+        SELECT c.id AS id, false AS native FROM agent_calls c JOIN run r ON r.id=c.run_id
+        WHERE (r.execution_kind IS NULL OR r.execution_kind='legacy')
+          AND (c.id=$2 OR (c.input->>'toolCallId'=$2 AND c.kind='tool' AND c.status='succeeded'
+            AND NOT EXISTS (SELECT 1 FROM agent_calls exact WHERE exact.run_id=$1 AND exact.id=$2)))
+        UNION ALL
+        SELECT c.call_id AS id, true AS native FROM agent_call_correlations c JOIN run r ON r.id=c.run_id
+        WHERE r.execution_kind='harness' AND (c.call_id=$2 OR (c.call_id='tool:'||$2
+          AND NOT EXISTS (SELECT 1 FROM agent_call_correlations exact WHERE exact.run_id=$1 AND exact.call_id=$2)))
+      ), unique_match AS (SELECT *, count(*) OVER ()::int AS matches FROM candidates)
+      SELECT m.native,c.id AS call_id,c.capability_id AS tool,c.input,c.result,m.matches
+        FROM unique_match m JOIN agent_calls c ON NOT m.native AND c.id=m.id AND c.run_id=$1
+        WHERE m.matches=1 AND c.kind='tool' AND c.status='succeeded'
+      UNION ALL
+      SELECT m.native,c.call_id,c.provider_or_tool,c.intent,c.receipt,m.matches
+        FROM unique_match m JOIN agent_call_correlations c ON m.native AND c.call_id=m.id AND c.run_id=$1
+        WHERE m.matches=1 AND c.kind='tool' AND c.dispatch_state='completed' AND c.receipt->>'outcome'='succeeded'
+      UNION ALL
+      SELECT false,NULL,NULL,NULL,NULL,2 FROM unique_match WHERE matches>1 LIMIT 2`,
+      [runId, callId]
+    );
+    if (result.rows.some((row) => row.matches > 1)) throw new Error('tool_result_ambiguous');
+    const row = result.rows[0];
+    if (!row) return null;
+    if (!row.native)
+      return legacyToolEvidence({
+        id: row.call_id,
+        capabilityId: row.tool,
+        input: row.input,
+        result: row.result
+      });
+    const intent = row.input as { arguments?: Record<string, unknown> } | null;
+    const receipt = row.result as { result?: { value?: unknown } } | null;
+    return nativeToolEvidence({
+      callId: row.call_id,
+      tool: row.tool,
+      arguments: intent?.arguments,
+      value: receipt?.result?.value
+    });
+  }
+
+  async readNativeToolFailure(runId: string, callId: string): Promise<RunToolEvidence | null> {
+    const result = await this.pool.query<{
+      call_id: string;
+      provider_or_tool: string;
+      intent: { arguments?: Record<string, unknown> } | null;
+      receipt: { result?: { isError?: boolean; content?: unknown } } | null;
+    }>(
+      `SELECT c.call_id,c.provider_or_tool,c.intent,c.receipt FROM agent_call_correlations c
+       JOIN agent_runs r ON r.id=c.run_id WHERE r.id=$1 AND r.execution_kind='harness'
+       AND c.kind='tool' AND c.dispatch_state='completed' AND c.receipt->>'outcome'='failed'
+       AND (c.call_id=$2 OR (c.call_id='tool:'||$2 AND NOT EXISTS (
+         SELECT 1 FROM agent_call_correlations exact WHERE exact.run_id=$1 AND exact.call_id=$2)))`,
+      [runId, callId]
+    );
+    if (result.rows.length !== 1) return null;
+    const row = result.rows[0]!;
+    const failure = row.receipt?.result;
+    if (
+      failure?.isError !== true ||
+      !Array.isArray(failure.content) ||
+      !failure.content.length ||
+      failure.content.some(
+        (block: unknown) =>
+          !block ||
+          typeof block !== 'object' ||
+          !('type' in block) ||
+          block.type !== 'text' ||
+          !('text' in block) ||
+          typeof block.text !== 'string'
+      )
+    )
+      return null;
+    return {
+      callId: row.call_id,
+      tool: row.provider_or_tool,
+      arguments:
+        row.intent?.arguments === undefined
+          ? null
+          : { content: JSON.stringify(row.intent.arguments), encoding: 'stored-json' },
+      result: {
+        content: failure.content.map((block: { text: string }) => block.text).join(''),
+        encoding: 'text'
+      }
+    };
   }
 
   async decideApproval(input: ApprovalDecisionInput): Promise<ApprovalDecisionResult> {
@@ -1205,10 +1463,17 @@ export class PgRunStore implements RunStore {
             ]
           )
         ).rows[0]!;
-        await client.query(
-          "UPDATE agent_calls SET status = 'dispatched', attempt_count = attempt_count + 1, updated_at = $2 WHERE id = $1",
-          [entry.call_id, input.now]
-        );
+        const claimedInput = claimModelInput(toCall(callRow), input.now, attemptId);
+        if (claimedInput === callRow.input)
+          await client.query(
+            "UPDATE agent_calls SET status = 'dispatched', attempt_count = attempt_count + 1, updated_at = $2 WHERE id = $1",
+            [entry.call_id, input.now]
+          );
+        else
+          await client.query(
+            "UPDATE agent_calls SET status = 'dispatched', attempt_count = attempt_count + 1, updated_at = $2, input = $3::jsonb WHERE id = $1",
+            [entry.call_id, input.now, JSON.stringify(claimedInput)]
+          );
         const usage = { ...runRow.usage, attemptsCreated: runRow.usage.attemptsCreated + 1 };
         await client.query(
           'UPDATE agent_runs SET usage = $2::jsonb, updated_at = $3 WHERE id = $1',
@@ -1216,6 +1481,7 @@ export class PgRunStore implements RunStore {
         );
         const call = toCall({
           ...callRow,
+          input: claimedInput,
           status: 'dispatched',
           attempt_count: callRow.attempt_count + 1
         });
@@ -1228,7 +1494,7 @@ export class PgRunStore implements RunStore {
           capabilityVersion: call.capabilityVersion,
           input: call.input,
           idempotencyKey: call.idempotencyKey,
-          deadlineMs: call.deadlineAt ? call.deadlineAt.getTime() - input.now.getTime() : 60_000,
+          deadlineMs: modelInputDeadlineMs(call, input.now),
           authorization: {
             tenantId: run.tenantId,
             workspaceId: run.workspaceId,
@@ -1239,6 +1505,43 @@ export class PgRunStore implements RunStore {
         };
         return { command, attempt: toAttempt(attempt), call, run } satisfies DispatchClaim;
       }
+    });
+  }
+
+  async transitionModelInput(input: ModelInputTransition): Promise<CallRecord | null> {
+    const snapshot = structuredClone(input);
+    return this.transaction(async (client) => {
+      const attempt = (
+        await client.query<AttemptRow>('SELECT * FROM agent_attempts WHERE id=$1 FOR UPDATE', [
+          snapshot.attemptId
+        ])
+      ).rows[0];
+      if (!attempt) return null;
+      const call = (
+        await client.query<CallRow>('SELECT * FROM agent_calls WHERE id=$1 FOR UPDATE', [
+          attempt.call_id
+        ])
+      ).rows[0];
+      const run = await this.loadRunForUpdate(client, attempt.run_id);
+      if (!call || !run || !(await revalidateSessionRun(client, attempt.run_id)).ok) return null;
+      const changed = modelInputTransition(toRun(run), toCall(call), toAttempt(attempt), snapshot);
+      if (!changed) return null;
+      const updated = (
+        await client.query<CallRow>(
+          'UPDATE agent_calls SET input=$2::jsonb,updated_at=$3 WHERE id=$1 RETURNING *',
+          [call.id, JSON.stringify(changed.input), snapshot.now]
+        )
+      ).rows[0]!;
+      await this.emit(
+        client,
+        run.id,
+        snapshot.action.kind === 'replace'
+          ? 'context.input_reassembled'
+          : 'context.executor_entered',
+        changed.event,
+        snapshot.now
+      );
+      return toCall(updated);
     });
   }
 
@@ -1598,7 +1901,11 @@ export class PgRunStore implements RunStore {
             candidate.id
           ])
         ).rows[0];
-        if (!attemptRow || attemptRow.status !== 'in-flight')
+        if (
+          !attemptRow ||
+          attemptRow.status !== 'in-flight' ||
+          attemptRow.lease_expires_at > input.now
+        )
           return { action: 'skipped', runId: candidate.run_id };
         const callRow = (
           await client.query<CallRow>('SELECT * FROM agent_calls WHERE id = $1 FOR UPDATE', [

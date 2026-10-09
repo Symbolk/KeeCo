@@ -197,7 +197,8 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
   // unmapped sessions refuse — no fallback principal, no default model.
   const registerWorkerModelRoutes = (
     client: import('@keeco/agent-runtime').ModelClient,
-    providers: readonly import('@keeco/model-gateway').ProviderRecord[]
+    providers: readonly import('@keeco/model-gateway').ProviderRecord[],
+    historyProjection?: import('@keeco/execution-plane').GovernedHistoryProjection
   ): void =>
     harness.registerGovernedRoutes(
       catalogRouteRegistration(
@@ -225,7 +226,8 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
                 }
               }
             })
-          : undefined
+          : undefined,
+        historyProjection
       )
     );
   const host = {
@@ -793,7 +795,10 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
    */
   const routeAutomationRun = async (
     run: { readonly id: string },
-    authority: { instructions: import('@keeco/agent-runtime').ExecutionInstructionProvider | null }
+    authority: {
+      instructions: import('@keeco/agent-runtime').ExecutionInstructionProvider | null;
+      historyContext?: import('@keeco/execution-plane').NativeSessionHistoryContext;
+    }
   ): Promise<'bridge' | 'legacy' | 'unrouted'> => {
     if (!workerRunOrchestrator || !workerRunLedger || !bootstrapPool) return 'legacy';
     // The run's sealed binding carries the bound model facts; load them from
@@ -922,7 +927,12 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         {
           agentOptions: { provider: agentOptions.provider, model: agentOptions.model },
           ...(facts.binding ? { executionBinding: facts.binding } : {}),
-          ...(facts.input?.sessionContext ? { sessionContext: facts.input.sessionContext } : {}),
+          ...(facts.input?.sessionContext
+            ? {
+                sessionContext: facts.input.sessionContext,
+                ...(authority.historyContext ? { historyContext: authority.historyContext } : {})
+              }
+            : {}),
           resume: false,
           ownership: {
             tenantId: facts.tenant_id,
@@ -1070,6 +1080,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
    */
   const adoptWorkerRecoverableRuns = async (authority: {
     instructions: import('@keeco/agent-runtime').ExecutionInstructionProvider | null;
+    historyContext?: import('@keeco/execution-plane').NativeSessionHistoryContext;
   }): Promise<void> => {
     const generation = harness.activeGeneration;
     if (!workerRunOrchestrator || !bootstrapPool || !generation) return;

@@ -1,3 +1,5 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 23 — the two legacy collaboration WebSocket channels
 // over the assembled stack (real TCP upgrade, real frames — the contract
 // suites tests/collaboration-ws*.test.ts run in-process; this batch proves

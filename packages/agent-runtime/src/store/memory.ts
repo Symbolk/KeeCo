@@ -1,4 +1,18 @@
+import {
+  modelInputTransition,
+  claimModelInput,
+  modelInputDeadlineMs,
+  type ModelInputTransition
+} from '../model-input-recovery.js';
+import {
+  legacyWorkingCall,
+  workingRunIdentity,
+  workingInputAdoption,
+  type RunWorkingSnapshot
+} from '../task-working-state.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
+import { legacyToolEvidence } from '../tool-evidence.js';
+import { runHistorySource } from '../context-evidence.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -194,9 +208,60 @@ export class InMemoryRunStore implements RunStore {
     });
   }
 
+  async getHistorySource(runId: string) {
+    const run = this.runs.get(runId);
+    return run ? runHistorySource(run) : null;
+  }
+
   async getRun(runId: string): Promise<RunRecord | null> {
     const run = this.runs.get(runId);
     return run ? clone(run) : null;
+  }
+
+  async getWorkingSnapshot(runId: string): Promise<RunWorkingSnapshot | null> {
+    return this.transaction(() => {
+      const run = this.runs.get(runId);
+      if (!run || (run.executionKind != null && run.executionKind !== 'legacy')) return null;
+      return {
+        run: workingRunIdentity(run),
+        prompt: run.input.prompt,
+        inputAdoption: workingInputAdoption(run.driverState),
+        calls: [...this.calls.values()]
+          .filter((call) => call.runId === runId && call.kind === 'tool')
+          .map(legacyWorkingCall)
+      };
+    });
+  }
+
+  async getWorkingIdentity(runId: string) {
+    const run = this.runs.get(runId);
+    return run ? workingRunIdentity(run) : null;
+  }
+
+  async readToolEvidence(runId: string, callId: string) {
+    const run = this.runs.get(runId);
+    if (!run || (run.executionKind != null && run.executionKind !== 'legacy')) return null;
+    const eligible = (call: CallRecord) =>
+      call.runId === runId && call.kind === 'tool' && call.status === 'succeeded';
+    const exact = this.calls.get(callId);
+    // An existing exact identity cannot be bypassed through an alias.
+    if (exact?.runId === runId) return eligible(exact) ? legacyToolEvidence(exact) : null;
+    const matches = [...this.calls.values()].filter(
+      (call) => eligible(call) && call.input['toolCallId'] === callId
+    );
+    if (matches.length > 1) throw new Error('tool_result_ambiguous');
+    return matches[0] ? legacyToolEvidence(matches[0]) : null;
+  }
+
+  async getWorkingQuery(runId: string) {
+    const run = this.runs.get(runId);
+    return run
+      ? {
+          run: workingRunIdentity(run),
+          prompt: run.input.prompt,
+          inputAdoption: workingInputAdoption(run.driverState)
+        }
+      : null;
   }
 
   /**
@@ -481,10 +546,20 @@ export class InMemoryRunStore implements RunStore {
     throw new Error(`Run ${runId} has no task`);
   }
 
-  async listCalls(runId: string, statuses?: CallRecord['status'][], filter?: { kind: CallRecord['kind']; generation: number; round: number }): Promise<CallRecord[]> {
+  async listCalls(
+    runId: string,
+    statuses?: CallRecord['status'][],
+    filter?: { kind: CallRecord['kind']; generation: number; round: number }
+  ): Promise<CallRecord[]> {
     return [...this.calls.values()]
       .filter((call) => call.runId === runId && (!statuses || statuses.includes(call.status)))
-      .filter((call) => !filter || (call.kind === filter.kind && call.generation === filter.generation && call.input.round === filter.round))
+      .filter(
+        (call) =>
+          !filter ||
+          (call.kind === filter.kind &&
+            call.generation === filter.generation &&
+            call.input.round === filter.round)
+      )
       .map(clone);
   }
 
@@ -610,6 +685,7 @@ export class InMemoryRunStore implements RunStore {
         this.attempts.set(attempt.id, attempt);
         call.status = 'dispatched';
         call.attemptCount += 1;
+        call.input = claimModelInput(call, input.now, attempt.id);
         call.updatedAt = input.now;
         run.usage.attemptsCreated += 1;
         run.updatedAt = input.now;
@@ -621,7 +697,7 @@ export class InMemoryRunStore implements RunStore {
           capabilityVersion: call.capabilityVersion,
           input: clone(call.input),
           idempotencyKey: call.idempotencyKey,
-          deadlineMs: call.deadlineAt ? call.deadlineAt.getTime() - input.now.getTime() : 60_000,
+          deadlineMs: modelInputDeadlineMs(call, input.now),
           authorization: {
             tenantId: run.tenantId,
             workspaceId: run.workspaceId,
@@ -637,6 +713,29 @@ export class InMemoryRunStore implements RunStore {
           run: clone(run)
         } satisfies DispatchClaim;
       }
+    });
+  }
+
+  async transitionModelInput(input: ModelInputTransition): Promise<CallRecord | null> {
+    const snapshot = clone(input);
+    return this.transaction(() => {
+      const attempt = this.attempts.get(snapshot.attemptId);
+      const call = attempt && this.calls.get(attempt.callId);
+      const run = attempt && this.runs.get(attempt.runId);
+      if (!attempt || !call || !run) return null;
+      const changed = modelInputTransition(run, call, attempt, snapshot);
+      if (!changed) return null;
+      this.emit(
+        run.id,
+        snapshot.action.kind === 'replace'
+          ? 'context.input_reassembled'
+          : 'context.executor_entered',
+        clone(changed.event),
+        snapshot.now
+      );
+      call.input = clone(changed.input);
+      call.updatedAt = snapshot.now;
+      return clone(call);
     });
   }
 
@@ -938,7 +1037,7 @@ export class InMemoryRunStore implements RunStore {
     for (const candidate of expired) {
       const action = await this.transaction(() => {
         const attempt = this.attempts.get(candidate.id);
-        if (!attempt || attempt.status !== 'in-flight')
+        if (!attempt || attempt.status !== 'in-flight' || attempt.leaseExpiresAt > input.now)
           return { action: 'skipped', runId: candidate.runId } as RecoveryAction;
         const call = this.calls.get(attempt.callId)!;
         const run = this.runs.get(attempt.runId)!;

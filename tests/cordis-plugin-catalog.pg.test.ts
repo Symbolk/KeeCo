@@ -302,15 +302,14 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
       headers,
       payload: {}
     });
-    expect(memory.statusCode, memory.body).toBe(200);
-    expect(memory.json().plugins).toEqual([]);
-    expect(Array.isArray(memory.json().connections)).toBe(true);
+    expect(memory.statusCode).toBe(404);
     expect(
-      memory
-        .json()
-        .cordisPlugins.map((item: { cordisIdentity: string }) => item.cordisIdentity)
-        .sort()
-    ).toEqual(['cordis:bundled:memory', 'cordis:bundled:memory-workbench']);
+      items.some((item: { product: { packageKey: string; name: string } }) =>
+        /memory-workbench|KeeCoMem\.workbench|@keeco\/memory\/workbench/.test(
+          `${item.product.packageKey} ${item.product.name}`
+        )
+      )
+    ).toBe(false);
     for (const url of ['/api/v1/plugins', '/api/self/v1/plugins']) {
       const agentCatalog = await app.inject({ url, headers });
       expect(agentCatalog.statusCode, agentCatalog.body).toBe(200);

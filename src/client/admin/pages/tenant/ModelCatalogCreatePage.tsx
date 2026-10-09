@@ -301,26 +301,24 @@ export default function ModelCatalogCreatePage() {
 
   return (
     <ProPageContainer surface="admin" className="model-catalog-create-page">
-      <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+      <div className={`model-catalog-create-content${step === 2 ? ' is-route-step' : ''}`}>
         <div className="model-catalog-create-header">
-          <div>
-            <Text strong style={{ fontSize: 16 }}>
-              新增渠道模型
-            </Text>
-            <div>
-              <Text type="secondary">分步配置标准资产、渠道、协议路由图与价格</Text>
-            </div>
-          </div>
-          <Button onClick={() => navigate(modelsListPath)}>返回列表</Button>
+          <Text strong style={{ fontSize: 16 }}>
+            新增渠道模型
+          </Text>
+          <Button type="text" onClick={() => navigate(modelsListPath)}>
+            返回列表
+          </Button>
         </div>
 
-        <Steps current={step} items={[...STEP_ITEMS]} responsive />
+        <Steps current={step} items={[...STEP_ITEMS]} size="small" responsive={false} />
 
         <Form form={form} layout="vertical" className="model-catalog-create-form">
           <div style={{ display: step === 0 ? 'block' : 'none' }}>
             <ModelCatalogForm<CatalogForm>
               form={form}
               omitFormWrapper
+              showSectionTitles={false}
               sections={['asset']}
               priceMode="tiers"
               providerOptions={catalogProviderOptions}
@@ -332,6 +330,7 @@ export default function ModelCatalogCreatePage() {
             <ModelCatalogForm<CatalogForm>
               form={form}
               omitFormWrapper
+              showSectionTitles={false}
               sections={['channel']}
               priceMode="tiers"
               providerOptions={catalogProviderOptions}
@@ -356,7 +355,7 @@ export default function ModelCatalogCreatePage() {
                     title={`仅开通转换通路：${seedPreview.supportedProtocols
                       .map((protocol) => protocolRouteProtocolLabel(protocol))
                       .join('、')}`}
-                    description="该模型没有原生协议边；调用方经 OpenAI Chat 兼容入口接入，由网关翻译到上游通路执行。"
+                    description="调用方使用 OpenAI Chat 兼容入口，网关负责转换为上游协议。"
                   />
                 ) : (
                   <Alert
@@ -365,18 +364,12 @@ export default function ModelCatalogCreatePage() {
                     title={`将开通原生协议：${seedPreview.supportedProtocols
                       .map((protocol) => protocolRouteProtocolLabel(protocol))
                       .join('、')}`}
-                    description="创建时写入原生边种子；完整路由图（含通路）随后一并保存。"
                   />
                 )
               ) : hasOpenProtocolRoute(draftRouteEdges) ? (
                 <Alert showIcon type="error" title={seedPreview.reason} />
               ) : (
-                <Alert
-                  showIcon
-                  type="warning"
-                  title="尚未开通任何协议通路"
-                  description="请从左侧客户端协议连到右侧上游协议，或右键将边设为原生 / 通路。"
-                />
+                <Text type="secondary">选择客户端与上游协议，至少开通一条通路。</Text>
               )}
               <ProtocolRouteGraphView
                 mode="edit"
@@ -396,6 +389,7 @@ export default function ModelCatalogCreatePage() {
             <ModelCatalogForm<CatalogForm>
               form={form}
               omitFormWrapper
+              showSectionTitles={false}
               sections={['pricing']}
               priceMode="tiers"
               providerOptions={catalogProviderOptions}
@@ -404,10 +398,12 @@ export default function ModelCatalogCreatePage() {
           </div>
         </Form>
 
-        <Space wrap className="model-catalog-create-actions">
-          <Button disabled={step === 0 || submitting} onClick={goPrev}>
-            上一步
-          </Button>
+        <div className="model-catalog-create-actions">
+          {step > 0 && (
+            <Button type="text" disabled={submitting} onClick={goPrev}>
+              上一步
+            </Button>
+          )}
           {step < STEP_ITEMS.length - 1 ? (
             <Button type="primary" onClick={() => void goNext()}>
               下一步
@@ -417,8 +413,8 @@ export default function ModelCatalogCreatePage() {
               创建
             </Button>
           )}
-        </Space>
-      </Space>
+        </div>
+      </div>
     </ProPageContainer>
   );
 }

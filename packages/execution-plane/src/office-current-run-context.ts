@@ -1,0 +1,313 @@
+import { isDeepStrictEqual } from 'node:util';
+import type { AgentContextStrategy } from '@keeco/agent-context';
+import {
+  historyContentDigest,
+  isolatedHistoricalPairIndex,
+  renderHistoricalToolFact,
+  type AgentReferenceRequest,
+  type DriverTranscriptEntry,
+  type RunStore,
+  type RunToolEvidence,
+  type SessionToolEvidence
+} from '@keeco/agent-runtime';
+import { officeReceipt } from './office-history-context.js';
+import type { RunEvidenceAuthorizer } from './office-run-evidence.js';
+
+const VERSION = 'office-current-run-v1';
+const record = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+/** No partial exchange, reused ID, orphan result or interleaved user input is crossed. */
+export function olderSettledToolResults(
+  transcript: readonly DriverTranscriptEntry[]
+): ReadonlySet<number> {
+  const seen = new Set<string>();
+  const exchanges: number[][] = [];
+  for (let index = 0; index < transcript.length; index++) {
+    const entry = transcript[index]!;
+    if (entry.role === 'tool') return new Set();
+    if (!entry.toolCalls?.length) continue;
+    if (entry.role !== 'assistant') return new Set();
+    const pending = new Map<string, string>();
+    for (const call of entry.toolCalls) {
+      if (!call.id || seen.has(call.id)) return new Set();
+      seen.add(call.id);
+      pending.set(call.id, call.name);
+    }
+    const results: number[] = [];
+    while (pending.size) {
+      const result = transcript[++index];
+      if (
+        !result ||
+        result.role !== 'tool' ||
+        !result.toolCallId ||
+        !pending.has(result.toolCallId) ||
+        result.toolCalls?.length ||
+        (result.toolName !== undefined && result.toolName !== pending.get(result.toolCallId))
+      )
+        return new Set();
+      pending.delete(result.toolCallId);
+      results.push(index);
+    }
+    exchanges.push(results);
+  }
+  return new Set(exchanges.slice(0, -2).flat());
+}
+
+function sourceDigest(evidence: RunToolEvidence): string {
+  return historyContentDigest(
+    JSON.stringify([evidence.callId, evidence.tool, evidence.arguments, evidence.result])
+  );
+}
+
+function sameJson(left: string, right: string): boolean {
+  try {
+    return isDeepStrictEqual(JSON.parse(left), JSON.parse(right));
+  } catch {
+    return false;
+  }
+}
+
+/** Derived view only. Readback digests refer to the ledger encoding, never invented original bytes. */
+export function officeCurrentRunView(evidence: RunToolEvidence, fact: boolean): string | null {
+  if (!evidence.arguments) return null;
+  let result: unknown;
+  try {
+    result = JSON.parse(evidence.result.content);
+  } catch {
+    return null;
+  }
+  const parsed = officeReceipt({
+    tool: evidence.tool,
+    arguments: evidence.arguments.content,
+    content: JSON.stringify({ outcome: 'succeeded', result })
+  });
+  if (
+    !parsed ||
+    parsed.resultWrapper ||
+    !['compose', 'transact'].includes(String(parsed.invocation.operation))
+  )
+    return null;
+  const metadata = record(parsed.result.metadata)
+    ? { ...parsed.result.metadata }
+    : parsed.result.metadata;
+  const omitted: string[] = [];
+  if (record(metadata))
+    for (const key of ['inspect', 'text']) {
+      if (
+        (key === 'text' && typeof metadata[key] === 'string') ||
+        (key === 'inspect' && record(metadata[key]))
+      ) {
+        delete metadata[key];
+        omitted.push(`metadata.${key}`);
+      }
+    }
+  const read = (part: 'arguments' | 'result') => ({
+    tool: 'agent.result',
+    callId: evidence.callId,
+    part,
+    expectedDigest: historyContentDigest(evidence[part]!.content),
+    encoding: evidence[part]!.encoding
+  });
+  const receipt = { ...parsed.result, ...(metadata !== undefined ? { metadata } : {}) };
+  if (!fact) {
+    if (!omitted.length || 'historicalEvidence' in parsed.result) return null;
+    return JSON.stringify({
+      ...receipt,
+      historicalEvidence: {
+        version: VERSION,
+        omitted,
+        read: read('result'),
+        note: 'Successful past tool output at this revision, not current document state. Read the source receipt for omitted content; inspect before editing.'
+      }
+    });
+  }
+  if (Object.keys(parsed.invocation).some((key) => !['operation', 'arguments'].includes(key)))
+    return null;
+  const parameters = { ...(parsed.invocation.arguments as Record<string, unknown>) };
+  const key = parsed.invocation.operation === 'transact' ? 'commands' : 'plan';
+  const payload = parameters[key];
+  if (
+    key === 'commands'
+      ? !Array.isArray(payload) ||
+        !payload.length ||
+        payload.some((command) => !record(command) || typeof command.type !== 'string')
+      : !record(payload)
+  )
+    return null;
+  delete parameters[key];
+  return JSON.stringify({
+    version: VERSION,
+    tool: evidence.tool,
+    outcome: 'succeeded',
+    invocationSummary: {
+      operation: parsed.invocation.operation,
+      retainedParameters: parameters,
+      omittedParameter: {
+        path: `arguments.${key}`,
+        digest: historyContentDigest(JSON.stringify(payload)),
+        ...(key === 'commands'
+          ? { commandTypes: (payload as Record<string, unknown>[]).map((command) => command.type) }
+          : {})
+      },
+      readRecordedArguments: read('arguments')
+    },
+    receipt,
+    omittedReceiptFields: omitted,
+    readRecordedResult: read('result'),
+    note: 'Historical successful execution, not current state or an executable call. Read recorded arguments/result for details; stored-json is ledger JSON, not original provider bytes. Do not repeat this write to recover content. Inspect the document before editing.'
+  });
+}
+
+/** Opt-in current-Run policy. Earlier Session runs remain complete under this strategy. */
+export function officeCurrentRunStrategy(
+  runs: Pick<RunStore, 'getRun' | 'readToolEvidence' | 'getWorkingSnapshot'>,
+  authorizer: RunEvidenceAuthorizer
+): AgentContextStrategy {
+  const settled = async (runId: string) => {
+    const snapshot = await runs.getWorkingSnapshot?.(runId);
+    return (
+      snapshot?.run.id === runId &&
+      snapshot.run.status === 'running' &&
+      !snapshot.calls.some((call) => ['pending', 'running', 'unknown'].includes(call.status))
+    );
+  };
+  const current = async (request: AgentReferenceRequest) => {
+    request.signal?.throwIfAborted();
+    const run = await runs.getRun(request.runId);
+    if (
+      !run ||
+      run.id !== request.runId ||
+      run.status !== 'running' ||
+      run.tenantId !== request.scope?.tenantId ||
+      run.workspaceId !== request.scope.workspaceId ||
+      !isDeepStrictEqual(run.input.principal, request.principal) ||
+      run.input.sessionContext?.sessionId !== request.sessionId
+    )
+      throw new Error('office_current_run_context_mismatch');
+    return run;
+  };
+  return {
+    id: VERSION,
+    version: VERSION,
+    requiredTools: ['agent.result'],
+    async project(request) {
+      if (!runs.readToolEvidence) return [];
+      const schema = request.tools?.find((tool) => tool.id === 'agent.result')?.inputSchema;
+      if (!record(schema) || !record(schema.properties)) return [];
+      const part = schema.properties.part;
+      if (
+        !record(part) ||
+        !Array.isArray(part.enum) ||
+        !part.enum.includes('result') ||
+        !record(schema.properties.callId) ||
+        schema.properties.callId.type !== 'string' ||
+        !record(schema.properties.expectedDigest) ||
+        schema.properties.expectedDigest.type !== 'string'
+      )
+        return [];
+      const calls = new Map(
+        request.transcript.flatMap((entry) => entry.toolCalls ?? []).map((call) => [call.id, call])
+      );
+      const candidates = [...olderSettledToolResults(request.transcript)].filter((index) => {
+        const result = request.transcript[index]!;
+        const call = calls.get(result.toolCallId!);
+        return (
+          call?.name === 'session.office' &&
+          !request.historicalEvidence?.some((evidence) => evidence.toolCallId === call.id)
+        );
+      });
+      if (!candidates.length) return [];
+      const run = await current(request);
+      if (!(await settled(run.id))) return [];
+      const replacements: Awaited<ReturnType<AgentContextStrategy['project']>>[number][] = [];
+      for (const index of candidates) {
+        request.signal?.throwIfAborted();
+        const result = request.transcript[index]!;
+        const call = calls.get(result.toolCallId!)!;
+        let evidence: RunToolEvidence | null;
+        try {
+          evidence = await runs.readToolEvidence(run.id, call.id);
+        } catch (error) {
+          if (error instanceof Error && error.message === 'tool_result_ambiguous') continue;
+          throw error;
+        }
+        if (
+          !evidence?.arguments ||
+          evidence.tool !== call.name ||
+          !(evidence.arguments.encoding === 'recorded-json'
+            ? evidence.arguments.content === call.arguments
+            : sameJson(evidence.arguments.content, call.arguments)) ||
+          !(evidence.result.encoding === 'text'
+            ? evidence.result.content === result.content
+            : sameJson(evidence.result.content, result.content))
+        )
+          continue;
+        const source: SessionToolEvidence = {
+          reference: evidence.callId,
+          callId: evidence.callId,
+          runId: run.id,
+          tool: evidence.tool,
+          toolCallId: call.id,
+          arguments: call.arguments,
+          content: result.content,
+          digest: historyContentDigest(evidence.result.content)
+        };
+        const pairIndex = isolatedHistoricalPairIndex(request.transcript, source);
+        const view = officeCurrentRunView(evidence, false);
+        const fact =
+          pairIndex >= 0 && part.enum.includes('arguments')
+            ? officeCurrentRunView(evidence, true)
+            : null;
+        const bytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
+        const pair = request.transcript.slice(index - 1, index + 1).map((entry) => ({ ...entry }));
+        if (view && bytes(view) < bytes(result.content)) pair[1]!.content = view;
+        const useFact =
+          fact !== null &&
+          bytes([
+            { role: 'assistant', content: renderHistoricalToolFact(call.id, evidence.callId, fact) }
+          ]) < bytes(pair);
+        const content = useFact ? fact : view;
+        if (!content || (!useFact && bytes(content) >= bytes(result.content))) continue;
+        try {
+          await authorizer.authorize(run, evidence, request.signal);
+        } catch (error) {
+          if (error instanceof Error && error.message === 'office_run_evidence_unsupported')
+            continue;
+          throw error;
+        }
+        replacements.push({
+          toolCallId: call.id,
+          expectedContent: result.content,
+          content,
+          ...(useFact ? { projection: 'historical-fact' as const } : {}),
+          source: { evidence: source, digest: sourceDigest(evidence) }
+        });
+      }
+      return replacements;
+    },
+    async validate(request, adoption) {
+      const run = await current(request);
+      if (!(await settled(run.id))) throw new Error('office_current_run_unsettled');
+      for (const entry of adoption.entries) {
+        const evidence = await runs.readToolEvidence?.(run.id, entry.reference);
+        if (
+          !evidence ||
+          evidence.callId !== entry.reference ||
+          sourceDigest(evidence) !== entry.sourceDigest ||
+          historyContentDigest(evidence.result.content) !== entry.digest
+        )
+          throw new Error('office_current_run_evidence_changed');
+        await authorizer.authorize(run, evidence, request.signal);
+        const view = officeCurrentRunView(evidence, entry.projection === 'historical-fact');
+        const content =
+          view && entry.projection === 'historical-fact'
+            ? renderHistoricalToolFact(entry.toolCallId, entry.reference, view)
+            : view;
+        if (!content || historyContentDigest(content) !== entry.projectedDigest)
+          throw new Error('office_current_run_projection_changed');
+      }
+      if (!(await settled(run.id))) throw new Error('office_current_run_unsettled');
+    }
+  };
+}

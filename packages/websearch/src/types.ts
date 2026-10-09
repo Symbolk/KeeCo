@@ -161,6 +161,20 @@ export type WebSearchErrorCode =
 // Only fixed, non-sensitive diagnostics cross the tool/HTTP boundary. Never
 // include an upstream response, resolved private address or credential here.
 const PUBLIC_REASON_MESSAGES: Readonly<Record<string, string>> = {
+  proxy_configuration_invalid:
+    'unavailable: proxy_configuration_invalid. Configure an HTTP(S) proxy URL without a path, query or fragment, or explicitly select direct mode. Unsupported or invalid proxies never fall back to direct access.',
+  proxy_denied:
+    'upstream_error: proxy_denied. The configured proxy requires authorization. Check proxy settings before retrying.',
+  proxy_connection_failed:
+    'upstream_error: proxy_connection_failed. The configured proxy could not establish the connection. Check proxy availability; repeating the same URL will not repair it.',
+  response_too_large:
+    'upstream_error: response_too_large. The response exceeds the requested byte limit. Increase maxBytes or omit it; repeating the same limit will fail again.',
+  connection_failed:
+    'upstream_error: connection_failed. The execution host could not connect to the destination. Check network connectivity before retrying.',
+  tls_failed:
+    'upstream_error: tls_failed. The destination did not pass TLS validation. Use another verified source; do not disable certificate checks.',
+  invalid_encoding:
+    'upstream_error: invalid_encoding. The destination returned an unsupported or invalid content encoding.',
   ssrf_blocked:
     'policy_denied: ssrf_blocked. The destination resolves to a restricted address; check the execution host DNS/network configuration before retrying.',
   dns_unavailable:

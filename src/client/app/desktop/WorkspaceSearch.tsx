@@ -10,14 +10,7 @@ import { visibleManagementApplications } from '../../shared/menu/visibility';
 import './WorkspaceSearch.css';
 
 type Category =
-  | 'all'
-  | 'files'
-  | 'knowledge'
-  | 'collaborations'
-  | 'matters'
-  | 'memory'
-  | 'capabilities'
-  | 'other';
+  'all' | 'files' | 'knowledge' | 'sessions' | 'matters' | 'memory' | 'capabilities' | 'other';
 type Result = {
   id: string;
   kind: string;
@@ -35,7 +28,7 @@ const categories: { id: Category; label: string }[] = [
   { id: 'all', label: '全部' },
   { id: 'files', label: applicationCatalog.files.name },
   { id: 'knowledge', label: applicationCatalog.knowledge.name },
-  { id: 'collaborations', label: '会话' },
+  { id: 'sessions', label: '会话' },
   { id: 'matters', label: applicationCatalog.matters.name },
   { id: 'memory', label: applicationCatalog.memory.name },
   { id: 'capabilities', label: '能力' },

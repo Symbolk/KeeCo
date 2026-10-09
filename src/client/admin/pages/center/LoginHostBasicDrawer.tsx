@@ -28,7 +28,7 @@ export function LoginHostBasicDrawer({
   const [saving, setSaving] = useState(false);
   const update = useUpdateLoginHost();
   const emailOtpEnabled = Form.useWatch('emailOtpEnabled', form);
-  const width = useResponsiveDrawerWidth('56vw');
+  const width = useResponsiveDrawerWidth('min(90vw, 720px)');
   const open = Boolean(host);
 
   // The parent captures the row object when opening, so `host` is stable while
@@ -100,7 +100,6 @@ export function LoginHostBasicDrawer({
         <Form<HostFormValues>
           form={form}
           layout="vertical"
-          requiredMark="optional"
           onValuesChange={() => setDirty(true)}
         >
           <FormSection columns={3}>

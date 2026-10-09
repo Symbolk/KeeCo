@@ -3,6 +3,7 @@ export { RoleTag } from './RoleTag';
 export { ModelTags } from './ModelTags';
 export { GlobalTag, GlobalTagList, GlobalTagSelect, type TagLike } from './GlobalTags';
 export { QueryState } from './QueryState';
+export { ContentState } from './ContentState';
 export { CatalogBrowseControls, type CatalogBrowseOption } from './CatalogBrowseControls';
 export { CatalogViewControls, type CatalogLayout } from './CatalogViewControls';
 export { RouteErrorBoundary } from './RouteErrorBoundary';

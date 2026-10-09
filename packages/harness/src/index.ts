@@ -5,6 +5,20 @@
  */
 
 export {
+  sealModelDispatchInput,
+  validModelDispatchInput,
+  sameModelDispatchInput,
+  nativeModelBoundary,
+  validNativeModelEntry,
+  validNativeInputContinuation,
+  type NativeInputContinuation,
+  type NativeModelBoundary,
+  type NativeModelEntry,
+  type ModelDispatchInput
+} from './model-input.js';
+export { validNativeInputSuccessor } from './native-input-continuation.js';
+
+export {
   HarnessErrorCode,
   HarnessOperationError,
   HarnessPhase,

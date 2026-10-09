@@ -1,10 +1,12 @@
+import './retired-shared-live-acceptance.mjs';
+
 // P19 acceptance batch 31 — the last 26 implemented-unverified endpoints,
 // exercised live over the assembled stack with a real admin session:
 //
 //   auth (active bind / change-password negatives), feishu bot-link 503,
 //   asr settings + preference round trip, asr-stream websocket handshake
 //   (404 plain GET / 1002 wrong subprotocol / 101 with tlaic.asr-stream.v1),
-//   rum ingress (202 valid / 400 invalid), core-memory + collaboration-memory
+//   rum ingress (202 valid / 400 invalid)
 //   real writes, notifications read/update 404, plugin listings, agent
 //   installation configuration boundaries, automation detail 404, build
 //   diagnostics 503, model-specs mirror, runtime-package-image 503 family,
@@ -195,79 +197,6 @@ check(
   rumBad.status === 400 && rumBad.json?.['error']?.['code'] === 'rum_payload_invalid',
   `rum invalid: ${rumBad.status}`
 );
-
-// ---- core-memory real write + readback ----
-const coreMem = await call('GET', '/api/self/v1/core-memory', cookie);
-check(
-  coreMem.status === 200 &&
-    typeof coreMem.json?.['user'] === 'object' &&
-    Array.isArray(coreMem.json?.['teams']) &&
-    typeof coreMem.json?.['tenant'] === 'object',
-  `core-memory read: ${coreMem.status} ${JSON.stringify(coreMem.json).slice(0, 160)}`
-);
-const userRevision = coreMem.json?.['user']?.['revision'];
-const coreUpdate = await call('POST', '/api/self/v1/core-memory/update', cookie, {
-  section: 'text',
-  text: 'P19 batch31 core memory live write',
-  expectedRevision: typeof userRevision === 'number' ? userRevision : 0
-});
-check(
-  coreUpdate.status === 200 && coreUpdate.json?.['text'] === 'P19 batch31 core memory live write',
-  `core-memory update: ${coreUpdate.status} ${JSON.stringify(coreUpdate.json).slice(0, 200)}`
-);
-const coreReadback = await call('GET', '/api/self/v1/core-memory', cookie);
-check(
-  coreReadback.json?.['user']?.['text'] === 'P19 batch31 core memory live write',
-  'core-memory readback text'
-);
-
-// ---- collaboration-memory over a real collaboration ----
-const col = await call('POST', '/api/v1/collaborations', cookie, {
-  kind: 'task',
-  purpose: 'general',
-  title: `p19-batch31-${Date.now().toString(36)}`,
-  ownerId: userId
-});
-check(
-  col.status === 201,
-  `create collaboration: ${col.status} ${JSON.stringify(col.json).slice(0, 200)}`
-);
-const colId = col.json?.['collaboration']?.['id'] ?? col.json?.['id'];
-if (typeof colId === 'string' && colId !== '') {
-  const colMem = await call(
-    'GET',
-    `/api/self/v1/collaboration-memory?collaborationId=${colId}`,
-    cookie
-  );
-  check(
-    colMem.status === 200 &&
-      colMem.json?.['collaborationId'] === colId &&
-      Array.isArray(colMem.json?.['documents']),
-    `collaboration-memory read: ${colMem.status} ${JSON.stringify(colMem.json).slice(0, 160)}`
-  );
-  const colUpdate = await call('POST', '/api/self/v1/collaboration-memory/update', cookie, {
-    collaborationId: colId,
-    entityType: 'collaboration',
-    entityId: colId,
-    section: 'text',
-    text: 'P19 batch31 collaboration fact',
-    expectedRevision: 0
-  });
-  check(
-    colUpdate.status === 200 && colUpdate.json?.['text'] === 'P19 batch31 collaboration fact',
-    `collaboration-memory update: ${colUpdate.status} ${JSON.stringify(colUpdate.json).slice(0, 200)}`
-  );
-  const colReadback = await call(
-    'GET',
-    `/api/self/v1/collaboration-memory?collaborationId=${colId}`,
-    cookie
-  );
-  const texts = (colReadback.json?.['documents'] ?? []).map((d) => d?.['text']);
-  check(
-    texts.includes('P19 batch31 collaboration fact'),
-    `collaboration-memory readback: ${JSON.stringify(texts).slice(0, 200)}`
-  );
-}
 
 // ---- notifications read/update ----
 const notif = await call('GET', '/api/self/v1/notifications', cookie);

@@ -1,5 +1,7 @@
 # 历史协作读取范围
 
+> 本文记录 0203 迁移之前的兼容期行为。自 `0203_retire_collaboration_tables.sql` 起，旧协作业务表以及聚合 REST、SSE、WebSocket 入口已移除；历史会话由 Session 读取。原始记录保存在无产品接口的只读 `retired_product_records` 中。参见[数据库退役说明](collaboration-retirement.md)。
+
 协作兼容接口继续提供历史记录，但所有 HTTP、SSE 和 WebSocket 读取都必须具有已经验证的 Session 身份。缺少 `sessionPrincipal` 时，HTTP 返回 401，WebSocket 关闭连接（1008）；无身份配置也不会自动采用 owner 或本地默认用户。
 
 已经绑定 Session 的句柄按 Session 当前成员、audience 和历史授权范围读取。未绑定 Session 的 readonly 历史句柄要求当前历史参与者记录为 active，并按旧事件 `payload.audience` 过滤：`members` 对 active 成员可见，`editors` 对 contributor、coordinator 和 owner 可见，`owner` 对当前 owner 可见。

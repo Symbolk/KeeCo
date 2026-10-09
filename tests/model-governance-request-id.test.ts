@@ -12,6 +12,12 @@ const request = (attemptId?: string): ModelGenerateRequest => ({
 });
 
 describe('governed model request identity', () => {
+  it('shares a host-assigned ad-hoc audit identity without overriding durable attempts', () => {
+    expect(governedModelRequestId({ ...request(), auditRequestId: 'host-call' })).toBe('host-call');
+    expect(governedModelRequestId({ ...request('original'), auditRequestId: 'host-call' })).toBe(
+      'attempt:original'
+    );
+  });
   it('mints unprefixed UUID v7 for an ad-hoc call', () => {
     const first = governedModelRequestId(request());
     const second = governedModelRequestId(request());

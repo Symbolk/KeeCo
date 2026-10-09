@@ -12,26 +12,17 @@
   margin-bottom: 16px;
 }
 
-.provider-pro-list .ant-pro-list-row {
-  margin-block-end: 0 !important;
+.provider-list {
+  display: grid;
+  gap: 24px;
 }
 
-.provider-pro-list-card.ant-card {
-  background: transparent;
-  box-shadow: none;
-}
-
-.provider-card.ant-pro-card {
-  min-width: 0;
-  overflow: hidden;
-  border-radius: 12px;
-  box-shadow: 0 10px 28px rgba(23, 48, 96, 0.06);
-}
-
-.provider-card .ant-pro-card-body {
+.provider-card {
   display: grid;
   gap: 16px;
-  padding: 20px 22px;
+  min-width: 0;
+  padding: 0 0 24px;
+  border-bottom: 1px solid var(--admin-color-split);
 }
 
 .provider-card-header {
@@ -78,7 +69,7 @@
 .provider-card-title-line strong {
   color: var(--admin-ui-heading);
   font-size: 18px;
-  font-weight: 840;
+  font-weight: 600;
   line-height: 1.3;
 }
 
@@ -109,10 +100,8 @@
   align-content: start;
   gap: 6px;
   min-width: 0;
-  padding: 14px;
-  background: var(--admin-color-bg-fill);
-  border: 1px solid var(--admin-color-split);
-  border-radius: 10px;
+  padding: 0;
+  background: transparent;
 }
 
 .provider-metric-label {
@@ -121,13 +110,13 @@
   gap: 6px;
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 740;
+  font-weight: 600;
 }
 
 .provider-metric strong {
   color: var(--admin-ui-heading);
   font-size: 16px;
-  font-weight: 840;
+  font-weight: 600;
   line-height: 1.3;
 }
 
@@ -142,43 +131,24 @@
   display: block;
   min-width: 0;
   overflow: hidden;
-  color: #2452a3;
+  color: var(--admin-color-text-body);
   font-size: 13px;
-  font-weight: 740;
+  font-weight: 600;
   line-height: 1.45;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.provider-metric-success {
-  border-color: color-mix(
-    in srgb,
-    var(--admin-color-success, #52c41a) 28%,
-    var(--admin-color-split)
-  );
-  background: color-mix(
-    in srgb,
-    var(--admin-color-success, #52c41a) 8%,
-    var(--admin-color-bg-fill)
-  );
+.provider-metric-success strong {
+  color: var(--admin-color-success);
 }
 
-.provider-metric-warning {
-  border-color: color-mix(
-    in srgb,
-    var(--admin-color-warning, #faad14) 28%,
-    var(--admin-color-split)
-  );
-  background: color-mix(
-    in srgb,
-    var(--admin-color-warning, #faad14) 8%,
-    var(--admin-color-bg-fill)
-  );
+.provider-metric-warning strong {
+  color: var(--admin-color-warning);
 }
 
-.provider-metric-danger {
-  border-color: color-mix(in srgb, var(--admin-color-error, #ff4d4f) 28%, var(--admin-color-split));
-  background: color-mix(in srgb, var(--admin-color-error, #ff4d4f) 8%, var(--admin-color-bg-fill));
+.provider-metric-danger strong {
+  color: var(--admin-color-error);
 }
 
 .provider-metric-action .ant-btn-link {
@@ -211,7 +181,7 @@
 .provider-card-protocols-head strong {
   color: var(--admin-ui-heading);
   font-size: 14px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .provider-protocol-chips {
@@ -236,14 +206,14 @@
 .provider-protocol-chip span {
   color: var(--admin-ui-heading);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
 }
 
 .provider-protocol-chip em {
   color: var(--admin-color-text-secondary);
   font-size: 12px;
   font-style: normal;
-  font-weight: 720;
+  font-weight: 600;
 }
 
 .provider-protocol-chip.is-ok {
@@ -298,13 +268,13 @@
 .provider-models-head strong {
   color: var(--admin-ui-heading);
   font-size: 14px;
-  font-weight: 820;
+  font-weight: 600;
 }
 
 .provider-models-count {
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 820;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
@@ -385,7 +355,7 @@
   min-height: 34px;
   color: var(--admin-color-text-secondary);
   font-size: 12px;
-  font-weight: 760;
+  font-weight: 600;
   cursor: pointer;
   background: transparent;
   border: 0;
@@ -436,15 +406,7 @@
 .provider-protocol-row-copy strong {
   color: var(--admin-ui-heading);
   font-size: 13px;
-  font-weight: 820;
-}
-
-.theme-dark .provider-card.ant-pro-card {
-  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.16);
-}
-
-.theme-dark .provider-metric-url {
-  color: #9ec5ff;
+  font-weight: 600;
 }
 
 .provider-model-check-drawer .ant-drawer-body {
@@ -561,7 +523,7 @@
   min-width: 0;
   color: var(--tlaic-color-text-heading);
   font-size: 13px;
-  font-weight: 780;
+  font-weight: 600;
 }
 
 .provider-model-picker-item-meta {

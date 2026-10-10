@@ -130,6 +130,18 @@ it('reserves before IO and stops before exceeding call budget', async () => {
   expect(job.executions).toHaveLength(2);
   expect(job.review).toBeUndefined();
 });
+it('defaults to unlimited total tokens while still settling usage receipts', async () => {
+  const f = setup();
+  f.ports.tokenReservation = () => 300000;
+  const generate = f.ports.generate;
+  f.ports.generate = vi.fn(async (input) => ({ ...(await generate(input)), totalTokens: 10000 }));
+  const ready = await f.prepare();
+  expect(ready.budget.maxTokens).toBeNull();
+  const job = await f.service.run(f.actor, ready.id, ready.version);
+  expect(job.state).toBe('reviewing');
+  expect(job.usage.tokens).toBeGreaterThan(200000);
+  expect(job.usage.reservedTokens).toBe(0);
+});
 it('settles only actual receipts and releases the capacity reservation after each call', async () => {
   const f = setup();
   f.ports.tokenReservation = () => 1000;

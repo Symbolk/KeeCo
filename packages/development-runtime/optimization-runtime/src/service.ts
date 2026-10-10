@@ -212,7 +212,8 @@ export class OptimizationService {
           throw new OptimizationError('optimization_model_capacity_required');
         if (
           job.usage.calls >= job.budget.maxModelCalls ||
-          job.usage.tokens + job.usage.reservedTokens + reserve > job.budget.maxTokens
+          (job.budget.maxTokens !== null &&
+            job.usage.tokens + job.usage.reservedTokens + reserve > job.budget.maxTokens)
         )
           throw new OptimizationError('optimization_budget_exhausted');
         const operationId = newEntityId();

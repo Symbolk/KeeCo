@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { SessionOptimizationView } from '@keeco/contracts';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { SessionOptimizationView, SessionOptimizationCatalog } from '@keeco/contracts';
 import { SessionOptimizationCards } from './SessionOptimizationCards';
 afterEach(cleanup);
 const job: SessionOptimizationView = {
@@ -22,10 +22,21 @@ const job: SessionOptimizationView = {
   },
   suite: { id: 'server-suite', digest: 'digest', developmentCount: 8, holdoutCount: 8, repeats: 1 }
 };
-function host(j = job) {
+const catalog: SessionOptimizationCatalog = {
+  skills: [
+    { id: 'server-skill', name: '增长率技能' },
+    { id: 'other-skill', name: '汇总技能' }
+  ],
+  agents: [{ id: 'server-agent', name: '分析助手' }],
+  suites: [
+    { id: 'server-suite', name: '通用评测' },
+    { id: 'skill-suite', name: '增长率评测', skillId: 'server-skill' }
+  ]
+};
+function host(j = job, resources?: SessionOptimizationCatalog) {
   return {
     jobs: [j],
-    catalog: undefined,
+    catalog: resources,
     busyId: undefined,
     error: undefined,
     onHumanInput: vi.fn(),
@@ -34,6 +45,98 @@ function host(j = job) {
     createSuite: vi.fn()
   };
 }
+it.each(['skill', 'agent'] as const)(
+  'configures %s using searchable resource and suite selectors',
+  async (kind) => {
+    const h = host(
+      { ...job, kind, state: 'collecting', baseline: undefined, suite: undefined },
+      catalog
+    );
+    render(<SessionOptimizationCards {...h} />);
+    const save = screen.getByRole('button', { name: '保存设置' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    const target = screen.getByRole('combobox', { name: '优化对象' });
+    fireEvent.mouseDown(target);
+    fireEvent.change(target, { target: { value: kind === 'skill' ? '增长' : '分析' } });
+    fireEvent.click(await screen.findByText(kind === 'skill' ? '增长率技能' : '分析助手'));
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '评测用例' }));
+    fireEvent.click(await screen.findByText('通用评测'));
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    expect(h.action).toHaveBeenCalledWith(h.jobs[0], 'configure', {
+      expectedVersion: 1,
+      targetId: kind === 'skill' ? 'server-skill' : 'server-agent',
+      suiteId: 'server-suite',
+      budget: job.budget
+    });
+    h.action.mockClear();
+    fireEvent.click(screen.getByRole('button', { name: '停止优化' }));
+    expect(h.action).toHaveBeenCalledExactlyOnceWith(h.jobs[0], 'cancel');
+  }
+);
+it('clears an incompatible skill suite when switching the target', async () => {
+  const h = host(
+    { ...job, state: 'collecting', suite: { ...job.suite!, id: 'skill-suite' } },
+    catalog
+  );
+  render(<SessionOptimizationCards {...h} />);
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '优化对象' }));
+  fireEvent.click(await screen.findByText('汇总技能'));
+  expect((screen.getByRole('button', { name: '保存设置' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '评测用例' }));
+  expect(screen.queryByText('增长率评测')).toBeNull();
+  fireEvent.click(await screen.findByText('通用评测'));
+  fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+  expect(h.action).toHaveBeenCalledWith(
+    h.jobs[0],
+    'configure',
+    expect.objectContaining({ targetId: 'other-skill', suiteId: 'server-suite' })
+  );
+});
+it('allows clearing the token limit and preserves an explicitly configured limit', () => {
+  const h = host({ ...job, state: 'collecting' }, catalog);
+  const view = render(<SessionOptimizationCards {...h} />);
+  const input = screen.getByRole('spinbutton', { name: 'Token 上限' }) as HTMLInputElement;
+  expect(input.value).toBe('500000');
+  fireEvent.change(input, { target: { value: '' } });
+  expect(input.placeholder).toBe('不限');
+  expect(input.required).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+  expect(h.action).toHaveBeenLastCalledWith(
+    h.jobs[0],
+    'configure',
+    expect.objectContaining({
+      budget: { ...job.budget, maxTokens: null }
+    })
+  );
+  fireEvent.change(input, { target: { value: '100000' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
+  expect(h.action).toHaveBeenLastCalledWith(
+    h.jobs[0],
+    'configure',
+    expect.objectContaining({
+      budget: { ...job.budget, maxTokens: 100000 }
+    })
+  );
+  view.rerender(
+    <SessionOptimizationCards
+      {...host({ ...job, budget: { ...job.budget, maxTokens: null } }, catalog)}
+    />
+  );
+  expect(screen.getByText(/Token 不限/)).toBeTruthy();
+});
+it('keeps one visible stop action when editing a ready optimization', async () => {
+  render(<SessionOptimizationCards {...host(job, catalog)} />);
+  fireEvent.click(screen.getByText('调整设置'));
+  await waitFor(() => expect(screen.queryByRole('button', { name: '开始优化' })).toBeNull());
+  expect(screen.getAllByRole('button', { name: '停止优化' })).toHaveLength(1);
+  expect(screen.getByRole('button', { name: '保存设置' })).toBeTruthy();
+  fireEvent.click(screen.getByText('调整设置'));
+  await waitFor(() => expect(screen.getByRole('button', { name: '开始优化' })).toBeTruthy());
+  expect(screen.getAllByRole('button', { name: '停止优化' })).toHaveLength(1);
+});
 it('keeps budget approval and cancellation in the conversation', () => {
   const h = host();
   render(<SessionOptimizationCards {...h} />);

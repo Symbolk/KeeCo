@@ -11,6 +11,7 @@
   border-radius: 12px;
   background: var(--sess-surface);
   overflow-wrap: anywhere;
+  container-type: inline-size;
 }
 .sess-creation-header,
 .sess-creation-heading {
@@ -27,6 +28,9 @@
 }
 .sess-creation-heading > div {
   min-width: 0;
+}
+.sess-creation-heading {
+  flex: 1;
 }
 .sess-creation-heading strong {
   font-size: 14px;
@@ -88,9 +92,6 @@
 .sess-creation-resource:has(.sess-creation-use) summary {
   margin-right: 116px;
 }
-.sess-creation-details > summary:hover {
-  background: var(--sess-subtle);
-}
 .sess-creation-resource-name {
   display: flex;
   flex: 1;
@@ -111,6 +112,9 @@
 }
 .sess-creation-chevron {
   color: var(--sess-muted);
+}
+.sess-creation-details > summary:hover .sess-creation-chevron {
+  color: var(--sess-accent);
 }
 .sess-creation-details[open] > summary .sess-creation-chevron {
   transform: rotate(90deg);
@@ -184,6 +188,9 @@
   border-top: 1px solid var(--sess-border);
   padding-top: 12px;
 }
+.sess-creation-footer:has(> .sess-creation-actions:empty):not(:has(> p)) {
+  display: none;
+}
 .sess-creation-footer > p {
   margin: 0 0 10px;
   color: var(--sess-muted);
@@ -191,8 +198,12 @@
 }
 .sess-creation-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+.sess-creation-stop {
+  margin-inline-start: auto;
 }
 .sess-creation-actions button,
 .sess-creation-use {
@@ -230,14 +241,7 @@
   cursor: default;
 }
 .sess-creation-actions .sess-creation-primary {
-  background: var(--sess-accent);
-  color: var(--tlaic-color-text-on-accent, #fff);
-  padding-inline: 14px;
-}
-.sess-creation-actions .sess-creation-primary:hover:not(:disabled) {
-  background: var(--sess-accent);
-  color: var(--tlaic-color-text-on-accent, #fff);
-  filter: brightness(1.08);
+  color: var(--sess-accent);
 }
 .sess-creation-error,
 .sess-creation-test-heading span[data-passed='false'],

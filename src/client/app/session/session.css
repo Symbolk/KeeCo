@@ -7,7 +7,7 @@
   --sess-surface: var(--tlaic-color-bg-container, #fff);
   --sess-subtle: var(--tlaic-color-bg-fill, #f7f8fa);
   --sess-accent: var(--tlaic-color-primary, #5e4bc8);
-  --sess-column: 800px;
+  --sess-column: 960px;
   display: flex;
   position: relative;
   isolation: isolate;

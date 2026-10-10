@@ -31,7 +31,8 @@ export interface SessionOptimizationView {
   budget: {
     maxIterations: number;
     maxModelCalls: number;
-    maxTokens: number;
+    /** Null means no total Token budget limit. */
+    maxTokens: number | null;
     maxWallTimeMs: number;
   };
   usage: { calls: number; tokens: number; reservedTokens: number; unknownCalls: number };

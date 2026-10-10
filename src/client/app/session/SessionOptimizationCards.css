@@ -12,10 +12,11 @@
   background: var(--sess-surface);
   font-size: 13px;
   overflow-wrap: anywhere;
+  container-type: inline-size;
 }
 .sess-optimization header,
 .sess-optimization-heading,
-.sess-optimization footer {
+.sess-optimization-actions {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -29,6 +30,15 @@
 }
 .sess-optimization-heading > svg {
   color: var(--sess-accent);
+  flex-shrink: 0;
+}
+.sess-optimization-heading {
+  flex: 1;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+.sess-optimization-heading > div {
+  min-width: 0;
 }
 .sess-optimization-heading strong {
   font-size: 14px;
@@ -57,7 +67,7 @@
 .sess-optimization-state[data-state='adopted'] {
   color: var(--tlaic-color-success, #38966b);
 }
-.sess-optimization button {
+.sess-optimization-action {
   border: 0;
   background: transparent;
   color: var(--sess-accent);
@@ -67,25 +77,31 @@
   cursor: pointer;
   font: inherit;
 }
-.sess-optimization button:hover {
+.sess-optimization-action:hover:not(:disabled) {
   background: var(--sess-subtle);
 }
-.sess-optimization button:focus-visible,
+.sess-optimization-action:focus-visible,
 .sess-optimization summary:focus-visible {
   outline: 2px solid var(--sess-accent);
   outline-offset: 2px;
 }
-.sess-optimization button:disabled {
+.sess-optimization-action:disabled {
   opacity: 0.5;
   cursor: default;
 }
-.sess-optimization button.sess-optimization-primary {
-  background: var(--sess-accent);
-  color: var(--tlaic-color-on-primary, #fff);
-}
-.sess-optimization footer {
+.sess-optimization-actions {
+  grid-column: 1 / -1;
   margin-top: 12px;
-  min-height: 20px;
+  padding-top: 12px;
+  border-top: 1px solid var(--sess-border);
+}
+.sess-optimization-actions[hidden],
+.sess-optimization-actions:empty {
+  display: none;
+}
+.sess-optimization-stop {
+  margin-inline-start: auto;
+  color: var(--sess-muted);
 }
 .sess-optimization footer span {
   font-size: 12px;
@@ -93,28 +109,36 @@
 }
 .sess-optimization-setup {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px 12px;
 }
-.sess-optimization label {
+.sess-optimization label,
+.sess-optimization-field {
   display: grid;
   gap: 6px;
   font-size: 12px;
   color: var(--sess-muted);
   min-width: 0;
 }
-.sess-optimization input,
-.sess-optimization select,
-.sess-optimization textarea {
+.sess-optimization-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  font-size: 13px;
+}
+.sess-optimization label > input,
+.sess-optimization label > textarea {
   box-sizing: border-box;
   width: 100%;
   border: 1px solid var(--sess-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--sess-surface);
   color: var(--sess-text);
   font: inherit;
-  padding: 8px;
+  font-size: 13px;
+  padding: 8px 10px;
   min-width: 0;
+  min-height: 36px;
 }
 .sess-optimization textarea {
   resize: vertical;
@@ -128,6 +152,14 @@
 .sess-optimization-suite {
   grid-column: 1/-1;
 }
+.sess-optimization-suite[open] {
+  padding: 0 12px 12px;
+  background: var(--sess-subtle);
+  border-radius: 8px;
+}
+.sess-optimization-suite label {
+  margin-bottom: 12px;
+}
 .sess-optimization-suite > p {
   color: var(--sess-muted);
   line-height: 1.6;
@@ -135,10 +167,17 @@
 .sess-optimization details {
   margin: 10px 0;
 }
+.sess-optimization-setup > .sess-optimization-suite,
+.sess-optimization-setup > .sess-optimization-actions {
+  margin: 0;
+}
 .sess-optimization summary {
   cursor: pointer;
   padding: 6px 0;
   color: var(--sess-muted);
+}
+.sess-optimization summary:hover {
+  color: var(--sess-accent);
 }
 .sess-optimization-diff > summary svg {
   vertical-align: middle;
@@ -208,16 +247,13 @@
     animation: none;
   }
 }
-@media (max-width: 520px) {
+@container (max-width: 560px) {
   .sess-optimization-setup,
   .sess-optimization-diff > div {
     grid-template-columns: 1fr;
   }
   .sess-optimization-budget {
     grid-template-columns: 1fr 1fr;
-  }
-  .sess-optimization {
-    padding: 12px;
   }
 }
 .sess-optimization > p {

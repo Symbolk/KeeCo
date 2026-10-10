@@ -225,56 +225,59 @@ export function SessionCreationCards({
           {creation.confirmation?.humanText ? (
             <p className="sess-creation-decision">你的决定：{creation.confirmation.humanText}</p>
           ) : null}
-          {creation.confirmation &&
-          ['awaiting_confirmation', 'partial'].includes(creation.state) ? (
-            <footer className="sess-creation-footer">
+          <footer className="sess-creation-footer">
+            {creation.confirmation &&
+            ['awaiting_confirmation', 'partial'].includes(creation.state) ? (
               <p>
                 {creation.state === 'partial'
                   ? '已发布的内容会保留，继续完成本次确认范围内的内容。'
                   : `确认后，${creation.confirmation.artifactKeys?.length ?? creation.artifacts.length} 项内容将加入你的个人库。${creation.confirmation.artifactKeys && creation.confirmation.artifactKeys.length < creation.artifacts.filter((entry) => !entry.publication).length ? '其余内容保留为草稿。' : ''}`}
               </p>
-              <div className="sess-creation-actions">
-                <button
-                  type="button"
-                  className="sess-creation-primary"
-                  disabled={readOnly || Boolean(busyId)}
-                  onClick={() => onDecision(creation, 'publish')}
-                >
-                  {busyId === creation.id
-                    ? '正在处理…'
-                    : creation.state === 'partial'
-                      ? '继续发布'
-                      : '确认发布'}
-                </button>
-                {!creation.confirmation.accepted ? (
-                  <button
-                    type="button"
-                    disabled={readOnly || Boolean(busyId)}
-                    onClick={() => onDecision(creation, 'keep_draft')}
-                  >
-                    仅保存草稿
-                  </button>
-                ) : null}
-                {onPrepare &&
-                !creation.confirmation.accepted &&
-                creation.confirmation.artifactKeys &&
-                creation.confirmation.artifactKeys.length <
-                  creation.artifacts.filter((entry) => !entry.publication).length ? (
-                  <button
-                    type="button"
-                    disabled={readOnly || Boolean(busyId)}
-                    onClick={() => onPrepare(creation)}
-                  >
-                    改为全部发布
-                  </button>
-                ) : null}
-              </div>
-            </footer>
-          ) : null}
-          {creation.state === 'tested' && onPrepare ? (
-            <footer className="sess-creation-footer">
+            ) : null}
+            {creation.state === 'tested' && onPrepare ? (
               <p>草稿和测试结果已保留，准备好后可继续确认发布。</p>
-              <div className="sess-creation-actions">
+            ) : null}
+            <div className="sess-creation-actions">
+              {creation.confirmation &&
+              ['awaiting_confirmation', 'partial'].includes(creation.state) ? (
+                <>
+                  <button
+                    type="button"
+                    className="sess-creation-primary"
+                    disabled={readOnly || Boolean(busyId)}
+                    onClick={() => onDecision(creation, 'publish')}
+                  >
+                    {busyId === creation.id
+                      ? '正在处理…'
+                      : creation.state === 'partial'
+                        ? '继续发布'
+                        : '确认发布'}
+                  </button>
+                  {!creation.confirmation.accepted ? (
+                    <button
+                      type="button"
+                      disabled={readOnly || Boolean(busyId)}
+                      onClick={() => onDecision(creation, 'keep_draft')}
+                    >
+                      仅保存草稿
+                    </button>
+                  ) : null}
+                  {onPrepare &&
+                  !creation.confirmation.accepted &&
+                  creation.confirmation.artifactKeys &&
+                  creation.confirmation.artifactKeys.length <
+                    creation.artifacts.filter((entry) => !entry.publication).length ? (
+                    <button
+                      type="button"
+                      disabled={readOnly || Boolean(busyId)}
+                      onClick={() => onPrepare(creation)}
+                    >
+                      改为全部发布
+                    </button>
+                  ) : null}
+                </>
+              ) : null}
+              {creation.state === 'tested' && onPrepare ? (
                 <button
                   className="sess-creation-primary"
                   type="button"
@@ -287,38 +290,37 @@ export function SessionCreationCards({
                       ? '准备发布剩余内容'
                       : '准备发布'}
                 </button>
-              </div>
-            </footer>
-          ) : null}
-          {['cancelling', 'cancelled'].includes(creation.state) ? (
-            <p className="sess-creation-decision" role="status">
-              {creation.state === 'cancelling'
-                ? '后续步骤已停止，正在等待当前步骤的结果。已发布内容不会撤回。'
-                : '草稿与已发布内容已保留。'}
-            </p>
-          ) : onCancel && creation.state !== 'published' ? (
-            <div className="sess-creation-actions">
-              <button
-                type="button"
-                disabled={readOnly || cancelBusyId === creation.id}
-                onClick={() => onCancel(creation)}
-              >
-                {cancelBusyId === creation.id ? '正在请求停止…' : '停止创建'}
-              </button>
+              ) : null}
+              {['cancelling', 'cancelled'].includes(creation.state) ? (
+                <p className="sess-creation-decision" role="status">
+                  {creation.state === 'cancelling'
+                    ? '后续步骤已停止，正在等待当前步骤的结果。已发布内容不会撤回。'
+                    : '草稿与已发布内容已保留。'}
+                </p>
+              ) : onCancel && creation.state !== 'published' ? (
+                <button
+                  className="sess-creation-stop"
+                  type="button"
+                  disabled={readOnly || cancelBusyId === creation.id}
+                  onClick={() => onCancel(creation)}
+                >
+                  {cancelBusyId === creation.id ? '正在请求停止…' : '停止创建'}
+                </button>
+              ) : null}
+              {creation.resumable && onResume ? (
+                <>
+                  <button
+                    type="button"
+                    disabled={readOnly || Boolean(busyId)}
+                    onClick={() => onResume(creation)}
+                  >
+                    {busyId === creation.id ? '正在恢复…' : '继续创建'}
+                  </button>
+                  <span className="sess-creation-decision">继续后仍需重新测试并确认发布。</span>
+                </>
+              ) : null}
             </div>
-          ) : null}
-          {creation.resumable && onResume ? (
-            <div className="sess-creation-actions">
-              <button
-                type="button"
-                disabled={readOnly || Boolean(busyId)}
-                onClick={() => onResume(creation)}
-              >
-                {busyId === creation.id ? '正在恢复…' : '继续创建'}
-              </button>
-              <span className="sess-creation-decision">继续后仍需重新测试并确认发布。</span>
-            </div>
-          ) : null}
+          </footer>
         </article>
       ))}
       {error ? (

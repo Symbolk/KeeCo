@@ -4,7 +4,7 @@ import { z } from 'zod';
 export const budgetSchema = z.strictObject({
   maxIterations: z.number().int().min(1).max(5).default(3),
   maxModelCalls: z.number().int().min(1).max(200).default(60),
-  maxTokens: z.number().int().min(1000).max(2_000_000).default(200000),
+  maxTokens: z.number().int().min(1000).max(2_000_000).nullable().default(null),
   maxWallTimeMs: z.number().int().min(1000).max(1800000).default(600000)
 });
 export type OptimizationBudget = z.infer<typeof budgetSchema>;

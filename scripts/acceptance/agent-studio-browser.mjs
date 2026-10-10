@@ -403,7 +403,9 @@ try {
   const submitted = await post('/api/v1/session-inputs', {
     submissionToken: draft.submissionToken,
     kind: 'advance',
-    text: '请回答这个验收问题。',
+    text: opensandbox && realModel
+      ? '请使用 sandbox.exec 执行 python -c "print(1 + 1)"，根据输出回答结果，然后完成任务。'
+      : '请回答这个验收问题。',
     agentDebug: reference
   });
   // The in-process dispatch loop executes the run against the model lane; poll
@@ -447,7 +449,9 @@ try {
       JSON.stringify({
         verified: true,
         scenario: opensandbox
-          ? 'debug-snapshot/session/model/opensandbox-docker/files/denied-egress/settlement'
+          ? realModel
+            ? 'debug-snapshot/session/real-model/opensandbox-docker/settlement'
+            : 'debug-snapshot/session/model/opensandbox-docker/files/denied-egress/settlement'
           : 'debug-snapshot/session/model/settlement',
         modelRequests
       })

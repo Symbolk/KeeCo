@@ -1,5 +1,10 @@
 import type { Plugin } from '@keeco/cordis';
-import { creatorDigest, CreatorError, type CreatorContribution } from '@keeco/creator-runtime';
+import {
+  creatorDigest,
+  creatorRepairBudget,
+  CreatorError,
+  type CreatorContribution
+} from '@keeco/creator-runtime';
 import { agentCreatorInput } from './input.js';
 export { agentCreatorInput } from './input.js';
 
@@ -13,7 +18,7 @@ export const AGENT_CREATOR_INSTRUCTION = `在当前会话创建可使用的智�
 以目录返回的 supported 能力为准；只有运行环境支持时才选择已授权插件/MCP、工作流和沙箱配置，不得伪造资源 ID、授权或可用性。
 提交草稿后测试全部新技能及智能体；测试失败时宿主会自动调用对应优化插件修复并复测，无需用户输入优化命令；以真实回执为准。
 准备一次包含智能体和本次新建技能的个人发布确认。只由用户确认发布；模型不能代批。
-自动优化每项产物最多一次、每任务最多两次，每次最多 11 次模型调用、输入额度按固定模型上下文容量预留（容量不得超过 100 万），单次输出上限 2048 tokens，实际用量按调用回执结算、总时限两分钟。已达上限或预算不可核验时说明并保留草稿，不自行循环修订测试。
+自动优化每项产物最多一次、每任务最多两次，每次最多 11 次模型调用、输入额度按固定模型上下文容量预留（容量不得超过 100 万），单次输出上限 ${creatorRepairBudget.maxOutputTokens} tokens，实际用量按调用回执结算、总时限两分钟。已达上限或预算不可核验时说明并保留草稿，不自行循环修订测试。
 prepare_publication 已在会话内生成发布确认卡。成功后立即结束本轮回复，告知用户使用该卡片；不要再调用 session.question 询问是否发布，也不要再次 create 或 prepare。
 发布成功后留在本会话提供试用。部分失败时说明哪些已完成，继续恢复，不重复创建已完成的资源。`;
 

@@ -675,6 +675,28 @@ describe('AgentInputComposer', () => {
     expect(within(region).queryByLabelText('文件内容引用 3：第 3 页 · 时间轴')).toBeNull();
   });
 
+  it('keeps draft-owned model settings read-only and hides unsupported runtime choices', () => {
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="+"
+          onValueChange={vi.fn()}
+          onSubmit={vi.fn()}
+          onFilesSelected={vi.fn()}
+          models={[{ modelId: 'draft-model', displayName: '草稿模型' }]}
+          modelId="draft-model"
+          modelReadOnly
+          features={{ runtimeModes: false, agents: false, quickCommands: false }}
+        />
+      </AntdApp>
+    );
+    expect(
+      (screen.getByRole('button', { name: '当前模型：草稿模型' }) as HTMLButtonElement).disabled
+    ).toBe(true);
+    expect(screen.getByRole('menuitem', { name: '附件' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: '执行机制' })).toBeNull();
+  });
+
   it('lets a host disable capabilities and use the compact variant', () => {
     render(
       <AntdApp>

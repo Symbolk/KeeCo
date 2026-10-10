@@ -4,7 +4,7 @@ export default function SessionStart({
   onSelect,
   disabled
 }: {
-  onSelect: (scenario: OfficeScenario) => void;
+  onSelect?: (scenario: OfficeScenario) => void;
   disabled?: boolean;
 }) {
   return (
@@ -12,28 +12,30 @@ export default function SessionStart({
       <header className="sess-start-greeting">
         <h2>今天有什么可以帮你？</h2>
       </header>
-      <div className="sess-start-scenarios" role="group" aria-label="办公场景">
-        {officeScenarios.map((scenario) => {
-          const Icon = scenario.icon;
-          return (
-            <button
-              key={scenario.id}
-              type="button"
-              className="sess-start-scenario"
-              disabled={disabled}
-              onClick={() => onSelect(scenario)}
-            >
-              <span className="sess-start-icon">
-                <Icon size={19} aria-hidden />
-              </span>
-              <span>
-                <strong>{scenario.title}</strong>
-                <small>{scenario.description}</small>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {onSelect ? (
+        <div className="sess-start-scenarios" role="group" aria-label="办公场景">
+          {officeScenarios.map((scenario) => {
+            const Icon = scenario.icon;
+            return (
+              <button
+                key={scenario.id}
+                type="button"
+                className="sess-start-scenario"
+                disabled={disabled}
+                onClick={() => onSelect(scenario)}
+              >
+                <span className="sess-start-icon">
+                  <Icon size={19} aria-hidden />
+                </span>
+                <span>
+                  <strong>{scenario.title}</strong>
+                  <small>{scenario.description}</small>
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
     </section>
   );
 }

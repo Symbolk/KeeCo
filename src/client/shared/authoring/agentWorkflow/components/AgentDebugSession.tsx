@@ -53,6 +53,7 @@ export function AgentDebugSession({
       spec={spec}
       boundWorkflowId={boundWorkflowId ?? null}
       agentProfile={{ name: agentName, avatarUrl }}
+      model={defaultModel}
       resolvePluginSelections={resolvePluginSelections}
       onClose={onClose}
       unavailableReason={unavailableReason}

@@ -173,6 +173,7 @@ const composerQuickCommands = COMPOSER_SKILL_CATALOG;
 export interface AgentInputComposerFeatures {
   suggestions: boolean;
   extensions: boolean;
+  runtimeModes: boolean;
   files: boolean;
   agents: boolean;
   quickCommands: boolean;
@@ -185,6 +186,7 @@ export interface AgentInputComposerFeatures {
 const defaultFeatures: AgentInputComposerFeatures = {
   suggestions: true,
   extensions: true,
+  runtimeModes: true,
   files: true,
   agents: true,
   quickCommands: true,
@@ -431,6 +433,8 @@ export interface AgentInputComposerProps {
   allowSubmitWithModelError?: boolean;
   onModelsReload?: () => void;
   modelId?: string;
+  /** Display a model owned by an enclosing editor without offering per-turn overrides. */
+  modelReadOnly?: boolean;
   onModelChange?: (modelId: string) => void;
   thinking?: AgentInputComposerThinkingMode;
   onThinkingChange?: (thinking: AgentInputComposerThinkingMode) => void;
@@ -476,6 +480,7 @@ export function AgentInputComposer({
   meetingPreparation,
   messageReferences = [],
   modelId = 'auto',
+  modelReadOnly = false,
   models = [],
   modelProviders: suppliedModelProviders = [],
   modelProvidersError,
@@ -857,7 +862,7 @@ export function AgentInputComposer({
       onSpeedChange(value);
     }
   }
-  const primaryParameterControl = parameterControls[0];
+  const primaryParameterControl = modelReadOnly ? undefined : parameterControls[0];
   const primaryParameterValue = primaryParameterControl
     ? parameterValue(primaryParameterControl)
     : undefined;
@@ -891,15 +896,16 @@ export function AgentInputComposer({
     enabled.files &&
     Boolean(onFilesSelected) &&
     matchesComposerQuery(normalizedTriggerQuery, '文件', '文件夹', '上传', '附件');
-  const orchestrationModeSuggestions = (runtimeModes ? [] : collaborationModeOptions).filter(
-    (option) =>
-      matchesComposerQuery(
-        normalizedTriggerQuery,
-        '模式',
-        '执行机制',
-        collaborationModeLabels[option],
-        collaborationModeDescriptions[option]
-      )
+  const orchestrationModeSuggestions = (
+    runtimeModes || !enabled.runtimeModes ? [] : collaborationModeOptions
+  ).filter((option) =>
+    matchesComposerQuery(
+      normalizedTriggerQuery,
+      '模式',
+      '执行机制',
+      collaborationModeLabels[option],
+      collaborationModeDescriptions[option]
+    )
   );
   const skillCommandSuggestions = enabled.quickCommands
     ? composerQuickCommands.filter((command) =>
@@ -1848,6 +1854,7 @@ export function AgentInputComposer({
                       agents={agents}
                       selectedParticipants={selectedParticipants}
                       skillsEnabled={enabled.quickCommands}
+                      runtimeModesEnabled={enabled.runtimeModes}
                       collaborationMode={collaborationMode}
                       runtimeModes={runtimeModes}
                       onCloseMode={closeRuntimeModeMenu}
@@ -1966,7 +1973,7 @@ export function AgentInputComposer({
                           </div>
                         </section>
                       ) : null}
-                      {runtimeModes ? (
+                      {enabled.runtimeModes && runtimeModes ? (
                         <section aria-label="执行机制">
                           <RuntimeModeMenu
                             control={runtimeModes}
@@ -2515,7 +2522,10 @@ export function AgentInputComposer({
                       <button
                         className="agent-home-model-config"
                         type="button"
-                        aria-label="配置模型与执行偏好"
+                        aria-label={
+                          modelReadOnly ? `当前模型：${selectedModel}` : '配置模型与执行偏好'
+                        }
+                        disabled={modelReadOnly}
                         aria-expanded={modelMenuOpen}
                         title={[selectedModel, primaryParameterSummary].filter(Boolean).join(' · ')}
                       >
@@ -2528,7 +2538,7 @@ export function AgentInputComposer({
                             {primaryParameterSummary}
                           </span>
                         ) : null}
-                        <ChevronDown size={14} aria-hidden />
+                        {modelReadOnly ? null : <ChevronDown size={14} aria-hidden />}
                       </button>
                     </Popover>
                   ) : null}
@@ -2831,6 +2841,7 @@ function ComposerPlusCascade({
   agents,
   selectedParticipants,
   skillsEnabled,
+  runtimeModesEnabled,
   collaborationMode,
   runtimeModes,
   onCloseMode,
@@ -2856,6 +2867,7 @@ function ComposerPlusCascade({
   agents: AgentInputComposerAgent[];
   selectedParticipants: AgentInputComposerParticipant[];
   skillsEnabled: boolean;
+  runtimeModesEnabled: boolean;
   collaborationMode: AgentInputComposerCollaborationMode;
   runtimeModes?: RuntimeModeControl;
   onCloseMode: () => void;
@@ -2921,33 +2933,35 @@ function ComposerPlusCascade({
       {capabilities.length ? (
         <div className="agent-home-palette-separator" role="separator" />
       ) : null}
-      <ComposerPlusCategory
-        icon={WandSparkles}
-        label="执行机制"
-        open={openKey === 'mode'}
-        onHover={() => onOpenKeyChange('mode')}
-        runtimeModeMenu={Boolean(runtimeModes)}
-      >
-        {runtimeModes ? (
-          <RuntimeModeMenu control={runtimeModes} onClose={onCloseMode} />
-        ) : (
-          <div className="agent-home-palette-options compact">
-            {collaborationModeOptions.map((option) => {
-              const CollaborationModeIcon = collaborationModeIcons[option];
-              return (
-                <ComposerPaletteOption
-                  key={option}
-                  icon={CollaborationModeIcon}
-                  name={collaborationModeLabels[option]}
-                  description={collaborationModeDescriptions[option]}
-                  selected={collaborationMode === option}
-                  onSelect={() => onSelectMode(option)}
-                />
-              );
-            })}
-          </div>
-        )}
-      </ComposerPlusCategory>
+      {runtimeModesEnabled ? (
+        <ComposerPlusCategory
+          icon={WandSparkles}
+          label="执行机制"
+          open={openKey === 'mode'}
+          onHover={() => onOpenKeyChange('mode')}
+          runtimeModeMenu={Boolean(runtimeModes)}
+        >
+          {runtimeModes ? (
+            <RuntimeModeMenu control={runtimeModes} onClose={onCloseMode} />
+          ) : (
+            <div className="agent-home-palette-options compact">
+              {collaborationModeOptions.map((option) => {
+                const CollaborationModeIcon = collaborationModeIcons[option];
+                return (
+                  <ComposerPaletteOption
+                    key={option}
+                    icon={CollaborationModeIcon}
+                    name={collaborationModeLabels[option]}
+                    description={collaborationModeDescriptions[option]}
+                    selected={collaborationMode === option}
+                    onSelect={() => onSelectMode(option)}
+                  />
+                );
+              })}
+            </div>
+          )}
+        </ComposerPlusCategory>
+      ) : null}
       {agentsEnabled ? (
         <ComposerPlusCategory
           icon={Bot}

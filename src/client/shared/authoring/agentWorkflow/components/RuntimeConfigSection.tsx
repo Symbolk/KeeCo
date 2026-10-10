@@ -47,12 +47,6 @@ export function RuntimeConfigSection({
         <div className="agent-runtime-row">
           <div className="agent-runtime-row-copy">
             <strong>A2A 智能体协作</strong>
-            <Text type="secondary">
-              草稿开关：保存后仅更新草稿，随下一次发布的正式版本生效；调用方仍需通过身份与权限校验。
-            </Text>
-            <Text type="secondary">
-              生效状态：已发布的 A2A 能力可随时在「A2A 设置」中即时停用或恢复——停用立刻阻止发现和新调用，进行中的任务保持原绑定继续执行。
-            </Text>
           </div>
           <Form.Item name="a2a" valuePropName="checked" className="agent-runtime-sandbox-item">
             <Switch

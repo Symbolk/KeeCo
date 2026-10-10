@@ -11,6 +11,8 @@ import { queryKeys } from '../../shared/hooks/queryKeys';
 import { useSessionView } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import SessionComposerInput from './SessionComposerInput';
+import SessionStart from './SessionStart';
+import type { AgentInputComposerModelSource } from '../../shared/ui';
 import SessionTimeline from './SessionTimeline';
 import SubmissionRecovery from './SubmissionRecovery';
 import InteractionDock from './InteractionDock';
@@ -25,6 +27,7 @@ export interface SessionAgentDebugConversationProps {
   spec: AgentSpec;
   boundWorkflowId?: string | null;
   agentProfile: { name: string; avatarUrl?: string };
+  model?: AgentInputComposerModelSource;
   unavailableReason?: string;
   /**
    * Builds the draft's plugin provider selections from live catalogs (the
@@ -50,6 +53,7 @@ export default function SessionAgentDebugConversation({
   spec,
   boundWorkflowId,
   agentProfile,
+  model,
   unavailableReason,
   resolvePluginSelections,
   onClose
@@ -107,6 +111,7 @@ export default function SessionAgentDebugConversation({
   const questions = openQuestions(session.state);
   const approvals = pendingApprovals(orderedItems(session.state));
   const busy = preparing || session.submitting || Boolean(session.state.liveRun);
+  const showStart = !sessionId && !session.state.liveRun;
   const submissionKey = user ? `${user.id}:${sessionId ? `session:${sessionId}` : scope}` : null;
 
   async function submit() {
@@ -247,21 +252,23 @@ export default function SessionAgentDebugConversation({
             新建调试
           </button>
         </header>
-        <p className="sess-conversation-note">每轮使用当前草稿快照，独立于正式智能体配置。</p>
-        <div className="sess-conversation">
-          <SessionTimeline
-            state={session.state}
-            draft={!sessionId}
-            sessionKey={sessionId ?? scope}
-            agentProfile={agentProfile}
-            bottomRequest={bottomRequest}
-            onSurfaceApplied={session.refresh}
-            hasOlder={session.hasOlder}
-            loadingOlder={session.loadingOlder}
-            onLoadOlder={session.loadOlder}
-          />
+        <div className="sess-conversation" data-start={showStart || undefined}>
+          {showStart ? null : (
+            <SessionTimeline
+              state={session.state}
+              draft={!sessionId}
+              sessionKey={sessionId ?? scope}
+              agentProfile={agentProfile}
+              bottomRequest={bottomRequest}
+              onSurfaceApplied={session.refresh}
+              hasOlder={session.hasOlder}
+              loadingOlder={session.loadingOlder}
+              onLoadOlder={session.loadOlder}
+            />
+          )}
           <div className="sess-composer-wrap">
             <div className="sess-composer">
+              {showStart ? <SessionStart /> : null}
               {unavailableReason || error || session.controlError ? (
                 <p className="sess-notice" role="status">
                   {unavailableReason || error || session.controlError}
@@ -316,11 +323,15 @@ export default function SessionAgentDebugConversation({
                 attachments={attachments}
                 onAttachmentPreview={setPreviewAttachment}
                 onAttachmentRemove={removeAttachment}
+                models={model ? [model] : []}
+                modelId={model?.modelCatalogId ?? model?.modelId}
+                modelReadOnly
                 features={{
                   agents: false,
-                  model: false,
+                  model: Boolean(model),
                   files: true,
-                  extensions: false,
+                  extensions: true,
+                  runtimeModes: false,
                   permission: false,
                   suggestions: false,
                   voice: false

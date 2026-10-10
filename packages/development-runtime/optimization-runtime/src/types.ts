@@ -198,6 +198,7 @@ export interface OptimizationPorts {
     prompt: string;
     signal: AbortSignal;
     auditId: string;
+    responseFormat?: 'json_object';
   }): Promise<{ content: string; totalTokens: number; modelFingerprint: string }>;
   execute(input: {
     actor: OptimizationActor;
@@ -213,6 +214,8 @@ export interface OptimizationPorts {
   }): Promise<{ content: string; totalTokens: number; modelFingerprint: string }>;
   /** Conservative upper bound including provider context + output cap; missing bounds reject dispatch. */
   tokenReservation(baseline: OptimizationBaseline): number | Promise<number>;
+  /** Read the exact owned provider receipt after an interrupted/failed call. Never replay it. */
+  recoverUsage?(actor: OptimizationActor, operationId: string): Promise<number | undefined>;
   check(output: string, check: unknown): boolean;
   adopt(
     actor: OptimizationActor,
@@ -233,6 +236,21 @@ export class OptimizationError extends Error {
   constructor(readonly code: string) {
     super(code);
   }
+}
+/** Only the trusted model host constructs this from a validated provider receipt. */
+export class OptimizationCallError extends OptimizationError {
+  constructor(
+    code: string,
+    readonly totalTokens: number
+  ) {
+    super(code);
+  }
+}
+/** Accept a whole JSON object or one complete JSON fence, never prose extraction. */
+export function parseOptimizationProposalJson(text: string): unknown {
+  const trimmed = text.trim();
+  const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(trimmed);
+  return JSON.parse(fenced?.[1] ?? trimmed);
 }
 export function optimizationDigest(value: unknown): string {
   const stable = (item: unknown): string =>

@@ -3,6 +3,7 @@ import { OptimizationRegistry } from './registry.js';
 import {
   budgetSchema,
   OptimizationError,
+  OptimizationCallError,
   optimizationDigest as digest,
   type OptimizationActor,
   type OptimizationBudget,
@@ -108,12 +109,31 @@ export class OptimizationService {
     await this.store.recoverInterrupted(actor, id);
     const job = await this.store.get(actor, id);
     if (!job) throw new OptimizationError('optimization_not_found');
+    if (
+      job.state !== 'running' &&
+      job.activeStep?.kind === 'model' &&
+      job.activeStep.outcomeUnknown &&
+      this.ports.recoverUsage
+    ) {
+      const step = job.activeStep;
+      const tokens = await this.ports.recoverUsage(actor, step.id);
+      if (tokens !== undefined && Number.isSafeInteger(tokens) && tokens >= 0)
+        return this.store.locked(actor, id, async (current, save) => {
+          if (current.activeStep?.id === step.id && current.activeStep.outcomeUnknown) {
+            current.usage.tokens += tokens;
+            current.usage.reservedTokens -= step.tokenReservation ?? 0;
+            current.usage.unknownCalls--;
+            delete current.activeStep;
+            await save();
+          }
+          return current;
+        });
+    }
     return job;
   }
   async list(actor: OptimizationActor) {
     await this.ports.authorize(actor);
-    for (const job of await this.store.list(actor))
-      if (job.state === 'running') await this.store.recoverInterrupted(actor, job.id);
+    for (const job of await this.store.list(actor)) await this.get(actor, job.id);
     return this.store.list(actor);
   }
   async configure(
@@ -203,9 +223,13 @@ export class OptimizationService {
         await this.ports.authorize(actor);
         await this.ports.validate(actor, baseline, job.kind);
       };
-      const call = async (instructions: string[], prompt: string) => {
+      const call = async (
+        instructions: string[],
+        prompt: string,
+        responseFormat?: 'json_object'
+      ) => {
         await alive();
-        // The trusted host reserves the pinned context capacity plus output cap.
+        // The trusted host reserves the pinned joint input/completion context capacity.
         // This is an allowance, never a character-based estimate of actual usage.
         const reserve = await this.ports.tokenReservation(baseline);
         if (!Number.isSafeInteger(reserve) || reserve <= 0)
@@ -229,7 +253,8 @@ export class OptimizationService {
             instructions,
             prompt,
             signal: combined,
-            auditId: operationId
+            auditId: operationId,
+            ...(responseFormat ? { responseFormat } : {})
           });
           if (
             !Number.isSafeInteger(result.totalTokens) ||
@@ -245,6 +270,17 @@ export class OptimizationService {
             throw new OptimizationError('optimization_usage_bound_exceeded');
           return result;
         } catch (error) {
+          if (
+            job.activeStep &&
+            error instanceof OptimizationCallError &&
+            Number.isSafeInteger(error.totalTokens) &&
+            error.totalTokens >= 0
+          ) {
+            job.usage.tokens += error.totalTokens;
+            job.usage.reservedTokens -= reserve;
+            delete job.activeStep;
+            await save();
+          }
           if (job.activeStep) {
             if (!job.activeStep.outcomeUnknown) job.usage.unknownCalls++;
             job.activeStep.outcomeUnknown = true;
@@ -322,6 +358,13 @@ export class OptimizationService {
         );
         await save();
         let best: OptimizationCandidate | undefined;
+        // Quality is the only objective in this lane; a saturated development
+        // baseline leaves no measurable gain. Do not spend on pointless proposals
+        // or consume the hidden set merely to show a successful workflow.
+        if (job.baselineEvidence.score === 1 && job.baselineEvidence.criticalFailures === 0) {
+          job.state = 'no_improvement';
+          return job;
+        }
         for (let iteration = 0; iteration < job.budget.maxIterations; iteration++) {
           const observation = {
             instruction: best?.instruction ?? baseline.instruction,
@@ -333,7 +376,7 @@ export class OptimizationService {
           };
           const proposal = await strategy.propose(
             observation,
-            async (system, data) => (await call([system], data)).content
+            async (system, data) => (await call([system], data, 'json_object')).content
           );
           if (
             !proposal.instruction.trim() ||

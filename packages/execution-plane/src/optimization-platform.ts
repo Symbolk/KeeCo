@@ -34,7 +34,11 @@ import {
   parseGraphValue,
   graphObject
 } from '@keeco/agent-runtime/graph';
-import { modelSemanticDigest, type ExecutionPrincipal } from '@keeco/agent-runtime';
+import {
+  isProviderHttpError,
+  modelSemanticDigest,
+  type ExecutionPrincipal
+} from '@keeco/agent-runtime';
 import {
   ModelPublicationRevisionService,
   PgModelPublicationRevisionStore,
@@ -44,6 +48,7 @@ import {
 } from '@keeco/model-gateway';
 import {
   OptimizationError,
+  OptimizationCallError,
   OptimizationService,
   PgOptimizationStore,
   optimizationDigest as digest,
@@ -58,7 +63,12 @@ import { modelPublicationResolver, skillPublicationResolver } from './candidate-
 import { assertExecutableGraphPlan, graphRuntimeRequirements } from './harness/workflow-runtime.js';
 import type { createGovernedAdHocModelCall } from './model-governance.js';
 
-type ModelPin = { identifier: string; revisionDigest: string; contextWindowTokens?: number };
+type ModelPin = {
+  identifier: string;
+  revisionDigest: string;
+  contextWindowTokens?: number;
+  modelOutputTokens?: number;
+};
 const modelOf = (base: OptimizationBaseline) => base.snapshot['model'] as ModelPin;
 const requireGraph = (raw: unknown): GraphAgentSpec => {
   const spec = parseAgentSpec(raw);
@@ -201,7 +211,8 @@ export function createPersonalOptimizationServices(options: {
     return {
       identifier: pin.catalogId,
       revisionDigest: pin.revisionDigest,
-      contextWindowTokens: pin.contextWindowTokens
+      contextWindowTokens: pin.contextWindowTokens,
+      modelOutputTokens: pin.modelOutputTokens
     };
   };
   const validateResources = async (actor: OptimizationActor, base: OptimizationBaseline) => {
@@ -306,7 +317,8 @@ export function createPersonalOptimizationServices(options: {
           model: {
             identifier: pin.catalogId,
             revisionDigest: pin.revisionDigest,
-            contextWindowTokens: pin.contextWindowTokens
+            contextWindowTokens: pin.contextWindowTokens,
+            modelOutputTokens: pin.modelOutputTokens
           },
           skills: skillPins
         }
@@ -366,45 +378,76 @@ export function createPersonalOptimizationServices(options: {
       const capacity = modelOf(baseline).contextWindowTokens;
       if (!capacity || !Number.isSafeInteger(capacity) || capacity < 1)
         throw new OptimizationError('optimization_model_capacity_required');
-      return capacity + 4096;
+      return capacity;
+    },
+    async recoverUsage(actor, operationId) {
+      const receipt = await pool.query<{ total_tokens: number }>(
+        `SELECT total_tokens FROM usage_events WHERE tenant_id=$1 AND subject_user_id=$2
+         AND request_id=$3 AND prompt_tokens>0 AND completion_tokens>0
+         AND total_tokens>=prompt_tokens+completion_tokens`,
+        [actor.tenantId, actor.userId, operationId]
+      );
+      return receipt.rows[0]?.total_tokens;
     },
     async generate(input) {
       await authorize(input.actor);
       await validateResources(input.actor, input.baseline);
       const pin = await models.resolve(input.actor, modelOf(input.baseline).revisionDigest);
-      const response = await options.modelCall({
-        tenantId: input.actor.tenantId,
-        userId: input.actor.userId,
-        modelIdentifier: pin.catalogId,
-        expectedModelFingerprint: modelSemanticDigest({
-          identifier: pin.catalogId,
-          modelCatalogId: pin.catalogId,
-          routeId: pin.providerRouteId,
-          providerId: pin.providerId,
-          routeProtocol: pin.upstreamProtocol,
-          upstreamModelId: pin.upstreamModelId,
-          providerBaseUrl: pin.baseUrl
-        }),
-        generate: {
-          instructions: input.instructions,
-          transcript: [{ role: 'user', content: input.prompt }],
-          tools: [],
-          stream: false,
-          signal: input.signal,
-          auditRequestId: input.auditId,
-          callBudget: {
-            maxInputTokens: pin.contextWindowTokens,
-            inputAccounting: 'capacity-reservation',
-            maxOutputTokens: 4096
-          },
-          beforeDispatch: async (request) => {
-            if (request.recoveryAttempt)
-              throw new OptimizationError('optimization_retry_requires_new_reservation');
-            await authorize(input.actor);
-            await validateResources(input.actor, input.baseline);
+      const response = await options
+        .modelCall({
+          tenantId: input.actor.tenantId,
+          userId: input.actor.userId,
+          modelIdentifier: pin.catalogId,
+          expectedModelFingerprint: modelSemanticDigest({
+            identifier: pin.catalogId,
+            modelCatalogId: pin.catalogId,
+            routeId: pin.providerRouteId,
+            providerId: pin.providerId,
+            routeProtocol: pin.upstreamProtocol,
+            upstreamModelId: pin.upstreamModelId,
+            providerBaseUrl: pin.baseUrl
+          }),
+          generate: {
+            instructions: input.instructions,
+            transcript: [{ role: 'user', content: input.prompt }],
+            tools: [],
+            stream: false,
+            signal: input.signal,
+            auditRequestId: input.auditId,
+            ...(input.responseFormat &&
+            ['openai.chat', 'ark.chat', 'openai.responses', 'gemini.generate_content'].includes(
+              pin.upstreamProtocol
+            )
+              ? { responseFormat: input.responseFormat }
+              : {}),
+            callBudget: {
+              maxInputTokens: pin.contextWindowTokens,
+              inputAccounting: 'capacity-reservation',
+              maxOutputTokens: Math.min(8192, pin.modelOutputTokens || pin.contextWindowTokens),
+              outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens
+            },
+            beforeDispatch: async (request) => {
+              if (request.recoveryAttempt)
+                throw new OptimizationError('optimization_retry_requires_new_reservation');
+              await authorize(input.actor);
+              await validateResources(input.actor, input.baseline);
+            }
           }
-        }
-      });
+        })
+        .catch((error: unknown) => {
+          if (
+            isProviderHttpError(error) &&
+            error.usage &&
+            [error.usage.promptTokens, error.usage.completionTokens, error.usage.totalTokens].every(
+              (value) => Number.isSafeInteger(value) && value >= 0
+            ) &&
+            error.usage.promptTokens > 0 &&
+            error.usage.completionTokens > 0 &&
+            error.usage.totalTokens >= error.usage.promptTokens + error.usage.completionTokens
+          )
+            throw new OptimizationCallError(error.code, error.usage.totalTokens);
+          throw error;
+        });
       if (typeof response.content !== 'string' || response.usage?.totalTokens === undefined)
         throw new OptimizationError('optimization_usage_missing');
       return {

@@ -195,6 +195,7 @@ export function createAdHocModelCall(deps: {
     readonly instructions?: readonly string[];
     readonly signal?: AbortSignal;
     readonly callBudget?: ModelGenerateRequest['callBudget'];
+    readonly responseFormat?: ModelGenerateRequest['responseFormat'];
     readonly auditRequestId?: string;
     readonly beforeDispatch?: ModelGenerateRequest['beforeDispatch'];
   };

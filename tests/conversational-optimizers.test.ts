@@ -4,6 +4,8 @@ import {
   MemoryOptimizationStore,
   OptimizationRegistry,
   OptimizationService,
+  OptimizationCallError,
+  parseOptimizationProposalJson,
   budgetSchema,
   optimizationDigest as digest,
   optimizationModelView,
@@ -54,7 +56,7 @@ function setup(kind: 'skill' | 'agent' = 'skill') {
     validate: vi.fn(async () => {}),
     tokenReservation: () => 100,
     generate: vi.fn(async (input) => ({
-      content: input.instructions[0]!.includes('Return only a JSON')
+      content: input.responseFormat === 'json_object'
         ? JSON.stringify({ instruction: 'better', hypothesis: '改善失败处理' })
         : input.instructions.includes('better')
           ? 'OK'
@@ -100,7 +102,7 @@ for (const kind of ['skill', 'agent'] as const)
     const proposals = vi
       .mocked(f.ports.generate)
       .mock.calls.map(([c]) => c)
-      .filter((c) => c.instructions[0]?.includes('Return only a JSON'));
+      .filter((c) => c.responseFormat === 'json_object');
     expect(proposals).toHaveLength(2);
     expect(JSON.stringify(proposals)).not.toContain('HIDDEN-SECRET');
     expect(JSON.stringify(optimizationModelView(job))).not.toContain('hidden-');
@@ -173,6 +175,55 @@ it('retains uncertain usage and never retries an interrupted generation', async 
   expect(job.activeStep).toBeDefined();
   await expect(f.service.run(f.actor, job.id, job.version)).rejects.toThrow('not_ready');
   expect(f.ports.generate).toHaveBeenCalledTimes(1);
+});
+it('settles known billed usage on failure without labeling it unknown', async () => {
+  const f = setup();
+  vi.mocked(f.ports.generate).mockRejectedValueOnce(
+    new OptimizationCallError('provider_invalid_response', 42)
+  );
+  const ready = await f.prepare();
+  const job = await f.service.run(f.actor, ready.id, ready.version);
+  expect(job.state).toBe('failed');
+  expect(job.usage).toEqual({ calls: 1, tokens: 42, reservedTokens: 0, unknownCalls: 0 });
+  expect(job.activeStep).toBeUndefined();
+});
+it('reconciles a delayed authoritative receipt once without replaying the failed call', async () => {
+  const f = setup();
+  vi.mocked(f.ports.generate).mockRejectedValueOnce(Error('connection lost'));
+  const ready = await f.prepare();
+  const failed = await f.service.run(f.actor, ready.id, ready.version);
+  expect(failed.usage.unknownCalls).toBe(1);
+  f.ports.recoverUsage = vi.fn(async () => 42);
+  const reconciled = await f.service.get(f.actor, failed.id);
+  expect(f.ports.recoverUsage).toHaveBeenCalledWith(f.actor, failed.activeStep!.id);
+  expect(reconciled.usage).toEqual({ calls: 1, tokens: 42, reservedTokens: 0, unknownCalls: 0 });
+  expect((await f.service.get(f.actor, failed.id)).usage.tokens).toBe(42);
+  expect(f.ports.generate).toHaveBeenCalledTimes(1);
+  expect(f.ports.recoverUsage).toHaveBeenCalledTimes(1);
+});
+it('stops at a saturated baseline without consuming hidden cases or proposing needless changes', async () => {
+  const f = setup();
+  vi.mocked(f.ports.generate).mockResolvedValue({
+    content: 'OK',
+    totalTokens: 10,
+    modelFingerprint: 'fixed'
+  });
+  const ready = await f.prepare();
+  const job = await f.service.run(f.actor, ready.id, ready.version);
+  expect(job.state).toBe('no_improvement');
+  expect(job.usage.calls).toBe(8);
+  expect(job.candidates).toEqual([]);
+  expect(job.final).toBeUndefined();
+  expect(f.ports.generate).not.toHaveBeenCalledWith(
+    expect.objectContaining({ prompt: expect.stringContaining('HIDDEN-SECRET') })
+  );
+});
+it('accepts a complete JSON fence but never repairs invalid JSON or extracts a proposal from prose', () => {
+  expect(
+    parseOptimizationProposalJson('```json\n{"instruction":"review","hypothesis":"reason"}\n```')
+  ).toEqual({ instruction: 'review', hypothesis: 'reason' });
+  expect(() => parseOptimizationProposalJson('Here is {"instruction":"review"}')).toThrow();
+  expect(() => parseOptimizationProposalJson('{"instruction":"unescaped " quote"}')).toThrow();
 });
 it('does not adopt small-sample or regressing hidden results', async () => {
   const f = setup();
@@ -247,7 +298,7 @@ it('best parent remains unchanged when later candidate is worse', async () => {
   const f = setup();
   let proposals = 0;
   vi.mocked(f.ports.generate).mockImplementation(async (input) => ({
-    content: input.instructions[0]!.includes('Return only a JSON')
+    content: input.responseFormat === 'json_object'
       ? JSON.stringify({
           instruction: ++proposals === 1 ? 'better' : 'worse',
           hypothesis: 'change'

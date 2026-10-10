@@ -161,12 +161,22 @@ export function createPersonalCreatorServices(options: {
         stream: false,
         signal: input.signal,
         auditRequestId: input.auditRequestId,
+        ...(input.responseFormat &&
+        ['openai.chat', 'ark.chat', 'openai.responses', 'gemini.generate_content'].includes(
+          pin.upstreamProtocol
+        )
+          ? { responseFormat: input.responseFormat }
+          : {}),
         ...(input.automaticRepair
           ? {
               callBudget: {
                 maxInputTokens: pin.contextWindowTokens,
                 inputAccounting: 'capacity-reservation' as const,
-                maxOutputTokens: creatorRepairBudget.maxOutputTokens
+                maxOutputTokens: Math.min(
+                  creatorRepairBudget.maxOutputTokens,
+                  pin.modelOutputTokens || pin.contextWindowTokens
+                ),
+                outputReservationTokens: pin.modelOutputTokens || pin.contextWindowTokens
               }
             }
           : {}),
@@ -324,6 +334,7 @@ export function createPersonalCreatorServices(options: {
                     auditRequestId: operationId,
                     signal,
                     automaticRepair: true,
+                    responseFormat: 'json_object',
                     authorizeRepair: async () => {
                       await options.optimizers!.ensure(artifact.draft.kind, pin);
                     }

@@ -38,6 +38,8 @@ export interface ModelGenerateRequest {
   mediaProviderId?: string;
   /** Host-owned budget for an explicitly bounded call; ordinary tasks omit it. */
   callBudget?: import('./model-call-budget.js').ModelCallBudget;
+  /** Host-required structured output for ad-hoc evaluators/proposers; not a tool argument. */
+  responseFormat?: 'json_object';
   /** Trusted ad-hoc metering identity; never a provider wire parameter. */
   auditRequestId?: string;
   /** Host-only adoption evidence and current-source guard; never provider wire fields. */

@@ -35,7 +35,10 @@ afterEach(async () => {
   );
 });
 
-async function fixture(protocol: 'openai.responses' | 'anthropic.messages' = 'openai.responses') {
+async function fixture(
+  protocol: 'openai.responses' | 'anthropic.messages' = 'openai.responses',
+  maxOutputTokens: number | null = 30
+) {
   const requests: { path: string; auth: unknown; body: Record<string, unknown> }[] = [];
   const state = {
     count: 17 as unknown,
@@ -119,7 +122,7 @@ async function fixture(protocol: 'openai.responses' | 'anthropic.messages' = 'op
     displayName: 'Fixture',
     protocol,
     contextLength: 100,
-    maxOutputTokens: 30
+    maxOutputTokens
   });
   const binding = await resolveAuthorizedModel(store, policy, actor, 'count-model');
   const client = (contextBudget: ContextBudgetPolicy = {}) =>
@@ -183,6 +186,21 @@ function input(): ModelGenerateRequest {
 }
 
 describe('authorized provider input counting', () => {
+  it('requests native JSON output for host evaluators and freezes the format before dispatch', async () => {
+    const f = await fixture();
+    await f.client().generate({ ...input(), responseFormat: 'json_object' });
+    expect(f.requests[0]?.body.text).toEqual({ format: { type: 'json_object' } });
+    await expect(
+      f.client().generate({
+        ...input(),
+        responseFormat: 'json_object',
+        beforeDispatch: async (request) => {
+          delete request.responseFormat;
+        }
+      })
+    ).rejects.toThrow('context_budget_parameters_changed');
+    expect(f.requests).toHaveLength(1);
+  });
   it('counts structured output settings using the same generation parameter compiler', async () => {
     const f = await fixture();
     const options = {
@@ -316,6 +334,52 @@ describe('authorized provider input counting', () => {
       })
     ).rejects.toThrow('model_call_budget_unverifiable');
     expect(f.requests).toHaveLength(0);
+  });
+
+  it('reserves the pinned completion capacity separately from the requested output length', async () => {
+    const f = await fixture();
+    f.state.usage = { input_tokens: 17, output_tokens: 25, total_tokens: 42 };
+    const response = await f.client().generate({
+      ...input(),
+      callBudget: {
+        maxInputTokens: 100,
+        maxOutputTokens: 20,
+        outputReservationTokens: 30,
+        inputAccounting: 'capacity-reservation'
+      }
+    });
+    expect(response.usage?.totalTokens).toBe(42);
+    expect(f.requests[0]?.body.max_output_tokens).toBe(20);
+    await expect(
+      f.client().generate({
+        ...input(),
+        callBudget: {
+          maxInputTokens: 100,
+          maxOutputTokens: 20,
+          outputReservationTokens: 29,
+          inputAccounting: 'capacity-reservation'
+        }
+      })
+    ).rejects.toThrow('model_call_budget_unverifiable');
+    expect(f.requests).toHaveLength(1);
+  });
+
+  it('uses the joint context ceiling when output capacity is unknown, without inventing a separate limit', async () => {
+    const f = await fixture('openai.responses', null);
+    f.state.usage = { input_tokens: 17, output_tokens: 25, total_tokens: 42 };
+    const budget = {
+      maxInputTokens: 100,
+      maxOutputTokens: 20,
+      outputReservationTokens: 100,
+      inputAccounting: 'capacity-reservation' as const
+    };
+    expect((await f.client().generate({ ...input(), callBudget: budget })).usage?.totalTokens).toBe(
+      42
+    );
+    f.state.usage = { input_tokens: 80, output_tokens: 25, total_tokens: 105 };
+    await expect(f.client().generate({ ...input(), callBudget: budget })).rejects.toThrow(
+      'exceeded reserved usage'
+    );
   });
 
   it.each([

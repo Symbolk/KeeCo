@@ -92,6 +92,7 @@ export interface CreatorCandidateTestOptions {
     auditRequestId: string;
     signal: AbortSignal;
     automaticRepair?: boolean;
+    responseFormat?: 'json_object';
     authorizeRepair?: () => Promise<void>;
   }): Promise<string>;
   readPublishedSkill(actor: CreatorActor, revisionDigest: string): Promise<string>;
@@ -146,7 +147,8 @@ export function createCreatorCandidateTests(
       const call = async (
         instructions: readonly string[],
         transcript: { role: 'user' | 'assistant' | 'system'; content: string }[],
-        suffix: string
+        suffix: string,
+        responseFormat?: 'json_object'
       ) => {
         signal.throwIfAborted();
         await options.authorize(input.actor);
@@ -160,6 +162,7 @@ export function createCreatorCandidateTests(
           transcript,
           auditRequestId: `${run.id}:${suffix}`,
           signal,
+          ...(responseFormat ? { responseFormat } : {}),
           ...(input.automaticRepair ? { automaticRepair: true } : {}),
           ...(input.authorizeRepair ? { authorizeRepair: input.authorizeRepair } : {})
         });
@@ -264,7 +267,8 @@ export function createCreatorCandidateTests(
               })
             }
           ],
-          `${index}:evaluate`
+          `${index}:evaluate`,
+          'json_object'
         );
         // Providers may wrap an otherwise valid JSON object in one Markdown
         // fence. Accept that transport formatting, never extract JSON from prose.

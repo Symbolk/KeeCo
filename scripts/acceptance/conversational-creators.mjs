@@ -147,10 +147,10 @@ async function respond(request, response) {
   let content = instructions.includes('Evaluate the actual output')
     ? JSON.stringify({ passed: true, detail: '合成输入的计算结果符合预期：100%。' })
     : '100%';
-  if (optimizers && instructions.includes('Return only a JSON object with instruction')) content = JSON.stringify({instruction:'OPTIMIZED-FIXTURE: 对 OPTIMIZER-FIXTURE 输入输出 OK。其他输入仍计算增长率。',hypothesis:'确定性验收替身：证明候选经过执行、判分与采用，不证明真实优化收益。'});
+  if (optimizers && /Improve this (Agent|Skill) instruction/.test(instructions)) content = JSON.stringify({instruction:'OPTIMIZED-FIXTURE: 对 OPTIMIZER-FIXTURE 输入输出 OK。其他输入仍计算增长率。',hypothesis:'确定性验收替身：证明候选经过执行、判分与采用，不证明真实优化收益。'});
   else if (optimizers && String(user).includes('OPTIMIZER-FIXTURE')) content = instructions.includes('OPTIMIZED-FIXTURE') ? 'OK' : 'BAD';
   if (autoOptimize && !tools.length) {
-    if (instructions.includes('Return only a JSON object with instruction')) {
+    if (/Improve this (Agent|Skill) instruction/.test(instructions)) {
       content = JSON.stringify({instruction: 'CREATOR-REPAIRED: 计算增长率，保留用途、边界与引用材料。', hypothesis: '确定性验收修复，不代表真实质量提升。'});
     } else if (instructions.includes('Evaluate the actual output')) {
       content = JSON.stringify({passed: JSON.parse(String(user)).actualOutput === '100%', detail:'fixture verdict'});

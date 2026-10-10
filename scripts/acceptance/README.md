@@ -77,3 +77,5 @@ node scripts/acceptance/ocr-local.mjs --execute --report .local/ocr-local.json
 - `node scripts/acceptance/conversational-creators.mjs --creator-auto-optimize`：独立 TEST 临时 schema 内验收创建测试失败自动触发优化插件、原实体修复、技能依赖刷新、复测、真人确认发布与原会话试用。使用显式测试计数器和确定性模型替身，共 30 次调用；结束自动清理，不可与其他 Creator 模式混用。报告 `.local/conversational-creators-auto-optimization.json`。
 
 - `--organization` 可与 `--creator-auto-optimize` 或 `--optimizers` 组合，在隔离数据库内将创建者空间设为组织类型，验证四个指令的闭环不依赖空间类型。组织目录读取保留原目录角色；`tests/session-authoring-access-isolated.pg.test.ts` 独立验证无目录角色的组织成员仍可使用全部指令，以及停用账号身份、退出成员关系和停用空间的拒绝。
+
+- `node scripts/acceptance/creator-repair-real-model.mjs --execute --tenant <tenant> --user <user> --model <model>`：显式付费的真实 Creator 故障修复诊断。只读解析已授权共享模型，草稿和回执只在内存，不写共享库、不发布。使用真实 CreatorService、优化插件、GraphDriver 和模型执行与评价；最多 12 次调用，联合容量预留总预算 1.1M，每次请求输出 8,192、65 秒超时。仅支持无 spend cap 的源供应商。验证修复、复测、实体身份保持与待确认状态；配套 Skill 修复后若 Agent 已通过，不要求再次修复。不能替代独立 TEST schema 正式发布验收或隐藏集增益证据。

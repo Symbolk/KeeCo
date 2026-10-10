@@ -33,3 +33,39 @@ it('does not infer presentation labels for undeclared tools or rewrite user text
     'Document foo_bar and its exact API signature.'
   );
 });
+
+it('lists host job IDs separately from resource IDs without exposing hidden cases', async () => {
+  const { optimizationTools } =
+    await import('../packages/execution-plane/dist/optimization-tools.js');
+  const host = {
+    registry: {
+      list: () => [
+        { command: 'skill-optimize', kind: 'skill', title: '技能优化', titleEn: 'Skill Optimizer' }
+      ]
+    },
+    catalog: async () => ({ skills: [{ id: 'resource-id', name: 'Research' }], suites: [] }),
+    service: {
+      list: async () => [
+        {
+          id: 'host-job-id',
+          version: 3,
+          kind: 'skill',
+          state: 'collecting',
+          origin: { requirement: 'Improve citations' },
+          baseline: { entityId: 'resource-id', name: 'Research' },
+          suite: { holdout: ['SECRET_CASE'] }
+        },
+        { id: 'other-kind', kind: 'agent' }
+      ]
+    }
+  } as unknown as Parameters<typeof optimizationTools>[0];
+  const catalog = optimizationTools(host).find((t) => t.name === 'skill_optimize_catalog')!;
+  const output = await catalog.run(
+    { tenantId: 'tenant', userId: 'user', sessionId: 'session' },
+    {}
+  );
+  expect(output).toMatchObject({
+    jobs: [{ id: 'host-job-id', version: 3, targetId: 'resource-id' }]
+  });
+  expect(JSON.stringify(output)).not.toMatch(/SECRET_CASE|other-kind/);
+});

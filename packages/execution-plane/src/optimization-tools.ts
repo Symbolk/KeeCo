@@ -21,11 +21,24 @@ export function optimizationTools(host: Host) {
       {
         name: `${prefix}_catalog`,
         display: { provider: strategy.titleEn ?? strategy.title, operation: 'catalog' },
-        description: `Read authorized targets and suite names for /${strategy.command}. Does not expose final validation cases. Keep work in the current conversation.`,
+        description: `Read authorized targets, suite names and existing job IDs/versions for /${strategy.command}. A job ID identifies the host task, not the resource being optimized. Does not expose final validation cases. Keep work in the current conversation.`,
         schema: z.strictObject({}),
         mutates: false,
         async run(actor: OptimizationActor, _input: Record<string, unknown>) {
-          return host.catalog(actor);
+          const catalog = await host.catalog(actor);
+          return {
+            ...catalog,
+            jobs: (await host.service.list(actor))
+              .filter((job) => job.kind === strategy.kind)
+              .map((job) => ({
+                id: job.id,
+                version: job.version,
+                state: job.state,
+                requirement: job.origin.requirement,
+                targetId: job.baseline?.entityId,
+                targetName: job.baseline?.name
+              }))
+          };
         }
       },
       {
@@ -49,7 +62,7 @@ export function optimizationTools(host: Host) {
         name: `${prefix}_configure`,
         display: { provider: strategy.titleEn ?? strategy.title, operation: 'configure' },
         description:
-          'Configure the existing host-accepted optimization job with an authorized target, existing evaluation suite and bounded budget. This prepares an in-conversation card. User starts the measured experiment and adopts a candidate from that card. No model tool can start paid trials or adopt. Never fabricate a hidden validation set; ask the user to supply one in the card if none exists.',
+          'Configure the existing host-accepted optimization job with an authorized target, existing evaluation suite and bounded budget. Use the job ID and version returned by catalog/read, never the target resource ID as the job ID. If a version or ID is stale, read the current tasks before concluding a task is missing. This prepares an in-conversation card. User starts the measured experiment and adopts a candidate from that card. No model tool can start paid trials or adopt. Never fabricate a hidden validation set; ask the user to supply one in the card if none exists.',
         schema: z.strictObject({
           jobId: z.string().uuid(),
           expectedVersion: z.number().int().nonnegative(),

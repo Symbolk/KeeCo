@@ -347,14 +347,20 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
         binding.model.protocolCapabilities
       );
       const selections = resolveModelParameters(profile, request.invocation?.modelParameters);
+      if (request.responseFormat && request.invocation)
+        throw new Error('model_ad_hoc_format_requires_unclaimed_call');
       const providerOptions = async (): Promise<ResolvedModelBinding> => {
         const provider = deps.currentProvider
           ? await currentProviderOrFail(deps.currentProvider, binding)
           : binding.provider;
         const apiKey = deps.credentials.resolve(provider);
         return {
-          ...(request.invocation?.modelGenerationParameters
-            ? { generationParameters: request.invocation.modelGenerationParameters }
+          ...(request.responseFormat || request.invocation?.modelGenerationParameters
+            ? {
+                generationParameters: request.responseFormat
+                  ? { responseFormat: request.responseFormat }
+                  : request.invocation!.modelGenerationParameters!
+              }
             : {}),
           ...(profile
             ? { parameters: { protocol: binding.route.protocol, profile, selections } }
@@ -420,6 +426,8 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
       const response = await adapter.generate(guarded(request, assertBudgetInput));
       if (request.callBudget) {
         const usage = response.usage;
+        const outputAllowance =
+          request.callBudget.outputReservationTokens ?? request.callBudget.maxOutputTokens;
         const valid =
           usage &&
           [usage.promptTokens, usage.completionTokens, usage.totalTokens].every(
@@ -431,8 +439,11 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
         if (
           !valid ||
           usage.promptTokens > request.callBudget.maxInputTokens ||
-          usage.completionTokens > request.callBudget.maxOutputTokens ||
-          usage.totalTokens > request.callBudget.maxInputTokens + request.callBudget.maxOutputTokens
+          usage.completionTokens > outputAllowance ||
+          usage.totalTokens >
+            (request.callBudget.outputReservationTokens !== undefined
+              ? request.callBudget.maxInputTokens
+              : request.callBudget.maxInputTokens + outputAllowance)
         )
           throw new ProviderHttpError(
             'provider_invalid_response',

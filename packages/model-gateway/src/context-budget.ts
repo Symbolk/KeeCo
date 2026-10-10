@@ -61,6 +61,7 @@ export async function checkModelContextBudget(
   const selectedDestination = destination();
   const inputParameters = (current: ModelGenerateRequest) => ({
     generation: current.invocation?.modelGenerationParameters,
+    responseFormat: current.responseFormat,
     selections: current.invocation?.modelParameters,
     profile: binding.model.protocolCapabilities
   });
@@ -139,6 +140,11 @@ export async function checkModelContextBudget(
   assertUnchanged(request);
   if (assessment.decision === 'exceeded') throw new ContextCapacityError(assessment);
   if (callBudget) {
+    if (
+      callBudget.outputReservationTokens !== undefined &&
+      callBudget.outputReservationTokens !== (model.maxOutputTokens || model.contextWindowTokens)
+    )
+      throw new ModelCallBudgetError('model_call_budget_unverifiable');
     const capacityReserved =
       callBudget.inputAccounting === 'capacity-reservation' &&
       model.contextWindowTokens !== null &&

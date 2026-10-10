@@ -9,7 +9,7 @@ export const creatorRepairBudget = {
   /** Maximum provider context capacity eligible for automatic repair. Actual
    * usage is settled by the governed model ledger for every bounded call. */
   maxInputReservationTokens: 1_000_000,
-  maxOutputTokens: 2048,
+  maxOutputTokens: 8192,
   maxWallTimeMs: 120_000
 } as const;
 

@@ -5,6 +5,11 @@ import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CoreModulePage from './CoreModulePage';
 import MaasPage, { modelDocumentationHref } from './MaasPage';
+import {
+  installModelReferenceCatalog,
+  MODEL_REFERENCE_CATALOG,
+  type ModelReferenceCatalog
+} from '../../shared/modelReferences';
 
 vi.mock('@tlaic/shared/auth', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
@@ -87,8 +92,12 @@ describe('CoreModulePage feedback cards', () => {
   const updateSelfMaasModel = vi.fn();
   const deleteSelfMaasModel = vi.fn();
   const writeText = vi.fn();
+  let previousReferenceCatalog: ModelReferenceCatalog;
 
   beforeEach(() => {
+    // The app bootstrap installs this remote catalog; this isolated page has no bootstrap.
+    previousReferenceCatalog = MODEL_REFERENCE_CATALOG;
+    installModelReferenceCatalog(modelReferenceCatalogFixture());
     vi.stubGlobal(
       'matchMedia',
       vi.fn().mockImplementation((query: string) => ({
@@ -270,6 +279,7 @@ describe('CoreModulePage feedback cards', () => {
 
   afterEach(() => {
     cleanup();
+    installModelReferenceCatalog(previousReferenceCatalog);
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -1056,5 +1066,51 @@ function protocolRouteGraphFixture(
     modelId: 'qwen-plus',
     protocols: edges.map((edge) => edge.ingressProtocol),
     edges
+  };
+}
+
+function modelReferenceCatalogFixture(): ModelReferenceCatalog {
+  const model = modelSpecFixture();
+  return {
+    version: 'test-catalog',
+    verifiedAt: '2026-07-01',
+    providers: [
+      {
+        id: 'deepseek',
+        name: 'DeepSeek',
+        company: 'DeepSeek',
+        kind: 'deepseek',
+        aliases: [],
+        baseUrls: ['https://api.deepseek.com'],
+        websiteUrl: 'https://www.deepseek.com',
+        docsUrl: 'https://api-docs.deepseek.com',
+        region: 'CN',
+        description: 'Test provider template'
+      }
+    ],
+    models: [
+      {
+        id: model.id,
+        providerId: model.vendor,
+        displayName: model.displayName,
+        publisher: model.publisher,
+        status: 'stable',
+        modelSource: 'closed',
+        modelIds: ['qwen3.7-plus'],
+        defaultModelId: 'qwen3.7-plus',
+        aliases: [],
+        modelTypes: model.modelTypes,
+        capabilities: model.modelFeatures,
+        modalities: ['text'],
+        contextLength: model.contextWindow,
+        maxOutputTokens: model.maxOutputTokens,
+        description: model.description,
+        strengths: [],
+        pricingNote: '',
+        docsUrl: model.openDocUrl,
+        sourceUrls: [model.openDocUrl],
+        verifiedAt: '2026-07-01'
+      }
+    ]
   };
 }

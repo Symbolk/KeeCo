@@ -1,6 +1,6 @@
 import { App } from 'antd';
 import { useState } from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { RuntimeModeCatalog, RuntimeModeItem } from '../api/runtimeModes';
 import { AgentInputComposer } from './AgentInputComposer';
@@ -111,7 +111,11 @@ describe('plugin runtime mode selection', () => {
     expect(screen.queryByRole('button', { name: /选择执行机制/ })).toBeNull();
     const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
     const selectedMode = screen.getByRole('status', { name: '已选执行机制' });
-    expect(input.parentElement?.contains(selectedMode)).toBe(true);
+    const inputStack = input.closest('.agent-composer__input-stack');
+    expect(inputStack).not.toBeNull();
+    expect(within(inputStack as HTMLElement).getByRole('status', { name: '已选执行机制' })).toBe(
+      selectedMode
+    );
     expect(selectedMode.textContent).toBe('机制ReAct');
     input.setSelectionRange(input.value.length, input.value.length);
     fireEvent.select(input);

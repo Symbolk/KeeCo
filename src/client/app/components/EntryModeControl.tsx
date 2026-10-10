@@ -20,9 +20,9 @@ export const entryModeOptions = [
   {
     value: 'explicit',
     label: '指定模式',
-    description: '先选定要参考的事项、协作或资料，再围绕需求开始。'
+    description: '先选择要参考的事项、会话或资料，再开始处理需求。'
   },
-  { value: 'new', label: '新建协作', description: '不参考已有事项或协作，直接开始一段新协作。' }
+  { value: 'new', label: '新建会话', description: '不引用已有事项或会话，直接开启新会话。' }
 ] satisfies Array<{ value: EntryMode; label: string; description: string }>;
 
 const modeIcons = { smart: Sparkles, new: ScanLine, explicit: Focus };

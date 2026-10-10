@@ -1,0 +1,3528 @@
+[
+  {
+    "id": "1",
+    "name": "diagram::rect::0",
+    "sourceIndex": 0,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "2",
+    "name": "diagram::rect::1",
+    "sourceIndex": 1,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "3",
+    "name": "diagram::text::2",
+    "sourceIndex": 2,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "4",
+    "name": "client-0::rect::3",
+    "sourceIndex": 3,
+    "group": "client-0",
+    "groupBox": [
+      74.66666666666666,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "5",
+    "name": "client-0::rect::4",
+    "sourceIndex": 4,
+    "group": "client-0",
+    "groupBox": [
+      74.66666666666666,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "6",
+    "name": "client-0::freeform::5::5",
+    "sourceIndex": 5,
+    "group": "client-0",
+    "groupBox": [
+      74.66666666666666,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "7",
+    "name": "client-0::freeform::5::6",
+    "sourceIndex": 5,
+    "group": "client-0",
+    "groupBox": [
+      74.66666666666666,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "8",
+    "name": "client-0::freeform::5::7",
+    "sourceIndex": 5,
+    "group": "client-0",
+    "groupBox": [
+      74.66666666666666,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "9",
+    "name": "client-0::freeform::5::8",
+    "sourceIndex": 5,
+    "group": "client-0",
+    "groupBox": [
+      74.66666666666666,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "10",
+    "name": "client-0::text::6",
+    "sourceIndex": 6,
+    "group": "client-0",
+    "groupBox": [
+      74.66666666666666,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "11",
+    "name": "client-1::rect::7",
+    "sourceIndex": 7,
+    "group": "client-1",
+    "groupBox": [
+      243.04761904761904,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "12",
+    "name": "client-1::rect::8",
+    "sourceIndex": 8,
+    "group": "client-1",
+    "groupBox": [
+      243.04761904761904,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "13",
+    "name": "client-1::freeform::9::12",
+    "sourceIndex": 9,
+    "group": "client-1",
+    "groupBox": [
+      243.04761904761904,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "14",
+    "name": "client-1::freeform::9::13",
+    "sourceIndex": 9,
+    "group": "client-1",
+    "groupBox": [
+      243.04761904761904,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "15",
+    "name": "client-1::text::10",
+    "sourceIndex": 10,
+    "group": "client-1",
+    "groupBox": [
+      243.04761904761904,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "16",
+    "name": "client-2::rect::11",
+    "sourceIndex": 11,
+    "group": "client-2",
+    "groupBox": [
+      411.4285714285714,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "17",
+    "name": "client-2::rect::12",
+    "sourceIndex": 12,
+    "group": "client-2",
+    "groupBox": [
+      411.4285714285714,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "18",
+    "name": "client-2::freeform::13::17",
+    "sourceIndex": 13,
+    "group": "client-2",
+    "groupBox": [
+      411.4285714285714,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "19",
+    "name": "client-2::freeform::13::18",
+    "sourceIndex": 13,
+    "group": "client-2",
+    "groupBox": [
+      411.4285714285714,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "20",
+    "name": "client-2::text::14",
+    "sourceIndex": 14,
+    "group": "client-2",
+    "groupBox": [
+      411.4285714285714,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "21",
+    "name": "client-3::rect::15",
+    "sourceIndex": 15,
+    "group": "client-3",
+    "groupBox": [
+      579.8095238095239,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "22",
+    "name": "client-3::rect::16",
+    "sourceIndex": 16,
+    "group": "client-3",
+    "groupBox": [
+      579.8095238095239,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "23",
+    "name": "client-3::freeform::17::22",
+    "sourceIndex": 17,
+    "group": "client-3",
+    "groupBox": [
+      579.8095238095239,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "24",
+    "name": "client-3::text::18",
+    "sourceIndex": 18,
+    "group": "client-3",
+    "groupBox": [
+      579.8095238095239,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "25",
+    "name": "client-4::rect::19",
+    "sourceIndex": 19,
+    "group": "client-4",
+    "groupBox": [
+      748.1904761904761,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "26",
+    "name": "client-4::freeform::20::25",
+    "sourceIndex": 20,
+    "group": "client-4",
+    "groupBox": [
+      748.1904761904761,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "27",
+    "name": "client-4::freeform::20::26",
+    "sourceIndex": 20,
+    "group": "client-4",
+    "groupBox": [
+      748.1904761904761,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "28",
+    "name": "client-4::freeform::20::27",
+    "sourceIndex": 20,
+    "group": "client-4",
+    "groupBox": [
+      748.1904761904761,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "29",
+    "name": "client-4::freeform::20::28",
+    "sourceIndex": 20,
+    "group": "client-4",
+    "groupBox": [
+      748.1904761904761,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "30",
+    "name": "client-4::freeform::20::29",
+    "sourceIndex": 20,
+    "group": "client-4",
+    "groupBox": [
+      748.1904761904761,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "31",
+    "name": "client-4::freeform::20::30",
+    "sourceIndex": 20,
+    "group": "client-4",
+    "groupBox": [
+      748.1904761904761,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "32",
+    "name": "client-4::text::21",
+    "sourceIndex": 21,
+    "group": "client-4",
+    "groupBox": [
+      748.1904761904761,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "33",
+    "name": "client-5::rect::22",
+    "sourceIndex": 22,
+    "group": "client-5",
+    "groupBox": [
+      916.5714285714286,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "34",
+    "name": "client-5::freeform::23::33",
+    "sourceIndex": 23,
+    "group": "client-5",
+    "groupBox": [
+      916.5714285714286,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "35",
+    "name": "client-5::freeform::23::34",
+    "sourceIndex": 23,
+    "group": "client-5",
+    "groupBox": [
+      916.5714285714286,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "36",
+    "name": "client-5::rect::24",
+    "sourceIndex": 24,
+    "group": "client-5",
+    "groupBox": [
+      916.5714285714286,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "37",
+    "name": "client-5::freeform::25::36",
+    "sourceIndex": 25,
+    "group": "client-5",
+    "groupBox": [
+      916.5714285714286,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "freeform"
+  },
+  {
+    "id": "38",
+    "name": "client-5::text::26",
+    "sourceIndex": 26,
+    "group": "client-5",
+    "groupBox": [
+      916.5714285714286,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "39",
+    "name": "client-6::rect::27",
+    "sourceIndex": 27,
+    "group": "client-6",
+    "groupBox": [
+      1084.952380952381,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "40",
+    "name": "client-6::circle::28",
+    "sourceIndex": 28,
+    "group": "client-6",
+    "groupBox": [
+      1084.952380952381,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "ellipse"
+  },
+  {
+    "id": "41",
+    "name": "client-6::circle::29",
+    "sourceIndex": 29,
+    "group": "client-6",
+    "groupBox": [
+      1084.952380952381,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "ellipse"
+  },
+  {
+    "id": "42",
+    "name": "client-6::circle::30",
+    "sourceIndex": 30,
+    "group": "client-6",
+    "groupBox": [
+      1084.952380952381,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "ellipse"
+  },
+  {
+    "id": "43",
+    "name": "client-6::text::31",
+    "sourceIndex": 31,
+    "group": "client-6",
+    "groupBox": [
+      1084.952380952381,
+      80,
+      157.71428571428572,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "44",
+    "name": "diagram::rect::32",
+    "sourceIndex": 32,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "45",
+    "name": "diagram::text::33",
+    "sourceIndex": 33,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "46",
+    "name": "application-0::rect::34",
+    "sourceIndex": 34,
+    "group": "application-0",
+    "groupBox": [
+      1317.3333333333333,
+      80,
+      171.48717948717947,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "47",
+    "name": "application-0::text::35",
+    "sourceIndex": 35,
+    "group": "application-0",
+    "groupBox": [
+      1317.3333333333333,
+      80,
+      171.48717948717947,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "48",
+    "name": "application-1::rect::36",
+    "sourceIndex": 36,
+    "group": "application-1",
+    "groupBox": [
+      1499.4871794871792,
+      80,
+      171.48717948717947,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "49",
+    "name": "application-1::text::37",
+    "sourceIndex": 37,
+    "group": "application-1",
+    "groupBox": [
+      1499.4871794871792,
+      80,
+      171.48717948717947,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "50",
+    "name": "application-2::rect::38",
+    "sourceIndex": 38,
+    "group": "application-2",
+    "groupBox": [
+      1681.6410256410254,
+      80,
+      171.48717948717947,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "51",
+    "name": "application-2::text::39",
+    "sourceIndex": 39,
+    "group": "application-2",
+    "groupBox": [
+      1681.6410256410254,
+      80,
+      171.48717948717947,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "52",
+    "name": "application-3::rect::40",
+    "sourceIndex": 40,
+    "group": "application-3",
+    "groupBox": [
+      1863.7948717948714,
+      80,
+      257.23076923076917,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "53",
+    "name": "application-3::text::41",
+    "sourceIndex": 41,
+    "group": "application-3",
+    "groupBox": [
+      1863.7948717948714,
+      80,
+      257.23076923076917,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "54",
+    "name": "external-agent-consumer::rect::42",
+    "sourceIndex": 42,
+    "group": "external-agent-consumer",
+    "groupBox": [
+      2131.692307692307,
+      80,
+      257.23076923076917,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "55",
+    "name": "external-agent-consumer::text::43",
+    "sourceIndex": 43,
+    "group": "external-agent-consumer",
+    "groupBox": [
+      2131.692307692307,
+      80,
+      257.23076923076917,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "56",
+    "name": "application-5::rect::44",
+    "sourceIndex": 44,
+    "group": "application-5",
+    "groupBox": [
+      2399.589743589743,
+      80,
+      85.74358974358974,
+      81.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "57",
+    "name": "application-5::text::45",
+    "sourceIndex": 45,
+    "group": "application-5",
+    "groupBox": [
+      2399.589743589743,
+      80,
+      85.74358974358974,
+      81.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "58",
+    "name": "diagram::freeform::46::57",
+    "sourceIndex": 46,
+    "group": null,
+    "kind": "freeform"
+  },
+  {
+    "id": "59",
+    "name": "diagram::rect::47",
+    "sourceIndex": 47,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "60",
+    "name": "diagram::text::48",
+    "sourceIndex": 48,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "61",
+    "name": "harness-0::rect::49",
+    "sourceIndex": 49,
+    "group": "harness-0",
+    "groupBox": [
+      320,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "62",
+    "name": "harness-0::text::50",
+    "sourceIndex": 50,
+    "group": "harness-0",
+    "groupBox": [
+      320,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "63",
+    "name": "harness-1::rect::51",
+    "sourceIndex": 51,
+    "group": "harness-1",
+    "groupBox": [
+      682.6666666666666,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "64",
+    "name": "harness-1::text::52",
+    "sourceIndex": 52,
+    "group": "harness-1",
+    "groupBox": [
+      682.6666666666666,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "65",
+    "name": "harness-2::rect::53",
+    "sourceIndex": 53,
+    "group": "harness-2",
+    "groupBox": [
+      1045.3333333333333,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "66",
+    "name": "harness-2::text::54",
+    "sourceIndex": 54,
+    "group": "harness-2",
+    "groupBox": [
+      1045.3333333333333,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "67",
+    "name": "harness-3::rect::55",
+    "sourceIndex": 55,
+    "group": "harness-3",
+    "groupBox": [
+      1408,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "68",
+    "name": "harness-3::text::56",
+    "sourceIndex": 56,
+    "group": "harness-3",
+    "groupBox": [
+      1408,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "69",
+    "name": "harness-4::rect::57",
+    "sourceIndex": 57,
+    "group": "harness-4",
+    "groupBox": [
+      1770.6666666666665,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "70",
+    "name": "harness-4::text::58",
+    "sourceIndex": 58,
+    "group": "harness-4",
+    "groupBox": [
+      1770.6666666666665,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "71",
+    "name": "harness-5::rect::59",
+    "sourceIndex": 59,
+    "group": "harness-5",
+    "groupBox": [
+      2133.333333333333,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "72",
+    "name": "harness-5::text::60",
+    "sourceIndex": 60,
+    "group": "harness-5",
+    "groupBox": [
+      2133.333333333333,
+      234.66666666666666,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "73",
+    "name": "diagram::rect::61",
+    "sourceIndex": 61,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "74",
+    "name": "diagram::circle::62",
+    "sourceIndex": 62,
+    "group": null,
+    "kind": "ellipse"
+  },
+  {
+    "id": "75",
+    "name": "",
+    "sourceIndex": 63,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1280,
+      "y": 337.3333333333333
+    },
+    "end": {
+      "x": 1280,
+      "y": 344
+    },
+    "arrow": false
+  },
+  {
+    "id": "76",
+    "name": "application-interface-layer-label::rect::64",
+    "sourceIndex": 64,
+    "group": "application-interface-layer-label",
+    "groupBox": [
+      74.66666666666666,
+      360,
+      229.33333333333331,
+      197.33333333333331
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "77",
+    "name": "application-interface-layer-label::text::65",
+    "sourceIndex": 65,
+    "group": "application-interface-layer-label",
+    "groupBox": [
+      74.66666666666666,
+      360,
+      229.33333333333331,
+      197.33333333333331
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "78",
+    "name": "diagram::rect::66",
+    "sourceIndex": 66,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "79",
+    "name": "diagram::text::67",
+    "sourceIndex": 67,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "80",
+    "name": "diagram::rect::68",
+    "sourceIndex": 68,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "81",
+    "name": "diagram::text::69",
+    "sourceIndex": 69,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "82",
+    "name": "diagram::rect::70",
+    "sourceIndex": 70,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "83",
+    "name": "diagram::text::71",
+    "sourceIndex": 71,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "84",
+    "name": "diagram::circle::72",
+    "sourceIndex": 72,
+    "group": null,
+    "kind": "ellipse"
+  },
+  {
+    "id": "86",
+    "name": "",
+    "sourceIndex": 73,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 493.3333333333333,
+      "y": 390.66666666666663
+    },
+    "end": {
+      "x": 493.3333333333333,
+      "y": 397.3333333333333
+    },
+    "arrow": false
+  },
+  {
+    "id": "87",
+    "name": "protocol-atomui::rect::74",
+    "sourceIndex": 74,
+    "group": "protocol-atomui",
+    "groupBox": [
+      320,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "88",
+    "name": "protocol-atomui::text::75",
+    "sourceIndex": 75,
+    "group": "protocol-atomui",
+    "groupBox": [
+      320,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "89",
+    "name": "protocol-task-session::rect::76",
+    "sourceIndex": 76,
+    "group": "protocol-task-session",
+    "groupBox": [
+      682.6666666666666,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "90",
+    "name": "protocol-task-session::text::77",
+    "sourceIndex": 77,
+    "group": "protocol-task-session",
+    "groupBox": [
+      682.6666666666666,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "91",
+    "name": "protocol-agent-communication::rect::78",
+    "sourceIndex": 78,
+    "group": "protocol-agent-communication",
+    "groupBox": [
+      1045.3333333333333,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "92",
+    "name": "protocol-agent-communication::text::79",
+    "sourceIndex": 79,
+    "group": "protocol-agent-communication",
+    "groupBox": [
+      1045.3333333333333,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "93",
+    "name": "protocol-model-inference::rect::80",
+    "sourceIndex": 80,
+    "group": "protocol-model-inference",
+    "groupBox": [
+      1408,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "94",
+    "name": "protocol-model-inference::text::81",
+    "sourceIndex": 81,
+    "group": "protocol-model-inference",
+    "groupBox": [
+      1408,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "95",
+    "name": "protocol-tools-skills::rect::82",
+    "sourceIndex": 82,
+    "group": "protocol-tools-skills",
+    "groupBox": [
+      1770.6666666666665,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "96",
+    "name": "protocol-tools-skills::text::83",
+    "sourceIndex": 83,
+    "group": "protocol-tools-skills",
+    "groupBox": [
+      1770.6666666666665,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "97",
+    "name": "protocol-identity-authorization::rect::84",
+    "sourceIndex": 84,
+    "group": "protocol-identity-authorization",
+    "groupBox": [
+      2133.333333333333,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "98",
+    "name": "protocol-identity-authorization::text::85",
+    "sourceIndex": 85,
+    "group": "protocol-identity-authorization",
+    "groupBox": [
+      2133.333333333333,
+      397.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "99",
+    "name": "protocol-agent-ui::rect::86",
+    "sourceIndex": 86,
+    "group": "protocol-agent-ui",
+    "groupBox": [
+      320,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "100",
+    "name": "protocol-agent-ui::text::87",
+    "sourceIndex": 87,
+    "group": "protocol-agent-ui",
+    "groupBox": [
+      320,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "101",
+    "name": "protocol-memory-search::rect::88",
+    "sourceIndex": 88,
+    "group": "protocol-memory-search",
+    "groupBox": [
+      682.6666666666666,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "102",
+    "name": "protocol-memory-search::text::89",
+    "sourceIndex": 89,
+    "group": "protocol-memory-search",
+    "groupBox": [
+      682.6666666666666,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "103",
+    "name": "protocol-workspace-artifact::rect::90",
+    "sourceIndex": 90,
+    "group": "protocol-workspace-artifact",
+    "groupBox": [
+      1045.3333333333333,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "104",
+    "name": "protocol-workspace-artifact::text::91",
+    "sourceIndex": 91,
+    "group": "protocol-workspace-artifact",
+    "groupBox": [
+      1045.3333333333333,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "105",
+    "name": "protocol-environment-device::rect::92",
+    "sourceIndex": 92,
+    "group": "protocol-environment-device",
+    "groupBox": [
+      1408,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "106",
+    "name": "protocol-environment-device::text::93",
+    "sourceIndex": 93,
+    "group": "protocol-environment-device",
+    "groupBox": [
+      1408,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "107",
+    "name": "protocol-event-subscription::rect::94",
+    "sourceIndex": 94,
+    "group": "protocol-event-subscription",
+    "groupBox": [
+      1770.6666666666665,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "108",
+    "name": "protocol-event-subscription::text::95",
+    "sourceIndex": 95,
+    "group": "protocol-event-subscription",
+    "groupBox": [
+      1770.6666666666665,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "109",
+    "name": "protocol-audit-usage::rect::96",
+    "sourceIndex": 96,
+    "group": "protocol-audit-usage",
+    "groupBox": [
+      2133.333333333333,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "110",
+    "name": "protocol-audit-usage::text::97",
+    "sourceIndex": 97,
+    "group": "protocol-audit-usage",
+    "groupBox": [
+      2133.333333333333,
+      485.3333333333333,
+      346.66666666666663,
+      69.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "111",
+    "name": "diagram::text::98",
+    "sourceIndex": 98,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "112",
+    "name": "diagram::text::99",
+    "sourceIndex": 99,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "113",
+    "name": "runtime-label::rect::100",
+    "sourceIndex": 100,
+    "group": "runtime-label",
+    "groupBox": [
+      157.33333333333331,
+      610.6666666666666,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "114",
+    "name": "runtime-label::text::101",
+    "sourceIndex": 101,
+    "group": "runtime-label",
+    "groupBox": [
+      157.33333333333331,
+      610.6666666666666,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "115",
+    "name": "runtime-0::rect::102",
+    "sourceIndex": 102,
+    "group": "runtime-0",
+    "groupBox": [
+      320,
+      610.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "116",
+    "name": "runtime-0::text::103",
+    "sourceIndex": 103,
+    "group": "runtime-0",
+    "groupBox": [
+      320,
+      610.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "117",
+    "name": "runtime-1::rect::104",
+    "sourceIndex": 104,
+    "group": "runtime-1",
+    "groupBox": [
+      682.6666666666666,
+      610.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "118",
+    "name": "runtime-1::text::105",
+    "sourceIndex": 105,
+    "group": "runtime-1",
+    "groupBox": [
+      682.6666666666666,
+      610.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "119",
+    "name": "runtime-2::rect::106",
+    "sourceIndex": 106,
+    "group": "runtime-2",
+    "groupBox": [
+      1045.3333333333333,
+      610.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "120",
+    "name": "runtime-2::text::107",
+    "sourceIndex": 107,
+    "group": "runtime-2",
+    "groupBox": [
+      1045.3333333333333,
+      610.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "121",
+    "name": "runtime-3::rect::108",
+    "sourceIndex": 108,
+    "group": "runtime-3",
+    "groupBox": [
+      1408,
+      610.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "122",
+    "name": "runtime-3::text::109",
+    "sourceIndex": 109,
+    "group": "runtime-3",
+    "groupBox": [
+      1408,
+      610.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "123",
+    "name": "component-management-label::rect::110",
+    "sourceIndex": 110,
+    "group": "component-management-label",
+    "groupBox": [
+      157.33333333333331,
+      733.3333333333333,
+      146.66666666666666,
+      90.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "124",
+    "name": "component-management-label::text::111",
+    "sourceIndex": 111,
+    "group": "component-management-label",
+    "groupBox": [
+      157.33333333333331,
+      733.3333333333333,
+      146.66666666666666,
+      90.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "125",
+    "name": "component-management-label::text::112",
+    "sourceIndex": 112,
+    "group": "component-management-label",
+    "groupBox": [
+      157.33333333333331,
+      733.3333333333333,
+      146.66666666666666,
+      90.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "126",
+    "name": "component-management-0::rect::113",
+    "sourceIndex": 113,
+    "group": "component-management-0",
+    "groupBox": [
+      320,
+      733.3333333333333,
+      346.66666666666663,
+      90.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "127",
+    "name": "component-management-0::text::114",
+    "sourceIndex": 114,
+    "group": "component-management-0",
+    "groupBox": [
+      320,
+      733.3333333333333,
+      346.66666666666663,
+      90.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "128",
+    "name": "component-management-0::text::115",
+    "sourceIndex": 115,
+    "group": "component-management-0",
+    "groupBox": [
+      320,
+      733.3333333333333,
+      346.66666666666663,
+      90.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "129",
+    "name": "component-management-1::rect::116",
+    "sourceIndex": 116,
+    "group": "component-management-1",
+    "groupBox": [
+      682.6666666666666,
+      733.3333333333333,
+      346.66666666666663,
+      90.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "130",
+    "name": "component-management-1::text::117",
+    "sourceIndex": 117,
+    "group": "component-management-1",
+    "groupBox": [
+      682.6666666666666,
+      733.3333333333333,
+      346.66666666666663,
+      90.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "131",
+    "name": "component-management-1::text::118",
+    "sourceIndex": 118,
+    "group": "component-management-1",
+    "groupBox": [
+      682.6666666666666,
+      733.3333333333333,
+      346.66666666666663,
+      90.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "132",
+    "name": "component-management-2::rect::119",
+    "sourceIndex": 119,
+    "group": "component-management-2",
+    "groupBox": [
+      1045.3333333333333,
+      733.3333333333333,
+      346.66666666666663,
+      90.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "133",
+    "name": "component-management-2::text::120",
+    "sourceIndex": 120,
+    "group": "component-management-2",
+    "groupBox": [
+      1045.3333333333333,
+      733.3333333333333,
+      346.66666666666663,
+      90.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "134",
+    "name": "component-management-3::rect::121",
+    "sourceIndex": 121,
+    "group": "component-management-3",
+    "groupBox": [
+      1408,
+      733.3333333333333,
+      346.66666666666663,
+      90.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "135",
+    "name": "component-management-3::text::122",
+    "sourceIndex": 122,
+    "group": "component-management-3",
+    "groupBox": [
+      1408,
+      733.3333333333333,
+      346.66666666666663,
+      90.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "136",
+    "name": "model-tools-label::rect::123",
+    "sourceIndex": 123,
+    "group": "model-tools-label",
+    "groupBox": [
+      157.33333333333331,
+      872,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "137",
+    "name": "model-tools-label::text::124",
+    "sourceIndex": 124,
+    "group": "model-tools-label",
+    "groupBox": [
+      157.33333333333331,
+      872,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "138",
+    "name": "model-gateway::rect::125",
+    "sourceIndex": 125,
+    "group": "model-gateway",
+    "groupBox": [
+      320,
+      872,
+      709.3333333333333,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "139",
+    "name": "model-gateway::text::126",
+    "sourceIndex": 126,
+    "group": "model-gateway",
+    "groupBox": [
+      320,
+      872,
+      709.3333333333333,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "140",
+    "name": "tool-skill-service::rect::127",
+    "sourceIndex": 127,
+    "group": "tool-skill-service",
+    "groupBox": [
+      1045.3333333333333,
+      872,
+      709.3333333333333,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "141",
+    "name": "tool-skill-service::text::128",
+    "sourceIndex": 128,
+    "group": "tool-skill-service",
+    "groupBox": [
+      1045.3333333333333,
+      872,
+      709.3333333333333,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "142",
+    "name": "diagram::rect::129",
+    "sourceIndex": 129,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "143",
+    "name": "engine-label::rect::130",
+    "sourceIndex": 130,
+    "group": "engine-label",
+    "groupBox": [
+      157.33333333333331,
+      1010.6666666666666,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "144",
+    "name": "engine-label::text::131",
+    "sourceIndex": 131,
+    "group": "engine-label",
+    "groupBox": [
+      157.33333333333331,
+      1010.6666666666666,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "145",
+    "name": "engine-label::text::132",
+    "sourceIndex": 132,
+    "group": "engine-label",
+    "groupBox": [
+      157.33333333333331,
+      1010.6666666666666,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "146",
+    "name": "engine-0::rect::133",
+    "sourceIndex": 133,
+    "group": "engine-0",
+    "groupBox": [
+      320,
+      1010.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "147",
+    "name": "engine-0::text::134",
+    "sourceIndex": 134,
+    "group": "engine-0",
+    "groupBox": [
+      320,
+      1010.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "148",
+    "name": "engine-1::rect::135",
+    "sourceIndex": 135,
+    "group": "engine-1",
+    "groupBox": [
+      682.6666666666666,
+      1010.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "149",
+    "name": "engine-1::text::136",
+    "sourceIndex": 136,
+    "group": "engine-1",
+    "groupBox": [
+      682.6666666666666,
+      1010.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "150",
+    "name": "engine-2::rect::137",
+    "sourceIndex": 137,
+    "group": "engine-2",
+    "groupBox": [
+      1045.3333333333333,
+      1010.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "151",
+    "name": "engine-2::text::138",
+    "sourceIndex": 138,
+    "group": "engine-2",
+    "groupBox": [
+      1045.3333333333333,
+      1010.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "152",
+    "name": "engine-3::rect::139",
+    "sourceIndex": 139,
+    "group": "engine-3",
+    "groupBox": [
+      1408,
+      1010.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "153",
+    "name": "engine-3::text::140",
+    "sourceIndex": 140,
+    "group": "engine-3",
+    "groupBox": [
+      1408,
+      1010.6666666666666,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "155",
+    "name": "",
+    "sourceIndex": 141,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 493.3333333333333,
+      "y": 1010.6666666666666
+    },
+    "end": {
+      "x": 493.3333333333333,
+      "y": 1000
+    },
+    "arrow": false
+  },
+  {
+    "id": "157",
+    "name": "",
+    "sourceIndex": 141,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 493.3333333333333,
+      "y": 1000
+    },
+    "end": {
+      "x": 1218.6666666666665,
+      "y": 1000
+    },
+    "arrow": false
+  },
+  {
+    "id": "159",
+    "name": "",
+    "sourceIndex": 141,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1218.6666666666665,
+      "y": 1000
+    },
+    "end": {
+      "x": 1218.6666666666665,
+      "y": 1008.6666666666666
+    },
+    "arrow": true
+  },
+  {
+    "id": "162",
+    "name": "",
+    "sourceIndex": 142,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 856,
+      "y": 1000
+    },
+    "end": {
+      "x": 856,
+      "y": 1008.6666666666666
+    },
+    "arrow": true
+  },
+  {
+    "id": "164",
+    "name": "",
+    "sourceIndex": 143,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 856,
+      "y": 1085.3333333333333
+    },
+    "end": {
+      "x": 856,
+      "y": 1098.6666666666665
+    },
+    "arrow": false
+  },
+  {
+    "id": "166",
+    "name": "",
+    "sourceIndex": 143,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 856,
+      "y": 1098.6666666666665
+    },
+    "end": {
+      "x": 1581.3333333333333,
+      "y": 1098.6666666666665
+    },
+    "arrow": false
+  },
+  {
+    "id": "168",
+    "name": "",
+    "sourceIndex": 143,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1581.3333333333333,
+      "y": 1098.6666666666665
+    },
+    "end": {
+      "x": 1581.3333333333333,
+      "y": 1087.3333333333333
+    },
+    "arrow": true
+  },
+  {
+    "id": "170",
+    "name": "",
+    "sourceIndex": 144,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1218.6666666666665,
+      "y": 1085.3333333333333
+    },
+    "end": {
+      "x": 1218.6666666666665,
+      "y": 1098.6666666666665
+    },
+    "arrow": false
+  },
+  {
+    "id": "171",
+    "name": "information-label::rect::145",
+    "sourceIndex": 145,
+    "group": "information-label",
+    "groupBox": [
+      157.33333333333331,
+      1160,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "172",
+    "name": "information-label::text::146",
+    "sourceIndex": 146,
+    "group": "information-label",
+    "groupBox": [
+      157.33333333333331,
+      1160,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "173",
+    "name": "information-0::rect::147",
+    "sourceIndex": 147,
+    "group": "information-0",
+    "groupBox": [
+      320,
+      1160,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "174",
+    "name": "information-0::text::148",
+    "sourceIndex": 148,
+    "group": "information-0",
+    "groupBox": [
+      320,
+      1160,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "175",
+    "name": "information-1::rect::149",
+    "sourceIndex": 149,
+    "group": "information-1",
+    "groupBox": [
+      682.6666666666666,
+      1160,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "176",
+    "name": "information-1::text::150",
+    "sourceIndex": 150,
+    "group": "information-1",
+    "groupBox": [
+      682.6666666666666,
+      1160,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "177",
+    "name": "information-2::rect::151",
+    "sourceIndex": 151,
+    "group": "information-2",
+    "groupBox": [
+      1045.3333333333333,
+      1160,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "178",
+    "name": "information-2::text::152",
+    "sourceIndex": 152,
+    "group": "information-2",
+    "groupBox": [
+      1045.3333333333333,
+      1160,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "179",
+    "name": "information-3::rect::153",
+    "sourceIndex": 153,
+    "group": "information-3",
+    "groupBox": [
+      1408,
+      1160,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "180",
+    "name": "information-3::text::154",
+    "sourceIndex": 154,
+    "group": "information-3",
+    "groupBox": [
+      1408,
+      1160,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "181",
+    "name": "governance-label::rect::155",
+    "sourceIndex": 155,
+    "group": "governance-label",
+    "groupBox": [
+      157.33333333333331,
+      1282.6666666666665,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "182",
+    "name": "governance-label::text::156",
+    "sourceIndex": 156,
+    "group": "governance-label",
+    "groupBox": [
+      157.33333333333331,
+      1282.6666666666665,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "183",
+    "name": "governance-0::rect::157",
+    "sourceIndex": 157,
+    "group": "governance-0",
+    "groupBox": [
+      320,
+      1282.6666666666665,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "184",
+    "name": "governance-0::text::158",
+    "sourceIndex": 158,
+    "group": "governance-0",
+    "groupBox": [
+      320,
+      1282.6666666666665,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "185",
+    "name": "governance-1::rect::159",
+    "sourceIndex": 159,
+    "group": "governance-1",
+    "groupBox": [
+      682.6666666666666,
+      1282.6666666666665,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "186",
+    "name": "governance-1::text::160",
+    "sourceIndex": 160,
+    "group": "governance-1",
+    "groupBox": [
+      682.6666666666666,
+      1282.6666666666665,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "187",
+    "name": "governance-2::rect::161",
+    "sourceIndex": 161,
+    "group": "governance-2",
+    "groupBox": [
+      1045.3333333333333,
+      1282.6666666666665,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "188",
+    "name": "governance-2::text::162",
+    "sourceIndex": 162,
+    "group": "governance-2",
+    "groupBox": [
+      1045.3333333333333,
+      1282.6666666666665,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "189",
+    "name": "governance-3::rect::163",
+    "sourceIndex": 163,
+    "group": "governance-3",
+    "groupBox": [
+      1408,
+      1282.6666666666665,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "190",
+    "name": "governance-3::text::164",
+    "sourceIndex": 164,
+    "group": "governance-3",
+    "groupBox": [
+      1408,
+      1282.6666666666665,
+      346.66666666666663,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "191",
+    "name": "execution-label::rect::165",
+    "sourceIndex": 165,
+    "group": "execution-label",
+    "groupBox": [
+      157.33333333333331,
+      1405.3333333333333,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "192",
+    "name": "execution-label::text::166",
+    "sourceIndex": 166,
+    "group": "execution-label",
+    "groupBox": [
+      157.33333333333331,
+      1405.3333333333333,
+      146.66666666666666,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "193",
+    "name": "sandbox-environment::rect::167",
+    "sourceIndex": 167,
+    "group": "sandbox-environment",
+    "groupBox": [
+      320,
+      1405.3333333333333,
+      709.3333333333333,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "194",
+    "name": "sandbox-environment::text::168",
+    "sourceIndex": 168,
+    "group": "sandbox-environment",
+    "groupBox": [
+      320,
+      1405.3333333333333,
+      709.3333333333333,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "195",
+    "name": "device-resources::rect::169",
+    "sourceIndex": 169,
+    "group": "device-resources",
+    "groupBox": [
+      1045.3333333333333,
+      1405.3333333333333,
+      709.3333333333333,
+      74.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "196",
+    "name": "device-resources::text::170",
+    "sourceIndex": 170,
+    "group": "device-resources",
+    "groupBox": [
+      1045.3333333333333,
+      1405.3333333333333,
+      709.3333333333333,
+      74.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "197",
+    "name": "diagram::rect::171",
+    "sourceIndex": 171,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "198",
+    "name": "diagram::text::172",
+    "sourceIndex": 172,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "199",
+    "name": "lingji-hub::rect::173",
+    "sourceIndex": 173,
+    "group": "lingji-hub",
+    "groupBox": [
+      1909.3333333333333,
+      766.6666666666666,
+      506.66666666666663,
+      136
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "200",
+    "name": "lingji-hub::text::174",
+    "sourceIndex": 174,
+    "group": "lingji-hub",
+    "groupBox": [
+      1909.3333333333333,
+      766.6666666666666,
+      506.66666666666663,
+      136
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "201",
+    "name": "hub-type-0::rect::175",
+    "sourceIndex": 175,
+    "group": "hub-type-0",
+    "groupBox": [
+      1916,
+      824,
+      92,
+      53.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "202",
+    "name": "hub-type-0::text::176",
+    "sourceIndex": 176,
+    "group": "hub-type-0",
+    "groupBox": [
+      1916,
+      824,
+      92,
+      53.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "203",
+    "name": "hub-type-1::rect::177",
+    "sourceIndex": 177,
+    "group": "hub-type-1",
+    "groupBox": [
+      2012,
+      824,
+      81.33333333333333,
+      53.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "204",
+    "name": "hub-type-1::text::178",
+    "sourceIndex": 178,
+    "group": "hub-type-1",
+    "groupBox": [
+      2012,
+      824,
+      81.33333333333333,
+      53.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "205",
+    "name": "hub-type-2::rect::179",
+    "sourceIndex": 179,
+    "group": "hub-type-2",
+    "groupBox": [
+      2097.333333333333,
+      824,
+      93.33333333333333,
+      53.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "206",
+    "name": "hub-type-2::text::180",
+    "sourceIndex": 180,
+    "group": "hub-type-2",
+    "groupBox": [
+      2097.333333333333,
+      824,
+      93.33333333333333,
+      53.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "207",
+    "name": "hub-type-3::rect::181",
+    "sourceIndex": 181,
+    "group": "hub-type-3",
+    "groupBox": [
+      2194.6666666666665,
+      824,
+      113.33333333333333,
+      53.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "208",
+    "name": "hub-type-3::text::182",
+    "sourceIndex": 182,
+    "group": "hub-type-3",
+    "groupBox": [
+      2194.6666666666665,
+      824,
+      113.33333333333333,
+      53.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "209",
+    "name": "hub-type-4::rect::183",
+    "sourceIndex": 183,
+    "group": "hub-type-4",
+    "groupBox": [
+      2312,
+      824,
+      97.33333333333333,
+      53.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "210",
+    "name": "hub-type-4::text::184",
+    "sourceIndex": 184,
+    "group": "hub-type-4",
+    "groupBox": [
+      2312,
+      824,
+      97.33333333333333,
+      53.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "211",
+    "name": "skill-evaluation::rect::185",
+    "sourceIndex": 185,
+    "group": "skill-evaluation",
+    "groupBox": [
+      1909.3333333333333,
+      1053.3333333333333,
+      506.66666666666663,
+      136
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "212",
+    "name": "skill-evaluation::text::186",
+    "sourceIndex": 186,
+    "group": "skill-evaluation",
+    "groupBox": [
+      1909.3333333333333,
+      1053.3333333333333,
+      506.66666666666663,
+      136
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "213",
+    "name": "skill-candidate::rect::187",
+    "sourceIndex": 187,
+    "group": "skill-candidate",
+    "groupBox": [
+      1909.3333333333333,
+      1340,
+      506.66666666666663,
+      136
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "214",
+    "name": "skill-candidate::text::188",
+    "sourceIndex": 188,
+    "group": "skill-candidate",
+    "groupBox": [
+      1909.3333333333333,
+      1340,
+      506.66666666666663,
+      136
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "217",
+    "name": "",
+    "sourceIndex": 189,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 2162.6666666666665,
+      "y": 1328
+    },
+    "end": {
+      "x": 2162.6666666666665,
+      "y": 1202.6666666666665
+    },
+    "arrow": true
+  },
+  {
+    "id": "220",
+    "name": "",
+    "sourceIndex": 190,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 2162.6666666666665,
+      "y": 1041.3333333333333
+    },
+    "end": {
+      "x": 2162.6666666666665,
+      "y": 916
+    },
+    "arrow": true
+  },
+  {
+    "id": "221",
+    "name": "diagram::text::191",
+    "sourceIndex": 191,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "222",
+    "name": "diagram::text::192",
+    "sourceIndex": 192,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "224",
+    "name": "",
+    "sourceIndex": 193,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1754.6666666666665,
+      "y": 648
+    },
+    "end": {
+      "x": 1800,
+      "y": 648
+    },
+    "arrow": false
+  },
+  {
+    "id": "226",
+    "name": "",
+    "sourceIndex": 193,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1800,
+      "y": 648
+    },
+    "end": {
+      "x": 1800,
+      "y": 1408
+    },
+    "arrow": false
+  },
+  {
+    "id": "228",
+    "name": "",
+    "sourceIndex": 193,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1800,
+      "y": 1408
+    },
+    "end": {
+      "x": 1904,
+      "y": 1408
+    },
+    "arrow": true
+  },
+  {
+    "id": "229",
+    "name": "diagram::text::194",
+    "sourceIndex": 194,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "231",
+    "name": "",
+    "sourceIndex": 195,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1754.6666666666665,
+      "y": 1048
+    },
+    "end": {
+      "x": 1800,
+      "y": 1048
+    },
+    "arrow": false
+  },
+  {
+    "id": "232",
+    "name": "diagram::circle::196",
+    "sourceIndex": 196,
+    "group": null,
+    "kind": "ellipse"
+  },
+  {
+    "id": "233",
+    "name": "diagram::text::197",
+    "sourceIndex": 197,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "234",
+    "name": "diagram::circle::198",
+    "sourceIndex": 198,
+    "group": null,
+    "kind": "ellipse"
+  },
+  {
+    "id": "236",
+    "name": "",
+    "sourceIndex": 199,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 2024,
+      "y": 728
+    },
+    "end": {
+      "x": 2024,
+      "y": 766.6666666666666
+    },
+    "arrow": false
+  },
+  {
+    "id": "237",
+    "name": "diagram::text::200",
+    "sourceIndex": 200,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "238",
+    "name": "diagram::circle::201",
+    "sourceIndex": 201,
+    "group": null,
+    "kind": "ellipse"
+  },
+  {
+    "id": "240",
+    "name": "",
+    "sourceIndex": 202,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 2301.333333333333,
+      "y": 728
+    },
+    "end": {
+      "x": 2301.333333333333,
+      "y": 766.6666666666666
+    },
+    "arrow": false
+  },
+  {
+    "id": "242",
+    "name": "",
+    "sourceIndex": 203,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 2016,
+      "y": 720
+    },
+    "end": {
+      "x": 1865.3333333333333,
+      "y": 720
+    },
+    "arrow": false
+  },
+  {
+    "id": "244",
+    "name": "",
+    "sourceIndex": 203,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1865.3333333333333,
+      "y": 720
+    },
+    "end": {
+      "x": 1865.3333333333333,
+      "y": 778.6666666666666
+    },
+    "arrow": false
+  },
+  {
+    "id": "246",
+    "name": "",
+    "sourceIndex": 203,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1865.3333333333333,
+      "y": 778.6666666666666
+    },
+    "end": {
+      "x": 1808,
+      "y": 778.6666666666666
+    },
+    "arrow": false
+  },
+  {
+    "id": "247",
+    "name": "diagram::curve::203::223",
+    "sourceIndex": 203,
+    "group": null,
+    "kind": "curve"
+  },
+  {
+    "id": "249",
+    "name": "",
+    "sourceIndex": 203,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1792,
+      "y": 778.6666666666666
+    },
+    "end": {
+      "x": 1754.6666666666665,
+      "y": 778.6666666666666
+    },
+    "arrow": false
+  },
+  {
+    "id": "250",
+    "name": "",
+    "sourceIndex": 204,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 2016,
+      "y": 720
+    },
+    "end": {
+      "x": 1865.3333333333333,
+      "y": 720
+    },
+    "arrow": false
+  },
+  {
+    "id": "251",
+    "name": "",
+    "sourceIndex": 204,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1865.3333333333333,
+      "y": 720
+    },
+    "end": {
+      "x": 1865.3333333333333,
+      "y": 778.6666666666666
+    },
+    "arrow": false
+  },
+  {
+    "id": "252",
+    "name": "",
+    "sourceIndex": 204,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1865.3333333333333,
+      "y": 778.6666666666666
+    },
+    "end": {
+      "x": 1808,
+      "y": 778.6666666666666
+    },
+    "arrow": false
+  },
+  {
+    "id": "253",
+    "name": "diagram::curve::204::228",
+    "sourceIndex": 204,
+    "group": null,
+    "kind": "curve"
+  },
+  {
+    "id": "254",
+    "name": "",
+    "sourceIndex": 204,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1792,
+      "y": 778.6666666666666
+    },
+    "end": {
+      "x": 1754.6666666666665,
+      "y": 778.6666666666666
+    },
+    "arrow": true
+  },
+  {
+    "id": "255",
+    "name": "diagram::rect::205",
+    "sourceIndex": 205,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "256",
+    "name": "os-adaptation-label::rect::206",
+    "sourceIndex": 206,
+    "group": "os-adaptation-label",
+    "groupBox": [
+      157.33333333333331,
+      1541.3333333333333,
+      146.66666666666666,
+      142.66666666666666
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "257",
+    "name": "os-adaptation-label::text::207",
+    "sourceIndex": 207,
+    "group": "os-adaptation-label",
+    "groupBox": [
+      157.33333333333331,
+      1541.3333333333333,
+      146.66666666666666,
+      142.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "258",
+    "name": "os-adaptation-label::text::208",
+    "sourceIndex": 208,
+    "group": "os-adaptation-label",
+    "groupBox": [
+      157.33333333333331,
+      1541.3333333333333,
+      146.66666666666666,
+      142.66666666666666
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "259",
+    "name": "os-capability-0::rect::209",
+    "sourceIndex": 209,
+    "group": "os-capability-0",
+    "groupBox": [
+      320,
+      1541.3333333333333,
+      528,
+      54.666666666666664
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "260",
+    "name": "os-capability-0::text::210",
+    "sourceIndex": 210,
+    "group": "os-capability-0",
+    "groupBox": [
+      320,
+      1541.3333333333333,
+      528,
+      54.666666666666664
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "261",
+    "name": "os-capability-1::rect::211",
+    "sourceIndex": 211,
+    "group": "os-capability-1",
+    "groupBox": [
+      864,
+      1541.3333333333333,
+      528,
+      54.666666666666664
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "262",
+    "name": "os-capability-1::text::212",
+    "sourceIndex": 212,
+    "group": "os-capability-1",
+    "groupBox": [
+      864,
+      1541.3333333333333,
+      528,
+      54.666666666666664
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "263",
+    "name": "os-capability-2::rect::213",
+    "sourceIndex": 213,
+    "group": "os-capability-2",
+    "groupBox": [
+      1408,
+      1541.3333333333333,
+      528,
+      54.666666666666664
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "264",
+    "name": "os-capability-2::text::214",
+    "sourceIndex": 214,
+    "group": "os-capability-2",
+    "groupBox": [
+      1408,
+      1541.3333333333333,
+      528,
+      54.666666666666664
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "265",
+    "name": "os-capability-3::rect::215",
+    "sourceIndex": 215,
+    "group": "os-capability-3",
+    "groupBox": [
+      1952,
+      1541.3333333333333,
+      528,
+      54.666666666666664
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "266",
+    "name": "os-capability-3::text::216",
+    "sourceIndex": 216,
+    "group": "os-capability-3",
+    "groupBox": [
+      1952,
+      1541.3333333333333,
+      528,
+      54.666666666666664
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "267",
+    "name": "diagram::rect::217",
+    "sourceIndex": 217,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "269",
+    "name": "",
+    "sourceIndex": 218,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1400,
+      "y": 1596
+    },
+    "end": {
+      "x": 1400,
+      "y": 1624
+    },
+    "arrow": true
+  },
+  {
+    "id": "270",
+    "name": "os-adapter-0::text::219",
+    "sourceIndex": 219,
+    "group": "os-adapter-0",
+    "groupBox": [
+      320,
+      1624,
+      528,
+      54.666666666666664
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "273",
+    "name": "",
+    "sourceIndex": 220,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 856,
+      "y": 1636
+    },
+    "end": {
+      "x": 856,
+      "y": 1666.6666666666665
+    },
+    "arrow": false
+  },
+  {
+    "id": "274",
+    "name": "os-adapter-1::text::221",
+    "sourceIndex": 221,
+    "group": "os-adapter-1",
+    "groupBox": [
+      864,
+      1624,
+      528,
+      54.666666666666664
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "277",
+    "name": "",
+    "sourceIndex": 222,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1400,
+      "y": 1636
+    },
+    "end": {
+      "x": 1400,
+      "y": 1666.6666666666665
+    },
+    "arrow": false
+  },
+  {
+    "id": "278",
+    "name": "os-adapter-2::text::223",
+    "sourceIndex": 223,
+    "group": "os-adapter-2",
+    "groupBox": [
+      1408,
+      1624,
+      528,
+      54.666666666666664
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "281",
+    "name": "",
+    "sourceIndex": 224,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1944,
+      "y": 1636
+    },
+    "end": {
+      "x": 1944,
+      "y": 1666.6666666666665
+    },
+    "arrow": false
+  },
+  {
+    "id": "282",
+    "name": "os-adapter-3::text::225",
+    "sourceIndex": 225,
+    "group": "os-adapter-3",
+    "groupBox": [
+      1952,
+      1624,
+      528,
+      54.666666666666664
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "283",
+    "name": "diagram::rect::226",
+    "sourceIndex": 226,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "284",
+    "name": "diagram::text::227",
+    "sourceIndex": 227,
+    "group": null,
+    "kind": "textbox"
+  },
+  {
+    "id": "285",
+    "name": "os-0::rect::228",
+    "sourceIndex": 228,
+    "group": "os-0",
+    "groupBox": [
+      320,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "286",
+    "name": "os-0::text::229",
+    "sourceIndex": 229,
+    "group": "os-0",
+    "groupBox": [
+      320,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "287",
+    "name": "os-1::rect::230",
+    "sourceIndex": 230,
+    "group": "os-1",
+    "groupBox": [
+      682.6666666666666,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "288",
+    "name": "os-1::text::231",
+    "sourceIndex": 231,
+    "group": "os-1",
+    "groupBox": [
+      682.6666666666666,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "289",
+    "name": "os-2::rect::232",
+    "sourceIndex": 232,
+    "group": "os-2",
+    "groupBox": [
+      1045.3333333333333,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "290",
+    "name": "os-2::text::233",
+    "sourceIndex": 233,
+    "group": "os-2",
+    "groupBox": [
+      1045.3333333333333,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "291",
+    "name": "os-3::rect::234",
+    "sourceIndex": 234,
+    "group": "os-3",
+    "groupBox": [
+      1408,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "292",
+    "name": "os-3::text::235",
+    "sourceIndex": 235,
+    "group": "os-3",
+    "groupBox": [
+      1408,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "293",
+    "name": "os-4::rect::236",
+    "sourceIndex": 236,
+    "group": "os-4",
+    "groupBox": [
+      1770.6666666666665,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "294",
+    "name": "os-4::text::237",
+    "sourceIndex": 237,
+    "group": "os-4",
+    "groupBox": [
+      1770.6666666666665,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "295",
+    "name": "os-5::rect::238",
+    "sourceIndex": 238,
+    "group": "os-5",
+    "groupBox": [
+      2133.333333333333,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "rect"
+  },
+  {
+    "id": "296",
+    "name": "os-5::text::239",
+    "sourceIndex": 239,
+    "group": "os-5",
+    "groupBox": [
+      2133.333333333333,
+      1753.3333333333333,
+      346.66666666666663,
+      65.33333333333333
+    ],
+    "kind": "textbox"
+  },
+  {
+    "id": "297",
+    "name": "diagram::rect::240",
+    "sourceIndex": 240,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "298",
+    "name": "diagram::rect::241",
+    "sourceIndex": 241,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "299",
+    "name": "diagram::freeform::242::267",
+    "sourceIndex": 242,
+    "group": null,
+    "kind": "freeform"
+  },
+  {
+    "id": "301",
+    "name": "",
+    "sourceIndex": 243,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 2309.333333333333,
+      "y": 720
+    },
+    "end": {
+      "x": 2546.6666666666665,
+      "y": 720
+    },
+    "arrow": false
+  },
+  {
+    "id": "303",
+    "name": "",
+    "sourceIndex": 243,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 2546.6666666666665,
+      "y": 720
+    },
+    "end": {
+      "x": 2546.6666666666665,
+      "y": 197.33333333333331
+    },
+    "arrow": false
+  },
+  {
+    "id": "305",
+    "name": "",
+    "sourceIndex": 243,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 2546.6666666666665,
+      "y": 197.33333333333331
+    },
+    "end": {
+      "x": 1901.3333333333333,
+      "y": 197.33333333333331
+    },
+    "arrow": false
+  },
+  {
+    "id": "306",
+    "name": "",
+    "sourceIndex": 243,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 1901.3333333333333,
+      "y": 197.33333333333331
+    },
+    "end": {
+      "x": 1901.3333333333333,
+      "y": 180
+    },
+    "arrow": true
+  },
+  {
+    "id": "308",
+    "name": "",
+    "sourceIndex": 244,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 486.66666666666663,
+      "y": 384
+    },
+    "end": {
+      "x": 325.3333333333333,
+      "y": 384
+    },
+    "arrow": false
+  },
+  {
+    "id": "309",
+    "name": "diagram::curve::244::273",
+    "sourceIndex": 244,
+    "group": null,
+    "kind": "curve"
+  },
+  {
+    "id": "312",
+    "name": "",
+    "sourceIndex": 244,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 312,
+      "y": 370.66666666666663
+    },
+    "end": {
+      "x": 312,
+      "y": 342.66666666666663
+    },
+    "arrow": false
+  },
+  {
+    "id": "313",
+    "name": "diagram::curve::244::275",
+    "sourceIndex": 244,
+    "group": null,
+    "kind": "curve"
+  },
+  {
+    "id": "316",
+    "name": "",
+    "sourceIndex": 244,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 298.66666666666663,
+      "y": 329.3333333333333
+    },
+    "end": {
+      "x": 29.333333333333332,
+      "y": 329.3333333333333
+    },
+    "arrow": false
+  },
+  {
+    "id": "317",
+    "name": "diagram::curve::244::277",
+    "sourceIndex": 244,
+    "group": null,
+    "kind": "curve"
+  },
+  {
+    "id": "320",
+    "name": "",
+    "sourceIndex": 244,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 16,
+      "y": 316
+    },
+    "end": {
+      "x": 16,
+      "y": 116.66666666666666
+    },
+    "arrow": false
+  },
+  {
+    "id": "321",
+    "name": "diagram::curve::244::279",
+    "sourceIndex": 244,
+    "group": null,
+    "kind": "curve"
+  },
+  {
+    "id": "323",
+    "name": "",
+    "sourceIndex": 244,
+    "group": null,
+    "kind": "connector",
+    "start": {
+      "x": 29.333333333333332,
+      "y": 103.33333333333333
+    },
+    "end": {
+      "x": 53.33333333333333,
+      "y": 103.33333333333333
+    },
+    "arrow": false
+  },
+  {
+    "id": "324",
+    "name": "diagram::rect::245",
+    "sourceIndex": 245,
+    "group": null,
+    "kind": "rect"
+  },
+  {
+    "id": "325",
+    "name": "diagram::text::246",
+    "sourceIndex": 246,
+    "group": null,
+    "kind": "textbox"
+  }
+]

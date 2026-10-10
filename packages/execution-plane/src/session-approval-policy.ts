@@ -34,6 +34,9 @@ const HUMAN_ONLY_OPERATIONS: ReadonlySet<string> = new Set(['confirm']);
 const SESSION_ENTRY_OPERATIONS: ReadonlySet<string> = new Set(['create', 'open']);
 
 export interface SessionApprovalPolicyOptions {
+  /** Host-owned plugin contributions for private session drafts and their
+   * candidate tests. This must never include publication or external writes. */
+  sessionOwnedTools?: () => readonly string[];
   /** Whether the latest persisted revision was written by this session's AI. */
   createdInSession(input: {
     runId: string;
@@ -54,6 +57,7 @@ export function createSessionApprovalPolicy(
   return {
     async waiver({ runId, tenantId, capabilityId, arguments: args }) {
       if (SESSION_INTERNAL_TOOLS.has(capabilityId)) return 'session-owned';
+      if (options.sessionOwnedTools?.().includes(capabilityId)) return 'session-owned';
       if (!OFFICE_TOOLS.includes(capabilityId)) return null;
       const operation = args['operation'];
       if (typeof operation !== 'string' || !isOfficeOperation(operation)) return null;
@@ -72,8 +76,12 @@ export function createSessionApprovalPolicy(
   };
 }
 
-export function createPgSessionApprovalPolicy(pool: Pool): ToolApprovalPolicy {
+export function createPgSessionApprovalPolicy(
+  pool: Pool,
+  sessionOwnedTools?: () => readonly string[]
+): ToolApprovalPolicy {
   return createSessionApprovalPolicy({
+    ...(sessionOwnedTools ? { sessionOwnedTools } : {}),
     async createdInSession({ runId, tenantId, documentId }) {
       const found = await pool.query(
         `WITH latest AS (

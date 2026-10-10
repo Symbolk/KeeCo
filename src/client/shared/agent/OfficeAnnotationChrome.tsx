@@ -94,7 +94,7 @@ export function OfficeAnnotationChrome({
       }}
       classNames={{ root: 'office-float-overlay office-annotation-popover-overlay' }}
       content={
-        <section className="office-annotation-popover" aria-label="批注协作">
+        <section className="office-annotation-popover" aria-label="文档批注">
           <header>
             <span>
               <MessageSquareText size={14} aria-hidden />

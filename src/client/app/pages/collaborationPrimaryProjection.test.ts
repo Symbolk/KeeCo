@@ -371,7 +371,7 @@ describe('collaborationPrimaryItems', () => {
     value.presentation = { ...value.presentation, label: '失败', tone: 'danger' };
     value.result = {
       answer:
-        '任务尚未完成：本轮执行已达到安全上限，已保留当前结果和进度。请继续协作或缩小剩余任务范围。'
+        '任务尚未完成：本轮执行已达到安全上限，已保留当前结果和进度。请继续处理或缩小剩余任务范围。'
     };
     value.steps = [
       {

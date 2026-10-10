@@ -61,6 +61,9 @@ import {
 import type { MemoryCommands, MemoryWriteTarget } from '@keeco/memory';
 
 export interface NativeAgentToolOptions {
+  /** Trusted plugin contributions. They retain the ordinary sealed dispatch,
+   * approval and Session authorization checks; no direct model execution. */
+  contributions?: readonly NativeAgentToolContribution[];
   /** Neutral write port, lazily resolved like `memory`; never the engine or pool. */
   memoryCommands?: () => MemoryCommands | null;
   store: RunStore;
@@ -73,7 +76,7 @@ export interface NativeAgentToolOptions {
   session?: () => NativeSessionCapabilities | null;
 }
 
-interface Tool {
+export interface NativeAgentToolContribution {
   id: string;
   description: string;
   schema: z.ZodObject;
@@ -85,6 +88,8 @@ interface Tool {
     dispatch?: { readonly callId: string }
   ): Promise<Record<string, unknown>>;
 }
+
+type Tool = NativeAgentToolContribution;
 
 const empty = z.strictObject({});
 
@@ -525,7 +530,7 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
     {
       id: 'project.material.read',
       description:
-        'Read one material explicitly added to this session\'s project. The pinned version is returned; a revised or deleted source is reported as such, never silently substituted. Text is paginated; binary office documents return metadata only.',
+        "Read one material explicitly added to this session's project. The pinned version is returned; a revised or deleted source is reported as such, never silently substituted. Text is paginated; binary office documents return metadata only.",
       schema: z.strictObject({
         materialId: z.string().min(1).max(200),
         offset: z.number().int().min(0).max(64_000_000).optional()
@@ -545,7 +550,7 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
     {
       id: 'project.sessions.search',
       description:
-        'Search the user\'s other sessions linked to this session\'s project for a phrase, returning locatable excerpts with session and item ids. Use it when project history is relevant; current-session history is already in context.',
+        "Search the user's other sessions linked to this session's project for a phrase, returning locatable excerpts with session and item ids. Use it when project history is relevant; current-session history is already in context.",
       schema: z.strictObject({
         query: z.string().trim().min(2).max(200),
         limit: z.number().int().min(1).max(20).optional()
@@ -583,7 +588,7 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
     {
       id: 'project.files.read',
       description:
-        'Read one file of this session\'s project workspace, paginated in text pages of 20000 characters. Returns the file\'s version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten.',
+        "Read one file of this session's project workspace, paginated in text pages of 20000 characters. Returns the file's version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten.",
       schema: z.strictObject({
         path: z.string().min(1).max(512),
         offset: z.number().int().min(0).max(64_000_000).optional(),
@@ -631,7 +636,7 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
     {
       id: 'project.files.write',
       description:
-        'Create or overwrite a file in the project workspace with full text content. expectedVersion 0 creates (and fails if the file exists); otherwise it must equal the file\'s current version, so concurrent edits return a conflict instead of overwriting. Keep files under 1 MiB.',
+        "Create or overwrite a file in the project workspace with full text content. expectedVersion 0 creates (and fails if the file exists); otherwise it must equal the file's current version, so concurrent edits return a conflict instead of overwriting. Keep files under 1 MiB.",
       schema: z.strictObject({
         path: z.string().min(1).max(512),
         content: z.string().max(1_100_000),
@@ -703,7 +708,7 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
     {
       id: 'project.process.run',
       description:
-        'Run a command in this session\'s isolated project container at /workspace. Use container executables such as node, npm, python3 or git, not host absolute paths. command is an argv array. The tree is materialized from the project database first; afterwards file changes sync back with version checks. Output has bounded head+tail capture. Nonzero exit, timeout and cancellation are reported. Network is disabled; only this project is mounted; processes cannot survive the command. Dependencies must be available in the runtime image or project.',
+        "Run a command in this session's isolated project container at /workspace. Use container executables such as node, npm, python3 or git, not host absolute paths. command is an argv array. The tree is materialized from the project database first; afterwards file changes sync back with version checks. Output has bounded head+tail capture. Nonzero exit, timeout and cancellation are reported. Network is disabled; only this project is mounted; processes cannot survive the command. Dependencies must be available in the runtime image or project.",
       sideEffect: 'external-unknown',
       schema: z.strictObject({
         command: z.array(z.string().min(1).max(2_000)).min(1).max(64),
@@ -718,9 +723,7 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
           sessionId: ctx.sessionId,
           command: input['command'] as string[],
           ...(input['cwd'] ? { cwd: input['cwd'] as string } : {}),
-          ...(input['timeoutMs'] !== undefined
-            ? { timeoutMs: input['timeoutMs'] as number }
-            : {}),
+          ...(input['timeoutMs'] !== undefined ? { timeoutMs: input['timeoutMs'] as number } : {}),
           ...(signal ? { signal } : {})
         });
       }
@@ -833,13 +836,16 @@ export class NativeAgentTools implements ExecutionTarget {
   readonly id = 'native-agent-tools';
   readonly kind = 'local-trusted';
   readonly trusted = true;
-  private readonly tools: readonly Tool[];
+  private tools: readonly Tool[];
+  private contributionsBound = false;
+  private dispatchStarted = false;
   private closed = false;
   private sessionOwners: (() => NativeSessionCapabilities | null) | undefined;
   private readonly controllers = new Set<AbortController>();
   private readonly jobs = new Set<Promise<unknown>>();
 
   constructor(private readonly options: NativeAgentToolOptions) {
+    this.contributionsBound = options.contributions !== undefined;
     this.sessionOwners = options.session;
     const store = options.store;
     const sessionOwners = () => this.sessionOwners?.();
@@ -1541,12 +1547,25 @@ export class NativeAgentTools implements ExecutionTarget {
             }
           ]
         : []),
-      ...sessionTools(() => this.sessionOwners?.() ?? null)
+      ...sessionTools(() => this.sessionOwners?.() ?? null),
+      ...(options.contributions ?? [])
     ];
+    if (new Set(this.tools.map((tool) => tool.id)).size !== this.tools.length)
+      throw new Error('native_tool_contribution_conflict');
   }
 
   get capabilities(): string[] {
     return this.closed ? [] : this.tools.map((tool) => tool.id);
+  }
+  /** Owner preparation only: bind plugin tools before sealing run inventory. */
+  bindContributions(contributions: readonly NativeAgentToolContribution[]): void {
+    if (this.closed || this.contributionsBound || this.dispatchStarted)
+      throw new Error('native_tool_contributions_already_bound');
+    const next = [...this.tools, ...contributions];
+    if (new Set(next.map((tool) => tool.id)).size !== next.length)
+      throw new Error('native_tool_contribution_conflict');
+    this.tools = next;
+    this.contributionsBound = true;
   }
   /** Trusted composition seam; never exposed to model arguments or HTTP. */
   bindSessionCapabilities(resolve: () => NativeSessionCapabilities | null): void {
@@ -1612,6 +1631,7 @@ export class NativeAgentTools implements ExecutionTarget {
     dispatch?: { readonly callId: string }
   ): Promise<Record<string, unknown>> {
     if (this.closed) throw new Error('native_tool_owner_closed');
+    this.dispatchStarted = true;
     const tool = this.tools.find((candidate) => candidate.id === id);
     if (!tool) throw new Error(`native_tool_not_found:${id}`);
     const current = await this.options.store.getRun(run.id);
@@ -1648,6 +1668,7 @@ export class NativeAgentTools implements ExecutionTarget {
   }
 
   execute(command: ExecutionCommand, runtime?: ExecutionRuntimeContext): Promise<ExecutionReceipt> {
+    this.dispatchStarted = true;
     const controller = new AbortController();
     this.controllers.add(controller);
     const signal = runtime?.signal

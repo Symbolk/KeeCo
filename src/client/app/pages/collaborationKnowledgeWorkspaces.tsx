@@ -79,7 +79,7 @@ function toggleCollaborationPlugin(
   return normalizeCombination({ collaborationPluginIds, agentOverrides });
 }
 
-/** 协作资料：引用与上传材料的统一资料库视图。 */
+/** 会话资料：引用与上传材料的统一资料库视图。 */
 export function CollaborationMaterialWorkspace({
   items,
   onOpen
@@ -93,7 +93,7 @@ export function CollaborationMaterialWorkspace({
   allowExternal?: boolean;
 }) {
   return (
-    <section className="collaboration-material-workspace" aria-label="协作资料">
+    <section className="collaboration-material-workspace" aria-label="会话资料">
       <ReferenceFilesBrowser label="资料" items={items} onOpen={(item) => onOpen?.(item)} />
     </section>
   );
@@ -173,13 +173,13 @@ export function CollaborationAbilityWorkspace({
   return (
     <section
       className="collaboration-member-workspace collaboration-ability-workspace"
-      aria-label="协作能力"
+      aria-label="会话能力"
     >
       <div className="collaboration-workspace-content">
         <header className="collaboration-workspace-intro">
           <Puzzle size={40} aria-hidden />
           <div>
-            <h2>让协作更有能力</h2>
+            <h2>为任务选择工具与能力</h2>
             <p>按需使用智能体、技能、工具和工作流，一起完成更复杂的任务。</p>
           </div>
           <div className="ability-banner-controls">
@@ -207,7 +207,7 @@ export function CollaborationAbilityWorkspace({
             title="已启用"
             value={items.filter((item) => enabledIds.has(item.id)).length}
           >
-            当前协作可用
+            当前会话可用
           </StatCard>
           <StatCard icon={<FolderOpen size={17} />} tone="warning" title="就绪" value={readyCount}>
             配置完成，可以使用
@@ -345,7 +345,7 @@ export function CollaborationAbilityWorkspace({
                         </strong>
                         <small>
                           {items.length === 0
-                            ? '能力目录加载完成后，可在这里为协作启用工具'
+                            ? '能力目录加载完成后，可在这里启用任务所需的工具'
                             : '调整分类或搜索关键词后再试'}
                         </small>
                       </span>
@@ -360,7 +360,7 @@ export function CollaborationAbilityWorkspace({
                     <header>
                       <div>
                         <strong>推荐能力</strong>
-                        <small>根据当前协作可立即启用</small>
+                        <small>可在当前会话中启用</small>
                       </div>
                     </header>
                     <div className="collaboration-catalog-list" data-layout={layout}>
@@ -399,7 +399,7 @@ export function CollaborationAbilityWorkspace({
                   <div
                     className="collaboration-catalog-list"
                     data-layout={layout}
-                    aria-label="协作能力列表"
+                    aria-label="可用能力列表"
                   >
                     {filtered.map((item) => {
                       const enabled = enabledIds.has(item.id);
@@ -456,7 +456,7 @@ export function CollaborationAbilityWorkspace({
               disabled={!enabledIds.has(detail.id) && !detail.selectable}
               onClick={() => toggle(detail)}
             >
-              {enabledIds.has(detail.id) ? '停用' : '在当前协作中使用'}
+              {enabledIds.has(detail.id) ? '停用' : '在当前会话中使用'}
             </button>
           ) : null
         }
@@ -488,7 +488,7 @@ export function CollaborationAbilityWorkspace({
                       <section className="collaboration-member-drawer-card" aria-label="能力介绍">
                         <h4>能力介绍</h4>
                         <p className="collaboration-member-drawer-memory-text">
-                          {detail.summary || '为协作提供可扩展的专业能力。'}
+                          {detail.summary || '为任务提供专业工具与能力。'}
                         </p>
                         <div className="collaboration-member-drawer-tags">
                           <span className="collaboration-member-tag">
@@ -547,7 +547,7 @@ export function CollaborationAbilityWorkspace({
                                     )[surface] || '内容输出',
                                   description: '插件支持的内容输出形式',
                                   icon: <Puzzle size={20} aria-hidden />,
-                                  source: detail.providerName || '协作能力',
+                                  source: detail.providerName || '会话能力',
                                   tags: ['输出形式']
                                 }}
                               />
@@ -564,7 +564,7 @@ export function CollaborationAbilityWorkspace({
                   children: pluginSupportsConfiguration(detail) ? (
                     <div className="collaboration-member-drawer-sections">
                       <p className="collaboration-member-drawer-note">
-                        个人配置仅供你使用，不影响其他协作者。
+                        个人配置仅供你使用，不影响其他成员的配置。
                       </p>
                       <button
                         type="button"
@@ -575,7 +575,7 @@ export function CollaborationAbilityWorkspace({
                       </button>
                     </div>
                   ) : (
-                    <Empty description="此能力无需额外配置，启用后即可在协作中使用。" />
+                    <Empty description="此能力无需额外配置，启用后即可在当前会话中使用。" />
                   )
                 }
               ]}

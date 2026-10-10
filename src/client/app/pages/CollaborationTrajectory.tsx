@@ -21,14 +21,14 @@ export function CollaborationTrajectory({
 }) {
   const unique = [...new Map(runs.map((run) => [run.runId, run])).values()];
   return (
-    <section className="collaboration-trajectory" aria-label="协作过程" data-surface="trajectory">
+    <section className="collaboration-trajectory" aria-label="任务执行过程" data-surface="trajectory">
       <header className="collaboration-trajectory__header">
         <div>
           <span className="collaboration-trajectory__eyebrow">执行轨迹</span>
           <h2>对话过程</h2>
           <p>按消息、智能体与调用发生的顺序查看；结果仍以实际回执为准。</p>
         </div>
-        <nav aria-label="协作资源" className="collaboration-trajectory__resources">
+        <nav aria-label="会话资源" className="collaboration-trajectory__resources">
           <button type="button" onClick={() => onOpen('matters')}>
             <ListChecks size={14} aria-hidden />
             事项
@@ -109,7 +109,7 @@ export function CollaborationTrajectory({
                       </li>
                     );
                   const step = run.steps.find((item) => item.id === message.stepId);
-                  const author = step?.agentName || '协作主持';
+                  const author = step?.agentName || '主助手';
                   const active =
                     !message.result &&
                     !message.statusOnly &&
@@ -202,7 +202,7 @@ export function CollaborationTrajectory({
           );
         })
       ) : (
-        <p className="collaboration-trajectory__empty">本协作还没有可展示的过程。</p>
+        <p className="collaboration-trajectory__empty">当前会话还没有可展示的执行记录。</p>
       )}
     </section>
   );

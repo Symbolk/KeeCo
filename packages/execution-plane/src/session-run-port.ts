@@ -130,6 +130,12 @@ export function createAgentRunSessionExecutionPort(options: {
   runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'reserveChildBudget'>;
   workspaceId: string;
   nativeTools: readonly string[];
+  /** Fresh host-owned facts for this conversation; never model-supplied instructions. */
+  sessionNotices?: (principal: ExecutionPrincipal, sessionId: string) => Promise<readonly string[]>;
+  commands?: {
+    resolve(principal: ExecutionPrincipal, text: string, sessionId?: string): Promise<unknown | null>;
+    accept(principal: ExecutionPrincipal, sessionId: string, source: { inputId: string; inputSeq: number; text: string }, binding: unknown): Promise<string>;
+  };
   debugQuota?: DebugRunQuota;
   steer?: SteerDeliveryPort;
   messages?: Pick<
@@ -230,6 +236,16 @@ export function createAgentRunSessionExecutionPort(options: {
       if (input.actor.type !== 'human' && input.skills?.length)
         return { ok: false, reason: 'service_execution_grant_required' };
       const principal = principalOf(input.actor);
+      let commandBinding: unknown = null;
+      try {
+        commandBinding = input.actor.type === 'human' && options.commands
+          ? await options.commands.resolve(principal, input.prompt, input.sessionId) : null;
+      } catch (error) {
+        return { ok: false, reason: (error as { code?: string }).code ?? 'session_command_unavailable' };
+      }
+      if (commandBinding && input.kind === 'steer') return { ok: false, reason: 'session_command_requires_next_turn' };
+      if (commandBinding && (input.agentId || input.agentDebug || input.agents?.length))
+        return { ok: false, reason: 'session_command_requires_default_assistant' };
       let documentReferences: SessionDocumentReference[] = [];
       if (input.documentReferences?.length) {
         if (
@@ -542,6 +558,7 @@ export function createAgentRunSessionExecutionPort(options: {
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
       return {
         ok: true,
+        ...(commandBinding ? { commandBinding } : {}),
         ...(agentDebug && !inherited?.agentDebug
           ? { debugRunLimit: options.debugQuota?.maxConcurrentDebugRuns ?? 2 }
           : {}),
@@ -688,6 +705,20 @@ export function createAgentRunSessionExecutionPort(options: {
                 planRunIds
               });
         const sections = [...built.sections];
+        const commandBinding = (accepted?.authorityCeiling as { commandBinding?: unknown } | undefined)?.commandBinding;
+        if (commandBinding && accepted?.actorType === 'human' && input.runRole !== 'child') {
+          if (!options.commands || principal.subject.kind !== 'user' || accepted.actorId !== principal.subject.id)
+            return { outcome: 'refused', reason: 'session_command_authority_unavailable' };
+          const text = await options.commands.accept(principal, session.id,
+            { inputId: accepted.id, inputSeq: accepted.inputSeq, text: input.prompt }, commandBinding);
+          sections.push({ role: 'notice', text, inputId: accepted.id, sourceItemId: null,
+            runId: null, adoptedByRequest: null, seq: 0 });
+        }
+        if (input.runRole !== 'child' && options.sessionNotices) {
+          for (const text of await options.sessionNotices(principal, session.id))
+            sections.push({ role: 'notice', text, inputId: null, sourceItemId: null,
+              runId: null, adoptedByRequest: null, seq: 0 });
+        }
         if (input.runRole === 'child')
           sections.push({
             role: 'notice',

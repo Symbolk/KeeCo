@@ -51,7 +51,7 @@ function validInstruction(value: string): string {
   return content;
 }
 
-function checkOutput(output: string, check: AkoCheck): boolean {
+export function checkOutput(output: string, check: AkoCheck): boolean {
   switch (check.kind) {
     case 'exact':
       return output.trim() === check.value.trim();

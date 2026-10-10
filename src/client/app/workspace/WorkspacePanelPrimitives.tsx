@@ -7,7 +7,7 @@ export function QueryMessage({
   loading,
   error,
   empty,
-  emptyDescription = '从一次协作开始，积累你的工作空间。',
+  emptyDescription = '开始一个任务，文件与成果会保存在工作空间中。',
   children,
   count,
   retry

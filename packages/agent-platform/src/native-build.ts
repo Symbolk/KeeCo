@@ -335,6 +335,27 @@ export class NativeAgentBuildService {
     });
   }
 
+  /** Read the exact prior operation without constructing or moving a draft. */
+  async findConstruction(
+    actor: { tenantId: string; userId: string },
+    input: { agentId: string; idempotencyKey: string }
+  ) {
+    const agent = await this.store.getAgent(actor.tenantId, input.agentId);
+    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (!(await this.authorize(actor, agent)))
+      throw new AgentPlatformError('native_build_forbidden', 'agent authoring permission required');
+    const run = await this.store.findConstructionRunByIdempotencyKey(
+      actor.tenantId,
+      input.idempotencyKey
+    );
+    if (run && (run.agentId !== input.agentId || run.createdBy !== actor.userId))
+      throw new AgentPlatformError(
+        'agent_binding_drift',
+        'construction does not belong to this actor and agent'
+      );
+    return run;
+  }
+
   async construct(
     actor: { tenantId: string; userId: string },
     input: { agentId: string; expectedDraftVersion: number; idempotencyKey: string }

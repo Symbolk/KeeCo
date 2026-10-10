@@ -77,29 +77,29 @@
   border-radius: 10px;
 }
 
-.collaboration-member-workspace[aria-label='协作资料'] .collaboration-member-invite,
-.collaboration-member-workspace[aria-label='协作能力'] .collaboration-member-invite,
-.collaboration-member-workspace[aria-label='协作记忆'] .collaboration-member-invite {
+.collaboration-member-workspace[aria-label='会话资料'] .collaboration-member-invite,
+.collaboration-member-workspace[aria-label='会话能力'] .collaboration-member-invite,
+.collaboration-member-workspace[aria-label='会话记忆'] .collaboration-member-invite {
   display: none;
 }
 
 @container (max-width: 620px) {
-  .collaboration-member-workspace[aria-label='协作资料']
+  .collaboration-member-workspace[aria-label='会话资料']
     .collaboration-member-table
     th:nth-child(4),
-  .collaboration-member-workspace[aria-label='协作资料']
+  .collaboration-member-workspace[aria-label='会话资料']
     .collaboration-member-table
     td:nth-child(4),
-  .collaboration-member-workspace[aria-label='协作资料']
+  .collaboration-member-workspace[aria-label='会话资料']
     .collaboration-member-table
     th:nth-child(5),
-  .collaboration-member-workspace[aria-label='协作资料']
+  .collaboration-member-workspace[aria-label='会话资料']
     .collaboration-member-table
     td:nth-child(5),
-  .collaboration-member-workspace[aria-label='协作能力']
+  .collaboration-member-workspace[aria-label='会话能力']
     .collaboration-member-table
     th:nth-child(3),
-  .collaboration-member-workspace[aria-label='协作能力']
+  .collaboration-member-workspace[aria-label='会话能力']
     .collaboration-member-table
     td:nth-child(3) {
     display: none;

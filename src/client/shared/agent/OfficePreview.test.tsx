@@ -575,7 +575,7 @@ it('keeps annotation authoring on the selected object and only hands notes to AI
   const title = screen.getByRole('button', { name: '选择 Title' });
   fireEvent.click(title);
   fireEvent.click(screen.getByRole('button', { name: '给 Title 添加批注' }));
-  const annotationPanel = await screen.findByRole('region', { name: '批注协作' });
+  const annotationPanel = await screen.findByRole('region', { name: '文档批注' });
   fireEvent.change(within(annotationPanel).getByRole('textbox', { name: '批注内容' }), {
     target: { value: '标题改短一些，保留绿色。' }
   });
@@ -585,7 +585,7 @@ it('keeps annotation authoring on the selected object and only hands notes to AI
   expect(screen.getByTestId('requested-annotations').textContent).toBe('');
   fireEvent.click(within(annotationPanel).getByRole('button', { name: '关闭批注' }));
   fireEvent.click(bubble);
-  const reopened = await screen.findByRole('region', { name: '批注协作' });
+  const reopened = await screen.findByRole('region', { name: '文档批注' });
   expect(reopened.textContent).toContain('标题改短一些，保留绿色。');
   expect(screen.getByTestId('requested-annotations').textContent).toBe('');
   fireEvent.click(within(reopened).getByRole('button', { name: /编辑批注：标题改短一些/ }));
@@ -1255,7 +1255,7 @@ it('rejects a proposal without changing the document or resolving the source ann
   await screen.findByRole('img', { name: /^第 / });
   fireEvent.click(screen.getByRole('button', { name: '选择 Title' }));
   fireEvent.click(screen.getByRole('button', { name: '给 Title 添加批注' }));
-  const annotationPanel = await screen.findByRole('region', { name: '批注协作' });
+  const annotationPanel = await screen.findByRole('region', { name: '文档批注' });
   fireEvent.change(within(annotationPanel).getByRole('textbox', { name: '批注内容' }), {
     target: { value: '标题更简洁' }
   });
@@ -1519,7 +1519,7 @@ it('keeps a comment open when it was edited after the AI submission snapshot', a
   await screen.findByRole('img', { name: '第 1 页：封面' });
   fireEvent.click(screen.getByRole('button', { name: 'submit note' }));
   fireEvent.click(screen.getByRole('button', { name: /批注 Title 1 条，AI 修改待核对/ }));
-  const panel = await screen.findByRole('region', { name: '批注协作' });
+  const panel = await screen.findByRole('region', { name: '文档批注' });
   fireEvent.click(within(panel).getByRole('button', { name: '编辑批注：标题改短' }));
   fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
     target: { value: '标题改成十个字，并保留颜色' }
@@ -1587,7 +1587,7 @@ it('lets a human rebind a stale annotation to the current object instead of losi
   fireEvent.click(screen.getByRole('button', { name: 'open' }));
   await screen.findByRole('img', { name: /^第 / });
   fireEvent.click(screen.getByRole('button', { name: '批注 Title 1 条' }));
-  const panel = await screen.findByRole('region', { name: '批注协作' });
+  const panel = await screen.findByRole('region', { name: '文档批注' });
   expect(panel.textContent).toContain('文档已更新，可重新关联后继续使用');
   fireEvent.click(within(panel).getByRole('button', { name: '重新关联' }));
   await waitFor(() => expect(panel.textContent).not.toContain('文档已更新'));

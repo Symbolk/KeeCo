@@ -16,25 +16,35 @@ export function AccountWorkContexts() {
     retry: false
   });
   return (
-    <section className="tlaic-appearance-row-panel" aria-label="工作身份">
-      <div className="app-settings-row">
-        <div className="app-settings-row-title">
-          <strong>工作身份</strong>
-          <small>当前账号已关联的个人、企业、团队与平台身份</small>
-        </div>
+    <section className="settings-detail-section" aria-label="工作身份">
+      <div className="settings-detail-heading">
+        <h3>工作身份</h3>
       </div>
-      {user && contexts.data && !contexts.data.contexts.some((context) => context.id === user.id && context.kind === 'personal') ? <PersonalSpaceEntry /> : null}
-      {contexts.isLoading ? <p role="status">正在读取工作身份…</p> : null}
-      {contexts.isError ? <p role="alert">工作身份读取失败，请稍后重试。</p> : null}
+      <p className="settings-detail-help">查看当前账号关联的个人空间及组织身份。</p>
+      {user &&
+      contexts.data &&
+      !contexts.data.contexts.some(
+        (context) => context.id === user.id && context.kind === 'personal'
+      ) ? (
+        <PersonalSpaceEntry />
+      ) : null}
+      {contexts.isLoading ? (
+        <p className="settings-detail-help" role="status">
+          正在读取工作身份…
+        </p>
+      ) : null}
+      {contexts.isError ? (
+        <p className="settings-detail-help" role="alert">
+          工作身份读取失败，请稍后重试。
+        </p>
+      ) : null}
       {contexts.data?.contexts.map((context) => (
         <div className="app-settings-row" key={context.id}>
           <div className="app-settings-row-title">
             <strong>{context.name}</strong>
-            <small>
-              {kindLabels[context.kind]} · {context.tenantId}
-            </small>
+            <small>{kindLabels[context.kind]}</small>
           </div>
-          <span className="app-settings-row-value">
+          <span className="settings-status">
             {context.id === user?.id ? '当前身份' : stateLabels[context.state]}
           </span>
         </div>

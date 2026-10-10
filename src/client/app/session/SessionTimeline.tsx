@@ -40,7 +40,6 @@ import SessionMessageText from './SessionMessageText';
 import { SessionAttachment } from './SessionAttachment';
 import { ArtifactCard } from './ArtifactCard';
 import { SessionResourceName } from './SessionResourceName';
-import { resourceVersionLabel } from './artifactPayload';
 import { useStreamReveal } from './useStreamReveal';
 import { orderedItems, previewText, previewPhase, type SessionViewState } from './sessionReducer';
 import { resolveBrandingAsset, useBranding } from '../../shared/branding';
@@ -524,7 +523,7 @@ function AgentTurn({
       {answer}
       {turn.surfaces.map(renderEntry)}
       {turn.files.length ? (
-        <div className="sess-turn-files" aria-label="本轮产物">
+        <div className="sess-turn-files" aria-label="本轮文件">
           {turn.files.map(renderEntry)}
         </div>
       ) : null}
@@ -1086,10 +1085,7 @@ export default function SessionTimeline({
             aria-label="交付"
           >
             <div className="sess-activity-head">
-              <span className="sess-activity-summary">
-                交付 · {statusLabel} · {(payload.items ?? []).length} 项内容 ·{' '}
-                {(payload.targets ?? []).length} 个目标
-              </span>
+              <span className="sess-activity-summary">交付 · {statusLabel}</span>
             </div>
             {(payload.items ?? []).length ? (
               <ul className="sess-delivery-items">
@@ -1099,8 +1095,7 @@ export default function SessionTimeline({
                       sessionId={item.sessionId}
                       resourceId={entry.resourceId}
                       versionRef={entry.versionRef}
-                    />{' '}
-                    · {resourceVersionLabel(entry.versionRef)}
+                    />
                   </li>
                 ))}
               </ul>

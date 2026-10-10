@@ -51,7 +51,7 @@ describe('collaborationWorkspaceSearch', () => {
     expect(sections.map((section) => section.label)).toEqual([
       '用户消息',
       '智能体消息',
-      '协作者',
+      '参与者',
       '产物',
       '记忆'
     ]);

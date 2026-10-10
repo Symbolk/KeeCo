@@ -111,6 +111,7 @@ interface WorkspaceValue {
   focusOfficeProposalChange: (proposalId: string, changeKey: string) => void;
 }
 export interface OfficePreviewResize {
+  edge?: 'left' | 'right';
   width: number;
   min: number;
   max: number;
@@ -734,6 +735,7 @@ export function OfficePreviewDock({
       {resize ? (
         <div
           className="office-preview-resizer"
+          data-edge={resize.edge}
           role="separator"
           tabIndex={0}
           aria-label="调整文档预览宽度"
@@ -741,7 +743,7 @@ export function OfficePreviewDock({
           aria-valuenow={resize.width}
           aria-valuemin={resize.min}
           aria-valuemax={resize.max}
-          title="拖动调整宽度；双击恢复文档优先布局"
+          title="拖动调整宽度；双击恢复默认布局"
           onPointerDown={(event) => {
             if (event.button !== 0) return;
             event.preventDefault();
@@ -754,7 +756,11 @@ export function OfficePreviewDock({
             resize.onResize(
               Math.max(
                 resize.min,
-                Math.min(resize.max, drag.current.width + event.clientX - drag.current.x)
+                Math.min(
+                  resize.max,
+                  drag.current.width +
+                    (event.clientX - drag.current.x) * (resize.edge === 'left' ? -1 : 1)
+                )
               )
             );
           }}
@@ -774,7 +780,7 @@ export function OfficePreviewDock({
           }}
           onDoubleClick={resize.onReset}
           onKeyDown={(event) => {
-            const step = event.shiftKey ? 80 : 24;
+            const step = (event.shiftKey ? 80 : 24) * (resize.edge === 'left' ? -1 : 1);
             const next =
               event.key === 'ArrowRight'
                 ? resize.width + step
@@ -1034,6 +1040,7 @@ export function OfficePreviewSurface({
   return (
     <OfficeDocumentEditor
       {...props}
+      hideVersionInfo={Boolean(workspace)}
       onDocumentReady={workspace?.setResolvedDocumentId}
       onSelection={workspace?.setSelection}
       onRequestAgentEdit={agentEditing ? workspace?.requestAgentEdit : undefined}

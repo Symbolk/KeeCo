@@ -351,16 +351,16 @@ export const NODE_FORM_PROFILES: Record<WorkflowNativeNodeKind, NodeFormProfile>
   },
   AgentCall: {
     signature: 'agent-delegation',
-    summary: '智能体协作',
+    summary: '调用智能体',
     configTitle: '选择智能体',
-    configMeta: '协作执行',
+    configMeta: '委派任务',
     inputTitle: '任务输入',
     outputTitle: '调用结果',
     failurePolicy: true
   },
   SubWorkflow: {
     signature: 'workflow-delegation',
-    summary: '子工作流协作',
+    summary: '调用子工作流',
     configTitle: '选择工作流',
     configMeta: '同步等待',
     inputTitle: '子流程输入',

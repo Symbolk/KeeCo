@@ -59,8 +59,8 @@ export function CollaborationPluginModal({
             <Plug size={19} aria-hidden />
           </span>
           <span>
-            <strong>本次协作的插件</strong>
-            <small>管理本轮协作的工具与能力</small>
+            <strong>当前任务的插件</strong>
+            <small>管理本轮执行使用的工具与能力</small>
           </span>
         </div>
       }
@@ -264,7 +264,7 @@ export function CollaborationPluginPanel({
       {groups.length ? (
         <aside hidden={Boolean(detailPlugin)} className="plugin-combination-scope-panel is-runtime">
           <header>
-            <span>协作智能体</span>
+            <span>执行任务的智能体</span>
           </header>
           <AgentPicker
             groups={groups}
@@ -497,7 +497,7 @@ function AgentPicker({
 }) {
   return (
     <section className="collaboration-plugin-picker">
-      <div className="tm-option-switch" role="tablist" aria-label="协作智能体">
+      <div className="tm-option-switch" role="tablist" aria-label="执行任务的智能体">
         {groups.map((group, index) => (
           <button
             key={group.stepId}

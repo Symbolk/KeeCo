@@ -513,7 +513,7 @@ export function availabilityLabel(status: PluginAvailability) {
 }
 
 export function assemblyClassLabel(assemblyClass: PluginAssemblyClass) {
-  return assemblyClass === 'structural' ? '开始前装配' : '协作中可插拔';
+  return assemblyClass === 'structural' ? '开始前装配' : '运行时可调整';
 }
 
 export function abilityLabel(value: string) {

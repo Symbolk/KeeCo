@@ -42,6 +42,14 @@
     "zod": "4.6.5",
     "@keeco/harness": "0.1.0",
     "@keeco/cordis": "0.1.0",
-    "@keeco/cordis-plugin-loader": "0.1.0"
+    "@keeco/cordis-plugin-loader": "0.1.0",
+    "@keeco/creator-runtime": "0.1.0",
+    "@modelcontextprotocol/server": "2.0.0",
+    "@keeco/agent-creator": "0.1.0",
+    "@keeco/skill-creator": "0.1.0",
+    "@keeco/plugins": "0.1.0",
+    "@keeco/optimization-runtime": "0.1.0",
+    "@keeco/skill-optimizer": "0.1.0",
+    "@keeco/agent-optimizer": "0.1.0"
   }
 }

@@ -46,7 +46,7 @@ export function RuntimeConfigSection({
       {showA2A ? (
         <div className="agent-runtime-row">
           <div className="agent-runtime-row-copy">
-            <strong>A2A 智能体协作</strong>
+            <strong>A2A 智能体调用</strong>
           </div>
           <Form.Item name="a2a" valuePropName="checked" className="agent-runtime-sandbox-item">
             <Switch

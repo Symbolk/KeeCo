@@ -25,8 +25,8 @@ const catalogItems: ExecutionPluginCatalogItemView[] = [
     id: 'plugin-memory',
     contract: 'harness.memory.v1',
     category: 'memory',
-    name: '协作记忆',
-    summary: '读取协作记忆',
+    name: '会话记忆',
+    summary: '读取会话记忆',
     providerName: '记忆中心',
     icon: 'brain',
     availability: 'ready',
@@ -171,8 +171,8 @@ describe('CollaborationPluginWorkspace', () => {
       </AntApp>
     );
 
-    expect(screen.queryByRole('dialog', { name: /本次协作的插件/ })).toBeNull();
-    expect(screen.getByRole('region', { name: '协作插件' })).toBeTruthy();
+    expect(screen.queryByRole('dialog', { name: /当前任务的插件/ })).toBeNull();
+    expect(screen.getByRole('region', { name: '会话插件' })).toBeTruthy();
     expect(screen.getByRole('option', { name: '已选 1' })).toBeTruthy();
     expect(screen.getByRole('option', { name: '全部插件 2' })).toBeTruthy();
 

@@ -34,8 +34,8 @@ const catalogItems: ExecutionPluginCatalogItemView[] = [
     id: 'plugin-memory',
     contract: 'harness.memory.v1',
     category: 'memory',
-    name: '协作记忆',
-    summary: '读取协作记忆',
+    name: '会话记忆',
+    summary: '读取会话记忆',
     providerName: '记忆中心',
     icon: 'brain',
     availability: 'ready',
@@ -166,7 +166,7 @@ describe('CollaborationAbilityWorkspace', () => {
       </AntApp>
     );
 
-    expect(screen.getByLabelText('协作能力列表')).toBeTruthy();
+    expect(screen.getByLabelText('可用能力列表')).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: '启用' })[0]);
     expect(onChange).toHaveBeenCalledWith({
       collaborationPluginIds: ['plugin-memory', 'plugin-search'],
@@ -174,7 +174,7 @@ describe('CollaborationAbilityWorkspace', () => {
     });
 
     fireEvent.click(
-      within(screen.getByLabelText('协作能力列表')).getByRole('link', {
+      within(screen.getByLabelText('可用能力列表')).getByRole('link', {
         name: '查看能力 联网检索'
       })
     );

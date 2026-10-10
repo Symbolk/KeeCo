@@ -68,7 +68,7 @@ export default function MattersPage() {
         </div>
         <Link className="matters-start-link" to="/agent">
           <SquarePen size={15} aria-hidden />
-          发起协作
+          开始任务
         </Link>
       </WindowToolbar>
 

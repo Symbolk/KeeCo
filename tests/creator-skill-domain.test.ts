@@ -1,0 +1,246 @@
+import { describe, expect, it } from 'vitest';
+import { Client } from '@modelcontextprotocol/client';
+import { InMemoryTransport } from '@modelcontextprotocol/server';
+import { newEntityId } from '@keeco/ids';
+import {
+  InMemorySkillStore,
+  SkillService,
+  SkillPublicationService,
+  type SkillPublicationRevision
+} from '@keeco/skills';
+import {
+  CreatorRegistry,
+  CreatorService,
+  MemoryCreatorStore,
+  creatorDigest,
+  type CreatorActor,
+  type CreatorJob,
+  type CreatorTestEvidence
+} from '@keeco/creator-runtime';
+import { skillCreatorContribution } from '@keeco/skill-creator';
+import { createCreatorSkillDomain } from '../packages/development-runtime/skill-creator/src/domain.js';
+import { createCreatorMcpServer } from '../packages/execution-plane/src/creator-tools.js';
+
+function setup() {
+  const actor: CreatorActor = {
+    tenantId: newEntityId(),
+    userId: newEntityId(),
+    sessionId: newEntityId()
+  };
+  const skills = new SkillService(new InMemorySkillStore());
+  const rows = new Map<string, SkillPublicationRevision>();
+  const publications = new SkillPublicationService(skills, {
+    async save(row) {
+      rows.set(`${row.tenantId}:${row.revisionDigest}`, structuredClone(row));
+    },
+    async read(tenantId, digest) {
+      return rows.get(`${tenantId}:${digest}`) ?? null;
+    }
+  });
+  const registry = new CreatorRegistry();
+  registry.register(skillCreatorContribution());
+  const tests: CreatorTestEvidence[] = [];
+  let authorized = true;
+  const authorize = async (who: CreatorActor) => {
+    if (
+      !authorized ||
+      who.tenantId !== actor.tenantId ||
+      who.userId !== actor.userId ||
+      who.sessionId !== actor.sessionId
+    )
+      throw new Error('not authorized');
+  };
+  const domain = createCreatorSkillDomain({
+    skills,
+    publications,
+    authorize,
+    async model() {
+      return { identifier: 'fixture-model', revisionDigest: creatorDigest('fixture-model') };
+    },
+    async test({ candidate, examples }) {
+      // Domain contract test. Browser acceptance supplies the real execution port.
+      const evidence: CreatorTestEvidence = {
+        id: newEntityId(),
+        executionId: newEntityId(),
+        candidateDigest: candidate.digest,
+        examplesDigest: creatorDigest(examples),
+        passed: true,
+        results: examples.map((entry) => ({
+          input: entry.input,
+          output: '100%',
+          passed: true,
+          detail: 'fixture'
+        }))
+      };
+      tests.push(evidence);
+      return evidence;
+    }
+  });
+  const service = new CreatorService({
+    registry,
+    store: new MemoryCreatorStore(),
+    domains: { skill: domain, agent: domain },
+    authorize
+  });
+  const input = {
+    name: '销售分析',
+    description: '计算销售增长率',
+    instruction: '从已知数字计算增长率，不编造数据。',
+    examples: [{ input: '本周 10，上周 5', expectation: '100%' }]
+  };
+  return {
+    actor,
+    skills,
+    publications,
+    registry,
+    service,
+    domain,
+    tests,
+    input,
+    revoke: () => {
+      authorized = false;
+    }
+  };
+}
+
+describe('Skill Creator domain and MCP integration', () => {
+  it('freezes bounded reference snapshots in the tested and published Skill bytes', async () => {
+    const f = setup();
+    const references = [{ title: '口径说明', content: '销售增长率以不含税收入计算。' }];
+    const job = await f.service.create(
+      f.actor,
+      'skill-creator',
+      { ...f.input, references },
+      'references'
+    );
+    const tested = await f.service.test(f.actor, job.id, job.version);
+    const bytes = tested.artifacts[0]!.candidate!.snapshot['instruction'];
+    expect(bytes).toContain(JSON.stringify(references));
+    const prepared = await f.service.prepare(f.actor, job.id, tested.version);
+    const published = await f.service.decide(f.actor, {
+      jobId: job.id,
+      confirmationId: prepared.confirmation!.id,
+      digest: prepared.confirmation!.digest,
+      decision: 'publish',
+      source: { kind: 'button', id: newEntityId() }
+    });
+    expect(
+      (
+        await f.skills.readInstruction(
+          f.actor.tenantId,
+          published.artifacts[0]!.publication!.revisionId
+        )
+      ).text
+    ).toBe(bytes);
+    await expect(
+      f.service.create(
+        f.actor,
+        'skill-creator',
+        { ...f.input, references: [{ title: 'too large', content: 'x'.repeat(8001) }] },
+        'oversized'
+      )
+    ).rejects.toThrow();
+  });
+  it('uses real Skill records and immutable publications, preserving exact candidate bytes', async () => {
+    const f = setup();
+    const draft = await f.service.create(f.actor, 'skill-creator', f.input, 'one');
+    const reference = draft.artifacts[0]!.draft;
+    expect(
+      (await f.skills.getSkill(f.actor.tenantId, { id: reference.entityId })).latestRevisionId
+    ).toBeNull();
+    const tested = await f.service.test(f.actor, draft.id, draft.version);
+    const prepared = await f.service.prepare(f.actor, draft.id, tested.version);
+    expect(await f.skills.listRevisions(f.actor.tenantId, reference.entityId)).toHaveLength(0);
+    const result = await f.service.decide(f.actor, {
+      jobId: draft.id,
+      confirmationId: prepared.confirmation!.id,
+      digest: prepared.confirmation!.digest,
+      decision: 'publish',
+      source: { kind: 'button', id: newEntityId() }
+    });
+    expect(result.state).toBe('published');
+    const publication = result.artifacts[0]!.publication!;
+    expect((await f.publications.resolve(f.actor.tenantId, publication.digest)).revisionId).toBe(
+      publication.revisionId
+    );
+    expect((await f.skills.readInstruction(f.actor.tenantId, publication.revisionId)).text).toBe(
+      f.input.instruction
+    );
+    expect(await f.skills.listRevisions(f.actor.tenantId, reference.entityId)).toHaveLength(1);
+  });
+
+  it('blocks a reviewed candidate after an out-of-band draft edit', async () => {
+    const f = setup();
+    const job = await f.service.create(f.actor, 'skill-creator', f.input, 'one');
+    const tested = await f.service.test(f.actor, job.id, job.version);
+    const prepared = await f.service.prepare(f.actor, job.id, tested.version);
+    const artifact = job.artifacts[0]!;
+    const draft = (await f.skills.getDraft(
+      f.actor.tenantId,
+      artifact.draft.entityId,
+      f.actor.userId
+    ))!;
+    await f.skills.putSessionDraft({
+      ...draft,
+      sessionId: f.actor.sessionId,
+      expectedContentDigest: draft.contentDigest,
+      content: 'modified after review'
+    });
+    await expect(
+      f.service.decide(f.actor, {
+        jobId: job.id,
+        confirmationId: prepared.confirmation!.id,
+        digest: prepared.confirmation!.digest,
+        decision: 'publish',
+        source: { kind: 'button', id: newEntityId() }
+      })
+    ).rejects.toThrow('creator_draft_changed');
+    expect(await f.skills.listRevisions(f.actor.tenantId, artifact.draft.entityId)).toHaveLength(0);
+  });
+
+  it('serves actual MCP discovery and creation without granting model-side confirmation', async () => {
+    const f = setup();
+    const server = createCreatorMcpServer(
+      {
+        registry: f.registry,
+        service: () => f.service,
+        catalog: async () => ({ models: [], skills: [] })
+      },
+      'skill-creator',
+      f.actor
+    );
+    const client = new Client({ name: 'creator-contract-test', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    try {
+      const tools = await client.listTools();
+      expect(tools.tools.map((tool) => tool.name)).toContain('skill_creator_create');
+      expect(tools.tools.some((tool) => /confirm|commit/.test(tool.name))).toBe(false);
+      const result = await client.callTool({
+        name: 'skill_creator_create',
+        arguments: { requestKey: 'rpc', input: f.input }
+      });
+      expect(result.isError).not.toBe(true);
+      const job = (result.structuredContent as unknown as { creation: CreatorJob }).creation;
+      expect(job.state).toBe('draft');
+      expect(
+        await f.skills.listRevisions(f.actor.tenantId, job.artifacts[0]!.draft.entityId)
+      ).toHaveLength(0);
+      const forgery = await client.callTool({
+        name: 'skill_creator_create',
+        arguments: { requestKey: 'forged', input: { ...f.input, ownerUserId: 'other' } }
+      });
+      expect(forgery.isError).toBe(true);
+      f.revoke();
+      const denied = await client.callTool({
+        name: 'skill_creator_read',
+        arguments: { jobId: job.id }
+      });
+      expect(denied.isError).toBe(true);
+    } finally {
+      await client.close();
+      await server.close();
+    }
+  });
+});

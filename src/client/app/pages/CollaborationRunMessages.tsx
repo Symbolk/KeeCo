@@ -407,7 +407,7 @@ export function CollaborationRunMessages({
           ) : null}
         </div>
         {workingSteps.length > 1 ? (
-          <div className="collaboration-parallel-progress" role="group" aria-label="并行协作进展">
+          <div className="collaboration-parallel-progress" role="group" aria-label="并行任务进度">
             <span className="collaboration-parallel-label">
               {workingSteps.length} 位智能体并行处理
             </span>
@@ -889,7 +889,7 @@ function AgentStream({
   return (
     <section
       className={`agent-home-run-message agent-home-agent-message collaboration-run-stream${compactAuthor ? ' collaboration-author-continuation' : ''}${author ? ' collaboration-timeline-message' : ''}${history ? ' agent-home-message-history' : ''}`}
-      aria-label="协作回复"
+      aria-label="助手回复"
       data-surface="message"
       data-agent-message-id={id}
       data-message-author={author?.name}

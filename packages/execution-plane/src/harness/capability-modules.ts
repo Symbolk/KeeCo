@@ -206,6 +206,9 @@ export interface WorkerCapabilityRegistrations {
       target: ExecutionTarget;
       /** US11: the mounted inventory ids, read off the concrete target. */
       capabilities: readonly string[];
+      contribute(
+        tools: readonly import('../native-agent-tools.js').NativeAgentToolContribution[]
+      ): void;
       bind(refs: NativeToolRefs): void;
     };
   };
@@ -341,7 +344,15 @@ export function buildWorkerCapabilityRegistrations(
       const websearchHost = mounted['@keeco/websearch'] as
         { service: WebSearchService } | undefined;
       const nativeToolsHost = mounted['@keeco/execution-plane/native-tools'] as
-        { target: ExecutionTarget & { readonly capabilities: readonly string[] } } | undefined;
+        | {
+            target: ExecutionTarget & {
+              readonly capabilities: readonly string[];
+              bindContributions?: (
+                tools: readonly import('../native-agent-tools.js').NativeAgentToolContribution[]
+              ) => void;
+            };
+          }
+        | undefined;
       return {
         ...(budget !== undefined ? { budget } : {}),
         ...(document !== undefined ? { document } : {}),
@@ -351,7 +362,16 @@ export function buildWorkerCapabilityRegistrations(
           ? {
               nativeTools: {
                 target: nativeToolsHost.target,
-                capabilities: nativeToolsHost.target.capabilities,
+                get capabilities() {
+                  return nativeToolsHost.target.capabilities;
+                },
+                contribute(
+                  tools: readonly import('../native-agent-tools.js').NativeAgentToolContribution[]
+                ) {
+                  if (!nativeToolsHost.target.bindContributions)
+                    throw new Error('creator_tool_owner_binding_unavailable');
+                  nativeToolsHost.target.bindContributions(tools);
+                },
                 bind: bindNativeRefs
               }
             }

@@ -33,7 +33,7 @@ export function CollaborationHistoryGroupMenu({
         }
       }}
     >
-      <button type="button" className={className} aria-label="协作分组" aria-haspopup="menu">
+      <button type="button" className={className} aria-label="会话分组" aria-haspopup="menu">
         <ListFilter size={16} strokeWidth={1.75} aria-hidden />
       </button>
     </Dropdown>

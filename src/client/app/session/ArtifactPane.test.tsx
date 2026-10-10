@@ -67,7 +67,7 @@ describe('ArtifactPane', () => {
     expect(screen.getByRole('heading', { name: 'canvas.html' }).title).toBe(
       'canvas.html · 网页 · 42 B'
     );
-    expect(screen.queryByRole('region', { name: '产物列表' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '文件列表' })).toBeNull();
     expect(readSessionResourceText).toHaveBeenCalledWith(
       'session',
       'document:doc',
@@ -127,7 +127,7 @@ describe('ArtifactPane', () => {
     );
     expect(await screen.findByTitle('网页预览：canvas.html')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'canvas.html' })).toBeTruthy();
-    expect(screen.queryByRole('region', { name: '产物列表' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '文件列表' })).toBeNull();
     expect(screen.queryByRole('group', { name: '版本' })).toBeNull();
     expect(screen.queryByText(/版本/)).toBeNull();
   });
@@ -188,7 +188,7 @@ describe('ArtifactPane', () => {
         artifacts={[artifact('v1'), artifact('v2'), artifact('v1', 'document:slides')]}
       />
     );
-    const list = screen.getByRole('region', { name: '产物列表' });
+    const list = screen.getByRole('region', { name: '文件列表' });
     expect(within(list).getAllByRole('listitem')).toHaveLength(2);
     const workbook = await within(list).findByRole('button', { name: /数据\.xlsx/ });
     expect(workbook.textContent).toContain('表格');
@@ -202,8 +202,8 @@ describe('ArtifactPane', () => {
     await waitFor(() =>
       expect(downloadSessionResource).toHaveBeenCalledWith('session', 'document:doc', 'v2')
     );
-    fireEvent.click(within(detail).getByRole('button', { name: '返回产物列表' }));
-    expect(screen.getByRole('region', { name: '产物列表' })).toBeTruthy();
+    fireEvent.click(within(detail).getByRole('button', { name: '返回文件列表' }));
+    expect(screen.getByRole('region', { name: '文件列表' })).toBeTruthy();
   });
   it('opens an unversioned file request at its latest result', async () => {
     vi.mocked(describeSessionResource).mockImplementation(async (_session, resourceId) => ({
@@ -234,8 +234,8 @@ describe('ArtifactPane', () => {
         onReference={onReference}
       />
     );
-    expect(await screen.findByText(/版本 1 · 历史产物/)).toBeTruthy();
-    await screen.findByText(/历史 Office 产物请下载查看/);
+    expect(screen.queryByText(/版本 1/)).toBeNull();
+    await screen.findByText(/这份文件快照请下载查看/);
     expect(screen.queryByRole('region', { name: '文档编辑器' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '下载' }));
     await waitFor(() =>
@@ -262,7 +262,7 @@ describe('ArtifactPane', () => {
         focus={{ resourceId: 'document:doc', versionRef: 'v1', key: 1 }}
       />
     );
-    expect((await screen.findByRole('alert')).textContent).toContain('所选产物版本当前不可读取');
+    expect((await screen.findByRole('alert')).textContent).toContain('所选文件当前不可读取');
     expect(screen.queryByRole('button', { name: '下载' })).toBeNull();
   });
   it('previews an Office file inline when the document workspace is not open', async () => {
@@ -308,7 +308,7 @@ describe('ArtifactPane', () => {
     vi.mocked(describeSessionResource).mockRejectedValue(new Error('not found'));
     render(<ArtifactPane artifacts={[artifact('v1')]} />);
     expect((await screen.findByRole('alert')).textContent).toBe(
-      '无法读取这份产物，请检查资源权限后重试。'
+      '无法读取这份文件，请检查资源权限后重试。'
     );
     expect(screen.getByRole('heading', { name: '文件' })).toBeTruthy();
     expect(screen.queryByText(/document:doc|artifact:/)).toBeNull();

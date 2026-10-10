@@ -153,6 +153,11 @@ export class AgentAuthoringService {
     return agent;
   }
 
+  /** Read a prior creation without replaying its write. Ownership remains with the caller. */
+  findAgentByCreationKey(tenantId: string, idempotencyKey: string): Promise<AgentRecord | null> {
+    return this.store.findAgentByIdempotencyKey(tenantId, idempotencyKey);
+  }
+
   listAgents(tenantId: string, options: { limit?: number } = {}): Promise<AgentRecord[]> {
     return this.store.listAgents(tenantId, options);
   }

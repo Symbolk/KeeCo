@@ -62,7 +62,7 @@ export function CollaborationOverview({
   const delivered = run?.status === 'succeeded';
   const { artifacts, sources } = collaborationWorkspaceReferences(references);
   return (
-    <div className="collaboration-overview" aria-label="协作概览">
+    <div className="collaboration-overview" aria-label="会话概览">
       {focusItems.some((item) => item.kind === 'approval') ? (
         <section className="collaboration-overview-card is-authorization">
           <header>
@@ -90,9 +90,9 @@ export function CollaborationOverview({
       <section className="collaboration-overview-card">
         <header>
           <button type="button" onClick={onCollaborators}>
-            协作者 <small>（{collaborators.length}）</small>
+            参与者 <small>（{collaborators.length}）</small>
           </button>
-          <button type="button" onClick={onInvite} aria-label="邀请协作者" disabled={!canInvite}>
+          <button type="button" onClick={onInvite} aria-label="邀请成员" disabled={!canInvite}>
             <UserPlus size={13} aria-hidden />
             邀请
           </button>
@@ -115,8 +115,8 @@ export function CollaborationOverview({
                     : person.role === 'owner'
                       ? '发起人'
                       : person.type === 'agent'
-                        ? '智能体协作者'
-                        : '协作成员'}
+                        ? '智能体'
+                        : '会话成员'}
                 </small>
               </span>
             </li>
@@ -124,7 +124,7 @@ export function CollaborationOverview({
         </ul>
         {collaborators.length > 4 ? (
           <button className="collaboration-overview-link" type="button" onClick={onCollaborators}>
-            查看全部协作者 <ChevronRight size={12} aria-hidden />
+            查看全部成员 <ChevronRight size={12} aria-hidden />
           </button>
         ) : null}
       </section>
@@ -256,7 +256,7 @@ export function CollaborationOverview({
                     <FileText size={17} aria-hidden />
                     <span>
                       <strong>{item.title}</strong>
-                      <small>{item.detail || item.summary || '协作产物'}</small>
+                      <small>{item.detail || item.summary || '任务成果'}</small>
                     </span>
                     <ArrowUpRight size={12} aria-hidden />
                   </button>

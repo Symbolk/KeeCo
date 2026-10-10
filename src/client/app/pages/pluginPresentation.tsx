@@ -52,9 +52,9 @@ export function executionPluginCatalogItemData(
     (plugin.availability === 'ready' ? '可用' : '暂不可用');
   return {
     title: plugin.name,
-    description: plugin.summary || '为协作提供工具与能力。',
+    description: plugin.summary || '为任务提供工具与能力。',
     icon: <PluginGlyph plugin={plugin} size={22} />,
-    source: plugin.providerName || '协作能力',
+    source: plugin.providerName || '会话能力',
     status,
     tags: [
       pluginCategoryLabel(plugin),
@@ -112,7 +112,7 @@ export function ExecutionPluginIdentity({
   return (
     <PluginIdentity
       plugin={plugin}
-      summary={plugin.summary || '为协作提供工具与能力。'}
+      summary={plugin.summary || '为任务提供工具与能力。'}
       badges={
         <>
           <PluginContractTag contract={plugin.contract} />

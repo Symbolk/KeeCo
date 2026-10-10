@@ -82,10 +82,10 @@ describe('entry plan protocol', () => {
   it('rejects a reopened plan from a different revision or collaboration', async () => {
     vi.spyOn(CollaborationRuntimeChannel.prototype, 'command').mockResolvedValue(ack(draft()));
     await expect(getEntryPlan({ ...draft().ref, planRevision: 2 })).rejects.toThrow(
-      '入口计划版本或协作范围不匹配'
+      '入口计划版本或目标会话不匹配'
     );
     await expect(getEntryPlan(draft().ref, 'other')).rejects.toThrow(
-      '入口计划版本或协作范围不匹配'
+      '入口计划版本或目标会话不匹配'
     );
   });
 });

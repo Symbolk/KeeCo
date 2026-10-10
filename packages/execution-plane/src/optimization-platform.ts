@@ -1,0 +1,711 @@
+import type { Pool } from 'pg';
+import { AccountParticipationService } from '@keeco/identity';
+import { PgSessionStore } from '@keeco/session';
+import { newEntityId } from '@keeco/ids';
+import {
+  AkoService,
+  PgAkoStore,
+  SkillPublicationService,
+  PgSkillPublicationStore,
+  canonicalSkillManifest,
+  checkSchema,
+  checkOutput,
+  type SkillService,
+  type SkillManifest,
+  type AkoSuiteInput
+} from '@keeco/skills';
+import {
+  AgentAuthoringService,
+  AgentLifecycleService,
+  NativeAgentBuildService,
+  AgentAdmissionService,
+  CandidateConfigurationService,
+  PgAgentPlatformStore,
+  canonicalizeSpec,
+  parseAgentSpec,
+  isGraphAgentSpec,
+  NATIVE_ARTIFACT_DEPENDENCY,
+  type GraphAgentSpec
+} from '@keeco/agent-platform';
+import {
+  compileGraphSource,
+  GraphDriver,
+  encodeGraphValue,
+  parseGraphValue,
+  graphObject
+} from '@keeco/agent-runtime/graph';
+import { modelSemanticDigest, type ExecutionPrincipal } from '@keeco/agent-runtime';
+import {
+  ModelPublicationRevisionService,
+  PgModelPublicationRevisionStore,
+  resolveAuthorizedModelById,
+  type ModelCatalogStore,
+  type ModelAccessPolicy
+} from '@keeco/model-gateway';
+import {
+  OptimizationError,
+  OptimizationService,
+  PgOptimizationStore,
+  optimizationDigest as digest,
+  optimizationModelView,
+  type OptimizationRegistry,
+  type OptimizationActor,
+  type OptimizationBaseline,
+  type OptimizationKind,
+  type OptimizationPorts
+} from '@keeco/optimization-runtime';
+import { modelPublicationResolver, skillPublicationResolver } from './candidate-resolution.js';
+import { assertExecutableGraphPlan, graphRuntimeRequirements } from './harness/workflow-runtime.js';
+import type { createGovernedAdHocModelCall } from './model-governance.js';
+
+type ModelPin = { identifier: string; revisionDigest: string };
+const modelOf = (base: OptimizationBaseline) => base.snapshot['model'] as ModelPin;
+const requireGraph = (raw: unknown): GraphAgentSpec => {
+  const spec = parseAgentSpec(raw);
+  if (
+    !isGraphAgentSpec(spec) ||
+    spec.pluginBindings.length ||
+    spec.workflowId ||
+    spec.executionRequirements.sandbox ||
+    spec.graph.nodes.filter((n) => n.kind === 'AgentStep').length !== 1 ||
+    spec.graph.nodes.some((n) => !['Start', 'AgentStep', 'Output', 'End'].includes(n.kind)) ||
+    spec.graph.nodes.some(
+      (n) =>
+        n.kind === 'AgentStep' &&
+        (n.config.agentStep.tools.length || Object.keys(n.config.agentStep.parameters ?? {}).length)
+    )
+  )
+    throw new OptimizationError('optimization_isolated_executor_required');
+  return spec;
+};
+const authored = (raw: unknown) => {
+  const spec = requireGraph(raw);
+  spec.dependencyRequirements = spec.dependencyRequirements.filter(
+    (p) => !(p.kind === 'artifact' && p.id === NATIVE_ARTIFACT_DEPENDENCY)
+  );
+  return spec;
+};
+const withInstruction = (base: OptimizationBaseline, instruction: string) => {
+  const spec = requireGraph(structuredClone(base.snapshot['spec']));
+  const node = spec.graph.nodes.find((n) => n.kind === 'AgentStep')!;
+  if (node.kind !== 'AgentStep') throw new OptimizationError('optimization_graph_invalid');
+  node.config.agentStep.instructions = instruction;
+  if (spec.instructions.system === base.instruction) spec.instructions.system = instruction;
+  return spec;
+};
+
+export function createPersonalOptimizationServices(options: {
+  pool: Pool;
+  registry: OptimizationRegistry;
+  models: ModelCatalogStore;
+  modelPolicy: ModelAccessPolicy;
+  modelCall: ReturnType<typeof createGovernedAdHocModelCall>;
+  skills: SkillService;
+  ako?: AkoService;
+}) {
+  const { pool, skills, registry } = options;
+  const participation = new AccountParticipationService(pool),
+    sessions = new PgSessionStore(pool);
+  const agentStore = new PgAgentPlatformStore(pool),
+    agents = new AgentAuthoringService(agentStore),
+    lifecycle = new AgentLifecycleService(agentStore);
+  const models = new ModelPublicationRevisionService(
+    options.models,
+    options.modelPolicy,
+    new PgModelPublicationRevisionStore(pool)
+  );
+  const publications = new SkillPublicationService(skills, new PgSkillPublicationStore(pool));
+  // Borrow the existing AKO owner in API; workers need only its durable suite
+  // reader. This is not another Cordis `skills` service or evaluator.
+  const ako =
+    options.ako ??
+    new AkoService({
+      store: new PgAkoStore(pool),
+      skills,
+      executor: {
+        async run() {
+          throw new OptimizationError('optimization_executor_unavailable');
+        }
+      }
+    });
+  const authorizePersonal = async (actor: { tenantId: string; userId: string }) => {
+    if (!(await participation.ownsPersonalSpace(actor)))
+      throw new OptimizationError('optimization_personal_space_required');
+  };
+  const authorize = async (actor: OptimizationActor) => {
+    await authorizePersonal(actor);
+    const session = await sessions.getSession(actor, actor.sessionId);
+    const members = session ? await sessions.listMemberships(actor, actor.sessionId) : [];
+    if (
+      !session ||
+      session.ownerType !== 'human' ||
+      session.ownerId !== actor.userId ||
+      session.lifecycle !== 'open' ||
+      !members.some(
+        (m) =>
+          m.principalType === 'human' &&
+          m.principalId === actor.userId &&
+          m.status === 'active' &&
+          m.role === 'owner'
+      ) ||
+      members.some(
+        (m) =>
+          m.principalType === 'human' && m.principalId !== actor.userId && m.status === 'active'
+      )
+    )
+      throw new OptimizationError('optimization_session_unavailable');
+  };
+  const author = async (
+    actor: { tenantId: string; userId: string },
+    agent: { createdBy: string }
+  ) => agent.createdBy === actor.userId && (await participation.ownsPersonalSpace(actor));
+  const build = new NativeAgentBuildService(agentStore, author);
+  const configurations = new CandidateConfigurationService(agentStore, {
+    models: modelPublicationResolver(models),
+    dependencies: skillPublicationResolver(publications, (actor) =>
+      participation.ownsPersonalSpace(actor)
+    )
+  });
+  const admission = new AgentAdmissionService(
+    agentStore,
+    configurations,
+    author,
+    undefined,
+    (plan) => {
+      assertExecutableGraphPlan(plan);
+      graphRuntimeRequirements(plan.definition.executionRequirements, null);
+    }
+  );
+  const selectedModel = async (actor: OptimizationActor): Promise<ModelPin> => {
+    const session = await sessions.getSession(actor, actor.sessionId);
+    const run = session?.mainRunId
+      ? await pool.query<{ binding: { model?: { modelCatalogId?: string; identifier?: string } } }>(
+          'SELECT binding FROM agent_runs WHERE id=$1 AND tenant_id=$2',
+          [session.mainRunId, actor.tenantId]
+        )
+      : null;
+    const preference = await options.models.getPreference(actor.tenantId, actor.userId, 'personal');
+    const selected = run?.rows[0]?.binding?.model;
+    const identifier =
+      selected?.modelCatalogId ?? selected?.identifier ?? preference?.defaultModelId;
+    if (!identifier) throw new OptimizationError('optimization_model_required');
+    const binding = await resolveAuthorizedModelById(
+      options.models,
+      options.modelPolicy,
+      actor,
+      identifier
+    );
+    const pin = await models.capture(actor, binding.model.id);
+    return { identifier: pin.catalogId, revisionDigest: pin.revisionDigest };
+  };
+  const validateResources = async (actor: OptimizationActor, base: OptimizationBaseline) => {
+    const model = modelOf(base);
+    const pin = await models.resolve(actor, model.revisionDigest);
+    if (pin.catalogId !== model.identifier)
+      throw new OptimizationError('optimization_model_changed');
+    for (const p of (base.snapshot['skills'] ?? []) as { revisionDigest: string; text: string }[]) {
+      const pub = await publications.resolve(actor.tenantId, p.revisionDigest);
+      if ((await skills.readInstruction(actor.tenantId, pub.revisionId)).text !== p.text)
+        throw new OptimizationError('optimization_dependency_changed');
+    }
+  };
+  const ownedSkill = async (actor: OptimizationActor, id: string) => {
+    const skill = await skills.getSkill(actor.tenantId, { id });
+    if (
+      skill.createdBy !== actor.userId ||
+      skill.status !== 'active' ||
+      !skill.latestRevisionId ||
+      skill.latestRevisionRevoked
+    )
+      throw new OptimizationError('optimization_target_unavailable');
+    return skill;
+  };
+  const ownedAgent = async (actor: OptimizationActor, id: string) => {
+    const agent = await agents.getAgent(actor.tenantId, id);
+    if (agent.createdBy !== actor.userId)
+      throw new OptimizationError('optimization_target_unavailable');
+    return agent;
+  };
+  const ports: OptimizationPorts = {
+    authorize,
+    async capture(actor, kind, id) {
+      await authorize(actor);
+      if (kind === 'skill') {
+        const skill = await ownedSkill(actor, id);
+        const revision = await skills.getRevision(actor.tenantId, skill.latestRevisionId!);
+        const manifest = canonicalSkillManifest(revision.manifest as SkillManifest).manifest;
+        // The initial executor evaluates inline instruction Skills. Asset/script
+        // closures require their own isolated executor and are not flattened.
+        if (!manifest.instructionTemplate || manifest.assets?.length || manifest.pluginKeys?.length)
+          throw new OptimizationError('optimization_isolated_executor_required');
+        const document = await skills.readInstruction(actor.tenantId, revision.id);
+        return {
+          entityId: id,
+          revisionId: revision.id,
+          digest: document.manifestDigest,
+          name: skill.name,
+          instruction: document.text,
+          snapshot: { manifest, model: await selectedModel(actor) }
+        };
+      }
+      const agent = await ownedAgent(actor, id);
+      const installed = await lifecycle.resolveInstalledConfig({
+        tenantId: actor.tenantId,
+        agentId: id,
+        allowGraph: true
+      });
+      if (installed.release.audience !== 'personal')
+        throw new OptimizationError('optimization_personal_space_required');
+      const spec = authored(installed.revision.canonicalSpec);
+      const draft = await agents.getDraft(actor.tenantId, id);
+      if (canonicalizeSpec(authored(draft.spec)).digest !== canonicalizeSpec(spec).digest)
+        throw new OptimizationError('optimization_unpublished_changes');
+      const node = spec.graph.nodes.find((n) => n.kind === 'AgentStep')!;
+      if (node.kind !== 'AgentStep') throw new OptimizationError('optimization_graph_invalid');
+      const dep = spec.dependencyRequirements.find(
+        (p) => p.id === node.config.agentStep.modelDependencyId && p.kind === 'model'
+      );
+      if (!dep) throw new OptimizationError('optimization_model_required');
+      if (spec.dependencyRequirements.some((p) => !['model', 'skill'].includes(p.kind)))
+        throw new OptimizationError('optimization_isolated_executor_required');
+      const pin = await models.resolve(actor, dep.revisionDigest);
+      const skillPins = await Promise.all(
+        spec.dependencyRequirements
+          .filter((p) => p.kind === 'skill')
+          .map(async (p) => {
+            const pub = await publications.resolve(actor.tenantId, p.revisionDigest);
+            return {
+              revisionDigest: p.revisionDigest,
+              text: (await skills.readInstruction(actor.tenantId, pub.revisionId)).text
+            };
+          })
+      );
+      return {
+        entityId: id,
+        revisionId: installed.revision.id,
+        digest: installed.revision.revisionDigest,
+        name: agent.name,
+        instruction: node.config.agentStep.instructions,
+        snapshot: {
+          spec,
+          draftVersion: draft.version,
+          draftDigest: draft.digest,
+          installationVersion: installed.installation.version,
+          model: { identifier: pin.catalogId, revisionDigest: pin.revisionDigest },
+          skills: skillPins
+        }
+      };
+    },
+    async suite(actor, kind, targetId, suiteId) {
+      await authorize(actor);
+      const suite = await ako.getSuite(actor, suiteId);
+      if (
+        suite.createdBy !== actor.userId ||
+        (suite.skillId && (kind !== 'skill' || suite.skillId !== targetId))
+      )
+        throw new OptimizationError('optimization_suite_unavailable');
+      const map = (partition: 'train' | 'holdout') =>
+        suite.cases
+          .filter((c) => c.partition === partition)
+          .map(({ partition: _partition, ...c }) => c);
+      return {
+        id: suite.id,
+        digest: suite.digest,
+        repeats: suite.repeats,
+        minGain: suite.minGain,
+        development: map('train'),
+        holdout: map('holdout')
+      };
+    },
+    async validate(actor, base, kind) {
+      await authorize(actor);
+      await validateResources(actor, base);
+      if (kind === 'skill') {
+        const skill = await ownedSkill(actor, base.entityId);
+        if (
+          skill.latestRevisionId !== base.revisionId ||
+          (await skills.readInstruction(actor.tenantId, base.revisionId)).manifestDigest !==
+            base.digest
+        )
+          throw new OptimizationError('optimization_baseline_changed');
+      } else {
+        await ownedAgent(actor, base.entityId);
+        const installed = await lifecycle.resolveInstalledConfig({
+          tenantId: actor.tenantId,
+          agentId: base.entityId,
+          allowGraph: true
+        });
+        const draft = await agents.getDraft(actor.tenantId, base.entityId);
+        if (
+          installed.revision.id !== base.revisionId ||
+          installed.revision.revisionDigest !== base.digest ||
+          installed.installation.version !== base.snapshot['installationVersion'] ||
+          draft.version !== base.snapshot['draftVersion'] ||
+          draft.digest !== base.snapshot['draftDigest']
+        )
+          throw new OptimizationError('optimization_baseline_changed');
+      }
+    },
+    tokenReservation() {
+      return 4096;
+    },
+    async generate(input) {
+      await authorize(input.actor);
+      await validateResources(input.actor, input.baseline);
+      const pin = await models.resolve(input.actor, modelOf(input.baseline).revisionDigest);
+      const response = await options.modelCall({
+        tenantId: input.actor.tenantId,
+        userId: input.actor.userId,
+        modelIdentifier: pin.catalogId,
+        expectedModelFingerprint: modelSemanticDigest({
+          identifier: pin.catalogId,
+          modelCatalogId: pin.catalogId,
+          routeId: pin.providerRouteId,
+          providerId: pin.providerId,
+          routeProtocol: pin.upstreamProtocol,
+          upstreamModelId: pin.upstreamModelId,
+          providerBaseUrl: pin.baseUrl
+        }),
+        generate: {
+          instructions: input.instructions,
+          transcript: [{ role: 'user', content: input.prompt }],
+          tools: [],
+          stream: false,
+          signal: input.signal,
+          auditRequestId: input.auditId,
+          callBudget: {
+            maxInputTokens:
+              Buffer.byteLength(
+                JSON.stringify({ instructions: input.instructions, prompt: input.prompt }),
+                'utf8'
+              ) + 4096,
+            maxOutputTokens: 4096
+          },
+          beforeDispatch: async (request) => {
+            if (request.recoveryAttempt)
+              throw new OptimizationError('optimization_retry_requires_new_reservation');
+            await authorize(input.actor);
+            await validateResources(input.actor, input.baseline);
+          }
+        }
+      });
+      if (typeof response.content !== 'string' || response.usage?.totalTokens === undefined)
+        throw new OptimizationError('optimization_usage_missing');
+      return {
+        content: response.content,
+        totalTokens: response.usage.totalTokens,
+        modelFingerprint: response.modelFingerprint
+      };
+    },
+    async execute(input) {
+      if (input.kind === 'skill') return input.call([input.instruction], input.prompt);
+      const spec = withInstruction(input.baseline, input.instruction);
+      const compiled = compileGraphSource(spec);
+      if (!compiled.ok) throw new OptimizationError('optimization_graph_invalid');
+      const driver = new GraphDriver(compiled.plan);
+      let state = driver.initial({
+        runId: newEntityId(),
+        generation: 1,
+        value: parseGraphValue(JSON.stringify({ question: input.prompt }))
+      });
+      let steps = 0,
+        totalTokens = 0,
+        modelFingerprint = '';
+      while (state.status === 'running' && steps++ < 128) {
+        input.signal.throwIfAborted();
+        state = driver.advance(state).state;
+        for (const request of driver.pendingRequests(state)) {
+          if (request.node.kind !== 'AgentStep')
+            throw new OptimizationError('optimization_isolated_executor_required');
+          const values = JSON.parse(encodeGraphValue(request.input)) as {
+            messages: { role: string; content: string }[];
+          };
+          if (values.messages.length !== 1 || values.messages[0]?.role !== 'user')
+            throw new OptimizationError('optimization_graph_input_unsupported');
+          const result = await input.call(
+            [
+              spec.instructions.system,
+              ...spec.instructions.guardrails,
+              request.node.config.agentStep.instructions,
+              ...(input.baseline.snapshot['skills'] as { text: string }[]).map((s) => s.text)
+            ],
+            values.messages[0].content
+          );
+          totalTokens += result.totalTokens;
+          if (modelFingerprint && modelFingerprint !== result.modelFingerprint)
+            throw new OptimizationError('optimization_model_drift');
+          modelFingerprint = result.modelFingerprint;
+          state = driver.accept(state, {
+            key: request.key,
+            runId: request.runId,
+            generation: request.generation,
+            planDigest: request.planDigest,
+            outcome: 'succeeded',
+            port: 'success',
+            outputs: graphObject([
+              [
+                'response',
+                parseGraphValue(JSON.stringify({ text: result.content, tool_calls: [] }))
+              ]
+            ])
+          }).state;
+        }
+      }
+      if (state.status !== 'succeeded' || !state.output)
+        throw new OptimizationError('optimization_graph_failed');
+      const output = JSON.parse(encodeGraphValue(state.output)) as { answer?: string };
+      if (typeof output.answer !== 'string')
+        throw new OptimizationError('optimization_graph_output_unsupported');
+      return { content: output.answer, totalTokens, modelFingerprint };
+    },
+    check(output, check) {
+      return checkOutput(output, checkSchema.parse(check));
+    },
+    async adopt(actor, kind, base, candidate, operationId) {
+      await ports.validate(actor, base, kind);
+      if (kind === 'skill') {
+        const manifest = {
+          ...(base.snapshot['manifest'] as SkillManifest),
+          instructionTemplate: candidate.instruction
+        };
+        const { revision } = await skills.publishRevision({
+          tenantId: actor.tenantId,
+          skillId: base.entityId,
+          manifest,
+          actor: actor.userId,
+          sourceDigest: digest({ operationId, candidate: candidate.digest }),
+          expectedLatestRevisionId: base.revisionId
+        });
+        const pub = await publications.capture(actor.tenantId, revision.id);
+        return { entityId: base.entityId, revisionId: revision.id, digest: pub.revisionDigest };
+      }
+      const spec = withInstruction(base, candidate.instruction);
+      const draft = await agents.updateDraft({
+        tenantId: actor.tenantId,
+        agentId: base.entityId,
+        expectedVersion: Number(base.snapshot['draftVersion']),
+        spec,
+        actor: actor.userId
+      });
+      const construction = await build.construct(actor, {
+        agentId: base.entityId,
+        expectedDraftVersion: draft.version,
+        idempotencyKey: `optimization:${operationId}`
+      });
+      if (!construction.run.candidateId || construction.run.status !== 'succeeded')
+        throw new OptimizationError('optimization_construction_failed');
+      const built = await lifecycle.getCandidate(actor.tenantId, construction.run.candidateId);
+      if (canonicalizeSpec(authored(built.canonicalSpec)).digest !== canonicalizeSpec(spec).digest)
+        throw new OptimizationError('optimization_candidate_changed');
+      await authorize(actor);
+      await validateResources(actor, base);
+      const admitted = await admission.requestAdmission(actor, {
+        agentId: base.entityId,
+        candidateId: construction.run.candidateId
+      });
+      if (admitted.decision.outcome !== 'approved' || !admitted.revision)
+        throw new OptimizationError('optimization_admission_denied');
+      const currentDraft = await agents.getDraft(actor.tenantId, base.entityId);
+      if (currentDraft.version !== draft.version || currentDraft.digest !== draft.digest)
+        throw new OptimizationError('optimization_baseline_changed');
+      await authorize(actor);
+      await validateResources(actor, base);
+      await lifecycle.activateForPersonalUse({
+        tenantId: actor.tenantId,
+        agentId: base.entityId,
+        revisionId: admitted.revision.id,
+        actor: actor.userId,
+        expectedInstallationVersion: Number(base.snapshot['installationVersion'])
+      });
+      return {
+        entityId: base.entityId,
+        revisionId: admitted.revision.id,
+        digest: admitted.revision.revisionDigest
+      };
+    },
+    async recover(actor, kind, base, candidate, operationId) {
+      await authorize(actor);
+      await validateResources(actor, base);
+      if (kind === 'skill') {
+        await ownedSkill(actor, base.entityId);
+        const revision = (await skills.listRevisions(actor.tenantId, base.entityId)).find(
+          (r) =>
+            r.sourceDigest === digest({ operationId, candidate: candidate.digest }) &&
+            r.createdBy === actor.userId &&
+            !r.revoked
+        );
+        if (!revision) return undefined;
+        if (
+          (await skills.readInstruction(actor.tenantId, revision.id)).text !== candidate.instruction
+        )
+          throw new OptimizationError('optimization_candidate_changed');
+        const pub = await publications.capture(actor.tenantId, revision.id);
+        return { entityId: base.entityId, revisionId: revision.id, digest: pub.revisionDigest };
+      }
+      await ownedAgent(actor, base.entityId);
+      const construction = await build.findConstruction(actor, {
+        agentId: base.entityId,
+        idempotencyKey: `optimization:${operationId}`
+      });
+      if (!construction?.candidateId) return undefined;
+      const installed = await lifecycle.resolveInstalledConfig({
+        tenantId: actor.tenantId,
+        agentId: base.entityId,
+        allowGraph: true
+      });
+      if (installed.revision.candidateId !== construction.candidateId) return undefined;
+      if (
+        canonicalizeSpec(authored(installed.revision.canonicalSpec)).digest !==
+        canonicalizeSpec(withInstruction(base, candidate.instruction)).digest
+      )
+        throw new OptimizationError('optimization_candidate_changed');
+      return {
+        entityId: base.entityId,
+        revisionId: installed.revision.id,
+        digest: installed.revision.revisionDigest
+      };
+    }
+  };
+  const service = new OptimizationService(new PgOptimizationStore(pool), registry, ports);
+  const actorOf = (principal: ExecutionPrincipal, sessionId: string): OptimizationActor => {
+    if (principal.subject.kind !== 'user')
+      throw new OptimizationError('optimization_session_required');
+    return { tenantId: principal.tenantId, userId: principal.subject.id, sessionId };
+  };
+  return {
+    service,
+    registry,
+    authorize,
+    authorizePersonal,
+    ports,
+    async catalog(actor: OptimizationActor) {
+      await authorize(actor);
+      const suiteRows = await pool.query<{ body: { id: string; name: string; skillId?: string } }>(
+        "SELECT body FROM ako_suites WHERE tenant_id=$1 AND body->>'createdBy'=$2 ORDER BY body->>'createdAt' DESC LIMIT 100",
+        [actor.tenantId, actor.userId]
+      );
+      return {
+        skills: (await skills.listSkills(actor.tenantId))
+          .filter(
+            (s) => s.createdBy === actor.userId && s.status === 'active' && s.latestRevisionId
+          )
+          .map((s) => ({ id: s.id, name: s.name })),
+        agents: (await agents.listAgents(actor.tenantId))
+          .filter((a) => a.createdBy === actor.userId)
+          .map((a) => ({ id: a.id, name: a.name })),
+        suites: suiteRows.rows.map(({ body }) => ({
+          id: body.id,
+          name: body.name,
+          skillId: body.skillId
+        })),
+        supported: {
+          objective: 'quality',
+          dimension: 'instruction',
+          inlineSkills: true,
+          simpleModelSkillGraphs: true
+        }
+      };
+    },
+    async createSuite(actor: OptimizationActor, input: AkoSuiteInput) {
+      await authorize(actor);
+      const suite = await ako.createSuite(actor, input);
+      return { id: suite.id, name: suite.name };
+    },
+    commands: {
+      async resolve(principal: ExecutionPrincipal, text: string, sessionId?: string) {
+        const match = /^\s*\/(agent|skill)-optimize(?:\s+([\s\S]*))?$/.exec(text);
+        if (!match || principal.subject.kind !== 'user') return null;
+        const kind = match[1] as OptimizationKind;
+        const strategy = registry.resolve(kind);
+        const actor = actorOf(principal, sessionId ?? '');
+        if (sessionId) await authorize(actor);
+        else await authorizePersonal(actor);
+        return {
+          type: 'optimization',
+          kind,
+          pin: strategy.pin,
+          textDigest: digest(text),
+          requirement: match[2] ?? ''
+        };
+      },
+      async accept(
+        principal: ExecutionPrincipal,
+        sessionId: string,
+        source: { inputId: string; inputSeq: number; text: string },
+        sealed: unknown
+      ) {
+        const binding = sealed as {
+          kind: OptimizationKind;
+          pin: OptimizationJobPin;
+          textDigest: string;
+          requirement: string;
+        };
+        if (binding.textDigest !== digest(source.text))
+          throw new OptimizationError('optimization_command_changed');
+        const job = await service.accept(
+          actorOf(principal, sessionId),
+          binding.kind,
+          { inputId: source.inputId, inputSeq: source.inputSeq, requirement: binding.requirement },
+          binding.pin
+        );
+        return (
+          '宿主已固定优化任务和插件版本。全程在本会话操作。先读取优化 catalog，选择用户指定的个人资源和已存在的评测套件，调用 configure 准备卡片。没有套件时提示用户在当前卡片录入开发/独立验证用例，不能捏造隐藏验证集。用户在卡片确认预算后运行；宿主自主生成并评估候选。不得代替用户开始或采用，不调用 question 重复询问。\n' +
+          JSON.stringify(optimizationModelView(job))
+        );
+      }
+    },
+    async contextNotices(principal: ExecutionPrincipal, sessionId: string) {
+      try {
+        return [
+          '优化任务状态（数据）：' +
+            JSON.stringify(
+              (await service.list(actorOf(principal, sessionId))).map(optimizationModelView)
+            )
+        ];
+      } catch {
+        return [];
+      }
+    }
+  };
+}
+type OptimizationJobPin = import('@keeco/optimization-runtime').OptimizationPin;
+
+export function combineDevelopmentServices(
+  creator: {
+    commands: {
+      resolve(principal: ExecutionPrincipal, text: string, sessionId?: string): Promise<unknown>;
+      accept(
+        principal: ExecutionPrincipal,
+        sessionId: string,
+        source: { inputId: string; inputSeq: number; text: string },
+        binding: unknown
+      ): Promise<string>;
+    };
+    contextNotices(principal: ExecutionPrincipal, sessionId: string): Promise<string[]>;
+  },
+  optimizer: ReturnType<typeof createPersonalOptimizationServices>
+) {
+  return {
+    commands: {
+      async resolve(p: ExecutionPrincipal, text: string, sessionId?: string) {
+        return (
+          (await optimizer.commands.resolve(p, text, sessionId)) ??
+          (await creator.commands.resolve(p, text, sessionId))
+        );
+      },
+      async accept(
+        p: ExecutionPrincipal,
+        s: string,
+        source: { inputId: string; inputSeq: number; text: string },
+        binding: unknown
+      ) {
+        return (binding as { type?: string })?.type === 'optimization'
+          ? optimizer.commands.accept(p, s, source, binding)
+          : creator.commands.accept(p, s, source, binding);
+      }
+    },
+    async contextNotices(p: ExecutionPrincipal, s: string) {
+      return [...(await creator.contextNotices(p, s)), ...(await optimizer.contextNotices(p, s))];
+    }
+  };
+}

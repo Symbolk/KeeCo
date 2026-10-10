@@ -45,7 +45,7 @@ export function resourceArtifact(
   resource: CollaborationResource,
   names: Record<string, string> = {}
 ): CollaborationArtifact {
-  const member = (id: string) => ({ id, name: names[id] ?? '协作成员', type: 'human' as const });
+  const member = (id: string) => ({ id, name: names[id] ?? '会话成员', type: 'human' as const });
   return {
     id: resource.id,
     title: resource.title,

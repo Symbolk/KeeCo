@@ -73,7 +73,7 @@ export function PluginDetailPanel({
           <PluginGlyph plugin={plugin} size={25} />
           <span className="plugin-detail-overview__kind">{pluginClassificationLabel(plugin)}</span>
           <h2>{plugin.name}</h2>
-          <p>{plugin.summary || '为协作提供可扩展的专业能力。'}</p>
+          <p>{plugin.summary || '为任务提供专业工具与能力。'}</p>
           {plugin.providerName ? (
             <span className="plugin-detail-provider">由 {plugin.providerName} 提供</span>
           ) : null}
@@ -87,7 +87,7 @@ export function PluginDetailPanel({
           ) : null}
           <div className="plugin-detail-privacy">
             <LockKeyhole size={15} aria-hidden />
-            <span>个人配置仅供你使用，不影响其他协作者。</span>
+            <span>个人配置仅供你使用，不影响其他成员的配置。</span>
           </div>
         </aside>
         <div className="plugin-detail-settings">
@@ -96,7 +96,7 @@ export function PluginDetailPanel({
               type="warning"
               showIcon
               title={pluginAvailabilityLabel(plugin)}
-              description="该插件暂不可用，不影响协作中的其他工作。启用状态请联系管理员处理。"
+              description="该插件暂不可用，不影响其他任务。启用状态请联系管理员处理。"
             />
           ) : null}
           {executionRecord ? (
@@ -130,7 +130,7 @@ export function PluginDetailPanel({
               <h3>无需额外配置</h3>
               <p>
                 {plugin.selectable
-                  ? '返回目录，将此插件添加到协作中即可使用。'
+                  ? '返回目录，将此插件添加到当前会话即可使用。'
                   : '插件目前不可添加，请等待服务就绪。'}
               </p>
               <Button onClick={onClose} icon={<Plug size={15} aria-hidden />}>
@@ -154,7 +154,7 @@ function ConfigurationHeading() {
           仅自己可见
         </span>
       </div>
-      <p>设置连接信息，为你的协作启用这项能力。</p>
+      <p>设置连接信息，以便任务调用这项能力。</p>
     </header>
   );
 }

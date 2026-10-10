@@ -94,12 +94,12 @@ function ScopedWorkComponentHost({
     saving.current = false;
     return () => {
       alive.current = false;
-      reviewRef.current?.reject(new Error('已离开当前协作。'));
+      reviewRef.current?.reject(new Error('已离开当前会话。'));
     };
   }, [scope]);
   const scopeIsCurrent = () => alive.current && currentScope.current === scope;
   const requireCurrentScope = () => {
-    if (!scopeIsCurrent()) throw new Error('已离开当前协作，请重新操作。');
+    if (!scopeIsCurrent()) throw new Error('已离开当前会话，请重新操作。');
   };
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
@@ -107,7 +107,7 @@ function ScopedWorkComponentHost({
   const saving = useRef(false);
 
   async function dispatch(intent: WorkComponentIntent): Promise<WorkComponentReceipt> {
-    if (!scope || !collaborationId) throw new Error('请在已登录的协作中操作。');
+    if (!scope || !collaborationId) throw new Error('请登录并打开会话后再操作。');
     await verifyWorkComponentIntent(intent);
     requireCurrentScope();
     if (intent.action === 'open_matter' && intent.component.source.kind === 'matter') {

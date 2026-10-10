@@ -104,7 +104,7 @@ export function installDesignSuite() {
       if (path === '/api/self/v1/collaborators' && request.method === 'GET')
         return json({ data: members });
       if (request.method !== 'GET')
-        return json({ error: '设计演示不会修改真实协作，请在普通页面执行此操作。' }, 400);
+        return json({ error: '设计演示不会修改真实会话，请在普通页面执行此操作。' }, 400);
     }
     if (id.startsWith('design-matter-')) {
       const matter = designMatters.find((item) => item.matterId === id);

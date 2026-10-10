@@ -1,0 +1,977 @@
+import { runOptimizerScenarios } from './optimizer-scenarios.mjs';
+// Current-workspace acceptance. Every mutation uses a temporary TEST database
+// schema, attachment directory and cookie. The model below is an explicit
+// deterministic protocol fixture by default. --real-model opts into bounded
+// shared-provider inference via a read-only source catalog; all writes remain isolated.
+import { createServer } from 'node:http';
+import { Buffer } from 'node:buffer';
+import { setTimeout } from 'node:timers';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { configSchema, loadConfig } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import { newEntityId } from '@keeco/ids';
+import { SecretsBox } from '@keeco/secrets';
+import {
+  PgModelCatalogStore,
+  ProviderCredentialResolver,
+  TenantScopeModelAccessPolicy,
+  createNativeModelCall,
+  resolveAuthorizedModel
+} from '@keeco/model-gateway';
+import { buildApp } from '../../apps/api/dist/app.js';
+const autoOptimize = process.argv.includes('--creator-auto-optimize');
+if (autoOptimize && process.argv.some(arg => ['--browser','--real-model','--optimizers','--optimizer-browser','--cancel-during-test','--split-publication'].includes(arg))) throw Error('--creator-auto-optimize requires its own deterministic cleanup run');
+const keep = process.argv.includes('--browser');
+const optimizerBrowser = process.argv.includes('--optimizer-browser');
+const optimizers = process.argv.includes('--optimizers') || optimizerBrowser;
+if (optimizers && process.argv.some(arg => ['--browser','--real-model','--cancel-during-test','--split-publication'].includes(arg))) throw Error('--optimizers requires the deterministic automatic-cleanup harness');
+const splitPublication = process.argv.includes('--split-publication');
+const cancelDuringTest = process.argv.includes('--cancel-during-test');
+const resumeAfterCancel = process.argv.includes('--resume-after-cancel');
+if (resumeAfterCancel && !cancelDuringTest)
+  throw Error('--resume-after-cancel requires --cancel-during-test');
+let heldTest = false,
+  abortedTest = false;
+const realIndex = process.argv.indexOf('--real-model');
+const realModel = realIndex < 0 ? undefined : process.argv[realIndex + 1];
+if (realIndex >= 0 && (!realModel || realModel.startsWith('--')))
+  throw Error('--real-model requires an exact shared model ID');
+if (realModel && keep) throw Error('Real model acceptance must clean up automatically');
+if (cancelDuringTest && (realModel || keep || splitPublication))
+  throw Error('Cancellation acceptance runs separately with deterministic upstream');
+const sourcePrincipal = { tenantId: 'local', userId: newEntityId() };
+let sourcePool, liveCall;
+const schema = 'creators_' + randomBytes(8).toString('hex');
+const directory = mkdtempSync(resolve(tmpdir(), 'keeco-creators-'));
+const token = randomBytes(32).toString('hex');
+let app, pool, closing, catalogId;
+let retainedRevision;
+let resumedCreation;
+const resumeText = '继续测试已恢复的创建草稿并准备发布确认。';
+const reviseRetainedText =
+  '保留已发布技能，将智能体改为用中文解释计算公式，然后重新测试并准备确认。';
+let calls = 0;
+const model = createServer((request, response) => {
+  void respond(request, response).catch((error) => {
+    console.error('Fixture error:', error.message);
+    response.writeHead(500, { 'content-type': 'application/json' });
+    response.end(JSON.stringify({ error: { message: error.message } }));
+  });
+});
+const skillInput = {
+  name: '增长率技能',
+  description: '计算本期相对上期增长率',
+  instruction: '计算 (本期 - 上期) / 上期，输出百分比；上期为零时说明无法计算。',
+  references: [
+    { title: '验收口径', content: '增长率使用同一币种的销售额；示例本期为 10，上期为 5。' }
+  ],
+  examples: [{ input: '本期 10，上期 5', expectation: '100%' }]
+};
+function findCreation(value, depth = 0) {
+  if (depth > 12 || value == null) return null;
+  if (typeof value === 'string') {
+    try {
+      return findCreation(JSON.parse(value), depth + 1);
+    } catch {
+      return null;
+    }
+  }
+  if (typeof value !== 'object') return null;
+  if (value.creation?.id && value.creation.state) return value.creation;
+  for (const item of Object.values(value)) {
+    const found = findCreation(item, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+async function respond(request, response) {
+  if (
+    request.headers.authorization !== 'Bearer ' + token ||
+    request.url !== '/v1/chat/completions'
+  ) {
+    response.writeHead(403);
+    response.end();
+    return;
+  }
+  const chunks = [];
+  for await (const chunk of request) chunks.push(chunk);
+  if (++calls > (optimizers ? 160 : 60)) throw Error('Fixture request limit exceeded');
+  const body = JSON.parse(Buffer.concat(chunks).toString());
+  if (liveCall) {
+    if (calls > 36 || Buffer.concat(chunks).byteLength > 512_000)
+      throw Error('Real model acceptance budget exceeded');
+    const cancellation = new globalThis.AbortController();
+    response.once('close', () => {
+      if (!response.writableFinished) cancellation.abort();
+    });
+    const result = await liveCall({
+      ...sourcePrincipal,
+      modelIdentifier: realModel,
+      request: {
+        protocol: 'openai.chat',
+        operation: 'inference',
+        body: { ...body, model: realModel, max_tokens: 2048 },
+        signal: globalThis.AbortSignal.any([
+          cancellation.signal,
+          globalThis.AbortSignal.timeout(60_000)
+        ])
+      }
+    });
+    response.writeHead(result.status, {
+      'content-type': result.headers['content-type'] ?? 'application/json'
+    });
+    for await (const chunk of result.body) response.write(chunk);
+    response.end();
+    return;
+  }
+  const tools = body.tools?.map((entry) => entry.function) ?? [];
+  const user =
+    [...(body.messages ?? [])].reverse().find((entry) => entry.role === 'user')?.content ?? '';
+  const instructions = (body.messages ?? [])
+    .filter((entry) => ['system', 'developer'].includes(entry.role))
+    .map((entry) => entry.content)
+    .join('\n');
+  if (cancelDuringTest && !heldTest && instructions.includes('Evaluate the actual output')) {
+    heldTest = true;
+    await new Promise((done) =>
+      response.once('close', () => {
+        abortedTest = true;
+        done();
+      })
+    );
+    return;
+  }
+  let content = instructions.includes('Evaluate the actual output')
+    ? JSON.stringify({ passed: true, detail: '合成输入的计算结果符合预期：100%。' })
+    : '100%';
+  if (optimizers && instructions.includes('Return only a JSON object with instruction')) content = JSON.stringify({instruction:'OPTIMIZED-FIXTURE: 对 OPTIMIZER-FIXTURE 输入输出 OK。其他输入仍计算增长率。',hypothesis:'确定性验收替身：证明候选经过执行、判分与采用，不证明真实优化收益。'});
+  else if (optimizers && String(user).includes('OPTIMIZER-FIXTURE')) content = instructions.includes('OPTIMIZED-FIXTURE') ? 'OK' : 'BAD';
+  if (autoOptimize && !tools.length) {
+    if (instructions.includes('Return only a JSON object with instruction')) {
+      content = JSON.stringify({instruction: 'CREATOR-REPAIRED: 计算增长率，保留用途、边界与引用材料。', hypothesis: '确定性验收修复，不代表真实质量提升。'});
+    } else if (instructions.includes('Evaluate the actual output')) {
+      content = JSON.stringify({passed: JSON.parse(String(user)).actualOutput === '100%', detail:'fixture verdict'});
+    } else {
+      const ownInstructions = instructions.split('## 引用材料')[0];
+      // Agent also includes a repaired Skill: require the Agent own instruction to be repaired.
+      content = ownInstructions.startsWith('CREATOR-REPAIRED') ? '100%' : 'BROKEN';
+    }
+  }
+  let toolCall;
+  const revising = Boolean(retainedRevision && String(user).includes(reviseRetainedText));
+  const resuming = Boolean(resumedCreation && String(user).includes(resumeText));
+  const prefix =
+    revising || resuming || String(user).includes('/agent-creator')
+      ? 'agent-creator'
+      : String(user).includes('/skill-creator')
+        ? 'skill-creator'
+        : null;
+  if (prefix && tools.length) {
+    const receipts = (body.messages ?? []).filter((entry) => entry.role === 'tool');
+    const job = [...receipts]
+      .reverse()
+      .map((entry) => findCreation(entry.content))
+      .find(Boolean);
+    let description, args;
+    if (resuming && (!job || job.version <= resumedCreation.version)) {
+      description = 'Execute the frozen draft examples';
+      args = { jobId: resumedCreation.id, expectedVersion: resumedCreation.version };
+    } else if (
+      revising &&
+      (!job || job.id !== retainedRevision.id || job.version <= retainedRevision.version)
+    ) {
+      description = 'Revise existing private creation drafts';
+      args = {
+        jobId: retainedRevision.id,
+        expectedVersion: retainedRevision.version,
+        input: retainedRevision.input
+      };
+    } else if (!receipts.length) {
+      description = `Read the authorized creation resources and instructions for /${prefix}`;
+      args = {};
+    } else if (!job) {
+      description = `Create private drafts through /${prefix}`;
+      args = {
+        requestKey: prefix + '-acceptance',
+        input:
+          prefix === 'skill-creator'
+            ? skillInput
+            : {
+                name: '销售分析智能体',
+                description: '计算销售增长率',
+                instruction: '使用增长率技能回答用户的销售问题。',
+                modelId: catalogId,
+                newSkills: [{ ...skillInput, key: 'growth' }],
+                examples: skillInput.examples
+              }
+      };
+    } else if (job.state === 'draft') {
+      description = 'Execute the frozen draft examples';
+      args = { jobId: job.id, expectedVersion: job.version };
+    } else if (job.state === 'tested') {
+      description = 'Prepare a reviewable personal-library publication';
+      args = { jobId: job.id, expectedVersion: job.version };
+    } else if (job.state === 'awaiting_confirmation') {
+      description = 'Finalize this request';
+      args = { status: 'completed', summary: '草稿和测试已经完成，请在当前对话确认发布到个人库。' };
+    } else if (job.state === 'cancelled') {
+      description = 'Finalize this request';
+      args = { status: 'completed', summary: '创建已停止，草稿保留，未发布任何内容。' };
+    } else throw Error('Unexpected creation state: ' + JSON.stringify(job));
+    const tool = tools.find(
+      (entry) =>
+        entry.description?.startsWith(description) &&
+        (description.startsWith('Finalize') ||
+          description.startsWith('Read') ||
+          description.startsWith('Create') ||
+          entry.name.includes(prefix.replaceAll('-', '_')))
+    );
+    if (!tool)
+      throw Error(
+        'Tool missing: ' + description + '; names=' + tools.map((entry) => entry.name).join(',')
+      );
+    toolCall = {
+      index: 0,
+      id: 'fixture-call-' + calls,
+      type: 'function',
+      function: { name: tool.name, arguments: JSON.stringify(args) }
+    };
+  } else if (tools.length) {
+    const finish = tools.find((entry) => entry.description?.startsWith('Finalize this request'));
+    if (finish)
+      toolCall = {
+        index: 0,
+        id: 'fixture-call-' + calls,
+        type: 'function',
+        function: {
+          name: finish.name,
+          arguments: JSON.stringify({ status: 'completed', summary: content })
+        }
+      };
+  }
+  const message = toolCall
+    ? { role: 'assistant', tool_calls: [toolCall] }
+    : { role: 'assistant', content };
+  const reason = toolCall ? 'tool_calls' : 'stop';
+  const usage = { prompt_tokens: 20, completion_tokens: 10, total_tokens: 30 };
+  if (body.stream) {
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    for (const [delta, finish, metering] of [
+      [message, null, undefined],
+      [{}, reason, usage]
+    ])
+      response.write(
+        'data: ' +
+          JSON.stringify({
+            id: 'fixture-completion',
+            model: 'creator-fixture',
+            object: 'chat.completion.chunk',
+            choices: [{ index: 0, delta, finish_reason: finish }],
+            ...(metering ? { usage: metering } : {})
+          }) +
+          '\n\n'
+      );
+    response.end('data: [DONE]\n\n');
+  } else {
+    response.writeHead(200, { 'content-type': 'application/json' });
+    response.end(
+      JSON.stringify({
+        id: 'fixture-completion',
+        model: 'creator-fixture',
+        choices: [{ index: 0, message, finish_reason: reason }],
+        usage
+      })
+    );
+  }
+}
+async function close() {
+  if (closing) return closing;
+  closing = (async () => {
+    try {
+      await app?.close();
+    } finally {
+      try {
+        if (pool) await pool.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE');
+      } finally {
+        await pool?.end();
+        if (sourcePool) {
+          await sourcePool.query('ROLLBACK');
+          await sourcePool.end();
+        }
+        model.closeAllConnections();
+        if (model.listening) await new Promise((done) => model.close(done));
+        rmSync(directory, { recursive: true, force: true });
+        console.log(JSON.stringify({ cleaned: true, schema, modelRequests: calls }));
+      }
+    }
+  })();
+  return closing;
+}
+for (const signal of ['SIGINT', 'SIGTERM'])
+  process.once(signal, () => void close().then(() => process.exit(0)));
+try {
+  if (realModel) {
+    const source = await loadConfig('config/local.yaml');
+    if (!source.database || !source.secrets) throw Error('Configured model catalog required');
+    sourcePool = createPool({ ...source.database, maxConnections: 1 }, () => {});
+    await sourcePool.query('BEGIN READ ONLY');
+    const store = new PgModelCatalogStore(sourcePool);
+    const policy = new TenantScopeModelAccessPolicy(store);
+    const binding = await resolveAuthorizedModel(
+      store,
+      policy,
+      sourcePrincipal,
+      realModel,
+      'openai.chat'
+    );
+    if (
+      binding.model.ownerUserId !== null ||
+      binding.provider.ownerUserId !== null ||
+      binding.provider.spendLimitMicros !== null
+    )
+      throw Error('Only authorized uncapped shared models are supported by this acceptance');
+    liveCall = createNativeModelCall({
+      store,
+      policy,
+      credentials: new ProviderCredentialResolver(new SecretsBox(source.secrets))
+    });
+  }
+  const loaded = await loadConfig('.local/test-database.yaml');
+  if (!loaded.database) throw Error('Dedicated test database required');
+  const database = { ...loaded.database, schema };
+  pool = createPool(database, () => {});
+  await migrate(pool, resolve('migrations'), schema);
+  await new Promise((done) => model.listen(0, '127.0.0.1', done));
+  const config = configSchema.parse({
+    database,
+    server: { host: '127.0.0.1', port: 4323 },
+    artifacts: { directory },
+    identity: { cookieName: 'keeco_' + schema },
+    dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
+    secrets: { masterKey: randomBytes(32).toString('base64') },
+    logging: { level: 'silent' }
+  });
+  app = (await buildApp(config, (optimizers || autoOptimize) ? {contextBudget:{counter:{execution:'local',async count(){return {precision:'bounded',method:'deterministic-fixture',version:'1',scope:'provider-input',lowerBound:20,upperBound:20};}}}} : {})).app;
+  const email = 'creator@example.test',
+    password = 'Creator-isolated-123';
+  const registered = await app.inject({
+    method: 'POST',
+    url: '/api/v1/auth/register',
+    payload: { email, password, displayName: '会话创建验收' }
+  });
+  if (registered.statusCode !== 201) throw Error('Registration failed: ' + registered.body);
+  const raw = registered.headers['set-cookie'];
+  const cookie = (Array.isArray(raw) ? raw[0] : raw).split(';')[0];
+  const request = async (method, url, payload) => {
+    const response = await app.inject({
+      method,
+      url,
+      headers: { cookie },
+      ...(payload === undefined ? {} : { payload })
+    });
+    if (response.statusCode >= 300) {
+      if (url.endsWith('/human-decision')) {
+        const sessionId = url.split('/')[4];
+        const jobs = await pool.query(
+          "SELECT id,body->>'state' AS state FROM session_creations WHERE session_id=$1",
+          [sessionId]
+        );
+        const questions = await pool.query(
+          'SELECT id,status FROM session_questions WHERE session_id=$1',
+          [sessionId]
+        );
+        console.error(
+          JSON.stringify({
+            confirmationDiagnostics: { jobs: jobs.rows, questions: questions.rows }
+          })
+        );
+      }
+      throw Error(url + ': ' + response.body);
+    }
+    return response.json();
+  };
+  let peerCookie;
+  const privateChecks = !keep && !realModel;
+  if (privateChecks) {
+    const owner = await request('GET', '/api/v1/me');
+    // Prove personal creation does not rely on bootstrap directory roles.
+    await pool.query('DELETE FROM identity_user_roles WHERE user_id=$1', [owner.id]);
+    await pool.query("UPDATE identity_users SET roles='[]'::jsonb WHERE id=$1", [owner.id]);
+    const peer = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { email: 'creator-peer@example.test', password, displayName: '隔离权限验收' }
+    });
+    if (peer.statusCode !== 201) throw Error('Peer registration failed');
+    const rawPeer = peer.headers['set-cookie'];
+    peerCookie = (Array.isArray(rawPeer) ? rawPeer[0] : rawPeer).split(';')[0];
+  }
+  const peerDenied = async (url, payload) => {
+    const response = await app.inject({
+      method: payload === undefined ? 'GET' : 'POST',
+      url,
+      headers: { cookie: peerCookie },
+      ...(payload === undefined ? {} : { payload })
+    });
+    if (![403, 404].includes(response.statusCode))
+      throw Error('Private resource was not denied: ' + url + ': ' + response.statusCode);
+  };
+  const provider = (
+    await request('POST', '/api/v1/model-providers?scope=own', {
+      providerKey: 'creator-fixture',
+      name: '隔离创建测试',
+      baseUrl: 'http://127.0.0.1:' + model.address().port + '/v1',
+      apiKey: token
+    })
+  ).data;
+  const catalog = (
+    await request('POST', '/api/v1/models?scope=own', {
+      providerId: provider.id,
+      modelId: 'creator-fixture',
+      upstreamModelId: 'creator-fixture',
+      displayName: '隔离创建模型',
+      protocol: 'openai.chat',
+      ...((optimizers || autoOptimize) ? {contextLength:131072,maxOutputTokens:4096} : {})
+    })
+  ).data;
+  catalogId = catalog.id;
+  const commands = await request('GET', '/api/v1/session-commands');
+  if (
+    !Object.entries({'agent-creator':'Agent Creator','skill-creator':'Skill Creator','agent-optimize':'Agent Optimizer','skill-optimize':'Skill Optimizer'}).every(([name, english]) =>
+      commands.commands.some((entry) => entry.id === name && entry.command === `/${name}` && entry.nameEn === english && entry.nameZh === entry.name)
+    )
+  )
+    throw Error('Plugin commands unavailable');
+  await app.listen({ host: '127.0.0.1', port: keep || optimizerBrowser ? 4323 : 0 });
+  const submit = async (text, extra = {}) => {
+    const draft = await request('POST', '/api/v1/session-drafts', {});
+    return request('POST', '/api/v1/session-inputs', {
+      submissionToken: draft.submissionToken,
+      kind: 'advance',
+      text,
+      ...(extra.agentId ? {} : { modelId: catalogId }),
+      ...extra
+    });
+  };
+  const wait = async (sessionId, requireCreation = false) => {
+    for (let attempt = 0; attempt < (realModel ? 1200 : 120); attempt++) {
+      await new Promise((done) => setTimeout(done, 500));
+      const view = await request('GET', '/api/v1/sessions/' + sessionId);
+      const rows = await pool.query('SELECT status, failure FROM agent_runs WHERE session_id=$1', [
+        sessionId
+      ]);
+      if (rows.rows.some((run) => ['failed', 'cancelled'].includes(run.status)))
+        throw Error('Run failed: ' + JSON.stringify(rows.rows));
+      if (
+        !view.liveRun &&
+        view.inputs.length &&
+        view.inputs.every((input) => input.status === 'processed')
+      ) {
+        const data = await request('GET', `/api/v1/sessions/${sessionId}/creations`);
+        if (!requireCreation || data.creations.some((job) => job.state === 'awaiting_confirmation'))
+          return data.creations.at(-1);
+        throw Error('Settled without publication proposal: ' + JSON.stringify(data));
+      }
+    }
+    const calls = await pool.query(
+      'SELECT c.capability_id,c.status,c.result,c.approval FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.session_id=$1',
+      [sessionId]
+    );
+    throw Error('Session timed out: ' + JSON.stringify(calls.rows));
+  };
+  const scenarios = [];
+  for (const command of cancelDuringTest
+    ? ['agent-creator']
+    : realModel
+      ? ['agent-creator', 'skill-creator']
+      : ['skill-creator', 'agent-creator']) {
+    const submitted = await submit(
+      '/' +
+        command +
+        ' 创建一个计算销售增长率的' +
+        (command === 'agent-creator' ? '智能体，缺少技能请主动创建。' : '技能。') +
+        (realModel
+          ? '个人使用，直接选择可用模型；请自行确定名称、指令和一条“本期10、上期5，增长率100%”的测试，完成草稿、测试，并在本会话等待我确认发布。'
+          : '')
+    );
+    if (!submitted.sessionId) throw Error('Input not accepted: ' + JSON.stringify(submitted));
+    if (cancelDuringTest) {
+      let current;
+      const base = `/api/v1/sessions/${submitted.sessionId}/creations`;
+      for (let attempt = 0; attempt < 300; attempt++) {
+        current = (await request('GET', base)).creations.at(-1);
+        if (heldTest && current?.state === 'testing') break;
+        await new Promise((done) => setTimeout(done, 100));
+      }
+      if (!heldTest || current?.state !== 'testing')
+        throw Error('Did not reach a live candidate test');
+      const requested = (await request('POST', `${base}/${current.id}/cancel`, { text: '取消' }))
+        .creation;
+      if (!['cancelling', 'cancelled'].includes(requested.state))
+        throw Error('Cancellation fence was not recorded');
+      await wait(submitted.sessionId);
+      const stopped = (
+        await pool.query('SELECT body FROM session_creations WHERE id=$1', [current.id])
+      ).rows[0].body;
+      const ledger = (
+        await pool.query('SELECT evidence FROM session_creation_tests WHERE session_id=$1', [
+          submitted.sessionId
+        ])
+      ).rows;
+      if (
+        !abortedTest ||
+        stopped.state !== 'cancelled' ||
+        stopped.activeStep ||
+        stopped.artifacts.length !== 2 ||
+        stopped.artifacts.some((artifact) => artifact.publication) ||
+        stopped.cancellation.source.text !== '取消' ||
+        ledger.length !== 1 ||
+        ledger[0].evidence
+      )
+        throw Error('Cancellation did not abort and fence the remaining work');
+      scenarios.push({
+        command,
+        sessionId: submitted.sessionId,
+        jobId: current.id,
+        state: stopped.state,
+        abortedUpstream: abortedTest,
+        preservedDrafts: stopped.artifacts.map((artifact) => artifact.draft.entityId),
+        startedTests: ledger.length,
+        publications: 0
+      });
+      if (!resumeAfterCancel) continue;
+      resumedCreation = (
+        await request('POST', `${base}/${current.id}/resume`, {
+          expectedVersion: stopped.version,
+          text: '继续创建'
+        })
+      ).creation;
+      if (
+        resumedCreation.state !== 'draft' ||
+        resumedCreation.confirmation ||
+        JSON.stringify(resumedCreation.artifacts.map((entry) => entry.entityId)) !==
+          JSON.stringify(stopped.artifacts.map((entry) => entry.draft.entityId))
+      )
+        throw Error('Resumption did not retain exact draft identities');
+      const resumed = (
+        await pool.query('SELECT body FROM session_creations WHERE id=$1', [current.id])
+      ).rows[0].body;
+      if (
+        resumed.cancellation ||
+        resumed.resumptions?.[0]?.source.text !== '继续创建' ||
+        resumed.resumptions?.[0]?.cancellation?.source.text !== '取消'
+      )
+        throw Error('Resumption did not preserve human cancellation audit');
+      await submit(resumeText, { sessionId: submitted.sessionId });
+    }
+    let job = await wait(submitted.sessionId, true);
+    if (privateChecks) {
+      const path = `/api/v1/sessions/${submitted.sessionId}/creations`;
+      await peerDenied(path);
+      await peerDenied(`${path}/${job.id}/decision`, {
+        confirmationId: job.confirmation.id,
+        digest: job.confirmation.digest,
+        decision: 'publish'
+      });
+      for (const artifact of job.artifacts) {
+        await peerDenied(
+          artifact.kind === 'skill'
+            ? `/api/v1/skill/detail?id=${artifact.entityId}`
+            : `/api/v1/agents/detail?agentId=${artifact.entityId}`
+        );
+        await peerDenied(
+          artifact.kind === 'skill'
+            ? `/api/v1/skill/draft?skillId=${artifact.entityId}`
+            : `/api/v1/agents/draft?agentId=${artifact.entityId}`
+        );
+      }
+    }
+    if (
+      job.artifacts.length !== (command === 'agent-creator' ? 2 : 1) ||
+      job.artifacts.some((artifact) => artifact.publication)
+    )
+      throw Error('Unexpected pre-confirmation artifacts');
+    if (keep && command === 'agent-creator') {
+      scenarios.push({ command, sessionId: submitted.sessionId, jobId: job.id, state: job.state });
+      break;
+    }
+    let separateSkillRevision;
+    let revisedAfterSkillPublication = false;
+    if (splitPublication && command === 'agent-creator') {
+      const base = `/api/v1/sessions/${submitted.sessionId}/creations/${job.id}`;
+      const skill = job.artifacts.find((artifact) => artifact.kind === 'skill');
+      const selected = (
+        await request('POST', `${base}/prepare`, {
+          expectedVersion: job.version,
+          artifactKeys: [skill.key]
+        })
+      ).creation;
+      if (JSON.stringify(selected.confirmation.artifactKeys) !== JSON.stringify([skill.key]))
+        throw Error('Subset review did not select only the Skill');
+      const selection = {
+        confirmationId: selected.confirmation.id,
+        digest: selected.confirmation.digest,
+        decision: 'publish'
+      };
+      const publishedSkill = (await request('POST', `${base}/decision`, selection)).creation;
+      if (
+        publishedSkill.state !== 'tested' ||
+        publishedSkill.artifacts.find((artifact) => artifact.kind === 'agent').publication
+      )
+        throw Error('Skill-only confirmation published its Agent');
+      separateSkillRevision = publishedSkill.artifacts.find(
+        (artifact) => artifact.key === skill.key
+      ).publication.revisionId;
+      const repeated = (await request('POST', `${base}/decision`, selection)).creation;
+      if (JSON.stringify(repeated) !== JSON.stringify(publishedSkill))
+        throw Error('Subset decision was not idempotent');
+      await submit('本期销售额 10，上期 5，请计算增长率。', {
+        sessionId: submitted.sessionId,
+        skills: [{ skillId: skill.entityId, revisionId: separateSkillRevision }]
+      });
+      await wait(submitted.sessionId);
+      const skillRun = (
+        await pool.query(
+          'SELECT r.status,r.binding,r.output FROM sessions s JOIN agent_runs r ON r.id=s.main_run_id WHERE s.id=$1',
+          [submitted.sessionId]
+        )
+      ).rows[0];
+      if (
+        skillRun.status !== 'succeeded' ||
+        !/100\s*[%％]/.test(skillRun.output ?? '') ||
+        !skillRun.binding.skills?.some((entry) => entry.revisionId === separateSkillRevision)
+      )
+        throw Error('Separately published Skill was not usable in the same conversation');
+      if (!realModel) {
+        const original = (
+          await pool.query('SELECT body FROM session_creations WHERE id=$1', [job.id])
+        ).rows[0].body;
+        retainedRevision = {
+          id: job.id,
+          version: original.version,
+          input: {
+            ...original.input,
+            instruction: '使用增长率技能回答销售问题，并用中文解释计算公式。'
+          }
+        };
+        await submit(reviseRetainedText, { sessionId: submitted.sessionId, skills: [] });
+        job = await wait(submitted.sessionId, true);
+        const revised = (
+          await pool.query('SELECT body FROM session_creations WHERE id=$1', [job.id])
+        ).rows[0].body;
+        if (
+          revised.generation !== original.generation + 1 ||
+          revised.artifacts[0].publication.revisionId !== separateSkillRevision ||
+          revised.artifacts[1].draft.entityId !== original.artifacts[1].draft.entityId ||
+          revised.input.instruction !== retainedRevision.input.instruction
+        )
+          throw Error('Retained Agent revision did not preserve its identity and published Skill');
+        revisedAfterSkillPublication = true;
+        retainedRevision = undefined;
+      } else
+        job = (
+          await request('POST', `${base}/prepare`, { expectedVersion: publishedSkill.version })
+        ).creation;
+      if (
+        job.confirmation.artifactKeys.length !== 1 ||
+        job.confirmation.artifactKeys[0] === skill.key
+      )
+        throw Error('Remaining plan repeated the published Skill');
+    }
+    const decided = await request(
+      'POST',
+      `/api/v1/sessions/${submitted.sessionId}/creations/${job.id}/human-decision`,
+      { confirmationId: job.confirmation.id, digest: job.confirmation.digest, text: '发布吧' }
+    );
+    if (decided.creation.state !== 'published')
+      throw Error('Publication incomplete: ' + JSON.stringify(decided));
+    if (
+      separateSkillRevision &&
+      decided.creation.artifacts.find((artifact) => artifact.kind === 'skill').publication
+        .revisionId !== separateSkillRevision
+    )
+      throw Error('Agent publication changed the separately published Skill');
+    const entity = decided.creation.artifacts.at(-1);
+    if (revisedAfterSkillPublication) {
+      const revision = (
+        await pool.query('SELECT canonical_spec FROM agent_revisions WHERE id=$1', [
+          entity.publication.revisionId
+        ])
+      ).rows[0];
+      if (
+        revision?.canonical_spec?.instructions?.system !==
+        '使用增长率技能回答销售问题，并用中文解释计算公式。'
+      )
+        throw Error('Published Agent did not contain the newly confirmed instruction');
+    }
+    const usage =
+      command === 'agent-creator'
+        ? { agentId: entity.entityId }
+        : { skills: [{ skillId: entity.entityId, revisionId: entity.publication.revisionId }] };
+    const followup = await submit('本期销售额 10，上期 5，请计算增长率。', {
+      sessionId: submitted.sessionId,
+      ...usage
+    });
+    if (followup.sessionId !== submitted.sessionId)
+      throw Error('Usage left the original conversation');
+    await wait(submitted.sessionId);
+    const used = (
+      await pool.query(
+        'SELECT r.id,r.status,r.output,r.binding,r.input FROM sessions s JOIN agent_runs r ON r.id=s.main_run_id WHERE s.id=$1',
+        [submitted.sessionId]
+      )
+    ).rows[0];
+    if (!used || used.status !== 'succeeded' || !/100\s*[%％]/.test(used.output ?? ''))
+      throw Error('Published artifact did not produce the expected successful answer');
+    if (
+      command === 'agent-creator'
+        ? used.binding?.agent?.agentId !== entity.entityId ||
+          used.binding?.agent?.revisionId !== entity.publication.revisionId
+        : !used.binding?.skills?.some(
+            (skill) =>
+              skill.skillId === entity.entityId &&
+              skill.revisionId === entity.publication.revisionId
+          )
+    )
+      throw Error('Follow-up did not seal the published artifact revision');
+    if (
+      !used.input?.sessionContext?.sections?.some(
+        (section) =>
+          section.role === 'notice' &&
+          section.text.includes('"published":true') &&
+          section.text.includes(entity.publication.revisionId)
+      )
+    )
+      throw Error('Follow-up did not receive the authoritative publication status');
+    if (/尚未发布|状态为等待确认/.test(used.output ?? ''))
+      throw Error('Follow-up repeated stale publication status');
+    const persisted = await pool.query('SELECT body FROM session_creations WHERE id=$1', [job.id]);
+    if (autoOptimize) {
+      const stored = persisted.rows[0].body;
+      if (stored.repairs?.length !== stored.artifacts.length || stored.repairs.some(entry => entry.status !== 'passed'))
+        throw Error('Creator did not automatically repair each failed artifact: ' + JSON.stringify(stored.repairs));
+      for (const repair of stored.repairs) {
+        if (!repair.pin.code?.artifacts?.length || repair.baseline.passed || !repair.evidence?.passed)
+          throw Error('Repair lacks pinned strategy and before/after execution evidence');
+      }
+      if (!stored.artifacts.every(entry => entry.content.instruction.includes('CREATOR-REPAIRED')))
+        throw Error('Repaired content was not persisted');
+    }
+    const decisions = persisted.rows[0].body.publicationDecisions ?? [];
+    if (
+      decisions.length !== (separateSkillRevision ? 2 : 1) ||
+      decisions.some(
+        (decision) => !decision.decision?.actorUserId || !decision.decision?.source?.id
+      )
+    )
+      throw Error('Accepted publication decisions were not retained');
+    if (privateChecks) {
+      for (const artifact of persisted.rows[0].body.artifacts) {
+        await peerDenied(
+          artifact.draft.kind === 'skill'
+            ? `/api/v1/skill/revisions/detail?id=${artifact.publication.revisionId}`
+            : `/api/v1/agents/revisions/detail?revisionId=${artifact.publication.revisionId}`
+        );
+      }
+      const peerSkills = await app.inject({
+        url: '/api/v1/skill',
+        headers: { cookie: peerCookie }
+      });
+      const peerAgents = await app.inject({
+        url: '/api/v1/agents',
+        headers: { cookie: peerCookie }
+      });
+      if (
+        peerSkills.statusCode !== 200 ||
+        peerSkills.json().data.length ||
+        peerAgents.statusCode !== 200 ||
+        peerAgents.json().length
+      )
+        throw Error('Another personal account could discover Creator resources');
+    }
+    const origin = persisted.rows[0].body.origin;
+    if (!realModel) {
+      const skill = persisted.rows[0].body.artifacts.find((entry) => entry.draft.kind === 'skill');
+      if (!skill?.candidate?.snapshot?.instruction?.includes(JSON.stringify(skillInput.references)))
+        throw Error('Skill reference snapshot was not frozen in the tested publication');
+    }
+    if (!origin?.inputId)
+      throw Error('Creator task was not accepted from an authoritative Session input');
+    const admitted = (
+      await pool.query(
+        'SELECT authority_ceiling FROM session_inputs WHERE id=$1 AND session_id=$2',
+        [origin.inputId, submitted.sessionId]
+      )
+    ).rows[0];
+    const binding = admitted?.authority_ceiling?.commandBinding;
+    if (
+      binding?.name !== command ||
+      JSON.stringify(binding.pins) !== JSON.stringify(persisted.rows[0].body.pins)
+    )
+      throw Error('Creator version was not sealed at Session admission');
+    for (const pin of Object.values(binding.pins)) {
+      if (pin.code?.schema !== 'keeco.creator-code/v1' || !pin.code.artifacts?.length)
+        throw Error('Creator execution code was not retained at admission');
+      if (
+        !pin.code.artifacts.some(
+          (entry) => entry.name === pin.plugin && entry.version === pin.version
+        )
+      )
+        throw Error('Creator code archive is missing its entry package');
+    }
+    const evidence = await pool.query(
+      'SELECT id,evidence FROM session_creation_tests WHERE session_id=$1',
+      [submitted.sessionId]
+    );
+    if (
+      evidence.rows.length !==
+        job.artifacts.length +
+          (autoOptimize ? job.artifacts.length : 0) +
+          (revisedAfterSkillPublication ? 1 : 0) +
+          (resumeAfterCancel ? 1 : 0) ||
+      evidence.rows.filter((row) => row.evidence?.passed).length !==
+        job.artifacts.length + (revisedAfterSkillPublication ? 1 : 0)
+    )
+      throw Error('No persisted candidate execution evidence');
+    scenarios.push({
+      command,
+      sessionId: submitted.sessionId,
+      jobId: job.id,
+      commandInputId: origin.inputId,
+      ...(separateSkillRevision ? { separateSkillRevision } : {}),
+      ...(revisedAfterSkillPublication ? { revisedAfterSkillPublication } : {}),
+      ...(autoOptimize ? {automaticRepairs: persisted.rows[0].body.repairs.map(entry => ({kind:entry.pin.plugin,status:entry.status,baselinePassed:entry.baseline.passed,finalPassed:entry.evidence?.passed}))} : {}),
+      artifacts: persisted.rows[0].body.artifacts.map((artifact) => ({
+        kind: artifact.draft.kind,
+        id: artifact.draft.entityId,
+        revisionId: artifact.publication.revisionId
+      })),
+      testExecutions: evidence.rows.map((row) => row.id),
+      usageRunId: used.id,
+      usageStatus: used.status,
+      usageOutput: used.output,
+      usedInSameConversation: true
+    });
+  }
+  let teamBoundary;
+  const completed = scenarios.findLast((entry) => entry.artifacts?.length);
+  if (privateChecks && completed) {
+    const asPeer = async (url, payload, contextId) => {
+      const response = await app.inject({
+        method: 'POST',
+        url,
+        headers: { cookie: peerCookie, ...(contextId ? { 'x-keeco-context': contextId } : {}) },
+        payload
+      });
+      if (response.statusCode >= 300)
+        throw Error('Isolated team setup failed: ' + url + ': ' + response.statusCode);
+      return response.json();
+    };
+    const team = await asPeer('/api/v1/team-spaces', { name: 'Creator 权限验收团队' });
+    const invitation = await asPeer(`/api/v1/team-spaces/${team.id}/invitations`, {});
+    const membership = await request('POST', '/api/v1/team-spaces/invitations/accept', {
+      token: invitation.token
+    });
+    const teamSkill = await asPeer(
+      '/api/v1/skill',
+      { name: '团队范围技能', instruction: '仅供本团队使用。' },
+      team.contextId
+    );
+    const personalRead = await app.inject({
+      url: `/api/v1/skill/detail?id=${teamSkill.id}`,
+      headers: { cookie }
+    });
+    if (![403, 404].includes(personalRead.statusCode))
+      throw Error('Personal context bypassed team resource scope');
+    const teamCommands = await app.inject({
+      url: '/api/v1/session-commands',
+      headers: { cookie, 'x-keeco-context': membership.contextId }
+    });
+    if (
+      teamCommands.statusCode !== 409 ||
+      teamCommands.json().error?.code !== 'creator_personal_space_required'
+    )
+      throw Error('Personal Creator was exposed in enterprise context');
+    for (const entry of completed.artifacts) {
+      await request(
+        'GET',
+        entry.kind === 'skill'
+          ? `/api/v1/skill/detail?id=${entry.id}`
+          : `/api/v1/agents/detail?agentId=${entry.id}`
+      );
+    }
+    await request('POST', '/api/v1/account/contexts/leave', { contextId: membership.contextId });
+    const departedRead = await app.inject({
+      url: `/api/v1/skill/detail?id=${teamSkill.id}`,
+      headers: { cookie, 'x-keeco-context': membership.contextId }
+    });
+    if (departedRead.statusCode !== 403) throw Error('Departed membership retained team access');
+    const ownAgent = completed.artifacts.find((entry) => entry.kind === 'agent');
+    const ownSkill = completed.artifacts.find((entry) => entry.kind === 'skill');
+    await submit('本期销售额 10，上期 5，请计算增长率。', {
+      sessionId: completed.sessionId,
+      ...(ownAgent
+        ? { agentId: ownAgent.id }
+        : { skills: [{ skillId: ownSkill.id, revisionId: ownSkill.revisionId }] })
+    });
+    await wait(completed.sessionId);
+    const afterLeave = (
+      await pool.query(
+        'SELECT r.status,r.output FROM sessions s JOIN agent_runs r ON r.id=s.main_run_id WHERE s.id=$1',
+        [completed.sessionId]
+      )
+    ).rows[0];
+    if (afterLeave.status !== 'succeeded' || !/100\s*[%％]/.test(afterLeave.output ?? ''))
+      throw Error('Personal Creator publication was unusable after leaving a team');
+    teamBoundary = {
+      enterpriseCreatorRejected: true,
+      personalCannotReadTeamSkill: true,
+      departedMembershipRejected: true,
+      personalUseAfterLeave: true
+    };
+  }
+  const optimizationResults = optimizers ? await runOptimizerScenarios({request,submit,wait,scenarios,pool,peerDenied,pauseReview:optimizerBrowser}) : undefined;
+  const report = {
+    ...(optimizationResults ? {optimizationResults} : {}),
+    verified: !keep && !optimizerBrowser,
+    ...(keep ? { preparedForBrowser: true } : {}),
+    model: realModel ?? 'deterministic-protocol-fixture',
+    splitPublication,
+    cancelDuringTest,
+    resumeAfterCancel,
+    privateChecks,
+    ...(teamBoundary ? { teamBoundary } : {}),
+    scenarios,
+    modelRequests: calls
+  };
+  writeFileSync(
+    autoOptimize ? '.local/conversational-creators-auto-optimization.json' : optimizerBrowser ? '.local/conversational-optimizers-browser.json' : optimizers ? '.local/conversational-optimizers-acceptance.json' : realModel
+      ? '.local/conversational-creators-real-model.json'
+      : keep
+        ? '.local/conversational-creators-browser.json'
+        : cancelDuringTest
+          ? '.local/conversational-creators-cancellation.json'
+          : splitPublication
+            ? '.local/conversational-creators-split-publication.json'
+            : '.local/conversational-creators-acceptance.json',
+    JSON.stringify(report, null, 2)
+  );
+  console.log(JSON.stringify(report));
+  if (keep || optimizerBrowser)
+    console.log(
+      JSON.stringify({
+        url: 'http://127.0.0.1:4323/session/' + scenarios.at(-1).sessionId,
+        email,
+        password,
+        schema
+      })
+    );
+  else await close();
+} catch (error) {
+  console.error(error);
+  await close();
+  process.exitCode = 1;
+}

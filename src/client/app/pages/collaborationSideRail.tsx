@@ -119,9 +119,9 @@ export function CollaborationMemorySection({ items }: { items: CollaborationMemo
   }, undefined);
 
   return (
-    <section className="agent-home-memory-announcement" aria-label="协作记忆">
+    <section className="agent-home-memory-announcement" aria-label="会话记忆">
       <header className="agent-home-memory-announcement-head">
-        <h2>协作记忆</h2>
+        <h2>会话记忆</h2>
         <small>
           {items.length
             ? `${items.length} 条${latest ? ` · ${formatMemoryUpdatedAt(latest)}` : ''}`
@@ -145,7 +145,7 @@ export function CollaborationMemorySection({ items }: { items: CollaborationMemo
       ) : (
         <Empty
           image={Empty.PRESENTED_IMAGE_SIMPLE}
-          description="这里会汇总本次协作召回和写入的记忆，类似群公告，方便协作者对齐上下文。"
+          description="查看当前会话检索和保存的记忆，了解任务使用了哪些上下文。"
         />
       )}
     </section>

@@ -576,3 +576,7 @@
     padding: 12px;
   }
 }
+
+.office-preview-resizer[data-edge='left'] {
+  inset: 0 auto 0 -4px;
+}

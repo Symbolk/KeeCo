@@ -25,7 +25,7 @@ export const collaborationWorkspaceSearchSectionLabels: Record<
 > = {
   userMessage: '用户消息',
   agentMessage: '智能体消息',
-  collaborator: '协作者',
+  collaborator: '参与者',
   artifact: '产物',
   memory: '记忆'
 };
@@ -171,5 +171,5 @@ function artifactSearchLabel(kind: CollaborationReferenceKind): string {
 function memorySearchLabel(source?: string): string {
   if (source === 'recall') return '已召回';
   if (source === 'append' || source === 'write') return '已写入';
-  return '协作记忆';
+  return '会话记忆';
 }

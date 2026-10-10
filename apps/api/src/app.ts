@@ -1,4 +1,15 @@
+import { retainBuiltinOptimizationCode } from '@keeco/execution-plane';
+import { OptimizationRegistry, createOptimizationRegistryPlugin } from '@keeco/optimization-runtime';
+import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
+import { createAgentOptimizerPlugin } from '@keeco/agent-optimizer';
+import { createPersonalOptimizationServices, combineDevelopmentServices, optimizationNativeTools, optimizationSessionOwnedTools } from '@keeco/execution-plane';
+import { registerSessionOptimizationRoutes } from './session-optimizations.js';
 import { AgentSessionDebugAuthority, createDebugRunQuota } from '@keeco/execution-plane';
+import { CreatorRegistry, createCreatorRegistryPlugin } from '@keeco/creator-runtime';
+import { createAgentCreatorPlugin } from '@keeco/agent-creator';
+import { createSkillCreatorPlugin } from '@keeco/skill-creator';
+import { createPersonalCreatorServices, creatorNativeTools, creatorSessionOwnedTools, retainBuiltinCreatorCode } from '@keeco/execution-plane';
+import { registerSessionCreatorRoutes } from './session-creators.js';
 import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
 import { createEmbeddingClient } from '@keeco/model-gateway';
 import { scopedMemoryLineageGuard } from '@keeco/execution-plane';
@@ -878,6 +889,7 @@ async function buildAppCore(
     '/api/v1/surfaces',
     '/api/v1/delivery-manifests',
     '/api/v1/session-drafts',
+    '/api/v1/session-commands',
     '/api/v1/session-submissions',
     '/api/v1/session-inputs',
     '/api/v1/documents',
@@ -3311,9 +3323,32 @@ async function buildAppCore(
   let workflowRunsHost: WorkflowRunHost | null = null;
   let nativeSessionCapabilities: import('@keeco/execution-plane').NativeSessionCapabilities | null =
     null;
+  const optimizationRegistry = new OptimizationRegistry();
+  let optimizationServices: ReturnType<typeof createPersonalOptimizationServices> | null = null;
+  const creatorRegistry = new CreatorRegistry();
+  let creatorServices: ReturnType<typeof createPersonalCreatorServices> | null = null;
+  if (pool && skills && catalogStore && modelPolicy && sessionModelCall) {
+    const retained = artifacts && config.artifacts?.directory ? await retainBuiltinCreatorCode({
+      pool, artifacts, tenantId: config.runtime.tenantId, createdBy: config.runtime.workerId,
+      directory: join(config.artifacts.directory, 'creator-code')
+    }) : null;
+    await composition.mount({ name: '@keeco/creator-runtime', plugin: createCreatorRegistryPlugin(creatorRegistry) });
+    await composition.mount({ name: '@keeco/skill-creator', plugin: createSkillCreatorPlugin(retained?.skill) });
+    await composition.mount({ name: '@keeco/agent-creator', plugin: createAgentCreatorPlugin(retained?.agent) });
+    creatorServices = createPersonalCreatorServices({ pool, registry: creatorRegistry, optimizers: optimizationRegistry, models: catalogStore, modelPolicy, modelCall: sessionModelCall, skills, ...(retained ? { code: retained.code } : {}) });
+    const retainedOptimizers = artifacts && config.artifacts?.directory ? await retainBuiltinOptimizationCode({pool,artifacts,tenantId:config.runtime.tenantId,createdBy:config.runtime.workerId,directory:join(config.artifacts.directory,'optimization-code')}) : null;
+    if (retainedOptimizers) {
+    optimizationRegistry.setRecovery(async pin => (await retainedOptimizers.code.load(pin)).contribution);
+    await composition.mount({name:'@keeco/optimization-runtime',plugin:createOptimizationRegistryPlugin(optimizationRegistry)});
+    await composition.mount({name:'@keeco/skill-optimizer',plugin:createSkillOptimizerPlugin(retainedOptimizers?.skill)});
+    await composition.mount({name:'@keeco/agent-optimizer',plugin:createAgentOptimizerPlugin(retainedOptimizers?.agent)});
+    optimizationServices = createPersonalOptimizationServices({pool,registry:optimizationRegistry,models:catalogStore,modelPolicy,modelCall:sessionModelCall,skills,...(skillsHost?{ako:skillsHost.service}:{})});
+    }
+  }
   await composition.mount({
     name: '@keeco/execution-plane/native-tools',
     plugin: createNativeAgentToolsPlugin({
+      contributions: [...(creatorServices ? creatorNativeTools({ registry: creatorRegistry, service: () => creatorServices!.service, catalog: (actor) => creatorServices!.catalog(actor) }) : []), ...(optimizationServices ? optimizationNativeTools(optimizationServices) : [])],
       session: () => nativeSessionCapabilities,
       store: runStore,
       ...(pool ? { memory: () => coreMemory, memoryCommands: () => coreMemory } : {}),
@@ -3688,7 +3723,7 @@ async function buildAppCore(
             })
           }
         : {}),
-      ...(pool ? { approvalPolicy: createPgSessionApprovalPolicy(pool) } : {}),
+      ...(pool ? { approvalPolicy: createPgSessionApprovalPolicy(pool, () => [...creatorSessionOwnedTools(creatorRegistry), ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])]) } : {}),
       onSessionModelDelta: publishSessionModelDelta,
       authority: config.runtime.authority,
       scope,
@@ -3809,7 +3844,7 @@ async function buildAppCore(
         defaultExecutionKind: () => 'legacy',
         onObservation: recordRunObservation,
         onDispatchSettled: () => kickSessionLane(),
-        approvalPolicy: createPgSessionApprovalPolicy(pool!),
+        approvalPolicy: createPgSessionApprovalPolicy(pool!, () => [...creatorSessionOwnedTools(creatorRegistry), ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])]),
         pool: pool!,
         models: catalogStore!,
         workspaceId: scope.workspaceId,
@@ -5271,6 +5306,7 @@ async function buildAppCore(
         graphRuns: () => workflowRunsHost?.runs ?? null,
         runStore: runStore!,
         workspaceId: scope.workspaceId,
+        ...(creatorServices ? (optimizationServices ? (() => { const combined = combineDevelopmentServices(creatorServices, optimizationServices); return {sessionNotices:combined.contextNotices,commands:combined.commands}; })() : { sessionNotices: creatorServices.contextNotices, commands: creatorServices.commands }) : {}),
         nativeTools: [
           ...(collaborationOfficeTarget ? [SESSION_OFFICE_CAPABILITY] : []),
           ...(identity ? nativeAgentTools.capabilities : [])
@@ -5606,6 +5642,16 @@ async function buildAppCore(
         const principal = request.sessionPrincipal;
         return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
       };
+      if (creatorServices)
+        registerSessionCreatorRoutes(app, {
+          registry: creatorRegistry,
+          additionalCommands: () => optimizationRegistry.list().map(s => ({id:s.command,command:`/${s.command}`,name:s.title,nameZh:s.title,nameEn:s.titleEn ?? s.command,description:s.description})),
+          service: creatorServices.service,
+          authorizeCommands: creatorServices.authorizePersonal,
+          hasOtherInteraction: creatorServices.hasOtherInteraction,
+          resolveActor: sessionResolveActor
+        });
+      if (optimizationServices && creatorServices) registerSessionOptimizationRoutes(app, {host:optimizationServices,resolveActor:sessionResolveActor,hasOtherInteraction:creatorServices.hasOtherInteraction});
       registerSessionGoalRoutes(app, {
         goals: sessionGoalContinuation,
         admission: unifiedSessionAdmission,

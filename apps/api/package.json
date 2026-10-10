@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "dependencies": {
+    "@keeco/creator-runtime": "0.1.0",
+    "@keeco/agent-creator": "0.1.0",
+    "@keeco/skill-creator": "0.1.0",
+    "@modelcontextprotocol/server": "2.0.0",
     "@keeco/cordis-plugin-loader": "0.1.0",
     "@fastify/helmet": "13.1.1",
     "@fastify/static": "10.1.3",
@@ -50,6 +54,9 @@
     "@keeco/conversion": "0.1.0",
     "@keeco/automation": "0.1.0",
     "ajv": "8.20.0",
-    "ajv-formats": "3.0.1"
+    "ajv-formats": "3.0.1",
+    "@keeco/optimization-runtime": "0.1.0",
+    "@keeco/skill-optimizer": "0.1.0",
+    "@keeco/agent-optimizer": "0.1.0"
   }
 }

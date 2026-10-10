@@ -182,7 +182,7 @@ export function registerCollaborationLegacyRoutes(
         reply.request,
         503,
         'collaboration_surface_unavailable',
-        '未配置数据库：协作兼容层需要统一会话存储。'
+        '未配置数据库：历史记录读取需要会话存储。'
       );
     }
     return compat;
@@ -450,7 +450,7 @@ export function registerCollaborationLegacyRoutes(
         request,
         410,
         'collaboration_retired',
-        '该协作为历史数据：标题已冻结，重命名请使用统一会话。'
+        '此历史会话的标题已冻结，请在会话页面重命名。'
       );
     if (renamed.outcome === 'version-mismatch')
       return flatError(
@@ -542,7 +542,7 @@ export function registerCollaborationLegacyRoutes(
         request,
         410,
         'collaboration_retired',
-        '该协作为历史数据：参与者名单已冻结。'
+        '此历史会话的参与者名单已冻结。'
       );
     if (added.outcome === 'refused')
       return flatError(reply, request, 403, 'participant_refused', added.code);
@@ -646,7 +646,7 @@ export function registerCollaborationLegacyRoutes(
         request,
         410,
         'collaboration_retired',
-        '该协作为历史数据：参与者名单已冻结。'
+        '此历史会话的参与者名单已冻结。'
       );
     if (removed.outcome === 'member_not_found')
       return flatError(reply, request, 404, 'participant_not_found', 'no such active participant');

@@ -52,6 +52,7 @@ export interface FileSystemExplorerProps<T extends FileSystemItem> {
   toolbar?: ReactNode;
   children?: ReactNode;
   compact?: boolean;
+  showItemCount?: boolean;
 }
 
 /** Shared desktop file interactions; adapters own persistence and authorization. */
@@ -71,7 +72,8 @@ export function FileSystemExplorer<T extends FileSystemItem>({
   footer,
   toolbar,
   children,
-  compact = false
+  compact = false,
+  showItemCount = true
 }: FileSystemExplorerProps<T>) {
   const [localLayout, setLocalLayout] = useState<'grid' | 'list'>('grid');
   const layout = controlledLayout ?? localLayout;
@@ -446,12 +448,16 @@ export function FileSystemExplorer<T extends FileSystemItem>({
           </div>
         </Dropdown>
       )}
-      <footer className="file-system-status">
-        <span>
-          {items.length} 个项目{selection.length ? ` · 已选择 ${selection.length} 个项目` : ''}
-        </span>
-        {footer}
-      </footer>
+      {showItemCount || footer ? (
+        <footer className="file-system-status">
+          {showItemCount ? (
+            <span>
+              {items.length} 个项目{selection.length ? ` · 已选择 ${selection.length} 个项目` : ''}
+            </span>
+          ) : null}
+          {footer}
+        </footer>
+      ) : null}
       <Modal
         open={Boolean(dialog)}
         title={

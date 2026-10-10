@@ -55,7 +55,7 @@ function renderHeader({
       onToggleOverview={onToggleOverview}
     />
   );
-  return screen.getByRole('banner', { name: '协作页眉' });
+  return screen.getByRole('banner', { name: '会话页眉' });
 }
 
 function openMoreMenu(header: HTMLElement) {
@@ -94,7 +94,7 @@ describe('CollaborationWorkspaceHeader', () => {
         onOpenSettings={vi.fn()}
       />
     );
-    const tabs = screen.getByRole('navigation', { name: '协作视图' });
+    const tabs = screen.getByRole('navigation', { name: '会话视图' });
     expect(within(tabs).getByRole('button', { name: '过程' }).getAttribute('aria-current')).toBe(
       'page'
     );
@@ -127,7 +127,7 @@ describe('CollaborationWorkspaceHeader', () => {
 
   it('keeps chat, matters, and artifacts as the only primary workspace tabs', () => {
     const header = renderHeader({ mattersCount: 3, artifactsCount: 5 });
-    const tabs = within(header).getByRole('navigation', { name: '协作视图' });
+    const tabs = within(header).getByRole('navigation', { name: '会话视图' });
 
     expect(
       within(tabs)
@@ -136,7 +136,7 @@ describe('CollaborationWorkspaceHeader', () => {
     ).toEqual(['聊天', '事项', '成果']);
     expect(within(tabs).getByRole('button', { name: '事项' }).textContent).toContain('3');
     expect(within(tabs).getByRole('button', { name: '成果' }).textContent).toContain('5');
-    expect(within(tabs).queryByRole('button', { name: '协作成员' })).toBeNull();
+    expect(within(tabs).queryByRole('button', { name: '会话成员' })).toBeNull();
     expect(within(tabs).queryByRole('button', { name: '插件' })).toBeNull();
     expect(within(tabs).queryByRole('button', { name: '资料' })).toBeNull();
     expect(within(tabs).queryByRole('button', { name: '记忆' })).toBeNull();
@@ -170,7 +170,7 @@ describe('CollaborationWorkspaceHeader', () => {
       onOpenSettings
     });
 
-    fireEvent.click(within(header).getByRole('button', { name: '协作成员' }));
+    fireEvent.click(within(header).getByRole('button', { name: '会话成员' }));
     expect(onToggleCollaborators).toHaveBeenCalledTimes(1);
 
     const menu = openMoreMenu(header);
@@ -178,7 +178,7 @@ describe('CollaborationWorkspaceHeader', () => {
       within(menu)
         .getAllByRole('menuitem')
         .map((item) => item.textContent)
-    ).toEqual(['协作成员', '资料', '记忆', '运行记录', '用量与成本', '协作设置', '复制']);
+    ).toEqual(['会话成员', '资料', '记忆', '运行记录', '用量与成本', '会话设置', '复制']);
 
     expect(within(menu).queryByRole('menuitem', { name: '能力' })).toBeNull();
 
@@ -188,7 +188,7 @@ describe('CollaborationWorkspaceHeader', () => {
     fireEvent.click(within(header).getByRole('button', { name: '更多' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '运行记录' }));
     fireEvent.click(within(header).getByRole('button', { name: '更多' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: '协作设置' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: '会话设置' }));
 
     expect(onWorkspaceChange).toHaveBeenCalledWith('materials');
     expect(onToggleCitations).not.toHaveBeenCalled();
@@ -199,13 +199,13 @@ describe('CollaborationWorkspaceHeader', () => {
 
   it('does not treat members, citations, or usage as workspace pages', () => {
     const header = renderHeader({ workspace: 'messages' });
-    const tabs = within(header).getByRole('navigation', { name: '协作视图' });
+    const tabs = within(header).getByRole('navigation', { name: '会话视图' });
 
     expect(within(tabs).getByRole('button', { name: '聊天' }).getAttribute('aria-current')).toBe(
       'page'
     );
     expect(
-      within(header).getByRole('button', { name: '协作成员' }).getAttribute('aria-current')
+      within(header).getByRole('button', { name: '会话成员' }).getAttribute('aria-current')
     ).toBeNull();
   });
 
@@ -215,11 +215,11 @@ describe('CollaborationWorkspaceHeader', () => {
     const actions = within(header)
       .getAllByRole('button')
       .filter((button) =>
-        ['搜索', '协作成员', '更多'].includes(button.getAttribute('aria-label') ?? '')
+        ['搜索', '会话成员', '更多'].includes(button.getAttribute('aria-label') ?? '')
       )
       .map((button) => button.getAttribute('aria-label'));
 
-    expect(actions).toEqual(['搜索', '协作成员', '更多']);
+    expect(actions).toEqual(['搜索', '会话成员', '更多']);
     fireEvent.click(within(header).getByRole('button', { name: '更多' }));
     fireEvent.click(screen.getByRole('menuitem', { name: '复制' }));
     expect(onCopy).toHaveBeenCalledTimes(1);
@@ -261,8 +261,8 @@ describe('CollaborationWorkspaceHeader', () => {
     );
 
     fireEvent.click(screen.getByRole('button', { name: '搜索' }));
-    const header = screen.getByRole('banner', { name: '协作页眉' });
-    const panel = screen.getByRole('search', { name: '搜索本协作' });
+    const header = screen.getByRole('banner', { name: '会话页眉' });
+    const panel = screen.getByRole('search', { name: '搜索当前会话' });
 
     expect(panel.className).toContain('agent-home-collaboration-search');
     expect(panel.querySelector('.agent-home-collaboration-search')).toBeNull();
@@ -270,12 +270,12 @@ describe('CollaborationWorkspaceHeader', () => {
     expect(within(header).getByRole('button', { name: '搜索' })).toBeTruthy();
     expect(within(header).queryByRole('textbox', { name: '搜索关键词' })).toBeNull();
     expect(within(panel).getByRole('textbox', { name: '搜索关键词' })).toBeTruthy();
-    expect(within(panel).getByPlaceholderText('搜索本协作…')).toBeTruthy();
+    expect(within(panel).getByPlaceholderText('搜索当前会话…')).toBeTruthy();
     expect(
       within(panel)
         .getAllByRole('heading', { level: 2 })
         .map((heading) => heading.textContent)
-    ).toEqual(['用户消息', '智能体消息', '协作者', '产物', '记忆']);
+    ).toEqual(['用户消息', '智能体消息', '参与者', '产物', '记忆']);
     expect(within(panel).getByRole('button', { name: /今天是星期五/ }).textContent).toContain(
       'KeeCo'
     );

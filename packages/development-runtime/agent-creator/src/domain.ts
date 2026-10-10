@@ -1,0 +1,451 @@
+import { newEntityId } from '@keeco/ids';
+import {
+  canonicalizeSpec,
+  isGraphAgentSpec,
+  NATIVE_ARTIFACT_DEPENDENCY,
+  type AgentAuthoringService,
+  type AgentLifecycleService,
+  type AgentAdmissionService,
+  type NativeAgentBuildService,
+  type CandidatePluginResolutionService,
+  type GraphAgentSpec
+} from '@keeco/agent-platform';
+import {
+  CreatorError,
+  creatorDigest,
+  type CreatorActor,
+  type CreatorArtifact,
+  type CreatorCandidate,
+  type CreatorDomain,
+  type CreatorDraftInput,
+  type CreatorDraft
+} from '@keeco/creator-runtime';
+import { agentCreatorInput } from './input.js';
+import { creatorAgentSpec, type CreatorAgentContent, type CreatorAgentResources } from './spec.js';
+
+const contentSchema = agentCreatorInput.omit({ newSkills: true, examples: true });
+type Authoring = {
+  key: string;
+  content: CreatorAgentContent;
+  resources: CreatorAgentResources;
+  newSkills: { id: string; digest: string }[];
+};
+
+export interface CreatorAgentDomainOptions {
+  agents: AgentAuthoringService;
+  lifecycle: AgentLifecycleService;
+  build: NativeAgentBuildService;
+  admission: AgentAdmissionService;
+  plugins: CandidatePluginResolutionService;
+  authorize(actor: CreatorActor): Promise<void>;
+  resources: {
+    /** Resolve only resources the principal can use; capture exact installed versions. */
+    resolve(actor: CreatorActor, content: CreatorAgentContent): Promise<CreatorAgentResources>;
+    /** Revalidate captured versions and permissions; never move a pin to latest here. */
+    validate(
+      actor: CreatorActor,
+      resources: CreatorAgentResources,
+      content: CreatorAgentContent
+    ): Promise<void>;
+  };
+  /** Executes the frozen graph with its explicit, private candidate Skill closure. */
+  test: CreatorDomain['test'];
+  /** Proves the dependency receipt resolves to the same bytes as the tested candidate. */
+  verifySkillPublication(actor: CreatorActor, artifact: CreatorArtifact): Promise<void>;
+}
+
+function context(reference: CreatorDraft): Authoring {
+  if (!reference.authoring) throw new CreatorError('creator_authoring_context_missing');
+  return reference.authoring as Authoring;
+}
+
+function reference(
+  spec: GraphAgentSpec,
+  id: string,
+  version: number,
+  authoring: Authoring
+): CreatorDraft {
+  return {
+    kind: 'agent',
+    entityId: id,
+    name: spec.metadata.name,
+    summary: spec.metadata.description ?? '',
+    version,
+    digest: creatorDigest({ specDigest: canonicalizeSpec(spec).digest, authoring }),
+    authoring
+  };
+}
+
+function mapPublished(spec: GraphAgentSpec, dependencies: CreatorArtifact[]): GraphAgentSpec {
+  const mapped = structuredClone(spec);
+  for (const artifact of dependencies) {
+    const pin = mapped.dependencyRequirements.find(
+      (entry) => entry.id === `skill-${artifact.draft.entityId}`
+    );
+    if (
+      !pin ||
+      pin.kind !== 'skill' ||
+      pin.revisionDigest !== artifact.draft.digest ||
+      !artifact.publication ||
+      artifact.publication.entityId !== artifact.draft.entityId ||
+      artifact.publication.candidateDigest !== artifact.candidate?.digest
+    )
+      throw new CreatorError('creator_dependency_mapping_invalid');
+    pin.revisionDigest = artifact.publication.digest;
+  }
+  return mapped;
+}
+
+/** Reuses authoring → native construction → dependency resolution → server
+ * admission → personal activation. Draft candidates never mint releases. */
+export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): CreatorDomain {
+  const owned = async (actor: CreatorActor, id: string) => {
+    await options.authorize(actor);
+    const agent = await options.agents.getAgent(actor.tenantId, id);
+    if (agent.createdBy !== actor.userId) throw new CreatorError('creator_agent_not_owned');
+    return options.agents.getDraft(actor.tenantId, id);
+  };
+  const original = (draft: CreatorDraft): GraphAgentSpec => {
+    const authoring = context(draft);
+    const spec = creatorAgentSpec(authoring);
+    if (reference(spec, draft.entityId, draft.version, authoring).digest !== draft.digest)
+      throw new CreatorError('creator_draft_changed');
+    return spec;
+  };
+  const validate = async (
+    actor: CreatorActor,
+    candidate: CreatorCandidate,
+    dependencies: CreatorArtifact[]
+  ) => {
+    if (
+      creatorDigest(candidate.snapshot) !== candidate.digest ||
+      creatorDigest(candidate.snapshot['actor']) !== creatorDigest(actor)
+    )
+      throw new CreatorError('creator_candidate_changed');
+    const authoring = context(candidate.draft);
+    if (!authoring.resources.model)
+      throw new CreatorError(
+        'creator_model_required',
+        '草稿已保留，请在当前会话选择可用模型后再测试。'
+      );
+    const spec = original(candidate.draft);
+    if (creatorDigest(candidate.snapshot['spec']) !== creatorDigest(spec))
+      throw new CreatorError('creator_candidate_changed');
+    const closure = dependencies.map((entry) => ({
+      key: entry.key,
+      draft: entry.draft,
+      candidate: entry.candidate
+    }));
+    if (creatorDigest(closure) !== creatorDigest(candidate.snapshot['skills']))
+      throw new CreatorError('creator_dependency_changed');
+    await options.resources.validate(actor, authoring.resources, authoring.content);
+    const current = await owned(actor, candidate.draft.entityId);
+    const mapped = dependencies.every((entry) => entry.publication)
+      ? mapPublished(spec, dependencies)
+      : null;
+    if (
+      current.digest !== canonicalizeSpec(spec).digest &&
+      (!mapped || current.digest !== canonicalizeSpec(mapped).digest)
+    )
+      throw new CreatorError('creator_draft_changed');
+    for (const dependency of dependencies)
+      if (dependency.publication) await options.verifySkillPublication(actor, dependency);
+    return { current, spec, authoring };
+  };
+  const prepareDraft = async (input: CreatorDraftInput): Promise<Authoring> => {
+    await options.authorize(input.actor);
+    const content = contentSchema.parse(input.content);
+    // The existing personal native publication lane cannot activate a bound
+    // workflow. Preserve its limitation explicitly instead of dropping it.
+    if (content.workflowId) throw new CreatorError('creator_workflow_publication_unavailable');
+    if (input.dependencies.some((entry) => entry.draft.kind !== 'skill'))
+      throw new CreatorError('creator_dependency_kind_invalid');
+    const resources = await options.resources.resolve(input.actor, content);
+    const key = input.previous
+      ? context(input.previous).key
+      : `creator-${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`;
+    const authoring: Authoring = {
+      key,
+      content,
+      resources,
+      newSkills: input.dependencies.map((entry) => ({
+        id: entry.draft.entityId,
+        digest: entry.draft.digest
+      }))
+    };
+    return authoring;
+  };
+  const preparedAuthoring = (input: CreatorDraftInput): Authoring => {
+    if (!input.prepared) throw new CreatorError('creator_authoring_context_missing');
+    const authoring = input.prepared as Authoring;
+    if (
+      creatorDigest(authoring.content) !== creatorDigest(contentSchema.parse(input.content)) ||
+      creatorDigest(authoring.newSkills) !==
+        creatorDigest(
+          input.dependencies.map((entry) => ({
+            id: entry.draft.entityId,
+            digest: entry.draft.digest
+          }))
+        ) ||
+      authoring.key !==
+        (input.previous
+          ? context(input.previous).key
+          : `creator-${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`)
+    )
+      throw new CreatorError('creator_authoring_context_changed');
+    return authoring;
+  };
+  return {
+    prepareDraft,
+    async validateRetainedDraft({ actor, candidate, content, dependencies }) {
+      if (
+        creatorDigest(contentSchema.parse(content)) !==
+        creatorDigest(context(candidate.draft).content)
+      )
+        throw new CreatorError('creator_published_artifact_changed');
+      await validate(actor, candidate, dependencies);
+    },
+    async prepareAutomaticDraft(input) {
+      if (!input.previous) throw new CreatorError('creator_draft_changed');
+      await options.authorize(input.actor);
+      const before = context(input.previous);
+      const content = contentSchema.parse(input.content);
+      if (
+        creatorDigest({ ...content, instruction: before.content.instruction }) !==
+        creatorDigest(before.content)
+      )
+        throw new CreatorError('creator_optimization_scope_changed');
+      await options.resources.validate(input.actor, before.resources, before.content);
+      return {
+        ...before,
+        content,
+        newSkills: input.dependencies.map((entry) => ({
+          id: entry.draft.entityId,
+          digest: entry.draft.digest
+        }))
+      };
+    },
+    async recoverDraft(input) {
+      await options.authorize(input.actor);
+      // Legacy jobs without a frozen context cannot safely re-resolve current model/plugin versions.
+      if (!input.prepared) return undefined;
+      const authoring = preparedAuthoring(input);
+      const agent = input.previous
+        ? await options.agents.getAgent(input.actor.tenantId, input.previous.entityId)
+        : await options.agents.findAgentByCreationKey(
+            input.actor.tenantId,
+            `creator:${creatorDigest({ actor: input.actor, operationKey: input.operationKey })}`
+          );
+      if (!agent) return undefined;
+      const draft = await owned(input.actor, agent.id);
+      const spec = creatorAgentSpec(authoring);
+      if (draft.digest !== canonicalizeSpec(spec).digest) return undefined;
+      return reference(spec, agent.id, draft.version, authoring);
+    },
+    async save(input) {
+      await options.authorize(input.actor);
+      const authoring = input.prepared ? preparedAuthoring(input) : await prepareDraft(input);
+      await options.resources.validate(input.actor, authoring.resources, authoring.content);
+      const spec = creatorAgentSpec(authoring);
+      if (!input.previous) {
+        const { agent } = await options.agents.createAgent({
+          tenantId: input.actor.tenantId,
+          actor: input.actor.userId,
+          name: authoring.content.name,
+          spec,
+          idempotencyKey: `creator:${creatorDigest({ actor: input.actor, operationKey: input.operationKey })}`
+        });
+        const draft = await owned(input.actor, agent.id);
+        if (draft.digest !== canonicalizeSpec(spec).digest)
+          throw new CreatorError('creator_draft_changed');
+        return reference(spec, agent.id, draft.version, authoring);
+      }
+      const current = await owned(input.actor, input.previous.entityId);
+      if (current.digest === canonicalizeSpec(spec).digest)
+        return reference(spec, current.agentId, current.version, authoring);
+      if (
+        current.version !== input.previous.version ||
+        current.digest !== canonicalizeSpec(original(input.previous)).digest
+      )
+        throw new CreatorError('creator_draft_changed');
+      const saved = await options.agents.updateDraft({
+        tenantId: input.actor.tenantId,
+        agentId: current.agentId,
+        expectedVersion: current.version,
+        spec,
+        actor: input.actor.userId
+      });
+      return reference(spec, saved.agentId, saved.version, authoring);
+    },
+    async freeze({ actor, draft, dependencies }) {
+      if (!context(draft).resources.model)
+        throw new CreatorError(
+          'creator_model_required',
+          '草稿已保留，请在当前会话选择可用模型后再测试。'
+        );
+      const current = await owned(actor, draft.entityId);
+      const spec = original(draft);
+      if (current.version !== draft.version || current.digest !== canonicalizeSpec(spec).digest)
+        throw new CreatorError('creator_draft_changed');
+      if (dependencies.some((entry) => !entry.candidate || !entry.evidence?.passed))
+        throw new CreatorError('creator_dependency_tests_required');
+      const expected = context(draft).newSkills;
+      if (
+        creatorDigest(expected) !==
+        creatorDigest(
+          dependencies.map((entry) => ({ id: entry.draft.entityId, digest: entry.draft.digest }))
+        )
+      )
+        throw new CreatorError('creator_dependency_changed');
+      await options.resources.validate(actor, context(draft).resources, context(draft).content);
+      const snapshot = {
+        schema: 'keeco.creator-agent-candidate/v1',
+        actor,
+        spec,
+        resources: context(draft).resources,
+        skills: dependencies.map((entry) => ({
+          key: entry.key,
+          draft: entry.draft,
+          candidate: entry.candidate
+        }))
+      };
+      return { id: newEntityId(), draft, snapshot, digest: creatorDigest(snapshot) };
+    },
+    async test(input) {
+      await validate(input.actor, input.candidate, input.dependencies);
+      return options.test(input);
+    },
+    async validate({ actor, candidate, dependencies }) {
+      await validate(actor, candidate, dependencies);
+    },
+    async recoverPublication({ actor, candidate, dependencies, operationKey }) {
+      await options.authorize(actor);
+      const agent = await options.agents.getAgent(actor.tenantId, candidate.draft.entityId);
+      if (agent.createdBy !== actor.userId) throw new CreatorError('creator_agent_not_owned');
+      if (
+        creatorDigest(candidate.snapshot) !== candidate.digest ||
+        creatorDigest(candidate.snapshot['actor']) !== creatorDigest(actor)
+      )
+        throw new CreatorError('creator_candidate_changed');
+      const spec = mapPublished(original(candidate.draft), dependencies);
+      const run = await options.build.findConstruction(actor, {
+        agentId: agent.id,
+        idempotencyKey: `creator:${creatorDigest({ operationKey, specDigest: canonicalizeSpec(spec).digest })}`
+      });
+      if (!run?.candidateId) return undefined;
+      const revision = (
+        await options.agents.listRevisions(actor.tenantId, agent.id, { limit: 200 })
+      ).find((entry) => entry.candidateId === run.candidateId && entry.createdBy === actor.userId);
+      if (!revision) return undefined;
+      const authored = structuredClone(revision.canonicalSpec);
+      authored.dependencyRequirements = authored.dependencyRequirements.filter(
+        (entry) => !(entry.id === NATIVE_ARTIFACT_DEPENDENCY && entry.kind === 'artifact')
+      );
+      if (canonicalizeSpec(authored).digest !== canonicalizeSpec(spec).digest)
+        throw new CreatorError('creator_candidate_changed');
+      let activated = false;
+      try {
+        const installed = await options.lifecycle.resolveInstalledConfig({
+          tenantId: actor.tenantId,
+          agentId: agent.id,
+          allowGraph: true
+        });
+        activated =
+          installed.revision.id === revision.id && installed.release.audience === 'personal';
+      } catch (error) {
+        if (
+          !(error instanceof Error) ||
+          !('code' in error) ||
+          typeof error.code !== 'string' ||
+          ![
+            'agent_installation_not_found',
+            'agent_installation_uninstalled',
+            'agent_release_revoked',
+            'agent_approval_revoked'
+          ].includes(error.code)
+        )
+          throw error;
+      }
+      return {
+        entityId: agent.id,
+        revisionId: revision.id,
+        digest: revision.revisionDigest,
+        candidateDigest: candidate.digest,
+        scope: 'personal',
+        activated
+      };
+    },
+    async publish({ actor, candidate, dependencies, operationKey }) {
+      const checked = await validate(actor, candidate, dependencies);
+      const spec = mapPublished(checked.spec, dependencies);
+      let draft = checked.current;
+      if (draft.digest !== canonicalizeSpec(spec).digest)
+        draft = await options.agents.updateDraft({
+          tenantId: actor.tenantId,
+          agentId: draft.agentId,
+          expectedVersion: draft.version,
+          spec,
+          actor: actor.userId
+        });
+      const construction = await options.build.construct(actor, {
+        agentId: draft.agentId,
+        expectedDraftVersion: draft.version,
+        idempotencyKey: `creator:${creatorDigest({ operationKey, specDigest: draft.digest })}`
+      });
+      if (!construction.run.candidateId || construction.run.status !== 'succeeded')
+        throw new CreatorError('creator_agent_construction_failed');
+      const target = { agentId: draft.agentId, candidateId: construction.run.candidateId };
+      const built = await options.lifecycle.getCandidate(actor.tenantId, target.candidateId);
+      // Native construction adds its compiler-owned artifact pin; every
+      // authored field and all resource pins must still match the review.
+      const authored = structuredClone(built.canonicalSpec);
+      authored.dependencyRequirements = authored.dependencyRequirements.filter(
+        (entry) => !(entry.id === NATIVE_ARTIFACT_DEPENDENCY && entry.kind === 'artifact')
+      );
+      if (
+        !isGraphAgentSpec(authored) ||
+        canonicalizeSpec(authored).digest !== canonicalizeSpec(spec).digest
+      )
+        throw new CreatorError('creator_candidate_changed');
+      if (checked.authoring.resources.plugins.length)
+        await options.plugins.resolveCandidatePlugins(actor, {
+          ...target,
+          selections: checked.authoring.resources.plugins.map((entry) => entry.selection)
+        });
+      await validate(actor, candidate, dependencies);
+      const status = await options.lifecycle.admissionStatus(actor.tenantId, target.candidateId);
+      if (status === 'revoked') throw new CreatorError('creator_agent_admission_revoked');
+      const revisions = await options.agents.listRevisions(actor.tenantId, draft.agentId, {
+        limit: 200
+      });
+      let revision =
+        status === 'approved'
+          ? revisions.find((entry) => entry.candidateId === target.candidateId)
+          : undefined;
+      if (!revision) {
+        const admitted = await options.admission.requestAdmission(actor, target);
+        if (admitted.decision.outcome !== 'approved' || !admitted.revision)
+          throw new CreatorError(
+            'creator_agent_admission_denied',
+            admitted.decision.reasonCodes.join(', ')
+          );
+        revision = admitted.revision;
+      }
+      await validate(actor, candidate, dependencies);
+      await options.lifecycle.activateForPersonalUse({
+        tenantId: actor.tenantId,
+        agentId: draft.agentId,
+        revisionId: revision.id,
+        actor: actor.userId
+      });
+      return {
+        entityId: draft.agentId,
+        revisionId: revision.id,
+        digest: revision.revisionDigest,
+        candidateDigest: candidate.digest,
+        scope: 'personal',
+        activated: true
+      };
+    }
+  };
+}

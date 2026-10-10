@@ -5,7 +5,9 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"],
+  "include": [
+    "src/**/*.ts"
+  ],
   "references": [
     {
       "path": "../credentials"
@@ -87,6 +89,27 @@
     },
     {
       "path": "../cordis-plugin-loader"
+    },
+    {
+      "path": "../development-runtime/creator-runtime"
+    },
+    {
+      "path": "../development-runtime/agent-creator"
+    },
+    {
+      "path": "../development-runtime/skill-creator"
+    },
+    {
+      "path": "../plugins"
+    },
+    {
+      "path": "../development-runtime/optimization-runtime"
+    },
+    {
+      "path": "../development-runtime/skill-optimizer"
+    },
+    {
+      "path": "../development-runtime/agent-optimizer"
     }
   ]
 }

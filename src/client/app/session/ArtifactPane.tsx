@@ -16,7 +16,6 @@ import {
   artifactTypeLabel,
   formatByteSize,
   isOlderArtifactVersion,
-  resourceVersionLabel,
   type ArtifactKind
 } from './artifactPayload';
 import {
@@ -83,25 +82,19 @@ function ArtifactDetail({
   const meta = [
     heading ? artifactTypeLabel(kind) : undefined,
     heading ? formatByteSize(heading.contentLength) : undefined,
-    row.payload.state === 'stale' ? '待复核' : undefined,
-    historical ? `${resourceVersionLabel(versionRef)} · 历史产物` : undefined
+    row.payload.state === 'stale' ? '待复核' : undefined
   ].filter(Boolean);
   return (
     <section className="sess-artifact-detail" aria-label={name}>
       <header className="sess-artifact-detail-head">
         <nav className="file-system-path" aria-label="文件夹路径">
-          <button type="button" aria-label="返回产物列表" onClick={onBack}>
-            产物
+          <button type="button" aria-label="返回文件列表" onClick={onBack}>
+            文件
           </button>
           <span aria-hidden>›</span>
           <h3 aria-current="page" title={[name, ...meta].join(' · ')}>
             {name}
           </h3>
-          {historical ? (
-            <span className="sess-file-meta">
-              {resourceVersionLabel(versionRef)} · 历史产物，下载和引用均使用此版本。
-            </span>
-          ) : null}
         </nav>
         <div className="sess-artifact-actions" role="group" aria-label="文件工具栏">
           {description && artifactHasSource(kind) ? (
@@ -133,7 +126,7 @@ function ArtifactDetail({
               type="button"
               className="sess-icon-button"
               aria-label="继续修改"
-              title="引用这份产物继续修改"
+              title="引用这份文件继续修改"
               onClick={() => onReference({ resourceId, versionRef })}
             >
               <MessageSquarePlus size={16} />
@@ -179,7 +172,7 @@ function ArtifactDetail({
       <div className="sess-artifact-stage">
         {failed ? (
           <p role="alert" className="sess-artifact-placeholder" data-tone="error">
-            无法读取这份产物，请检查资源权限后重试。
+            无法读取这份文件，请检查资源权限后重试。
           </p>
         ) : !description || !resourceId || !versionRef ? (
           <p role="status" className="sess-artifact-placeholder">
@@ -262,8 +255,8 @@ export default function ArtifactPane({
     : latestRow;
   if (active?.versionRef && !activeRow)
     return (
-      <section className="sess-artifacts" aria-label="产物">
-        <p role="alert">所选产物版本当前不可读取，请重新加载会话。</p>
+      <section className="sess-artifacts" aria-label="文件">
+        <p role="alert">所选文件当前不可读取，请重新加载会话。</p>
         {onClose ? <ArtifactCloseButton onClose={onClose} /> : null}
       </section>
     );
@@ -322,10 +315,11 @@ function ArtifactFileList({
     };
   }, [files, revision]);
   return (
-    <section className="sess-artifacts" aria-label="产物列表">
+    <section className="sess-artifacts" aria-label="文件列表">
       <FileSystemExplorer
         compact
-        label="产物"
+        showItemCount={false}
+        label="文件"
         items={files.map(([id, row]) => {
           const description = descriptions[id];
           const kind = artifactKind(description?.name, description?.mediaType);

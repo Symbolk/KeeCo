@@ -37,7 +37,7 @@ vi.mock('@tlaic/shared/hooks', () => ({
     refetch: vi.fn()
   }),
   useMatters: () => ({
-    data: { data: [{ matterId: 'result', title: '协作成果' }] },
+    data: { data: [{ matterId: 'result', title: '任务成果' }] },
     isLoading: false,
     error: null,
     refetch: vi.fn()
@@ -106,7 +106,7 @@ describe('desktop-style file browser', () => {
     expect(navigation.getByRole('button', { name: '工作成果' }).getAttribute('aria-current')).toBe(
       'page'
     );
-    expect(screen.getByRole('button', { name: '协作成果' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '任务成果' })).toBeTruthy();
     let finishLoading!: (value: unknown) => void;
     request.mockReturnValueOnce(
       new Promise((resolve) => {

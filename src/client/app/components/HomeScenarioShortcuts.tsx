@@ -18,7 +18,7 @@ export function HomeScenarioShortcuts({
   const overflow = scenarios.slice(VISIBLE_SCENARIO_COUNT);
   if (visible.length === 0) return null;
   return (
-    <div className="home-scenario-shortcuts" aria-label="协作场景快捷入口">
+    <div className="home-scenario-shortcuts" aria-label="常用任务快捷入口">
       {visible.map((scenario) => (
         <button
           key={scenario.id}

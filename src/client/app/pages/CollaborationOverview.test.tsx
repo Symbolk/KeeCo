@@ -36,7 +36,7 @@ it('shows linked matter facts separately from pending decisions', () => {
   expect(screen.getByText('关联事项')).toBeTruthy();
   expect(screen.getByText('待补充信息')).toBeTruthy();
   expect(screen.getByText('待授权')).toBeTruthy();
-  expect(screen.getByLabelText('协作概览').firstElementChild?.textContent).toContain(
+  expect(screen.getByLabelText('会话概览').firstElementChild?.textContent).toContain(
     '批准导出报告'
   );
   expect(screen.getByText('已验收 · 目标与持续记忆')).toBeTruthy();

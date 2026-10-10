@@ -96,7 +96,7 @@ export function registerDocumentCollaborationRoutes(
                 ? '文档不存在或不可访问。'
                 : status === 400
                   ? '文档批注参数无效。'
-                  : '文档协作记录暂时无法保存，请重试。'
+                  : '文档修改记录暂时无法保存，请重试。'
         }
       });
     });

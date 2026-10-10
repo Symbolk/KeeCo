@@ -1,0 +1,115 @@
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { fetchAsrPreference, updateAsrPreference } from '@tlaic/shared/api';
+import { VoiceInputSettings } from './VoiceInputSettings';
+
+vi.mock('@tlaic/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tlaic/shared/api')>()),
+  fetchAsrPreference: vi.fn(),
+  updateAsrPreference: vi.fn()
+}));
+
+const configured = {
+  mode: 'stream' as const,
+  provider: 'xfyun_rtasr',
+  configured: true,
+  providerConfig: { appId: 'saved-app', apiKey: { configured: true, last4: '1234' } }
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(fetchAsrPreference).mockResolvedValue(configured);
+  vi.mocked(updateAsrPreference).mockResolvedValue(configured);
+});
+afterEach(cleanup);
+
+async function openSettings() {
+  render(<VoiceInputSettings />);
+  await screen.findByRole('form', { name: '个人语音服务' });
+}
+
+describe('VoiceInputSettings', () => {
+  it('preserves nonsecret fields when replacing a key and never renders a saved secret', async () => {
+    await openSettings();
+    const key = screen.getByLabelText('API Key');
+    expect((key as HTMLInputElement).value).toBe('');
+    expect(screen.getByRole('button', { name: '保存语音服务' }).hasAttribute('disabled')).toBe(
+      true
+    );
+    fireEvent.change(key, { target: { value: 'replacement-test-key' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存语音服务' }));
+    await waitFor(() =>
+      expect(updateAsrPreference).toHaveBeenCalledWith({
+        mode: 'stream',
+        provider: 'xfyun_rtasr',
+        providerConfig: { appId: 'saved-app', apiKey: 'replacement-test-key' }
+      })
+    );
+    await screen.findByText('个人语音服务已保存');
+    expect((key as HTMLInputElement).value).toBe('');
+  });
+
+  it('requires new provider credentials instead of reusing the previous provider mask', async () => {
+    await openSettings();
+    fireEvent.mouseDown(screen.getByRole('combobox', { name: '服务提供方' }));
+    fireEvent.click(await screen.findByText('阿里云百炼 Paraformer'));
+    expect(screen.queryByLabelText('AppID')).toBeNull();
+    expect(screen.queryByText('必填 · 已保存')).toBeNull();
+    const save = screen.getByRole('button', { name: '保存语音服务' });
+    expect(save.hasAttribute('disabled')).toBe(true);
+    fireEvent.change(screen.getByLabelText('API Key'), { target: { value: 'new-provider-key' } });
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(updateAsrPreference).toHaveBeenCalledWith({
+        mode: 'stream',
+        provider: 'aliyun_dashscope',
+        providerConfig: { apiKey: 'new-provider-key' }
+      })
+    );
+  });
+
+  it('keeps the saved mode selected when an update fails', async () => {
+    vi.mocked(updateAsrPreference).mockRejectedValueOnce(new Error('offline'));
+    await openSettings();
+    fireEvent.click(screen.getByRole('radio', { name: '浏览器识别' }));
+    await screen.findByRole('alert');
+    expect(screen.getByRole('radio', { name: '流式识别' }).getAttribute('aria-checked')).toBe(
+      'true'
+    );
+    expect(screen.getByRole('radio', { name: '浏览器识别' }).getAttribute('aria-checked')).toBe(
+      'false'
+    );
+  });
+
+  it('retries failed reads without allowing an uninitialized preference to overwrite the server', async () => {
+    vi.mocked(fetchAsrPreference).mockRejectedValueOnce(new Error('offline'));
+    render(<VoiceInputSettings />);
+    await screen.findByRole('alert');
+    expect(screen.queryByRole('radio')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '重新加载' }));
+    await screen.findByRole('form', { name: '个人语音服务' });
+    expect(updateAsrPreference).not.toHaveBeenCalled();
+  });
+
+  it('allows clearing optional text while retaining the masked key and required fields', async () => {
+    vi.mocked(fetchAsrPreference).mockResolvedValue({
+      ...configured,
+      provider: 'openai_compatible',
+      providerConfig: {
+        baseUrl: 'wss://example.test/asr',
+        model: 'old-model',
+        apiKey: { configured: true }
+      }
+    });
+    await openSettings();
+    fireEvent.change(screen.getByLabelText('模型'), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存语音服务' }));
+    await waitFor(() =>
+      expect(updateAsrPreference).toHaveBeenCalledWith({
+        mode: 'stream',
+        provider: 'openai_compatible',
+        providerConfig: { baseUrl: 'wss://example.test/asr' }
+      })
+    );
+  });
+});

@@ -73,11 +73,16 @@ export class InMemorySkillStore implements SkillStore {
       .map(clone);
   }
 
-  async putDraft(record: SkillDraftRecord): Promise<void> {
-    this.drafts.set(
-      JSON.stringify([record.tenantId, record.skillId, record.ownerUserId]),
-      clone(record)
-    );
+  async putDraft(record: SkillDraftRecord, expectedContentDigest?: string | null): Promise<void> {
+    const key = JSON.stringify([record.tenantId, record.skillId, record.ownerUserId]);
+    const current = this.drafts.get(key);
+    if (
+      expectedContentDigest !== undefined &&
+      (current?.contentDigest ?? null) !== expectedContentDigest &&
+      current?.contentDigest !== record.contentDigest
+    )
+      throw new SkillError('skill_conflict', 'Skill draft changed before this save');
+    this.drafts.set(key, clone(record));
   }
 
   async getDraft(
@@ -109,8 +114,27 @@ export class InMemorySkillStore implements SkillStore {
     ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
     skipIfLatestDigest?: string;
     expectedLatestRevisionId?: string | null;
+    expectedDraft?: {
+      ownerUserId: string;
+      contentDigest: string;
+      name: string;
+      description: string;
+    };
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     const skill = this.mustSkill(input.tenantId, input.skillId);
+    if (input.expectedDraft) {
+      const expected = input.expectedDraft;
+      const draft = this.drafts.get(
+        JSON.stringify([input.tenantId, input.skillId, expected.ownerUserId])
+      );
+      if (
+        draft?.contentDigest !== expected.contentDigest ||
+        skill.createdBy !== expected.ownerUserId ||
+        skill.name !== expected.name ||
+        skill.description !== expected.description
+      )
+        throw new SkillError('skill_conflict', 'Confirmed Skill draft changed');
+    }
     if (skill.status !== 'active') {
       throw new SkillError('skill_archived', 'archived skills accept no new revisions');
     }

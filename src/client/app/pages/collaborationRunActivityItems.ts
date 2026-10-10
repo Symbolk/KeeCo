@@ -325,19 +325,19 @@ function contextCompactionPresentation(
     .filter(Boolean)
     .join('、');
   if (event.stage === 'started') {
-    return { title: '整理协作上下文', detail: `正在压缩${content}`, status: 'running' };
+    return { title: '整理会话上下文', detail: `正在压缩${content}`, status: 'running' };
   }
   if (event.memory.status === 'updated') {
     return {
-      title: '协作记忆已更新',
-      detail: `已压缩${content}，并归并到协作记忆`,
+      title: '会话记忆已更新',
+      detail: `已压缩${content}，并归并到会话记忆`,
       status: 'succeeded'
     };
   }
   if (event.memory.status === 'unchanged') {
     return {
       title: '历史上下文已压缩',
-      detail: `已整理${content}，协作记忆无需更新`,
+      detail: `已整理${content}，会话记忆无需更新`,
       status: 'succeeded'
     };
   }
@@ -347,14 +347,14 @@ function contextCompactionPresentation(
       detail:
         event.trigger === 'manual'
           ? `未能归并${content}，请稍后重试`
-          : `已整理${content}，协作记忆暂未更新`,
+          : `已整理${content}，会话记忆暂未更新`,
       status: event.trigger === 'manual' ? 'failed' : 'succeeded'
     };
   }
   if (event.memory.status === 'unavailable' && event.trigger === 'manual') {
     return {
       title: '上下文压缩暂不可用',
-      detail: `未能归并${content}，请检查协作记忆能力`,
+      detail: `未能归并${content}，请检查会话记忆能力`,
       status: 'failed'
     };
   }
@@ -378,21 +378,21 @@ export function presentCollaborationRunActivity(activity: CollaborationRunActivi
     return {
       kind: 'skill',
       title: serverTitle || '使用技能',
-      detail: withActivityMetrics(joinedDetail(subject, operation, '协作技能'), activity)
+      detail: withActivityMetrics(joinedDetail(subject, operation, '技能'), activity)
     };
   }
   if (activity.kind === 'plugin') {
     return {
       kind: 'plugin',
       title: serverTitle || '调用插件',
-      detail: withActivityMetrics(joinedDetail(subject, operation, '协作插件'), activity)
+      detail: withActivityMetrics(joinedDetail(subject, operation, '插件'), activity)
     };
   }
   if (activity.kind === 'tool') {
     return {
       kind: 'tool',
       title: serverTitle || '调用工具',
-      detail: withActivityMetrics(joinedDetail(subject, operation, '协作工具'), activity)
+      detail: withActivityMetrics(joinedDetail(subject, operation, '工具'), activity)
     };
   }
   if (activity.kind === 'workflow') {

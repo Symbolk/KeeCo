@@ -1,0 +1,353 @@
+import { useState } from 'react';
+import { Bot, Sparkles, Check, Loader2 } from 'lucide-react';
+import type { SessionOptimizationView, OptimizationEvidenceView } from '@keeco/contracts';
+import type { useSessionOptimizations } from './useSessionOptimizations';
+import './SessionOptimizationCards.css';
+type Props = ReturnType<typeof useSessionOptimizations>;
+const labels: Record<SessionOptimizationView['state'], string> = {
+  collecting: '待设置',
+  ready: '待开始',
+  running: '优化中',
+  reviewing: '待确认采用',
+  adopting: '正在采用',
+  adopted: '已采用',
+  no_improvement: '未达到采用标准',
+  budget_exhausted: '预算已用完',
+  failed: '未完成',
+  cancelled: '已停止'
+};
+const reasons: Record<string, string> = {
+  gain_uncertain: '开发集提升尚未达到统计可信标准，保留候选供参考。',
+  model_call_budget_unverifiable:
+    '当前模型无法验证 Token 预算，请配置可信的输入计数能力与模型容量后重试。',
+  optimization_holdout_already_used: '这组独立验证用例已使用，请提供新的验证用例。',
+  insufficient_development_gain: '开发集提升不足',
+  holdout_regression: '独立验证集效果下降',
+  critical_failure: '关键用例未通过',
+  model_drift: '模型执行环境发生变化',
+  insufficient_independent_cases: '独立用例不足（开发和验证各至少 8 个）',
+  optimization_budget_exhausted: '预算已用完',
+  optimization_interrupted_no_replay: '执行已中断，保留已有记录，不会自动重复调用',
+  optimization_isolated_executor_required: '当前资源需要尚未接入的隔离执行器',
+  optimization_baseline_changed: '原资源已有更新，请基于新版本重新优化',
+  optimization_unpublished_changes: '智能体有未发布修改，请先处理后再优化',
+  optimization_adoption_outcome_unknown: '采用结果待核对，点击核对回执重试读取'
+};
+const percent = (value?: number) => (value === undefined ? '—' : `${Math.round(value * 100)}%`);
+const tokens = (e?: OptimizationEvidenceView) =>
+  e?.trials.reduce((s, t) => s + t.totalTokens, 0).toLocaleString() ?? '—';
+const latency = (e: OptimizationEvidenceView | undefined, p: number) => {
+  if (!e?.trials.length) return '—';
+  const sorted = e.trials.map((t) => t.latencyMs).sort((a, b) => a - b);
+  return `${sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * p) - 1)]} ms`;
+};
+function Setup({ job, host }: { job: SessionOptimizationView; host: Props }) {
+  const [target, setTarget] = useState(job.baseline?.entityId ?? ''),
+    [suite, setSuite] = useState(job.suite?.id ?? ''),
+    [budget, setBudget] = useState(job.budget),
+    [cases, setCases] = useState(''),
+    [name, setName] = useState('我的优化评测'),
+    [error, setError] = useState('');
+  const targets = job.kind === 'agent' ? host.catalog?.agents : host.catalog?.skills;
+  return (
+    <form
+      className="sess-optimization-setup"
+      onSubmit={(e) => {
+        e.preventDefault();
+        host.action(job, 'configure', {
+          expectedVersion: job.version,
+          targetId: target,
+          suiteId: suite,
+          budget
+        });
+      }}
+    >
+      <label>
+        优化对象
+        <select value={target} onChange={(e) => setTarget(e.target.value)} required>
+          <option value="">选择个人库资源</option>
+          {targets?.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        评测用例
+        <select value={suite} onChange={(e) => setSuite(e.target.value)} required>
+          <option value="">选择评测套件</option>
+          {host.catalog?.suites
+            .filter((s) => !s.skillId || (job.kind === 'skill' && s.skillId === target))
+            .map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+        </select>
+      </label>
+      <details className="sess-optimization-suite">
+        <summary>在此会话添加评测用例</summary>
+        <p>
+          开发集用于改进；独立验证集只在最后验证一次，不会传给优化器。请使用不同的真实任务，两组各至少
+          8 个用例。支持精确匹配、包含文本、JSON 字段和数字范围检查。
+        </p>
+        <label>
+          套件名称
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={160} />
+        </label>
+        <label>
+          用例 JSON
+          <textarea
+            value={cases}
+            onChange={(e) => setCases(e.target.value)}
+            rows={6}
+            placeholder={
+              '[{"id":"dev-1","partition":"train","prompt":"问题","checks":[{"kind":"exact","value":"期望答案"}]},{"id":"test-1","partition":"holdout","prompt":"独立问题","checks":[{"kind":"includes","value":"应有内容"}]}]'
+            }
+          />
+        </label>
+        <button
+          type="button"
+          onClick={() => {
+            setError('');
+            void (async () => {
+              try {
+                const saved = await host.createSuite({
+                  name,
+                  cases: JSON.parse(cases),
+                  ...(job.kind === 'skill' && target ? { skillId: target } : {})
+                });
+                setSuite(saved.id);
+                setCases('');
+              } catch {
+                setError('用例格式不正确或保存失败，请检查后重试。');
+              }
+            })();
+          }}
+        >
+          保存用例
+        </button>
+        {error && <p role="alert">{error}</p>}
+      </details>
+      <div className="sess-optimization-budget">
+        {(
+          [
+            { key: 'maxIterations', label: '候选数', min: 1, max: 5 },
+            { key: 'maxModelCalls', label: '调用上限', min: 1, max: 200 },
+            { key: 'maxTokens', label: 'Token 上限', min: 1000, max: 2000000 },
+            { key: 'maxWallTimeMs', label: '时长上限（分钟）', min: 1, max: 30 }
+          ] as const
+        ).map((f) => (
+          <label key={f.key}>
+            {f.label}
+            <input
+              type="number"
+              min={f.min}
+              max={f.max}
+              value={f.key === 'maxWallTimeMs' ? budget[f.key] / 60000 : budget[f.key]}
+              onChange={(e) =>
+                setBudget({
+                  ...budget,
+                  [f.key]: Number(e.target.value) * (f.key === 'maxWallTimeMs' ? 60000 : 1)
+                })
+              }
+              required
+            />
+          </label>
+        ))}
+      </div>
+      <button
+        className="sess-optimization-primary"
+        type="submit"
+        disabled={host.busyId === job.id || !target || !suite}
+      >
+        保存设置
+      </button>
+    </form>
+  );
+}
+export function SessionOptimizationCards(host: Props) {
+  if (!host.jobs.length) return null;
+  return (
+    <section className="sess-optimizations" aria-label="会话优化任务">
+      {host.error && <p role="alert">{host.error}</p>}
+      {host.jobs.map((job) => {
+        const best = job.candidates.find((c) => c.id === job.bestId),
+          busy = host.busyId === job.id,
+          working = ['running', 'adopting'].includes(job.state),
+          Icon = job.kind === 'agent' ? Bot : Sparkles;
+        return (
+          <article className="sess-optimization" key={job.id}>
+            <header>
+              <div className="sess-optimization-heading">
+                <Icon size={20} aria-hidden="true" />
+                <div>
+                  <strong>
+                    {job.baseline?.name ?? (job.kind === 'agent' ? '智能体优化' : '技能优化')}
+                  </strong>
+                  <p>个人库 · 指令优化 · 固定模型与依赖</p>
+                </div>
+              </div>
+              <span className="sess-optimization-state" data-state={job.state}>
+                {working && <Loader2 size={13} className="sess-optimization-spin" />}
+                {job.state === 'adopted' && <Check size={13} />} {labels[job.state]}
+              </span>
+            </header>
+            {job.state === 'collecting' && <Setup job={job} host={host} />}
+            {job.state === 'ready' && (
+              <>
+                <p>
+                  评测会生成最多 {job.budget.maxIterations} 个候选，使用{' '}
+                  {job.suite?.developmentCount} 个开发用例和 {job.suite?.holdoutCount}{' '}
+                  个独立验证用例。模型调用可能计费。
+                </p>
+                <p className="sess-optimization-meta">
+                  最多 {job.budget.maxModelCalls} 次调用 · {job.budget.maxTokens.toLocaleString()}{' '}
+                  tokens · {job.budget.maxWallTimeMs / 60000} 分钟
+                </p>
+                <details>
+                  <summary>调整设置</summary>
+                  <Setup job={job} host={host} />
+                </details>
+              </>
+            )}
+            {job.baselineEvidence && (
+              <div className="sess-optimization-comparison">
+                <table>
+                  <caption>基线与最佳候选对比</caption>
+                  <thead>
+                    <tr>
+                      <th>指标</th>
+                      <th>原版本</th>
+                      <th>候选版本</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <th>开发集通过率</th>
+                      <td>{percent(job.baselineEvidence.score)}</td>
+                      <td>{percent(best?.development?.score)}</td>
+                    </tr>
+                    <tr>
+                      <th>独立验证通过率</th>
+                      <td>{percent(job.final?.baseline.score)}</td>
+                      <td>{percent(job.final?.candidate.score)}</td>
+                    </tr>
+                    <tr>
+                      <th>验证关键失败</th>
+                      <td>{job.final?.baseline.criticalFailures ?? '—'}</td>
+                      <td>{job.final?.candidate.criticalFailures ?? '—'}</td>
+                    </tr>
+                    <tr>
+                      <th>验证 tokens</th>
+                      <td>{tokens(job.final?.baseline)}</td>
+                      <td>{tokens(job.final?.candidate)}</td>
+                    </tr>
+                    <tr>
+                      <th>验证延迟 P50 / P95</th>
+                      <td>
+                        {latency(job.final?.baseline, 0.5)} / {latency(job.final?.baseline, 0.95)}
+                      </td>
+                      <td>
+                        {latency(job.final?.candidate, 0.5)} / {latency(job.final?.candidate, 0.95)}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
+            {best && (
+              <details className="sess-optimization-diff">
+                <summary>查看指令变更</summary>
+                <p>{best.hypothesis}</p>
+                <div>
+                  <section>
+                    <h4>原版本</h4>
+                    <pre>{job.baseline?.instruction}</pre>
+                  </section>
+                  <section>
+                    <h4>候选版本</h4>
+                    <pre>{best.instruction}</pre>
+                  </section>
+                </div>
+              </details>
+            )}
+            {job.candidates.length > 0 && (
+              <details>
+                <summary>候选记录（{job.candidates.length}）</summary>
+                <ol>
+                  {job.candidates.map((c) => (
+                    <li key={c.id}>
+                      {c.hypothesis} · {percent(c.development?.score)}
+                      {c.failure ? ' · 未完成' : ''}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            )}
+            {job.final && (
+              <p className="sess-optimization-meta">
+                结果仅针对本次固定用例与模型，不代表普遍收益。独立验证 {job.suite?.holdoutCount}{' '}
+                个用例，每项 {job.suite?.repeats} 次。
+              </p>
+            )}
+            {job.final?.reasons.map((r) => (
+              <p key={r} className="sess-optimization-notice">
+                {reasons[r] ?? r}
+              </p>
+            ))}
+            {job.failure && (
+              <p role="status" className="sess-optimization-notice">
+                {reasons[job.failure] ?? '优化未完成，已有记录已保留，请检查资源与模型状态。'}
+              </p>
+            )}
+            {job.state !== 'collecting' && (
+              <p className="sess-optimization-meta">
+                已执行 {job.usage.calls}/{job.budget.maxModelCalls} 次调用 ·{' '}
+                {job.usage.tokens.toLocaleString()} tokens
+                {job.usage.unknownCalls > 0 ? ` · ${job.usage.unknownCalls} 次用量待核对` : ''}
+              </p>
+            )}
+            <footer>
+              {job.state === 'ready' && (
+                <button
+                  className="sess-optimization-primary"
+                  disabled={busy}
+                  onClick={() => host.action(job, 'run', { expectedVersion: job.version })}
+                >
+                  开始优化
+                </button>
+              )}
+              {job.state === 'reviewing' && (
+                <>
+                  <button
+                    className="sess-optimization-primary"
+                    disabled={busy}
+                    onClick={() => host.decide(job, 'adopt')}
+                  >
+                    确认采用到个人库
+                  </button>
+                  <button disabled={busy} onClick={() => host.decide(job, 'keep')}>
+                    保留原版本
+                  </button>
+                </>
+              )}
+              {job.state === 'adopting' && (
+                <button disabled={busy} onClick={() => host.decide(job, 'adopt')}>
+                  核对采用回执
+                </button>
+              )}
+              {['collecting', 'ready', 'running'].includes(job.state) && (
+                <button disabled={job.cancelRequested} onClick={() => host.action(job, 'cancel')}>
+                  {job.cancelRequested ? '正在停止…' : '停止优化'}
+                </button>
+              )}
+              {job.receipt && <span>已生成新版本，后续任务使用新版本策略。</span>}
+            </footer>
+          </article>
+        );
+      })}
+    </section>
+  );
+}

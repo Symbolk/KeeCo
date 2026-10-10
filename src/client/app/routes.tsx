@@ -216,7 +216,7 @@ export function buildRouterRoutes(managementHost: boolean, uxReview = false): Ro
         },
         {
           path: '/profile/channels',
-          element: <Navigate to="/settings?section=channels" replace />
+          element: <Navigate to="/settings" replace />
         },
         {
           path: '/profile/security',

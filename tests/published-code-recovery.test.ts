@@ -269,6 +269,25 @@ describe('stripCodeArchivePackage', () => {
       /no package\.json/
     );
   });
+
+  it('re-roots a grouped development package and refuses a sibling package in the same archive', () => {
+    const files = [
+      file(
+        'packages/development-runtime/agent-creator/package.json',
+        '{"name":"@keeco/agent-creator","version":"0.1.0"}'
+      ),
+      file('packages/development-runtime/agent-creator/dist/index.js', 'export {};')
+    ];
+    expect(stripCodeArchivePackage(files).prefix).toBe(
+      'packages/development-runtime/agent-creator'
+    );
+    expect(() =>
+      stripCodeArchivePackage([
+        ...files,
+        file('packages/development-runtime/skill-creator/dist/index.js', 'export {};')
+      ])
+    ).toThrow(/exactly one package/);
+  });
 });
 
 describe('firstPartyClosure', () => {

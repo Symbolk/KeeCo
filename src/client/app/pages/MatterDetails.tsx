@@ -192,7 +192,7 @@ export function MatterDetails({
       onContinue(entry, matterEntrySelection(entry.matter, currentUserId, goals));
     } catch (error) {
       if (activeEntryRef.current)
-        setEntryError(error instanceof Error ? error.message : '暂时无法打开协作，请重试。');
+        setEntryError(error instanceof Error ? error.message : '暂时无法打开关联会话，请重试。');
     } finally {
       openingRef.current = false;
       if (activeEntryRef.current) setOpening(false);
@@ -356,7 +356,7 @@ export function MatterDetails({
       void modal
         .confirm({
           title: '取消这个事项？',
-          content: '取消后会保留事项、记忆和协作记录。',
+          content: '取消后会保留事项、记忆和会话记录。',
           okText: '取消事项',
           cancelText: '继续保留',
           okButtonProps: { danger: true },
@@ -468,9 +468,9 @@ export function MatterDetails({
             loading={opening}
             onClick={() => void continueCollaboration()}
           >
-            继续协作
+            继续处理
           </Button>
-          {entryError && <Alert type="error" title="协作暂时无法打开" description={entryError} />}
+          {entryError && <Alert type="error" title="关联会话暂时无法打开" description={entryError} />}
         </div>
       )}
       <nav className="matter-details-tabs" aria-label="事项详情导航">
@@ -626,7 +626,7 @@ export function MatterDetails({
                     ? ` · ${aggregates.latestProgress.actorName}`
                     : ''}
                 </header>
-                <p>{aggregates.latestProgress.summary || '本轮协作更新了这个事项。'}</p>
+                <p>{aggregates.latestProgress.summary || '本轮任务更新了这个事项。'}</p>
               </div>
             </>
           ) : null}
@@ -882,7 +882,7 @@ export function MatterDetails({
                     </header>
                     <div className="matter-details-memory">
                       <ReactMarkdown>
-                        {memory.data.text || '还没有持续记忆，可以先记录业务事实和协作约定。'}
+                        {memory.data.text || '还没有持续记忆，可以先记录业务事实和处理约定。'}
                       </ReactMarkdown>
                     </div>
                     {memory.data.canEdit && (
@@ -1433,7 +1433,7 @@ export function MatterDetails({
                 .map((user) => ({ value: user.id, label: user.displayName || user.email }))}
             />
           </Form.Item>
-          <Form.Item name="role" label="协作角色" rules={[{ required: true }]}>
+          <Form.Item name="role" label="事项角色" rules={[{ required: true }]}>
             <Select
               options={[
                 { value: 'contributor', label: '参与者 · 可维护持续记忆' },
@@ -1456,8 +1456,8 @@ function eventLabel(event: MatterEventView): string {
         'matter.updated': '更新事项',
         'matter.member_added': '添加事项成员',
         'matter.member_removed': '移除事项成员',
-        'matter.collaboration_bound': '关联协作',
-        'matter.collaboration_unbound': '解除协作关联',
+        'matter.collaboration_bound': '关联会话',
+        'matter.collaboration_unbound': '解除会话关联',
         'matter.goal_bound': '关联目标约定',
         'matter.goal_binding_revised': '更新目标约定',
         'matter.goal_unbound': '解除目标约定',

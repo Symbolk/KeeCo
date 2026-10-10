@@ -89,7 +89,7 @@ export function EntryContextControl({
         width={560}
       >
         <p className="entry-context-help">
-          选择事项、协作或知识库作为参考。资料中的内容只用于本次需求；也可以在输入框添加文件。
+          选择事项、会话或知识库作为参考。资料中的内容只用于本次需求；也可以在输入框添加文件。
         </p>
         {error ? (
           <Alert
@@ -104,11 +104,11 @@ export function EntryContextControl({
           />
         ) : null}
         <label className="entry-context-label" htmlFor="entry-reference-select">
-          事项与协作
+          事项与会话
         </label>
         <Select
           id="entry-reference-select"
-          aria-label="事项与协作上下文"
+          aria-label="事项与会话上下文"
           style={{ width: '100%' }}
           mode="multiple"
           value={value.map(key)}
@@ -118,7 +118,7 @@ export function EntryContextControl({
           placeholder="搜索并选择参考内容"
           optionFilterProp="label"
           options={(['matter', 'collaboration'] as const).map((kind) => ({
-            label: kind === 'matter' ? '事项' : '协作',
+            label: kind === 'matter' ? '事项' : '会话',
             options: options
               .filter((item) => item.kind === kind)
               .map((item) => ({ value: key(item), label: item.title || item.id }))
@@ -135,7 +135,7 @@ export function EntryContextControl({
         />
         {truncated ? (
           <p className="entry-context-help">
-            显示最近可访问的事项与协作；更早的内容可从对应页面打开后继续。
+            显示最近可访问的事项与会话；更早的内容可从对应页面打开后继续。
           </p>
         ) : null}
         <label className="entry-context-label" htmlFor="entry-knowledge-select">

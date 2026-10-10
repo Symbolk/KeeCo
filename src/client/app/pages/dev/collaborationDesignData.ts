@@ -234,7 +234,7 @@ export const designMatters: MatterView[] = matterNames.map((title, index) => ({
     memberCount: 2,
     members: [
       { id: designUsers[index % 5]!.id, displayName: designPeople[index % 5]!, role: '负责人' },
-      { id: designAgents[0]!.id, displayName: '产品助手', role: '协作成员' }
+      { id: designAgents[0]!.id, displayName: '产品助手', role: '会话成员' }
     ],
     latestProgress: {
       type: 'progress',

@@ -37,6 +37,22 @@ async function rendered(root: string): Promise<string[]> {
 }
 
 describe('boundary guard regressions', () => {
+  it('keeps grouped development packages in the workspace dependency boundary', async () => {
+    const root = await fixture('development-runtime', {
+      'packages/development-runtime/agent-creator/package.json': manifest('@keeco/agent-creator', {
+        '@keeco/api': '0.1.0'
+      }),
+      'packages/development-runtime/agent-creator/src/index.ts': "import '@keeco/api';",
+      'apps/api/package.json': manifest('@keeco/api'),
+      'apps/api/src/index.ts': 'export {};'
+    });
+    expect((await runBoundaryCheck(root)).violations).toContainEqual(
+      expect.objectContaining({
+        rule: 'pkg-imports-app',
+        file: 'packages/development-runtime/agent-creator/src/index.ts'
+      })
+    );
+  });
   it.each([
     'export const next = () => crypto.randomUUID();',
     'const { randomUUID: next } = crypto; export { next };',

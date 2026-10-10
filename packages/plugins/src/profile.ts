@@ -21,6 +21,12 @@ export const platformProfile = [
 ] as const satisfies readonly CompositionEntry[];
 
 export const apiProfile = [
+  { id: 'keeco-creator-registry', name: '@keeco/creator-runtime' },
+  { id: 'keeco-skill-creator', name: '@keeco/skill-creator' },
+  { id: 'keeco-agent-creator', name: '@keeco/agent-creator' },
+  { id: 'keeco-optimization-registry', name: '@keeco/optimization-runtime' },
+  { id: 'keeco-skill-optimizer', name: '@keeco/skill-optimizer' },
+  { id: 'keeco-agent-optimizer', name: '@keeco/agent-optimizer' },
   { id: 'keeco-document', name: '@keeco/document' },
   { id: 'keeco-budget', name: '@keeco/execution-plane/budget' },
   { id: 'keeco-credentials', name: '@keeco/credentials' },
@@ -63,6 +69,12 @@ export const workerCapabilityProfile = [
   platformProfile[1],
   ...apiProfile.filter((entry) =>
     [
+      'keeco-creator-registry',
+      'keeco-skill-creator',
+      'keeco-agent-creator',
+      'keeco-optimization-registry',
+      'keeco-skill-optimizer',
+      'keeco-agent-optimizer',
       'keeco-document',
       'keeco-budget',
       'keeco-native-agent-tools',

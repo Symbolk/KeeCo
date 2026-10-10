@@ -107,7 +107,7 @@ export function createArtifactDesignFixtures(count: number): CollaborationArtifa
       versionLabel: `v${version}`,
       updatedAt: date,
       createdAt: date,
-      location: '协作 / 成果 / 产品研发',
+      location: '会话 / 成果 / 产品研发',
       source,
       matter: {
         matterId: `demo-matter-${index % 3}`,

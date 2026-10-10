@@ -4,9 +4,12 @@ import {
   Check,
   ChevronRight,
   ExternalLink,
-  House,
+  ListOrdered,
+  Zap,
+  BookOpen,
+  History,
   Info,
-  Link2,
+  Mic,
   LogOut,
   Palette,
   Settings,
@@ -26,20 +29,9 @@ import {
   useSelfExecutionModels,
   useUpdateCollaborationDefaults
 } from '@tlaic/shared/hooks';
-import {
-  asrProviderFields,
-  asrProviderKeys,
-  asrSettingsApi,
-  authApi,
-  fetchAsrPreference,
-  updateAsrPreference,
-  type AsrConfigValue,
-  type AsrPreferenceMode,
-  type AsrProviderKey
-} from '@tlaic/shared/api';
+import { authApi } from '@tlaic/shared/api';
 import { AdvancedSettings, AppearanceSettings, NameAvatar } from '@tlaic/shared/ui';
-import DesktopStyleSettings, { styleNames } from '../desktop/DesktopStyleSettings';
-import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
+import DesktopStyleSettings from '../desktop/DesktopStyleSettings';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 import {
   useCollaborationDefaults,
@@ -56,7 +48,7 @@ import {
 } from '../pages/collaborationDefaults';
 import { useAppFrame } from './AppFrame';
 import { useAppSitePreferences } from '../sitePreferences';
-import ProfileChannelBindingsSection from '../pages/ProfileChannelBindingsSection';
+import { VoiceInputSettings } from './VoiceInputSettings';
 import './CollaborationDefaultsSettings.css';
 
 const permissionOptions: Array<{
@@ -70,14 +62,6 @@ const permissionOptions: Array<{
   { value: 'full_access', label: '完全访问', hint: '不限制文件和网络', icon: Unlock }
 ];
 
-const voiceModeOptions: Array<{
-  value: AsrPreferenceMode;
-  label: string;
-  hint: string;
-}> = [
-  { value: 'browser', label: '浏览器识别', hint: '免费，直接在浏览器内完成' },
-  { value: 'stream', label: '流式识别', hint: '更准，可使用管理员服务或自行配置' }
-];
 const thinkingOptions: CollaborationThinkingMode[] = ['low', 'standard', 'high'];
 const speedOptions: Array<{ value: CollaborationSpeedMode; label: string }> = [
   { value: 'fast', label: '快速' },
@@ -90,18 +74,19 @@ const settingsSelectPopup = {
 };
 
 const settingsSectionIds = new Set([
-  'overview',
   'appearance',
-  'collaboration',
+  'preferences',
+  'voice',
   'advanced',
-  'channels',
   'account',
   'about'
 ]);
 
 function sectionFromSearch(search: string): string {
   const requested = new URLSearchParams(search).get('section') ?? '';
-  return settingsSectionIds.has(requested) ? requested : 'overview';
+  // Keep existing bookmarked settings URLs working.
+  if (requested === 'collaboration') return 'preferences';
+  return settingsSectionIds.has(requested) ? requested : 'appearance';
 }
 
 const appVersion = (import.meta.env.VITE_APP_VERSION ?? '').trim();
@@ -140,7 +125,6 @@ export function CollaborationDefaultsSettingsPage() {
   const { status, logout, user } = useAuth();
   const signedIn = status === 'authenticated';
   const [appendMode, setAppendMode] = useMessageAppendMode(user?.id);
-  const { style: desktopStyle } = useDesktopStyle();
   const {
     themeMode,
     resolvedThemeMode,
@@ -192,74 +176,6 @@ export function CollaborationDefaultsSettingsPage() {
     if (signedIn) persistRemote.mutate(collaborationDefaultsToWire(next));
   }
 
-  const [voiceMode, setVoiceMode] = useState<AsrPreferenceMode>('browser');
-  const [voiceProvider, setVoiceProvider] = useState<AsrProviderKey>('xfyun_rtasr');
-  const [savedVoiceConfig, setSavedVoiceConfig] = useState<Record<string, AsrConfigValue>>({});
-  const [voiceConfigDraft, setVoiceConfigDraft] = useState<Record<string, string>>({});
-  const [voiceSaving, setVoiceSaving] = useState(false);
-  const [tenantAsrEnabled, setTenantAsrEnabled] = useState<boolean | null>(null);
-  useEffect(() => {
-    if (!signedIn) return;
-    let cancelled = false;
-    fetchAsrPreference()
-      .then((preference) => {
-        if (cancelled) return;
-        setVoiceMode(preference.mode);
-        if (
-          preference.provider &&
-          asrProviderKeys.includes(preference.provider as AsrProviderKey)
-        ) {
-          setVoiceProvider(preference.provider as AsrProviderKey);
-        }
-        setSavedVoiceConfig(preference.providerConfig ?? {});
-      })
-      .catch(() => undefined);
-    asrSettingsApi
-      .get()
-      .then((settings) => {
-        if (!cancelled) setTenantAsrEnabled(Boolean(settings.enabled));
-      })
-      .catch(() => {
-        if (!cancelled) setTenantAsrEnabled(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [signedIn]);
-
-  function selectVoiceMode(mode: AsrPreferenceMode) {
-    if (mode === voiceMode) return;
-    setVoiceMode(mode);
-    updateAsrPreference({ mode }).catch(() => undefined);
-  }
-
-  const asrProviderName = (key: AsrProviderKey) => t(`settings.asr.providers.${key}.name`);
-  const asrProviderFieldName = (key: AsrProviderKey, field: string) =>
-    t(`settings.asr.providers.${key}.fields.${field}`);
-
-  async function saveVoiceConfig() {
-    const providerConfig = Object.fromEntries(
-      Object.entries(voiceConfigDraft)
-        .map(([key, value]) => [key, value.trim()])
-        .filter(([, value]) => Boolean(value))
-    );
-    setVoiceSaving(true);
-    try {
-      const preference = await updateAsrPreference({
-        mode: 'stream',
-        provider: voiceProvider,
-        providerConfig
-      });
-      setSavedVoiceConfig(preference.providerConfig ?? {});
-      setVoiceConfigDraft({});
-      message.success('语音识别参数已保存');
-    } catch {
-      message.error('语音识别参数保存失败，请稍后重试');
-    } finally {
-      setVoiceSaving(false);
-    }
-  }
-
   function handleLogout() {
     logout();
     navigate('/', { replace: true });
@@ -306,28 +222,6 @@ export function CollaborationDefaultsSettingsPage() {
           navHost={settingsNavHost}
           sections={[
             {
-              id: 'overview',
-              label: '主页',
-              description: '查看当前配置，快速进入常用设置。',
-              icon: <House size={16} />,
-              keywords: ['主页', '概览', '设置'],
-              content: (
-                <SettingsOverview
-                  userName={user?.name}
-                  userDetail={signedIn ? user?.email : undefined}
-                  styleLabel={styleNames[desktopStyle]}
-                  languageLabel={
-                    languageOptions.find((option) => option.value === currentLanguage)?.label ??
-                    currentLanguage
-                  }
-                  modelLabel={
-                    modelOptions.find((option) => option.value === modelValue)?.label ?? modelValue
-                  }
-                  onSectionChange={handleSectionChange}
-                />
-              )
-            },
-            {
               id: 'appearance',
               label: t('settings.tabs.appearance'),
               description: '调整桌面风格、语言、主题和文字显示。',
@@ -368,18 +262,18 @@ export function CollaborationDefaultsSettingsPage() {
               )
             },
             {
-              id: 'collaboration',
-              label: '协作',
-              description: '为新协作设定模型、执行权限和语音输入。',
+              id: 'preferences',
+              label: '任务偏好',
+              description: '设置新任务使用的模型、执行权限与响应偏好。',
               icon: <Bot size={16} />,
-              keywords: ['模型', '权限', '推理', '速度', '协作'],
+              keywords: ['模型', '权限', '推理', '速度', '任务', '偏好'],
               content: (
                 <form
                   className="app-settings-form tlaic-appearance"
-                  aria-label="协作基础参数"
+                  aria-label="任务默认设置"
                   onSubmit={(event) => event.preventDefault()}
                 >
-                  <p className="app-settings-form-lead">新协作沿用这些默认值。</p>
+                  <p className="app-settings-form-lead">新任务使用以下默认设置，修改后自动保存。</p>
                   <section className="tlaic-appearance-row-panel">
                     <div className="tlaic-appearance-row">
                       <div className="tlaic-appearance-row-heading">
@@ -507,139 +401,25 @@ export function CollaborationDefaultsSettingsPage() {
                       </div>
                     </div>
                   </section>
-                  <section className="tlaic-appearance-row-panel">
-                    <div className="tlaic-appearance-row">
-                      <div className="tlaic-appearance-row-heading">
-                        <strong>语音输入</strong>
-                        <small>输入框麦克风按钮使用的识别方案</small>
-                      </div>
-                      <div
-                        className="tlaic-appearance-choice-grid"
-                        role="radiogroup"
-                        aria-label="语音输入"
-                      >
-                        {voiceModeOptions.map((option) => {
-                          const selected = voiceMode === option.value;
-                          return (
-                            <button
-                              key={option.value}
-                              type="button"
-                              role="radio"
-                              aria-label={option.label}
-                              aria-checked={selected}
-                              className={`tlaic-appearance-choice tlaic-appearance-choice-plain${
-                                selected ? ' tlaic-appearance-choice-selected' : ''
-                              }`}
-                              onClick={() => selectVoiceMode(option.value)}
-                            >
-                              <span>
-                                <strong>{option.label}</strong>
-                                <small>{option.hint}</small>
-                              </span>
-                              {selected ? <AppearanceSelectedBadge /> : null}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    {voiceMode === 'stream' ? (
-                      <div className="app-settings-voice-config" aria-label="流式识别参数">
-                        <div className="tlaic-appearance-row">
-                          <div className="tlaic-appearance-row-heading">
-                            <strong>识别服务</strong>
-                            <small>
-                              自行配置后优先使用；未配置时沿用管理员提供的语音服务
-                              {tenantAsrEnabled === false ? '（当前未配置）' : ''}
-                            </small>
-                          </div>
-                          <Select<AsrProviderKey>
-                            aria-label="语音识别供应商"
-                            value={voiceProvider}
-                            style={{ minWidth: 220 }}
-                            {...settingsSelectPopup}
-                            onChange={(value) => {
-                              setVoiceProvider(value);
-                              setVoiceConfigDraft({});
-                            }}
-                            options={asrProviderKeys.map((key) => ({
-                              value: key,
-                              label: asrProviderName(key)
-                            }))}
-                          />
-                        </div>
-                        <div className="app-settings-voice-config-grid">
-                          {asrProviderFields[voiceProvider].map((field) => {
-                            const label = asrProviderFieldName(voiceProvider, field.name);
-                            const savedValue = savedVoiceConfig[field.name];
-                            const secretConfigured =
-                              typeof savedValue === 'object' && savedValue.configured;
-                            const savedText = typeof savedValue === 'string' ? savedValue : '';
-                            const draft = voiceConfigDraft[field.name] ?? '';
-                            return (
-                              <label key={field.name} className="app-settings-voice-config-field">
-                                <span>
-                                  {label}
-                                  {field.required ? ' *' : ''}
-                                  {field.secret && secretConfigured ? (
-                                    <small>（已配置）</small>
-                                  ) : null}
-                                </span>
-                                {field.secret ? (
-                                  <Input.Password
-                                    autoComplete="new-password"
-                                    value={draft}
-                                    placeholder={field.placeholder || label}
-                                    onChange={(event) =>
-                                      setVoiceConfigDraft((current) => ({
-                                        ...current,
-                                        [field.name]: event.target.value
-                                      }))
-                                    }
-                                  />
-                                ) : (
-                                  <Input
-                                    value={draft || savedText}
-                                    placeholder={field.placeholder}
-                                    onChange={(event) =>
-                                      setVoiceConfigDraft((current) => ({
-                                        ...current,
-                                        [field.name]: event.target.value
-                                      }))
-                                    }
-                                  />
-                                )}
-                              </label>
-                            );
-                          })}
-                        </div>
-                        <Button
-                          type="primary"
-                          loading={voiceSaving}
-                          disabled={Object.values(voiceConfigDraft).every((value) => !value.trim())}
-                          onClick={() => void saveVoiceConfig()}
-                        >
-                          保存语音识别参数
-                        </Button>
-                      </div>
-                    ) : null}
-                  </section>
                 </form>
               )
             },
             {
-              id: 'channels',
-              label: '渠道绑定',
-              description: '管理接收与发送消息的外部渠道。',
-              icon: <Link2 size={16} />,
-              keywords: ['渠道', '绑定', '微信', 'Telegram', '机器人'],
+              id: 'voice',
+              hideSectionTitle: !signedIn,
+              label: '语音输入',
+              description: '选择识别方式，配置输入框麦克风使用的语音服务。',
+              icon: <Mic size={16} />,
+              keywords: ['语音', '麦克风', '识别', 'ASR', 'API Key', '讯飞', '阿里云', 'OpenAI'],
               content: signedIn ? (
-                <ProfileChannelBindingsSection />
+                <VoiceInputSettings key={user?.id} />
               ) : (
-                <SignedOutSettingsHint label="渠道绑定" />
+                <SignedOutSettingsHint label="语音输入" />
               )
             },
             {
               id: 'account',
+              hideSectionTitle: true,
               label: t('settings.tabs.account'),
               description: '查看身份信息并管理登录安全。',
               icon: <UserRound size={16} />,
@@ -652,37 +432,80 @@ export function CollaborationDefaultsSettingsPage() {
             },
             {
               id: 'advanced',
+              hideSectionTitle: true,
               label: '高级设置',
               description: '设置任务运行期间追加消息的处理方式。',
               icon: <Settings size={16} />,
               keywords: ['消息', '追加', '排队', '立即执行'],
               content: (
-                <section className="tlaic-appearance-row-panel">
-                  <div className="tlaic-appearance-row">
-                    <div className="tlaic-appearance-row-heading">
-                      <strong>消息追加方式</strong>
-                      <p>保存后对所有会话生效。</p>
+                <div className="settings-detail">
+                  <header className="settings-detail-intro">
+                    <h2>高级设置</h2>
+                    <p>调整任务运行时的消息处理方式。</p>
+                  </header>
+                  <section
+                    className="settings-detail-section"
+                    aria-labelledby="append-mode-heading"
+                  >
+                    <div className="settings-detail-heading">
+                      <h3 id="append-mode-heading">消息追加方式</h3>
+                      <span>自动保存 · 仅当前设备</span>
                     </div>
-                    <Select
+                    <p className="settings-detail-help">
+                      任务运行中发送新消息时，选择何时交给智能体处理。适用于当前账号在此设备上的所有会话。
+                    </p>
+                    <div
+                      className="settings-mode-options"
+                      role="radiogroup"
                       aria-label="消息追加方式"
-                      value={appendMode}
-                      onChange={setAppendMode}
-                      options={[
-                        { value: 'queue', label: '排队（默认）' },
-                        { value: 'immediate', label: '立即执行' }
-                      ]}
-                      {...settingsSelectPopup}
-                    />
-                  </div>
-                  <p>排队：当前任务结束后处理，消息保留在队列区，可编辑或删除。</p>
-                  <p>
-                    立即执行：消息立即显示在对话中，当前任务继续，在下一次工具调用开始时拼接进上下文。
-                  </p>
-                </section>
+                    >
+                      {(
+                        [
+                          {
+                            value: 'queue',
+                            label: '排队处理',
+                            tag: '默认',
+                            icon: ListOrdered,
+                            description: '等待当前任务结束后，再处理新消息。',
+                            hint: '发送前可在队列中继续编辑或删除。'
+                          },
+                          {
+                            value: 'immediate',
+                            label: '立即追加',
+                            icon: Zap,
+                            description: '将新消息补充到正在运行的任务中。',
+                            hint: '当前任务继续执行，在下一次工具调用开始时读取补充内容。'
+                          }
+                        ] as const
+                      ).map((option) => (
+                        <label key={option.value} className="settings-mode-option">
+                          <option.icon size={20} aria-hidden />
+                          <span>
+                            <strong>
+                              {option.label}
+                              {'tag' in option ? <small>{option.tag}</small> : null}
+                            </strong>
+                            <span>{option.description}</span>
+                            <small>{option.hint}</small>
+                          </span>
+                          <input
+                            type="radio"
+                            name="message-append-mode"
+                            value={option.value}
+                            aria-label={option.label}
+                            checked={appendMode === option.value}
+                            onChange={() => setAppendMode(option.value)}
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </section>
+                </div>
               )
             },
             {
               id: 'about',
+              hideSectionTitle: true,
               label: '关于',
               description: '查看 KeeCo 版本、产品文档和更新记录。',
               icon: <Info size={16} />,
@@ -693,76 +516,6 @@ export function CollaborationDefaultsSettingsPage() {
         />
       </div>
     </main>
-  );
-}
-
-function SettingsOverview({
-  userName,
-  userDetail,
-  styleLabel,
-  languageLabel,
-  modelLabel,
-  onSectionChange
-}: {
-  userName?: string;
-  userDetail?: string;
-  styleLabel: string;
-  languageLabel: string;
-  modelLabel: string;
-  onSectionChange: (section: string) => void;
-}) {
-  const shortcuts = [
-    { id: 'appearance', label: '外观', detail: `${styleLabel} · ${languageLabel}`, icon: Palette },
-    { id: 'collaboration', label: '协作', detail: `默认模型：${modelLabel}`, icon: Bot },
-    { id: 'channels', label: '渠道绑定', detail: '连接消息与工作空间', icon: Link2 },
-    { id: 'account', label: '账号与安全', detail: '身份、密码与登录', icon: Shield }
-  ];
-
-  return (
-    <div className="app-settings-overview">
-      <section className="app-settings-overview-profile" aria-label="当前账号">
-        <span className="app-settings-overview-avatar" aria-hidden="true">
-          {userName ? <NameAvatar fullText={userName} size={54} /> : <UserRound size={27} />}
-        </span>
-        <div>
-          <span>当前账号</span>
-          <strong>{userName || '尚未登录'}</strong>
-          <small>{userDetail || '登录后可同步账号与协作设置'}</small>
-        </div>
-        <button type="button" onClick={() => onSectionChange('account')}>
-          账号与安全 <ChevronRight size={16} aria-hidden />
-        </button>
-      </section>
-      <div className="app-settings-overview-heading">
-        <h3>常用设置</h3>
-        <span>选择一个类别继续</span>
-      </div>
-      <div className="app-settings-overview-grid">
-        {shortcuts.map((shortcut) => {
-          const Icon = shortcut.icon;
-          return (
-            <button key={shortcut.id} type="button" onClick={() => onSectionChange(shortcut.id)}>
-              <span className="app-settings-overview-shortcut-icon">
-                <Icon size={20} aria-hidden />
-              </span>
-              <span className="app-settings-overview-shortcut-copy">
-                <strong>{shortcut.label}</strong>
-                <small>{shortcut.detail}</small>
-              </span>
-              <ChevronRight size={17} aria-hidden />
-            </button>
-          );
-        })}
-      </div>
-      <button
-        className="app-settings-overview-about"
-        type="button"
-        onClick={() => onSectionChange('about')}
-      >
-        <Info size={17} aria-hidden />
-        关于 KeeCo <ChevronRight size={16} aria-hidden />
-      </button>
-    </div>
   );
 }
 
@@ -796,139 +549,165 @@ function AccountSettingsPanel({ onLogout }: { onLogout: () => void }) {
   }
 
   return (
-    <div className="app-settings-form tlaic-appearance app-settings-account">
-      <section className="tlaic-appearance-row-panel">
-        <div className="app-settings-row">
-          <div className="app-settings-account-identity">
-            <span className="app-settings-account-avatar" aria-hidden="true">
-              <NameAvatar fullText={user?.name ?? ''} size={44} />
-            </span>
-            <div>
-              <strong>{user?.name}</strong>
-              <small>{user?.email}</small>
-            </div>
-          </div>
-          <Popconfirm
-            title="退出当前账号？"
-            okText="退出"
-            cancelText="取消"
-            okButtonProps={{ danger: true }}
-            onConfirm={onLogout}
-          >
-            <Button danger icon={<LogOut size={15} aria-hidden />}>
-              退出登录
-            </Button>
-          </Popconfirm>
+    <div className="settings-detail app-settings-account">
+      <header className="settings-detail-intro">
+        <h2>账号与安全</h2>
+        <p>查看当前登录身份，管理密码与账号安全。</p>
+      </header>
+      <section className="settings-identity" aria-label="当前账号">
+        <NameAvatar fullText={user?.name ?? ''} size={48} />
+        <div>
+          <strong>{user?.name}</strong>
+          <span>{user?.email}</span>
         </div>
+        <span className="settings-status">已登录</span>
+      </section>
+      <section className="settings-detail-section" aria-labelledby="account-details-heading">
+        <div className="settings-detail-heading">
+          <h3 id="account-details-heading">账号信息</h3>
+        </div>
+        <dl className="settings-account-details">
+          <div>
+            <dt>角色</dt>
+            <dd>{formatRoleSummary(user?.roles)}</dd>
+          </div>
+          <div>
+            <dt>用户 ID</dt>
+            <dd className="settings-account-id">{user?.id || '未分配'}</dd>
+          </div>
+        </dl>
+      </section>
+      <section className="settings-detail-section" aria-labelledby="account-security-heading">
+        <div className="settings-detail-heading">
+          <h3 id="account-security-heading">登录安全</h3>
+        </div>
+        <div className="app-settings-row">
+          <div className="app-settings-row-title">
+            <strong>登录密码</strong>
+            <small>使用至少 8 位的密码，避免与其他账号重复。</small>
+          </div>
+          <Button
+            type="text"
+            aria-expanded={editingPassword}
+            aria-controls={editingPassword ? 'settings-password-form' : undefined}
+            onClick={() => {
+              form.resetFields();
+              setEditingPassword((current) => !current);
+            }}
+            disabled={savingPassword}
+          >
+            {editingPassword ? '取消修改' : '修改密码'}
+          </Button>
+        </div>
+        {editingPassword ? (
+          <Form
+            form={form}
+            layout="vertical"
+            className="app-settings-password"
+            id="settings-password-form"
+            aria-label="修改密码"
+            onFinish={() => void submitPassword()}
+          >
+            <Form.Item
+              name="currentPassword"
+              label={t('auth.currentPassword')}
+              rules={[{ required: true, message: t('auth.currentPasswordRequired') }]}
+            >
+              <Input.Password autoComplete="current-password" />
+            </Form.Item>
+            <Form.Item
+              name="newPassword"
+              label={t('auth.newPassword')}
+              rules={[
+                { required: true, message: t('auth.newPasswordRequired') },
+                { min: 8, message: t('auth.newPasswordMin') }
+              ]}
+            >
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+            <Form.Item
+              name="confirmPassword"
+              label={t('auth.confirmPassword')}
+              dependencies={['newPassword']}
+              rules={[
+                { required: true, message: t('auth.confirmPasswordRequired') },
+                ({ getFieldValue }) => ({
+                  validator(_, value) {
+                    if (!value || getFieldValue('newPassword') === value) return Promise.resolve();
+                    return Promise.reject(new Error(t('auth.confirmPasswordMismatch')));
+                  }
+                })
+              ]}
+            >
+              <Input.Password autoComplete="new-password" />
+            </Form.Item>
+            <Button type="primary" htmlType="submit" loading={savingPassword}>
+              保存密码
+            </Button>
+          </Form>
+        ) : null}
       </section>
       <AccountWorkContexts />
-      <section className="tlaic-appearance-row-panel">
-        <div className="app-settings-row">
-          <div className="app-settings-row-title">
-            <strong>角色</strong>
-          </div>
-          <span className="app-settings-row-value">{formatRoleSummary(user?.roles)}</span>
-        </div>
-        <div className="app-settings-row">
-          <div className="app-settings-row-title">
-            <strong>用户 ID</strong>
-          </div>
-          <span className="app-settings-row-value">{user?.id || '未分配'}</span>
-        </div>
-        <div className="app-settings-row app-settings-row-stack">
-          <div className="app-settings-row">
-            <div className="app-settings-row-title">
-              <strong>修改密码</strong>
-              <small>至少 8 位</small>
-            </div>
-            <Button onClick={() => setEditingPassword((current) => !current)}>
-              {editingPassword ? '收起' : '修改'}
-            </Button>
-          </div>
-          {editingPassword ? (
-            <Form
-              form={form}
-              layout="vertical"
-              className="app-settings-password"
-              aria-label="修改密码"
-              onFinish={() => void submitPassword()}
-            >
-              <Form.Item
-                name="currentPassword"
-                label={t('auth.currentPassword')}
-                rules={[{ required: true, message: t('auth.currentPasswordRequired') }]}
-              >
-                <Input.Password autoComplete="current-password" />
-              </Form.Item>
-              <Form.Item
-                name="newPassword"
-                label={t('auth.newPassword')}
-                rules={[
-                  { required: true, message: t('auth.newPasswordRequired') },
-                  { min: 8, message: t('auth.newPasswordMin') }
-                ]}
-              >
-                <Input.Password autoComplete="new-password" />
-              </Form.Item>
-              <Form.Item
-                name="confirmPassword"
-                label={t('auth.confirmPassword')}
-                dependencies={['newPassword']}
-                rules={[
-                  { required: true, message: t('auth.confirmPasswordRequired') },
-                  ({ getFieldValue }) => ({
-                    validator(_, value) {
-                      if (!value || getFieldValue('newPassword') === value)
-                        return Promise.resolve();
-                      return Promise.reject(new Error(t('auth.confirmPasswordMismatch')));
-                    }
-                  })
-                ]}
-              >
-                <Input.Password autoComplete="new-password" />
-              </Form.Item>
-              <Button type="primary" htmlType="submit" loading={savingPassword}>
-                保存密码
-              </Button>
-            </Form>
-          ) : null}
-        </div>
-      </section>
+      <footer className="settings-account-signout">
+        <p className="settings-detail-help">退出此设备上的当前账号。</p>
+        <Popconfirm
+          title="退出当前账号？"
+          okText="退出"
+          cancelText="取消"
+          okButtonProps={{ danger: true }}
+          onConfirm={onLogout}
+        >
+          <Button type="text" danger icon={<LogOut size={15} aria-hidden />}>
+            退出登录
+          </Button>
+        </Popconfirm>
+      </footer>
     </div>
   );
 }
 
 function AboutSettingsPanel() {
   return (
-    <div className="app-settings-form tlaic-appearance">
-      <section className="tlaic-appearance-row-panel">
-        <div className="app-settings-about-brand">
-          <img src="/keeco.png" alt="" aria-hidden="true" />
-          <div>
-            <strong>KeeCo</strong>
-            {appVersion ? <span>版本 {appVersion}</span> : null}
-          </div>
+    <div className="settings-detail">
+      <header className="settings-detail-intro">
+        <h2>关于</h2>
+        <p>产品信息、使用指南与版本更新。</p>
+      </header>
+      <section className="settings-identity settings-product" aria-label="产品信息">
+        <img src="/keeco.png" alt="" aria-hidden="true" />
+        <div>
+          <strong>KeeCo</strong>
+          {appVersion ? <span>版本 {appVersion}</span> : null}
         </div>
       </section>
-      <section className="tlaic-appearance-row-panel">
-        <ul className="app-settings-about-links">
+      <section className="settings-detail-section" aria-labelledby="settings-resources-heading">
+        <div className="settings-detail-heading">
+          <h3 id="settings-resources-heading">了解与使用</h3>
+        </div>
+        <ul className="settings-resource-links">
           <li>
-            <a href="/docs/app/" target="_blank" rel="noreferrer">
-              <span>产品文档</span>
+            <a href="/docs/app/" target="_blank" rel="noreferrer" aria-label="产品文档">
+              <BookOpen size={20} aria-hidden />
+              <span>
+                <strong>产品文档</strong>
+                <small>了解功能与使用方法</small>
+              </span>
               <ExternalLink size={16} aria-hidden />
             </a>
           </li>
           <li>
-            <a href="/docs/app/changelog">
-              <span>更新记录</span>
+            <a href="/docs/app/changelog" aria-label="更新记录">
+              <History size={20} aria-hidden />
+              <span>
+                <strong>更新记录</strong>
+                <small>查看新功能与近期改进</small>
+              </span>
               <ChevronRight size={16} aria-hidden />
             </a>
           </li>
         </ul>
       </section>
-      <section className="tlaic-appearance-row-panel">
-        <p className="app-settings-about-legal">版权所有 {new Date().getFullYear()} KeeCo</p>
-      </section>
+      <footer className="settings-detail-legal">© {new Date().getFullYear()} KeeCo</footer>
     </div>
   );
 }
@@ -944,9 +723,14 @@ function AppearanceSelectedBadge() {
 function SignedOutSettingsHint({ label }: { label: string }) {
   const { requestLogin } = useAuthChallenge();
   return (
-    <div className="app-settings-info">
-      <p className="app-settings-form-lead">登录后可管理{label}。</p>
-      <Button onClick={() => requestLogin("manual")}>登录 KeeCo</Button>
+    <div className="settings-detail">
+      <header className="settings-detail-intro">
+        <h2>{label}</h2>
+        <p>登录后可管理{label}。</p>
+      </header>
+      <Button type="primary" onClick={() => requestLogin('manual')}>
+        登录 KeeCo
+      </Button>
     </div>
   );
 }

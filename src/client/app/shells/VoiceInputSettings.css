@@ -1,0 +1,191 @@
+.voice-settings {
+  container: voice-settings / inline-size;
+  display: grid;
+  gap: 28px;
+  min-width: 0;
+  max-width: 820px;
+  color: var(--app-heading, #0f172a);
+}
+.voice-settings h3,
+.voice-settings p {
+  margin: 0;
+}
+.voice-settings-intro {
+  display: grid;
+  gap: 8px;
+}
+.voice-settings-intro h3 {
+  font-size: 20px;
+  font-weight: 650;
+}
+.voice-settings-intro p,
+.voice-settings-help {
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+  line-height: 1.7;
+}
+.voice-settings-section {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+}
+.voice-settings-section + .voice-settings-section {
+  border-top: 1px solid var(--app-border-soft, #e2e8f0);
+  padding-top: 24px;
+}
+.voice-settings-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.voice-settings-heading h3 {
+  font-size: 14px;
+  font-weight: 650;
+}
+.voice-settings-heading > span {
+  font-size: 12px;
+  color: var(--app-muted, #64748b);
+}
+.voice-settings-heading .voice-settings-status {
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: var(--app-surface-soft, #f8fafc);
+}
+.voice-settings-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.voice-settings-mode {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+  padding: 18px 16px;
+  border: 0;
+  border-radius: var(--system-control-radius, 10px);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: var(--app-surface-soft, #f8fafc);
+  cursor: pointer;
+}
+.voice-settings-mode > svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--app-muted, #64748b);
+}
+.voice-settings-mode > span:not(.voice-settings-check) {
+  display: grid;
+  gap: 6px;
+  flex: 1;
+}
+.voice-settings-mode strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.voice-settings-mode small {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.voice-settings-mode:hover {
+  background: color-mix(in srgb, var(--app-primary, #7c3aed) 6%, var(--app-surface, white));
+}
+.voice-settings-mode[aria-checked='true'] {
+  background: var(--app-primary-soft, #f3e8ff);
+}
+.voice-settings-mode[aria-checked='true'] > svg {
+  color: var(--app-primary, #7c3aed);
+}
+.voice-settings-check {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin-top: 2px;
+  border: 1px solid var(--app-border, #cbd5e1);
+  border-radius: 50%;
+}
+.voice-settings-mode[aria-checked='true'] .voice-settings-check {
+  background: var(--app-primary, #7c3aed);
+  color: white;
+  border-color: transparent;
+}
+.voice-settings-mode:focus-visible {
+  outline: 2px solid var(--app-primary, #7c3aed);
+  outline-offset: 3px;
+}
+.voice-settings-mode:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.voice-settings-form {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.voice-settings-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.voice-settings-field {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.voice-settings-field label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: baseline;
+  font-size: 13px;
+}
+.voice-settings-field label span {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+}
+.voice-settings-field > .ant-select {
+  width: 100%;
+  min-width: 0;
+}
+.voice-settings-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-top: 4px;
+}
+.voice-settings-footer p {
+  color: var(--app-muted, #64748b);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.voice-settings-footer .ant-btn {
+  flex: none;
+}
+.voice-settings-error {
+  color: var(--app-error, #dc2626);
+  font-size: 13px;
+}
+.voice-settings-notice {
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+}
+.voice-settings-notice:empty {
+  display: none;
+}
+@container voice-settings (max-width: 540px) {
+  .voice-settings-modes,
+  .voice-settings-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .voice-settings-footer {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

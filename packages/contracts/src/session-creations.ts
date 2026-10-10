@@ -1,0 +1,55 @@
+/** Neutral conversation projection. Plugin implementation and domain snapshots
+ * stay on the server; this contract grants no execution authority. */
+export interface SessionCreatorCommand {
+  id: string;
+  command: string;
+  nameZh: string;
+  nameEn: string;
+  /** Compatibility display label; new clients use the explicit locale fields. */
+  name: string;
+  description: string;
+}
+
+export interface SessionCreationView {
+  id: string;
+  command: string;
+  version: number;
+  state: string;
+  failure?: string;
+  resumable?: boolean;
+  repairs?: {
+    id: string;
+    artifactKey: string;
+    status: string;
+    instructionBefore: string;
+    instructionAfter?: string;
+    hypothesis?: string;
+    detail?: string;
+  }[];
+  artifacts: {
+    key: string;
+    kind: 'agent' | 'skill';
+    entityId: string;
+    name: string;
+    summary: string;
+    instruction: string;
+    references?: { title: string; content: string }[];
+    dependencies: string[];
+    tests: {
+      input: string;
+      expectation: string;
+      output?: string;
+      passed?: boolean;
+      detail?: string;
+    }[];
+    publication?: { revisionId: string; activated: boolean };
+  }[];
+  confirmation?: {
+    id: string;
+    artifactKeys?: string[];
+    digest: string;
+    expiresAt: string;
+    accepted: boolean;
+    humanText?: string;
+  };
+}

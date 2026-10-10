@@ -172,7 +172,7 @@ function ScopedCollaborationResourceWorkspace({ kind, ...props }: Props) {
         });
       }
       await refresh();
-      message.success('已收录可验证的协作文件');
+      message.success('已收录可验证的会话文件');
     } catch (error) {
       message.error(error instanceof Error ? error.message : '收录失败，请重试');
       await refresh();
@@ -220,7 +220,7 @@ function ScopedCollaborationResourceWorkspace({ kind, ...props }: Props) {
         <CollaborationMaterialWorkspace
           items={resources.map((r) => ({
             ...resourceReference(r),
-            updatedByName: names[r.updatedBy] ?? '协作成员'
+            updatedByName: names[r.updatedBy] ?? '会话成员'
           }))}
           onOpen={props.onPreview}
           onCompose={() => setEditor('new')}

@@ -90,8 +90,8 @@ function pluginData(): CollaborationRuntimePluginsView {
               id: 'memory-notes',
               contract: 'harness.memory.v1',
               category: 'memory',
-              name: '协作记忆',
-              summary: '读取协作记忆',
+              name: '会话记忆',
+              summary: '读取会话记忆',
               providerName: '记忆中心',
               availability: 'ready',
               configurationRequired: false,
@@ -193,12 +193,12 @@ describe('CollaborationPluginModal', () => {
     hookState.revise.mockResolvedValue({});
     render(<CollaborationPluginModal open run={run} onClose={vi.fn()} />);
 
-    const dialog = screen.getByRole('dialog', { name: /本次协作的插件/ });
+    const dialog = screen.getByRole('dialog', { name: /当前任务的插件/ });
     expect(dialog).toBeTruthy();
     expect(document.querySelector('.ant-drawer')).toBeNull();
     expect(dialog.textContent).not.toContain('PLUGIN COMPOSITION');
     expect(dialog.textContent).not.toContain('需要什么就插入');
-    expect(dialog.textContent).not.toContain('协作骨架');
+    expect(dialog.textContent).not.toContain('基础运行组件');
     expect(dialog.textContent).not.toContain('替换会一次完成');
     expect(screen.getByText('已装载插件')).toBeTruthy();
     expect(screen.getByText('基础检索')).toBeTruthy();
@@ -361,7 +361,7 @@ describe('CollaborationPluginModal', () => {
 
     render(<CollaborationPluginModal open run={run} onClose={vi.fn()} />);
 
-    const dialog = screen.getByRole('dialog', { name: /本次协作的插件/ });
+    const dialog = screen.getByRole('dialog', { name: /当前任务的插件/ });
     expect(screen.getByText('暂无可调整的插件')).toBeTruthy();
     expect(screen.getByRole('button', { name: /完\s*成/ })).toBeTruthy();
     expect(dialog.textContent).not.toContain('直接回答');

@@ -12,6 +12,7 @@
   "workspaces": [
     "apps/*",
     "packages/*",
+    "packages/development-runtime/*",
     "src/client"
   ],
   "overrides": {
@@ -56,6 +57,7 @@
     "build:test": "npm run build:server && tsc -b packages/collaboration"
   },
   "devDependencies": {
+    "@modelcontextprotocol/client": "2.0.0",
     "@eslint/js": "10.0.1",
     "@types/js-yaml": "4.0.9",
     "@types/node": "^24.0.0",

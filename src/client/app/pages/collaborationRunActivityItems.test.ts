@@ -456,8 +456,8 @@ describe('collectCollaborationRunProcessItems', () => {
     expect(items[1]).toEqual({
       id: 'lifecycle-cmp_0123456789abcdef0123456789abcdef',
       kind: 'lifecycle',
-      title: '协作记忆已更新',
-      detail: '已压缩3 条历史对话、1 条运行观察，并归并到协作记忆',
+      title: '会话记忆已更新',
+      detail: '已压缩3 条历史对话、1 条运行观察，并归并到会话记忆',
       status: 'succeeded'
     });
     expect(items.filter((item) => item.kind === 'step')).toHaveLength(1);
@@ -490,7 +490,7 @@ describe('collectCollaborationRunProcessItems', () => {
       id: 'lifecycle-cmp_abcdef0123456789abcdef0123456789',
       kind: 'lifecycle',
       title: '上下文压缩暂不可用',
-      detail: '未能归并2 条历史对话，请检查协作记忆能力',
+      detail: '未能归并2 条历史对话，请检查会话记忆能力',
       status: 'failed'
     });
     expect(items.filter((item) => item.kind === 'step')).toHaveLength(value.steps.length);

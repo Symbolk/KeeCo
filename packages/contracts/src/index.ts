@@ -486,3 +486,5 @@ export * from './session-document.js';
 export * from './session-feedback.js';
 export * from './scoped-memory.js';
 export * from './projects.js';
+export * from './session-creations.js';
+export * from './session-optimizations.js';

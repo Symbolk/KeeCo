@@ -1390,7 +1390,7 @@ export function OfficePptEditor({
                     content={
                       <section
                         className="office-annotation-popover"
-                        aria-label="批注协作"
+                        aria-label="文档批注"
                         onClick={(event) => event.stopPropagation()}
                       >
                         <header>

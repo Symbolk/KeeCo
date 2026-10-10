@@ -160,7 +160,7 @@ export function CollaborationArtifactWorkspace({
   }
 
   return (
-    <section className="agent-home-artifact-explorer" aria-label="协作成果">
+    <section className="agent-home-artifact-explorer" aria-label="任务成果">
       <ReferenceFilesBrowser
         label="产物"
         items={artifacts.map((artifact) => ({

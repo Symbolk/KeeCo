@@ -107,11 +107,11 @@ export function PlatformAgentRuntime({
   }
 
   async function attachPlugin(pluginId: string, pluginName: string) {
-    await reviseRuntimePlugins([pluginId], [], `已把“${pluginName}”插入本次协作`);
+    await reviseRuntimePlugins([pluginId], [], `已为当前任务启用“${pluginName}”`);
   }
 
   async function detachPlugin(pluginId: string, pluginName: string) {
-    await reviseRuntimePlugins([], [pluginId], `已从本次协作拔下“${pluginName}”`);
+    await reviseRuntimePlugins([], [pluginId], `已为当前任务停用“${pluginName}”`);
   }
 
   async function replacePlugin(
@@ -342,7 +342,7 @@ export function PlatformAgentRuntime({
               })}
             </Flex>
           ) : (
-            <Text type="secondary">本次协作还没有可显示的插件。</Text>
+            <Text type="secondary">当前任务还没有可显示的插件。</Text>
           )}
           {running && plugins.data.availableItems.length > 0 ? (
             <Flex vertical gap={10} className="platform-agent-runtime__available">
@@ -378,7 +378,7 @@ export function PlatformAgentRuntime({
                         ? '未配置 · 不可用'
                         : '暂不可用'
                       : canRevisePlugins
-                        ? '插入本次协作'
+                        ? '用于当前任务'
                         : '当前状态不可接入'}
                   </Button>
                 </Flex>

@@ -81,3 +81,12 @@ export {
 } from './agent-session-debug.js';
 
 export * from './sandbox-plugin.js';
+
+export * from './creator-tools.js';
+export * from './creator-candidate-tests.js';
+
+export * from './creator-platform.js';
+export * from './creator-code.js';
+export * from './optimization-platform.js';
+export * from './optimization-tools.js';
+export * from './optimization-code.js';

@@ -104,7 +104,7 @@ export function registerCollaborationRoutes(
       void reply.code(503).send({
         error: {
           code: 'COLLABORATION_SURFACE_UNAVAILABLE',
-          message: '未配置数据库：协作兼容层需要统一会话存储。',
+          message: '未配置数据库：历史记录读取需要会话存储。',
           requestId: reply.request.id
         }
       });
@@ -139,7 +139,7 @@ export function registerCollaborationRoutes(
       error: {
         code: 'COLLABORATION_RETIRED',
         message:
-          '该协作已归档为历史数据：协作聚合已退役，写入请使用统一会话接口（/api/v1/sessions）。',
+          '该记录已归档为历史数据，不再支持修改。新内容请使用会话接口（/api/v1/sessions）。',
         requestId: reply.request.id
       }
     });

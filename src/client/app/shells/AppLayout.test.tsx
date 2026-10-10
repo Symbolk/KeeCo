@@ -294,7 +294,7 @@ describe('AppLayout', () => {
         if (!registerCollaborationRail) return undefined;
         registerCollaborationRail(<div>history items</div>);
         registerCollaborationRailHeadingActions?.(
-          <button type="button" aria-label="协作分组">
+          <button type="button" aria-label="会话分组">
             group
           </button>
         );
@@ -328,7 +328,7 @@ describe('AppLayout', () => {
     const headingActions = within(heading)
       .getAllByRole('button')
       .map((button) => button.getAttribute('aria-label'));
-    expect(headingActions).toEqual(['协作分组', '新会话']);
+    expect(headingActions).toEqual(['会话分组', '新会话']);
     fireEvent.click(within(sidebar).getByRole('button', { name: '新会话' }));
     expect(await screen.findByText('session-entry-probe')).toBeTruthy();
   });
@@ -661,11 +661,11 @@ describe('AppLayout', () => {
     );
     expect(screen.queryByRole('complementary', { name: '业务导航' })).toBeNull();
     expect(within(page).queryByRole('navigation', { name: '设置分类' })).toBeNull();
-    expect(within(nav).getByRole('button', { name: '主页' }).getAttribute('aria-current')).toBe(
+    expect(within(nav).getByRole('button', { name: '外观' }).getAttribute('aria-current')).toBe(
       'page'
     );
-    fireEvent.click(within(nav).getByRole('button', { name: '协作' }));
-    const panel = within(page).getByRole('form', { name: '协作基础参数' });
+    fireEvent.click(within(nav).getByRole('button', { name: '任务偏好' }));
+    const panel = within(page).getByRole('form', { name: '任务默认设置' });
     expect(screen.queryByRole('dialog', { name: '设置' })).toBeNull();
     expect(within(settingsSidebar).getByRole('button', { name: '返回应用' })).toBeTruthy();
     expect(within(panel).getByLabelText('默认模型')).toBeTruthy();
@@ -717,9 +717,10 @@ describe('AppLayout', () => {
     const page = await screen.findByRole('main', { name: '设置' });
     const sidebar = screen.getByRole('complementary', { name: '设置导航' });
     const nav = await waitFor(() => within(sidebar).getByRole('navigation', { name: '设置分类' }));
-    expect(within(page).queryByRole('heading', { name: '协作' })).toBeNull();
+    expect(within(page).queryByRole('heading', { name: '任务偏好' })).toBeNull();
     expect(within(page).queryByRole('navigation', { name: '设置分类' })).toBeNull();
-    const expectedSections = ['主页', '外观', '协作', '渠道绑定', '账号与安全', '关于'];
+    expect(within(nav).queryByRole('button', { name: '主页' })).toBeNull();
+    const expectedSections = ['外观', '任务偏好', '语音输入', '账号与安全', '关于'];
     expect(
       within(nav)
         .getAllByRole('button')
@@ -728,7 +729,7 @@ describe('AppLayout', () => {
     for (const label of expectedSections) {
       expect(within(nav).getByRole('button', { name: label })).toBeTruthy();
     }
-    expect(within(nav).getByRole('button', { name: '主页' }).getAttribute('aria-current')).toBe(
+    expect(within(nav).getByRole('button', { name: '外观' }).getAttribute('aria-current')).toBe(
       'page'
     );
 
@@ -743,7 +744,7 @@ describe('AppLayout', () => {
     expect(within(page).getByText('张小明')).toBeTruthy();
     expect(within(page).getAllByText('zhangxiaoming@example.test').length).toBeGreaterThan(0);
     expect(within(page).queryByRole('form', { name: '修改密码' })).toBeNull();
-    fireEvent.click(within(page).getByRole('button', { name: /修\s*改/ }));
+    fireEvent.click(within(page).getByRole('button', { name: '修改密码' }));
     expect(within(page).getByRole('form', { name: '修改密码' })).toBeTruthy();
     expect(within(page).queryByRole('link', { name: /个人中心/ })).toBeNull();
     expect(within(page).queryByRole('link', { name: /Token 用量/ })).toBeNull();
@@ -760,6 +761,31 @@ describe('AppLayout', () => {
     expect(within(about).getByRole('link', { name: '更新记录' }).getAttribute('href')).toBe(
       '/docs/app/changelog'
     );
+  });
+
+  it.each(['/settings?section=overview', '/settings?section=home', '/settings?section=invalid'])(
+    'opens appearance for the retired or unknown settings route %s',
+    async (path) => {
+      renderAt(path);
+      const nav = await screen.findByRole('navigation', { name: '设置分类' });
+      expect(within(nav).getByRole('button', { name: '外观' }).getAttribute('aria-current')).toBe(
+        'page'
+      );
+      expect(within(nav).queryByRole('button', { name: '主页' })).toBeNull();
+    }
+  );
+
+  it('persists message append mode and restores it when returning to advanced settings', async () => {
+    renderAt('/settings?section=advanced');
+    const nav = await screen.findByRole('navigation', { name: '设置分类' });
+    const immediate = screen.getByRole('radio', { name: '立即追加' });
+    fireEvent.click(immediate);
+    expect(immediate).toHaveProperty('checked', true);
+    fireEvent.click(within(nav).getByRole('button', { name: '关于' }));
+    fireEvent.click(within(nav).getByRole('button', { name: '高级设置' }));
+    expect(screen.getByRole('radio', { name: '立即追加' })).toHaveProperty('checked', true);
+    fireEvent.click(screen.getByRole('radio', { name: '排队处理' }));
+    expect(screen.getByRole('radio', { name: '排队处理' })).toHaveProperty('checked', true);
   });
 
   it('returns from the settings sidebar to the previous app surface', async () => {

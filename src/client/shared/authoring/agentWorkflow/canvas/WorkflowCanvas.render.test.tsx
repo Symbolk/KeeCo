@@ -2623,7 +2623,7 @@ describe('WorkflowCanvas render', () => {
               revisionId: 'revision-support-v3',
               revisionDigest: `sha256:${'a'.repeat(64)}`,
               agentId: 'support-agent',
-              agentName: '客服协作智能体',
+              agentName: '客服执行任务的智能体',
               releaseChannel: 'stable'
             }
           ],

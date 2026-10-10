@@ -5,8 +5,19 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"],
+  "include": [
+    "src/**/*.ts"
+  ],
   "references": [
+    {
+      "path": "../../packages/development-runtime/creator-runtime"
+    },
+    {
+      "path": "../../packages/development-runtime/agent-creator"
+    },
+    {
+      "path": "../../packages/development-runtime/skill-creator"
+    },
     {
       "path": "../../packages/agent-context"
     },
@@ -123,6 +134,15 @@
     },
     {
       "path": "../../packages/cordis"
+    },
+    {
+      "path": "../../packages/development-runtime/optimization-runtime"
+    },
+    {
+      "path": "../../packages/development-runtime/skill-optimizer"
+    },
+    {
+      "path": "../../packages/development-runtime/agent-optimizer"
     }
   ]
 }

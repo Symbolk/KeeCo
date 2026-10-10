@@ -1,4 +1,17 @@
+import { retainBuiltinOptimizationCode } from './optimization-code.js';
+import { OptimizationRegistry, createOptimizationRegistryPlugin } from '@keeco/optimization-runtime';
+import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
+import { createAgentOptimizerPlugin } from '@keeco/agent-optimizer';
+import { createPersonalOptimizationServices, combineDevelopmentServices } from './optimization-platform.js';
+import { optimizationNativeTools, optimizationSessionOwnedTools } from './optimization-tools.js';
 import { AgentSessionDebugAuthority } from './agent-session-debug.js';
+import { CreatorRegistry, createCreatorRegistryPlugin } from '@keeco/creator-runtime';
+import { join } from 'node:path';
+import { retainBuiltinCreatorCode } from './creator-code.js';
+import { createAgentCreatorPlugin } from '@keeco/agent-creator';
+import { createSkillCreatorPlugin } from '@keeco/skill-creator';
+import { createPersonalCreatorServices } from './creator-platform.js';
+import { creatorNativeTools, creatorSessionOwnedTools } from './creator-tools.js';
 import {
   ModelPublicationRevisionService,
   PgModelPublicationRevisionStore
@@ -284,6 +297,7 @@ export interface ProvidedWorkerCapabilities {
      * bindings with exactly this process's executable inventory.
      */
     readonly capabilities: readonly string[];
+    contribute?(tools: readonly import('./native-agent-tools.js').NativeAgentToolContribution[]): void;
     bind(refs: {
       session?: import('./native-agent-tools.js').NativeSessionCapabilities | null;
       memory?: unknown;
@@ -900,6 +914,11 @@ async function composeExecutionWorkerWithPool(
   // Binding authority over the SAME read adapters as the API (O06 parity).
   let resolver: ExecutionBindingAuthority | null = null;
   let lifecycle: AgentLifecycleService | null = null;
+  const optimizationRegistry = new OptimizationRegistry();
+  let optimizationServices: ReturnType<typeof createPersonalOptimizationServices> | null = null;
+  const creatorRegistry = new CreatorRegistry();
+  let creatorSkills: SkillService | null = null;
+  let creatorServices: ReturnType<typeof createPersonalCreatorServices> | null = null;
   let installedMcp: InstalledMcpOwner | null = null;
   // P14/F06: the workflow graph service shares this ledger and admission
   // semantics; its resolver swaps the release-pin source for the workflow
@@ -1060,6 +1079,7 @@ async function composeExecutionWorkerWithPool(
       undefined,
       artifacts ? artifactsSkillAccess(artifacts) : undefined
     );
+    creatorSkills = skills;
     const loopAgentPins = agentPinAuthorityOf(
       lifecycle,
       new CandidateConfigurationService(agentPlatformStore),
@@ -1371,11 +1391,58 @@ async function composeExecutionWorkerWithPool(
     await webFiber;
     websearchService = contextScope.websearch.service;
   }
+  if (creatorSkills && catalogStore && modelPolicy && sessionModelCall) {
+    const retained = artifacts && config.artifacts?.directory ? await retainBuiltinCreatorCode({
+      pool, artifacts, tenantId: config.runtime.tenantId, createdBy: config.runtime.workerId,
+      directory: join(config.artifacts.directory, 'creator-code')
+    }) : null;
+    for (const registration of [
+      { name: '@keeco/creator-runtime', plugin: createCreatorRegistryPlugin(creatorRegistry) },
+      { name: '@keeco/skill-creator', plugin: createSkillCreatorPlugin(retained?.skill) },
+      { name: '@keeco/agent-creator', plugin: createAgentCreatorPlugin(retained?.agent) }
+    ]) {
+      const fiber = options.mountCapability
+        ? await options.mountCapability(contextScope, registration)
+        : contextScope.plugin(registration.plugin);
+      await fiber;
+      preparationReleases.push({ name: registration.name, close: () => fiber.dispose() });
+    }
+    creatorServices = createPersonalCreatorServices({
+      pool, registry: creatorRegistry, optimizers: optimizationRegistry, models: catalogStore,
+      modelPolicy, modelCall: sessionModelCall, skills: creatorSkills, ...(retained ? { code: retained.code } : {})
+    });
+  }
+  if (creatorServices && creatorSkills && catalogStore && modelPolicy && sessionModelCall) {
+    const retainedOptimizers = artifacts && config.artifacts?.directory ? await retainBuiltinOptimizationCode({pool,artifacts,tenantId:config.runtime.tenantId,createdBy:config.runtime.workerId,directory:join(config.artifacts.directory,'optimization-code')}) : null;
+    if (retainedOptimizers) {
+    optimizationRegistry.setRecovery(async pin => (await retainedOptimizers.code.load(pin)).contribution);
+    for (const registration of [
+      {name:'@keeco/optimization-runtime',plugin:createOptimizationRegistryPlugin(optimizationRegistry)},
+      {name:'@keeco/skill-optimizer',plugin:createSkillOptimizerPlugin(retainedOptimizers?.skill)},
+      {name:'@keeco/agent-optimizer',plugin:createAgentOptimizerPlugin(retainedOptimizers?.agent)}
+    ]) {
+      const fiber=options.mountCapability ? await options.mountCapability(contextScope,registration) : contextScope.plugin(registration.plugin);
+      await fiber;preparationReleases.push({name:registration.name,close:()=>fiber.dispose()});
+    }
+    optimizationServices = createPersonalOptimizationServices({pool,registry:optimizationRegistry,models:catalogStore,modelPolicy,modelCall:sessionModelCall,skills:creatorSkills});
+    }
+  }
+  const creatorContributions = creatorServices
+    ? creatorNativeTools({
+        registry: creatorRegistry,
+        service: () => creatorServices!.service,
+        catalog: (actor) => creatorServices!.catalog(actor)
+      })
+    : [];
   const consumeNativeTools = options.providedCapabilities?.nativeTools;
   // US11: the mounted inventory ids for afterRunPass — session lanes seal
   // fresh child-run bindings with EXACTLY what this process can execute.
   let nativeToolIds: readonly string[] = [];
   if (consumeNativeTools) {
+    if (creatorServices) {
+      if (!consumeNativeTools.contribute) throw new Error('creator_tool_owner_binding_unavailable');
+      consumeNativeTools.contribute([...creatorContributions,...(optimizationServices ? optimizationNativeTools(optimizationServices) : [])]);
+    }
     // Hand this worker's assembled lazy references to the owner-mounted
     // plugin before its target joins the dispatch list (B01).
     consumeNativeTools.bind({
@@ -1387,6 +1454,7 @@ async function composeExecutionWorkerWithPool(
     nativeToolIds = consumeNativeTools.capabilities;
   } else {
     const nativeToolPlugin = createNativeAgentToolsPlugin({
+      contributions: [...creatorContributions,...(optimizationServices ? optimizationNativeTools(optimizationServices) : [])],
       store: runStore,
       memoryContexts: legacyCollaborations.memoryContexts,
       ...(memory ? { memory: () => memory, memoryCommands: () => memory } : {}),
@@ -1406,11 +1474,12 @@ async function composeExecutionWorkerWithPool(
     await nativeToolFiber;
     targets.push(contextScope.nativeAgentTools.target);
     nativeToolIds = contextScope.nativeAgentTools.target.capabilities;
+  }
     // B05: project the mounted host's tool inventory for the entry's
     // harness generation — the run resolver is fail-closed until the agent
     // bridge binds the calling run (same rule as the API assembly).
     if (options.registerNativeTools) {
-      const host = contextScope.nativeAgentTools.target as unknown as {
+      const host = (consumeNativeTools?.target ?? contextScope.nativeAgentTools.target) as unknown as {
         toolSpecs?(): readonly NativeToolSpec[];
         invokeTool?(
           id: string,
@@ -1453,7 +1522,6 @@ async function composeExecutionWorkerWithPool(
         );
       }
     }
-  }
   const driverPlugin = createAgentDriverPlugin();
   const driverFiber = options.mountCapability
     ? await options.mountCapability(contextScope, {
@@ -1476,7 +1544,7 @@ async function composeExecutionWorkerWithPool(
     ...(catalogStore && modelPolicy
       ? { modelCapacity: createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }) }
       : {}),
-    approvalPolicy: createPgSessionApprovalPolicy(pool),
+    approvalPolicy: createPgSessionApprovalPolicy(pool, () => [...creatorSessionOwnedTools(creatorRegistry), ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])]),
     authority: config.runtime.authority,
     scope,
     principalScope: true,
@@ -1645,6 +1713,7 @@ async function composeExecutionWorkerWithPool(
     runStore,
     workspaceId: scope.workspaceId,
     nativeTools: nativeToolIds,
+    ...(creatorServices ? (optimizationServices ? (() => { const combined = combineDevelopmentServices(creatorServices, optimizationServices); return {sessionNotices:combined.contextNotices,commands:combined.commands}; })() : { sessionNotices: creatorServices.contextNotices, commands: creatorServices.commands }) : {}),
     session: {
       store: nativeSessionStore,
       admission: nativeSessionAdmission,
@@ -1806,7 +1875,7 @@ async function composeExecutionWorkerWithPool(
       onDispatchSettled: () => {
         if (interval !== null) kickSession();
       },
-      approvalPolicy: createPgSessionApprovalPolicy(pool),
+      approvalPolicy: createPgSessionApprovalPolicy(pool, () => [...creatorSessionOwnedTools(creatorRegistry), ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])]),
       pool,
       models: catalogStore,
       workspaceId: scope.workspaceId,

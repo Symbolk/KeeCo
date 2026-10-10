@@ -64,6 +64,7 @@ export interface SessionExecutionPort {
     | {
         ok: true;
         executionBinding?: unknown;
+        commandBinding?: unknown;
         debugRunLimit?: number;
         historyFromInputSeq?: number;
         executionOptions?: SessionExecutionOptions;
@@ -436,7 +437,7 @@ export class SessionService {
               ? '文档已更新，请重新选择需要修改的内容。修改要求已保留。'
               : forbidden
                 ? '这份文档已不可访问，请检查文件权限。'
-                : '无法启动文档协作，请使用默认助手并确认文档工具可用。'
+                : '无法提交文档修改，请使用默认助手并确认文档工具可用。'
           };
         }
         // Missing authority/configuration cannot recover by retrying the same
@@ -488,6 +489,10 @@ export class SessionService {
           message:
             preflight.reason === 'debug_quota_exceeded'
               ? '调试任务并发已达上限，请等待正在运行的调试完成或稍后重试。'
+              : preflight.reason === 'session_command_requires_next_turn'
+                ? '创建命令需要作为下一轮发送，请将发送模式设为排队。'
+                : preflight.reason === 'session_command_requires_default_assistant'
+                  ? '创建命令由会话助手执行，请移除当前智能体选择后重试。'
               : preflight.reason
         };
       }
@@ -507,6 +512,7 @@ export class SessionService {
           ...(preflight.executionBinding === undefined
             ? {}
             : { executionBinding: preflight.executionBinding }),
+          ...(preflight.commandBinding === undefined ? {} : { commandBinding: preflight.commandBinding }),
           ...(preflight.referenceContext === undefined
             ? {}
             : { referenceContext: preflight.referenceContext }),

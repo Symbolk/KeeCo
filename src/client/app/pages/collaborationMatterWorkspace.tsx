@@ -335,7 +335,7 @@ export function CollaborationMatterWorkspace({
     void modal
       .confirm({
         title: '解除事项关联？',
-        content: `只会解除“${item.title}”与当前协作的关系，不会删除事项或协作记录。`,
+        content: `只会解除“${item.title}”与当前会话的关联，不会删除事项或会话记录。`,
         okText: '解除关联',
         cancelText: '取消',
         okButtonProps: { danger: true },
@@ -731,7 +731,7 @@ export function CollaborationMatterWorkspace({
         image={Empty.PRESENTED_IMAGE_SIMPLE}
         description={
           <span>
-            <strong>当前是自由协作</strong>
+            <strong>当前会话未关联事项</strong>
             <small>不必先创建事项；当工作需要跨会话持续、交接或验收时再关联。</small>
           </span>
         }
@@ -741,14 +741,14 @@ export function CollaborationMatterWorkspace({
 
   if (context.isLoading) {
     return (
-      <section className="agent-home-matter-workspace" aria-label="协作事项">
+      <section className="agent-home-matter-workspace" aria-label="关联事项">
         <Skeleton active paragraph={{ rows: 5 }} />
       </section>
     );
   }
 
   return (
-    <section className="agent-home-matter-workspace" aria-label="协作事项">
+    <section className="agent-home-matter-workspace" aria-label="关联事项">
       <div className={`matter-board${selectedMatterId ? ' is-open' : ''}`}>
         <div className="matter-board-list" aria-label="事项列表">
           <CatalogBrowseControls
@@ -951,7 +951,7 @@ export function CollaborationMatterWorkspace({
         onOk={() => createForm.submit()}
       >
         <p className="agent-home-matter-modal-note">
-          事项独立保存。创建后会与当前协作建立可解除的关联。
+          事项独立保存。创建后会与当前会话建立可解除的关联。
         </p>
         {currentRun && !pendingCapture ? (
           <div className="matter-capture-intro" data-captured={Boolean(captureRunId)}>
@@ -959,7 +959,7 @@ export function CollaborationMatterWorkspace({
               <Sparkles size={20} aria-hidden />
             </span>
             <div>
-              <strong>{captureRunId ? '已整理好，请核对后保存' : '从这次协作开始沉淀'}</strong>
+              <strong>{captureRunId ? '已整理好，请核对后保存' : '将本次任务整理为事项'}</strong>
               <p>
                 {captureRunId
                   ? '目标、已完成的结论与来源已填入下方，可继续修改。'
@@ -1049,7 +1049,7 @@ export function CollaborationMatterWorkspace({
         onCancel={() => setBindOpen(false)}
       >
         <p className="agent-home-matter-modal-note">
-          关联不会合并两类权限，也不会改变当前协作的成员或能力组合。
+          关联不会合并两类权限，也不会改变当前会话的成员或能力配置。
         </p>
         {availableMatters.isLoading ? (
           <Skeleton active paragraph={{ rows: 3 }} />

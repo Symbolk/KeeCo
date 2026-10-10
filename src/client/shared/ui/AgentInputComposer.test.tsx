@@ -527,7 +527,7 @@ describe('AgentInputComposer', () => {
     const command: AgentInputComposerCommand = {
       id: 'compact-context',
       name: '压缩/compact',
-      description: '整理当前协作历史，并归并到协作记忆'
+      description: '整理当前协作历史，并归并到会话记忆'
     };
     render(<ComposerHarness commands={[command]} onCommandSelect={onCommandSelect} />);
 
@@ -543,6 +543,87 @@ describe('AgentInputComposer', () => {
     expect((screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement).value).toBe(
       '/压缩 '
     );
+  });
+
+  it('lists all development commands and searches Chinese names, English names and slash tokens', () => {
+    const commands: AgentInputComposerCommand[] = [
+      {
+        id: 'agent-creator',
+        command: '/agent-creator',
+        name: '创建智能体',
+        nameZh: '创建智能体',
+        nameEn: 'Agent Creator',
+        description: '会话内创建',
+        placement: 'leading'
+      },
+      {
+        id: 'skill-creator',
+        command: '/skill-creator',
+        name: '创建技能',
+        nameZh: '创建技能',
+        nameEn: 'Skill Creator',
+        description: '会话内创建',
+        placement: 'leading'
+      },
+      {
+        id: 'agent-optimize',
+        command: '/agent-optimize',
+        name: '优化智能体',
+        nameZh: '优化智能体',
+        nameEn: 'Agent Optimizer',
+        description: '会话内优化',
+        placement: 'leading'
+      },
+      {
+        id: 'skill-optimize',
+        command: '/skill-optimize',
+        name: '优化技能',
+        nameZh: '优化技能',
+        nameEn: 'Skill Optimizer',
+        description: '会话内优化',
+        placement: 'leading'
+      }
+    ];
+    const onSubmit = vi.fn();
+    render(<ComposerHarness commands={commands} onSubmit={onSubmit} />);
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '/' } });
+    const palette = screen.getByRole('listbox', { name: '选择快捷指令' });
+    for (const command of commands) {
+      expect(
+        within(palette).getByRole('option', { name: new RegExp(command.nameZh!) })
+      ).toBeTruthy();
+      expect(
+        within(palette).getByText(`${command.command} · ${command.nameEn} · ${command.description}`)
+      ).toBeTruthy();
+    }
+    for (const [query, command] of [
+      ['agent-creator', commands[0]!],
+      ['Skill Creator', commands[1]!],
+      ['优化智能体', commands[2]!],
+      ['skill-optimize', commands[3]!]
+    ] as const) {
+      fireEvent.change(input, { target: { value: `/${query}` } });
+      const current = screen.getByRole('listbox', { name: '选择快捷指令' });
+      fireEvent.click(within(current).getByRole('option', { name: new RegExp(command.nameZh!) }));
+      expect(input.value).toBe(`${command.command} `);
+    }
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('places session commands first while retaining the requirement and replacing an earlier command', () => {
+    const commands: AgentInputComposerCommand[] = [
+      { id: 'agent-creator', name: '创建智能体', description: '创建', placement: 'leading' },
+      { id: 'skill-creator', name: '创建技能', description: '创建', placement: 'leading' }
+    ];
+    render(<ComposerHarness commands={commands} />);
+    const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: '分析销售 /agent-creator' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('/agent-creator 分析销售 ');
+    fireEvent.change(input, { target: { value: '/agent-creator 分析销售 /skill-creator' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(input.value).toBe('/skill-creator 分析销售 ');
   });
 
   it('groups orchestration modes in the slash palette and keeps the current mode selected', () => {
@@ -1045,7 +1126,7 @@ describe('AgentInputComposer', () => {
 
     const stack = document.querySelector('.agent-home-composer-input-stack');
     expect(stack).toBeTruthy();
-    const chips = within(stack as HTMLElement).getByLabelText('已选择的协作智能体');
+    const chips = within(stack as HTMLElement).getByLabelText('已选择的智能体');
     const attachments = within(stack as HTMLElement).getByLabelText('本轮附件');
     const input = within(stack as HTMLElement).getByRole('textbox', { name: '消息输入' });
     expect(chips.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -1056,7 +1137,7 @@ describe('AgentInputComposer', () => {
       chips.compareDocumentPosition(attachments) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(within(chips).getByRole('button', { name: '移除智能体 信息核验助手' })).toBeTruthy();
-    expect(screen.queryByLabelText('已选择的协作智能体')).toBe(chips);
+    expect(screen.queryByLabelText('已选择的智能体')).toBe(chips);
   });
 
   it('stages busy drafts above the input and dispatches steer or queue from hover actions', async () => {

@@ -503,7 +503,7 @@ export class CollaborationService {
         row.status === 'active'
     );
     if (!actor || actor.role !== 'owner') {
-      return { outcome: 'rejected', reason: '只有协作所有者能绑定会话。' };
+      return { outcome: 'rejected', reason: '只有记录所有者能关联会话。' };
     }
     const result = await this.store.bindSession({
       collaborationId: input.collaborationId,

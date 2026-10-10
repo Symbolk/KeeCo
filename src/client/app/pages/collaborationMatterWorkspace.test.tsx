@@ -182,7 +182,7 @@ describe('CollaborationMatterWorkspace', () => {
     expect(onChange).toHaveBeenCalledWith(undefined);
     rendered.rerender(view());
     expect(screen.queryByLabelText('事项详情')).toBeNull();
-    expect(screen.getByLabelText('协作事项')).toBeTruthy();
+    expect(screen.getByLabelText('关联事项')).toBeTruthy();
     expect(mocks.create).not.toHaveBeenCalled();
     expect(mocks.bind).not.toHaveBeenCalled();
     expect(mocks.memory).not.toHaveBeenCalled();
@@ -339,7 +339,7 @@ describe('CollaborationMatterWorkspace', () => {
   it('keeps a collaboration valid in free mode', () => {
     renderWorkspace();
 
-    expect(screen.getByText('当前是自由协作')).toBeTruthy();
+    expect(screen.getByText('当前会话未关联事项')).toBeTruthy();
     expect(screen.getByText(/不必先创建事项/)).toBeTruthy();
     expect(within(openBoardMenu()).getByRole('menuitem', { name: '绑定已有事项' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '新建事项' })).toBeTruthy();

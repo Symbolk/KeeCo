@@ -56,7 +56,7 @@ export const moduleConfigs: Record<CoreModuleKind, ModuleConfig> = {
       },
       {
         title: '支持工作流复用',
-        description: '插件可继续接入智能体与流程编排，复用到更多协作场景。',
+        description: '插件可供智能体和工作流调用，复用到不同任务中。',
         icon: Workflow
       }
     ],
@@ -141,7 +141,7 @@ export const moduleConfigs: Record<CoreModuleKind, ModuleConfig> = {
   memory: {
     title: '记忆（KeeCoMem）',
     kicker: '长期上下文层',
-    description: '为个人与团队沉淀长期上下文，让知识、偏好和项目经验在智能体协作中持续可召回。',
+    description: '保存个人与团队的知识、偏好和项目经验，供后续任务按需检索。',
     visual: memoryHeroVisual,
     heroFeatures: [
       {
@@ -150,7 +150,7 @@ export const moduleConfigs: Record<CoreModuleKind, ModuleConfig> = {
         icon: Database
       },
       {
-        title: '在协作中持续召回',
+        title: '任务中按需检索',
         description: '让需要反复引用的背景信息可持续回到工作流里，提升连续性。',
         icon: Workflow
       },

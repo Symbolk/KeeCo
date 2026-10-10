@@ -449,7 +449,7 @@ export function ConversationalConfigPanel({
               />
             </section>
           ) : null}
-          <section className="agent-studio-flat-section" aria-label="运行与协作">
+          <section className="agent-studio-flat-section" aria-label="运行与智能体调用">
             {beforeRuntime}
             <RuntimeConfigSection disabled={disabled} sandboxLocked={sandboxLocked} showA2A>
               {runtimeRows}

@@ -3784,8 +3784,8 @@ function AuthoringWorkbench({
           className="agent-plugin-composer-notice"
           type="info"
           showIcon
-          title="先把协作需要的插件装好"
-          description="协作骨架从下一次运行开始使用；可插拔扩展还能在排队或等待时插入、拔下或替换。每次操作都会检查依赖、冲突和可用状态。"
+          title="配置任务运行所需的插件"
+          description="基础运行组件的变更对下次运行生效；可插拔扩展支持在排队或等待时添加、移除或替换。每次调整都会检查依赖、冲突和可用状态。"
         />
         <PluginCompositionSelector
           tenantId={tenantId}

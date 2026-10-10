@@ -90,13 +90,13 @@ export function CollaborationHomeContinuation({
           <Clock3 size={17} aria-hidden />
           继续处理
         </h2>
-        <div role="group" aria-label="协作筛选">
+        <div role="group" aria-label="会话筛选">
           <button
             type="button"
             aria-pressed={filter === 'recent'}
             onClick={() => setFilter('recent')}
           >
-            最近协作
+            最近会话
           </button>
           <button
             type="button"
@@ -109,13 +109,13 @@ export function CollaborationHomeContinuation({
       </header>
       {failed ? (
         <p role="alert">
-          最近协作加载失败{' '}
+          最近会话加载失败{' '}
           <button type="button" onClick={onRetry}>
             重新加载
           </button>
         </p>
       ) : loading ? (
-        <p role="status">正在加载最近协作…</p>
+        <p role="status">正在加载最近会话…</p>
       ) : filtered.length ? (
         <div className="collaboration-home-task-grid">
           {visible.map((item) => (
@@ -151,7 +151,7 @@ export function CollaborationHomeContinuation({
                         month: 'short',
                         day: 'numeric'
                       })
-                    : '最近协作'}
+                    : '最近会话'}
                 </time>
                 <span className={collaborationNeedsAttention(item) ? 'is-waiting' : ''}>
                   {statusLabels[item.status]}
@@ -162,7 +162,7 @@ export function CollaborationHomeContinuation({
         </div>
       ) : (
         <p>
-          {filter === 'waiting' ? '当前没有等待你确认的协作' : '从上方描述目标，开始第一件协作'}
+          {filter === 'waiting' ? '当前没有等待你确认的任务' : '在上方描述目标，开始第一个任务'}
         </p>
       )}
     </section>

@@ -1,4 +1,4 @@
-import { newEntityId } from '@keeco/ids';
+import { isEntityId, newEntityId } from '@keeco/ids';
 import {
   canonicalSkillManifest,
   digestPattern,
@@ -224,7 +224,45 @@ export class SkillService {
     sourceRef: string;
     sourceDigest: string;
     content: string;
+    expectedContentDigest?: string | null;
   }): Promise<SkillDraftRecord> {
+    return this.writeDraft(input, false);
+  }
+
+  /** Trusted Session authoring port. Caller proves actual Session ownership;
+   * ordinary draft HTTP input cannot invent this provenance. */
+  async putSessionDraft(input: {
+    tenantId: string;
+    skillId: string;
+    ownerUserId: string;
+    sessionId: string;
+    sourceDigest: string;
+    content: string;
+    expectedContentDigest: string | null;
+  }): Promise<SkillDraftRecord> {
+    if (!isEntityId(input.sessionId))
+      throw new SkillError('invalid_draft', 'Session identity required');
+    const skill = await this.mustSkill(input.tenantId, input.skillId);
+    if (skill.createdBy !== input.ownerUserId || skill.status !== 'active')
+      throw new SkillError(
+        'invalid_draft',
+        'Only the active Skill owner can create a Session draft'
+      );
+    return this.writeDraft({ ...input, sourceRef: `session:${input.sessionId}` }, true);
+  }
+
+  private async writeDraft(
+    input: {
+      tenantId: string;
+      skillId: string;
+      ownerUserId: string;
+      sourceRef: string;
+      sourceDigest: string;
+      content: string;
+      expectedContentDigest?: string | null;
+    },
+    sessionSource: boolean
+  ): Promise<SkillDraftRecord> {
     requireDraftOwner(input.ownerUserId);
     await this.mustSkill(input.tenantId, input.skillId);
     const sourceRef = input.sourceRef.trim();
@@ -236,7 +274,7 @@ export class SkillService {
     if (
       sourceRef === '' ||
       sourceRef.length > MAX_DRAFT_SOURCE_REF ||
-      !DRAFT_SOURCE_REF_PATTERN.test(sourceRef) ||
+      !(sessionSource ? /^session:/.test(sourceRef) : DRAFT_SOURCE_REF_PATTERN.test(sourceRef)) ||
       !digestPattern.test(sourceDigest) ||
       input.content.trim() === '' ||
       contentBytes.byteLength > MAX_DRAFT_CONTENT_BYTES ||
@@ -255,7 +293,13 @@ export class SkillService {
       contentDigest: sha256Digest(JSON.stringify([sourceRef, sourceDigest, input.content])),
       updatedAt: this.now()
     };
-    await this.store.putDraft(record);
+    if (
+      input.expectedContentDigest !== undefined &&
+      input.expectedContentDigest !== null &&
+      !digestPattern.test(input.expectedContentDigest)
+    )
+      throw new SkillError('invalid_draft', 'Expected draft digest must be sha256');
+    await this.store.putDraft(record, input.expectedContentDigest);
     return record;
   }
 
@@ -316,6 +360,12 @@ export class SkillService {
     sourceDigest?: string;
     actor: string;
     expectedLatestRevisionId?: string | null;
+    expectedDraft?: {
+      ownerUserId: string;
+      contentDigest: string;
+      name: string;
+      description: string;
+    };
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     if (input.actor.trim() === '') throw new SkillError('invalid_revision', 'actor required');
     const canonical = canonicalSkillManifest(input.manifest);
@@ -349,6 +399,7 @@ export class SkillService {
       ...(input.expectedLatestRevisionId !== undefined
         ? { expectedLatestRevisionId: input.expectedLatestRevisionId }
         : {}),
+      ...(input.expectedDraft ? { expectedDraft: input.expectedDraft } : {}),
       make: () => ({
         id: newId('srev'),
         status: 'ready',

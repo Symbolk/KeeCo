@@ -200,7 +200,7 @@ describe('PluginCompositionSelector', () => {
     await screen.findByText('装配插件');
 
     expect(screen.getByText('开始前装好')).toBeTruthy();
-    expect(screen.getByText('协作中可插拔')).toBeTruthy();
+    expect(screen.getByText('运行时可调整')).toBeTruthy();
     expect(screen.getByText('排队或等待时，可以插入、拔下或替换')).toBeTruthy();
 
     const modeGroup = screen.getByRole('radiogroup', { name: 'model selection mode' });

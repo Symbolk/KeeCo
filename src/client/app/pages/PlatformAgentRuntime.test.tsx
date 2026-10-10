@@ -160,7 +160,7 @@ describe('PlatformAgentRuntime', () => {
     expect(screen.getByText('已找到客户资料')).toBeTruthy();
     expect(screen.getByText('可用')).toBeTruthy();
     expect(screen.getByText('待接入插件')).toBeTruthy();
-    expect(screen.getByRole('button', { name: '插入本次协作' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '用于当前任务' })).toBeTruthy();
     expect(screen.queryByText('provider.mcp.v1')).toBeNull();
     expect(screen.queryByText(/harness\.(tool|skill)\.v1/)).toBeNull();
     expect(screen.getByText('工具')).toBeTruthy();

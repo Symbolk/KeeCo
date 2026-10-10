@@ -106,7 +106,7 @@ export function CollaborationWorkspaceHeader({
   ].filter((key): key is string => Boolean(key));
 
   return (
-    <header className="agent-home-collaboration-header" aria-label="协作页眉">
+    <header className="agent-home-collaboration-header" aria-label="会话页眉">
       <div className="agent-home-collaboration-header-top">
         <div className="agent-home-collaboration-header-identity">
           <CollaborationAvatar
@@ -149,14 +149,14 @@ export function CollaborationWorkspaceHeader({
               <div
                 className="agent-home-collaboration-search"
                 role="search"
-                aria-label="搜索本协作"
+                aria-label="搜索当前会话"
               >
                 <div className="agent-home-collaboration-search-bar">
                   <Input
                     allowClear
                     autoFocus
                     prefix={<Search size={16} aria-hidden />}
-                    placeholder="搜索本协作…"
+                    placeholder="搜索当前会话…"
                     aria-label="搜索关键词"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
@@ -200,7 +200,7 @@ export function CollaborationWorkspaceHeader({
                   </div>
                 ) : (
                   <p>
-                    {searchQuery.trim() ? '本协作里没有匹配的内容' : '本协作里还没有可搜索的内容'}
+                    {searchQuery.trim() ? '当前会话中没有匹配的内容' : '当前会话中还没有可搜索的内容'}
                   </p>
                 )}
               </div>
@@ -220,7 +220,7 @@ export function CollaborationWorkspaceHeader({
             className={`agent-home-collaboration-header-members${
               collaboratorsOpen ? ' is-active' : ''
             }`}
-            aria-label="协作成员"
+            aria-label="会话成员"
             aria-pressed={collaboratorsOpen}
             onClick={onToggleCollaborators}
           >
@@ -238,7 +238,7 @@ export function CollaborationWorkspaceHeader({
                 {
                   key: 'members',
                   icon: <Users size={14} aria-hidden />,
-                  label: '协作成员'
+                  label: '会话成员'
                 },
                 {
                   key: 'citations',
@@ -268,13 +268,13 @@ export function CollaborationWorkspaceHeader({
                 {
                   key: 'settings',
                   icon: <Settings size={14} aria-hidden />,
-                  label: '协作设置'
+                  label: '会话设置'
                 },
                 // 复制 is a required action, so this separator always has a
                 // following item and never needs a guard.
                 { type: 'divider' as const },
                 ...(onShare
-                  ? [{ key: 'share', icon: <Share2 size={14} aria-hidden />, label: '分享协作' }]
+                  ? [{ key: 'share', icon: <Share2 size={14} aria-hidden />, label: '分享会话' }]
                   : []),
                 { key: 'copy', icon: <Copy size={14} aria-hidden />, label: '复制' },
                 ...(onRename
@@ -285,7 +285,7 @@ export function CollaborationWorkspaceHeader({
                       {
                         key: 'export',
                         icon: <Download size={14} aria-hidden />,
-                        label: '导出协作记录'
+                        label: '导出会话记录'
                       }
                     ]
                   : [])
@@ -315,7 +315,7 @@ export function CollaborationWorkspaceHeader({
           </Dropdown>
         </div>
       </div>
-      <nav className="agent-home-collaboration-header-tabs" aria-label="协作视图">
+      <nav className="agent-home-collaboration-header-tabs" aria-label="会话视图">
         <WorkspaceTab
           active={workspace === 'messages' && conversationMode === 'chat'}
           label="聊天"

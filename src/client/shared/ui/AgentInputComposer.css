@@ -2324,3 +2324,47 @@ html:is([data-system-style='ios'], [data-system-style='android'])
   button {
   min-height: 44px;
 }
+
+/* Selected conversation command: a quiet toolbar control, like the goal mode. */
+.agent-home-command-selection {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  max-width: 190px;
+  padding: 4px 7px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--agent-home-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.agent-home-command-selection > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.agent-home-command-selection > svg {
+  flex-shrink: 0;
+}
+.agent-home-command-selection:hover:not(:disabled) {
+  background: var(--app-hover, rgba(127, 127, 127, 0.08));
+  color: var(--app-heading);
+}
+.agent-home-command-selection:focus-visible {
+  outline: 2px solid var(--app-accent, #8b5cf6);
+  outline-offset: 2px;
+}
+.agent-home-command-selection:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+.agent-home-command-selection-remove {
+  opacity: 0.45;
+}
+.agent-home-command-selection:hover .agent-home-command-selection-remove,
+.agent-home-command-selection:focus-visible .agent-home-command-selection-remove {
+  opacity: 1;
+}

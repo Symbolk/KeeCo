@@ -21,7 +21,7 @@ export function CollaborationPluginWorkspace({
   const runtime = Boolean(run && nextForRun !== run.runId);
 
   return (
-    <section className="agent-home-plugin-workspace" aria-label="协作插件">
+    <section className="agent-home-plugin-workspace" aria-label="会话插件">
       {run ? (
         <div className="collaboration-plugin-context">
           <div className="tm-option-switch" role="tablist" aria-label="插件使用范围">

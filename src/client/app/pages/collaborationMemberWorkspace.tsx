@@ -119,7 +119,7 @@ export function CollaborationMemberWorkspace({
   const loadingFirstPage = Boolean(membersLoading) && displays.length === 0;
 
   return (
-    <section className="collaboration-member-workspace" aria-label="协作成员">
+    <section className="collaboration-member-workspace" aria-label="会话成员">
       <div className="collaboration-workspace-content">
         <div className="collaboration-member-stats">
           <div className="collaboration-member-stat">
@@ -143,7 +143,7 @@ export function CollaborationMemberWorkspace({
               <strong>
                 当前参与 <small>{stats.activeCount}</small>
               </strong>
-              <small>正在协作中的成员</small>
+              <small>正在执行任务的成员</small>
             </span>
           </div>
           <div className="collaboration-member-stat">
@@ -154,7 +154,7 @@ export function CollaborationMemberWorkspace({
               <strong>
                 长期成员 <small>{stats.longtermCount}</small>
               </strong>
-              <small>稳定参与本协作</small>
+              <small>已加入当前会话</small>
             </span>
           </div>
           <div className="collaboration-member-stat">
@@ -228,7 +228,7 @@ export function CollaborationMemberWorkspace({
             <header>
               <div>
                 <strong>成员列表</strong>
-                <small>人类与智能体共同参与本协作</small>
+                <small>查看当前会话的成员与智能体</small>
               </div>
             </header>
             <div className="collaboration-member-table-empty">
@@ -237,11 +237,11 @@ export function CollaborationMemberWorkspace({
                 description={
                   <span>
                     <strong>
-                      {displays.length === 0 ? '还没有协作成员' : '没有符合筛选条件的成员'}
+                      {displays.length === 0 ? '还没有会话成员' : '没有符合筛选条件的成员'}
                     </strong>
                     <small>
                       {displays.length === 0
-                        ? '邀请团队成员或添加智能体，共同参与本协作'
+                        ? '邀请团队成员或添加智能体，加入当前会话'
                         : '调整筛选条件或搜索关键词后再试'}
                     </small>
                   </span>
@@ -263,13 +263,13 @@ export function CollaborationMemberWorkspace({
             <header>
               <div>
                 <strong>成员列表</strong>
-                <small>人类与智能体共同参与本协作</small>
+                <small>查看当前会话的成员与智能体</small>
               </div>
             </header>
             <div
               className="collaboration-catalog-list"
               data-layout={layout}
-              aria-label="协作成员列表"
+              aria-label="会话成员列表"
             >
               {filtered.map((member) => (
                 <div key={member.key} data-removable={member.removable ? 'true' : 'false'}>

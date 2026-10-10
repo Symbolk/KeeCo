@@ -2211,7 +2211,7 @@ export class PgMatterStore
         ) {
           throw new MatterError(
             'matter_collaboration_entry_unavailable',
-            '请事项负责人将你加入关联协作，再继续处理。'
+            '请事项负责人将你加入关联会话，再继续处理。'
           );
         }
         // Acquire the complete write set without waiting: admission may already

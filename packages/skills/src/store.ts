@@ -35,7 +35,8 @@ export interface SkillStore {
 
   // Private drafts are keyed by all three identities. No tenant-wide or
   // administrator fallback may select or replace another author's draft.
-  putDraft(record: SkillDraftRecord): Promise<void>;
+  /** Optional CAS; null means create-only. Exact content retries are idempotent. */
+  putDraft(record: SkillDraftRecord, expectedContentDigest?: string | null): Promise<void>;
   getDraft(
     tenantId: string,
     skillId: string,
@@ -54,6 +55,13 @@ export interface SkillStore {
     skipIfLatestDigest?: string;
     /** Compare-and-swap publication guard, checked under the skill row lock. */
     expectedLatestRevisionId?: string | null;
+    /** Creator confirmation guard, checked atomically with the publication. */
+    expectedDraft?: {
+      ownerUserId: string;
+      contentDigest: string;
+      name: string;
+      description: string;
+    };
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }>;
   getRevision(tenantId: string, id: string): Promise<SkillRevisionRecord | null>;
   listRevisions(tenantId: string, skillId: string): Promise<SkillRevisionRecord[]>;

@@ -1,0 +1,185 @@
+{"kind":"deck","id":"pr/ft9pc2","name":"Deck"}
+{"kind":"layout","layoutId":"3153f616-58c0-4570-a7cd-a7ce188b47d4","name":"Master","type":"master"}
+{"kind":"layout","layoutId":"831e4e69-cad5-4676-9671-3d051e0afa1f","name":"Title Slide","type":"title"}
+{"kind":"slide","id":"sl/701v63","slide":1,"title":"灵玑 OS 开发与执行架构","textShapes":95}
+{"kind":"textbox","id":"sh/b21cr6l8","slide":1,"name":"页面标题","text":"灵玑 OS 开发与执行架构","textPreview":"灵玑 OS 开发与执行架构","textChars":13,"textLines":1,"bbox":[65,35,2000,70]}
+{"kind":"shape","id":"sh/cnutkb2t","slide":1,"name":"研发输入区域","bbox":[65,135,1070,110]}
+{"kind":"textbox","id":"sh/do3utg3e","slide":1,"name":"研发输入标题","text":"研发输入","textPreview":"研发输入","textChars":4,"textLines":1,"bbox":[85,143,1030,32]}
+{"kind":"textbox","id":"sh/ypcbmlkz","slide":1,"name":"研发输入 用户需求","text":"用户需求","textPreview":"用户需求","textChars":4,"textLines":1,"bbox":[92,184,240,48]}
+{"kind":"textbox","id":"sh/zqlcvqlk","slide":1,"name":"研发输入 能力缺口","text":"能力缺口","textPreview":"能力缺口","textChars":4,"textLines":1,"bbox":[350,184,240,48]}
+{"kind":"textbox","id":"sh/0rudov25","slide":1,"name":"研发输入 存量业务系统","text":"存量业务系统","textPreview":"存量业务系统","textChars":6,"textLines":1,"bbox":[608,184,240,48]}
+{"kind":"textbox","id":"sh/ls3uxg3q","slide":1,"name":"研发输入 运行反馈","text":"运行反馈","textPreview":"运行反馈","textChars":4,"textLines":1,"bbox":[866,184,240,48]}
+{"kind":"shape","id":"sh/et8bahkv","slide":1,"name":"通用应用区域","bbox":[1320,135,1175,110]}
+{"kind":"textbox","id":"sh/fuhcjml0","slide":1,"name":"通用应用标题","text":"通用智能体应用","textPreview":"通用智能体应用","textChars":7,"textLines":1,"bbox":[1340,143,1135,32]}
+{"kind":"textbox","id":"sh/nql4ze1k","slide":1,"name":"通用应用 Miclaw","text":"Miclaw","textPreview":"Miclaw","textChars":6,"textLines":1,"bbox":[1345,184,180,48]}
+{"kind":"textbox","id":"sh/2pcn6t0z","slide":1,"name":"通用应用 CoClaw","text":"CoClaw","textPreview":"CoClaw","textChars":6,"textLines":1,"bbox":[1538,184,180,48]}
+{"kind":"textbox","id":"sh/ps3m1ojq","slide":1,"name":"通用应用 OpenClaw","text":"OpenClaw","textPreview":"OpenClaw","textChars":8,"textLines":1,"bbox":[1731,184,180,48]}
+{"kind":"textbox","id":"sh/oru58ji5","slide":1,"name":"通用应用 自建 / 外部 Agent","text":"自建 / 外部 Agent","textPreview":"自建 / 外部 Agent","textChars":13,"textLines":1,"bbox":[1924,184,335,48]}
+{"kind":"textbox","id":"sh/f214ve18","slide":1,"name":"通用应用 ……","text":"……","textPreview":"……","textChars":2,"textLines":1,"bbox":[2272,184,156,48]}
+{"kind":"shape","id":"sh/e1sn2903","slide":1,"name":"灵玑 OS 边界","bbox":[40,296,2480,1413]}
+{"kind":"shape","id":"sh/143mxoje","slide":1,"name":"开发运行时区域","bbox":[65,315,1070,1375]}
+{"kind":"shape","id":"sh/g3u54jit","slide":1,"name":"执行运行时区域","bbox":[1320,315,1175,1375]}
+{"kind":"textbox","id":"sh/ry14ru1c","slide":1,"name":"开发运行时标题","text":"开发运行时","textPreview":"开发运行时","textChars":5,"textLines":1,"bbox":[85,332,1030,48]}
+{"kind":"textbox","id":"sh/6xs3ypkr","slide":1,"name":"开发运行时英文","text":"Agent Development Runtime","textPreview":"Agent Development Runtime","textChars":25,"textLines":1,"bbox":[85,380,1030,32]}
+{"kind":"textbox","id":"sh/ut8nap4j","slide":1,"name":"执行运行时标题","text":"执行运行时","textPreview":"执行运行时","textChars":5,"textLines":1,"bbox":[1340,332,1135,48]}
+{"kind":"textbox","id":"sh/vuho3ul4","slide":1,"name":"执行运行时英文","text":"Agent Execution Runtime","textPreview":"Agent Execution Runtime","textChars":23,"textLines":1,"bbox":[1340,380,1135,32]}
+{"kind":"textbox","id":"sh/wvq5czmp","slide":1,"name":"需求与契约","text":"需求与契约","textPreview":"需求与契约","textChars":5,"textLines":1,"bbox":[92,435,497,70]}
+{"kind":"textbox","id":"sh/hwj6543a","slide":1,"name":"资产发现与复用","text":"资产发现与复用","textPreview":"资产发现与复用","textChars":7,"textLines":1,"bbox":[612,435,497,70]}
+{"kind":"textbox","id":"sh/ixsne94v","slide":1,"name":"研发 Agent","text":"研发 Agent\n基于灵玑 OS Harness","textPreview":"研发 Agent | 基于灵玑 OS Harness","textChars":24,"textLines":2,"bbox":[92,550,1017,108]}
+{"kind":"shape","id":"sh/jy1o7elg","slide":1,"name":"应用接口区域","bbox":[1350,435,1115,70]}
+{"kind":"textbox","id":"sh/4za5gjm1","slide":1,"name":"应用接口标题","text":"应用接口","textPreview":"应用接口","textChars":4,"textLines":1,"bbox":[1364,443,160,54]}
+{"kind":"textbox","id":"sh/50j69436","slide":1,"name":"AtomUI 交互接口","text":"AtomUI","textPreview":"AtomUI","textChars":6,"textLines":1,"bbox":[1537,444,163,52]}
+{"kind":"textbox","id":"sh/61sni94r","slide":1,"name":"Agent-UI 交互接口","text":"Agent-UI","textPreview":"Agent-UI","textChars":8,"textLines":1,"bbox":[1712,444,163,52]}
+{"kind":"textbox","id":"sh/r21obelc","slide":1,"name":"资源接口","text":"任务与资源","textPreview":"任务与资源","textChars":5,"textLines":1,"bbox":[1887,444,285,52]}
+{"kind":"textbox","id":"sh/187ixcrq","slide":1,"name":"管理接口","text":"身份与观测","textPreview":"身份与观测","textChars":5,"textLines":1,"bbox":[2184,444,266,52]}
+{"kind":"shape","id":"sh/07eho7a5","slide":1,"name":"Harness 框架","bbox":[1350,550,1115,108]}
+{"kind":"textbox","id":"sh/z650v29k","slide":1,"name":"Harness 名称","text":"灵玑 OS Harness","textPreview":"灵玑 OS Harness","textChars":13,"textLines":1,"bbox":[1370,556,1075,43]}
+{"kind":"textbox","id":"sh/e5wzmxsf","slide":1,"name":"Harness 规划决策","text":"规划决策","textPreview":"规划决策","textChars":4,"textLines":1,"bbox":[1370,604,215,37]}
+{"kind":"textbox","id":"sh/9w7i1cr2","slide":1,"name":"Harness 上下文策略","text":"上下文策略","textPreview":"上下文策略","textChars":5,"textLines":1,"bbox":[1585,604,215,37]}
+{"kind":"textbox","id":"sh/ovyhsrah","slide":1,"name":"Harness 工具选择","text":"工具选择","textPreview":"工具选择","textChars":4,"textLines":1,"bbox":[1800,604,215,37]}
+{"kind":"textbox","id":"sh/nup0zm9w","slide":1,"name":"Harness 协作编排","text":"协作编排","textPreview":"协作编排","textChars":4,"textLines":1,"bbox":[2015,604,215,37]}
+{"kind":"textbox","id":"sh/mtgzqhsb","slide":1,"name":"Harness 恢复语义","text":"恢复语义","textPreview":"恢复语义","textChars":4,"textLines":1,"bbox":[2230,604,215,37]}
+{"kind":"textbox","id":"sh/x0ri5wry","slide":1,"name":"研发活动 设计与规划","text":"设计与规划","textPreview":"设计与规划","textChars":5,"textLines":1,"bbox":[92,710,243,80]}
+{"kind":"textbox","id":"sh/wzyhwrad","slide":1,"name":"研发活动 生成与编译","text":"生成与编译","textPreview":"生成与编译","textChars":5,"textLines":1,"bbox":[350,710,243,80]}
+{"kind":"textbox","id":"sh/8v2l4vul","slide":1,"name":"研发活动 调试与验证","text":"调试与验证","textPreview":"调试与验证","textChars":5,"textLines":1,"bbox":[608,710,243,80]}
+{"kind":"textbox","id":"sh/twb2x0b6","slide":1,"name":"研发活动 反馈与修复","text":"反馈与修复","textPreview":"反馈与修复","textChars":5,"textLines":1,"bbox":[866,710,243,80]}
+{"kind":"shape","id":"sh/6tk32lcf","slide":1,"name":"能力转化引擎","bbox":[92,835,1017,110]}
+{"kind":"textbox","id":"sh/7utkvqt0","slide":1,"name":"能力转化标题","text":"能力转化引擎","textPreview":"能力转化引擎","textChars":6,"textLines":1,"bbox":[110,844,316,44]}
+{"kind":"textbox","id":"sh/kri10bup","slide":1,"name":"能力转化产品","text":"织语 / 开物","textPreview":"织语 / 开物","textChars":7,"textLines":1,"bbox":[110,891,316,38]}
+{"kind":"textbox","id":"sh/lsb2tgba","slide":1,"name":"静态编译","text":"静态编译","textPreview":"静态编译","textChars":4,"textLines":1,"bbox":[457,858,294,62]}
+{"kind":"textbox","id":"sh/yp0jylcj","slide":1,"name":"动态编译","text":"动态编译","textPreview":"动态编译","textChars":4,"textLines":1,"bbox":[776,858,307,62]}
+{"kind":"shape","id":"sh/jq9krqt4","slide":1,"name":"Agentic Created 产物区域","bbox":[92,972,1017,339]}
+{"kind":"textbox","id":"sh/4nmlcfut","slide":1,"name":"研发产物标题","text":"Agentic Created 产物","textPreview":"Agentic Created 产物","textChars":18,"textLines":1,"bbox":[92,987,1017,45]}
+{"kind":"textbox","id":"sh/5ov25kbe","slide":1,"name":"产物 Agent","text":"Agent","textPreview":"Agent","textChars":5,"textLines":1,"bbox":[116,1060,225,95]}
+{"kind":"textbox","id":"sh/fihovedg","slide":1,"name":"产物 Skill","text":"Skill","textPreview":"Skill","textChars":5,"textLines":1,"bbox":[364,1060,225,95]}
+{"kind":"textbox","id":"sh/ehon29wv","slide":1,"name":"产物 Plugin","text":"Plugin","textPreview":"Plugin","textChars":6,"textLines":1,"bbox":[612,1060,225,95]}
+{"kind":"textbox","id":"sh/1kz6xovm","slide":1,"name":"产物 Workflow","text":"Workflow","textPreview":"Workflow","textChars":8,"textLines":1,"bbox":[860,1060,225,95]}
+{"kind":"textbox","id":"sh/0jq54je1","slide":1,"name":"产物 UI 与应用","text":"UI 与应用","textPreview":"UI 与应用","textChars":6,"textLines":1,"bbox":[116,1190,969,95]}
+{"kind":"textbox","id":"sh/nmhozyds","slide":1,"name":"产物契约标题","text":"产物契约","textPreview":"产物契约","textChars":4,"textLines":1,"bbox":[92,1332,1017,36]}
+{"kind":"textbox","id":"sh/ml8n6tw7","slide":1,"name":"契约 版本与依赖","text":"版本与依赖","textPreview":"版本与依赖","textChars":5,"textLines":1,"bbox":[92,1378,243,55]}
+{"kind":"textbox","id":"sh/98z61ovi","slide":1,"name":"契约 来源与归属","text":"来源与归属","textPreview":"来源与归属","textChars":5,"textLines":1,"bbox":[350,1378,243,55]}
+{"kind":"textbox","id":"sh/onq58jed","slide":1,"name":"契约 权限需求","text":"权限需求","textPreview":"权限需求","textChars":4,"textLines":1,"bbox":[608,1378,243,55]}
+{"kind":"textbox","id":"sh/3qd4nud8","slide":1,"name":"契约 验证证据","text":"验证证据","textPreview":"验证证据","textChars":4,"textLines":1,"bbox":[866,1378,243,55]}
+{"kind":"textbox","id":"sh/ip4nupwn","slide":1,"name":"开发候选产物","text":"候选产物","textPreview":"候选产物","textChars":4,"textLines":1,"bbox":[92,1470,1017,80]}
+{"kind":"textbox","id":"sh/65cr2xgb","slide":1,"name":"执行服务 任务与状态","text":"任务与状态","textPreview":"任务与状态","textChars":5,"textLines":1,"bbox":[1350,710,350,80]}
+{"kind":"textbox","id":"sh/76l8v2xw","slide":1,"name":"执行服务 消息与协议","text":"消息与协议","textPreview":"消息与协议","textChars":5,"textLines":1,"bbox":[1725,710,350,80]}
+{"kind":"textbox","id":"sh/87u947yh","slide":1,"name":"执行服务 模型与技能","text":"模型与技能","textPreview":"模型与技能","textChars":5,"textLines":1,"bbox":[1350,800,350,80]}
+{"kind":"textbox","id":"sh/t83qxcf2","slide":1,"name":"执行服务 组件与依赖","text":"组件与依赖","textPreview":"组件与依赖","textChars":5,"textLines":1,"bbox":[1725,800,350,80]}
+{"kind":"textbox","id":"sh/yhc7yxgf","slide":1,"name":"执行服务 记忆与资产","text":"记忆与资产","textPreview":"记忆与资产","textChars":5,"textLines":1,"bbox":[1350,890,350,80]}
+{"kind":"textbox","id":"sh/j2l8rix0","slide":1,"name":"执行服务 身份与授权","text":"身份与授权","textPreview":"身份与授权","textChars":5,"textLines":1,"bbox":[1725,890,350,80]}
+{"kind":"textbox","id":"sh/k3u90nyl","slide":1,"name":"执行服务 沙箱与环境","text":"沙箱与环境","textPreview":"沙箱与环境","textChars":5,"textLines":1,"bbox":[1350,980,350,80]}
+{"kind":"textbox","id":"sh/l43qtsfq","slide":1,"name":"执行服务 设备与资源","text":"设备与资源","textPreview":"设备与资源","textChars":5,"textLines":1,"bbox":[1725,980,350,80]}
+{"kind":"textbox","id":"sh/ads7udg3","slide":1,"name":"执行服务 凭据与保护","text":"凭据与保护","textPreview":"凭据与保护","textChars":5,"textLines":1,"bbox":[1350,1070,350,80]}
+{"kind":"textbox","id":"sh/be18nixo","slide":1,"name":"执行服务 审计与观测","text":"审计与观测","textPreview":"审计与观测","textChars":5,"textLines":1,"bbox":[1725,1070,350,80]}
+{"kind":"textbox","id":"sh/d4r2pk3i","slide":1,"name":"协议名称","text":"A2A / MCP / ACP","textPreview":"A2A / MCP / ACP","textChars":15,"textLines":1,"bbox":[1725,680,350,26]}
+{"kind":"shape","id":"sh/c3ilgfmx","slide":1,"name":"执行任务区域","bbox":[1350,1190,725,360]}
+{"kind":"textbox","id":"sh/ri9knalc","slide":1,"name":"执行任务标题","text":"执行任务","textPreview":"执行任务","textChars":4,"textLines":1,"bbox":[1370,1202,685,40]}
+{"kind":"textbox","id":"sh/qh0je54r","slide":1,"name":"执行任务 研发调试","text":"研发调试","textPreview":"研发调试","textChars":4,"textLines":1,"bbox":[1370,1260,685,72]}
+{"kind":"textbox","id":"sh/pgr2l03m","slide":1,"name":"执行任务 组件评测","text":"组件评测","textPreview":"组件评测","textChars":4,"textLines":1,"bbox":[1370,1352,685,72]}
+{"kind":"textbox","id":"sh/4fi1cvm1","slide":1,"name":"执行任务 应用执行","text":"应用执行","textPreview":"应用执行","textChars":4,"textLines":1,"bbox":[1370,1444,685,72]}
+{"kind":"shape","id":"sh/3e9kjqlg","slide":1,"name":"灵玑 Hub 与评测区域","bbox":[2110,710,355,860]}
+{"kind":"textbox","id":"sh/2dgja54v","slide":1,"name":"灵玑 Hub 与评测标题","text":"灵玑 Hub 与评测","textPreview":"灵玑 Hub 与评测","textChars":10,"textLines":1,"bbox":[2120,730,335,48]}
+{"kind":"textbox","id":"sh/hc72h03a","slide":1,"name":"内部组件发现标签","text":"内部发现","textPreview":"内部发现","textChars":4,"textLines":1,"bbox":[2122,776,147,38]}
+{"kind":"textbox","id":"sh/gby18vmp","slide":1,"name":"应用组件服务标签","text":"应用服务","textPreview":"应用服务","textChars":4,"textLines":1,"bbox":[2298,776,147,38]}
+{"kind":"shape","id":"sh/sfqxk7a1","slide":1,"name":"灵玑 Hub","bbox":[2130,865,315,240]}
+{"kind":"textbox","id":"sh/tgzydcb6","slide":1,"name":"灵玑 Hub 名称","text":"灵玑 Hub","textPreview":"灵玑 Hub","textChars":6,"textLines":1,"bbox":[2140,875,295,45]}
+{"kind":"textbox","id":"sh/6d8fixcv","slide":1,"name":"Hub 类型 Agent","text":"Agent","textPreview":"Agent","textChars":5,"textLines":1,"bbox":[2143,934,138,44]}
+{"kind":"textbox","id":"sh/7ehgb2tg","slide":1,"name":"Hub 类型 Skill","text":"Skill","textPreview":"Skill","textChars":5,"textLines":1,"bbox":[2294,934,138,44]}
+{"kind":"textbox","id":"sh/g3aho7ax","slide":1,"name":"Hub 类型 Plugin","text":"Plugin","textPreview":"Plugin","textChars":6,"textLines":1,"bbox":[2143,986,138,44]}
+{"kind":"textbox","id":"sh/h4jyhcbi","slide":1,"name":"Hub 类型 Workflow","text":"Workflow","textPreview":"Workflow","textChars":8,"textLines":1,"bbox":[2294,986,138,44]}
+{"kind":"textbox","id":"sh/uh8zmhsr","slide":1,"name":"Hub 类型 GenUI","text":"GenUI","textPreview":"GenUI","textChars":5,"textLines":1,"bbox":[2143,1038,289,48]}
+{"kind":"textbox","id":"sh/f2hgfmtc","slide":1,"name":"产物评测平台","text":"产物评测平台","textPreview":"产物评测平台","textChars":6,"textLines":1,"bbox":[2130,1260,315,90]}
+{"kind":"textbox","id":"sh/47ahsra9","slide":1,"name":"候选产物","text":"候选产物","textPreview":"候选产物","textChars":4,"textLines":1,"bbox":[2130,1470,315,80]}
+{"kind":"shape","id":"sh/p8jylwbe","slide":1,"name":"路由点 2200,865","bbox":[2199.99,864.99,0.02,0.02]}
+{"kind":"shape","id":"sh/ze5s7uhs","slide":1,"name":"路由点 2200,827","bbox":[2199.99,826.99,0.02,0.02]}
+{"kind":"shape","id":"sh/ydwrypgn","slide":1,"name":"内部发现接口杆 1","bbox":[2200.01,827,0,38]}
+{"kind":"shape","id":"sh/lg7a9kzy","slide":1,"name":"内部发现接口","bbox":[2192,811,16,16]}
+{"kind":"shape","id":"sh/0fyt0fyd","slide":1,"name":"路由点 2375,865","bbox":[2374.99,864.99,0.02,0.02]}
+{"kind":"shape","id":"sh/ba5s3ahw","slide":1,"name":"路由点 2375,827","bbox":[2374.99,826.99,0.02,0.02]}
+{"kind":"shape","id":"sh/q9wru50b","slide":1,"name":"应用服务接口杆 1","bbox":[2375.01,827,0,38]}
+{"kind":"shape","id":"sh/dcna5kz2","slide":1,"name":"应用组件服务接口","bbox":[2367,811,16,16]}
+{"kind":"shape","id":"sh/cbe9wfyh","slide":1,"name":"操作系统适配","bbox":[1350,1620,1115,56]}
+{"kind":"textbox","id":"sh/v6psfeh0","slide":1,"name":"操作系统适配标题","text":"操作系统适配","textPreview":"操作系统适配","textChars":6,"textLines":1,"bbox":[1368,1627,230,42]}
+{"kind":"textbox","id":"sh/a5gb69gf","slide":1,"name":"系统 Android","text":"Android","textPreview":"Android","textChars":7,"textLines":1,"bbox":[1610,1627,205,42]}
+{"kind":"textbox","id":"sh/bmdkb6ho","slide":1,"name":"系统 Linux","text":"Linux","textPreview":"Linux","textChars":5,"textLines":1,"bbox":[1815,1627,205,42]}
+{"kind":"textbox","id":"sh/ql43i1g3","slide":1,"name":"系统 Windows","text":"Windows","textPreview":"Windows","textChars":7,"textLines":1,"bbox":[2020,1627,205,42]}
+{"kind":"textbox","id":"sh/dof2dgzu","slide":1,"name":"系统 macOS","text":"macOS","textPreview":"macOS","textChars":5,"textLines":1,"bbox":[2225,1627,205,42]}
+{"kind":"shape","id":"sh/cnmlkby9","slide":1,"name":"传统 OS","bbox":[65,1760,2430,70]}
+{"kind":"textbox","id":"sh/zax4f6h0","slide":1,"name":"传统 OS 标题","text":"传统 OS","textPreview":"传统 OS","textChars":5,"textLines":1,"bbox":[88,1772,310,45]}
+{"kind":"textbox","id":"sh/y9o3m1gf","slide":1,"name":"底层 进程与内存","text":"进程与内存","textPreview":"进程与内存","textChars":5,"textLines":1,"bbox":[455,1772,455,45]}
+{"kind":"textbox","id":"sh/lcfmhgzq","slide":1,"name":"底层 文件与存储","text":"文件与存储","textPreview":"文件与存储","textChars":5,"textLines":1,"bbox":[945,1772,455,45]}
+{"kind":"textbox","id":"sh/0b6loby5","slide":1,"name":"底层 网络与 IPC","text":"网络与 IPC","textPreview":"网络与 IPC","textChars":7,"textLines":1,"bbox":[1435,1772,455,45]}
+{"kind":"textbox","id":"sh/fetk3mhg","slide":1,"name":"底层 设备与权限","text":"设备与权限","textPreview":"设备与权限","textChars":5,"textLines":1,"bbox":[1925,1772,455,45]}
+{"kind":"shape","id":"sh/edk3ah0v","slide":1,"name":"输入到开发 1","bbox":[600,245,0,70]}
+{"kind":"textbox","id":"sh/kjihknyt","slide":1,"name":"研发任务连线标签","text":"研发任务","textPreview":"研发任务","textChars":4,"textLines":1,"bbox":[640,250,200,40]}
+{"kind":"shape","id":"sh/5kridsfe","slide":1,"name":"运行研发 Agent 1","bbox":[1109,604,241,0]}
+{"kind":"textbox","id":"sh/ix0zidgn","slide":1,"name":"研发执行连线标签","text":"研发与调试","textPreview":"研发与调试","textChars":5,"textLines":1,"bbox":[1148,560,166,38]}
+{"kind":"shape","id":"sh/jy90bix8","slide":1,"name":"调试结果返回 1","bbox":[1109,750,241,0]}
+{"kind":"textbox","id":"sh/wvyhg3yx","slide":1,"name":"结果返回连线标签","text":"状态与结果","textPreview":"状态与结果","textChars":5,"textLines":1,"bbox":[1148,706,166,38]}
+{"kind":"shape","id":"sh/xw7i98f2","slide":1,"name":"路由点 1218,1510","bbox":[1217.99,1509.99,0.02,0.02]}
+{"kind":"shape","id":"sh/atgzedgr","slide":1,"name":"提交候选产物 1","bbox":[1109,1510,109.01,0]}
+{"kind":"shape","id":"sh/vup07yxc","slide":1,"name":"路由点 1218,1594","bbox":[1217.99,1593.99,0.02,0.02]}
+{"kind":"shape","id":"sh/gr21s7e1","slide":1,"name":"提交候选产物 2","bbox":[1218.01,1510,0,84]}
+{"kind":"shape","id":"sh/1sbilcfm","slide":1,"name":"路由点 2287.5,1594","bbox":[2287.49,1593.99,0.02,0.02]}
+{"kind":"shape","id":"sh/p87i5s7q","slide":1,"name":"提交候选产物 3","bbox":[1218.01,1594,1069.5,0]}
+{"kind":"shape","id":"sh/o7yhw765","slide":1,"name":"提交候选产物 4","bbox":[2287.5,1550,0.01,44]}
+{"kind":"textbox","id":"sh/n6p032pk","slide":1,"name":"候选提交连线标签","text":"提交候选","textPreview":"提交候选","textChars":4,"textLines":1,"bbox":[1140,1464,166,40]}
+{"kind":"shape","id":"sh/25gzuxoz","slide":1,"name":"产物评测 1","bbox":[2287.5,1350,0,120]}
+{"kind":"textbox","id":"sh/147i1s7e","slide":1,"name":"产物评测连线标签","text":"提交评测","textPreview":"提交评测","textChars":4,"textLines":1,"bbox":[2303,1390,139,36]}
+{"kind":"shape","id":"sh/0jehsn69","slide":1,"name":"产物发布 1","bbox":[2287.5,1105,0,155]}
+{"kind":"textbox","id":"sh/fi50zipo","slide":1,"name":"产物发布连线标签","text":"通过后发布","textPreview":"通过后发布","textChars":5,"textLines":1,"bbox":[2300,1165,150,42]}
+{"kind":"shape","id":"sh/ehwzqdo3","slide":1,"name":"路由点 2192,819","bbox":[2191.99,818.99,0.02,0.02]}
+{"kind":"shape","id":"sh/dgnix87i","slide":1,"name":"路由点 2096,819","bbox":[2095.99,818.99,0.02,0.02]}
+{"kind":"shape","id":"sh/sfehon6x","slide":1,"name":"组件发现到内部 1","bbox":[2096.01,819,96,0]}
+{"kind":"shape","id":"sh/i9snip0j","slide":1,"name":"路由点 2096,840","bbox":[2095.99,839.99,0.02,0.02]}
+{"kind":"shape","id":"sh/ja1obu14","slide":1,"name":"组件发现到内部 2","bbox":[2096.01,819,0,21]}
+{"kind":"shape","id":"sh/kba5kzip","slide":1,"name":"组件发现到内部 3","bbox":[2075,840,21.01,0]}
+{"kind":"shape","id":"sh/5cj6d4ja","slide":1,"name":"路由点 2383,819","bbox":[2382.99,818.99,0.02,0.02]}
+{"kind":"shape","id":"sh/a58ne50n","slide":1,"name":"路由点 2537,819","bbox":[2536.99,818.99,0.02,0.02]}
+{"kind":"shape","id":"sh/v6ho7a18","slide":1,"name":"Hub 到通用应用 1","bbox":[2383.01,819,154,0]}
+{"kind":"shape","id":"sh/w7a5gfid","slide":1,"name":"路由点 2537,276","bbox":[2536.99,275.99,0.02,0.02]}
+{"kind":"shape","id":"sh/x8j69kjy","slide":1,"name":"Hub 到通用应用 2","bbox":[2537.01,276,0,543]}
+{"kind":"shape","id":"sh/mh8na5kb","slide":1,"name":"路由点 2110,276","bbox":[2109.99,275.99,0.02,0.02]}
+{"kind":"shape","id":"sh/niho3a1w","slide":1,"name":"Hub 到通用应用 3","bbox":[2110.01,276,427,0]}
+{"kind":"shape","id":"sh/zu1kf65s","slide":1,"name":"路由点 2110,245","bbox":[2109.99,244.99,0.02,0.02]}
+{"kind":"shape","id":"sh/etsjm147","slide":1,"name":"Hub 到通用应用 4","bbox":[2110.01,245,0,31]}
+{"kind":"textbox","id":"sh/1wj2hgni","slide":1,"name":"Hub 应用连接标签","text":"组件服务","textPreview":"组件服务","textChars":4,"textLines":1,"bbox":[2212,249,185,32]}
+{"kind":"shape","id":"sh/0valobmd","slide":1,"name":"路由点 1281,470","bbox":[1280.99,469.99,0.02,0.02]}
+{"kind":"shape","id":"sh/rqhkb65g","slide":1,"name":"应用接口杆 1","bbox":[1281.01,470,68.99,0]}
+{"kind":"shape","id":"sh/q58ji14v","slide":1,"name":"统一应用接口","bbox":[1265,462,16,16]}
+{"kind":"shape","id":"sh/dsz2dwnm","slide":1,"name":"路由点 1273,462","bbox":[1272.99,461.99,0.02,0.02]}
+{"kind":"shape","id":"sh/crq1kbm1","slide":1,"name":"路由点 1273,267","bbox":[1272.99,266.99,0.02,0.02]}
+{"kind":"shape","id":"sh/32hk7m5k","slide":1,"name":"应用接口到通用应用 1","bbox":[1273.01,267,0,195]}
+{"kind":"shape","id":"sh/218jeh4z","slide":1,"name":"路由点 1690,267","bbox":[1689.99,266.99,0.02,0.02]}
+{"kind":"shape","id":"sh/s7mhon2x","slide":1,"name":"应用接口到通用应用 2","bbox":[1273.01,267,417,0]}
+{"kind":"shape","id":"sh/t8vihs3i","slide":1,"name":"路由点 1690,245","bbox":[1689.99,244.99,0.02,0.02]}
+{"kind":"shape","id":"sh/654zmdkr","slide":1,"name":"应用接口到通用应用 3","bbox":[1690.01,245,0,22]}
+{"kind":"textbox","id":"sh/76dgfilc","slide":1,"name":"应用连接标签","text":"应用接口","textPreview":"应用接口","textChars":4,"textLines":1,"bbox":[1362,248,173,33]}
+{"kind":"shape","id":"sh/gb6hc72t","slide":1,"name":"路由点 1907.5,1760","bbox":[1907.49,1759.99,0.02,0.02]}
+{"kind":"shape","id":"sh/hwfilc3e","slide":1,"name":"资源管理到宿主 1","bbox":[1907.5,1676,0.01,84]}
+{"kind":"textbox","id":"sh/u9ozaxkn","slide":1,"name":"资源管理连线标签","text":"资源管理","textPreview":"资源管理","textChars":4,"textLines":1,"bbox":[1950,1715,180,35]}
+{"kind":"shape","id":"sh/fax0j2l8","slide":1,"name":"路由点 340.5,550","bbox":[340.49,549.99,0.02,0.02]}
+{"kind":"shape","id":"sh/wf2hg32p","slide":1,"name":"规划到研发 1","bbox":[340.5,505,0.01,45]}
+{"kind":"shape","id":"sh/xgby983a","slide":1,"name":"路由点 860.5,550","bbox":[860.49,549.99,0.02,0.02]}
+{"kind":"shape","id":"sh/dw3ed4vy","slide":1,"name":"复用到研发 1","bbox":[860.5,505,0.01,45]}
+{"kind":"shape","id":"sh/cvux4zed","slide":1,"name":"路由点 600.5,685","bbox":[600.49,684.99,0.02,0.02]}
+{"kind":"shape","id":"sh/bulwbuds","slide":1,"name":"研发到活动主干 1","bbox":[600.5,658,0.01,27]}
+{"kind":"shape","id":"sh/q9cf2pw7","slide":1,"name":"路由点 213.5,685","bbox":[213.49,684.99,0.02,0.02]}
+{"kind":"shape","id":"sh/l0nyh4vu","slide":1,"name":"路由点 987.5,685","bbox":[987.49,684.99,0.02,0.02]}
+{"kind":"shape","id":"sh/0zex8zep","slide":1,"name":"研发活动总线 1","bbox":[213.51,685,774,0]}
+{"kind":"shape","id":"sh/zy5wfud4","slide":1,"name":"研发活动分支 0 1","bbox":[213.5,685,0.01,25]}
+{"kind":"shape","id":"sh/yxcf69wj","slide":1,"name":"路由点 471.5,685","bbox":[471.49,684.99,0.02,0.02]}
+{"kind":"shape","id":"sh/94nylov6","slide":1,"name":"研发活动分支 1 1","bbox":[471.5,685,0.01,25]}
+{"kind":"shape","id":"sh/83excjul","slide":1,"name":"路由点 729.5,685","bbox":[729.49,684.99,0.02,0.02]}
+{"kind":"shape","id":"sh/6xo3qh8r","slide":1,"name":"研发活动分支 2 1","bbox":[729.5,685,0.01,25]}
+{"kind":"shape","id":"sh/7yxkjmpc","slide":1,"name":"研发活动分支 3 1","bbox":[987.5,685,0.01,25]}
+{"kind":"shape","id":"sh/sz6lsrqx","slide":1,"name":"路由点 471.5,813","bbox":[471.49,812.99,0.02,0.02]}
+{"kind":"shape","id":"sh/t0f2lw7i","slide":1,"name":"直接生成产物 1","bbox":[471.5,790,0.01,23]}
+{"kind":"shape","id":"sh/u183u183","slide":1,"name":"路由点 78,813","bbox":[77.99,812.99,0.02,0.02]}
+{"kind":"shape","id":"sh/f2h4n6po","slide":1,"name":"直接生成产物 2","bbox":[78.01,813,393.5,0]}
+{"kind":"shape","id":"sh/g3qlwrqt","slide":1,"name":"路由点 78,1009","bbox":[77.99,1008.99,0.02,0.02]}
+{"kind":"shape","id":"sh/h4zmpw7e","slide":1,"name":"直接生成产物 3","bbox":[78.01,813,0,196]}
+{"kind":"shape","id":"sh/2p83y18z","slide":1,"name":"路由点 92,1009","bbox":[91.99,1008.99,0.02,0.02]}
+{"kind":"shape","id":"sh/3qh4r6pk","slide":1,"name":"直接生成产物 4","bbox":[78.01,1009,14,0]}
+{"kind":"shape","id":"sh/nix0nyt0","slide":1,"name":"能力转化生成产物 1","bbox":[600.5,945,0,27]}
+{"kind":"notes","id":"nt/701v63","slide":1,"text":"用户于 2026-10-09 确认统一使用 Agent Development Runtime 和 Agent Execution Runtime。\n当前研发产物限定为 Agent、Skill、Plugin、Workflow、UI 与应用。Agentic Created 表示产物由智能体实施研发，并不增加组件类型。\n能力转化引擎属于 Agent Development Runtime，包含织语、开物等静态和动态编译能力。研发 Agent 基于灵玑 OS Harness，其实际研发执行、调试和评测由 Agent Execution Runtime 承载。\n灵玑 Hub 统一管理 Agent、Skill、Plugin、Workflow、GenUI 等类别。候选产物经类型对应的评测后发布，再通过内部发现接口及面向整个通用应用层的应用服务接口提供使用。\nUI 与应用是研发产物类别，GenUI 是当前 Hub 中对应界面能力的管理类别。完整应用可以组合多个类别，图中不将所有应用等同于单个 GenUI 组件。\n统一 Hub 不要求统一包格式、验证器或装载方式。版本、依赖、来源、归属、权限需求与验证证据使用公共契约。已启动任务保留执行绑定，停用、撤销与操作权限仍须校验。\nA2A 为智能体通信协议，MCP 用于工具和资源接入，ACP 指 Agent Communication Protocol。此页为设计，未声明实现状态。"}

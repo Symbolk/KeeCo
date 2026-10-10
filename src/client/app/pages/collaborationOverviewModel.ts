@@ -18,7 +18,7 @@ export function collaborationOverviewProgress(run?: CollaborationRunView) {
     total: steps.length,
     completed,
     percent: steps.length ? Math.round((completed / steps.length) * 100) : undefined,
-    label: run?.presentation.label || '正在准备协作',
+    label: run?.presentation.label || '正在准备任务',
     detail: run?.presentation.detail || '',
     currentStep: steps.find((step) => step.status === 'running')
   };

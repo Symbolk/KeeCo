@@ -325,7 +325,7 @@ export function CollaborationMemberDetailDrawer({
                 references.length > 0 ? (
                   <>
                     <p className="collaboration-member-drawer-note">
-                      本协作内与该成员相关的近期成果。
+                      该成员在当前会话中产出的近期成果。
                     </p>
                     <div className="collaboration-catalog-list" data-layout="list">
                       {references.slice(0, 12).map((item) => (
@@ -356,7 +356,7 @@ export function CollaborationMemberDetailDrawer({
                     </div>
                   </>
                 ) : (
-                  <Empty description="本协作暂无相关成果" />
+                  <Empty description="当前会话暂无相关成果" />
                 )
             }
           ]}

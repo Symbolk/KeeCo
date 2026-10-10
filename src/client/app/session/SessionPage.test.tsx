@@ -1,4 +1,13 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render as renderView,
+  screen,
+  waitFor
+} from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { initialSessionViewState } from './sessionReducer';
@@ -78,6 +87,13 @@ vi.mock('./ParticipantPane', () => ({ default: () => null }));
 vi.mock('./GoalPane', () => ({ default: () => null }));
 vi.mock('./ForkPane', () => ({ default: () => null }));
 import SessionPage from './SessionPage';
+
+function render(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderView(ui, {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>
+  });
+}
 
 beforeEach(() => {
   mocks.view = {

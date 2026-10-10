@@ -43,7 +43,7 @@ export function AgentFullAccessConfirmation({
         <div className="agent-home-full-access-warning">
           <ShieldAlert size={20} aria-hidden />
           <p>
-            完全访问会跳过当前协作允许范围内的批准询问。智能体可能访问互联网以及执行环境中可见的文件。
+            完全访问会跳过当前任务允许范围内的批准询问。智能体可能访问互联网以及执行环境中可见的文件。
           </p>
         </div>
         <label>

@@ -588,7 +588,7 @@ export class InMemoryMatterStore
     if (matter.accountableOwner.type !== 'human' || matter.accountableOwner.id !== actor.userId) {
       throw new MatterError(
         'matter_collaboration_entry_unavailable',
-        '请事项负责人将你加入关联协作，再继续处理。'
+        '请事项负责人将你加入关联会话，再继续处理。'
       );
     }
     const collaborationId = await create(this, cloneMatter(matter));

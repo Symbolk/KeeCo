@@ -298,7 +298,7 @@ export function describeReplayEvidence(
       `依赖能力版本固定：${candidate.dependsOn.join(', ')}`,
       '预算回归核对（延迟/费用）'
     ],
-    controlledSampleOnly: ['交付质量仅在既有样本上测量', '适用条件未在本协作之外验证'],
+    controlledSampleOnly: ['交付质量仅在既有样本上测量', '适用条件尚未在其他会话中验证'],
     unverifiedGeneralization: [
       '未验证跨事项、跨租户的推广能力',
       '未验证长尾输入下的稳定性',

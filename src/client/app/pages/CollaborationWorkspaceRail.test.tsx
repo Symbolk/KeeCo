@@ -13,7 +13,7 @@ it('keeps focus inside a changed trace, then returns to its latest conversation 
   const view = (key?: string) => (
     <CollaborationWorkspaceRail
       {...props}
-      title={key ? '运行轨迹' : '协作概览'}
+      title={key ? '运行轨迹' : '会话概览'}
       view={key ?? 'overview'}
       focusKey={key}
     >
@@ -21,7 +21,7 @@ it('keeps focus inside a changed trace, then returns to its latest conversation 
     </CollaborationWorkspaceRail>
   );
   const { rerender, getByRole, unmount } = render(view('trace:first'));
-  const close = getByRole('button', { name: '收起协作详情' });
+  const close = getByRole('button', { name: '收起会话详情' });
   expect(document.activeElement).toBe(close);
   second.focus();
   rerender(view('trace:second'));
@@ -29,7 +29,7 @@ it('keeps focus inside a changed trace, then returns to its latest conversation 
   getByRole('button', { name: '查看调用详情' }).focus();
   rerender(view('invocation:second'));
   expect(document.activeElement).toBe(close);
-  const back = getByRole('button', { name: '返回协作概览' });
+  const back = getByRole('button', { name: '返回会话概览' });
   back.focus();
   fireEvent.click(back);
   rerender(view());
@@ -74,16 +74,16 @@ it('resizes in both directions and clamps the pane so the conversation remains u
   const { container, getByRole } = render(
     <div>
       <CollaborationWorkspaceRail {...props} title="概览" view="overview">
-        <p>协作概览</p>
+        <p>会话概览</p>
       </CollaborationWorkspaceRail>
     </div>
   );
-  const rail = getByRole('complementary', { name: '协作详情区' });
+  const rail = getByRole('complementary', { name: '会话详情区' });
   vi.spyOn(rail, 'getBoundingClientRect').mockReturnValue({ width: 350 } as DOMRect);
   vi.spyOn(container.firstElementChild!, 'getBoundingClientRect').mockReturnValue({
     width: 1200
   } as DOMRect);
-  const separator = getByRole('separator', { name: '调整协作详情宽度' });
+  const separator = getByRole('separator', { name: '调整会话详情宽度' });
   fireEvent.keyDown(separator, { key: 'ArrowLeft' });
   expect(onResize).toHaveBeenLastCalledWith(374);
   fireEvent.keyDown(separator, { key: 'ArrowRight' });

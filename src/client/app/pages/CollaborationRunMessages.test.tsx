@@ -275,7 +275,7 @@ describe('chronological collaboration messages', () => {
         {
           id: 'host-input-answer:question-1',
           source,
-          content: '研究多智能体协作，暂时没有资料。',
+          content: '研究多调用智能体，暂时没有资料。',
           createdAt: at(3)
         }
       ];
@@ -451,7 +451,7 @@ describe('chronological collaboration messages', () => {
       const collected = screen.getByRole('region', { name: '信息收集结果' });
       // The card is its own durable body item, not a child of an author stream.
       expect(collected.closest('.collaboration-interaction-message-slot')).toBeTruthy();
-      expect(collected.closest('section[aria-label="协作回复"]')).toBeNull();
+      expect(collected.closest('section[aria-label="助手回复"]')).toBeNull();
       expect(within(collected).getByText('本周')).toBeTruthy();
       expect(screen.getAllByRole('region', { name: '用户消息' })).toHaveLength(1);
       expect(container.textContent!.indexOf('本周')).toBeLessThan(
@@ -1032,7 +1032,7 @@ describe('CollaborationRunMessages', () => {
     render(<CollaborationRunMessages run={value} />);
     // Tools and skills are visible alongside a single published reply.
     expect(screen.queryByRole('group', { name: '自行处理' })).toBeNull();
-    expect(screen.queryByRole('group', { name: '智能体协作' })).toBeNull();
+    expect(screen.queryByRole('group', { name: '调用智能体' })).toBeNull();
     expect(screen.getByText('阅读', { selector: '.collaboration-call-verb' })).toBeTruthy();
     expect(screen.queryByText('已整理待核验要点')).toBeNull();
     expect(screen.getAllByText('核验结论')).toHaveLength(1);
@@ -1046,7 +1046,7 @@ describe('CollaborationRunMessages', () => {
     expect(screen.queryByRole('group', { name: '任务执行过程' })).toBeNull();
     expect(screen.getByText('主持人的规划').closest('details')?.open).toBe(false);
     expect(screen.queryByRole('group', { name: '自行处理' })).toBeNull();
-    expect(screen.queryByRole('group', { name: '智能体协作' })).toBeNull();
+    expect(screen.queryByRole('group', { name: '调用智能体' })).toBeNull();
     expect(screen.getByText('KeeCo')).toBeTruthy();
     expect(
       document.querySelector('.collaboration-message-avatar.is-host')?.getAttribute('src')
@@ -1156,7 +1156,7 @@ describe('CollaborationRunMessages', () => {
     render(
       <CollaborationRunMessages run={value} onCopy={onCopy} onToggleReference={onToggleReference} />
     );
-    const task = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+    const task = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
     expect(within(task).queryByRole('group', { name: '任务执行过程' })).toBeNull();
     expect(within(task).queryByRole('group', { name: /^调用 / })).toBeNull();
     expect(task.querySelector('.collaboration-transcript-author')).toBeNull();
@@ -1239,7 +1239,7 @@ describe('CollaborationRunMessages', () => {
     value.result = { answer: '本段新增：确认九月发布。' };
     render(<CollaborationRunMessages run={value} contextLabel="会议要点更新 · 00:30" />);
 
-    const message = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+    const message = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
     expect(within(message).getByText('会议要点更新 · 00:30')).toBeTruthy();
     expect(within(message).getByText('本段新增：确认九月发布。')).toBeTruthy();
   });
@@ -1332,7 +1332,7 @@ describe('CollaborationRunMessages', () => {
       <CollaborationRunMessages run={value} streaming />
     );
     expect(within(message).queryByRole('group', { name: '自行处理' })).toBeNull();
-    expect(within(message).queryByRole('group', { name: '智能体协作' })).toBeNull();
+    expect(within(message).queryByRole('group', { name: '调用智能体' })).toBeNull();
     // Published prose stays; the reasoning between prose turns never shows.
     expect(within(message).queryByLabelText('reasoning')).toBeNull();
     expect(within(message).queryByText('检查结论。')).toBeNull();
@@ -1420,14 +1420,14 @@ describe('CollaborationRunMessages', () => {
     value.steps = [];
     value.result = undefined;
     const { rerender } = render(<CollaborationRunMessages run={value} streaming />);
-    const host = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+    const host = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
     expect(within(host).queryByLabelText('reasoning')).toBeNull();
     expect(within(host).getByText('主持人的规划')).toBeTruthy();
     expect(within(host).queryByText('实时更新')).toBeNull();
 
     rerender(<CollaborationRunMessages run={{ ...value, result: '星期五。' }} streaming />);
     await waitFor(() => expect(screen.queryByText('规划思路')).toBeNull());
-    const repliedHost = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+    const repliedHost = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
     expect(within(repliedHost).getByText('主持人的规划')).toBeTruthy();
     expect(within(repliedHost).queryByText('已记录')).toBeNull();
     expect(within(repliedHost).getByText('星期五。')).toBeTruthy();
@@ -1563,7 +1563,7 @@ describe('CollaborationRunMessages', () => {
       '## 不应渲染为标题\n\n```json\n{"content":"**原始值**","html":"<script>bad()</script>"}\n```';
     value.planningOutputDeltas![0]!.text = text;
     const { rerender } = render(<CollaborationRunMessages run={value} />);
-    let host = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+    let host = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
     expect(within(host).queryByLabelText('reasoning')).toBeNull();
     expect(
       host.querySelector(
@@ -1580,7 +1580,7 @@ describe('CollaborationRunMessages', () => {
         run={{ ...updated, status: 'succeeded', result: { answer: '回答' } }}
       />
     );
-    host = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+    host = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
     expect(within(host).getByText('回答')).toBeTruthy();
     expect(host.textContent).toContain('新增文本');
   });
@@ -1804,11 +1804,11 @@ describe('CollaborationRunMessages', () => {
     render(
       <CollaborationRunMessages run={run()} onCopy={onCopy} onToggleReference={onToggleReference} />
     );
-    const stream = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+    const stream = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
     expect(screen.queryByRole('region', { name: '主持人消息' })).toBeNull();
     // Process remains in the conversation; actions operate on the accepted delivery.
     expect(screen.getByText('主持人的规划')).toBeTruthy();
-    expect(within(stream).queryByRole('group', { name: '智能体协作' })).toBeNull();
+    expect(within(stream).queryByRole('group', { name: '调用智能体' })).toBeNull();
     expect(within(stream).queryByRole('group', { name: /^调用 / })).toBeNull();
     expect(screen.getByText('原始搜索结果')).toBeTruthy();
     expect(screen.getAllByText('核验结论')).toHaveLength(1);
@@ -1832,7 +1832,7 @@ describe('CollaborationRunMessages', () => {
     render(<CollaborationRunMessages run={value} />);
 
     expect(screen.queryByRole('region', { name: '主持人消息' })).toBeNull();
-    expect(screen.getAllByRole('region', { name: '协作回复' }).at(-1)!).toBeTruthy();
+    expect(screen.getAllByRole('region', { name: '助手回复' }).at(-1)!).toBeTruthy();
     expect(screen.queryByRole('group', { name: /^调用 / })).toBeNull();
   });
 
@@ -1959,7 +1959,7 @@ describe('CollaborationRunMessages', () => {
         }
       ];
       render(<CollaborationRunMessages run={value} history={history} />);
-      const reply = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+      const reply = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
       expect(within(reply).getByText('已接收任务，但未执行工作流。')).toBeTruthy();
       expect(screen.getByLabelText('执行遇到问题').textContent).toContain('智能体运行环境准备失败');
       expect(reply.querySelector('.agent-home-agent-reply')?.textContent).not.toContain(
@@ -1996,7 +1996,7 @@ describe('CollaborationRunMessages', () => {
     value.planningOutputDeltas = [];
     value.result = { answer: '今天是星期五。' };
     render(<CollaborationRunMessages run={value} />);
-    expect(screen.getAllByRole('region', { name: '协作回复' }).at(-1)!.textContent).toContain(
+    expect(screen.getAllByRole('region', { name: '助手回复' }).at(-1)!.textContent).toContain(
       '今天是星期五。'
     );
     expect(screen.queryByRole('region', { name: '智能体回复' })).toBeNull();
@@ -2022,7 +2022,7 @@ describe('CollaborationRunMessages', () => {
 
     render(<CollaborationRunMessages run={value} />);
 
-    const message = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+    const message = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
     expect(within(message).getByText('最终颜色：蓝色')).toBeTruthy();
     expect(within(message).queryByText('规划思路')).toBeNull();
     expect(within(message).queryByText('已记录')).toBeNull();
@@ -2113,7 +2113,7 @@ describe('CollaborationRunMessages', () => {
 
     render(<CollaborationRunMessages run={value} />);
 
-    const message = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+    const message = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
     // Recorded call facts are inline; private payloads never become answer text.
     expect(
       within(message).getByText('打开', { selector: '.collaboration-call-verb' })
@@ -2205,10 +2205,10 @@ describe('CollaborationRunMessages', () => {
         nestedAfter={<p>你的回复：方案评审</p>}
       />
     );
-    const agent = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+    const agent = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
     expect(within(agent).queryByRole('region', { name: '周报信息收集' })).toBeNull();
     expect(screen.getByText('你的回复：方案评审')).toBeTruthy();
-    expect(screen.getAllByRole('region', { name: '协作回复' })).toHaveLength(2);
+    expect(screen.getAllByRole('region', { name: '助手回复' })).toHaveLength(2);
   });
 
   it('keeps copy and mention actions after continued collection instead of in the middle', () => {
@@ -2253,7 +2253,7 @@ describe('CollaborationRunMessages', () => {
     value.planningOutputDeltas = [];
     value.result = { answer: '你今天有什么需要帮忙的吗？' };
     render(<CollaborationRunMessages run={value} onCopy={vi.fn()} onToggleReference={vi.fn()} />);
-    const stream = screen.getAllByRole('region', { name: '协作回复' }).at(-1)!;
+    const stream = screen.getAllByRole('region', { name: '助手回复' }).at(-1)!;
     const actions = within(stream).getByLabelText('回复操作');
     expect(stream.querySelector(':scope > .agent-home-reply-actions')).toBeNull();
     expect(actions.parentElement).not.toBe(stream);
@@ -2400,14 +2400,14 @@ describe('CollaborationRunMessages', () => {
         nestedAfter={<CollaborationRunMessages run={follow} continuation />}
       />
     );
-    expect(screen.getAllByRole('region', { name: '协作回复' })).toHaveLength(2);
+    expect(screen.getAllByRole('region', { name: '助手回复' })).toHaveLength(2);
     expect(screen.getByText('请补充本周工作。')).toBeTruthy();
     expect(screen.getByText('已根据补充写好周报。')).toBeTruthy();
   });
 
   it('opens the run trace from the reply action into the trace callback', () => {
     render(<CollaborationRunMessages run={run()} onCopy={vi.fn()} />);
-    expect(screen.getAllByRole('region', { name: '协作回复' })).toHaveLength(3);
+    expect(screen.getAllByRole('region', { name: '助手回复' })).toHaveLength(3);
     expect(screen.queryByRole('button', { name: /轨迹/ })).toBeNull();
   });
 });
@@ -2564,13 +2564,13 @@ describe('inline process visual hierarchy', () => {
     const originalScroll = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = jump;
     const { rerender } = render(<CollaborationRunMessages run={value} />);
-    const progress = screen.getByRole('group', { name: '并行协作进展' });
+    const progress = screen.getByRole('group', { name: '并行任务进度' });
     expect(within(progress).getByText('2 位智能体并行处理')).toBeTruthy();
     fireEvent.click(within(progress).getByRole('button', { name: '查看检索助手的进展' }));
     expect(screen.queryByRole('button', { name: /轨迹/ })).toBeNull();
     value.steps[0]!.status = 'succeeded';
     rerender(<CollaborationRunMessages run={value} />);
-    expect(screen.queryByRole('group', { name: '并行协作进展' })).toBeNull();
+    expect(screen.queryByRole('group', { name: '并行任务进度' })).toBeNull();
     expect(jump).toHaveBeenCalled();
     HTMLElement.prototype.scrollIntoView = originalScroll;
   });

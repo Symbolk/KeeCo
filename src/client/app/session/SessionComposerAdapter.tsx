@@ -85,6 +85,8 @@ import { useSessionAttachments } from './useSessionAttachments';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 
 interface SessionComposerAdapterProps {
+  commands?: readonly import('@keeco/contracts').SessionCreatorCommand[];
+  onCreatorHumanInput?: (text: string) => Promise<boolean>;
   onNavigationGuard?: (guard: (() => boolean) | undefined) => void;
   showStart?: boolean;
   focusRequest?: string;
@@ -108,6 +110,7 @@ interface SessionComposerAdapterProps {
   prefill?: {
     text: string;
     key: string | number;
+    clearSkillSelections?: boolean;
     resourceReference?: { resourceId: string; versionRef: string };
     /** Skill Hub「使用」: selects the installed skill for the next turn. */
     skillReference?: { skillId: string; revisionId: string; name: string };
@@ -137,7 +140,9 @@ export default function SessionComposerAdapter({
   focusRequest,
   attachedTop,
   projectContext,
-  onNavigationGuard
+  onNavigationGuard,
+  commands,
+  onCreatorHumanInput
 }: SessionComposerAdapterProps): JSX.Element {
   const {
     officeAgentRequest,
@@ -162,6 +167,7 @@ export default function SessionComposerAdapter({
     applySessionRecoveryDraft(userId, scope, session.state.session?.recovery)
   );
   const [value, setValue] = useState('');
+  const [creatorDeciding, setCreatorDeciding] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<AgentAttachmentView>();
   // Capability selections load once per (user, scope) and persist as one
   // draft — refresh recovery for everything admission re-verifies anyway.
@@ -301,8 +307,13 @@ export default function SessionComposerAdapter({
     [operationScope]
   );
   const [appendMode] = useMessageAppendMode(userId);
+  const leadingCommand = /^\/([a-z][a-z0-9-]*)(?:\s|$)/.exec(value.trim())?.[1];
+  const isSessionCommand = commands?.some((command) => command.id === leadingCommand) ?? false;
   const sendMode =
-    session.state.liveRun && !session.state.session?.dispatchPaused && appendMode === 'immediate'
+    !isSessionCommand &&
+    session.state.liveRun &&
+    !session.state.session?.dispatchPaused &&
+    appendMode === 'immediate'
       ? 'steer'
       : 'advance';
   const [executionOptions, setExecutionOptions] = useState<SessionExecutionOptions>({
@@ -388,6 +399,7 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     if (!prefill || prefill.key === lastPrefillKey.current) return;
     lastPrefillKey.current = prefill.key;
+    if (prefill.clearSkillSelections) setSelectedSkills([]);
     if (prefill.resourceReference) {
       const reference = prefill.resourceReference;
       setResourceReferences((prior) =>
@@ -895,7 +907,7 @@ export default function SessionComposerAdapter({
     const text =
       value.trim() ||
       (selectedSkills.length && submitRefs.length ? '请根据所选技能处理这些材料。' : '');
-    if (!text || session.submitting || scenarioApplying) return;
+    if (!text || session.submitting || scenarioApplying || creatorDeciding) return;
     if (attachments.some((item) => item.state !== 'ready')) {
       setNotice('请先处理未就绪的附件。');
       return;
@@ -911,17 +923,45 @@ export default function SessionComposerAdapter({
       setNotice('请先保存当前修改，再选择文档中需要 AI 修改的内容。');
       return;
     }
-    if (documentReferences.length && (!documentSync.ready || agentId)) {
+    const submittedAgentId = isSessionCommand ? undefined : agentId;
+    if (documentReferences.length && (!documentSync.ready || submittedAgentId)) {
       setNotice(
-        agentId ? '文档选区修改请使用默认助手，移除当前智能体后重试。' : '请先恢复文档修改记录。'
+        submittedAgentId
+          ? '文档选区修改请使用默认助手，移除当前智能体后重试。'
+          : '请先恢复文档修改记录。'
       );
       return;
     }
-    if (sendMode === 'advance' && agentId && selectedSkills.length) {
+    if (sendMode === 'advance' && submittedAgentId && selectedSkills.length) {
       setNotice('智能体发布自带技能，不能追加技能选择。');
       return;
     }
     setNotice(undefined);
+    if (
+      onCreatorHumanInput &&
+      !attachments.length &&
+      !resourceReferences.length &&
+      !documentReferences.length &&
+      sendMode === 'advance'
+    ) {
+      setCreatorDeciding(true);
+      try {
+        if (await onCreatorHumanInput(text)) {
+          if (activeScope.current === operationScope && valueRef.current === value) {
+            setValue('');
+            persist('');
+          }
+          onSubmitted?.();
+          return;
+        }
+      } catch (error) {
+        if (activeScope.current === operationScope)
+          setNotice(error instanceof Error ? error.message : '决定未完成，请重试。');
+        return;
+      } finally {
+        setCreatorDeciding(false);
+      }
+    }
     const selectedModel = models.data?.find(
       (model) => (model.modelCatalogId || model.modelId) === modelId
     );
@@ -963,23 +1003,24 @@ export default function SessionComposerAdapter({
       ...(sendMode === 'advance'
         ? {
             plugins: documentReferences.length ? [] : currentPlugins,
-            executionOptions: agentId
+            executionOptions: submittedAgentId
               ? { approvalMode: executionOptions.approvalMode }
               : submittedExecutionOptions
           }
         : {}),
       ...(sendMode === 'advance' && selectedSkills.length ? { skills: selectedSkills } : {}),
-      ...(sendMode === 'advance' && agentId ? { agentId } : {}),
+      ...(sendMode === 'advance' && submittedAgentId ? { agentId: submittedAgentId } : {}),
       ...(sendMode === 'advance' && knowledgeBaseIds.length ? { knowledgeBaseIds } : {}),
       ...(sendMode === 'advance' && documentReferences.length ? { documentReferences } : {}),
       ...(sendMode === 'advance' && resourceReferences.length ? { resourceReferences } : {}),
-      ...(sendMode === 'advance' && !agentId && modelId !== 'auto' ? { modelId } : {}),
+      ...(sendMode === 'advance' && !submittedAgentId && modelId !== 'auto' ? { modelId } : {}),
       ...(sendMode === 'advance' && runtimeModeSelection
         ? { runtimeMode: runtimeModeSelection }
         : {})
     });
     if (activeScope.current !== operationScope) return;
     if (result.ok) {
+      if (isSessionCommand && agentId) onAgentChange?.(undefined);
       onSubmitted?.();
       if (valueRef.current === value) {
         setValue('');
@@ -1014,6 +1055,8 @@ export default function SessionComposerAdapter({
     if (result.error && !result.recoverySessionId) setNotice(result.error);
     // Refused/failed admission keeps the content for editing and retry.
   }, [
+    creatorDeciding,
+    onCreatorHumanInput,
     signedIn,
     requestLogin,
     value,
@@ -1299,10 +1342,14 @@ export default function SessionComposerAdapter({
               ? '当前会话不可发送'
               : sendMode === 'steer'
                 ? '补充当前任务…'
-                : '输入消息或任务，/ 选择技能与工具，+ 添加文件…'
+                : '输入消息或任务，/ 选择快捷指令、技能与工具，+ 添加文件…'
           }
           submitLabel={busy ? (sendMode === 'steer' ? '立即执行' : '排队') : '发送'}
-          submitPending={session.submitting || scenarioApplying}
+          commands={commands?.map((command) => ({
+            ...command,
+            placement: 'leading' as const
+          }))}
+          submitPending={session.submitting || scenarioApplying || creatorDeciding}
           submitDisabled={Boolean(locked) || scenarioApplying}
           models={models.data ?? []}
           modelsLoading={models.isLoading}

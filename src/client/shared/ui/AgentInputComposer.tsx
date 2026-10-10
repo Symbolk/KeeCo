@@ -302,11 +302,22 @@ export type AgentInputComposerPluginControl = {
 
 export interface AgentInputComposerCommand {
   id: string;
+  command?: string;
+  nameZh?: string;
+  nameEn?: string;
   name: string;
   description: string;
   disabled?: boolean;
   pending?: boolean;
   pendingName?: string;
+  /** Session commands are admitted only at the start of a human message. */
+  placement?: 'leading';
+}
+
+function composerHostCommandDescription(command: AgentInputComposerCommand): string {
+  return command.nameEn
+    ? `${command.command ?? composerCommandToken(command.id)} · ${command.nameEn} · ${command.description}`
+    : command.description;
 }
 
 export interface AgentInputComposerExtensionAction {
@@ -356,6 +367,7 @@ export interface AgentInputComposerCapabilityGroup {
 }
 
 export interface AgentInputComposerProps {
+  selectedCommand?: { item: AgentInputComposerCommand; onRemove(): void };
   ariaLabel?: string;
   className?: string;
   density?: 'comfortable' | 'compact';
@@ -451,6 +463,7 @@ export interface AgentInputComposerProps {
 }
 
 export function AgentInputComposer({
+  selectedCommand,
   actionLayout = 'full',
   agents = [],
   agentsLoading = false,
@@ -881,7 +894,7 @@ export function AgentInputComposer({
     : (activeModelProvider?.models ?? []);
 
   const composerTrigger = enabled.extensions
-    ? findComposerTrigger(value, caretRef.current || value.length)
+    ? findComposerTrigger(value, caretRef.current || value.length, commands)
     : undefined;
   const composerPaletteKind = composerTrigger?.kind;
   const normalizedTriggerQuery = composerTrigger?.query.trim().toLocaleLowerCase() ?? '';
@@ -913,7 +926,16 @@ export function AgentInputComposer({
       )
     : [];
   const commandSuggestions = commands.filter((command) =>
-    matchesComposerQuery(normalizedTriggerQuery, command.name, command.description, '指令')
+    matchesComposerQuery(
+      normalizedTriggerQuery,
+      command.id,
+      command.command,
+      command.nameZh,
+      command.nameEn,
+      command.name,
+      command.description,
+      '指令'
+    )
   );
   const selectedCapabilities = capabilities.flatMap((group) => {
     const chips = new Map<
@@ -1037,7 +1059,7 @@ export function AgentInputComposer({
   function applyComposerToken(token: string) {
     const live = composerInputRef.current?.selectionStart;
     const caret = typeof live === 'number' ? live : caretRef.current || value.length;
-    const trigger = findComposerTrigger(value, caretRef.current || caret || value.length);
+    const trigger = findComposerTrigger(value, caretRef.current || caret || value.length, commands);
     const next = insertComposerToken(value, caret, token, trigger);
     caretRef.current = next.caret;
     onValueChange(next.value);
@@ -1190,10 +1212,38 @@ export function AgentInputComposer({
 
   function selectComposerCommand(command: AgentInputComposerCommand) {
     if (command.disabled || command.pending) return;
-    applyComposerToken(composerCommandToken(command.id));
+    if (command.placement === 'leading') {
+      let remaining = (
+        composerTrigger
+          ? value.slice(0, composerTrigger.start) + value.slice(composerTrigger.end)
+          : value
+      ).trimStart();
+      for (const previous of commands.filter((entry) => entry.placement === 'leading')) {
+        const token = composerCommandToken(previous.id);
+        if (
+          remaining === token ||
+          remaining.startsWith(`${token} `) ||
+          remaining.startsWith(`${token}\n`)
+        ) {
+          remaining = remaining.slice(token.length).trimStart();
+          break;
+        }
+      }
+      const next = `${command.command ?? composerCommandToken(command.id)} ${remaining}`;
+      onValueChange(next);
+      focusComposerAt(next, next.length);
+      setPlusCascadeKey(null);
+      return;
+    }
+    applyComposerToken(command.command ?? composerCommandToken(command.id));
   }
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (selectedCommand && !value && event.key === 'Backspace' && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      selectedCommand.onRemove();
+      return;
+    }
     if (!event.nativeEvent.isComposing && (event.key === 'Backspace' || event.key === 'Delete')) {
       const { selectionStart, selectionEnd } = event.currentTarget;
       for (const { group, item, members } of inlineSkills) {
@@ -1280,7 +1330,11 @@ export function AgentInputComposer({
   }
 
   const hasComposerContent = Boolean(
-    value.trim() || attachments.length || contentReferences.length || messageReferences.length
+    selectedCommand ||
+    value.trim() ||
+    attachments.length ||
+    contentReferences.length ||
+    messageReferences.length
   );
   // Admission retains the submitted draft until the server accepts it. That
   // retained content must not hide cancellation while the request is pending.
@@ -1608,7 +1662,7 @@ export function AgentInputComposer({
                       </div>
                     ) : null}
                     {selectedParticipants.length ? (
-                      <div className="agent-home-composer-context" aria-label="已选择的协作智能体">
+                      <div className="agent-home-composer-context" aria-label="已选择的智能体">
                         {selectedParticipants.map((item) => (
                           <button
                             key={`${item.kind}-${item.id}`}
@@ -1962,10 +2016,10 @@ export function AgentInputComposer({
                                 icon={TerminalSquare}
                                 name={
                                   command.pending
-                                    ? command.pendingName || command.name
-                                    : command.name
+                                    ? command.pendingName || command.nameZh || command.name
+                                    : (command.nameZh ?? command.name)
                                 }
-                                description={command.description}
+                                description={composerHostCommandDescription(command)}
                                 disabled={command.disabled || command.pending}
                                 onSelect={() => selectComposerCommand(command)}
                               />
@@ -2150,6 +2204,23 @@ export function AgentInputComposer({
                       </button>
                     </Popover>
                   ) : null}
+                  {selectedCommand ? (
+                    <button
+                      type="button"
+                      className="agent-home-command-selection"
+                      aria-label={`移除指令 ${selectedCommand.item.nameZh ?? selectedCommand.item.name}`}
+                      title={`${selectedCommand.item.nameEn ?? selectedCommand.item.name}\n${selectedCommand.item.command ?? composerCommandToken(selectedCommand.item.id)}\n点击取消选择`}
+                      disabled={inputDisabled}
+                      onClick={() => {
+                        selectedCommand.onRemove();
+                        requestAnimationFrame(() => composerInputRef.current?.focus());
+                      }}
+                    >
+                      <TerminalSquare size={16} aria-hidden />
+                      <span>{selectedCommand.item.nameZh ?? selectedCommand.item.name}</span>
+                      <X size={12} className="agent-home-command-selection-remove" aria-hidden />
+                    </button>
+                  ) : null}
                 </>
               }
               end={
@@ -2215,7 +2286,7 @@ export function AgentInputComposer({
                       classNames={{ root: 'agent-home-model-popover-shell' }}
                       getPopupContainer={() => document.body}
                       content={
-                        <div className="agent-home-model-menu" role="menu" aria-label="协作偏好">
+                        <div className="agent-home-model-menu" role="menu" aria-label="任务偏好">
                           {modelMenuView === 'root' || modelMenuView === 'model' ? (
                             <>
                               <button
@@ -2454,7 +2525,7 @@ export function AgentInputComposer({
                               <header>
                                 <button
                                   type="button"
-                                  aria-label="返回协作偏好"
+                                  aria-label="返回任务偏好"
                                   onClick={() => setModelMenuView('root')}
                                 >
                                   <ChevronLeft size={16} aria-hidden />
@@ -3023,8 +3094,12 @@ function ComposerPlusCascade({
               <ComposerPaletteOption
                 key={command.id}
                 icon={Sparkles}
-                name={command.pending ? command.pendingName || command.name : command.name}
-                description={command.description}
+                name={
+                  command.pending
+                    ? command.pendingName || command.nameZh || command.name
+                    : (command.nameZh ?? command.name)
+                }
+                description={composerHostCommandDescription(command)}
                 disabled={command.disabled || command.pending}
                 onSelect={() => onSelectCommand(command)}
               />
@@ -3277,10 +3352,27 @@ function matchesComposerQuery(query: string, ...parts: Array<string | undefined>
     .includes(query);
 }
 
-function findComposerTrigger(value: string, caret = value.length): ComposerTrigger | undefined {
+function findComposerTrigger(
+  value: string,
+  caret = value.length,
+  commands: readonly AgentInputComposerCommand[] = []
+): ComposerTrigger | undefined {
   const beforeCaret = value.slice(0, caret);
   const match = beforeCaret.match(/(^|\s)([@/+])([^\s@/+]*)$/u);
-  if (!match || match.index === undefined) return undefined;
+  if (!match || match.index === undefined) {
+    // English display names may contain spaces. Only keep recognized name prefixes
+    // open, so text following an inserted /command remains an ordinary requirement.
+    const named = beforeCaret.match(/(^|\s)\/([^\n/@+]+)$/u);
+    if (
+      !named ||
+      named.index === undefined ||
+      !commands.some((command) =>
+        command.nameEn?.toLocaleLowerCase().startsWith(named[2].toLocaleLowerCase())
+      )
+    )
+      return undefined;
+    return { kind: 'slash', query: named[2], start: named.index + named[1].length, end: caret };
+  }
   const prefixLength = match[1].length;
   return {
     kind: match[2] === '@' ? 'mention' : match[2] === '/' ? 'slash' : 'plus',

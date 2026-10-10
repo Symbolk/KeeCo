@@ -1054,7 +1054,7 @@ it('lets a Word paragraph keep collaboration notes and only send them when asked
   await screen.findByRole('textbox', { name: '编辑第 1 段' });
   expect(screen.queryByRole('textbox', { name: new RegExp(blockId) })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '给 第 1 段 · 正文 添加批注' }));
-  const panel = await screen.findByRole('region', { name: '批注协作' });
+  const panel = await screen.findByRole('region', { name: '文档批注' });
   fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
     target: { value: '这段再压缩一些' }
   });
@@ -1094,7 +1094,7 @@ it('lets an Excel cell keep collaboration notes and highlight an AI proposal', a
   render(<AnnotationHarness name="台账.xlsx" onRequest={onRequest} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '明细 A1' }));
   fireEvent.click(screen.getByRole('button', { name: '给 明细 · A1 添加批注' }));
-  const panel = await screen.findByRole('region', { name: '批注协作' });
+  const panel = await screen.findByRole('region', { name: '文档批注' });
   fireEvent.change(within(panel).getByRole('textbox', { name: '批注内容' }), {
     target: { value: '改成百分比' }
   });

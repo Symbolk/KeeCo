@@ -362,7 +362,7 @@ export class ConversionService {
         throw new ConversionError(
           'unavailable',
           'conversion_collaboration_unbound',
-          '转化协作尚未绑定。'
+          '尚未关联用于提炼技能的会话。'
         );
       }
       if (!native) {

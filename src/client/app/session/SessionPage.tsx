@@ -1,3 +1,5 @@
+import { useSessionOptimizations } from './useSessionOptimizations';
+import { SessionOptimizationCards } from './SessionOptimizationCards';
 import { OfficePreviewProvider, useOfficePreview } from '../../shared/agent/OfficePreview';
 import { apiQuery } from '../../shared/api';
 import type { FileEntry } from '../workspace/FileEntries';
@@ -48,6 +50,10 @@ import ParticipantPane from './ParticipantPane';
 import GoalPane from './GoalPane';
 import ForkPane from './ForkPane';
 import { useSessionView } from './useSessionView';
+import { useSessionCreators } from './useSessionCreators';
+import { SessionCreationCards } from './SessionCreationCards';
+import { useQueryClient } from '@tanstack/react-query';
+import { queryKeys } from '@tlaic/shared/hooks/queryKeys';
 import { ProjectOverview } from './ProjectViews';
 import { SessionProjectBreadcrumb } from './SessionProjectBreadcrumb';
 import { SessionProjectDialog } from './SessionProjectMenu';
@@ -79,6 +85,15 @@ export default function SessionPage() {
 
 function SessionPageContent() {
   const { user, status: authStatus } = useAuth();
+  const queryClient = useQueryClient();
+  const [creatorPrefill, setCreatorPrefill] = useState<{
+    sessionId: string;
+    text: string;
+    key: string;
+    clearSkillSelections?: boolean;
+    skillReference?: { skillId: string; revisionId: string; name: string };
+  }>();
+  const creatorUseSequence = useRef(0);
   const { requestLogin } = useAuthChallenge();
   const desktopWindow = useDesktopWindow();
   const { sessionId } = useParams<{ sessionId: string }>();
@@ -318,6 +333,22 @@ function SessionPageContent() {
   }, [documentScope, fileKeys]);
   const questions = useMemo(() => openQuestions(state), [state]);
   const approvals = useMemo(() => pendingApprovals(orderedItems(state)), [state]);
+  const creators = useSessionCreators({
+    identity: user ? `${user.tenantId}:${user.id}` : null,
+    sessionId,
+    enabled:
+      Boolean(user) && state.connection !== 'revoked' && (!sessionId || state.role === 'owner'),
+    eventHead: state.eventHead,
+    hasOtherInteraction: questions.length > 0 || approvals.length > 0
+  });  const optimizers = useSessionOptimizations({
+    identity: user ? `${user.tenantId}:${user.id}` : null,
+    sessionId,
+    enabled:
+      Boolean(user) && state.connection !== 'revoked' && (!sessionId || state.role === 'owner'),
+    eventHead: state.eventHead,
+    hasOtherInteraction: questions.length > 0 || approvals.length > 0
+  });
+
   const waiting = questions.some(
     (item) => (item.payload as { blocking?: string } | null)?.blocking === 'run'
   );
@@ -649,6 +680,44 @@ function SessionPageContent() {
                 restoreDisabled={!!state.liveRun || queuedInputs(state).length > 0}
                 onOpenSession={(id) => navigate(`/session/${id}`)}
               >
+                <SessionOptimizationCards {...optimizers} />
+                <SessionCreationCards
+                  creations={creators.creations}
+                  busyId={creators.busyId}
+                  error={creators.error}
+                  readOnly={state.session?.lifecycle !== 'open' || state.role !== 'owner'}
+                  onDecision={creators.onDecision}
+                  onPrepare={creators.onPrepare}
+                  onCancel={creators.onCancel}
+                  onResume={creators.onResume}
+                  cancelBusyId={creators.cancelBusyId}
+                  onUse={(artifact) => {
+                    if (!sessionId || !artifact.publication) return;
+                    const agent =
+                      artifact.kind === 'agent'
+                        ? { id: artifact.entityId, name: artifact.name, subtitle: artifact.summary }
+                        : undefined;
+                    saveSessionDraftAgent(user?.id, draftScope, agent);
+                    setAgentSelection({ locationKey: location.key, agent });
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
+                    setArtifactPrefill(undefined);
+                    setCreatorPrefill({
+                      sessionId,
+                      text: '',
+                      key: `creator-use-${++creatorUseSequence.current}`,
+                      clearSkillSelections: artifact.kind === 'agent',
+                      ...(artifact.kind === 'skill'
+                        ? {
+                            skillReference: {
+                              skillId: artifact.entityId,
+                              revisionId: artifact.publication.revisionId,
+                              name: artifact.name
+                            }
+                          }
+                        : {})
+                    });
+                  }}
+                />
                 {user && sessionId && workflowExecutionId && state.connection !== 'revoked' ? (
                   <WorkflowSessionActions
                     key={`${sessionId}:${workflowExecutionId}`}
@@ -691,6 +760,8 @@ function SessionPageContent() {
               ) : null}
             </div>
             <SessionComposerAdapter
+              commands={creators.commands}
+              onCreatorHumanInput={async (text) => (await optimizers.onHumanInput(text)) || creators.onHumanInput(text)}
               key={`${sessionId ?? projectId ?? 'new'}:${state.session?.recovery?.id ?? 'current'}:${draftGeneration}`}
               scope={
                 sessionId ? `session:${sessionId}` : projectId ? `project:${projectId}` : 'new'
@@ -726,13 +797,15 @@ function SessionPageContent() {
                 setAgentSelection({ locationKey: location.key, agent });
               }}
               prefill={
-                artifactPrefill && artifactPrefill.sessionId === sessionId
-                  ? artifactPrefill
-                  : launchSkill
-                    ? { text: '', key: location.key, skillReference: launchSkill }
-                    : launchPrompt
-                      ? { text: launchPrompt, key: location.key }
-                      : undefined
+                creatorPrefill && creatorPrefill.sessionId === sessionId
+                  ? creatorPrefill
+                  : artifactPrefill && artifactPrefill.sessionId === sessionId
+                    ? artifactPrefill
+                    : launchSkill
+                      ? { text: '', key: location.key, skillReference: launchSkill }
+                      : launchPrompt
+                        ? { text: launchPrompt, key: location.key }
+                        : undefined
               }
               locked={
                 (!!projectId && readyProject !== projectId) ||
@@ -778,6 +851,7 @@ function SessionPageContent() {
                   onClose={() => setPanel(null)}
                   onReference={(resourceReference) => {
                     if (!sessionId) return;
+                    setCreatorPrefill(undefined);
                     setArtifactPrefill((prior) => ({
                       text: '继续修改这份文件：',
                       key: (prior?.key ?? 0) + 1,

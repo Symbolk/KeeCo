@@ -273,6 +273,7 @@ export class AgentLifecycleService {
     agentId: string;
     releaseId: string;
     actor: string;
+    expectedInstallationVersion?: number;
   }): Promise<AgentInstallationRecord> {
     if (input.actor.trim() === '')
       throw new AgentPlatformError('agent_invalid', 'actor is required');
@@ -297,6 +298,11 @@ export class AgentLifecycleService {
       );
     const now = this.now();
     const current = await this.store.getInstallation(input.tenantId, input.agentId);
+    if (
+      input.expectedInstallationVersion !== undefined &&
+      current?.version !== input.expectedInstallationVersion
+    )
+      throw new AgentPlatformError('agent_version_conflict', 'installation changed since review');
     if (!current) {
       const installation: AgentInstallationRecord = {
         id: newInstallationId(),
@@ -365,6 +371,7 @@ export class AgentLifecycleService {
     agentId: string;
     revisionId: string;
     actor: string;
+    expectedInstallationVersion?: number;
   }): Promise<{
     release: AgentReleaseRecord;
     installation: AgentInstallationRecord;
@@ -389,7 +396,10 @@ export class AgentLifecycleService {
       tenantId: input.tenantId,
       agentId: input.agentId,
       releaseId: release.id,
-      actor: input.actor
+      actor: input.actor,
+      ...(input.expectedInstallationVersion !== undefined
+        ? { expectedInstallationVersion: input.expectedInstallationVersion }
+        : {})
     });
     return { release, installation, replayed: false };
   }
@@ -574,7 +584,10 @@ export class AgentLifecycleService {
         verifyNativeCandidate(candidate, artifact, true);
       }
     }
-    if (candidate.canonicalSpec.graph.nodes.length > 0 && (!input.allowGraph || !isGraphAgentSpec(candidate.canonicalSpec)))
+    if (
+      candidate.canonicalSpec.graph.nodes.length > 0 &&
+      (!input.allowGraph || !isGraphAgentSpec(candidate.canonicalSpec))
+    )
       throw new AgentPlatformError(
         'agent_graph_unsupported',
         'this spec declares graph execution semantics the runtime does not implement yet; refusing instead of ignoring the graph'

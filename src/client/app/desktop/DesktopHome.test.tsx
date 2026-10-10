@@ -177,6 +177,14 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it.each([false, true])('opens the personal center from the account entry (dock=%s)', (withDock) => {
+  setup(withDock);
+  fireEvent.click(screen.getByRole('button', { name: '个人中心' }));
+  expect(JSON.parse(screen.getByLabelText('会话交接').textContent ?? '{}').pathname).toBe(
+    '/profile'
+  );
+});
+
 describe('application desktop', () => {
   it('lists the four recent sessions below the composer and resumes the selected session', () => {
     mocks.recent.mockReturnValue(
@@ -311,7 +319,7 @@ describe('application desktop', () => {
       expect(within(dock).getByRole('button', { name: '搜索工作空间' })).toBeTruthy()
     );
     expect(within(dock).getByRole('link', { name: '通知中心' })).toBeTruthy();
-    expect(within(dock).getByRole('button', { name: '我的账户' })).toBeTruthy();
+    expect(within(dock).getByRole('button', { name: '个人中心' })).toBeTruthy();
     // “更多”不再占用 dock 动作列：它作为普通应用排在“系统设置”之后
     // （由 DesktopWorkspace 渲染，不在本 harness 中）。
     expect(within(dock).queryByRole('button', { name: '全部应用' })).toBeNull();

@@ -302,7 +302,7 @@ export function PluginCompositionSelector({
                 {slot.runtimeAttachable ? (
                   <Tag color="purple">可插拔扩展</Tag>
                 ) : (
-                  <Tag>{slot.assemblyClass === 'structural' ? '协作骨架' : '制作时配置'}</Tag>
+                  <Tag>{slot.assemblyClass === 'structural' ? '基础运行组件' : '制作时配置'}</Tag>
                 )}
               </div>
 
@@ -314,12 +314,12 @@ export function PluginCompositionSelector({
                 </span>
                 <div>
                   <Typography.Text strong>
-                    {slot.runtimeAttachable ? '协作中可插拔' : '开始前装好'}
+                    {slot.runtimeAttachable ? '运行时可调整' : '开始前装好'}
                   </Typography.Text>
                   <Typography.Text type="secondary">
                     {slot.runtimeAttachable
                       ? '排队或等待时，可以插入、拔下或替换'
-                      : '本次协作启动后保持稳定；替换后从下一次协作生效'}
+                      : '任务启动后固定使用已绑定的版本；替换后对新任务生效'}
                   </Typography.Text>
                 </div>
               </div>
@@ -362,7 +362,7 @@ export function PluginCompositionSelector({
               {value.mode === 'disabled' ? (
                 <Typography.Text type="secondary">
                   {t('pluginMarket.selector.disabledHint', {
-                    defaultValue: '下一次协作不会预装这类插件；已经在进行中的协作不会被自动改动。'
+                    defaultValue: '新任务不会预装这类插件；已启动任务的插件配置保持不变。'
                   })}
                 </Typography.Text>
               ) : null}

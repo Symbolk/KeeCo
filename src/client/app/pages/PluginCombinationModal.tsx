@@ -67,7 +67,7 @@ export function PluginCombinationModal({
   onCapabilityModeChange,
   combination,
   agents,
-  title = '本次协作的插件',
+  title = '会话插件',
   defaultMode,
   onChange,
   onClose,
@@ -124,7 +124,7 @@ export function PluginCombinationModal({
             description="根据任务调用你有权使用且已就绪的工具，无需预先选择。关闭后仅使用手动选择的插件。"
           />
         ) : null}
-        <section className="plugin-combination-directory" aria-label="协作插件目录">
+        <section className="plugin-combination-directory" aria-label="会话插件目录">
           <div className="plugin-combination-directory__tabs" role="tablist" aria-label="插件来源">
             <button
               type="button"
@@ -196,7 +196,7 @@ export function PluginCombinationModal({
               <span className="plugin-selection-count">
                 {combination.collaborationPluginIds.length}
               </span>
-              {capabilityMode === 'auto' ? ' 个手动选择，其他能力按需调用' : ' 个插件用于本次协作'}
+              {capabilityMode === 'auto' ? ' 个手动选择，其他能力按需调用' : ' 个插件用于当前会话'}
             </span>
           ) : null}
           <Button type="primary" onClick={onClose}>
@@ -237,11 +237,11 @@ function DirectCollaborationPluginDirectory({
     <div className="plugin-combination-native">
       <CatalogBrowseControls
         searchInputRef={searchInputRef}
-        searchLabel="搜索已安装协作插件"
+        searchLabel="搜索已安装的会话插件"
         searchPlaceholder="搜索插件名称或用途…"
         searchValue={search}
         onSearchChange={setSearch}
-        filterLabel="已安装协作插件筛选"
+        filterLabel="已安装的会话插件筛选"
         options={[
           { value: 'all', label: `全部插件 ${availablePlugins.length}` },
           {
@@ -253,7 +253,7 @@ function DirectCollaborationPluginDirectory({
         onFilterChange={setFilter}
         searchActions={
           <CatalogViewControls
-            label="已安装协作插件"
+            label="已安装的会话插件"
             sort={sort}
             sortOptions={[
               { value: 'default', label: '默认排序' },
@@ -294,7 +294,7 @@ function DirectCollaborationPluginDirectory({
           <div className="plugin-combination-native__status">
             {search.trim() || filter !== 'all'
               ? '没有找到匹配的已安装插件'
-              : '当前没有可用于直接协作的插件；安装并启用插件后会显示在这里。'}
+              : '当前没有可供任务调用的插件；安装并启用后会显示在这里。'}
           </div>
         )}
       </div>
@@ -414,7 +414,7 @@ export function PluginCombinationPanel({
         : added
           ? { state: '仅此智能体', action: '移除' }
           : baseSelected
-            ? { state: '协作共用', action: '停用' }
+            ? { state: '会话共用', action: '停用' }
             : { action: '添加' }
       : active
         ? { state: '已添加', action: '移除' }
@@ -502,7 +502,7 @@ export function PluginCombinationPanel({
             >
               <UsersRound size={15} aria-hidden />
               <span>
-                <strong>协作共用</strong>
+                <strong>会话共用</strong>
                 <small>{combination.collaborationPluginIds.length} 项</small>
               </span>
             </button>
@@ -549,7 +549,7 @@ export function PluginCombinationPanel({
             onFilterChange={(value) => setSelectedOnly(value === 'selected')}
             searchActions={
               <CatalogViewControls
-                label="协作插件目录"
+                label="会话插件目录"
                 sort={catalogSort}
                 sortOptions={[
                   { value: 'default', label: '默认排序' },

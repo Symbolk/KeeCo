@@ -304,9 +304,7 @@ export function ArtifactPreview({
     );
   if (historical && ['word', 'sheet', 'slides'].includes(kind))
     return (
-      <p className="sess-artifact-placeholder">
-        历史 Office 产物请下载查看；文档区显示的是当前文档。
-      </p>
+      <p className="sess-artifact-placeholder">这份文件快照请下载查看；文档区显示的是当前内容。</p>
     );
   if (!historical && description.documentId && ['pdf', 'word', 'sheet', 'slides'].includes(kind))
     return (

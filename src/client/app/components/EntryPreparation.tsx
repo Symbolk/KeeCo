@@ -21,7 +21,7 @@ export function EntryPreparation({
   const title = admitting
     ? state.decision?.target
       ? '正在接续这件事'
-      : '正在开始协作'
+      : '正在创建会话'
     : related
       ? '接着这件事继续？'
       : failed
@@ -75,13 +75,13 @@ export function EntryPreparation({
     >
       <div className="entry-preparation-goal">{state.goal}</div>
       {related ? (
-        <section className="entry-preparation-target" aria-label="建议接续的事项或协作">
+        <section className="entry-preparation-target" aria-label="建议继续的事项或会话">
           <span className="entry-preparation-icon">
             <FolderClock size={20} />
           </span>
           <div>
             <span className="entry-preparation-eyebrow">
-              {state.decision?.target?.kind === 'matter' ? '相关事项' : '相关协作'}
+              {state.decision?.target?.kind === 'matter' ? '相关事项' : '相关会话'}
             </span>
             <h3>{target?.title || '已找到可接续的工作'}</h3>
             <p>{state.decision?.reason}</p>
@@ -101,7 +101,7 @@ export function EntryPreparation({
                 ? target?.title || '正在提交你的需求'
                 : failed
                   ? '你的输入已保留'
-                  : '核对相关事项与之前的协作'}
+                  : '查找相关事项与历史会话'}
             </strong>
             <p>
               {admitting
@@ -116,9 +116,9 @@ export function EntryPreparation({
       {!admitting ? (
         <p className="entry-preparation-note">
           {related
-            ? '继续会沿用已有进展；独立开始将开启新的协作。'
+            ? '继续会沿用已有进展；独立开始将开启新会话。'
             : failed && onSelectContext
-              ? '你也可以自行选择相关事项或资料作为参考，保留当前需求发起协作。'
+              ? '你也可以自行选择相关事项或资料作为参考，保留当前需求开始新任务。'
               : '也可以独立开始，直接处理这次需求。'}
           {failed && onSelectContext ? (
             <Button type="link" onClick={onSelectContext}>

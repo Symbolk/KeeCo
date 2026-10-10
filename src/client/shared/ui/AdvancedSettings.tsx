@@ -10,6 +10,8 @@ export interface AdvancedSettingsSection {
   description?: string;
   icon?: ReactNode;
   keywords?: string[];
+  /** Use when the section content provides its own heading. */
+  hideSectionTitle?: boolean;
   content: ReactNode;
 }
 
@@ -149,7 +151,7 @@ export function AdvancedSettings({
       <section className="tlaic-advanced-settings-panel" aria-label={active?.label ?? title}>
         {active ? (
           <>
-            {showSectionTitle && !embedded ? (
+            {showSectionTitle && !active.hideSectionTitle && !embedded ? (
               <WindowToolbar
                 as="header"
                 disabled={variant !== 'page'}

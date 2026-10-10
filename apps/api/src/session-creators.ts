@@ -1,0 +1,304 @@
+import { z } from 'zod';
+import type { FastifyInstance, FastifyRequest } from 'fastify';
+import { newEntityId } from '@keeco/ids';
+import {
+  CreatorError,
+  type CreatorActor,
+  type CreatorJob,
+  type CreatorRegistry,
+  type CreatorService
+} from '@keeco/creator-runtime';
+import type { SessionCreationView, SessionCreatorCommand } from '@keeco/contracts';
+
+export function publicCreation(job: CreatorJob): SessionCreationView {
+  return {
+    id: job.id,
+    command: job.command,
+    version: job.version,
+    state: job.state,
+    resumable:
+      job.state === 'cancelled' &&
+      !job.activeStep &&
+      (job.artifacts.length === 0 || job.artifacts.some((entry) => !entry.publication)),
+    ...(job.failure ? { failure: job.failure } : {}),
+    ...(job.repairs?.length
+      ? {
+          repairs: job.repairs.map(
+            ({
+              id,
+              artifactKey,
+              status,
+              instructionBefore,
+              instructionAfter,
+              hypothesis,
+              detail
+            }) => ({
+              id,
+              artifactKey,
+              status,
+              instructionBefore,
+              ...(instructionAfter ? { instructionAfter } : {}),
+              ...(hypothesis ? { hypothesis } : {}),
+              ...(detail ? { detail } : {})
+            })
+          )
+        }
+      : {}),
+    artifacts: job.artifacts.map((entry) => {
+      const generated =
+        entry.content ??
+        (entry.draft.kind === 'agent' || job.command === 'skill-creator'
+          ? job.input
+          : (Array.isArray(job.input['newSkills']) ? job.input['newSkills'] : []).find(
+              (skill: Record<string, unknown>) => `skill.${String(skill['key'])}` === entry.key
+            ));
+      return {
+        key: entry.key,
+        kind: entry.draft.kind,
+        entityId: entry.draft.entityId,
+        name: entry.draft.name,
+        summary: entry.draft.summary,
+        instruction: typeof generated?.['instruction'] === 'string' ? generated['instruction'] : '',
+        ...(Array.isArray(generated?.['references'])
+          ? { references: generated['references'] }
+          : {}),
+        dependencies: entry.dependencies,
+        tests: entry.examples.map((example, index) => ({
+          ...example,
+          ...entry.evidence?.results[index]
+        })),
+        ...(entry.publication
+          ? {
+              publication: {
+                revisionId: entry.publication.revisionId,
+                activated: entry.publication.activated
+              }
+            }
+          : {})
+      };
+    }),
+    ...(job.confirmation
+      ? {
+          confirmation: {
+            id: job.confirmation.id,
+            ...(job.confirmation.artifactKeys
+              ? { artifactKeys: job.confirmation.artifactKeys }
+              : {}),
+            digest: job.confirmation.digest,
+            expiresAt: job.confirmation.expiresAt,
+            accepted: Boolean(job.confirmation.decision),
+            ...(job.confirmation.decision?.source.text
+              ? { humanText: job.confirmation.decision.source.text }
+              : {})
+          }
+        }
+      : {})
+  };
+}
+
+/** Only exact standalone human phrases. Quoted, conditional or mixed text is
+ * ordinary conversation; no model interpretation can grant publication. */
+export function creatorHumanDecision(text: string): 'publish' | 'keep_draft' | null {
+  const value = text.trim().replace(/[。！!]+$/, '');
+  if (['确认发布', '发布吧', '确认', '确认发布到个人库'].includes(value)) return 'publish';
+  if (['先不发布', '仅保存草稿', '只保存草稿', '继续修改'].includes(value)) return 'keep_draft';
+  return null;
+}
+
+export function registerSessionCreatorRoutes(
+  app: FastifyInstance,
+  options: {
+    registry: CreatorRegistry;
+    additionalCommands?: () => SessionCreatorCommand[];
+    service: CreatorService;
+    resolveActor(request: FastifyRequest): { tenantId: string; userId: string } | null;
+    authorizeCommands(actor: { tenantId: string; userId: string }): Promise<void>;
+    /** Includes questions, tool approvals and other host interaction types. */
+    hasOtherInteraction(actor: CreatorActor): Promise<boolean>;
+  }
+) {
+  const actorOf = (request: FastifyRequest): CreatorActor => {
+    const actor = options.resolveActor(request);
+    if (!actor) throw new CreatorError('creator_unauthorized');
+    const params = z.object({ sessionId: z.string().uuid() }).parse(request.params);
+    return { ...actor, sessionId: params.sessionId };
+  };
+  const run = async (reply: import('fastify').FastifyReply, work: () => Promise<unknown>) => {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof z.ZodError)
+        return reply.code(400).send({ error: { code: 'invalid_request' } });
+      const code = error instanceof CreatorError ? error.code : 'creator_operation_failed';
+      return reply
+        .code(code === 'creator_unauthorized' ? 401 : code === 'creator_not_found' ? 404 : 409)
+        .send({
+          error: { code, message: error instanceof Error ? error.message : '创建操作未完成' }
+        });
+    }
+  };
+  app.get('/api/v1/session-commands', (request, reply) =>
+    run(reply, async () => {
+      const actor = options.resolveActor(request);
+      if (!actor) throw new CreatorError('creator_unauthorized');
+      await options.authorizeCommands(actor);
+      return {
+        commands: [
+          ...options.registry.commands().map((command) => ({
+            id: command.name,
+            command: `/${command.name}`,
+            nameZh: command.title,
+            nameEn: command.titleEn ?? command.name,
+            name: command.title,
+            description: command.description
+          })),
+          ...(options.additionalCommands?.() ?? [])
+        ]
+      };
+    })
+  );
+  const base = '/api/v1/sessions/:sessionId/creations';
+  app.get(base, (request, reply) =>
+    run(reply, async () => ({
+      creations: (await options.service.list(actorOf(request))).map(publicCreation)
+    }))
+  );
+  const decision = z.strictObject({
+    confirmationId: z.string().uuid(),
+    digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+    decision: z.enum(['publish', 'keep_draft'])
+  });
+  app.post(`${base}/:jobId/prepare`, (request, reply) =>
+    run(reply, async () => {
+      const actor = actorOf(request);
+      const { jobId } = z.object({ jobId: z.string().uuid() }).parse(request.params);
+      const input = z
+        .strictObject({
+          expectedVersion: z.number().int().nonnegative(),
+          artifactKeys: z.array(z.string().min(1).max(200)).min(1).max(100).optional()
+        })
+        .parse(request.body);
+      return {
+        creation: publicCreation(
+          await options.service.prepare(actor, jobId, input.expectedVersion, input.artifactKeys)
+        )
+      };
+    })
+  );
+  app.post(`${base}/:jobId/decision`, (request, reply) =>
+    run(reply, async () => {
+      const actor = actorOf(request);
+      const { jobId } = z.object({ jobId: z.string().uuid() }).parse(request.params);
+      const input = decision.parse(request.body);
+      return {
+        creation: publicCreation(
+          await options.service.decide(actor, {
+            ...input,
+            jobId,
+            source: { kind: 'button', id: newEntityId() }
+          })
+        )
+      };
+    })
+  );
+  // The composer supplies the exact displayed target and digest. The server
+  // independently refuses ambiguity, other pending interactions and stale cards.
+  app.post(`${base}/:jobId/human-decision`, (request, reply) =>
+    run(reply, async () => {
+      const actor = actorOf(request);
+      const { jobId } = z.object({ jobId: z.string().uuid() }).parse(request.params);
+      const input = decision
+        .omit({ decision: true })
+        .extend({ text: z.string().min(1).max(100) })
+        .parse(request.body);
+      const action = creatorHumanDecision(input.text);
+      if (!action) throw new CreatorError('creator_explicit_decision_required');
+      const jobs = await options.service.list(actor);
+      const pending = jobs.filter((job) =>
+        ['awaiting_confirmation', 'partial', 'publishing'].includes(job.state)
+      );
+      if (
+        pending.length !== 1 ||
+        pending[0]!.id !== jobId ||
+        (await options.hasOtherInteraction(actor))
+      )
+        throw new CreatorError('creator_decision_ambiguous');
+      return {
+        creation: publicCreation(
+          await options.service.decide(actor, {
+            jobId,
+            confirmationId: input.confirmationId,
+            digest: input.digest,
+            decision: action,
+            source: { kind: 'human_input', id: newEntityId(), text: input.text }
+          })
+        )
+      };
+    })
+  );
+  app.post(`${base}/:jobId/cancel`, (request, reply) =>
+    run(reply, async () => {
+      const actor = actorOf(request);
+      const { jobId } = z.object({ jobId: z.string().uuid() }).parse(request.params);
+      const input = z
+        .strictObject({ text: z.string().max(100).optional() })
+        .parse(request.body ?? {});
+      if (input.text !== undefined) {
+        if (!['取消', '取消创建', '停止创建'].includes(input.text.trim().replace(/[。！!]+$/, '')))
+          throw new CreatorError('creator_explicit_decision_required');
+        const active = (await options.service.list(actor)).filter(
+          (job) => !['published', 'cancelled'].includes(job.state)
+        );
+        if (
+          active.length !== 1 ||
+          active[0]!.id !== jobId ||
+          (await options.hasOtherInteraction(actor))
+        )
+          throw new CreatorError('creator_decision_ambiguous');
+      }
+      return {
+        creation: publicCreation(
+          await options.service.cancel(actor, jobId, {
+            kind: input.text === undefined ? 'button' : 'human_input',
+            id: newEntityId(),
+            ...(input.text === undefined ? {} : { text: input.text })
+          })
+        )
+      };
+    })
+  );
+  app.post(`${base}/:jobId/resume`, (request, reply) =>
+    run(reply, async () => {
+      const actor = actorOf(request);
+      const { jobId } = z.object({ jobId: z.string().uuid() }).parse(request.params);
+      const input = z
+        .strictObject({
+          expectedVersion: z.number().int().nonnegative(),
+          text: z.string().max(100).optional()
+        })
+        .parse(request.body);
+      if (input.text !== undefined) {
+        if (!['继续创建', '恢复创建'].includes(input.text.trim().replace(/[。！!]+$/, '')))
+          throw new CreatorError('creator_explicit_decision_required');
+        const pending = (await options.service.list(actor)).filter(
+          (job) => publicCreation(job).resumable
+        );
+        if (
+          pending.length !== 1 ||
+          pending[0]!.id !== jobId ||
+          (await options.hasOtherInteraction(actor))
+        )
+          throw new CreatorError('creator_decision_ambiguous');
+      }
+      return {
+        creation: publicCreation(
+          await options.service.resume(actor, jobId, input.expectedVersion, {
+            kind: input.text === undefined ? 'button' : 'human_input',
+            id: newEntityId(),
+            ...(input.text === undefined ? {} : { text: input.text })
+          })
+        )
+      };
+    })
+  );
+}

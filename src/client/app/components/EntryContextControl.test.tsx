@@ -38,7 +38,7 @@ it('selects an authorized source from the entry', async () => {
   });
   render(<Control />);
   await waitFor(() => expect(mocks.list).toHaveBeenCalled());
-  fireEvent.mouseDown(screen.getByRole('combobox', { name: '事项与协作上下文' }));
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '事项与会话上下文' }));
   fireEvent.click(await screen.findByText('温升排查'));
   expect(mocks.changed).toHaveBeenLastCalledWith([
     expect.objectContaining({ id: 'm1', kind: 'matter' })

@@ -143,6 +143,13 @@ html[data-system-style]
       .ant-select input,
       .ant-picker input,
       .ant-input-number-input,
+      .tlaic-advanced-settings-search input,
+      .market-widget-search input,
+      .sess-history-search input,
+      .applications-window-search input,
+      .os-search-input-row input,
+      .tlaic-appearance-color-hex input,
+      .office-zoom-control input,
       .agent-composer__input
     )
   ) {

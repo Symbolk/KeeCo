@@ -195,7 +195,7 @@ describe('application routes', () => {
 
   it.each([
     ['/profile/models', '/profile'],
-    ['/profile/channels', '/settings?section=channels'],
+    ['/profile/channels', '/settings'],
     ['/profile/security', '/settings?section=account'],
     ['/profile/notifications', '/notifications']
   ])('keeps a compatible redirect for retired personal-center route %s', (path, target) => {

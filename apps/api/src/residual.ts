@@ -150,7 +150,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     return reply.send({
       context: [],
       scene: 'general',
-      reason: '关联事项识别尚未迁移；独立发起协作。'
+      reason: '暂不支持自动关联事项，将在新会话中处理本次需求。'
     });
   };
   app.post('/api/v1/entry/resolve', resolveEntry);

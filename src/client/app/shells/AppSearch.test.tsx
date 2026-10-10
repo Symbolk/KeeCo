@@ -178,7 +178,7 @@ describe('AppSearch', () => {
       target: { value: '周报' }
     });
 
-    expect(screen.getByText('登录后搜索协作与集市内容')).toBeTruthy();
+    expect(screen.getByText('登录后搜索会话与应用商店内容')).toBeTruthy();
     expect(screen.queryByText('周报助手')).toBeNull();
     expect(sharedMock.useSessions).toHaveBeenLastCalledWith(
       expect.objectContaining({ queryKey: ['sessions', 'app-search'], enabled: false })

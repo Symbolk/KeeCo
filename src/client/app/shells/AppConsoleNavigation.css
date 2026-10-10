@@ -898,9 +898,9 @@
 
 .self-theme:not(:has(.admin-console-shell))
   :where(
-    .ant-input:focus,
-    .ant-input-focused,
-    .ant-input-affix-wrapper-focused,
+    .ant-input:focus:not(.ant-input-affix-wrapper .ant-input),
+    .ant-input-focused:not(.ant-input-affix-wrapper .ant-input),
+    .ant-input-affix-wrapper-focused:not(.tm-search-input-field),
     .ant-select-focused:not(.ant-select-disabled) .ant-select-selector
   ) {
   border-color: var(--app-primary) !important;

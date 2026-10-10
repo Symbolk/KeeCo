@@ -87,7 +87,7 @@ export const applicationCatalog = {
   },
   settings: {
     name: '系统设置',
-    description: '管理外观、协作与账号设置',
+    description: '管理外观、任务偏好、语音与账号设置',
     icon: Settings2,
     href: '/settings'
   },

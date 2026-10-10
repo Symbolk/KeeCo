@@ -12,6 +12,18 @@ import { join, relative, sep } from 'node:path';
 
 const ARCHIVE_HEADER = 'keeco-trusted-code/v1\0';
 
+/** Package groups contain workspaces, but are not themselves loadable packages. */
+async function packagePaths(root: string, directory = 'packages'): Promise<string[]> {
+  const result: string[] = [];
+  for (const entry of await readdir(join(root, directory), { withFileTypes: true })) {
+    if (!entry.isDirectory() || ['node_modules', 'dist', 'src'].includes(entry.name)) continue;
+    const path = join(directory, entry.name);
+    if (existsSync(join(root, path, 'package.json'))) result.push(path);
+    else result.push(...(await packagePaths(root, path)));
+  }
+  return result;
+}
+
 async function filesUnder(root: string, directory: string): Promise<string[]> {
   const entries = await readdir(join(root, directory), { withFileTypes: true });
   const files: string[] = [];
@@ -113,18 +125,15 @@ export interface StrippedCodePackage {
  * not a loadable package and refuses (R07.4).
  */
 export function stripCodeArchivePackage(files: readonly DecodedCodeFile[]): StrippedCodePackage {
-  const prefixes = new Set(
-    files.map((file) => {
-      const segments = file.path.split('/');
-      return segments.length < 2 || segments[0] !== 'packages'
-        ? ''
-        : `${segments[0]}/${segments[1]}`;
-    })
-  );
-  if (prefixes.size !== 1) throw new Error('Code archive does not hold exactly one package');
-  const prefix = [...prefixes][0]!;
-  if (prefix === '')
-    throw new Error(`Code archive paths are not package-rooted: ${files[0]!.path}`);
+  if (!files.length || files.some((file) => !file.path.startsWith('packages/')))
+    throw new Error('Code archive paths are not package-rooted');
+  const manifests = files
+    .filter((file) => /^packages\/(?:[a-z0-9-]+\/)+package\.json$/.test(file.path))
+    .sort((a, b) => a.path.length - b.path.length);
+  const prefix = manifests[0]?.path.slice(0, -'/package.json'.length);
+  if (!prefix) throw new Error('Code archive package has no package.json');
+  if (files.some((file) => !file.path.startsWith(prefix + '/')))
+    throw new Error('Code archive does not hold exactly one package');
   const stripped = files.map((file) => ({
     path: file.path.slice(prefix.length + 1),
     bytes: file.bytes
@@ -171,12 +180,9 @@ export async function firstPartyCodeFor(
   name: string
 ): Promise<Omit<FirstPartyCode, 'name'>> {
   if (name === '@keeco/foundation' || name === '@keeco/execution-binding') {
-    const packages = await readdir(join(root, 'packages'), { withFileTypes: true });
     const paths = ['package-lock.json', 'apps/api/package.json'];
     paths.push(...(await filesUnder(root, 'apps/api/dist')));
-    for (const entry of packages) {
-      if (!entry.isDirectory()) continue;
-      const packagePath = `packages/${entry.name}`;
+    for (const packagePath of await packagePaths(root)) {
       paths.push(`${packagePath}/package.json`);
       if (existsSync(join(root, packagePath, 'dist')))
         paths.push(...(await filesUnder(root, `${packagePath}/dist`)));
@@ -189,7 +195,16 @@ export async function firstPartyCodeFor(
   }
   const match = /^@keeco\/([a-z0-9-]+)(?:\/[a-z0-9-]+)?$/.exec(name);
   if (!match) throw new Error(`No trusted first-party code source for ${name}`);
-  const packagePath = `packages/${match[1]}`;
+  const candidates: string[] = [];
+  for (const path of await packagePaths(root)) {
+    const manifest = JSON.parse(
+      await readFile(join(root, path, 'package.json'), 'utf8')
+    ) as PackageManifest;
+    if (manifest.name === `@keeco/${match[1]}`) candidates.push(path);
+  }
+  if (candidates.length !== 1)
+    throw new Error(`Trusted package identity is missing or ambiguous for ${name}`);
+  const packagePath = candidates[0]!;
   const manifest = JSON.parse(
     await readFile(join(root, packagePath, 'package.json'), 'utf8')
   ) as PackageManifest;

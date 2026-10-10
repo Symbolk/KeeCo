@@ -9,11 +9,11 @@ import { ApplicationGlyph, type DesktopApplication } from './applications';
 import './MinimizedApplicationCard.css';
 
 const settingsPages: Record<string, string> = {
-  home: '设置主页',
-  overview: '设置主页',
   appearance: '外观',
-  collaboration: '协作',
-  channels: '渠道绑定',
+  collaboration: '任务偏好',
+  preferences: '任务偏好',
+  voice: '语音输入',
+  advanced: '高级设置',
   account: '账号与安全',
   about: '关于'
 };
@@ -42,7 +42,8 @@ export function MinimizedApplicationCard({
     );
   const settingsPage =
     application.id === 'settings'
-      ? settingsPages[new URLSearchParams(location.search).get('section') ?? 'home']
+      ? (settingsPages[new URLSearchParams(location.search).get('section') ?? 'appearance'] ??
+        '外观')
       : undefined;
   const controls = (
     <WindowControls

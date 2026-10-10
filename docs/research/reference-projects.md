@@ -55,6 +55,13 @@
 
 ## 使用方式
 
+### AKO4ALL：Agentic Agent / Skill Optimization（已排入当前目标）
+
+- 用户指定仓库：[TongmingLAIC/AKO4ALL](https://github.com/TongmingLAIC/AKO4ALL)。
+- 2026-10-10 固定阅读提交 `bbd0e1cf1ce2fb19d4322a932680f4c3d175d80e`；定位为 Agentic GPU kernel 优化协议及评测脚本。读取 SKILL.md、bench-wrapper.sh、bench/kernelbench/bench.py、日志模板和许可，未运行 GPU 实验。
+- [源码机制与两类优化插件设计](2026-10-10-ako-development-runtime.md)：建议复用 KeeCo 既有技能优化评测服务，Skill 优先、Agent 后续扩展，两个策略包放入 development-runtime。已完成研究与设计，插件实施和优化收益验证尚未完成。
+- 任务范围与交付门槛：[AKO 优化阶段任务](../plans/2026-10-10-agentic-optimization-ako-intake.md)。不将 kernel 的性能结果推定为 Agent/Skill 优化收益。
+
 统一入口的补充对照包括 DeerFlow、PilotDeck、OpenClaw 与 OpenHands Software Agent SDK；固定版本、实际阅读文件和采用边界见 [项目与统一 Chat / Work / Coding 设计](../plans/2026-10-09-project-unified-entry-design.md)。项目、会话和执行环境分别建模；参考通用工作流并不表示复制另一套 Agent 引擎。
 
 比较需求与具体源码责任，引用可定位的实现。维护研究时补充检出版本、验证范围及差异；参考项目的界面、宣传能力、测试结果不能直接作为 KeeCo 已完成能力的证据。

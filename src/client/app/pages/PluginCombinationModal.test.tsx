@@ -185,7 +185,7 @@ it('shows every available plugin in direct collaboration without Agent selection
     expect(screen.queryByText('已安装的 Cordis 插件按需接入协作')).toBeNull();
     expect(screen.queryByText(/这里展示当前可用于直接协作/)).toBeNull();
     expect(screen.queryByText('已安装插件由协作运行时按需调用')).toBeNull();
-    fireEvent.change(screen.getByRole('searchbox', { name: '搜索已安装协作插件' }), {
+    fireEvent.change(screen.getByRole('searchbox', { name: '搜索已安装的会话插件' }), {
       target: { value: '没有匹配' }
     });
     expect(screen.getByText('没有找到匹配的已安装插件')).toBeTruthy();
@@ -214,12 +214,12 @@ it('uses the shared browse controls for filtering and layout in direct collabora
       />
     </AntApp>
   );
-  const filters = within(screen.getByRole('listbox', { name: '已安装协作插件筛选' }));
+  const filters = within(screen.getByRole('listbox', { name: '已安装的会话插件筛选' }));
   fireEvent.click(filters.getByRole('option', { name: '可配置 0' }));
   expect(screen.getByText('没有找到匹配的已安装插件')).toBeTruthy();
   fireEvent.click(filters.getByRole('option', { name: '全部插件 16' }));
   fireEvent.click(
-    within(screen.getByRole('group', { name: '已安装协作插件展示方式' })).getByRole('button', {
+    within(screen.getByRole('group', { name: '已安装的会话插件展示方式' })).getByRole('button', {
       name: '网格'
     })
   );
@@ -243,7 +243,7 @@ it('does not claim plugins are available when the live catalog projection is abs
         />
       </AntApp>
     );
-    expect(screen.getByText(/安装并启用插件后会显示在这里/)).toBeTruthy();
+    expect(screen.getByText(/安装并启用后会显示在这里/)).toBeTruthy();
     expect(screen.queryByText('KeeCo Office')).toBeNull();
   } finally {
     catalogItems.push(...previous);
@@ -263,14 +263,14 @@ describe('PluginCombinationModal market', () => {
         />
       </AntApp>
     );
-    fireEvent.change(screen.getByRole('combobox', { name: '协作插件目录排序' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: '会话插件目录排序' }), {
       target: { value: 'name' }
     });
     const rows = document.querySelectorAll('.plugin-combination-catalog-row');
     expect(rows[0]?.textContent).toContain('插件 1');
     expect(rows[1]?.textContent).toContain('插件 10');
     fireEvent.click(
-      within(screen.getByRole('group', { name: '协作插件目录展示方式' })).getByRole('button', {
+      within(screen.getByRole('group', { name: '会话插件目录展示方式' })).getByRole('button', {
         name: '网格'
       })
     );
@@ -401,7 +401,7 @@ describe('PluginCombinationModal market', () => {
       </AntApp>
     );
 
-    expect(screen.queryByText('协作共用插件')).toBeNull();
+    expect(screen.queryByText('会话共用插件')).toBeNull();
     expect(screen.getByRole('option', { name: '已选 1' })).toBeTruthy();
     expect(screen.getByText('插件 1')).toBeTruthy();
     expect(screen.getByRole('option', { name: '全部插件 16' })).toBeTruthy();

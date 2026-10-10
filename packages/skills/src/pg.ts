@@ -189,26 +189,40 @@ export class PgSkillStore implements SkillStore {
     return result.rows.map(toSkill);
   }
 
-  async putDraft(record: SkillDraftRecord): Promise<void> {
-    await this.pool.query(
+  async putDraft(record: SkillDraftRecord, expectedContentDigest?: string | null): Promise<void> {
+    const values = [
+      record.tenantId,
+      record.skillId,
+      record.ownerUserId,
+      record.sourceRef,
+      record.sourceDigest,
+      record.content,
+      record.contentDigest,
+      record.updatedAt
+    ];
+    if (typeof expectedContentDigest === 'string') {
+      const changed = await this.pool.query(
+        `UPDATE skill_drafts SET source_ref=$4,source_digest=$5,content=$6,content_digest=$7,updated_at=$8
+         WHERE tenant_id=$1 AND skill_id=$2 AND owner_user_id=$3
+           AND (content_digest=$9 OR content_digest=$7)`,
+        [...values, expectedContentDigest]
+      );
+      if (!changed.rowCount)
+        throw new SkillError('skill_conflict', 'Skill draft changed before this save');
+      return;
+    }
+    const changed = await this.pool.query(
       `INSERT INTO skill_drafts (tenant_id, skill_id, owner_user_id, source_ref, source_digest,
          content, content_digest, updated_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
        ON CONFLICT (tenant_id, skill_id, owner_user_id) DO UPDATE
          SET source_ref=EXCLUDED.source_ref,
              source_digest=EXCLUDED.source_digest, content=EXCLUDED.content,
-             content_digest=EXCLUDED.content_digest, updated_at=EXCLUDED.updated_at`,
-      [
-        record.tenantId,
-        record.skillId,
-        record.ownerUserId,
-        record.sourceRef,
-        record.sourceDigest,
-        record.content,
-        record.contentDigest,
-        record.updatedAt
-      ]
+             content_digest=EXCLUDED.content_digest, updated_at=EXCLUDED.updated_at
+       ${expectedContentDigest === null ? 'WHERE skill_drafts.content_digest=EXCLUDED.content_digest' : ''}`,
+      values
     );
+    if (!changed.rowCount) throw new SkillError('skill_conflict', 'Skill draft already exists');
   }
 
   async getDraft(
@@ -262,11 +276,31 @@ export class PgSkillStore implements SkillStore {
     ) => Omit<SkillRevisionRecord, 'revisionNumber' | 'tenantId' | 'skillId'>;
     skipIfLatestDigest?: string;
     expectedLatestRevisionId?: string | null;
+    expectedDraft?: {
+      ownerUserId: string;
+      contentDigest: string;
+      name: string;
+      description: string;
+    };
   }): Promise<{ revision: SkillRevisionRecord; action: 'created' | 'skipped' }> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
       const skill = await this.lockedSkill(client, input.tenantId, input.skillId);
+      if (input.expectedDraft) {
+        const expected = input.expectedDraft;
+        const draft = await client.query<{ content_digest: string }>(
+          'SELECT content_digest FROM skill_drafts WHERE tenant_id=$1 AND skill_id=$2 AND owner_user_id=$3 FOR UPDATE',
+          [input.tenantId, input.skillId, expected.ownerUserId]
+        );
+        if (
+          draft.rows[0]?.content_digest !== expected.contentDigest ||
+          skill.createdBy !== expected.ownerUserId ||
+          skill.name !== expected.name ||
+          skill.description !== expected.description
+        )
+          throw new SkillError('skill_conflict', 'Confirmed Skill draft changed');
+      }
       if (skill.status !== 'active') {
         throw new SkillError('skill_archived', 'archived skills accept no new revisions');
       }

@@ -325,6 +325,7 @@ function renderWithProps(
     showStart?: boolean;
     scope?: SessionDraftScope;
     agentId?: string;
+    commands?: import('@keeco/contracts').SessionCreatorCommand[];
     prefill?: {
       text: string;
       key: string | number;
@@ -345,6 +346,7 @@ function renderWithProps(
           onSubmitted={props.onSubmitted}
           projectContext={props.projectContext}
           {...(props.agentId ? { agentId: props.agentId } : {})}
+          {...(props.commands ? { commands: props.commands } : {})}
           {...(props.prefill ? { prefill: props.prefill } : {})}
         />
       </MemoryRouter>
@@ -363,6 +365,7 @@ function renderWithProps(
               onSubmitted={next.onSubmitted}
               projectContext={next.projectContext}
               {...(next.agentId ? { agentId: next.agentId } : {})}
+              {...(next.commands ? { commands: next.commands } : {})}
               {...(next.prefill ? { prefill: next.prefill } : {})}
             />
           </MemoryRouter>
@@ -867,6 +870,34 @@ describe('unified session composer', () => {
       kind: 'advance',
       skills: [{ skillId: 'skl_hub01', revisionId: 'srev_a' }]
     });
+  });
+
+  it('queues a registered Creator command as a new turn even in immediate append mode', async () => {
+    const submit = okSubmit();
+    renderWithProps(hookWith(submit, { liveRun: { id: 'run-live-1' } }), {
+      agentId: 'previously-published-agent',
+      commands: [
+        {
+          id: 'agent-creator',
+          command: '/agent-creator',
+          nameZh: '创建智能体',
+          nameEn: 'Agent Creator',
+          name: '创建智能体',
+          description: '在会话内创建'
+        }
+      ]
+    });
+    act(() => setMessageAppendMode('immediate', 'user'));
+    fireEvent.change(screen.getByLabelText('message'), {
+      target: { value: '/agent-creator 创建分析助手' }
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(1));
+    expect(submit.mock.calls[0]![0]).toMatchObject({
+      kind: 'advance',
+      text: '/agent-creator 创建分析助手'
+    });
+    expect(submit.mock.calls[0]![0]).not.toHaveProperty('agentId');
   });
 
   it('pins the in-session runtime mode, persists it, and clears it on reset', async () => {

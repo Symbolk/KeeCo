@@ -158,7 +158,7 @@ describe('CollaborationExecutionFeedback', () => {
     expect(screen.getByLabelText('执行遇到问题').textContent).toContain(
       '所选插件暂时无法用于执行。'
     );
-    expect(screen.queryByRole('region', { name: '协作回复' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '助手回复' })).toBeNull();
     expect(screen.queryByText('工具调用')).toBeNull();
   });
 
@@ -277,7 +277,7 @@ describe('CollaborationExecutionFeedback', () => {
       'KeeCo Office：阅读，目标不存在'
     );
     expect(screen.queryByText('private provider diagnostics')).toBeNull();
-    expect(screen.queryByRole('region', { name: '协作回复' })).toBeNull();
+    expect(screen.queryByRole('region', { name: '助手回复' })).toBeNull();
     expect(screen.queryByRole('button', { name: '查看执行记录' })).toBeNull();
     expect(screen.queryByRole('button', { name: /轨迹/ })).toBeNull();
     rerender(<CollaborationExecutionFeedback run={value} hasResult />);

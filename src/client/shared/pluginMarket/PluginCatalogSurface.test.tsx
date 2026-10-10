@@ -268,7 +268,7 @@ describe('PluginCatalogSurface', () => {
     fireEvent.click(within(card as HTMLElement).getAllByRole('button', { name: '查看详情' })[0]);
 
     expect(await screen.findByText('装配时机')).toBeTruthy();
-    expect(screen.getByText('协作中可插拔')).toBeTruthy();
+    expect(screen.getByText('运行时可调整')).toBeTruthy();
     expect(api.getOffer).toHaveBeenCalled();
   });
 

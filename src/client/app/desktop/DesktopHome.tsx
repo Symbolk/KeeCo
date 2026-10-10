@@ -350,8 +350,10 @@ export default function DesktopHome({
   const account = (
     <button
       className="os-account"
-      aria-label={signedIn ? '我的账户' : '登录 KeeCo'}
-      onClick={() => (signedIn ? navigate('/settings?section=account') : requestLogin('manual'))}
+      aria-label={signedIn ? '个人中心' : '登录 KeeCo'}
+      onClick={() =>
+        signedIn ? navigate(applicationCatalog.profile.href) : requestLogin('manual')
+      }
     >
       {signedIn ? user?.name?.slice(0, 2) || '我' : '登录'}
     </button>
@@ -405,8 +407,10 @@ export default function DesktopHome({
   );
   const dockAccount = (
     <button
-      aria-label={signedIn ? '我的账户' : '登录 KeeCo'}
-      onClick={() => (signedIn ? navigate('/settings?section=account') : requestLogin('manual'))}
+      aria-label={signedIn ? '个人中心' : '登录 KeeCo'}
+      onClick={() =>
+        signedIn ? navigate(applicationCatalog.profile.href) : requestLogin('manual')
+      }
     >
       <SharedApplicationGlyph icon={applicationCatalog.profile.icon} size={24} />
       <span>{signedIn ? applicationCatalog.profile.name : '未登录'}</span>

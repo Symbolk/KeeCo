@@ -103,7 +103,7 @@ const contracts: ContractCase[] = [
     url: '/api/self/v1/entry/resolve',
     status: 200,
     payload: { goal: 'Start independently', requestKey: 'entry-contract', modelPreference: 'auto' },
-    body: { context: [], scene: 'general', reason: '关联事项识别尚未迁移；独立发起协作。' }
+    body: { context: [], scene: 'general', reason: '暂不支持自动关联事项，将在新会话中处理本次需求。' }
   },
   {
     method: 'POST',
@@ -114,7 +114,7 @@ const contracts: ContractCase[] = [
       requestKey: 'entry-canonical',
       modelPreference: 'auto'
     },
-    body: { context: [], scene: 'general', reason: '关联事项识别尚未迁移；独立发起协作。' }
+    body: { context: [], scene: 'general', reason: '暂不支持自动关联事项，将在新会话中处理本次需求。' }
   },
   // external identities + maas mirrors
   { method: 'GET', url: '/api/self/v1/external-identities', status: 200, body: { data: [] } },

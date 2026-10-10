@@ -45,7 +45,7 @@ vi.mock('./MatterDetails', () => ({
             )
           }
         >
-          继续协作
+          继续处理
         </button>
       </>
     );
@@ -171,7 +171,7 @@ it('opens a direct detail URL without requiring a current collaboration', () => 
 
 it('takes a standalone matter into its conversation with the working matter already selected', () => {
   page('/matter?matterId=matter-shared');
-  fireEvent.click(screen.getByRole('button', { name: '继续协作' }));
+  fireEvent.click(screen.getByRole('button', { name: '继续处理' }));
   expect(screen.getByLabelText('当前地址').textContent).toBe('/session/existing-collaboration');
   expect(
     readWorkingMatterSelection(workingMatterSelectionKey('owner', 'existing-collaboration'))

@@ -211,7 +211,7 @@ export class CollaborationRuntimeChannel {
       const timer = globalThis.setTimeout(() => {
         this.pending.delete(id);
         reject(
-          new ApiError(504, '协作运行通道命令超时', {
+          new ApiError(504, '任务运行请求超时', {
             code: 'collaboration_runtime_timeout',
             retryable: true
           })
@@ -225,7 +225,7 @@ export class CollaborationRuntimeChannel {
         globalThis.clearTimeout(timer);
         this.pending.delete(id);
         reject(
-          new ApiError(0, '协作请求结果尚未确认，请重试核对', {
+          new ApiError(0, '任务请求结果尚未确认，请重试核对', {
             code: 'collaboration_runtime_send_interrupted',
             retryable: true
           })
@@ -309,7 +309,7 @@ export class CollaborationRuntimeChannel {
       const abort = () => {
         cleanup();
         reject(
-          new ApiError(499, '协作运行等待已停止', { code: 'collaboration_runtime_cancelled' })
+          new ApiError(499, '已停止等待任务运行结果', { code: 'collaboration_runtime_cancelled' })
         );
       };
       const cleanup = () => {
@@ -383,10 +383,10 @@ export class CollaborationRuntimeChannel {
       socket.onmessage = (event) => this.receive(String(event.data));
       socket.onerror = () => {
         this.setStatus('disconnected');
-        reject(new ApiError(0, '无法连接协作运行通道'));
+        reject(new ApiError(0, '无法连接任务运行服务'));
       };
       socket.onclose = () => {
-        if (!opened) reject(new ApiError(0, '协作运行通道连接已关闭'));
+        if (!opened) reject(new ApiError(0, '任务运行连接已关闭'));
         if (this.socket !== socket) return;
         this.socket = undefined;
         this.connecting = undefined;
@@ -469,7 +469,7 @@ export class CollaborationRuntimeChannel {
       globalThis.clearTimeout(pending.timer);
       this.pending.delete(id);
       pending.reject(
-        new ApiError(503, '协作订阅连接已断开', {
+        new ApiError(503, '会话更新连接已断开', {
           code: 'collaboration_runtime_reconnecting',
           retryable: true
         })
@@ -502,7 +502,7 @@ export class CollaborationRuntimeChannel {
         pending.reject(
           new ApiError(
             payload.retryable ? 503 : 409,
-            String(payload.message ?? '协作命令被拒绝'),
+            String(payload.message ?? '任务操作被拒绝'),
             payload
           )
         );
@@ -1031,7 +1031,7 @@ export class CollaborationRuntimeChannel {
     } catch {
       this.subscribed.delete(collaborationId);
       if (this.handlers.has(collaborationId)) this.scheduleSubscriptionRetry(collaborationId);
-      throw new ApiError(503, '协作实时订阅暂不可用', {
+      throw new ApiError(503, '会话实时更新暂不可用', {
         code: 'collaboration_subscription_unavailable',
         retryable: true
       });
@@ -1110,7 +1110,7 @@ export async function startCollaborationRun(
   options: { signal?: AbortSignal } = {}
 ): Promise<CollaborationRunView> {
   const result = await submitCollaborationMessageCommand(body, handlers, options, 'run.start');
-  if ('inputId' in result) throw new ApiError(502, '协作通道未返回运行');
+  if ('inputId' in result) throw new ApiError(502, '任务服务未返回执行记录');
   return result;
 }
 
@@ -1121,7 +1121,7 @@ export async function draftEntryPlan(body: DraftEntryPlanRequest): Promise<Entry
   const ack = await channel.command('plan.draft', 'collaboration', payload, { collaborationId });
   const plan = parseEntryPlan(asRecord(ack.payload).plan);
   if (plan.content.collaborationId !== (collaborationId ?? ''))
-    throw new ApiError(502, '入口计划协作范围不匹配');
+    throw new ApiError(502, '入口计划与目标会话不匹配');
   return plan;
 }
 
@@ -1137,7 +1137,7 @@ export async function getEntryPlan(
     plan.ref.digest !== ref.digest ||
     plan.content.collaborationId !== (collaborationId ?? '')
   )
-    throw new ApiError(502, '入口计划版本或协作范围不匹配');
+    throw new ApiError(502, '入口计划版本或目标会话不匹配');
   return plan;
 }
 
@@ -1200,7 +1200,7 @@ async function submitCollaborationMessageCommand(
   if (result.inputId) return collaborationInputReceipt(result, acceptedCollaborationId);
   const runId = String(result.runId ?? '');
   if (!acceptedCollaborationId || !runId)
-    throw new ApiError(502, '协作通道未返回 Collaboration/Run 标识');
+    throw new ApiError(502, '任务服务未返回会话或执行记录标识');
   const snapshot = admittedRunFromAck(result, acceptedCollaborationId, runId);
   const admitted = snapshot ? channel.primeRun(snapshot) : undefined;
   // The user may stop while admission is in flight. Once its durable identity
@@ -1290,7 +1290,7 @@ function collaborationInputReceipt(
     !['pending', 'applied', 'promoted'].includes(status) ||
     !String(payload.sourceRunId ?? '')
   ) {
-    throw new ApiError(502, '协作通道未确认追加消息');
+    throw new ApiError(502, '会话服务未确认追加消息');
   }
   return {
     accepted: true,
@@ -1314,7 +1314,7 @@ export async function compactCollaborationContext(
   collaborationId: string
 ): Promise<CollaborationContextCompactionResult> {
   const canonical = collaborationId.trim();
-  if (!canonical) throw new ApiError(400, '缺少要压缩的协作标识');
+  if (!canonical) throw new ApiError(400, '缺少要整理上下文的会话标识');
   const ack = await channel.command(
     'context.compact',
     'collaboration',
@@ -1324,14 +1324,14 @@ export async function compactCollaborationContext(
   const payload = asRecord(ack.payload);
   const acceptedCollaborationId = String(payload.collaborationId ?? '');
   if (payload.accepted !== true || acceptedCollaborationId !== canonical) {
-    throw new ApiError(502, '协作通道未确认上下文压缩命令');
+    throw new ApiError(502, '会话服务未确认上下文整理请求');
   }
   const memoryStatus = String(payload.memoryStatus ?? '');
   if (
     memoryStatus &&
     !['pending', 'updated', 'unchanged', 'unavailable', 'failed'].includes(memoryStatus)
   ) {
-    throw new ApiError(502, '协作通道返回了无效的上下文压缩状态');
+    throw new ApiError(502, '会话服务返回了无效的上下文整理状态');
   }
   return {
     accepted: true,

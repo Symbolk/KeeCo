@@ -89,7 +89,7 @@ export function CollaborationWorkspaceRail({
     <aside
       ref={rail}
       className={`collaboration-workspace-rail${view === 'overview' ? ' is-overview' : ''}${resizing ? ' is-resizing' : ''}`}
-      aria-label="协作详情区"
+      aria-label="会话详情区"
       onKeyDown={(event) => {
         if (event.key === 'Escape' && !event.defaultPrevented) {
           event.preventDefault();
@@ -103,7 +103,7 @@ export function CollaborationWorkspaceRail({
           className="collaboration-workspace-resizer"
           role="separator"
           tabIndex={0}
-          aria-label="调整协作详情宽度"
+          aria-label="调整会话详情宽度"
           aria-orientation="vertical"
           aria-valuemin={280}
           aria-valuemax={size.max}
@@ -153,7 +153,7 @@ export function CollaborationWorkspaceRail({
       ) : null}
       <header className="collaboration-workspace-rail-heading">
         {view !== 'overview' ? (
-          <button type="button" onClick={onBack} aria-label="返回协作概览">
+          <button type="button" onClick={onBack} aria-label="返回会话概览">
             <ArrowLeft size={15} aria-hidden />
           </button>
         ) : null}
@@ -166,7 +166,7 @@ export function CollaborationWorkspaceRail({
         >
           {wide ? <Minimize2 size={14} aria-hidden /> : <Maximize2 size={14} aria-hidden />}
         </button>
-        <button ref={close} type="button" onClick={onClose} aria-label="收起协作详情">
+        <button ref={close} type="button" onClick={onClose} aria-label="收起会话详情">
           <X size={15} aria-hidden />
         </button>
       </header>

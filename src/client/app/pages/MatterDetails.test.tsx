@@ -159,7 +159,7 @@ it('continues from the matter with its current context without starting an execu
   };
   mocks.openCollaboration.mockResolvedValue(entry);
   render(page());
-  fireEvent.click(screen.getByRole('button', { name: '继续协作' }));
+  fireEvent.click(screen.getByRole('button', { name: '继续处理' }));
   await waitFor(() =>
     expect(mocks.continue).toHaveBeenCalledWith(entry, {
       matterId: 'matter-1',
@@ -173,11 +173,11 @@ it('continues from the matter with its current context without starting an execu
 it('keeps a failed entry visible and permits a retry without navigating', async () => {
   mocks.openCollaboration.mockRejectedValue(new Error('关联权限已撤销'));
   render(page());
-  fireEvent.click(screen.getByRole('button', { name: '继续协作' }));
+  fireEvent.click(screen.getByRole('button', { name: '继续处理' }));
   expect(await screen.findByText('关联权限已撤销')).toBeTruthy();
   expect(mocks.continue).not.toHaveBeenCalled();
   expect(screen.getByRole('heading', { name: '质量整改' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '继续协作' }));
+  fireEvent.click(screen.getByRole('button', { name: '继续处理' }));
   await waitFor(() => expect(mocks.openCollaboration).toHaveBeenCalledTimes(2));
 });
 
@@ -199,7 +199,7 @@ it('waits for the latest goal and coalesces rapid clicks', async () => {
   };
   mocks.openCollaboration.mockResolvedValue(entry);
   render(page());
-  const button = screen.getByRole('button', { name: '继续协作' });
+  const button = screen.getByRole('button', { name: '继续处理' });
   fireEvent.click(button);
   fireEvent.click(button);
   await waitFor(() => expect(mocks.goalBindings).toHaveBeenCalledOnce());

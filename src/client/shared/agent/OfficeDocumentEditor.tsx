@@ -265,6 +265,7 @@ interface Props extends OfficeSource {
   onDocumentReady?: (documentId: string) => void;
   onClose: () => void;
   docked?: boolean;
+  hideVersionInfo?: boolean;
   onSelection?: (selection?: OfficeSelection) => void;
   onRequestAgentEdit?: (
     selection: OfficeSelection,
@@ -329,6 +330,7 @@ export function OfficeDocumentEditor({
   onDocumentReady,
   onClose,
   docked,
+  hideVersionInfo = false,
   onSelection,
   onRequestAgentEdit,
   onRequestAgentEdits,
@@ -912,7 +914,7 @@ export function OfficeDocumentEditor({
           <strong title={document?.name ?? source.name}>{document?.name ?? source.name}</strong>
           <small>
             {meta}
-            {document ? ` · v${document.version}` : ''}
+            {document && !hideVersionInfo ? ` · v${document.version}` : ''}
             {dirty ? ' · 未保存' : ''}
             {awaitingRefresh ? ' · 已保存，待刷新' : ''}
           </small>
@@ -1033,7 +1035,7 @@ export function OfficeDocumentEditor({
               icon={<Save size={14} />}
             />
           ) : null}
-          {document ? (
+          {document && !externalProposalReview ? (
             <Button
               ref={historyButton}
               type="text"
@@ -1172,12 +1174,14 @@ export function OfficeDocumentEditor({
         <Alert
           type="warning"
           title={
-            staleFocusedSelection.version === document.version
-              ? `引用与当前 v${document.version} 的内容摘要不一致，未定位原位置。请重新载入并核对来源。`
-              : `引用来自 v${staleFocusedSelection.version}，当前文档为 v${document.version}；原位置可能已变化，未在当前版本定位。`
+            hideVersionInfo
+              ? '引用内容已变化，原位置可能已移动。请重新选择文档范围。'
+              : staleFocusedSelection.version === document.version
+                ? `引用与当前 v${document.version} 的内容摘要不一致，未定位原位置。请重新载入并核对来源。`
+                : `引用来自 v${staleFocusedSelection.version}，当前文档为 v${document.version}；原位置可能已变化，未在当前版本定位。`
           }
           action={
-            staleFocusedSelection.version < document.version ? (
+            !hideVersionInfo && staleFocusedSelection.version < document.version ? (
               <Button size="small" onClick={() => setHistoryDocumentId(document.documentId)}>
                 查看版本对比
               </Button>

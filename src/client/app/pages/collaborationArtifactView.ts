@@ -358,7 +358,7 @@ function toCollaborationArtifact({
     versionLabel: `v${version}`,
     updatedAt: item.updatedAt || createdAt,
     createdAt,
-    location: item.officeDocumentId ? '协作 / 成果 / 在线文档' : '协作 / 成果',
+    location: item.officeDocumentId ? '会话 / 成果 / 在线文档' : '会话 / 成果',
     source: item,
     matter,
     members,
@@ -428,7 +428,7 @@ function buildArtifactActivities({
   return [
     {
       id: 'recorded',
-      actor: producer || '协作',
+      actor: producer || '任务执行',
       text: `已记录成果 v${version}`,
       at: createdAt
     }
@@ -436,8 +436,8 @@ function buildArtifactActivities({
 }
 
 function defaultArtifactSummary(item: CollaborationReferenceItem): string {
-  if (item.officeDocumentId) return '协作中持续维护的工作文档';
-  if (item.kind === 'generated') return '协作过程中形成的工作成果';
+  if (item.officeDocumentId) return '在会话中持续编辑的文档';
+  if (item.kind === 'generated') return '任务执行过程中生成的成果';
   return item.title;
 }
 

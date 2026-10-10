@@ -914,8 +914,9 @@ describe('SessionTimeline', () => {
     );
     const row = screen.getByLabelText('交付');
     expect(row.getAttribute('data-status')).toBe('waiting');
-    expect(screen.getByText('交付 · 部分完成 · 1 项内容 · 2 个目标')).toBeTruthy();
-    expect(screen.getByText('文件 · 版本 3')).toBeTruthy();
+    expect(screen.getByText('交付 · 部分完成')).toBeTruthy();
+    expect(screen.getByText('文件')).toBeTruthy();
+    expect(screen.queryByText(/版本 3/)).toBeNull();
     expect(screen.queryByText(/res-1|d1d1d1/)).toBeNull();
     // Per-target outcomes are individual facts — never bulk-failed (B07).
     expect(screen.getByText('email · a@example.com · 已送达')).toBeTruthy();
@@ -939,7 +940,7 @@ describe('SessionTimeline', () => {
         onSurfaceApplied={vi.fn()}
       />
     );
-    expect(screen.getByText('交付 · 已确认，待发送 · 1 项内容 · 1 个目标')).toBeTruthy();
+    expect(screen.getByText('交付 · 已确认，待发送')).toBeTruthy();
     expect(screen.getByText('export · exports/q4 · 待发送')).toBeTruthy();
   });
 

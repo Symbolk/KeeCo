@@ -230,7 +230,7 @@ function workflowIssueReasonPresentation(
     case 'agent_required':
       return {
         ...common,
-        title: '还没有选择要协作的智能体',
+        title: '还没有选择要调用的智能体',
         guidance: '选择一个已发布、当前可用的智能体版本。'
       };
     case 'workflow_required':
@@ -341,7 +341,7 @@ function unresolvedDependencyPresentation(
     case 'AgentCall':
       return {
         ...common,
-        title: '还没有选择要协作的智能体',
+        title: '还没有选择要调用的智能体',
         guidance: '选择一个已发布、当前可用的智能体版本。'
       };
     case 'ArtifactExecution':

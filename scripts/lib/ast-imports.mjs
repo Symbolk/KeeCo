@@ -288,10 +288,11 @@ export function aliasResolve(specifier, fromFile, aliasConfigs) {
   return null;
 }
 
-/** Read workspace manifests (packages/*, apps/*, src/client) under root. */
+/** Read workspace manifests, including grouped packages under development-runtime. */
 export async function readWorkspaceMap(root) {
   const map = new Map();
-  for (const directory of ['packages', 'apps']) {
+  const directories = ['packages', 'apps'];
+  for (const directory of directories) {
     let entries;
     try {
       entries = await readdir(join(root, directory), { withFileTypes: true });
@@ -309,7 +310,13 @@ export async function readWorkspaceMap(root) {
           deps: Object.keys({ ...manifest.dependencies })
         });
       } catch {
-        // non-workspace directory; ignore
+        // Grouping directories have no package.json. Descend without treating
+        // source/build directories inside an actual package as workspaces.
+        if (
+          directory.startsWith('packages') &&
+          !['node_modules', 'dist', 'src'].includes(entry.name)
+        )
+          directories.push(`${directory}/${entry.name}`);
       }
     }
   }

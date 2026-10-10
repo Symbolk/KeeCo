@@ -24,6 +24,11 @@
   color: var(--app-muted, #77819c);
 }
 
+.applications-window-search:focus-within {
+  border-color: var(--app-primary, #7c3aed);
+  box-shadow: var(--app-focus-ring);
+}
+
 .applications-window-search input {
   flex: 1 1 auto;
   min-width: 0;

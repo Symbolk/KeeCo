@@ -145,7 +145,7 @@ export function DocumentCollaborationSync({
       })
       .catch((reason: unknown) => {
         if (active)
-          setError(reason instanceof Error ? reason.message : '文档协作记录加载失败，请重试。');
+          setError(reason instanceof Error ? reason.message : '文档修改记录加载失败，请重试。');
       });
     return () => {
       active = false;
@@ -156,13 +156,13 @@ export function DocumentCollaborationSync({
     if (!documentId) return Promise.resolve();
     const state = getState.current?.(documentId);
     if (!state || !ready || !baseline.current)
-      return Promise.reject(new Error('请先恢复文档协作记录。'));
+      return Promise.reject(new Error('请先恢复文档修改记录。'));
     writeDraft(state);
     const next = chain.current
       .catch(() => {})
       .then(async () => {
         if (!mounted.current || !baseline.current) throw new Error('文档已关闭。');
-        if (failedState.current) throw new Error('文档协作记录未保存，请重试。');
+        if (failedState.current) throw new Error('文档修改记录未保存，请重试。');
         if (JSON.stringify(state) === JSON.stringify(baseline.current.state)) return;
         setSaving(true);
         try {
@@ -211,7 +211,7 @@ export function DocumentCollaborationSync({
     <SyncContext.Provider value={{ ready, saveNow }}>
       {documentId && (!ready || saving || error) ? (
         <div className="sess-document-sync" role={error ? 'alert' : 'status'}>
-          {error || (saving ? '正在保存文档协作记录…' : '正在恢复文档协作记录…')}
+          {error || (saving ? '正在保存文档修改记录…' : '正在恢复文档修改记录…')}
           {error ? (
             <>
               <button type="button" onClick={() => setRetry((value) => value + 1)}>

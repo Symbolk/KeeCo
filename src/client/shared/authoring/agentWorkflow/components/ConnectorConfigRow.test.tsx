@@ -1,0 +1,72 @@
+import { useState } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { ConnectorConfigRow } from './ConnectorConfigRow';
+import { createInitialAgentSpec } from '../model/agentDraftFactory';
+
+const accountId = '019a1234-1234-7123-8123-123456789abc';
+vi.mock('@tlaic/shared/auth', () => ({
+  useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
+}));
+vi.mock('@tlaic/shared/api', () => ({
+  apiCommand: vi.fn(),
+  apiGet: async (url: string) =>
+    url.endsWith('/connectors')
+      ? {
+          connectors: [
+            {
+              connectorId: 'http-request',
+              title: 'HTTP Request',
+              operations: [{ id: 'get', title: '读取' }]
+            }
+          ]
+        }
+      : {
+          authorizations: [
+            {
+              authorizationId: accountId,
+              connectorId: 'http-request',
+              accountLabel: '研究资料',
+              status: 'revoked',
+              grantedOperations: ['get']
+            }
+          ]
+        }
+}));
+afterEach(cleanup);
+
+it('shows a revoked binding and removes only its reference from the draft', async () => {
+  const initial = {
+    ...createInitialAgentSpec({
+      key: 'review',
+      name: 'Review',
+      goal: 'Review references',
+      sandbox: false
+    }),
+    connectorBindings: [
+      { connectorId: 'http-request', authorizationId: accountId, operations: ['get'] }
+    ]
+  };
+  function Editor() {
+    const [spec, setSpec] = useState(initial);
+    return (
+      <>
+        <ConnectorConfigRow spec={spec} onChange={(next) => setSpec(next as typeof initial)} />
+        <output data-testid="draft">{JSON.stringify(spec)}</output>
+      </>
+    );
+  }
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <Editor />
+    </QueryClientProvider>
+  );
+  expect(await screen.findByText('授权已失效，请重新选择')).toBeTruthy();
+  expect(screen.getByText(/研究资料/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '移除连接器 http-request' }));
+  expect(JSON.parse(screen.getByTestId('draft').textContent!).connectorBindings).toBeUndefined();
+  expect(JSON.parse(screen.getByTestId('draft').textContent!).metadata.name).toBe('Review');
+});

@@ -51,6 +51,21 @@ describe('Agent debug Session adapter', () => {
     expect(props).not.toHaveProperty('systemPrompt');
     expect(change).not.toHaveBeenCalled();
   });
+  it('forwards the unsaved workflow choice and an explicit removal', () => {
+    const { rerender } = render(
+      <AgentDebugSession
+        agentId="agent"
+        tenantId="tenant"
+        spec={spec}
+        models={models}
+        boundWorkflowId="selected-workflow"
+      />
+    );
+    expect(conversation.mock.lastCall?.[0].boundWorkflowId).toBe('selected-workflow');
+    rerender(<AgentDebugSession agentId="agent" tenantId="tenant" spec={spec} models={models} />);
+    expect(conversation.mock.lastCall?.[0].boundWorkflowId).toBeNull();
+  });
+
   it('requires a saved identity and an explicit model', () => {
     const { rerender } = render(
       <AgentDebugSession tenantId="tenant" spec={spec} models={models} />

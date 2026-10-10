@@ -27,6 +27,10 @@ beforeEach(() => {
   vi.spyOn(agentLifecycleApi, 'listMcpTools').mockResolvedValue([]);
 });
 
+vi.mock('@tlaic/shared/auth', () => ({
+  useAuth: () => ({ user: { id: 'author', tenantId: 'personal' } })
+}));
+
 const renderSessionConversation = vi.hoisted(() => vi.fn());
 
 // The authoring surface reads/writes the react-query cache (agent lifecycle

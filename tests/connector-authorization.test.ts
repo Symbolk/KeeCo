@@ -45,7 +45,10 @@ const USER = graphPrincipal.subject.id;
 const OTHER_USER = 'colleague-fixture';
 const OTHER_TENANT = 'other-tenant-fixture';
 
-async function until(predicate: () => boolean | Promise<boolean>, timeoutMs = 2_000): Promise<void> {
+async function until(
+  predicate: () => boolean | Promise<boolean>,
+  timeoutMs = 2_000
+): Promise<void> {
   const deadline = Date.now() + timeoutMs;
   while (!(await predicate())) {
     if (Date.now() > deadline) throw new Error('condition not reached before timeout');
@@ -69,8 +72,9 @@ const SPEC = {
 
 function domainFixture() {
   const handle = createInMemoryTestConnector();
+  const store = new InMemoryCredentialStore();
   const service = new ConnectorAuthorizationService({
-    store: new InMemoryCredentialStore(),
+    store,
     adapters: [handle.adapter]
   });
   const connect = (overrides?: {
@@ -86,16 +90,39 @@ function domainFixture() {
       visibility: overrides?.visibility ?? 'personal',
       account: { consentCode: 'pair', ...(overrides?.account ?? {}) }
     });
-  return { service, handle, connect };
+  return { service, handle, connect, store };
 }
 
 // ---- Domain lifecycle ----------------------------------------------------------------
 
 describe('connector authorization domain (T6)', () => {
+  it('keeps legacy prefixed records readable and revocable without rewriting credentials', async () => {
+    const f = domainFixture();
+    const view = await f.connect();
+    const legacy = `ca-${view.authorizationId}`;
+    const key = (await f.store.listRecords(TENANT))[0]!.key;
+    await f.store.modifyRecord(TENANT, key, (record) => ({
+      ...(record as Record<string, unknown>),
+      authorizationId: legacy
+    }));
+    expect(
+      (
+        await f.service.authorizeUse(TENANT, USER, {
+          connectorId: TEST_CONNECTOR_ID,
+          authorizationId: legacy,
+          operations: ['echo']
+        })
+      ).authorizationId
+    ).toBe(legacy);
+    expect((await f.service.revoke(TENANT, USER, legacy)).status).toBe('revoked');
+  });
+
   it('connect stores one sealed authorization and returns presence facts only', async () => {
     const f = domainFixture();
     const view = await f.connect();
-    expect(view.authorizationId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(view.authorizationId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+    );
     expect(view.connectorId).toBe(TEST_CONNECTOR_ID);
     expect(view.ownerUserId).toBe(USER);
     expect(view.visibility).toBe('personal');
@@ -200,9 +227,9 @@ describe('connector authorization domain (T6)', () => {
   it('revoke is owner-only, idempotent, and propagates to every later use', async () => {
     const f = domainFixture();
     const view = await f.connect();
-    await expect(
-      f.service.revoke(TENANT, OTHER_USER, view.authorizationId)
-    ).rejects.toMatchObject({ code: 'connector_unauthorized' });
+    await expect(f.service.revoke(TENANT, OTHER_USER, view.authorizationId)).rejects.toMatchObject({
+      code: 'connector_unauthorized'
+    });
     const revoked = await f.service.revoke(TENANT, USER, view.authorizationId);
     expect(revoked.status).toBe('revoked');
     // Idempotent re-revoke keeps answering the same terminal fact.
@@ -234,7 +261,10 @@ describe('connector authorization domain (T6)', () => {
         authorizationId: view.authorizationId,
         operations: ['echo']
       })
-    ).resolves.toMatchObject({ authorizationId: view.authorizationId, connectorId: TEST_CONNECTOR_ID });
+    ).resolves.toMatchObject({
+      authorizationId: view.authorizationId,
+      connectorId: TEST_CONNECTOR_ID
+    });
   });
 
   it('a terminal expired refresh ends the authorization for good', async () => {
@@ -282,15 +312,24 @@ describe('connector authorization domain (T6)', () => {
 
   it('the service constructor refuses malformed adapter catalogs', () => {
     const dotted = { ...createInMemoryTestConnector().adapter, id: 'not.allowed' };
-    expect(() => new ConnectorAuthorizationService({ store: new InMemoryCredentialStore(), adapters: [dotted] }))
-      .toThrow(ConnectorAuthorizationError);
+    expect(
+      () =>
+        new ConnectorAuthorizationService({
+          store: new InMemoryCredentialStore(),
+          adapters: [dotted]
+        })
+    ).toThrow(ConnectorAuthorizationError);
     const base = createInMemoryTestConnector().adapter;
     const duplicated = {
       ...base,
       operations: [...base.operations, base.operations[0]!]
     };
     expect(
-      () => new ConnectorAuthorizationService({ store: new InMemoryCredentialStore(), adapters: [duplicated] })
+      () =>
+        new ConnectorAuthorizationService({
+          store: new InMemoryCredentialStore(),
+          adapters: [duplicated]
+        })
     ).toThrow(ConnectorAuthorizationError);
   });
 });
@@ -302,12 +341,17 @@ describe('AgentSpec strictness: connector credentials cannot ride a spec', () =>
     expect(() => parseAgentSpec(SPEC)).not.toThrow();
     expect(() => parseAgentSpec({ ...SPEC, accessToken: 'sk-live-token' })).toThrow();
     expect(() => parseAgentSpec({ ...SPEC, refreshToken: 'rt-1' })).toThrow();
-    expect(
-      () =>
-        parseAgentSpec({
-          ...SPEC,
-          connectors: [{ connectorId: TEST_CONNECTOR_ID, authorizationId: '019a1234-1234-7123-8123-123456789abc', operations: ['echo'] }]
-        })
+    expect(() =>
+      parseAgentSpec({
+        ...SPEC,
+        connectors: [
+          {
+            connectorId: TEST_CONNECTOR_ID,
+            authorizationId: '019a1234-1234-7123-8123-123456789abc',
+            operations: ['echo']
+          }
+        ]
+      })
     ).toThrow();
   });
 });
@@ -327,7 +371,13 @@ describe('session submission contract: connector selections', () => {
   it('accepts a reference-shaped selection and rejects token-shaped junk', () => {
     const parsed = sessionSubmissionRequestSchema.parse({
       ...baseBody,
-      connectors: [{ connectorId: TEST_CONNECTOR_ID, authorizationId: '019a1234-1234-7123-8123-123456789abc', operations: ['echo'] }]
+      connectors: [
+        {
+          connectorId: TEST_CONNECTOR_ID,
+          authorizationId: '019a1234-1234-7123-8123-123456789abc',
+          operations: ['echo']
+        }
+      ]
     });
     expect(parsed.connectors).toHaveLength(1);
     expect(() =>
@@ -353,7 +403,13 @@ describe('session submission contract: connector selections', () => {
           snapshotId: '0b6a8dd8-4bfe-4bd8-a1d7-1d4e3ad1c222',
           behaviorDigest: graphDigest('a')
         },
-        connectors: [{ connectorId: TEST_CONNECTOR_ID, authorizationId: '019a1234-1234-7123-8123-123456789abc', operations: ['echo'] }]
+        connectors: [
+          {
+            connectorId: TEST_CONNECTOR_ID,
+            authorizationId: '019a1234-1234-7123-8123-123456789abc',
+            operations: ['echo']
+          }
+        ]
       })
     ).toThrow(/调试快照只能独立用于调试会话/);
   });
@@ -447,7 +503,11 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
       agent: null,
       existing: null,
       connectors: [
-        { connectorId: TEST_CONNECTOR_ID, authorizationId: view.authorizationId, operations: ['echo'] }
+        {
+          connectorId: TEST_CONNECTOR_ID,
+          authorizationId: view.authorizationId,
+          operations: ['echo']
+        }
       ]
     });
     if (!resolution.ok) throw new Error(`expected sealed binding, refused: ${resolution.reason}`);
@@ -475,7 +535,11 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
       agent: null,
       existing: null,
       connectors: [
-        { connectorId: TEST_CONNECTOR_ID, authorizationId: view.authorizationId, operations: ['echo'] }
+        {
+          connectorId: TEST_CONNECTOR_ID,
+          authorizationId: view.authorizationId,
+          operations: ['echo']
+        }
       ]
     });
     expect(isRefusal(resolution) && resolution.reason).toBe('missing_service');
@@ -492,7 +556,11 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
       agent: null,
       existing: null,
       connectors: [
-        { connectorId: TEST_CONNECTOR_ID, authorizationId: revoked.authorizationId, operations: ['echo'] }
+        {
+          connectorId: TEST_CONNECTOR_ID,
+          authorizationId: revoked.authorizationId,
+          operations: ['echo']
+        }
       ]
     });
     expect(isRefusal(refused) && refused.reason).toBe('connector_unauthorized');
@@ -510,7 +578,11 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
       agent: null,
       existing: null,
       connectors: [
-        { connectorId: TEST_CONNECTOR_ID, authorizationId: personal.authorizationId, operations: ['echo'] }
+        {
+          connectorId: TEST_CONNECTOR_ID,
+          authorizationId: personal.authorizationId,
+          operations: ['echo']
+        }
       ]
     });
     expect(isRefusal(crossed) && crossed.reason).toBe('connector_unauthorized');
@@ -593,7 +665,11 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
       agent: { agentId: 'agent-fixture', installationId: 'installation-connector-agent' },
       existing: null,
       connectors: [
-        { connectorId: TEST_CONNECTOR_ID, authorizationId: view.authorizationId, operations: ['echo'] }
+        {
+          connectorId: TEST_CONNECTOR_ID,
+          authorizationId: view.authorizationId,
+          operations: ['echo']
+        }
       ]
     });
     expect(isRefusal(resolution) && resolution.reason).toBe('connector_unauthorized');
@@ -607,10 +683,7 @@ describe('admission: connector selections through ExecutionBindingAuthority', ()
  * ConnectorToolTarget over the in-memory ledger, with a recording wrapper so
  * dispatch envelopes and receipts are observable (workflow-target suite shape).
  */
-function e2eFixture(overrides?: {
-  toolName?: string;
-  toolArguments?: string;
-}) {
+function e2eFixture(overrides?: { toolName?: string; toolArguments?: string }) {
   const f = domainFixture();
   const store = new InMemoryRunStore();
   const target = new ConnectorToolTarget({ store, authorizations: () => f.service });
@@ -663,8 +736,10 @@ function e2eFixture(overrides?: {
     skills: null,
     plugins: null,
     targets,
-    sessionConnectors: (principal: Parameters<typeof resolveSessionConnectors>[1], selections: Parameters<typeof resolveSessionConnectors>[2]) =>
-      resolveSessionConnectors(() => f.service, principal, selections)
+    sessionConnectors: (
+      principal: Parameters<typeof resolveSessionConnectors>[1],
+      selections: Parameters<typeof resolveSessionConnectors>[2]
+    ) => resolveSessionConnectors(() => f.service, principal, selections)
   });
   const service = new AgentRunService({
     store,
@@ -689,9 +764,7 @@ function e2eFixture(overrides?: {
       },
       {
         principal: graphPrincipal,
-        connectors: [
-          { connectorId: TEST_CONNECTOR_ID, authorizationId, operations }
-        ]
+        connectors: [{ connectorId: TEST_CONNECTOR_ID, authorizationId, operations }]
       }
     );
   return {
@@ -712,7 +785,8 @@ describe('connector dispatch E2E (T6)', () => {
     try {
       const auth = await f.f.connect({ account: { operations: ['echo'] } });
       const submitted = await f.submit(f.key('e2e-happy'), auth.authorizationId);
-      if (submitted.outcome !== 'created') throw new Error(`expected created, got ${submitted.outcome}`);
+      if (submitted.outcome !== 'created')
+        throw new Error(`expected created, got ${submitted.outcome}`);
       await f.service.dispatchAll();
       const run = await f.store.getRun(submitted.run.id);
       expect(run?.status).toBe('succeeded');
@@ -753,7 +827,11 @@ describe('connector dispatch E2E (T6)', () => {
         {
           principal: graphPrincipal,
           connectors: [
-            { connectorId: TEST_CONNECTOR_ID, authorizationId: auth.authorizationId, operations: ['echo'] }
+            {
+              connectorId: TEST_CONNECTOR_ID,
+              authorizationId: auth.authorizationId,
+              operations: ['echo']
+            }
           ]
         }
       );
@@ -881,7 +959,13 @@ describe('sealed connector pin guard: buildExecutionBinding', () => {
       await f.service.dispatchAll();
       const sealed = (await f.store.getRun(submitted.run.id))?.binding;
       if (!sealed) throw new Error('sealed binding expected');
-      const { schemaVersion: _s, bindingId: _b, createdAt: _c, closureDigest: _d, ...base } = sealed;
+      const {
+        schemaVersion: _s,
+        bindingId: _b,
+        createdAt: _c,
+        closureDigest: _d,
+        ...base
+      } = sealed;
       // Sanity: the untampered binding re-seals.
       expect(() => buildExecutionBinding(base)).not.toThrow();
       const indexOfConnector = sealed.tools.findIndex((tool) => tool.connector !== undefined);
@@ -998,9 +1082,17 @@ describe('http-request connector adapter (T6 first service)', () => {
   });
 
   it('requires an origin for new consent and refuses legacy unscoped credentials', async () => {
-    await expect(adapter.connect({ accessToken: 'long-enough-token' })).rejects.toMatchObject({ code: 'http_request_consent_invalid' });
-    await expect(adapter.invoke('get', { kind: 'bearer', token: 'legacy-token' },
-      { url: 'https://api.example.com' }, {})).rejects.toMatchObject({ code: 'http_request_bad_credential' });
+    await expect(adapter.connect({ accessToken: 'long-enough-token' })).rejects.toMatchObject({
+      code: 'http_request_consent_invalid'
+    });
+    await expect(
+      adapter.invoke(
+        'get',
+        { kind: 'bearer', token: 'legacy-token' },
+        { url: 'https://api.example.com' },
+        {}
+      )
+    ).rejects.toMatchObject({ code: 'http_request_bad_credential' });
   });
 
   it('refresh is honest: out-of-band bearer tokens never pretend to rotate', async () => {
@@ -1013,9 +1105,9 @@ describe('http-request connector adapter (T6 first service)', () => {
   it('invoke refuses unsafe targets before any DNS resolution', async () => {
     const invoke = (input: Record<string, unknown>, operation = 'get') =>
       adapter.invoke(operation, credential, input, {});
-    await expect(adapter.invoke('get', null, { url: 'https://a.example.com' }, {})).rejects.toMatchObject(
-      { code: 'http_request_bad_credential' }
-    );
+    await expect(
+      adapter.invoke('get', null, { url: 'https://a.example.com' }, {})
+    ).rejects.toMatchObject({ code: 'http_request_bad_credential' });
     await expect(invoke({ url: 'not-a-url' })).rejects.toMatchObject({
       code: 'http_request_invalid_url'
     });
@@ -1044,14 +1136,27 @@ describe('http-request connector adapter (T6 first service)', () => {
   });
 
   it('resolve-then-dial refuses hostnames that resolve to non-public addresses', async () => {
-    const adapter = createHttpRequestConnector({ resolveAddresses: async (host) => {
-      if (host === 'localhost') return [{ address: '127.0.0.1' }];
-      throw new Error('fixture DNS failure');
-    } });
-    await expect(adapter.invoke('get', { ...credential, audience: 'https://localhost' },
-      { url: 'https://localhost/x' }, {})).rejects.toMatchObject({ code: 'http_request_blocked_host' });
-    await expect(adapter.invoke('get', { ...credential, audience: 'https://no-such-host.invalid' },
-      { url: 'https://no-such-host.invalid/x' }, {})).rejects.toMatchObject({ code: 'http_request_dns_failed' });
-
+    const adapter = createHttpRequestConnector({
+      resolveAddresses: async (host) => {
+        if (host === 'localhost') return [{ address: '127.0.0.1' }];
+        throw new Error('fixture DNS failure');
+      }
+    });
+    await expect(
+      adapter.invoke(
+        'get',
+        { ...credential, audience: 'https://localhost' },
+        { url: 'https://localhost/x' },
+        {}
+      )
+    ).rejects.toMatchObject({ code: 'http_request_blocked_host' });
+    await expect(
+      adapter.invoke(
+        'get',
+        { ...credential, audience: 'https://no-such-host.invalid' },
+        { url: 'https://no-such-host.invalid/x' },
+        {}
+      )
+    ).rejects.toMatchObject({ code: 'http_request_dns_failed' });
   });
 });

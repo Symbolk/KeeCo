@@ -289,6 +289,19 @@ try {
     name: 'StudioDebugAgent',
     spec: specs.runnableAgent
   });
+  // Exercise the real app session guard, not only an isolated route plugin:
+  // authenticated connector routes must resolve the same principal as Agent/Session.
+  const connectorCatalog = await get('/api/v1/connectors');
+  const connectorAccounts = await get('/api/v1/connector-authorizations');
+  if (
+    !Array.isArray(connectorCatalog.connectors) ||
+    !Array.isArray(connectorAccounts.authorizations)
+  )
+    throw Error('Authenticated connector catalog/accounts are unavailable');
+  for (const path of ['/api/v1/connectors', '/api/v1/connector-authorizations']) {
+    const anonymous = await app.inject({ method: 'GET', url: path });
+    if (anonymous.statusCode !== 401) throw Error('Connector route accepted an anonymous request');
+  }
   const reference = await post('/api/v1/agents/session-debug-snapshots', {
     agentId: agent.id,
     spec: specs.runnableAgent
@@ -312,29 +325,37 @@ try {
     seeded = view;
   }
   if (!seeded) throw Error('Seeded debug session never settled');
-  const unsettled = seeded.inputs.filter((input) => input.status !== 'accepted');
+  const unsettled = seeded.inputs.filter((input) => input.status !== 'processed');
   if (unsettled.length)
-    throw Error('Seeded debug input not accepted: ' + JSON.stringify(unsettled));
+    throw Error('Seeded debug input not processed: ' + JSON.stringify(unsettled));
   if (verify) {
     if (modelRequests < 1) throw Error('No model invocation observed');
-    const runs = await pool.query('SELECT status FROM agent_runs WHERE session_id=$1', [submitted.sessionId]);
+    const runs = await pool.query('SELECT status FROM agent_runs WHERE session_id=$1', [
+      submitted.sessionId
+    ]);
     if (!runs.rows.length || runs.rows.some((run) => run.status !== 'succeeded'))
       throw Error('Debug run did not succeed: ' + JSON.stringify(runs.rows));
-    console.log(JSON.stringify({ verified: true, scenario: 'debug-snapshot/session/model/settlement', modelRequests }));
+    console.log(
+      JSON.stringify({
+        verified: true,
+        scenario: 'debug-snapshot/session/model/settlement',
+        modelRequests
+      })
+    );
     await close();
   } else {
-  console.log(
-    JSON.stringify({
-      url: 'http://127.0.0.1:' + port + '/market/agent',
-      email,
-      password,
-      schema,
-      model: realModel ?? 'fixture',
-      agentId: agent.id,
-      debugSessionId: submitted.sessionId,
-      seededModelRequests: modelRequests
-    })
-  );
+    console.log(
+      JSON.stringify({
+        url: 'http://127.0.0.1:' + port + '/market/agent',
+        email,
+        password,
+        schema,
+        model: realModel ?? 'fixture',
+        agentId: agent.id,
+        debugSessionId: submitted.sessionId,
+        seededModelRequests: modelRequests
+      })
+    );
   }
 } catch (error) {
   await close();

@@ -1153,22 +1153,88 @@ describe('execution-binding authority: release configuration is honored (round-4
   );
 
   it('seals and revalidates a formal workflow tool against the release configuration', async () => {
-    const pin = { workflowId: '019a1234-1234-7123-8123-123456789abc', runtimeRevisionId: 'revision-1',
-      runtimeRevisionDigest: digest(71), workflowPlanDigest: digest(72) };
-    const release = releaseView({ configuration: { models: [], skills: [], plugins: [], workflows: [pin] } });
-    const fixture = makeAuthority({ release, extraTargets: [{
-      id: 'workflow-target', kind: 'local-trusted', trusted: true,
-      canExecute: (id) => id === 'workflow.task',
-      describeCapability: (id) => id === 'workflow.task' ? { id, version: '1.0.0', sideEffect: 'external-unknown', run: async () => ({}) } : null,
-      execute: async () => { throw Error('not dispatched in authority test'); }
-    }] });
+    const pin = {
+      workflowId: '019a1234-1234-7123-8123-123456789abc',
+      runtimeRevisionId: 'revision-1',
+      runtimeRevisionDigest: digest(71),
+      workflowPlanDigest: digest(72)
+    };
+    const release = releaseView({
+      configuration: { models: [], skills: [], plugins: [], workflows: [pin] }
+    });
+    const fixture = makeAuthority({
+      release,
+      extraTargets: [
+        {
+          id: 'workflow-target',
+          kind: 'local-trusted',
+          trusted: true,
+          canExecute: (id) => id === 'workflow.task',
+          describeCapability: (id) =>
+            id === 'workflow.task'
+              ? { id, version: '1.0.0', sideEffect: 'external-unknown', run: async () => ({}) }
+              : null,
+          execute: async () => {
+            throw Error('not dispatched in authority test');
+          }
+        }
+      ]
+    });
     const agent = { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId };
     const binding = bindingOf(await submit(fixture, { agent }));
     expect(binding.agentDebug).toBeUndefined();
     expect(binding.tools[0]?.workflow).toEqual(pin);
     expect((await submit(fixture, { agent, existing: binding })).ok).toBe(true);
-    fixture.state.release = { ...release, configuration: { models: [], skills: [], plugins: [], workflows: [] } };
-    expect(refusalOf(await submit(fixture, { agent, existing: binding })).reason).toBe('release_revoked');
+    fixture.state.release = {
+      ...release,
+      configuration: { models: [], skills: [], plugins: [], workflows: [] }
+    };
+    expect(refusalOf(await submit(fixture, { agent, existing: binding })).reason).toBe(
+      'release_revoked'
+    );
+  });
+
+  it('resolves saved Agent connector references through live account authorization', async () => {
+    const selection = {
+      connectorId: 'test-service',
+      authorizationId: '019a1234-1234-7123-8123-123456789abc',
+      operations: ['read']
+    };
+    const calls: unknown[] = [];
+    let revoked = false;
+    const fixture = makeAuthority({
+      release: releaseView({ spec: { ...EMPTY_SPEC, connectorBindings: [selection] } }),
+      deps: () => ({
+        sessionConnectors: async (principal, selections) => {
+          calls.push({ principal, selections });
+          if (revoked) throw Error('authorization revoked');
+          return [
+            {
+              capability: 'connector.test-service.read',
+              capabilityVersion: '1.0.0',
+              operations: ['read'],
+              plugin: null,
+              connector: {
+                ...selection,
+                ownerUserId: PRINCIPAL.subject.id,
+                visibility: 'personal',
+                accountLabel: 'Research',
+                grantedOperations: ['read']
+              }
+            }
+          ];
+        }
+      })
+    });
+    const agent = { agentId: AGENT_IDS.agentId, installationId: AGENT_IDS.installationId };
+    const binding = bindingOf(await submit(fixture, { agent }));
+    expect(binding.tools).toMatchObject([
+      { connector: { authorizationId: selection.authorizationId, grantedOperations: ['read'] } }
+    ]);
+    expect(calls).toEqual([{ principal: PRINCIPAL, selections: [selection] }]);
+    expect(binding.agentDebug).toBeUndefined();
+    revoked = true;
+    expect(refusalOf(await submit(fixture, { agent })).reason).toBe('connector_unauthorized');
   });
 
   it('seals the full agent pin chain for installed-agent runs', async () => {

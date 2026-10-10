@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App as AntApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
@@ -9,6 +10,10 @@ import {
   applyPluginSelection,
   type PluginConfigSectionProps
 } from './PluginConfigSection';
+
+vi.mock('@tlaic/shared/auth', () => ({
+  useAuth: () => ({ user: { id: 'test-user', tenantId: 'tenant-1' } })
+}));
 
 vi.mock('@tlaic/shared/api', async (original) => {
   const actual = await original<typeof import('@tlaic/shared/api')>();
@@ -195,25 +200,29 @@ function renderSection(
   plugins: AgentPluginView[] = [tenantPlugin, memoryPlugin]
 ) {
   render(
-    <MemoryRouter>
-      <AntApp>
-        <PluginConfigSection
-          spec={spec}
-          tenantId="tenant-1"
-          studioStorageKey="marketplace-agent"
-          currentAgentId={workflow?.currentAgentId}
-          boundWorkflowId={workflow?.boundWorkflowId}
-          plugins={plugins}
-          skills={skills}
-          simple={extra?.simple}
-          hideHeader={extra?.hideHeader}
-          hideWorkflow={extra?.hideWorkflow}
-          renderVariableRows={extra?.renderVariableRows}
-          onPluginCatalogRequest={vi.fn()}
-          onChange={onChange}
-        />
-      </AntApp>
-    </MemoryRouter>
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <MemoryRouter>
+        <AntApp>
+          <PluginConfigSection
+            spec={spec}
+            tenantId="tenant-1"
+            studioStorageKey="marketplace-agent"
+            currentAgentId={workflow?.currentAgentId}
+            boundWorkflowId={workflow?.boundWorkflowId}
+            plugins={plugins}
+            skills={skills}
+            simple={extra?.simple}
+            hideHeader={extra?.hideHeader}
+            hideWorkflow={extra?.hideWorkflow}
+            renderVariableRows={extra?.renderVariableRows}
+            onPluginCatalogRequest={vi.fn()}
+            onChange={onChange}
+          />
+        </AntApp>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
   return onChange;
 }
@@ -221,20 +230,24 @@ function renderSection(
 describe('PluginConfigSection', () => {
   it('exposes the policy-driven composition editor only after the Agent has an authority identity', () => {
     const { unmount } = render(
-      <MemoryRouter>
-        <AntApp>
-          <PluginConfigSection
-            spec={spec}
-            tenantId="tenant-1"
-            studioStorageKey="new-agent"
-            plugins={[]}
-            skills={[]}
-            hideWorkflow
-            onPluginCatalogRequest={vi.fn()}
-            onChange={vi.fn()}
-          />
-        </AntApp>
-      </MemoryRouter>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter>
+          <AntApp>
+            <PluginConfigSection
+              spec={spec}
+              tenantId="tenant-1"
+              studioStorageKey="new-agent"
+              plugins={[]}
+              skills={[]}
+              hideWorkflow
+              onPluginCatalogRequest={vi.fn()}
+              onChange={vi.fn()}
+            />
+          </AntApp>
+        </MemoryRouter>
+      </QueryClientProvider>
     );
     expect(screen.getByRole('button', { name: '先保存智能体' }).hasAttribute('disabled')).toBe(
       true
@@ -391,20 +404,24 @@ describe('PluginConfigSection', () => {
       ]
     };
     render(
-      <MemoryRouter>
-        <AntApp>
-          <PluginConfigSection
-            spec={selectedSpec}
-            tenantId="tenant-1"
-            studioStorageKey="marketplace-agent"
-            plugins={[memoryPlugin, memoryWriterPlugin]}
-            skills={[]}
-            hideWorkflow
-            onPluginCatalogRequest={vi.fn()}
-            onChange={onChange}
-          />
-        </AntApp>
-      </MemoryRouter>
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <MemoryRouter>
+          <AntApp>
+            <PluginConfigSection
+              spec={selectedSpec}
+              tenantId="tenant-1"
+              studioStorageKey="marketplace-agent"
+              plugins={[memoryPlugin, memoryWriterPlugin]}
+              skills={[]}
+              hideWorkflow
+              onPluginCatalogRequest={vi.fn()}
+              onChange={onChange}
+            />
+          </AntApp>
+        </MemoryRouter>
+      </QueryClientProvider>
     );
 
     const selectedTag = screen.getAllByText('记忆（KeeCoMem）')[0]?.closest('.ant-tag');

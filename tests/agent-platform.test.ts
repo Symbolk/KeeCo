@@ -1,3 +1,4 @@
+import { fixtures } from './helpers/graph-driver-fixtures.js';
 import { newEntityId } from '@keeco/ids';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -108,6 +109,48 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
           idempotencyKey: 'bad	key'
         })
       ).rejects.toMatchObject({ code: 'agent_invalid' });
+    });
+
+    it('keeps legacy workflow binding and the native draft atomic', async () => {
+      const { service, store } = await make();
+      const workflows = new WorkflowAuthoringService(store);
+      const { workflow } = await workflows.createWorkflow({
+        tenantId: 't1',
+        name: 'Workflow',
+        actor: 'user-1'
+      });
+      const { agent } = await service.createAgent({
+        tenantId: 't1',
+        name: 'Native',
+        actor: 'user-1',
+        spec: fixtures.agent
+      });
+      const original = await service.getDraft('t1', agent.id);
+      await workflows.bindWorkflow({
+        tenantId: 't1',
+        agentId: agent.id,
+        workflowId: workflow.id,
+        actor: 'user-1'
+      });
+      const bound = await service.getDraft('t1', agent.id);
+      expect(bound.spec).toMatchObject({ workflowId: workflow.id });
+      expect(bound.version).toBe(original.version + 1);
+      expect(bound.digest).toBe(fingerprintSpec(bound.spec).digest);
+      await expect(
+        service.updateDraft({
+          tenantId: 't1',
+          agentId: agent.id,
+          expectedVersion: original.version,
+          spec: original.spec,
+          actor: 'user-1'
+        })
+      ).rejects.toMatchObject({ code: 'agent_version_conflict' });
+      expect((await service.getAgent('t1', agent.id)).boundWorkflowId).toBe(workflow.id);
+      await workflows.unbindWorkflow({ tenantId: 't1', agentId: agent.id, actor: 'user-1' });
+      const cleared = await service.getDraft('t1', agent.id);
+      expect(cleared.spec).not.toHaveProperty('workflowId');
+      expect(cleared.version).toBe(bound.version + 1);
+      expect((await service.getAgent('t1', agent.id)).boundWorkflowId).toBeNull();
     });
 
     it('updates drafts under CAS and re-fingerprints the digest', async () => {
@@ -496,8 +539,11 @@ describePg('agent platform core (PostgreSQL)', () => {
     const schema = `agent_platform_${newEntityId().replaceAll('-', '')}`;
     const pool = createPool({ ...fileConfig.database, schema }, () => {});
     cleanup.push(async () => {
-      try { await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); }
-      finally { await pool.end(); }
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+      }
     });
     await migrate(pool, resolve('migrations'), schema);
     const store = new PgAgentPlatformStore(pool);

@@ -884,6 +884,8 @@ async function buildAppCore(
     '/api/v1/collaborations',
     '/api/v1/collaboration-plugins',
     '/api/v1/session-plugins',
+    '/api/v1/connectors',
+    '/api/v1/connector-authorizations',
     '/api/v1/session-scenarios',
     '/api/v1/collaboration-runs',
     '/api/v1/collaboration-defaults',

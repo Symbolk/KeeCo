@@ -101,7 +101,7 @@ export interface WorkflowTaskTargetOptions {
 
 const workflowTaskToolSchema = z.strictObject({
   operation: z.enum(['run']),
-  payload: z.record(z.string(), z.unknown()).default({})
+  payload: z.unknown().default({})
 });
 
 const TERMINAL_STATUSES = new Set<WorkflowSubtaskRow['status']>([
@@ -173,8 +173,8 @@ export class WorkflowTaskTarget implements ExecutionTarget {
         properties: {
           operation: { type: 'string', enum: ['run'] },
           payload: {
-            type: 'object',
-            description: 'The workflow input value (the workflow input contract applies).'
+            description:
+              'The workflow input JSON value (the published workflow input contract applies).'
           }
         },
         required: ['operation']

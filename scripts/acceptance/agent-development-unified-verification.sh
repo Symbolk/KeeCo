@@ -72,7 +72,8 @@ step 03-matrix-11 npx vitest run tests/agent-session-debug.test.ts \
   tests/execution-binding-authority.test.ts \
   tests/execution-binding.test.ts \
   tests/graph-execution-binding.test.ts \
-  tests/unified-session-admission.test.ts
+  tests/unified-session-admission.test.ts \
+  tests/unified-session-admission.pg.test.ts
 # 4. T-series files written this cycle, never yet executed (scenario rows:
 # T1 save, T5 sandbox, T6 connectors, T7 a2a, T4 workflow tasks).
 step 04-tseries-backend npx vitest run tests/agent-platform.test.ts \
@@ -88,8 +89,10 @@ step 05-client-tests npm run test -w @keeco/client -- \
   app/session/SessionTimeline.test.tsx \
   shared/authoring/agentWorkflow/components/AgentDebugSession.test.tsx \
   admin/pages/tenant/agents/AgentWorkbenchPage.test.tsx \
-  shared/api/agentLifecycle.test.ts
-# 6. §11 browser acceptance (echo model by default; --real-model for the
+  shared/api/agentLifecycle.test.ts \
+  shared/authoring/agentWorkflow/components/ConnectorConfigRow.test.tsx \
+  shared/authoring/agentWorkflow/components/PluginConfigSection.test.tsx
+# 6. §11 API acceptance (fixture model by default; --real-model for the
 # real-supplier row: one full success chain + one controlled failure/recovery).
 if [[ -n "$real_model" ]]; then
   step 06-agent-session-api node scripts/acceptance/agent-studio-browser.mjs --verify --real-model "$real_model"

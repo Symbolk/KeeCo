@@ -50,25 +50,37 @@ const isHttpCredential = (value: unknown): value is HttpCredential => {
     object['kind'] === 'bearer' &&
     typeof object['token'] === 'string' &&
     object['token'].length > 0 &&
-    typeof object['audience'] === 'string' && object['audience'].length > 0
+    typeof object['audience'] === 'string' &&
+    object['audience'].length > 0
   );
 };
 
 /** Conservative blocklist — deny everything that is not clearly public. */
 const blockedAddresses = new BlockList();
 for (const [address, prefix] of [
-  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
-  ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24],
-  ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24],
+  ['0.0.0.0', 8],
+  ['10.0.0.0', 8],
+  ['100.64.0.0', 10],
+  ['127.0.0.0', 8],
+  ['169.254.0.0', 16],
+  ['172.16.0.0', 12],
+  ['192.0.0.0', 24],
+  ['192.0.2.0', 24],
+  ['192.168.0.0', 16],
+  ['198.18.0.0', 15],
+  ['198.51.100.0', 24],
+  ['203.0.113.0', 24],
   ['224.0.0.0', 3]
-] as const) blockedAddresses.addSubnet(address, prefix, 'ipv4');
+] as const)
+  blockedAddresses.addSubnet(address, prefix, 'ipv4');
 blockedAddresses.addSubnet('2001:db8::', 32, 'ipv6');
 const publicV6 = new BlockList();
 publicV6.addSubnet('2000::', 3, 'ipv6');
 function isBlockedAddress(address: string): boolean {
   const family = isIP(address);
   if (family === 4) return blockedAddresses.check(address, 'ipv4');
-  if (family === 6) return !publicV6.check(address, 'ipv6') || blockedAddresses.check(address, 'ipv6');
+  if (family === 6)
+    return !publicV6.check(address, 'ipv6') || blockedAddresses.check(address, 'ipv6');
   return true;
 }
 
@@ -95,21 +107,36 @@ function parseTarget(rawUrl: string): ParsedTarget {
   if (rawUrl.length > MAX_URL_LENGTH)
     throw new ConnectorInvokeError('http_request_invalid_url', 'URL exceeds the length bound');
   if (url.username || url.password)
-    throw new ConnectorInvokeError('http_request_invalid_url', 'credentials do not belong in the URL');
+    throw new ConnectorInvokeError(
+      'http_request_invalid_url',
+      'credentials do not belong in the URL'
+    );
   if (isIP(url.hostname.replace(/^\[|\]$/g, '')) !== 0)
     throw new ConnectorInvokeError(
       'http_request_invalid_url',
       'IP-literal hosts are not callable; use the service hostname'
     );
-  return { origin: url.origin, path: `${url.pathname}${url.search}`, hostname: url.hostname, host: url.host, port: Number(url.port || 443) };
+  return {
+    origin: url.origin,
+    path: `${url.pathname}${url.search}`,
+    hostname: url.hostname,
+    host: url.host,
+    port: Number(url.port || 443)
+  };
 }
 
-async function resolvePublicAddress(hostname: string, resolve: (hostname: string) => Promise<{ address: string }[]>): Promise<string> {
+async function resolvePublicAddress(
+  hostname: string,
+  resolve: (hostname: string) => Promise<{ address: string }[]>
+): Promise<string> {
   let records: { address: string }[];
   try {
     records = await resolve(hostname);
   } catch {
-    throw new ConnectorInvokeError('http_request_dns_failed', `hostname ${hostname} did not resolve`);
+    throw new ConnectorInvokeError(
+      'http_request_dns_failed',
+      `hostname ${hostname} did not resolve`
+    );
   }
   const blocked = records.filter((record) => isBlockedAddress(record.address));
   if (blocked.length > 0)
@@ -119,7 +146,10 @@ async function resolvePublicAddress(hostname: string, resolve: (hostname: string
     );
   const first = records[0];
   if (!first)
-    throw new ConnectorInvokeError('http_request_dns_failed', `hostname ${hostname} did not resolve`);
+    throw new ConnectorInvokeError(
+      'http_request_dns_failed',
+      `hostname ${hostname} did not resolve`
+    );
   return first.address;
 }
 
@@ -184,7 +214,10 @@ export function createHttpRequestConnector(
         );
       const audienceRaw = input['audience'];
       if (typeof audienceRaw !== 'string' || !audienceRaw.trim())
-        throw new ConnectorInvokeError('http_request_consent_invalid', '请选择此账号授权的 HTTPS 服务地址');
+        throw new ConnectorInvokeError(
+          'http_request_consent_invalid',
+          '请选择此账号授权的 HTTPS 服务地址'
+        );
       const audience = parseTarget(audienceRaw).origin;
       const credential: HttpCredential = { kind: 'bearer', token, audience };
       return credential;
@@ -218,14 +251,41 @@ export function createHttpRequestConnector(
         );
       const url = input['url'];
       if (typeof url !== 'string' || !url.trim())
-        throw new ConnectorInvokeError('http_request_invalid_url', 'url must be a non-empty string');
+        throw new ConnectorInvokeError(
+          'http_request_invalid_url',
+          'url must be a non-empty string'
+        );
       const target = parseTarget(url);
       if (target.origin !== credential.audience)
         throw new ConnectorInvokeError(
           'http_request_audience_mismatch',
           `the connected account is authorized for ${credential.audience}, not ${target.origin}`
         );
-      const address = await resolvePublicAddress(target.hostname, options.resolveAddresses ?? ((hostname) => lookup(hostname, { all: true, verbatim: true })));
+      const signal = AbortSignal.any([
+        ...(context.signal ? [context.signal] : []),
+        AbortSignal.timeout(timeoutMs)
+      ]);
+      const aborted = () =>
+        new ConnectorInvokeError(
+          signal.reason?.name === 'TimeoutError' ? 'http_request_timeout' : 'http_request_canceled',
+          signal.reason?.name === 'TimeoutError' ? 'request timed out' : 'request was canceled'
+        );
+      const address = await new Promise<string>((resolve, reject) => {
+        const onAbort = () => reject(aborted());
+        if (signal.aborted) {
+          onAbort();
+          return;
+        }
+        signal.addEventListener('abort', onAbort, { once: true });
+        void resolvePublicAddress(
+          target.hostname,
+          options.resolveAddresses ??
+            ((hostname) => lookup(hostname, { all: true, verbatim: true }))
+        )
+          .then(resolve, reject)
+          .finally(() => signal.removeEventListener('abort', onAbort));
+      });
+      if (signal.aborted) throw aborted();
       const body = operation === 'post' ? JSON.stringify(input['body'] ?? {}) : undefined;
       return await new Promise<Record<string, unknown>>((resolve, reject) => {
         const outgoing = httpsRequest(
@@ -290,10 +350,17 @@ export function createHttpRequestConnector(
         );
         outgoing.on('timeout', () => outgoing.destroy(new Error('http_request_timeout')));
         outgoing.on('error', (error) => reject(wireFailure(error)));
-        const onOuterAbort = () => outgoing.destroy(new Error('http_request_canceled'));
-        if (context.signal?.aborted) onOuterAbort();
-        else context.signal?.addEventListener('abort', onOuterAbort, { once: true });
-        outgoing.once('close', () => context.signal?.removeEventListener('abort', onOuterAbort));
+        const onOuterAbort = () =>
+          outgoing.destroy(
+            new Error(
+              signal.reason?.name === 'TimeoutError'
+                ? 'http_request_timeout'
+                : 'http_request_canceled'
+            )
+          );
+        if (signal.aborted) onOuterAbort();
+        else signal.addEventListener('abort', onOuterAbort, { once: true });
+        outgoing.once('close', () => signal.removeEventListener('abort', onOuterAbort));
         if (body) outgoing.write(body);
         outgoing.end();
       });

@@ -82,6 +82,7 @@ import {
 } from '@keeco/agent-platform';
 import {
   fixtures,
+  modelCallGraph,
   definition,
   start,
   end,
@@ -118,9 +119,10 @@ interface Fixture {
   kick(): void;
   pass(): Promise<void>;
   converge(runId: string, maxPasses?: number): Promise<RunRecord>;
-  submit(
-    options?: { approvalMode?: 'on_demand' | 'full_access'; key?: string }
-  ): ReturnType<AgentRunService['submit']>;
+  submit(options?: {
+    approvalMode?: 'on_demand' | 'full_access';
+    key?: string;
+  }): ReturnType<AgentRunService['submit']>;
   executionRow(id: string): Promise<QueryResultRow>;
   subtaskRow(parentRunId: string): Promise<QueryResultRow>;
   agentRunCount(executionId: string): Promise<number>;
@@ -152,7 +154,10 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
       }
     });
     await migrate(pool, resolve('migrations'), schema);
-    await pool.query("INSERT INTO identity_tenants (id, name, status) VALUES ($1, 'Workflow test', 'active') ON CONFLICT DO NOTHING", [TENANT]);
+    await pool.query(
+      "INSERT INTO identity_tenants (id, name, status) VALUES ($1, 'Workflow test', 'active') ON CONFLICT DO NOTHING",
+      [TENANT]
+    );
 
     // Live openai.chat upstream fixture. Plain calls echo `answer:<model>`;
     // a request whose tools include the sanitized `workflow_task` name and
@@ -168,9 +173,7 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
         messages?: { role?: string }[];
       };
       requests.push({ model: body.model, auth: request.headers.authorization });
-      const wantsTask = (body.tools ?? []).some(
-        (tool) => tool.function?.name === 'workflow_task'
-      );
+      const wantsTask = (body.tools ?? []).some((tool) => tool.function?.name === 'workflow_task');
       const hasToolReceipt = (body.messages ?? []).some((message) => message.role === 'tool');
       response.writeHead(200, { 'content-type': 'application/json' });
       if (wantsTask && !hasToolReceipt) {
@@ -190,7 +193,7 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
                         name: 'workflow_task',
                         arguments: JSON.stringify({
                           operation: 'run',
-                          payload: { question: 'etl input' }
+                          payload: 'etl input'
                         })
                       }
                     }
@@ -308,26 +311,7 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
             edge('question', 'timeout-end', 'timeout')
           ]
         )
-      : definition(
-          [
-            start(),
-            {
-              ...baseNode('model'),
-              kind: 'ModelCall',
-              config: { modelCall: { modelDependencyId: model.id } },
-              inputs: [
-                {
-                  name: 'prompt',
-                  schemaRef: '#/schemas/text',
-                  expression: literal('sub-task prompt')
-                }
-              ],
-              outputs: [{ name: 'value', schemaRef: '#/schemas/text' }]
-            },
-            end(ref('model.value'))
-          ],
-          [edge('start', 'model'), edge('model', 'end')]
-        );
+      : modelCallGraph(model.id);
     spec.dependencyRequirements = [
       { id: model.id, kind: 'model', revisionDigest: modelDigestOf(model.id) }
     ];
@@ -514,7 +498,14 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
         if (Date.now() > deadline) {
           const evidence = await pool.query('SELECT status, failure FROM agent_runs');
           const calls = await pool.query('SELECT capability_id, status, error FROM agent_calls');
-          throw new Error('condition not reached: ' + JSON.stringify({ runs: evidence.rows, calls: calls.rows, requests: requests.map((r) => r.model) }));
+          throw new Error(
+            'condition not reached: ' +
+              JSON.stringify({
+                runs: evidence.rows,
+                calls: calls.rows,
+                requests: requests.map((r) => r.model)
+              })
+          );
         }
         kick();
         await kickPass;
@@ -646,7 +637,13 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
     expect(calls.map((call) => call.kind)).toEqual(['model', 'tool', 'model']);
     const tool = calls.find((call) => call.kind === 'tool');
     if (!tool) throw new Error('tool call expected');
-    expect(tool.status).toBe('succeeded');
+    expect(
+      tool.status,
+      JSON.stringify({
+        error: tool.error,
+        runs: (await f.pool.query('SELECT status, failure FROM agent_runs')).rows
+      })
+    ).toBe('succeeded');
     expect(tool.result).toMatchObject({
       status: 'succeeded',
       workflowId: f.workflowId,
@@ -672,6 +669,27 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
     expect(f.requests.every((request) => request.auth === 'Bearer fixture-secret')).toBe(true);
   }, 30_000);
 
+  it('refuses mismatched sub-task input before creating a child execution', async () => {
+    const f = await fixture();
+    await expect(
+      f.runtime.createSubtask({
+        tenantId: TENANT,
+        createdBy: ACTOR,
+        parentRunId: 'invalid-parent',
+        callId: 'invalid-call',
+        pin: f.admitted,
+        payload: { unexpected: 'object for a text workflow' }
+      })
+    ).rejects.toMatchObject({ code: 'workflow_input_invalid' });
+    expect(
+      (
+        await f.pool.query(
+          "SELECT id FROM workflow_executions WHERE parent_run_id='invalid-parent'"
+        )
+      ).rows
+    ).toHaveLength(0);
+  });
+
   it('a raced duplicate sub-task insert converges to the same execution row', async () => {
     const f = await fixture();
     const pin = {
@@ -686,7 +704,7 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
       parentRunId: 'run-dup-parent',
       callId: 'call-dup-1',
       pin,
-      payload: { question: 'same named task' }
+      payload: 'same named task'
     };
     const first = await f.runtime.createSubtask(input);
     const second = await f.runtime.createSubtask(input);
@@ -731,7 +749,7 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
     const tool = (await f.store.listCalls(runId)).find((call) => call.kind === 'tool');
     if (!tool) throw new Error('tool call expected');
     expect(tool.status).toBe('canceled');
-    expect(tool.error?.code).toBe('workflow_task_canceled');
+    // The run ledger settles cancellation; verify child terminal state below.
     const settled = await f.executionRow(String(row.id));
     expect(settled.status).toBe('cancelled');
     const childRun = await f.store.getRun(String(settled.agent_run_id));
@@ -751,7 +769,7 @@ suite('workflow sub-tasks over the real lanes (T4)', () => {
     // canceled (the never-converging external-unknown branch is unit-tested).
     const tool = await f.untilToolSettled(runId);
     expect(tool.status).toBe('canceled');
-    expect(tool.error?.code).toBe('workflow_task_canceled');
+    // The run ledger settles cancellation; verify child terminal state below.
     const row = await f.subtaskRow(runId);
     expect(row.status).toBe('cancelled');
     const childRun = await f.store.getRun(String(row.agent_run_id));

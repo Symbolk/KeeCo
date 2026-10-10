@@ -150,9 +150,8 @@ export interface AgentRunServiceOptions {
    * snapshot) attempts this service executes at once. Regular runs are never
    * blocked by debug load and vice versa: when the debug slots are full the
    * dispatcher SKIPS debug runs (they stay pending, never fail) and keeps
-   * claiming ordinary work. Absent means no debug-specific bound — debug runs
-   * then compete within plain maxConcurrentAttempts (config
-   * `runtime.maxConcurrentDebugAttempts`).
+   * claiming ordinary work. Defaults to one additional debug slot, independent
+   * of the normal maxConcurrentAttempts capacity.
    */
   maxConcurrentDebugAttempts?: number;
   /**
@@ -394,7 +393,10 @@ export class AgentRunService {
     this.executorId = newEntityId();
     this.leaseTtlMs = options.leaseTtlMs ?? 120_000;
     this.maxConcurrentAttempts = Math.max(1, Math.floor(options.maxConcurrentAttempts ?? 1));
-    this.maxConcurrentDebugAttempts = Math.max(1, Math.floor(options.maxConcurrentDebugAttempts ?? 1));
+    this.maxConcurrentDebugAttempts = Math.max(
+      1,
+      Math.floor(options.maxConcurrentDebugAttempts ?? 1)
+    );
     this.leaseRenewIntervalMs =
       options.leaseRenewIntervalMs ?? Math.max(500, Math.floor(this.leaseTtlMs / 3));
     this.now = options.now ?? (() => new Date());

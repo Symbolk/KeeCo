@@ -18,7 +18,8 @@ import {
   validateWorkflowSpec,
   type WorkflowSpec
 } from './workflow-spec.js';
-import type { ValidationIssue } from './spec.js';
+import { fingerprintSpec, type ValidationIssue } from './spec.js';
+import { isGraphAgentSpec } from './graph-definition/index.js';
 import type { AgentPlatformStore } from './store.js';
 import {
   parseWorkflowImportSource,
@@ -353,9 +354,9 @@ export class WorkflowAuthoringService {
   }
 
   /**
-   * Legacy agent → workflow binding (`/bound-workflow/upsert`). The agent row
-   * carries the pointer; CAS on the agent version keeps concurrent binds and
-   * renames from clobbering each other. Binding to a workflow outside the
+   * Legacy agent → workflow binding (`/bound-workflow/upsert`). The agent row and native draft
+   * carry the same pointer; dual CAS keeps concurrent binds and draft edits
+   * from clobbering each other. Binding to a workflow outside the
    * tenant (or a missing one) is refused.
    *
    * T1: this pair remains for legacy immediate-save consumers only. The
@@ -381,7 +382,7 @@ export class WorkflowAuthoringService {
       updatedBy: input.actor.trim(),
       updatedAt: this.now()
     };
-    await this.store.saveAgent(next, agent.version);
+    await this.saveWorkflowBinding(agent, next);
     return next;
   }
 
@@ -402,8 +403,32 @@ export class WorkflowAuthoringService {
       updatedBy: input.actor.trim(),
       updatedAt: this.now()
     };
-    await this.store.saveAgent(next, agent.version);
+    await this.saveWorkflowBinding(agent, next);
     return next;
+  }
+
+  private async saveWorkflowBinding(current: AgentRecord, next: AgentRecord): Promise<void> {
+    const draft = await this.store.getDraft(current.tenantId, current.id);
+    if (!draft || !isGraphAgentSpec(draft.spec)) {
+      await this.store.saveAgent(next, current.version);
+      return;
+    }
+    const spec = structuredClone(draft.spec);
+    if (next.boundWorkflowId) spec.workflowId = next.boundWorkflowId;
+    else delete spec.workflowId;
+    await this.store.saveDraftWithAgent(
+      {
+        ...draft,
+        spec,
+        digest: fingerprintSpec(spec).digest,
+        version: draft.version + 1,
+        updatedBy: next.updatedBy,
+        updatedAt: next.updatedAt
+      },
+      draft.version,
+      next,
+      current.version
+    );
   }
 }
 

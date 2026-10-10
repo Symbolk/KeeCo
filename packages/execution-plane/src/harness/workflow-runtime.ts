@@ -27,6 +27,8 @@ import {
 } from '@keeco/agent-runtime';
 import {
   GraphPlanError,
+  validateGraphValue,
+  graphSchemaRegistry,
   compileGraphPlan,
   graphNodeExecutionOwner,
   parseGraphValue,
@@ -544,7 +546,10 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
       graph: {
         plan,
         artifactRevisionDigest: runtime.revision_digest,
-        runtimeRequirements: graphRuntimeRequirements(parsed.executionRequirements, this.deps.sandbox)
+        runtimeRequirements: graphRuntimeRequirements(
+          parsed.executionRequirements,
+          this.deps.sandbox
+        )
       },
       installation: { id: snapshot.id, version: 1, releaseId: runtime.id },
       release: { id: runtime.id, revisionId: snapshot.id, revisionDigest: runtime.revision_digest },
@@ -690,7 +695,10 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
       graph: {
         plan,
         artifactRevisionDigest: runtime.revision_digest_value,
-        runtimeRequirements: graphRuntimeRequirements(parsed.executionRequirements, this.deps.sandbox)
+        runtimeRequirements: graphRuntimeRequirements(
+          parsed.executionRequirements,
+          this.deps.sandbox
+        )
       },
       installation: { id: chain.release_id, version: 1, releaseId: chain.release_id },
       release: {
@@ -892,8 +900,11 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
     // lane cannot resolve it), and workflow-lane runs never carry the
     // capability in their bindings, so nothing is appended there.
     for (const tool of run.binding?.tools ?? []) {
-      if (tool.workflow || tool.connector ||
-          (run.binding?.targetRequirements.deploymentTarget === 'sandbox' && !tool.plugin))
+      if (
+        tool.workflow ||
+        tool.connector ||
+        (run.binding?.targetRequirements.deploymentTarget === 'sandbox' && !tool.plugin)
+      )
         selected.set(tool.capability, tool);
     }
     if (next.kind === 'tool') {
@@ -901,7 +912,10 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
       const prepared = prepareToolInput(next.tool, next.round);
       if (
         !prepared.admission &&
-        (!tool || (!tool.connector && tool.operations.length > 0 && !tool.operations.includes(String(prepared.input.operation))))
+        (!tool ||
+          (!tool.connector &&
+            tool.operations.length > 0 &&
+            !tool.operations.includes(String(prepared.input.operation))))
       )
         prepared.input.admission = {
           code: 'graph_tool_not_allowed',
@@ -1125,13 +1139,17 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
   ): Promise<{ plan: GraphPlan; input: GraphValue } | null> {
     if (!run.binding?.graph) return null;
     const view = run.binding.agentDebug
-      ? await (this.options.agentDebug?.revalidateForExecution?.bind(this.options.agentDebug)
-          ?? this.options.agentDebug?.resolve.bind(this.options.agentDebug))?.(run.binding.principal, run.binding.agentDebug)
+      ? await (
+          this.options.agentDebug?.revalidateForExecution?.bind(this.options.agentDebug) ??
+          this.options.agentDebug?.resolve.bind(this.options.agentDebug)
+        )?.(run.binding.principal, run.binding.agentDebug)
       : run.binding.agent && this.options.agentPins
         ? await this.options.agentPins.resolveInstalledRelease({
             tenantId: run.tenantId,
             agentId: run.binding.agent.agentId,
-            workflowPins: run.binding.tools.flatMap((tool) => tool.workflow ? [tool.workflow] : [])
+            workflowPins: run.binding.tools.flatMap((tool) =>
+              tool.workflow ? [tool.workflow] : []
+            )
           })
         : null;
     if (!view) return null;
@@ -1232,7 +1250,7 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
       const view = await this.options.agentPins.resolveInstalledRelease({
         tenantId: run.tenantId,
         agentId: run.binding.agent.agentId,
-            workflowPins: run.binding.tools.flatMap((tool) => tool.workflow ? [tool.workflow] : [])
+        workflowPins: run.binding.tools.flatMap((tool) => (tool.workflow ? [tool.workflow] : []))
       });
       const pin = (
         await this.options.pool.query<QueryResultRow>(
@@ -1543,7 +1561,10 @@ function subtaskRowOf(row: Record<string, unknown>): WorkflowSubtaskRow {
     executionId: String(row['id'] ?? ''),
     workflowId: String(row['workflow_id'] ?? ''),
     status:
-      status === 'running' || status === 'succeeded' || status === 'failed' || status === 'cancelled'
+      status === 'running' ||
+      status === 'succeeded' ||
+      status === 'failed' ||
+      status === 'cancelled'
         ? status
         : 'pending',
     failureCode: String(row['failure_code'] ?? ''),
@@ -2035,6 +2056,35 @@ export class PgWorkflowRuntime {
     pin: BoundWorkflowTask;
     payload: unknown;
   }): Promise<WorkflowSubtaskRow> {
+    const view = await this.workflowAuthority.resolveInstalledRelease({
+      tenantId: input.tenantId,
+      agentId: input.pin.runtimeRevisionId
+    });
+    const plan = view.graph?.plan;
+    const admitted = await this.admitProductionRevision(
+      input.tenantId,
+      input.pin.runtimeRevisionId
+    );
+    if (
+      !plan ||
+      admitted.workflowId !== input.pin.workflowId ||
+      admitted.runtimeRevisionDigest !== input.pin.runtimeRevisionDigest ||
+      admitted.workflowPlanDigest !== input.pin.workflowPlanDigest
+    )
+      throw new WorkflowAuthorityError('workflow_task_pin_invalid', '工作流版本与固定配置不一致');
+    try {
+      validateGraphValue(
+        parseGraphValue(JSON.stringify(input.payload ?? null)),
+        graphSchemaRegistry(plan.definition.graph.schemas).get(
+          plan.definition.interface.inputSchemaRef
+        )!
+      );
+    } catch {
+      throw new WorkflowAuthorityError(
+        'workflow_input_invalid',
+        '工作流输入不符合已发布的输入格式'
+      );
+    }
     const deliveryKey = subtaskDeliveryKey(input.parentRunId, input.callId);
     const inserted = (
       await this.options.pool.query<QueryResultRow>(

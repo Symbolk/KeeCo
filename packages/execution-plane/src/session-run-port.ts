@@ -97,7 +97,8 @@ export interface LaneOnBehalfOf {
 
 /**
  * T8 调试配额: how many live session-debug runs one user may hold in a scope.
- * Enforced at preflight for FRESH debug admissions only — a steer/retry bound
+ * Preflight gives early feedback; Session admission reserves the slot atomically.
+ * A steer/retry bound
  * to an already-admitted run (inherited binding) never consumes or needs a
  * new slot, so quota pressure can never wedge an in-flight conversation.
  */
@@ -542,7 +543,8 @@ export function createAgentRunSessionExecutionPort(options: {
       return {
         ok: true,
         ...(agentDebug && !inherited?.agentDebug
-          ? { debugRunLimit: options.debugQuota?.maxConcurrentDebugRuns ?? 2 } : {}),
+          ? { debugRunLimit: options.debugQuota?.maxConcurrentDebugRuns ?? 2 }
+          : {}),
         executionBinding: input.parentRunId
           ? buildExecutionBinding({
               ...result.binding,

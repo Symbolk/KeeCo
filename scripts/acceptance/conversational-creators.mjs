@@ -23,11 +23,31 @@ import {
 } from '@keeco/model-gateway';
 import { buildApp } from '../../apps/api/dist/app.js';
 const autoOptimize = process.argv.includes('--creator-auto-optimize');
-if (autoOptimize && process.argv.some(arg => ['--browser','--real-model','--optimizers','--optimizer-browser','--cancel-during-test','--split-publication'].includes(arg))) throw Error('--creator-auto-optimize requires its own deterministic cleanup run');
+if (
+  autoOptimize &&
+  process.argv.some((arg) =>
+    [
+      '--browser',
+      '--real-model',
+      '--optimizers',
+      '--optimizer-browser',
+      '--cancel-during-test',
+      '--split-publication'
+    ].includes(arg)
+  )
+)
+  throw Error('--creator-auto-optimize requires its own deterministic cleanup run');
 const keep = process.argv.includes('--browser');
+const collaboration = process.argv.includes('--collaboration');
 const optimizerBrowser = process.argv.includes('--optimizer-browser');
 const optimizers = process.argv.includes('--optimizers') || optimizerBrowser;
-if (optimizers && process.argv.some(arg => ['--browser','--real-model','--cancel-during-test','--split-publication'].includes(arg))) throw Error('--optimizers requires the deterministic automatic-cleanup harness');
+if (
+  optimizers &&
+  process.argv.some((arg) =>
+    ['--browser', '--real-model', '--cancel-during-test', '--split-publication'].includes(arg)
+  )
+)
+  throw Error('--optimizers requires the deterministic automatic-cleanup harness');
 const splitPublication = process.argv.includes('--split-publication');
 const cancelDuringTest = process.argv.includes('--cancel-during-test');
 const resumeAfterCancel = process.argv.includes('--resume-after-cancel');
@@ -147,13 +167,24 @@ async function respond(request, response) {
   let content = instructions.includes('Evaluate the actual output')
     ? JSON.stringify({ passed: true, detail: '合成输入的计算结果符合预期：100%。' })
     : '100%';
-  if (optimizers && /Improve this (Agent|Skill) instruction/.test(instructions)) content = JSON.stringify({instruction:'OPTIMIZED-FIXTURE: 对 OPTIMIZER-FIXTURE 输入输出 OK。其他输入仍计算增长率。',hypothesis:'确定性验收替身：证明候选经过执行、判分与采用，不证明真实优化收益。'});
-  else if (optimizers && String(user).includes('OPTIMIZER-FIXTURE')) content = instructions.includes('OPTIMIZED-FIXTURE') ? 'OK' : 'BAD';
+  if (optimizers && /Improve this (Agent|Skill) instruction/.test(instructions))
+    content = JSON.stringify({
+      instruction: 'OPTIMIZED-FIXTURE: 对 OPTIMIZER-FIXTURE 输入输出 OK。其他输入仍计算增长率。',
+      hypothesis: '确定性验收替身：证明候选经过执行、判分与采用，不证明真实优化收益。'
+    });
+  else if (optimizers && String(user).includes('OPTIMIZER-FIXTURE'))
+    content = instructions.includes('OPTIMIZED-FIXTURE') ? 'OK' : 'BAD';
   if (autoOptimize && !tools.length) {
     if (/Improve this (Agent|Skill) instruction/.test(instructions)) {
-      content = JSON.stringify({instruction: 'CREATOR-REPAIRED: 计算增长率，保留用途、边界与引用材料。', hypothesis: '确定性验收修复，不代表真实质量提升。'});
+      content = JSON.stringify({
+        instruction: 'CREATOR-REPAIRED: 计算增长率，保留用途、边界与引用材料。',
+        hypothesis: '确定性验收修复，不代表真实质量提升。'
+      });
     } else if (instructions.includes('Evaluate the actual output')) {
-      content = JSON.stringify({passed: JSON.parse(String(user)).actualOutput === '100%', detail:'fixture verdict'});
+      content = JSON.stringify({
+        passed: JSON.parse(String(user)).actualOutput === '100%',
+        detail: 'fixture verdict'
+      });
     } else {
       const ownInstructions = instructions.split('## 引用材料')[0];
       // Agent also includes a repaired Skill: require the Agent own instruction to be repaired.
@@ -207,6 +238,19 @@ async function respond(request, response) {
                 newSkills: [{ ...skillInput, key: 'growth' }],
                 examples: skillInput.examples
               }
+      };
+    } else if (collaboration && job.state === 'draft' && !job.requirements) {
+      description = 'Save concise task requirements';
+      args = {
+        jobId: job.id,
+        expectedVersion: job.version,
+        requirements: {
+          summary: '根据用户给定的销售数据计算增长率',
+          constraints: ['不联网，不补造数据'],
+          openQuestions: [],
+          declined: ['用户已说明无需追问报告格式'],
+          assumptions: ['输出简短中文结论']
+        }
       };
     } else if (job.state === 'draft') {
       description = 'Execute the frozen draft examples';
@@ -354,7 +398,30 @@ try {
     secrets: { masterKey: randomBytes(32).toString('base64') },
     logging: { level: 'silent' }
   });
-  app = (await buildApp(config, (optimizers || autoOptimize) ? {contextBudget:{counter:{execution:'local',async count(){return {precision:'bounded',method:'deterministic-fixture',version:'1',scope:'provider-input',lowerBound:20,upperBound:20};}}}} : {})).app;
+  app = (
+    await buildApp(
+      config,
+      optimizers || autoOptimize
+        ? {
+            contextBudget: {
+              counter: {
+                execution: 'local',
+                async count() {
+                  return {
+                    precision: 'bounded',
+                    method: 'deterministic-fixture',
+                    version: '1',
+                    scope: 'provider-input',
+                    lowerBound: 20,
+                    upperBound: 20
+                  };
+                }
+              }
+            }
+          }
+        : {}
+    )
+  ).app;
   const email = 'creator@example.test',
     password = 'Creator-isolated-123';
   const registered = await app.inject({
@@ -370,7 +437,7 @@ try {
     const response = await app.inject({
       method,
       url,
-      headers: { cookie, ...(activeContextId ? {'x-keeco-context':activeContextId} : {}) },
+      headers: { cookie, ...(activeContextId ? { 'x-keeco-context': activeContextId } : {}) },
       ...(payload === undefined ? {} : { payload })
     });
     if (response.statusCode >= 300) {
@@ -416,7 +483,9 @@ try {
   if (process.argv.includes('--organization')) {
     const owner = await request('GET', '/api/v1/me');
     activeContextId = owner.id;
-    await pool.query("UPDATE identity_tenants SET kind='organization' WHERE id=$1", [owner.tenantId]);
+    await pool.query("UPDATE identity_tenants SET kind='organization' WHERE id=$1", [
+      owner.tenantId
+    ]);
   }
   const peerDenied = async (url, payload) => {
     const response = await app.inject({
@@ -443,14 +512,25 @@ try {
       upstreamModelId: 'creator-fixture',
       displayName: '隔离创建模型',
       protocol: 'openai.chat',
-      ...((optimizers || autoOptimize) ? {contextLength:131072,maxOutputTokens:4096} : {})
+      ...(optimizers || autoOptimize ? { contextLength: 131072, maxOutputTokens: 4096 } : {})
     })
   ).data;
   catalogId = catalog.id;
   const commands = await request('GET', '/api/v1/session-commands');
   if (
-    !Object.entries({'agent-creator':'Agent Creator','skill-creator':'Skill Creator','agent-optimize':'Agent Optimizer','skill-optimize':'Skill Optimizer'}).every(([name, english]) =>
-      commands.commands.some((entry) => entry.id === name && entry.command === `/${name}` && entry.nameEn === english && entry.nameZh === entry.name)
+    !Object.entries({
+      'agent-creator': 'Agent Creator',
+      'skill-creator': 'Skill Creator',
+      'agent-optimize': 'Agent Optimizer',
+      'skill-optimize': 'Skill Optimizer'
+    }).every(([name, english]) =>
+      commands.commands.some(
+        (entry) =>
+          entry.id === name &&
+          entry.command === `/${name}` &&
+          entry.nameEn === english &&
+          entry.nameZh === entry.name
+      )
     )
   )
     throw Error('Plugin commands unavailable');
@@ -607,6 +687,33 @@ try {
       scenarios.push({ command, sessionId: submitted.sessionId, jobId: job.id, state: job.state });
       break;
     }
+    if (collaboration) {
+      if (!job.requirements?.declined?.length) throw Error('Task requirements were not retained');
+      const base = `/api/v1/sessions/${submitted.sessionId}/creations/${job.id}`;
+      const originalIds = job.artifacts.map((a) => a.entityId).join(',');
+      const decision = command === 'agent-creator' ? 'continue_refining' : 'keep_draft';
+      const choice = {
+        confirmationId: job.confirmation.id,
+        digest: job.confirmation.digest,
+        decision
+      };
+      const paused = (await request('POST', `${base}/decision`, choice)).creation;
+      const repeated = (await request('POST', `${base}/decision`, choice)).creation;
+      if (
+        paused.reviewChoice?.decision !== decision ||
+        paused.confirmation ||
+        paused.version !== repeated.version ||
+        paused.artifacts.some((a) => a.publication)
+      )
+        throw Error('Human choice must be durable, idempotent and unpublished');
+      job = (await request('POST', `${base}/prepare`, { expectedVersion: paused.version }))
+        .creation;
+      if (
+        job.artifacts.map((a) => a.entityId).join(',') !== originalIds ||
+        job.confirmation.id === choice.confirmationId
+      )
+        throw Error('Fresh review must retain identities and replace stale confirmation');
+    }
     let separateSkillRevision;
     let revisedAfterSkillPublication = false;
     if (splitPublication && command === 'agent-creator') {
@@ -760,13 +867,25 @@ try {
     const persisted = await pool.query('SELECT body FROM session_creations WHERE id=$1', [job.id]);
     if (autoOptimize) {
       const stored = persisted.rows[0].body;
-      if (stored.repairs?.length !== stored.artifacts.length || stored.repairs.some(entry => entry.status !== 'passed'))
-        throw Error('Creator did not automatically repair each failed artifact: ' + JSON.stringify(stored.repairs));
+      if (
+        stored.repairs?.length !== stored.artifacts.length ||
+        stored.repairs.some((entry) => entry.status !== 'passed')
+      )
+        throw Error(
+          'Creator did not automatically repair each failed artifact: ' +
+            JSON.stringify(stored.repairs)
+        );
       for (const repair of stored.repairs) {
-        if (!repair.pin.code?.artifacts?.length || repair.baseline.passed || !repair.evidence?.passed)
+        if (
+          !repair.pin.code?.artifacts?.length ||
+          repair.baseline.passed ||
+          !repair.evidence?.passed
+        )
           throw Error('Repair lacks pinned strategy and before/after execution evidence');
       }
-      if (!stored.artifacts.every(entry => entry.content.instruction.includes('CREATOR-REPAIRED')))
+      if (
+        !stored.artifacts.every((entry) => entry.content.instruction.includes('CREATOR-REPAIRED'))
+      )
         throw Error('Repaired content was not persisted');
     }
     const decisions = persisted.rows[0].body.publicationDecisions ?? [];
@@ -852,7 +971,16 @@ try {
       commandInputId: origin.inputId,
       ...(separateSkillRevision ? { separateSkillRevision } : {}),
       ...(revisedAfterSkillPublication ? { revisedAfterSkillPublication } : {}),
-      ...(autoOptimize ? {automaticRepairs: persisted.rows[0].body.repairs.map(entry => ({kind:entry.pin.plugin,status:entry.status,baselinePassed:entry.baseline.passed,finalPassed:entry.evidence?.passed}))} : {}),
+      ...(autoOptimize
+        ? {
+            automaticRepairs: persisted.rows[0].body.repairs.map((entry) => ({
+              kind: entry.pin.plugin,
+              status: entry.status,
+              baselinePassed: entry.baseline.passed,
+              finalPassed: entry.evidence?.passed
+            }))
+          }
+        : {}),
       artifacts: persisted.rows[0].body.artifacts.map((artifact) => ({
         kind: artifact.draft.kind,
         id: artifact.draft.entityId,
@@ -891,7 +1019,7 @@ try {
     );
     const personalRead = await app.inject({
       url: `/api/v1/skill/detail?id=${teamSkill.id}`,
-      headers: { cookie, ...(activeContextId ? {'x-keeco-context':activeContextId} : {}) }
+      headers: { cookie, ...(activeContextId ? { 'x-keeco-context': activeContextId } : {}) }
     });
     if (![403, 404].includes(personalRead.statusCode))
       throw Error('Personal context bypassed team resource scope');
@@ -899,10 +1027,7 @@ try {
       url: '/api/v1/session-commands',
       headers: { cookie, 'x-keeco-context': membership.contextId }
     });
-    if (
-      teamCommands.statusCode !== 200 ||
-      teamCommands.json().commands.length !== 4
-    )
+    if (teamCommands.statusCode !== 200 || teamCommands.json().commands.length !== 4)
       throw Error('Session authoring commands are unavailable in a team context');
     for (const entry of completed.artifacts) {
       await request(
@@ -942,10 +1067,21 @@ try {
       personalUseAfterLeave: true
     };
   }
-  const optimizationResults = optimizers ? await runOptimizerScenarios({request,submit,wait,scenarios,pool,peerDenied,pauseReview:optimizerBrowser}) : undefined;
+  const optimizationResults = optimizers
+    ? await runOptimizerScenarios({
+        request,
+        submit,
+        wait,
+        scenarios,
+        pool,
+        peerDenied,
+        pauseReview: optimizerBrowser
+      })
+    : undefined;
   const report = {
-    ...(optimizationResults ? {optimizationResults} : {}),
+    ...(optimizationResults ? { optimizationResults } : {}),
     verified: !keep && !optimizerBrowser,
+    collaboration,
     ...(keep ? { preparedForBrowser: true } : {}),
     model: realModel ?? 'deterministic-protocol-fixture',
     splitPublication,
@@ -957,15 +1093,23 @@ try {
     modelRequests: calls
   };
   writeFileSync(
-    autoOptimize ? '.local/conversational-creators-auto-optimization.json' : optimizerBrowser ? '.local/conversational-optimizers-browser.json' : optimizers ? '.local/conversational-optimizers-acceptance.json' : realModel
-      ? '.local/conversational-creators-real-model.json'
-      : keep
-        ? '.local/conversational-creators-browser.json'
-        : cancelDuringTest
-          ? '.local/conversational-creators-cancellation.json'
-          : splitPublication
-            ? '.local/conversational-creators-split-publication.json'
-            : '.local/conversational-creators-acceptance.json',
+    collaboration
+      ? '.local/conversational-authoring-collaboration.json'
+      : autoOptimize
+        ? '.local/conversational-creators-auto-optimization.json'
+        : optimizerBrowser
+          ? '.local/conversational-optimizers-browser.json'
+          : optimizers
+            ? '.local/conversational-optimizers-acceptance.json'
+            : realModel
+              ? '.local/conversational-creators-real-model.json'
+              : keep
+                ? '.local/conversational-creators-browser.json'
+                : cancelDuringTest
+                  ? '.local/conversational-creators-cancellation.json'
+                  : splitPublication
+                    ? '.local/conversational-creators-split-publication.json'
+                    : '.local/conversational-creators-acceptance.json',
     JSON.stringify(report, null, 2)
   );
   console.log(JSON.stringify(report));

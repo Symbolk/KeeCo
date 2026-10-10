@@ -21,3 +21,9 @@ Agent/Skill 数据仍由原领域库负责；会话、模型网关、执行器�
 固定源码研究见 [AKO 适用性与插件设计](../../docs/research/2026-10-10-ako-development-runtime.md)，实现范围与验证前提见 [首版验收](../../docs/reviews/2026-10-10-conversational-optimizers.md)。Creator 已在草稿测试失败后自动调用对应优化策略，并支持新 Skill 修复后刷新依赖 Agent；无需第二条命令。收益实验、成本/延迟目标及已发布 Agent 子 Skill 联动仍属后续。
 
 根工作区使用 `packages/development-runtime/*` 发现子包；TypeScript 项目引用、架构检查、第一方代码归档及恢复都识别嵌套目录。源码移动不改变已保存的 `@keeco/*` 插件标识。
+
+## 共创指导与插件文档
+
+`authoring-guidance`（`@keeco/authoring-guidance`）提供需求、资源、评测、交付四项版本化指导 Skill。四个 Creator／Optimizer 插件从真实 `skills/<name>/SKILL.md` 加载指令，发布代码归档同时携带声明的 `README.md`、`plugin.json` 和 `skills/`，历史任务恢复固定版本。
+
+每个插件按 Agent Plugins 布局提供 `plugin.json`、`README.md`、`skills/<name>/SKILL.md` 和技能内 `references/`；应用商店详情直接读取这些随包文件并支持相对文档链接。清单通过仓库 Agent Plugins 解析器校验，不代表所有外部宿主均能运行 KeeCo 的宿主工具。

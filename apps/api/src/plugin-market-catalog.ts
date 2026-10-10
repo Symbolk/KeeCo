@@ -1,3 +1,4 @@
+import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import {
@@ -384,7 +385,15 @@ export function registerPluginMarketCatalog(
             item.product.sourceNamespace === namespace && item.product.packageKey === packageKey
         );
         return reply.send(
-          document ? { found: true, document: cordisDisplayDocument(document) } : { found: false }
+          document
+            ? {
+                found: true,
+                document: cordisDisplayDocument(document),
+                ...(namespace === 'bundled'
+                  ? { documentationFiles: bundledPluginDocumentation(packageKey) }
+                  : {})
+              }
+            : { found: false }
         );
       }
       const packageId = query['packageId']?.trim() ?? '';
@@ -423,7 +432,12 @@ export function registerPluginMarketCatalog(
         (item) =>
           item.product.sourceNamespace === namespace && item.product.packageKey === packageKey
       );
-      if (bundled) return reply.send({ found: true, document: bundled });
+      if (bundled)
+        return reply.send({
+          found: true,
+          document: bundled,
+          documentationFiles: bundledPluginDocumentation(packageKey)
+        });
       const row = (
         await pool.query<QueryResultRow>(
           `SELECT c.display, r.release_json FROM plugin_market_catalog_entries c

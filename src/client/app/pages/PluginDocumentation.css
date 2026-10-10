@@ -1,0 +1,62 @@
+.plugin-documentation-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  padding: 0 0 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px solid var(--color-border, #e8e5ee);
+}
+.plugin-documentation-files button {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-height: 44px;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  padding: 6px 10px;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.plugin-documentation-files button:hover {
+  background: var(--color-bg-container-hover, #f7f5fb);
+}
+.plugin-documentation-files button[aria-current='page'] {
+  color: var(--color-primary, #8265cc);
+  background: var(--color-primary-bg, #f5f0ff);
+}
+.plugin-documentation-files small {
+  color: var(--color-text-secondary, #788294);
+  font-size: 12px;
+}
+.plugin-documentation-content {
+  overflow-wrap: anywhere;
+}
+.plugin-documentation-content pre {
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.plugin-documentation-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary, #8265cc);
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.plugin-documentation-link:hover {
+  text-decoration: underline;
+}
+.plugin-documentation button:focus-visible {
+  outline: 2px solid var(--color-primary, #8265cc);
+  outline-offset: 3px;
+}
+.plugin-documentation-source {
+  margin-top: 24px;
+  font-size: 12px;
+  color: var(--color-text-secondary, #788294);
+}

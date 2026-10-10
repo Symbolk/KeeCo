@@ -1,3 +1,4 @@
+import { AuthoringRequirements } from './AuthoringRequirements';
 import type { SessionCreationView } from '@keeco/contracts';
 import { Bot, Check, ChevronRight, CircleCheck, Clock3, Play, Sparkles } from 'lucide-react';
 import { ApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
@@ -36,7 +37,10 @@ export function SessionCreationCards({
   cancelBusyId?: string | undefined;
   error?: string | undefined;
   readOnly?: boolean;
-  onDecision(creation: SessionCreationView, decision: 'publish' | 'keep_draft'): void;
+  onDecision(
+    creation: SessionCreationView,
+    decision: 'publish' | 'keep_draft' | 'continue_refining'
+  ): void;
   onPrepare?: (creation: SessionCreationView, artifactKeys?: string[]) => void;
   onCancel?: (creation: SessionCreationView) => void;
   onResume?: (creation: SessionCreationView) => void;
@@ -72,6 +76,7 @@ export function SessionCreationCards({
                   : (labels[creation.state] ?? '处理中')}
             </span>
           </header>
+          <AuthoringRequirements notes={creation.requirements} />
           <div className="sess-creation-resources">
             {creation.artifacts.map((artifact) => (
               <div className="sess-creation-resource" key={artifact.key}>
@@ -235,7 +240,13 @@ export function SessionCreationCards({
               </p>
             ) : null}
             {creation.state === 'tested' && onPrepare ? (
-              <p>草稿和测试结果已保留，准备好后可继续确认发布。</p>
+              <p role="status">
+                {creation.reviewChoice?.decision === 'continue_refining'
+                  ? '已保留当前版本。请在会话输入框说明想改进的目标或补充案例，将继续修改这份草稿。'
+                  : creation.reviewChoice?.decision === 'keep_draft'
+                    ? '已保留草稿，等待你的下一步要求。'
+                    : '草稿和测试结果已保留，准备好后可继续确认发布。'}
+              </p>
             ) : null}
             <div className="sess-creation-actions">
               {creation.confirmation &&
@@ -254,13 +265,22 @@ export function SessionCreationCards({
                         : '确认发布'}
                   </button>
                   {!creation.confirmation.accepted ? (
-                    <button
-                      type="button"
-                      disabled={readOnly || Boolean(busyId)}
-                      onClick={() => onDecision(creation, 'keep_draft')}
-                    >
-                      仅保存草稿
-                    </button>
+                    <>
+                      <button
+                        type="button"
+                        disabled={readOnly || Boolean(busyId)}
+                        onClick={() => onDecision(creation, 'continue_refining')}
+                      >
+                        继续优化
+                      </button>
+                      <button
+                        type="button"
+                        disabled={readOnly || Boolean(busyId)}
+                        onClick={() => onDecision(creation, 'keep_draft')}
+                      >
+                        仅保存草稿
+                      </button>
+                    </>
                   ) : null}
                   {onPrepare &&
                   !creation.confirmation.accepted &&

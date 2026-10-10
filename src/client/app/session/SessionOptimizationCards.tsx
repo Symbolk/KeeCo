@@ -1,3 +1,4 @@
+import { AuthoringRequirements } from './AuthoringRequirements';
 import { useState } from 'react';
 import { Select } from 'antd';
 import { Bot, Sparkles, Check, Loader2 } from 'lucide-react';
@@ -232,6 +233,7 @@ export function SessionOptimizationCards(host: Props) {
                 {job.state === 'adopted' && <Check size={13} />} {labels[job.state]}
               </span>
             </header>
+            <AuthoringRequirements notes={job.requirements} />
             {job.state === 'collecting' && <Setup job={job} host={host} />}
             {job.state === 'ready' && (
               <>

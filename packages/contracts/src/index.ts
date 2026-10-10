@@ -488,3 +488,7 @@ export * from './scoped-memory.js';
 export * from './projects.js';
 export * from './session-creations.js';
 export * from './session-optimizations.js';
+
+export * from './authoring-requirements.js';
+
+export * from './plugin-documentation.js';

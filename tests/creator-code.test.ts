@@ -233,3 +233,28 @@ describe('Creator retained executable closures', () => {
     );
   }, 60_000);
 });
+
+it('retains the actual Skill files with code and loads their instructions from the archived package', async () => {
+  const { fileURLToPath } = await import('node:url');
+  const { readFile } = await import('node:fs/promises');
+  const { firstPartyCode, decodeCodeArchive } = await import('@keeco/plugins');
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  for (const name of [
+    'agent-creator',
+    'skill-creator',
+    'agent-optimizer',
+    'skill-optimizer',
+    'authoring-guidance'
+  ]) {
+    const code = await firstPartyCode(root, `@keeco/${name}`);
+    const files = decodeCodeArchive(code.bytes);
+    const skillPath = `packages/development-runtime/${name}/skills/${name === 'authoring-guidance' ? 'authoring-requirements' : name}/SKILL.md`;
+    const skill = files.find((file) => file.path === skillPath);
+    expect(skill?.bytes.toString('utf8')).toBe(await readFile(join(root, skillPath), 'utf8'));
+  }
+  const f = await fixture();
+  const archive = new CreatorCodeArchive({ ...f.options, root });
+  const retained = await archive.retain(agentCreatorContribution());
+  expect(retained.commands[0]!.instruction).toContain('authoring-requirements@1.0.0');
+  expect(retained.commands[0]!.instruction).toContain('没有可用模型时省略 modelId');
+});

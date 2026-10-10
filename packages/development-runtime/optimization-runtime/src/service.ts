@@ -1,3 +1,4 @@
+import { authoringRequirementsSchema, type AuthoringRequirements } from '@keeco/authoring-guidance';
 import { newEntityId } from '@keeco/ids';
 import { OptimizationRegistry } from './registry.js';
 import {
@@ -135,6 +136,29 @@ export class OptimizationService {
     await this.ports.authorize(actor);
     for (const job of await this.store.list(actor)) await this.get(actor, job.id);
     return this.store.list(actor);
+  }
+  async recordRequirements(
+    actor: OptimizationActor,
+    id: string,
+    version: number,
+    input: AuthoringRequirements
+  ) {
+    await this.ports.authorize(actor);
+    const requirements = authoringRequirementsSchema.parse(input);
+    return this.store.locked(actor, id, async (job, save) => {
+      if (
+        job.version !== version ||
+        !['collecting', 'ready'].includes(job.state) ||
+        job.cancelRequested
+      )
+        throw new OptimizationError('optimization_version_conflict');
+      if (digest(job.requirements ?? null) === digest(requirements)) return job;
+      job.requirements = requirements;
+      // Re-select an appropriate suite and budget after a requirements change.
+      job.state = 'collecting';
+      await save();
+      return job;
+    });
   }
   async configure(
     actor: OptimizationActor,

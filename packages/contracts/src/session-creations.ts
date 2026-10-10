@@ -1,3 +1,4 @@
+import type { AuthoringRequirementsView } from './authoring-requirements.js';
 /** Neutral conversation projection. Plugin implementation and domain snapshots
  * stay on the server; this contract grants no execution authority. */
 export interface SessionCreatorCommand {
@@ -11,6 +12,8 @@ export interface SessionCreatorCommand {
 }
 
 export interface SessionCreationView {
+  requirements?: AuthoringRequirementsView;
+  reviewChoice?: { decision: 'keep_draft' | 'continue_refining'; at: string };
   id: string;
   command: string;
   version: number;

@@ -1,3 +1,4 @@
+import { authoringRequirementsSchema, type AuthoringRequirements } from '@keeco/authoring-guidance';
 import { newEntityId } from '@keeco/ids';
 import { CreatorRegistry, creatorDigest } from './registry.js';
 import {
@@ -56,6 +57,7 @@ export function creatorConfirmationDigest(
     generation: job.generation,
     actor: actorOf(job),
     scope: 'personal',
+    ...(job.requirements ? { requirements: job.requirements } : {}),
     pins: job.usedCapabilities.map((id) => ({ id, pin: job.pins[id] })),
     ...(job.repairs?.length ? { repairs: job.repairs } : {}),
     artifacts: job.artifacts.map((entry) => ({
@@ -449,6 +451,37 @@ export class CreatorService {
       }
       await save(null, { expectedVersion, source });
       if (!collecting) await this.draft(job, save);
+      return structuredClone(job);
+    });
+  }
+
+  async recordRequirements(
+    actor: CreatorActor,
+    id: string,
+    expectedVersion: number,
+    input: AuthoringRequirements
+  ): Promise<CreatorJob> {
+    await this.options.authorize(actor, 'create');
+    const requirements = authoringRequirementsSchema.parse(input);
+    return this.options.store.locked(actor, id, async (job, save) => {
+      if (job.version !== expectedVersion) throw new CreatorError('creator_version_conflict');
+      if (
+        job.cancellation ||
+        job.activeStep ||
+        job.confirmation?.decision ||
+        job.artifacts.some((a) => a.publication)
+      )
+        throw new CreatorError('creator_already_committed');
+      if (creatorDigest(job.requirements ?? null) === creatorDigest(requirements))
+        return structuredClone(job);
+      job.requirements = requirements;
+      delete job.confirmation;
+      // Changed requirements must be rechecked against the same drafts.
+      if (job.artifacts.length) {
+        job.state = 'draft';
+        for (const artifact of job.artifacts) delete artifact.evidence;
+      }
+      await this.checkpoint(job, save);
       return structuredClone(job);
     });
   }
@@ -934,11 +967,17 @@ export class CreatorService {
     actor: CreatorActor,
     id: string,
     expectedVersion: number,
-    artifactKeys?: string[]
+    artifactKeys?: string[],
+    source: 'model' | 'human' = 'human'
   ): Promise<CreatorJob> {
     await this.options.authorize(actor, 'publish');
     return this.options.store.locked(actor, id, async (job, save) => {
       if (job.version !== expectedVersion) throw new CreatorError('creator_version_conflict');
+      if (source === 'model' && job.reviewChoice?.generation === job.generation)
+        throw new CreatorError(
+          'creator_human_review_pending',
+          '已保留当前结果，请根据用户的新要求继续修改，或由用户重新准备发布。'
+        );
       if (!['tested', 'awaiting_confirmation'].includes(job.state))
         throw new CreatorError('creator_tests_required');
       await this.available(job);
@@ -998,12 +1037,22 @@ export class CreatorService {
       jobId: string;
       confirmationId: string;
       digest: string;
-      decision: 'publish' | 'keep_draft';
+      decision: 'publish' | 'keep_draft' | 'continue_refining';
       source: { kind: 'button' | 'human_input'; id: string; text?: string };
     }
   ): Promise<CreatorJob> {
     await this.options.authorize(actor, 'publish');
     return this.options.store.locked(actor, input.jobId, async (job, save) => {
+      const previous = job.reviewChoice;
+      if (
+        !job.confirmation &&
+        previous &&
+        previous.generation === job.generation &&
+        previous.confirmationId === input.confirmationId &&
+        previous.digest === input.digest &&
+        previous.decision === input.decision
+      )
+        return structuredClone(job);
       const confirmation = job.confirmation;
       if (
         !confirmation ||
@@ -1017,8 +1066,19 @@ export class CreatorService {
       const selected = job.artifacts.filter(
         (entry) => !confirmation.artifactKeys || confirmation.artifactKeys.includes(entry.key)
       );
-      if (input.decision === 'keep_draft') {
+      if (input.decision !== 'publish') {
         if (confirmation.decision) throw new CreatorError('creator_already_committed');
+        if (new Date(confirmation.expiresAt) <= this.now())
+          throw new CreatorError('creator_confirmation_expired');
+        job.reviewChoice = {
+          decision: input.decision,
+          generation: job.generation,
+          confirmationId: confirmation.id,
+          digest: confirmation.digest,
+          actorUserId: actor.userId,
+          source: input.source,
+          at: this.now().toISOString()
+        };
         job.state = 'tested';
         delete job.confirmation;
         await this.checkpoint(job, save);

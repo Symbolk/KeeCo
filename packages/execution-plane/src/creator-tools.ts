@@ -1,3 +1,4 @@
+import { authoringRequirementsSchema } from '@keeco/authoring-guidance';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import {
@@ -36,9 +37,15 @@ export function creatorSessionOwnedTools(registry: CreatorRegistry): string[] {
   return registry
     .commands()
     .flatMap((command) =>
-      ['catalog', 'create', 'read', 'revise', 'test', 'prepare_publication'].map(
-        (operation) => `${command.name.replaceAll('-', '_')}_${operation}`
-      )
+      [
+        'catalog',
+        'create',
+        'read',
+        'record_requirements',
+        'revise',
+        'test',
+        'prepare_publication'
+      ].map((operation) => `${command.name.replaceAll('-', '_')}_${operation}`)
     );
 }
 
@@ -136,6 +143,33 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       }
     },
     {
+      name: `${prefix}_record_requirements`,
+      display: { provider: command.titleEn ?? command.title, operation: 'record requirements' },
+      description:
+        'Save concise task requirements, constraints, open questions, explicit declined topics and assumptions from this conversation. These are model-authored notes, never publication authority or long-term preferences. Read existing notes first; do not re-ask declined questions. Do not include secrets or hidden evaluation cases. Changed notes invalidate prior tests and confirmation. Does not send a question to the user.',
+      schema: z.strictObject({
+        jobId: z.string().uuid(),
+        expectedVersion: z.number().int().nonnegative(),
+        requirements: authoringRequirementsSchema
+      }),
+      mutates: true,
+      async run(actor, input) {
+        await ownJob(actor, String(input['jobId']));
+        return {
+          creation: modelJob(
+            await options
+              .service()
+              .recordRequirements(
+                actor,
+                String(input['jobId']),
+                Number(input['expectedVersion']),
+                authoringRequirementsSchema.parse(input['requirements'])
+              )
+          )
+        };
+      }
+    },
+    {
       name: `${prefix}_revise`,
       display: { provider: command.titleEn ?? command.title, operation: 'revise' },
       mutates: true,
@@ -194,7 +228,8 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
               actor,
               String(input['jobId']),
               Number(input['expectedVersion']),
-              input['artifactKeys'] as string[] | undefined
+              input['artifactKeys'] as string[] | undefined,
+              'model'
             )
         };
       }

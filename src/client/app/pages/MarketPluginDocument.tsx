@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
 import { Button, Tabs } from 'antd';
 import { Plug } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import type { PluginDocumentationFile } from '@keeco/contracts';
+import { PluginDocumentation } from './PluginDocumentation';
 import type { ProductDetailProps } from '@linkeedeck/plugin-ui';
 import { formatFullDateTime } from '@tlaic/shared/domain';
 import { MarketDetailLayout } from './MarketDetailLayout';
@@ -43,12 +43,16 @@ const stateLabels: Record<string, string> = {
 
 export function MarketPluginDocument({
   document,
+  documentationFiles,
   onBack,
   backLabel,
   onAction,
   children,
   installationContent
-}: ProductDetailProps & { installationContent?: ReactNode }) {
+}: ProductDetailProps & {
+  installationContent?: ReactNode;
+  documentationFiles?: PluginDocumentationFile[];
+}) {
   const { product, release, context } = document;
   const actions = document.actions.filter((action) => action.code !== 'view' && onAction);
   return (
@@ -122,20 +126,26 @@ export function MarketPluginDocument({
               label: '介绍',
               children: (
                 <div className="market-skill-overview resource-markdown">
-                  {product.documentation?.trim() &&
-                  product.documentation.trim() !== product.summary?.trim() ? (
-                    <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                      {product.documentation}
-                    </ReactMarkdown>
-                  ) : null}
-                  <h2>使用方式</h2>
-                  <p>
-                    {product.distributionSource === 'bundled'
-                      ? '此插件由平台统一提供，无需单独安装。在对应功能中使用，运行状态可在右侧查看。'
-                      : product.delivery === 'remote'
-                        ? '安装后配置远程服务地址，并在需要的智能体中启用。'
-                        : '安装后在智能体配置中选择此插件。'}
-                  </p>
+                  {documentationFiles?.length ||
+                  (product.documentation?.trim() &&
+                    product.documentation.trim() !== product.summary?.trim()) ? (
+                    <PluginDocumentation
+                      key={`${product.sourceNamespace}:${product.packageKey}:${release?.releaseDigest ?? 'current'}`}
+                      files={documentationFiles ?? []}
+                      markdown={product.documentation}
+                    />
+                  ) : (
+                    <>
+                      <h2>使用方式</h2>
+                      <p>
+                        {product.distributionSource === 'bundled'
+                          ? '此插件由平台统一提供，无需单独安装。在对应功能中使用，运行状态可在右侧查看。'
+                          : product.delivery === 'remote'
+                            ? '安装后配置远程服务地址，并在需要的智能体中启用。'
+                            : '安装后在智能体配置中选择此插件。'}
+                      </p>
+                    </>
+                  )}
                 </div>
               )
             },

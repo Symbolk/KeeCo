@@ -36,6 +36,22 @@ async function filesUnder(root: string, directory: string): Promise<string[]> {
   return files;
 }
 
+/** Assets consumed by first-party Skills must be pinned with their code. */
+async function packageAssets(root: string, packagePath: string): Promise<string[]> {
+  const manifest = JSON.parse(await readFile(join(root, packagePath, 'package.json'), 'utf8')) as {
+    files?: unknown;
+  };
+  const declared = Array.isArray(manifest.files) ? manifest.files : [];
+  const assets = [];
+  for (const file of ['plugin.json', 'README.md']) {
+    if (declared.includes(file) && existsSync(join(root, packagePath, file)))
+      assets.push(`${packagePath}/${file}`);
+  }
+  if (declared.includes('skills') && existsSync(join(root, packagePath, 'skills')))
+    assets.push(...(await filesUnder(root, `${packagePath}/skills`)));
+  return assets;
+}
+
 /**
  * The deterministic byte stream for one compiled first-party package or the
  * whole deployment: header, then sorted `path\0length\0bytes` records with
@@ -183,7 +199,7 @@ export async function firstPartyCodeFor(
     const paths = ['package-lock.json', 'apps/api/package.json'];
     paths.push(...(await filesUnder(root, 'apps/api/dist')));
     for (const packagePath of await packagePaths(root)) {
-      paths.push(`${packagePath}/package.json`);
+      paths.push(`${packagePath}/package.json`, ...(await packageAssets(root, packagePath)));
       if (existsSync(join(root, packagePath, 'dist')))
         paths.push(...(await filesUnder(root, `${packagePath}/dist`)));
     }
@@ -214,9 +230,11 @@ export async function firstPartyCodeFor(
   // (package.json + dist/**). The legacy single-file Monitor pin carried no
   // manifest, so its dependency edges were invisible to closure pinning and
   // archive recovery could not prove the pinned tree was self-contained.
+  const assets = await packageAssets(root, packagePath);
   const bytes = await buildCodeArchive(root, [
     `${packagePath}/package.json`,
-    ...(await filesUnder(root, `${packagePath}/dist`))
+    ...(await filesUnder(root, `${packagePath}/dist`)),
+    ...assets
   ]);
   return { version: manifest.version, digest: digestCodeBytes(bytes), bytes };
 }

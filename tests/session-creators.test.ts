@@ -298,3 +298,25 @@ describe('conversation publication decisions', () => {
     expect(f.published() + g.published()).toBe(0);
   });
 });
+
+it('binds continue-refining to the current card and never publishes it', async () => {
+  const f = await fixture();
+  const job = await f.prepare();
+  const response = await f.app.inject({
+    method: 'POST',
+    url: `/api/v1/sessions/${f.actor.sessionId}/creations/${job.id}/decision`,
+    headers: { 'x-fixture-user': f.actor.userId },
+    payload: {
+      confirmationId: job.confirmation!.id,
+      digest: job.confirmation!.digest,
+      decision: 'continue_refining'
+    }
+  });
+  expect(response.statusCode).toBe(200);
+  expect(response.json().creation.reviewChoice.decision).toBe('continue_refining');
+  expect(response.json().creation.confirmation).toBeUndefined();
+  expect(f.published()).toBe(0);
+  expect(creatorHumanDecision('继续优化')).toBe('continue_refining');
+  expect(creatorHumanDecision('继续修改')).toBe('continue_refining');
+  expect(creatorHumanDecision('如果还能提升就继续优化')).toBeNull();
+});

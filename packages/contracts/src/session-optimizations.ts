@@ -1,4 +1,6 @@
+import type { AuthoringRequirementsView } from './authoring-requirements.js';
 export interface SessionOptimizationView {
+  requirements?: AuthoringRequirementsView;
   id: string;
   kind: 'agent' | 'skill';
   version: number;

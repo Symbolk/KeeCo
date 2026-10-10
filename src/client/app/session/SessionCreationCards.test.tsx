@@ -241,3 +241,42 @@ describe('same-conversation creation results', () => {
     expect(screen.getByText('你的决定：发布吧')).toBeTruthy();
   });
 });
+
+it('shows task assumptions and three choices without asking a second publication question', () => {
+  const decide = vi.fn();
+  const withNotes = {
+    ...job,
+    requirements: {
+      summary: '研究给定资料',
+      constraints: ['不联网'],
+      assumptions: ['中文报告'],
+      declined: ['不要再问格式'],
+      openQuestions: []
+    }
+  };
+  const { rerender } = render(
+    <SessionCreationCards creations={[withNotes]} onDecision={decide} onPrepare={vi.fn()} />
+  );
+  expect(screen.getByText('不联网')).toBeTruthy();
+  expect(screen.getByText('不要再问格式')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '继续优化' }));
+  expect(decide).toHaveBeenCalledWith(withNotes, 'continue_refining');
+  expect(screen.getByRole('button', { name: '确认发布' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '仅保存草稿' })).toBeTruthy();
+  rerender(
+    <SessionCreationCards
+      creations={[
+        {
+          ...withNotes,
+          state: 'tested',
+          confirmation: undefined,
+          reviewChoice: { decision: 'continue_refining', at: '2026-10-11T00:00:00Z' }
+        }
+      ]}
+      onDecision={decide}
+      onPrepare={vi.fn()}
+    />
+  );
+  expect(screen.getByText(/说明想改进的目标/)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '确认发布' })).toBeNull();
+});

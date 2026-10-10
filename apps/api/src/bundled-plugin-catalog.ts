@@ -1,3 +1,4 @@
+import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 import type { LockedProfile } from '@keeco/plugins';
 
 /** Process-owned Cordis capabilities visible in the market. These entries are
@@ -10,6 +11,7 @@ export interface BundledPluginDocument {
     packageKey: string;
     name: string;
     summary: string;
+    documentation?: string;
     publisher: 'KeeCo';
     publisherOrigin: 'first-party';
     distributionSource: 'bundled';
@@ -38,6 +40,30 @@ export interface BundledPluginDocument {
 }
 
 const definitions: readonly [key: string, name: string, summary: string, tags: string[]][] = [
+  [
+    'agent-creator',
+    'Agent Creator · 创建智能体',
+    '在会话中创建智能体及配套技能，测试后确认发布。',
+    ['智能体', '创建']
+  ],
+  [
+    'skill-creator',
+    'Skill Creator · 创建技能',
+    '在会话中生成、测试并确认发布个人技能。',
+    ['技能', '创建']
+  ],
+  [
+    'agent-optimizer',
+    'Agent Optimizer · 优化智能体',
+    '固定模型与依赖，评测指令候选并在会话中确认采用。',
+    ['智能体', '优化']
+  ],
+  [
+    'skill-optimizer',
+    'Skill Optimizer · 优化技能',
+    '通过开发案例和独立验证改进技能指令，确认后采用。',
+    ['技能', '优化']
+  ],
   ['foundation', 'Cordis 基础装配', '观察 Cordis 基础作用域的激活与释放。', ['运行', '装配']],
   ['skills', '技能运行', 'Cordis 插件，装配技能发布、读取及授权服务。', ['技能', '智能体']],
   [
@@ -47,7 +73,12 @@ const definitions: readonly [key: string, name: string, summary: string, tags: s
     ['工作流', '运行']
   ],
   ['monitor', '运行监测', '记录有界诊断事件并提供运行状态观察。', ['诊断', '运行']],
-  ['agent-context', '智能体上下文', '为智能体提供会话、记忆与任务执行上下文。', ['智能体', '上下文']],
+  [
+    'agent-context',
+    '智能体上下文',
+    '为智能体提供会话、记忆与任务执行上下文。',
+    ['智能体', '上下文']
+  ],
   ['identity', '账户身份', '维护登录账户与会话身份。', ['身份', '账户']],
   ['team-spaces', '团队空间', '提供团队空间成员关系与资源范围。', ['身份', '团队']],
   ['document', 'Document', '保存文档版本、提案与可核对的修改回执。', ['文档', '编辑']],
@@ -116,6 +147,7 @@ export function bundledPluginCatalog(
       tags: ['内置', '能力']
     };
     const pin = row.active && apiEntries.has(row.id) ? pins.get(row.name) : undefined;
+    const readme = bundledPluginDocumentation(key)[0];
     return {
       schemaVersion: 'tlaic.plugin.display/v1',
       product: {
@@ -123,6 +155,7 @@ export function bundledPluginCatalog(
         packageKey: key,
         name: display.name,
         summary: display.summary,
+        ...(readme ? { documentation: readme.content } : {}),
         publisher: 'KeeCo',
         publisherOrigin: 'first-party',
         distributionSource: 'bundled',

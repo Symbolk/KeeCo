@@ -749,3 +749,76 @@ describe('conversational Creator plugins', () => {
     expect(f.operations.some((entry) => entry.startsWith('publish:'))).toBe(false);
   });
 });
+
+describe('task-local authoring collaboration', () => {
+  const notes = {
+    summary: '分析用户提供的资料',
+    constraints: ['不联网'],
+    openQuestions: [],
+    declined: ['不要再问格式'],
+    assumptions: ['采用简短中文报告']
+  };
+  it('persists notes, invalidates reviewed evidence and preserves resource identities', async () => {
+    const f = fixture();
+    const ready = await f.prepare(await f.create());
+    const ids = ready.artifacts.map((a) => a.draft.entityId);
+    const changed = await f.service.recordRequirements(f.actor, ready.id, ready.version, notes);
+    expect(changed.requirements).toEqual(notes);
+    expect(changed.state).toBe('draft');
+    expect(changed.confirmation).toBeUndefined();
+    expect(changed.artifacts.every((a) => !a.evidence)).toBe(true);
+    expect(changed.artifacts.map((a) => a.draft.entityId)).toEqual(ids);
+    await expect(f.confirm(ready)).rejects.toThrow('creator_confirmation_changed');
+    await expect(
+      f.service.recordRequirements(f.actor, ready.id, ready.version, notes)
+    ).rejects.toThrow('creator_version_conflict');
+    expect(
+      (await f.service.recordRequirements(f.actor, changed.id, changed.version, notes)).version
+    ).toBe(changed.version);
+    await expect(
+      f.service.recordRequirements(f.actor, changed.id, changed.version, {
+        ...notes,
+        authorization: 'publish'
+      } as typeof notes)
+    ).rejects.toThrow();
+    expect(f.publications.size).toBe(0);
+  });
+  for (const decision of ['keep_draft', 'continue_refining'] as const) {
+    it(`${decision}: records human intent, retries safely and requires a fresh review after revision`, async () => {
+      const f = fixture();
+      const ready = await f.prepare(await f.create());
+      const input = {
+        jobId: ready.id,
+        confirmationId: ready.confirmation!.id,
+        digest: ready.confirmation!.digest,
+        decision,
+        source: { kind: 'button' as const, id: newEntityId() }
+      };
+      const paused = await f.service.decide(f.actor, input);
+      expect(paused.reviewChoice?.decision).toBe(decision);
+      expect((await f.service.decide(f.actor, input)).version).toBe(paused.version);
+      await expect(f.confirm(ready)).rejects.toThrow('creator_confirmation_changed');
+      await expect(
+        f.service.prepare(f.actor, paused.id, paused.version, undefined, 'model')
+      ).rejects.toThrow('已保留当前结果');
+      expect(f.publications.size).toBe(0);
+      const revised = await f.service.revise(f.actor, paused.id, paused.version, {
+        ...agentInput,
+        instruction: '按用户要求增加数据缺失处理'
+      });
+      expect(revised.artifacts.map((a) => a.draft.entityId)).toEqual(
+        ready.artifacts.map((a) => a.draft.entityId)
+      );
+      const tested = await f.service.test(f.actor, revised.id, revised.version);
+      const review = await f.service.prepare(
+        f.actor,
+        tested.id,
+        tested.version,
+        undefined,
+        'model'
+      );
+      expect(review.confirmation!.id).not.toBe(ready.confirmation!.id);
+      expect((await f.confirm(review)).state).toBe('published');
+    });
+  }
+});

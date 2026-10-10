@@ -165,6 +165,9 @@
     },
     {
       "path": "packages/development-runtime/agent-optimizer"
+    },
+    {
+      "path": "packages/development-runtime/authoring-guidance"
     }
   ]
 }

@@ -56,11 +56,12 @@ function setup(kind: 'skill' | 'agent' = 'skill') {
     validate: vi.fn(async () => {}),
     tokenReservation: () => 100,
     generate: vi.fn(async (input) => ({
-      content: input.responseFormat === 'json_object'
-        ? JSON.stringify({ instruction: 'better', hypothesis: '改善失败处理' })
-        : input.instructions.includes('better')
-          ? 'OK'
-          : 'BAD',
+      content:
+        input.responseFormat === 'json_object'
+          ? JSON.stringify({ instruction: 'better', hypothesis: '改善失败处理' })
+          : input.instructions.includes('better')
+            ? 'OK'
+            : 'BAD',
       totalTokens: 10,
       modelFingerprint: 'fixed'
     })),
@@ -298,14 +299,15 @@ it('best parent remains unchanged when later candidate is worse', async () => {
   const f = setup();
   let proposals = 0;
   vi.mocked(f.ports.generate).mockImplementation(async (input) => ({
-    content: input.responseFormat === 'json_object'
-      ? JSON.stringify({
-          instruction: ++proposals === 1 ? 'better' : 'worse',
-          hypothesis: 'change'
-        })
-      : input.instructions.includes('better')
-        ? 'OK'
-        : 'BAD',
+    content:
+      input.responseFormat === 'json_object'
+        ? JSON.stringify({
+            instruction: ++proposals === 1 ? 'better' : 'worse',
+            hypothesis: 'change'
+          })
+        : input.instructions.includes('better')
+          ? 'OK'
+          : 'BAD',
     totalTokens: 10,
     modelFingerprint: 'fixed'
   }));
@@ -366,4 +368,35 @@ it('revalidates the baseline at human adoption and refuses intervening edits', a
     })
   ).rejects.toThrow('changed');
   expect(f.ports.adopt).not.toHaveBeenCalled();
+});
+
+it('shares versioned collaboration guidance and keeps task notes out of the proposal context', async () => {
+  const f = setup();
+  const ready = await f.prepare();
+  const notes = {
+    summary: 'TASK-NOTE-ONLY',
+    constraints: ['不联网'],
+    assumptions: [],
+    declined: ['不要询问格式'],
+    openQuestions: []
+  };
+  const changed = await f.service.recordRequirements(f.actor, ready.id, ready.version, notes);
+  expect(changed.state).toBe('collecting');
+  expect(optimizationModelView(changed).requirements).toEqual(notes);
+  await expect(f.service.run(f.actor, changed.id, changed.version)).rejects.toThrow(
+    'optimization_not_ready'
+  );
+  const configured = await f.service.configure(f.actor, changed.id, changed.version, {
+    targetId: f.base.entityId,
+    suiteId: f.suite.id,
+    budget: changed.budget
+  });
+  await f.service.run(f.actor, configured.id, configured.version);
+  for (const call of vi.mocked(f.ports.generate).mock.calls) {
+    expect(JSON.stringify(call[0].instructions)).not.toContain('TASK-NOTE-ONLY');
+  }
+  for (const strategy of [agentOptimizerContribution(), skillOptimizerContribution()]) {
+    expect(strategy.instruction).toContain('authoring-requirements@1.0.0');
+    expect(strategy.instruction).toContain('不要存秘密');
+  }
 });

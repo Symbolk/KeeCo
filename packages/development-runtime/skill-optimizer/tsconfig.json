@@ -12,6 +12,9 @@
     },
     {
       "path": "../optimization-runtime"
+    },
+    {
+      "path": "../authoring-guidance"
     }
   ]
 }

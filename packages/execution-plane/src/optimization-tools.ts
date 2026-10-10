@@ -1,3 +1,4 @@
+import { authoringRequirementsSchema } from '@keeco/authoring-guidance';
 import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import {
@@ -56,6 +57,31 @@ export function optimizationTools(host: Host) {
                   .filter((j) => j.kind === strategy.kind)
                   .map(optimizationModelView)
               };
+        }
+      },
+      {
+        name: `${prefix}_record_requirements`,
+        display: { provider: strategy.titleEn ?? strategy.title, operation: 'record requirements' },
+        description:
+          'Record concise requirements, constraints, meaningful open questions, explicit declined topics and assumptions before an experiment. Reuse conversation information; never store secrets, hidden cases, or publication authorization. Changed notes require reconfiguration. Does not ask the user a question.',
+        schema: z.strictObject({
+          jobId: z.string().uuid(),
+          expectedVersion: z.number().int().nonnegative(),
+          requirements: authoringRequirementsSchema
+        }),
+        mutates: true,
+        async run(actor: OptimizationActor, input: Record<string, unknown>) {
+          await own(actor, String(input['jobId']));
+          return {
+            optimization: optimizationModelView(
+              await host.service.recordRequirements(
+                actor,
+                String(input['jobId']),
+                Number(input['expectedVersion']),
+                authoringRequirementsSchema.parse(input['requirements'])
+              )
+            )
+          };
         }
       },
       {

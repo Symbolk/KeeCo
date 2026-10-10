@@ -449,7 +449,12 @@ export function createPersonalCreatorServices(options: {
             jobs.slice(-8).map((job) => ({
               id: job.id,
               command: job.command,
+              version: job.version,
               state: job.state,
+              ...(job.requirements ? { requirements: job.requirements } : {}),
+              ...(job.reviewChoice?.generation === job.generation
+                ? { reviewChoice: job.reviewChoice.decision }
+                : {}),
               artifacts: job.artifacts.map((artifact) => ({
                 kind: artifact.draft.kind,
                 entityId: artifact.draft.entityId,

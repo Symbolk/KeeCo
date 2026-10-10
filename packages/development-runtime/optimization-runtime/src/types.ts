@@ -1,3 +1,4 @@
+import type { AuthoringRequirements } from '@keeco/authoring-guidance';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 
@@ -97,6 +98,8 @@ export interface OptimizationCandidate {
   failure?: string;
 }
 export interface OptimizationJob extends OptimizationActor {
+  /** Model-authored task notes; never trusted human authorization. */
+  requirements?: AuthoringRequirements;
   id: string;
   kind: OptimizationKind;
   version: number;
@@ -149,6 +152,8 @@ export interface OptimizationObservation {
   iteration: number;
 }
 export interface OptimizationStrategy {
+  /** Versioned conversational guidance retained with the strategy. */
+  instruction?: string;
   kind: OptimizationKind;
   command: string;
   title: string;

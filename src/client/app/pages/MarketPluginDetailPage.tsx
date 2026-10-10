@@ -1,3 +1,4 @@
+import type { PluginDocumentationFile } from '@keeco/contracts';
 import { CopyOutlined } from '@ant-design/icons';
 import { App, Button, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
@@ -160,6 +161,7 @@ function MarketPluginDetailContent() {
               ) : catalogDocument ? (
                 <CatalogInstallDetail
                   document={catalogDocument}
+                  documentationFiles={exactCatalog.data?.documentationFiles}
                   onBack={() => navigate(marketPathForTab('plugins'), { replace: true })}
                   acceptance={acceptance}
                   onAcceptance={setAcceptance}
@@ -247,11 +249,13 @@ function MarketPluginDetailContent() {
 
 function CatalogInstallDetail({
   document,
+  documentationFiles,
   onBack,
   acceptance,
   onAcceptance
 }: {
   document: PluginDisplayDocument;
+  documentationFiles?: PluginDocumentationFile[];
   onBack: () => void;
   acceptance?: PluginInstallAcceptance | null;
   onAcceptance?: (value: PluginInstallAcceptance) => void;
@@ -270,6 +274,7 @@ function CatalogInstallDetail({
     <div className="market-plugin-detail lk-plugin">
       <MarketPluginDocument
         document={document}
+        documentationFiles={documentationFiles}
         onBack={onBack}
         backLabel="返回插件集市"
         onAction={(code) => {

@@ -1,3 +1,4 @@
+import type { AuthoringRequirements } from '@keeco/authoring-guidance';
 import type { z } from 'zod';
 import type { OptimizationPin } from '@keeco/optimization-runtime';
 
@@ -163,6 +164,17 @@ export interface CreatorConfirmation {
 }
 
 export interface CreatorJob extends CreatorActor {
+  /** Model-authored task notes; never trusted human authorization. */
+  requirements?: AuthoringRequirements;
+  reviewChoice?: {
+    decision: 'keep_draft' | 'continue_refining';
+    generation: number;
+    confirmationId: string;
+    digest: string;
+    actorUserId: string;
+    source: { kind: 'button' | 'human_input'; id: string; text?: string };
+    at: string;
+  };
   id: string;
   command: string;
   capability: string;

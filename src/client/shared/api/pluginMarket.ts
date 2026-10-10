@@ -109,6 +109,7 @@ export interface EnterpriseCatalogPage {
 }
 
 export interface EnterpriseCatalogEntryLookup {
+  documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
   found: boolean;
   document?: import('../pluginMarket/display').PluginDisplayDocument;
 }

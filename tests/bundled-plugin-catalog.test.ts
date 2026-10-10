@@ -77,3 +77,44 @@ describe('bundled Cordis plugin market projection', () => {
     ).toBe('unavailable');
   });
 });
+
+it('projects actual packaged authoring READMEs with meaningful names and safe reference inventory', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const { bundledPluginDocumentation } =
+    await import('../apps/api/src/bundled-plugin-documentation.js');
+  for (const key of ['agent-creator', 'skill-creator', 'agent-optimizer', 'skill-optimizer']) {
+    const document = bundledPluginCatalog([
+      { id: `keeco-${key}`, name: `@keeco/${key}`, active: true }
+    ])[0]!;
+    const readme = await readFile(
+      new URL(`../packages/development-runtime/${key}/README.md`, import.meta.url),
+      'utf8'
+    );
+    expect(document.product.documentation).toBe(readme);
+    expect(document.product.name).not.toBe(`@keeco/${key}`);
+    expect(parseDisplay(document)).toEqual(document);
+    const files = bundledPluginDocumentation(key);
+    expect(files.map((file) => file.path)).toEqual([
+      'README.md',
+      `skills/${key}/SKILL.md`,
+      `skills/${key}/references/workflow.md`,
+      `skills/${key}/references/limits.md`,
+      'plugin.json'
+    ]);
+    const { parseAgentPluginPackage } = await import('@keeco/imports');
+    const parsed = parseAgentPluginPackage({
+      market: 'agent-plugins',
+      files: files.map((f) => ({ path: f.path, content: new TextEncoder().encode(f.content) }))
+    });
+    expect(parsed.ok).toBe(true);
+    if (parsed.ok) {
+      expect(parsed.pkg.skills.map((s) => s.name)).toEqual([key]);
+      expect(parsed.pkg.schemaConformant).toBe(true);
+    }
+    expect(
+      files.every((file) => file.content.length > 100 && /^sha256:[a-f0-9]{64}$/.test(file.digest))
+    ).toBe(true);
+  }
+  expect(bundledPluginDocumentation('../../config/local.yaml')).toEqual([]);
+  expect(bundledPluginDocumentation('__proto__')).toEqual([]);
+});

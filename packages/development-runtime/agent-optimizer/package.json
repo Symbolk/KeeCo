@@ -10,11 +10,15 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "plugin.json",
+    "README.md",
+    "skills"
   ],
   "dependencies": {
     "@keeco/cordis": "0.1.0",
     "@keeco/optimization-runtime": "0.1.0",
-    "zod": "4.6.5"
+    "zod": "4.6.5",
+    "@keeco/authoring-guidance": "0.1.0"
   }
 }

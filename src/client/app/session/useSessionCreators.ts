@@ -47,7 +47,11 @@ export function useSessionCreators(input: {
       void refetch();
   }, [input.eventHead, input.enabled, input.identity, input.sessionId, commands.data, refetch]);
   const decide = useCallback(
-    async (creation: SessionCreationView, decision: 'publish' | 'keep_draft', text?: string) => {
+    async (
+      creation: SessionCreationView,
+      decision: 'publish' | 'keep_draft' | 'continue_refining',
+      text?: string
+    ) => {
       if (!creation.confirmation || inFlight.current) throw new Error('请等待当前决定处理完成。');
       inFlight.current = true;
       setBusyId(creation.id);
@@ -144,15 +148,20 @@ export function useSessionCreators(input: {
         return true;
       }
       const publish = ['确认发布', '发布吧', '确认', '确认发布到个人库'].includes(normalized);
-      const keep = ['先不发布', '仅保存草稿', '只保存草稿', '继续修改'].includes(normalized);
-      if ((!publish && !keep) || input.hasOtherInteraction) return false;
+      const keep = ['先不发布', '仅保存草稿', '只保存草稿'].includes(normalized);
+      const refine = ['继续优化', '继续修改'].includes(normalized);
+      if ((!publish && !keep && !refine) || input.hasOtherInteraction) return false;
       const pending =
         jobs.data?.creations.filter((job) =>
           ['awaiting_confirmation', 'partial', 'publishing'].includes(job.state)
         ) ?? [];
       if (!pending.length) return false;
       if (pending.length !== 1) throw new Error('有多个待确认的创建结果，请选择对应卡片。');
-      await decide(pending[0]!, publish ? 'publish' : 'keep_draft', text);
+      await decide(
+        pending[0]!,
+        publish ? 'publish' : refine ? 'continue_refining' : 'keep_draft',
+        text
+      );
       return true;
     },
     [jobs.data, input.hasOtherInteraction, decide, cancel, resume]
@@ -197,7 +206,10 @@ export function useSessionCreators(input: {
     onPrepare: (creation: SessionCreationView, artifactKeys?: string[]) => {
       void prepare(creation, artifactKeys);
     },
-    onDecision: (creation: SessionCreationView, decision: 'publish' | 'keep_draft') => {
+    onDecision: (
+      creation: SessionCreationView,
+      decision: 'publish' | 'keep_draft' | 'continue_refining'
+    ) => {
       void decide(creation, decision).catch(() => {});
     }
   };

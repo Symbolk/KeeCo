@@ -16,6 +16,10 @@ export function publicCreation(job: CreatorJob): SessionCreationView {
     command: job.command,
     version: job.version,
     state: job.state,
+    ...(job.requirements ? { requirements: job.requirements } : {}),
+    ...(job.reviewChoice?.generation === job.generation
+      ? { reviewChoice: { decision: job.reviewChoice.decision, at: job.reviewChoice.at } }
+      : {}),
     resumable:
       job.state === 'cancelled' &&
       !job.activeStep &&
@@ -98,10 +102,13 @@ export function publicCreation(job: CreatorJob): SessionCreationView {
 
 /** Only exact standalone human phrases. Quoted, conditional or mixed text is
  * ordinary conversation; no model interpretation can grant publication. */
-export function creatorHumanDecision(text: string): 'publish' | 'keep_draft' | null {
+export function creatorHumanDecision(
+  text: string
+): 'publish' | 'keep_draft' | 'continue_refining' | null {
   const value = text.trim().replace(/[。！!]+$/, '');
   if (['确认发布', '发布吧', '确认', '确认发布到个人库'].includes(value)) return 'publish';
-  if (['先不发布', '仅保存草稿', '只保存草稿', '继续修改'].includes(value)) return 'keep_draft';
+  if (['先不发布', '仅保存草稿', '只保存草稿'].includes(value)) return 'keep_draft';
+  if (['继续优化', '继续修改'].includes(value)) return 'continue_refining';
   return null;
 }
 
@@ -166,7 +173,7 @@ export function registerSessionCreatorRoutes(
   const decision = z.strictObject({
     confirmationId: z.string().uuid(),
     digest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
-    decision: z.enum(['publish', 'keep_draft'])
+    decision: z.enum(['publish', 'keep_draft', 'continue_refining'])
   });
   app.post(`${base}/:jobId/prepare`, (request, reply) =>
     run(reply, async () => {

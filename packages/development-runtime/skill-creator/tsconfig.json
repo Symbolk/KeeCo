@@ -18,6 +18,9 @@
     },
     {
       "path": "../../ids"
+    },
+    {
+      "path": "../authoring-guidance"
     }
   ]
 }

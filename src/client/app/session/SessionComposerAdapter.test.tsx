@@ -1,3 +1,4 @@
+import { prepareWorkContextChange } from '../../shared/auth/workContextNavigation';
 /**
  * 统一 Session — SessionComposerAdapter 迁入 test (US10).
  *
@@ -98,6 +99,15 @@ vi.mock('@tlaic/shared/hooks', () => ({
   }),
   useRuntimeModes: () => ({ data: runtimeModes.current, isLoading: false, error: null })
 }));
+vi.mock('./projectApi', () => ({
+  listProjects: async () => ({
+    available: true,
+    projects: [{ id: 'target-project', name: '目标项目', description: '', lifecycle: 'active' }]
+  }),
+  getProject: async () => ({
+    project: { id: 'target-project', name: '目标项目', lifecycle: 'active' }
+  })
+}));
 vi.mock('../pages/knowledge/KnowledgeSourcePicker', () => ({ KnowledgeSourcePicker: () => null }));
 vi.mock('@tlaic/shared/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@tlaic/shared/api')>();
@@ -113,6 +123,7 @@ vi.mock('@tlaic/shared/ui', () => ({
     onValueChange,
     onSubmit,
     leadingChrome,
+    attachedTop,
     extensionActions,
     capabilities = [],
     runtimeModes: runtimeModeControl,
@@ -126,6 +137,7 @@ vi.mock('@tlaic/shared/ui', () => ({
     onValueChange: (value: string) => void;
     onSubmit: () => void;
     leadingChrome?: import('react').ReactNode;
+    attachedTop?: import('react').ReactNode;
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
     capabilities?: readonly {
       id: string;
@@ -149,6 +161,7 @@ vi.mock('@tlaic/shared/ui', () => ({
   }) => (
     <>
       {leadingChrome}
+      {attachedTop}
       <textarea
         aria-label="message"
         value={value}
@@ -303,6 +316,11 @@ function renderComposer(session: UseSessionViewResult): QueryClient {
 function renderWithProps(
   session: UseSessionViewResult,
   props: {
+    projectContext?: {
+      projectId: string | null;
+      onChange: (id: string | null) => void;
+      onRestore: () => void;
+    };
     onSubmitted?: () => void;
     showStart?: boolean;
     scope?: SessionDraftScope;
@@ -325,6 +343,7 @@ function renderWithProps(
           scope={scope}
           session={session}
           onSubmitted={props.onSubmitted}
+          projectContext={props.projectContext}
           {...(props.agentId ? { agentId: props.agentId } : {})}
           {...(props.prefill ? { prefill: props.prefill } : {})}
         />
@@ -342,6 +361,7 @@ function renderWithProps(
               scope={next.scope ?? scope}
               session={session}
               onSubmitted={next.onSubmitted}
+              projectContext={next.projectContext}
               {...(next.agentId ? { agentId: next.agentId } : {})}
               {...(next.prefill ? { prefill: next.prefill } : {})}
             />
@@ -938,7 +958,7 @@ describe('unified session composer', () => {
     });
     act(() => setMessageAppendMode('immediate', 'user'));
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
-    expect(await screen.findByText('带附件或产物引用的内容请排入下一轮。')).toBeTruthy();
+    expect(await screen.findByText('带附件或文件引用的内容请排入下一轮。')).toBeTruthy();
     expect(submit).not.toHaveBeenCalled();
     expect((screen.getByLabelText('message') as HTMLInputElement).value).toBe('查看这个版本');
     act(() => setMessageAppendMode('queue', 'user'));
@@ -1245,4 +1265,112 @@ it('restores checkpoint text, mode and real attachment views without sending, pr
     runtimeMode: { id: 'mode-fast', revision: 'r1' },
     attachments: [{ fileId: 'attachment-checkpoint' }]
   });
+});
+
+it('switches a new draft with restored attachments and keeps the target draft recoverable', async () => {
+  const draft = await import('./sessionDraft');
+  draft.saveSessionAttachmentRefs('user', 'new', [
+    { fileId: 'project-file', name: 'brief.txt', mimeType: 'text/plain', sizeBytes: 5 }
+  ]);
+  draft.saveSessionDraft('user', 'project:target-project', '目标原稿');
+  attachmentsApi.get.mockResolvedValue({
+    id: 'project-file',
+    name: 'brief.txt',
+    mediaType: 'text/plain',
+    sizeBytes: 5,
+    status: 'ready'
+  });
+  const onChange = vi.fn();
+  renderWithProps(hookWith(okSubmit()), {
+    projectContext: { projectId: null, onChange, onRestore: vi.fn() }
+  });
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '选择项目' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  );
+  fireEvent.change(screen.getByLabelText('message'), { target: { value: '当前正文' } });
+  fireEvent.click(screen.getByRole('button', { name: '选择项目' }));
+  fireEvent.click(await screen.findByRole('button', { name: /目标项目/ }));
+  await screen.findByText('目标项目已有草稿');
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: '使用当前草稿' }));
+  expect(onChange).toHaveBeenCalledWith('target-project');
+  expect(draft.loadSessionDraft('user', 'project:target-project')).toBe('当前正文');
+  expect(draft.loadSessionAttachmentRefs('user', 'project:target-project')[0]?.fileId).toBe(
+    'project-file'
+  );
+  draft.restorePreviousSessionDraft('user', 'project:target-project');
+  expect(draft.loadSessionDraft('user', 'project:target-project')).toBe('目标原稿');
+});
+
+it('blocks project switching while an upload is in flight', async () => {
+  let complete!: (value: unknown) => void;
+  attachmentsApi.upload.mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        complete = resolve;
+      })
+  );
+  const onChange = vi.fn();
+  renderWithProps(hookWith(okSubmit()), {
+    projectContext: { projectId: null, onChange, onRestore: vi.fn() }
+  });
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '选择项目' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  );
+  fireEvent.change(screen.getByLabelText('upload'), {
+    target: { files: [new File(['hello'], 'brief.txt')] }
+  });
+  expect((screen.getByRole('button', { name: '选择项目' }) as HTMLButtonElement).disabled).toBe(
+    true
+  );
+  expect(onChange).not.toHaveBeenCalled();
+  act(() => expect(prepareWorkContextChange()).toBe(false));
+  await act(async () =>
+    complete({
+      id: 'project-file',
+      name: 'brief.txt',
+      mediaType: 'text/plain',
+      sizeBytes: 5,
+      status: 'ready'
+    })
+  );
+  await waitFor(() =>
+    expect((screen.getByRole('button', { name: '选择项目' }) as HTMLButtonElement).disabled).toBe(
+      false
+    )
+  );
+});
+
+it('saves text and restored attachments under the original identity before entering personal space', async () => {
+  const draft = await import('./sessionDraft');
+  draft.saveSessionAttachmentRefs('user', 'new', [
+    { fileId: 'original-file', name: 'original.txt', mimeType: 'text/plain', sizeBytes: 5 }
+  ]);
+  attachmentsApi.get.mockResolvedValue({
+    id: 'original-file',
+    name: 'original.txt',
+    mediaType: 'text/plain',
+    sizeBytes: 5,
+    status: 'ready'
+  });
+  renderWithProps(hookWith(okSubmit()), {});
+  await screen.findByText('original.txt:ready');
+  fireEvent.change(screen.getByLabelText('message'), {
+    target: { value: '组织空间中未发送的内容' }
+  });
+  await waitFor(() => expect(draft.loadSessionAttachmentRefs('user', 'new')).toHaveLength(1));
+  act(() => expect(prepareWorkContextChange()).toBe(true));
+  expect(draft.loadSessionDraft('user', 'new')).toBe('组织空间中未发送的内容');
+  expect(draft.loadSessionAttachmentRefs('user', 'new')[0]?.fileId).toBe('original-file');
+  expect(draft.loadSessionDraft('personal-user', 'new')).toBe('');
+  const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+    throw new Error('quota');
+  });
+  act(() => expect(prepareWorkContextChange()).toBe(false));
+  write.mockRestore();
+  expect(draft.loadSessionDraft('user', 'new')).toBe('组织空间中未发送的内容');
 });

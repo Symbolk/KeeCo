@@ -10,7 +10,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAgentAttachment, uploadAgentAttachment } from '@tlaic/shared/api';
 import type { AgentInputComposerAttachment } from '@tlaic/shared/ui';
 import type { SessionAttachmentRef } from './types';
-import type { SessionDraftScope } from './sessionDraft';
+import {
+  loadSessionAttachmentRefs,
+  saveSessionAttachmentRefs,
+  sessionDraftGeneration,
+  type SessionDraftScope
+} from './sessionDraft';
 
 let localSequence = 0;
 
@@ -45,6 +50,25 @@ export function useSessionAttachments(
   const { scope, userId, scopeKey } = input;
   const [attachments, setAttachments] = useState<AgentInputComposerAttachment[]>([]);
   const [restoreSettled, setRestoreSettled] = useState(false);
+  const [restoreRevision, setRestoreRevision] = useState(0);
+  const restoredRefs = useRef(new Map<string, SessionAttachmentRef>());
+  const removed = useRef(new Set<string>());
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  useEffect(() => {
+    const changed = (event: Event) => {
+      const detail = (event as CustomEvent<{ userId: string; scope: string }>).detail;
+      if (detail?.userId === userId && detail.scope === scope)
+        setRestoreRevision((value) => value + 1);
+    };
+    window.addEventListener('keeco-session-attachments-changed', changed);
+    return () => window.removeEventListener('keeco-session-attachments-changed', changed);
+  }, [userId, scope]);
   // Race guard: a scope switch invalidates in-flight uploads and restores.
   const activeScope = useRef(scopeKey);
   activeScope.current = scopeKey;
@@ -54,72 +78,104 @@ export function useSessionAttachments(
   const restoreRefsRef = useRef(input.restoreRefs);
   restoreRefsRef.current = input.restoreRefs;
 
-  const handleFiles = useCallback(async (files: File[]) => {
-    const uploadScope = activeScope.current;
-    for (const file of files) {
-      if (activeScope.current !== uploadScope) return;
-      localSequence += 1;
-      const localId = `sess-attachment-${localSequence}`;
+  const handleFiles = useCallback(
+    async (files: File[]) => {
+      const uploadScope = activeScope.current;
+      const ownerGeneration = sessionDraftGeneration(userId);
+      const localFiles = files.map((file) => ({
+        file,
+        localId: 'sess-attachment-' + ++localSequence
+      }));
       setAttachments((current) => [
         ...current,
-        {
+        ...localFiles.map(({ file, localId }) => ({
           localId,
           name: file.name,
           mediaType: file.type || 'application/octet-stream',
           sizeBytes: file.size,
-          state: 'uploading'
-        }
+          state: 'uploading' as const
+        }))
       ]);
-      try {
-        const uploaded = await uploadAgentAttachment(file);
-        if (activeScope.current !== uploadScope) return;
-        // Persist the server-issued identity as soon as upload succeeds.
-        // Parsing may outlive a reload; pending files still cannot be sent.
-        setAttachments((current) =>
-          current.map((item) => (item.localId === localId ? { ...item, attachment: uploaded } : item))
-        );
-        let view = uploaded;
-        // Text parsing may still be running — settle before enabling send.
-        for (let attempt = 0; view.status === 'pending' && attempt < 12; attempt += 1) {
-          await new Promise((resolve) => window.setTimeout(resolve, 1500));
-          view = await getAgentAttachment(uploaded.id);
+      for (const { file, localId } of localFiles) {
+        if (removed.current.has(localId) || sessionDraftGeneration(userId) !== ownerGeneration)
+          continue;
+        const visible = () => mounted.current && activeScope.current === uploadScope;
+        try {
+          const uploaded = await uploadAgentAttachment(file);
+          if (removed.current.has(localId) || sessionDraftGeneration(userId) !== ownerGeneration)
+            continue;
+          const ref = {
+            fileId: uploaded.id,
+            name: uploaded.name,
+            mimeType: uploaded.mediaType,
+            sizeBytes: uploaded.sizeBytes
+          };
+          // Finish an upload against its originating draft even after navigation.
+          const prior = loadSessionAttachmentRefs(userId, scope);
+          saveSessionAttachmentRefs(userId, scope, [
+            ...prior.filter((item) => item.fileId !== ref.fileId),
+            ref
+          ]);
+          if (!visible()) {
+            window.dispatchEvent(
+              new CustomEvent('keeco-session-attachments-changed', { detail: { userId, scope } })
+            );
+            continue;
+          }
+          setAttachments((current) =>
+            current.map((item) =>
+              item.localId === localId ? { ...item, attachment: uploaded } : item
+            )
+          );
+          let view = uploaded;
+          for (
+            let attempt = 0;
+            view.status === 'pending' && attempt < 12 && visible();
+            attempt += 1
+          ) {
+            await new Promise((resolve) => window.setTimeout(resolve, 1500));
+            view = await getAgentAttachment(uploaded.id);
+          }
+          if (!visible()) continue;
+          setAttachments((current) =>
+            current.map((item) =>
+              item.localId === localId
+                ? {
+                    ...item,
+                    state: view.status === 'ready' ? 'ready' : 'error',
+                    attachment: view,
+                    error:
+                      view.status === 'ready'
+                        ? undefined
+                        : view.status === 'failed'
+                          ? '附件解析失败'
+                          : '附件尚未解析完成，请稍后重试'
+                  }
+                : item
+            )
+          );
+        } catch {
+          if (visible())
+            setAttachments((current) =>
+              current.map((item) =>
+                item.localId === localId ? { ...item, state: 'error', error: '上传失败' } : item
+              )
+            );
         }
-        if (activeScope.current !== uploadScope) return;
-        setAttachments((current) =>
-          current.map((item) =>
-            item.localId === localId
-              ? {
-                  ...item,
-                  state: view.status === 'ready' ? 'ready' : 'error',
-                  attachment: view,
-                  error:
-                    view.status === 'ready'
-                      ? undefined
-                      : view.status === 'failed'
-                        ? '附件解析失败'
-                        : '附件尚未解析完成，请稍后重试'
-                }
-              : item
-          )
-        );
-      } catch {
-        if (activeScope.current !== uploadScope) return;
-        setAttachments((current) =>
-          current.map((item) =>
-            item.localId === localId ? { ...item, state: 'error', error: '上传失败' } : item
-          )
-        );
       }
-    }
-  }, []);
+    },
+    [userId, scope]
+  );
 
   const removeAttachment = useCallback((localId: string) => {
+    removed.current.add(localId);
     setAttachments((current) => current.filter((item) => item.localId !== localId));
   }, []);
 
   const removeMany = useCallback((localIds: readonly string[]) => {
     if (!localIds.length) return;
     const sent = new Set(localIds);
+    for (const id of sent) removed.current.add(id);
     setAttachments((current) => current.filter((item) => !sent.has(item.localId)));
   }, []);
 
@@ -152,7 +208,9 @@ export function useSessionAttachments(
                 sizeBytes: item.attachment.sizeBytes
               }
             ]
-          : []
+          : restoredRefs.current.has(item.localId)
+            ? [restoredRefs.current.get(item.localId)!]
+            : []
       ),
     [attachments]
   );
@@ -161,6 +219,7 @@ export function useSessionAttachments(
     const restoreScope = scopeKey;
     setRestoreSettled(false);
     const refs = restoreRefsRef.current?.() ?? [];
+    restoredRefs.current.clear();
     if (!refs.length) {
       // Scope switch into an empty draft: reset the list so the previous
       // scope's attachments never bleed into the new one. The hook owns this
@@ -172,8 +231,10 @@ export function useSessionAttachments(
     }
     const placeholders = refs.map((ref) => {
       localSequence += 1;
+      const localId = `sess-attachment-${localSequence}`;
+      restoredRefs.current.set(localId, ref);
       return {
-        localId: `sess-attachment-${localSequence}`,
+        localId,
         name: ref.name,
         mediaType: ref.mimeType,
         sizeBytes: ref.sizeBytes,
@@ -191,7 +252,7 @@ export function useSessionAttachments(
             await new Promise((resolve) => window.setTimeout(resolve, 1500));
             view = await getAgentAttachment(ref.fileId);
           }
-          if (activeScope.current !== restoreScope) return;
+          if (!mounted.current || activeScope.current !== restoreScope) return;
           setAttachments((current) =>
             current.map((item) =>
               item.localId === placeholder.localId
@@ -221,9 +282,9 @@ export function useSessionAttachments(
       }
       // Every stored ref was re-fetched (or failed honestly): the draft is
       // authoritative again and later changes may persist.
-      if (activeScope.current === restoreScope) setRestoreSettled(true);
+      if (mounted.current && activeScope.current === restoreScope) setRestoreSettled(true);
     })();
-  }, [scope, userId, scopeKey]);
+  }, [scope, userId, scopeKey, restoreRevision]);
 
   return {
     attachments,

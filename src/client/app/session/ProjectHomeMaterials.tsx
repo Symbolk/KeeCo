@@ -1,0 +1,87 @@
+import { useEffect, useState } from 'react';
+import { FileText } from 'lucide-react';
+import type { ProjectMaterialView } from '@keeco/contracts';
+import { listProjectMaterials } from './projectApi';
+import { projectMessage } from './ProjectControls';
+
+/** The home previews explicitly added references; it does not label them as generated outcomes. */
+export function ProjectHomeMaterials({
+  projectId,
+  reload,
+  onBrowse
+}: {
+  projectId: string;
+  reload: number;
+  onBrowse: () => void;
+}) {
+  const [materials, setMaterials] = useState<ProjectMaterialView[]>();
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setError('');
+    void listProjectMaterials(projectId)
+      .then((result) => {
+        if (active)
+          setMaterials(
+            result.materials
+              .filter((item) => item.lifecycle === 'active')
+              .sort((a, b) => b.addedAt.localeCompare(a.addedAt))
+              .slice(0, 3)
+          );
+      })
+      .catch((cause) => {
+        if (active) setError(projectMessage(cause));
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, reload, retry]);
+  return (
+    <section className="sess-project-home-section" aria-label="最近资料">
+      <div className="sess-project-section-heading">
+        <h3>最近资料</h3>
+        <button type="button" className="sess-text-button" onClick={onBrowse}>
+          管理资料
+        </button>
+      </div>
+      {error ? (
+        <p role="alert">
+          {error}
+          <button
+            type="button"
+            className="sess-text-button"
+            onClick={() => setRetry((value) => value + 1)}
+          >
+            重试
+          </button>
+        </p>
+      ) : !materials ? (
+        <p role="status" className="sess-muted">
+          读取资料…
+        </p>
+      ) : materials.length ? (
+        materials.map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            className="sess-project-home-material"
+            onClick={onBrowse}
+          >
+            <FileText size={16} />
+            <span>{item.title}</span>
+            <small>
+              {item.source === 'missing'
+                ? '来源已不可用'
+                : item.source === 'revised'
+                  ? '来源有更新'
+                  : `v${item.pinnedVersion}`}
+            </small>
+          </button>
+        ))
+      ) : (
+        <p className="sess-muted">把参考文档加入项目，让后续会话可以继续使用。</p>
+      )}
+    </section>
+  );
+}

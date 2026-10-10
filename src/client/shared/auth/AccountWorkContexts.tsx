@@ -1,3 +1,4 @@
+import { PersonalSpaceEntry } from './PersonalSpaceEntry';
 import { useQuery } from '@tanstack/react-query';
 import { authApi } from '../api/endpoints';
 import { useAuth } from './useCurrentUser';
@@ -22,6 +23,7 @@ export function AccountWorkContexts() {
           <small>当前账号已关联的个人、企业、团队与平台身份</small>
         </div>
       </div>
+      {user && contexts.data && !contexts.data.contexts.some((context) => context.id === user.id && context.kind === 'personal') ? <PersonalSpaceEntry /> : null}
       {contexts.isLoading ? <p role="status">正在读取工作身份…</p> : null}
       {contexts.isError ? <p role="alert">工作身份读取失败，请稍后重试。</p> : null}
       {contexts.data?.contexts.map((context) => (

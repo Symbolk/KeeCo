@@ -1,4 +1,5 @@
 import type {
+  ProjectCatalogView,
   ProjectFileEntry,
   ProjectFileRead,
   ProjectMaterialView,
@@ -7,8 +8,7 @@ import type {
 } from '@keeco/contracts';
 import { apiGet, apiCommand } from '@tlaic/shared/api';
 import type { FileEntry } from '../workspace/FileEntries';
-export const listProjects = () =>
-  apiGet<{ available: boolean; projects: ProjectView[] }>('/api/v1/projects');
+export const listProjects = () => apiGet<ProjectCatalogView>('/api/v1/projects');
 export const getProject = (id: string) =>
   apiGet<{ project: ProjectView }>('/api/v1/projects/' + encodeURIComponent(id));
 export const createProject = (body: { name: string; description: string; commandKey: string }) =>
@@ -37,7 +37,7 @@ export const listProjectSessions = (id: string) =>
       updatedAt: string;
     }[];
   }>('/api/v1/projects/' + encodeURIComponent(id) + '/sessions');
-/** Version-pinned materials explicitly added to a personal project. */
+/** Version-pinned materials explicitly added to an owned project. */
 export const listProjectMaterials = (id: string) =>
   apiGet<{ materials: ProjectMaterialView[] }>(
     '/api/v1/projects/' + encodeURIComponent(id) + '/materials'
@@ -48,7 +48,13 @@ export const addProjectMaterial = (id: string, documentId: string, commandKey: s
     { documentId, commandKey }
   );
 export const removeProjectMaterial = (id: string, materialId: string) =>
-  apiCommand('/api/v1/projects/' + encodeURIComponent(id) + '/materials/' + encodeURIComponent(materialId) + '/remove');
+  apiCommand(
+    '/api/v1/projects/' +
+      encodeURIComponent(id) +
+      '/materials/' +
+      encodeURIComponent(materialId) +
+      '/remove'
+  );
 /** Document candidates for the material picker come from the real file workspace. */
 export const listDocumentFiles = (query: string, signal: AbortSignal) =>
   apiGet<{ data: FileEntry[] }>('/api/v1/files', {
@@ -73,16 +79,10 @@ export const listProjectFiles = (id: string, prefix?: string) =>
     '/api/v1/projects/' + encodeURIComponent(id) + '/files',
     { query: { prefix: prefix || undefined } }
   );
-export const readProjectFile = (
-  id: string,
-  path: string,
-  offset = 0,
-  expectedVersion?: number
-) =>
-  apiGet<ProjectFileRead>(
-    '/api/v1/projects/' + encodeURIComponent(id) + '/files/entry',
-    { query: { path, offset, expectedVersion: expectedVersion } }
-  );
+export const readProjectFile = (id: string, path: string, offset = 0, expectedVersion?: number) =>
+  apiGet<ProjectFileRead>('/api/v1/projects/' + encodeURIComponent(id) + '/files/entry', {
+    query: { path, offset, expectedVersion: expectedVersion }
+  });
 /** Execution workspace panel: recorded state, live diff, history readback. */
 export type ProjectWorkspaceStatus = {
   branch: string | null;

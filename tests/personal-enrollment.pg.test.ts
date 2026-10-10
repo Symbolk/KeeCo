@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
@@ -28,6 +29,8 @@ async function world() {
   const loaded = await loadConfig(databaseConfig);
   if (!loaded.database) throw new Error('Integration database is not configured');
   const schema = `personal_enroll_${randomBytes(8).toString('hex')}`;
+  const directory = mkdtempSync(resolve(tmpdir(), 'keeco-personal-entry-'));
+  cleanup.push(async () => rmSync(directory, { recursive: true, force: true }));
   const database = { ...loaded.database, schema };
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
@@ -50,6 +53,8 @@ async function world() {
   const { app } = await buildApp(
     configSchema.parse({
       database,
+      artifacts: { directory },
+      identity: { cookieName: 'keeco_' + schema },
       runtime: { tenantId: 'company' },
       logging: { level: 'silent' },
       secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
@@ -74,6 +79,47 @@ async function world() {
 }
 
 describePg('personal enrollment from an enterprise login', () => {
+  it('keeps projects available without personal enrollment while personal entry requires independent credentials', async () => {
+    const { app, managed, enroll, store } = await world();
+    const projects = (cookie: string) =>
+      app.inject({ url: '/api/v1/projects', headers: { cookie } });
+    expect((await projects(managed)).json()).toMatchObject({
+      available: true,
+      projects: []
+    });
+    const created = await enroll();
+    expect(created.statusCode, created.body).toBe(201);
+    const personal = cookieOf(created);
+    expect((await projects(personal)).json()).toMatchObject({ available: true });
+    const project = await app.inject({
+      method: 'POST',
+      url: '/api/v1/projects',
+      headers: { cookie: personal },
+      payload: { name: 'My project', description: '', commandKey: 'personal-entry-project' }
+    });
+    expect(project.statusCode, project.body).toBe(200);
+    const enter = (password?: string, cookie = managed) =>
+      app.inject({
+        method: 'POST',
+        url: '/api/v1/account/personal-space/enter',
+        headers: { cookie },
+        payload: password ? { password } : {}
+      });
+    expect((await enter()).statusCode).toBe(400);
+    for (const password of ['wrong-password', 'managed-password-123']) {
+      const refused = await enter(password);
+      expect(refused.statusCode, refused.body).toBe(401);
+      expect(refused.headers['set-cookie']).toBeUndefined();
+    }
+    const entered = await enter('personal-password-456');
+    expect(entered.statusCode, entered.body).toBe(200);
+    expect(entered.json()).toEqual(created.json());
+    expect((await projects(cookieOf(entered))).json().projects).toEqual([project.json().project]);
+    expect((await enter(undefined, personal)).statusCode).toBe(200);
+    expect((await projects(managed)).json().available).toBe(true);
+    expect((await store.getUser('employee'))?.tenantId).toBe('company');
+  });
+
   it('keeps one account and independent credentials through enterprise credential reset, suspension and exit', async () => {
     const { pool, store, app, login, managed, enroll } = await world();
     const before = (

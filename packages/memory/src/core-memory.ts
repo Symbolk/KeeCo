@@ -153,7 +153,20 @@ export class CoreMemory<Actor> {
         if (prior.digest !== digest) throw new CoreMemoryError('memory_conflict');
         return { id: prior.record_id, revision: prior.revision, replayed: true };
       }
-      const id = input.id ?? newEntityId();
+      // Resolve the singleton only after the scope lock and command replay check.
+      // Retrying a document create must not acquire a different semantic digest.
+      const projectDocument =
+        input.scope.kind === 'project'
+          ? (
+              await db.query<{ id: string }>(
+                "SELECT id FROM memory_records WHERE scope_kind='project' AND scope_id=$1 AND NOT deleted FOR UPDATE",
+                [input.scope.id]
+              )
+            ).rows[0]
+          : undefined;
+      if (projectDocument && input.id && input.id !== projectDocument.id)
+        throw new CoreMemoryError('memory_conflict');
+      const id = input.id ?? projectDocument?.id ?? newEntityId();
       const current = (
         await db.query<Row>('SELECT * FROM memory_records WHERE id=$1 FOR UPDATE', [id])
       ).rows[0];

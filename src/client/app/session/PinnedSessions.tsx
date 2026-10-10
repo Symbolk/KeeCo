@@ -1,0 +1,107 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Pin } from 'lucide-react';
+import { getSessionDetail } from './sessionApi';
+import { useSessionPins } from './sessionOrganization';
+import { SessionProjectMenu } from './SessionProjectMenu';
+import type { SessionSummary } from './types';
+
+export function PinnedSessions({
+  activeId,
+  reload,
+  search,
+  onOpen
+}: {
+  activeId: string | null;
+  reload: number;
+  search: string;
+  onOpen: () => void;
+}) {
+  const pins = useSessionPins();
+  const [rows, setRows] = useState<Record<string, SessionSummary>>({});
+  const [failed, setFailed] = useState<string[]>([]);
+  const [retry, setRetry] = useState(0);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    setRows({});
+    setFailed([]);
+    // Pins are resolved independently of the paginated recent list, including older sessions.
+    void Promise.all(
+      pins.ids.map(async (id) => {
+        try {
+          const detail = await getSessionDetail(id);
+          if (active) setRows((rows) => ({ ...rows, [id]: detail.session }));
+        } catch {
+          if (active) setFailed((ids) => [...ids, id]);
+        }
+      })
+    );
+    return () => {
+      active = false;
+    };
+  }, [pins.ids, pins.identity, reload, retry]);
+  if (!pins.ids.length) return null;
+  return (
+    <section className="sess-project-nav" aria-label="置顶会话">
+      <div className="sess-project-heading">
+        <h2>置顶会话</h2>
+      </div>
+      {pins.ids.map((id) => {
+        const session = rows[id];
+        if (!session)
+          return (
+            <div className="sess-muted sess-project-empty" key={id}>
+              {failed.includes(id) ? (
+                <>
+                  会话暂不可用{' '}
+                  <button
+                    className="sess-text-button"
+                    onClick={() => setRetry((value) => value + 1)}
+                  >
+                    重试
+                  </button>
+                  <button
+                    className="sess-text-button"
+                    onClick={() => {
+                      try {
+                        pins.toggle(id);
+                      } catch (cause) {
+                        setError((cause as Error).message);
+                      }
+                    }}
+                  >
+                    取消置顶
+                  </button>
+                </>
+              ) : (
+                <span role="status">读取置顶会话…</span>
+              )}
+            </div>
+          );
+        if (search && !session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase()))
+          return null;
+        return (
+          <SessionProjectMenu key={id} session={session}>
+            <Link
+              draggable={false}
+              className="sess-history-entry"
+              to={`/session/${encodeURIComponent(id)}`}
+              onClick={onOpen}
+              aria-current={id === activeId ? 'page' : undefined}
+            >
+              <Pin size={14} />
+              <span>{session.title || '未命名会话'}</span>
+              {session.lifecycle === 'archived' ? <small>归档</small> : null}
+            </Link>
+          </SessionProjectMenu>
+        );
+      })}
+      {error ? (
+        <p role="alert" className="sess-muted">
+          {error}
+        </p>
+      ) : null}
+    </section>
+  );
+}

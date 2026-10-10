@@ -32,7 +32,10 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     input: MemoryWriteTarget,
     commandId: string
   ): Promise<MemoryCommandReceipt> {
-    if (!request.runId || request.delegated) throw new Error('memory_write_destination_denied');
+    // Project memories are explicitly maintained by their owner in this phase.
+    // Do not allow a model to write arbitrary owned projects through scopeId.
+    if (!request.runId || request.delegated || input.scope === 'project')
+      throw new Error('memory_write_destination_denied');
     await this.readMaterials(request);
     const actor = { user: { id: request.userId, tenantId: request.tenantId } };
     const scopes = (await this.core.scopes(actor)).filter(
@@ -101,6 +104,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     const scopes = await this.core.scopes(actor);
     let privateTask = false;
     let teamAudience = true;
+    let projectId: string | null = null;
     const agentIds = new Set<string>();
     if (request.sessionId) {
       const session = (
@@ -118,11 +122,21 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
           [request.sessionId]
         )
       ).rows;
-      privateTask =
-        session.kind === 'personal' &&
+      const ownerOnlyTask =
         session.owner_type === 'human' &&
         session.owner_id === request.userId &&
         members.every((m) => m.principal_type === 'human' && m.principal_id === request.userId);
+      privateTask = session.kind === 'personal' && ownerOnlyTask;
+      if (ownerOnlyTask && !request.delegated) {
+        projectId =
+          (
+            await this.pool.query<{ id: string }>(
+              `SELECT p.id FROM project_sessions ps JOIN projects p ON p.id=ps.project_id AND p.tenant_id=ps.tenant_id
+           WHERE ps.session_id=$1 AND ps.tenant_id=$2 AND p.owner_user_id=$3 AND p.lifecycle='active'`,
+              [request.sessionId, request.tenantId, request.userId]
+            )
+          ).rows[0]?.id ?? null;
+      }
       if (session.kind === 'team') {
         const permitted = await this.pool.query(
           `SELECT 1 FROM session_memberships m WHERE m.session_id=$1 AND m.status='active'
@@ -158,6 +172,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     for (const scope of scopes) {
       // Personal data is not implicitly disclosed to a shared/enterprise destination.
       if (scope.kind === 'personal' && (!privateTask || request.delegated)) continue;
+      if (scope.kind === 'project' && scope.id !== projectId) continue;
       if (scope.kind === 'team' && (scope.id !== request.tenantId || !teamAudience)) continue;
       if (scope.kind === 'agent' && !agentIds.has(scope.id)) continue;
       for (const record of await this.core.list(actor, scope)) {

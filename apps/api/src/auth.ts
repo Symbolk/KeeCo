@@ -7,6 +7,7 @@ import {
   registerRequestSchema,
   provisionPersonalSpaceSchema,
   recreatePersonalSpaceSchema,
+  enterPersonalSpaceSchema,
   accountProfileSchema,
   closeAccountRequestSchema,
   type MeResponse,
@@ -214,6 +215,57 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       )
     );
   }
+
+  // A managed organization's credential never grants access to personal data.
+  app.post('/api/v1/account/personal-space/enter', async (request, reply) => {
+    if (!identity || !options.accounts)
+      return flatError(reply, 503, 'personal_provision_unavailable', '个人空间服务暂不可用');
+    const parsed = enterPersonalSpaceSchema.safeParse(request.body ?? {});
+    if (!parsed.success) return flatError(reply, 400, 'invalid_request', '请输入个人账号密码');
+    let login: AccountLogin | null = null;
+    let accepted = false;
+    try {
+      let account = request.accountPrincipal;
+      if (!account) {
+        const source = await requirePrincipal(request, reply);
+        if (!source) return;
+        if (!parsed.data.password)
+          return flatError(reply, 400, 'password_required', '请输入个人账号密码');
+        login = await options.accounts.login({
+          email: source.user.email,
+          password: parsed.data.password,
+          ip: request.ip ?? null,
+          userAgent: request.headers['user-agent'] ?? null
+        });
+        if (
+          !login ||
+          !('accountId' in source) ||
+          login.principal.authentication.accountId !== source.accountId
+        ) {
+          options.accounts.recordLoginFailure(source.user.email, request.ip ?? null);
+          return flatError(reply, 401, 'invalid_credentials', '个人账号密码不正确');
+        }
+        account = login.principal;
+      }
+      const contextId = await options.accounts.personalContext(account.authentication);
+      const user = contextId ? await identity.userById(contextId) : null;
+      if (!user || user.status !== 'active')
+        return flatError(reply, 409, 'personal_space_required', '请先创建个人空间');
+      if (login) setAccountCookie(reply, login);
+      accepted = true;
+      return { contextId: user.id, tenantId: user.tenantId };
+    } catch (error) {
+      if (!(error instanceof AccountIdentityError)) throw error;
+      return flatError(
+        reply,
+        error.code === 'login_locked' ? 429 : 403,
+        error.code,
+        error.code === 'login_locked' ? '尝试次数过多，请稍后重试' : '个人账号暂不可用'
+      );
+    } finally {
+      if (login && !accepted) await options.accounts.logout(login.token);
+    }
+  });
 
   app.get('/api/v1/account/profile', async (request, reply) => {
     const account = request.accountPrincipal;

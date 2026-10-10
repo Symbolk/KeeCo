@@ -5,6 +5,9 @@ import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { newEntityId } from '@keeco/ids';
+import { PgIdentityStore, hashPassword } from '@keeco/identity';
+const managed = process.argv.includes('--managed');
+const managedTenantId = newEntityId();
 import { createPool, migrate } from '@keeco/storage';
 import { PgProjects, PgSessionStore } from '@keeco/session';
 import { buildApp } from '../../apps/api/dist/app.js';
@@ -38,6 +41,7 @@ try {
   await migrate(pool, resolve('migrations'), schema);
   const config = configSchema.parse({
     database,
+    ...(managed ? { runtime: { tenantId: managedTenantId } } : {}),
     server: { host: '127.0.0.1', port },
     artifacts: { directory },
     identity: { cookieName: 'keeco_' + schema },
@@ -48,22 +52,35 @@ try {
   app = (await buildApp(config)).app;
   const email = 'project-browser@example.test',
     password = 'Project-browser-isolated-123';
-  const registered = await app.inject({
-    method: 'POST',
-    url: '/api/v1/auth/register',
-    payload: { email, password, displayName: '个人项目验收' }
-  });
-  if (registered.statusCode !== 201) throw Error('Registration failed');
+  if (managed) {
+    await new PgIdentityStore(pool).createUser({
+      id: newEntityId(),
+      tenantId: managedTenantId,
+      email,
+      displayName: '旧组织项目验收',
+      roles: ['member'],
+      passwordHash: await hashPassword(password)
+    });
+  } else {
+    const registered = await app.inject({
+      method: 'POST',
+      url: '/api/v1/auth/register',
+      payload: { email, password, displayName: '个人项目验收' }
+    });
+    if (registered.statusCode !== 201) throw Error('Registration failed');
+  }
   const {
     rows: [user]
   } = await pool.query('SELECT id,tenant_id FROM identity_users WHERE email=$1', [email]);
   const actor = { tenantId: user.tenant_id, userId: user.id };
   const projects = new PgProjects(pool);
-  const project = await projects.create(actor, {
-    name: '个人产品发布',
-    description: '整理调研、发布方案与演示页面。',
-    commandKey: 'seed-project'
-  });
+  const project = managed
+    ? null
+    : await projects.create(actor, {
+        name: '个人产品发布',
+        description: '整理调研、发布方案与演示页面。',
+        commandKey: 'seed-project'
+      });
   const store = new PgSessionStore(pool);
   const sessionId = newEntityId();
   await store.createSession({
@@ -75,11 +92,14 @@ try {
     title: '发布方案讨论',
     now: new Date()
   });
-  await projects.assign(actor, sessionId, project.id, 0);
+  if (project) await projects.assign(actor, sessionId, project.id, 0);
   await app.listen({ host: '127.0.0.1', port });
   console.log(
     JSON.stringify({
-      url: 'http://127.0.0.1:' + port + '/session?project=' + project.id,
+      url:
+        'http://127.0.0.1:' +
+        port +
+        (project ? '/session?project=' + project.id : '/session/' + sessionId),
       email,
       password,
       schema

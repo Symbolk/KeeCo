@@ -5,7 +5,8 @@ import { type ScopedMemoryActor } from '@keeco/execution-plane';
 import {
   memoryScopeRefSchema,
   saveScopedMemorySchema,
-  deleteScopedMemorySchema
+  deleteScopedMemorySchema,
+  saveProjectMemorySchema
 } from '@keeco/contracts';
 
 export function registerCoreMemoryRoutes(
@@ -62,10 +63,51 @@ export function registerCoreMemoryRoutes(
   app.post(
     '/api/v1/memory/records',
     { bodyLimit: 4_100_000 },
-    use((source, request) => service.save(source, saveScopedMemorySchema.parse(request.body)))
+    use((source, request) => {
+      const input = saveScopedMemorySchema.parse(request.body);
+      if (input.scope.kind === 'project') throw new CoreMemoryError('memory_invalid');
+      return service.save(source, input);
+    })
   );
   app.post(
     '/api/v1/memory/records/forget',
-    use((source, request) => service.forget(source, deleteScopedMemorySchema.parse(request.body)))
+    use((source, request) => {
+      const input = deleteScopedMemorySchema.parse(request.body);
+      if (input.scope.kind === 'project') throw new CoreMemoryError('memory_invalid');
+      return service.forget(source, input);
+    })
+  );
+  const projectScope = (request: FastifyRequest) => ({
+    kind: 'project' as const,
+    id: z.object({ projectId: z.string().min(1) }).parse(request.params).projectId
+  });
+  app.get(
+    '/api/v1/projects/:projectId/memory',
+    use(async (source, request) => {
+      const [record] = await service.list(source, projectScope(request));
+      return {
+        memory: { text: record?.body ?? '' },
+        revision: record?.revision ?? 0,
+        enabled: record?.enabled ?? true,
+        updatedAt: record?.updatedAt ?? null
+      };
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/memory',
+    { bodyLimit: 4_100_000 },
+    use(async (source, request) => {
+      const input = saveProjectMemorySchema.parse(request.body);
+      const receipt = await service.save(source, {
+        scope: projectScope(request),
+        title: '项目记忆',
+        body: input.memory.text,
+        enabled: input.enabled,
+        private: false,
+        expectedRevision: input.expectedRevision,
+        commandId: input.commandId
+      });
+      return { revision: receipt.revision, replayed: receipt.replayed };
+    })
   );
 }

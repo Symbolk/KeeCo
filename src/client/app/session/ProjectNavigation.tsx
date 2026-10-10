@@ -1,0 +1,656 @@
+import { useEffect, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { Dropdown } from 'antd';
+import {
+  ChevronDown,
+  ChevronRight,
+  Folder,
+  GripVertical,
+  MessageSquare,
+  MoreHorizontal,
+  Pin,
+  Plus,
+  SquarePen
+} from 'lucide-react';
+import type { ProjectView } from '@keeco/contracts';
+import { useAuth } from '@tlaic/shared/auth';
+import { listProjectSessions, projectHref } from './projectApi';
+import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
+import type { SessionSummary } from './types';
+import { ProjectActionsMenu } from './ProjectActionsMenu';
+import { SessionProjectMenu } from './SessionProjectMenu';
+import { useSidebarDragSource, type SidebarDrag } from './sidebarDrag';
+import {
+  moveSessionToProject,
+  organizationIdentity,
+  PROJECT_DRAG_TYPE,
+  SESSION_DRAG_TYPE,
+  readDraggedId,
+  reorderedIds
+} from './sessionOrganization';
+
+export type ProjectDisplayMode = 'project' | 'recent';
+interface NavigationPreferences {
+  mode: ProjectDisplayMode;
+  sort: 'activity' | 'name' | 'manual';
+  order: string[];
+  pinned: string[];
+  collapsed: string[];
+}
+function readPreferences(key: string): NavigationPreferences {
+  try {
+    const raw = JSON.parse(localStorage.getItem(key) ?? '{}');
+    return {
+      mode: raw.mode === 'recent' ? 'recent' : 'project',
+      sort: raw.sort === 'manual' ? 'manual' : raw.sort === 'name' ? 'name' : 'activity',
+      order: Array.isArray(raw.order)
+        ? ([
+            ...new Set(raw.order.filter((id: unknown): id is string => typeof id === 'string'))
+          ] as string[])
+        : [],
+      pinned: Array.isArray(raw.pinned)
+        ? raw.pinned.filter((id: unknown) => typeof id === 'string')
+        : [],
+      collapsed: Array.isArray(raw.collapsed)
+        ? raw.collapsed.filter((id: unknown) => typeof id === 'string')
+        : []
+    };
+  } catch {
+    return { mode: 'project', sort: 'activity', order: [], pinned: [], collapsed: [] };
+  }
+}
+
+export function ProjectNavigation({
+  onOpen,
+  beforeNavigate = () => true,
+  search = '',
+  activeId,
+  activeProjectId,
+  onModeChange,
+  reload = 0,
+  knownSessions = []
+}: {
+  onOpen: () => void;
+  beforeNavigate?: () => boolean;
+  search?: string;
+  activeId?: string | null;
+  activeProjectId?: string | null;
+  onModeChange?: (mode: ProjectDisplayMode) => void;
+  reload?: number;
+  knownSessions?: SessionSummary[];
+}) {
+  const catalog = useProjectsCatalog();
+  const { user } = useAuth();
+  const preferenceKey = `keeco.project.navigation.${user?.tenantId}:${user?.id}`;
+  const [preferences, setPreferences] = useState(() => readPreferences(preferenceKey));
+  const [creating, setCreating] = useState(false);
+  const [showArchived, setShowArchived] = useState(false);
+  const [limit, setLimit] = useState(8);
+  const [notice, setNotice] = useState<{ error: boolean; text: string }>();
+  const moving = useRef(false);
+  const [movingSession, setMovingSession] = useState(false);
+  const identity = organizationIdentity(user);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const currentProject = activeProjectId || new URLSearchParams(location.search).get('project');
+  useEffect(() => {
+    const moved = (event: Event) =>
+      setNotice({ error: false, text: (event as CustomEvent<{ text: string }>).detail.text });
+    window.addEventListener('keeco-session-project-moved', moved);
+    return () => window.removeEventListener('keeco-session-project-moved', moved);
+  }, []);
+  useEffect(() => {
+    onModeChange?.(preferences.mode);
+  }, [preferences.mode, onModeChange]);
+  useEffect(() => {
+    if (!currentProject) return;
+    setPreferences((value) => ({
+      ...value,
+      collapsed: value.collapsed.filter((id) => id !== currentProject)
+    }));
+  }, [currentProject]);
+  function change(next: Partial<NavigationPreferences>) {
+    setPreferences((value) => {
+      const result = { ...value, ...next };
+      try {
+        localStorage.setItem(preferenceKey, JSON.stringify(result));
+      } catch {
+        /* current navigation stays usable */
+      }
+      return result;
+    });
+  }
+  const orderedProjects = [...catalog.projects].sort((a, b) => {
+    if (preferences.sort === 'manual') {
+      const index = (id: string) =>
+        preferences.order.includes(id) ? preferences.order.indexOf(id) : Number.MAX_SAFE_INTEGER;
+      const delta = index(a.id) - index(b.id);
+      if (delta) return delta;
+    }
+    return preferences.sort === 'name'
+      ? a.name.localeCompare(b.name, 'zh-CN')
+      : (
+          knownSessions.find((session) => session.projectId === b.id)?.updatedAt ?? b.updatedAt
+        ).localeCompare(
+          knownSessions.find((session) => session.projectId === a.id)?.updatedAt ?? a.updatedAt
+        );
+  });
+  function reorder(source: string, target: string, after: boolean) {
+    const ids = orderedProjects.map((project) => project.id);
+    const order = reorderedIds(ids, source, target, after);
+    if (order === ids) return;
+    const next = { ...preferences, sort: 'manual' as const, order };
+    try {
+      localStorage.setItem(preferenceKey, JSON.stringify(next));
+      setPreferences(next);
+      setNotice({ error: false, text: '项目顺序已保存' });
+    } catch {
+      setNotice({ error: true, text: '无法保存项目顺序，请检查浏览器存储后重试。' });
+    }
+  }
+  async function dropSession(sessionId: string, project: ProjectView) {
+    if (moving.current || project.lifecycle !== 'active') return;
+    moving.current = true;
+    setMovingSession(true);
+    setNotice({ error: false, text: `正在添加到「${project.name}」…` });
+    try {
+      await moveSessionToProject(sessionId, project.id);
+      change({ collapsed: preferences.collapsed.filter((id) => id !== project.id) });
+      setNotice({ error: false, text: `会话已归入「${project.name}」` });
+    } catch (cause) {
+      setNotice({ error: true, text: projectMessage(cause) });
+    } finally {
+      moving.current = false;
+      setMovingSession(false);
+    }
+  }
+  const projects = orderedProjects
+    .filter((project) => showArchived || project.lifecycle === 'active')
+    .filter(
+      (project) =>
+        !search ||
+        project.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
+        knownSessions.some(
+          (session) =>
+            session.projectId === project.id &&
+            session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())
+        )
+    );
+  const visible = search ? projects : projects.slice(0, limit);
+  if (currentProject && !visible.some((project) => project.id === currentProject)) {
+    const active = projects.find((project) => project.id === currentProject);
+    if (active) visible.push(active);
+  }
+  return (
+    <>
+      {preferences.pinned.length ? (
+        <section className="sess-project-nav" aria-label="置顶项目">
+          <div className="sess-project-heading">
+            <h2>置顶</h2>
+          </div>
+          {orderedProjects
+            .filter(
+              (project) => preferences.pinned.includes(project.id) && project.lifecycle === 'active'
+            )
+            .map((project) => (
+              <ProjectActionsMenu
+                key={project.id}
+                project={project}
+                pinned
+                onPin={() =>
+                  change({ pinned: preferences.pinned.filter((id) => id !== project.id) })
+                }
+                beforeNavigate={beforeNavigate}
+                onOpen={onOpen}
+              >
+                {(menuTrigger) => (
+                  <div className="sess-project-tree-row">
+                    <Link
+                      to={projectHref(project.id)}
+                      className="sess-project-tree-name"
+                      onClick={onOpen}
+                    >
+                      <Pin size={14} />
+                      <span>{project.name}</span>
+                    </Link>
+                    {menuTrigger}
+                  </div>
+                )}
+              </ProjectActionsMenu>
+            ))}
+        </section>
+      ) : null}
+      <section className="sess-project-nav" aria-label="项目">
+        <div className="sess-project-heading">
+          <h2>项目</h2>
+          <div className="sess-project-row-actions">
+            <Dropdown
+              trigger={['click']}
+              menu={{
+                items: [
+                  {
+                    key: 'project',
+                    label: '分项目显示',
+                    icon: preferences.mode === 'project' ? <Checkmark /> : undefined
+                  },
+                  {
+                    key: 'recent',
+                    label: '合并显示',
+                    icon: preferences.mode === 'recent' ? <Checkmark /> : undefined
+                  },
+                  { type: 'divider' },
+                  {
+                    key: 'activity',
+                    label: '按最近活动排序',
+                    icon: preferences.sort === 'activity' ? <Checkmark /> : undefined
+                  },
+                  {
+                    key: 'name',
+                    label: '按项目名称排序',
+                    icon: preferences.sort === 'name' ? <Checkmark /> : undefined
+                  },
+                  {
+                    key: 'manual',
+                    label: '手动排序',
+                    icon: preferences.sort === 'manual' ? <Checkmark /> : undefined
+                  },
+                  { key: 'collapse', label: '全部折叠' },
+                  { type: 'divider' },
+                  { key: 'archive', label: showArchived ? '隐藏归档项目' : '查看已归档项目' }
+                ],
+                onClick: ({ key }) => {
+                  if (key === 'project' || key === 'recent') change({ mode: key });
+                  if (key === 'activity' || key === 'name') change({ sort: key });
+                  if (key === 'manual')
+                    change({
+                      sort: 'manual',
+                      order: preferences.order.length
+                        ? preferences.order
+                        : orderedProjects.map((project) => project.id)
+                    });
+                  if (key === 'collapse')
+                    change({ collapsed: catalog.projects.map((project) => project.id) });
+                  if (key === 'archive') setShowArchived((value) => !value);
+                }
+              }}
+            >
+              <button type="button" className="sess-icon-button" aria-label="整理项目侧栏">
+                <MoreHorizontal size={16} />
+              </button>
+            </Dropdown>
+            <button
+              type="button"
+              className="sess-icon-button"
+              aria-label="新建项目"
+              disabled={catalog.loading || !catalog.available}
+              title={!catalog.loading && !catalog.available ? '项目暂不可用，请重试' : '新建项目'}
+              onClick={() => setCreating(true)}
+            >
+              <Plus size={16} />
+            </button>
+          </div>
+        </div>
+        {notice ? (
+          <p className="sess-muted sess-project-empty" role={notice.error ? 'alert' : 'status'}>
+            {notice.text}
+          </p>
+        ) : null}
+        {catalog.loading ? (
+          <p className="sess-muted sess-project-empty" role="status">
+            读取项目…
+          </p>
+        ) : null}
+        {!catalog.loading && !catalog.available && !catalog.error ? (
+          <p className="sess-muted sess-project-empty" role="status">
+            {catalog.unavailableReason === 'identity_unavailable'
+              ? '暂时无法验证项目权限，请检查登录状态。'
+              : '项目服务暂不可用，请重试。'}
+            <button className="sess-text-button" onClick={catalog.retry}>
+              重试
+            </button>
+          </p>
+        ) : null}
+        {catalog.error ? (
+          <p role="alert" className="sess-muted">
+            {catalog.error}
+            <button className="sess-text-button" onClick={catalog.retry}>
+              重试
+            </button>
+          </p>
+        ) : null}
+        {visible.map((project, index) => (
+          <ProjectTreeRow
+            key={project.id}
+            project={project}
+            identity={identity}
+            movingSession={movingSession}
+            onDropSession={(id) => void dropSession(id, project)}
+            onReorder={(id, after) => reorder(id, project.id, after)}
+            onMoveUp={
+              index > 0 ? () => reorder(project.id, visible[index - 1]!.id, false) : undefined
+            }
+            onMoveDown={
+              index < visible.length - 1
+                ? () => reorder(project.id, visible[index + 1]!.id, true)
+                : undefined
+            }
+            activeId={activeId}
+            selected={!activeId && currentProject === project.id}
+            expanded={preferences.mode === 'project' && !preferences.collapsed.includes(project.id)}
+            onToggle={() =>
+              change({
+                collapsed: preferences.collapsed.includes(project.id)
+                  ? preferences.collapsed.filter((id) => id !== project.id)
+                  : [...preferences.collapsed, project.id]
+              })
+            }
+            pinned={preferences.pinned.includes(project.id)}
+            onPin={() =>
+              change({
+                pinned: preferences.pinned.includes(project.id)
+                  ? preferences.pinned.filter((id) => id !== project.id)
+                  : [...preferences.pinned, project.id]
+              })
+            }
+            onOpen={onOpen}
+            beforeNavigate={beforeNavigate}
+            reload={reload + catalog.revision}
+            search={search}
+          />
+        ))}
+        {!catalog.loading && catalog.available && !projects.length && !catalog.error ? (
+          <p className="sess-muted sess-project-empty">
+            {search ? '没有匹配的项目' : '将相关会话与资料整理到项目中。'}
+            {!search ? (
+              <button className="sess-text-button" onClick={() => setCreating(true)}>
+                创建第一个项目
+              </button>
+            ) : null}
+          </p>
+        ) : null}
+        {!search && projects.length > limit ? (
+          <button className="sess-text-button" onClick={() => setLimit((value) => value + 8)}>
+            显示更多项目
+          </button>
+        ) : null}
+        <CreateProjectDialog
+          open={creating}
+          onClose={() => setCreating(false)}
+          onCreated={(project) => {
+            setCreating(false);
+            if (!beforeNavigate()) return;
+            navigate(projectHref(project.id));
+            onOpen();
+          }}
+        />
+      </section>
+    </>
+  );
+}
+import { Check as Checkmark } from 'lucide-react';
+
+function ProjectTreeRow({
+  project,
+  identity,
+  movingSession,
+  onDropSession,
+  onReorder,
+  onMoveUp,
+  onMoveDown,
+  activeId,
+  selected,
+  expanded,
+  onToggle,
+  pinned,
+  onPin,
+  onOpen,
+  beforeNavigate,
+  reload,
+  search
+}: {
+  project: ProjectView;
+  identity: string;
+  movingSession: boolean;
+  onDropSession: (id: string) => void;
+  onReorder: (id: string, after: boolean) => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  activeId?: string | null;
+  selected: boolean;
+  expanded: boolean;
+  onToggle: () => void;
+  pinned: boolean;
+  onPin: () => void;
+  onOpen: () => void;
+  beforeNavigate: () => boolean;
+  reload: number;
+  search: string;
+}) {
+  const [sessions, setSessions] = useState<
+    Awaited<ReturnType<typeof listProjectSessions>>['sessions']
+  >([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
+  const [limit, setLimit] = useState(5);
+  const [drop, setDrop] = useState<'session' | 'before' | 'after'>();
+  const row = useRef<HTMLDivElement>(null);
+  const drag = useSidebarDragSource({ kind: 'project', id: project.id, identity });
+  useEffect(() => {
+    const element = row.current;
+    if (!element) return;
+    const allowed = (detail: SidebarDrag) =>
+      detail.identity === identity &&
+      (detail.kind === 'project'
+        ? detail.id !== project.id
+        : project.lifecycle === 'active' && !movingSession);
+    const over = (event: Event) => {
+      const detail = (event as CustomEvent<SidebarDrag>).detail;
+      if (allowed(detail))
+        setDrop(detail.kind === 'session' ? 'session' : detail.after ? 'after' : 'before');
+    };
+    const leave = () => setDrop(undefined);
+    const dropped = (event: Event) => {
+      const detail = (event as CustomEvent<SidebarDrag>).detail;
+      setDrop(undefined);
+      if (!allowed(detail)) return;
+      if (detail.kind === 'session') onDropSession(detail.id);
+      else onReorder(detail.id, detail.after);
+    };
+    element.addEventListener('keeco-sidebar-dragover', over);
+    element.addEventListener('keeco-sidebar-dragleave', leave);
+    element.addEventListener('keeco-sidebar-drop', dropped);
+    return () => {
+      element.removeEventListener('keeco-sidebar-dragover', over);
+      element.removeEventListener('keeco-sidebar-dragleave', leave);
+      element.removeEventListener('keeco-sidebar-drop', dropped);
+    };
+  }, [identity, project.id, project.lifecycle, movingSession, onDropSession, onReorder]);
+  useEffect(() => {
+    if (!expanded) return;
+    let active = true;
+    setLoading(true);
+    setError('');
+    void listProjectSessions(project.id)
+      .then((result) => {
+        if (active) setSessions(result.sessions);
+      })
+      .catch((error) => {
+        if (active) setError(projectMessage(error));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [project.id, expanded, reload, retry]);
+  const matching = sessions
+    .filter((session) => session.lifecycle !== 'archived' || session.id === activeId)
+    .filter(
+      (session) =>
+        !search ||
+        project.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ||
+        session.title.toLocaleLowerCase().includes(search.toLocaleLowerCase())
+    );
+  const visible = search ? matching : matching.slice(0, limit);
+  const active = matching.find((session) => session.id === activeId);
+  if (active && !visible.includes(active)) visible.push(active);
+  return (
+    <div className="sess-project-tree-item">
+      <ProjectActionsMenu
+        project={project}
+        pinned={pinned}
+        onPin={onPin}
+        onMoveUp={onMoveUp}
+        onMoveDown={onMoveDown}
+        beforeNavigate={beforeNavigate}
+        onOpen={onOpen}
+      >
+        {(menuTrigger) => (
+          <div
+            className="sess-project-tree-row"
+            ref={row}
+            data-project-drop-id={project.id}
+            data-selected={selected || undefined}
+            data-drop={drop}
+            onDragOver={(event) => {
+              if (
+                event.dataTransfer.types.includes(SESSION_DRAG_TYPE) &&
+                project.lifecycle === 'active' &&
+                !movingSession
+              ) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                setDrop('session');
+              } else if (event.dataTransfer.types.includes(PROJECT_DRAG_TYPE)) {
+                event.preventDefault();
+                event.dataTransfer.dropEffect = 'move';
+                const box = event.currentTarget.getBoundingClientRect();
+                setDrop(event.clientY > box.top + box.height / 2 ? 'after' : 'before');
+              }
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                setDrop(undefined);
+            }}
+            onDrop={(event) => {
+              const sessionId = readDraggedId(event.dataTransfer, SESSION_DRAG_TYPE, identity);
+              const projectId = readDraggedId(event.dataTransfer, PROJECT_DRAG_TYPE, identity);
+              if (sessionId || projectId) {
+                event.preventDefault();
+                event.stopPropagation();
+              }
+              setDrop(undefined);
+              if (sessionId && project.lifecycle === 'active' && !movingSession)
+                onDropSession(sessionId);
+              if (projectId) {
+                const box = event.currentTarget.getBoundingClientRect();
+                onReorder(projectId, event.clientY > box.top + box.height / 2);
+              }
+            }}
+          >
+            <button
+              type="button"
+              className="sess-icon-button sess-project-toggle"
+              aria-label={`${expanded ? '收起' : '展开'}项目 ${project.name}`}
+              aria-expanded={expanded}
+              onClick={onToggle}
+            >
+              {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
+            </button>
+            <Link
+              draggable={false}
+              className="sess-project-tree-name"
+              to={projectHref(project.id)}
+              onClick={onOpen}
+              aria-current={selected ? 'page' : undefined}
+              title={project.name}
+            >
+              <Folder size={15} />
+              <span>{project.name}</span>
+              {project.lifecycle === 'archived' ? <small>已归档</small> : null}
+            </Link>
+            <div className="sess-project-hover-actions">
+              <button
+                type="button"
+                className="sess-icon-button sess-project-drag"
+                draggable
+                onPointerDown={drag.onPointerDown}
+                aria-label={`拖动排序 ${project.name}`}
+                title="拖动排序；也可在更多菜单中上移或下移"
+                onDragStart={(event) => {
+                  if (drag.isPointerDragging()) {
+                    event.preventDefault();
+                    return;
+                  }
+                  event.dataTransfer.clearData();
+                  event.dataTransfer.setData('text/plain', project.id);
+                  event.dataTransfer.setData(
+                    PROJECT_DRAG_TYPE,
+                    JSON.stringify({ id: project.id, identity })
+                  );
+                  event.dataTransfer.effectAllowed = 'move';
+                }}
+                onDragEnd={() => setDrop(undefined)}
+              >
+                <GripVertical size={14} />
+              </button>
+              {project.lifecycle === 'active' ? (
+                <Link
+                  className="sess-icon-button"
+                  to={projectHref(project.id) + '&compose=1'}
+                  aria-label={`在 ${project.name} 中新建会话`}
+                  onClick={onOpen}
+                >
+                  <SquarePen size={14} />
+                </Link>
+              ) : null}
+              {menuTrigger}
+            </div>
+          </div>
+        )}
+      </ProjectActionsMenu>
+      {error ? (
+        <p role="alert" className="sess-project-empty">
+          {error}
+          <button className="sess-text-button" onClick={() => setRetry((value) => value + 1)}>
+            重试
+          </button>
+        </p>
+      ) : null}
+      {expanded ? (
+        <div className="sess-project-children">
+          {loading && !sessions.length ? (
+            <p className="sess-muted" role="status">
+              读取会话…
+            </p>
+          ) : null}
+          {visible.map((session) => (
+            <SessionProjectMenu key={session.id} session={{ ...session, projectId: project.id }}>
+              <Link
+                draggable={false}
+                className="sess-history-entry"
+                to={'/session/' + encodeURIComponent(session.id)}
+                onClick={onOpen}
+                aria-current={session.id === activeId ? 'page' : undefined}
+                title={session.title || '未命名会话'}
+              >
+                <MessageSquare size={13} />
+                <span>{session.title || '未命名会话'}</span>
+              </Link>
+            </SessionProjectMenu>
+          ))}
+          {!loading && !error && !visible.length ? (
+            <span className="sess-muted sess-project-empty">暂无会话</span>
+          ) : null}
+          {!search && matching.length > limit ? (
+            <button className="sess-text-button" onClick={() => setLimit((value) => value + 10)}>
+              显示更多会话
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

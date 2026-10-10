@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { newEntityId } from '@keeco/ids';
-import type { ProjectView } from '@keeco/contracts';
+import type { ProjectView, ProjectCatalogView } from '@keeco/contracts';
 
 export type ProjectActor = { tenantId: string; userId: string };
 type Query = Pick<Pool, 'query'>;
@@ -47,18 +47,14 @@ const view = (row: Row): ProjectView => ({
   updatedAt: row.updated_at.toISOString()
 });
 
-/** Personal ownership comes from current identity facts, never a role label or email. */
-export async function personalProjectAccount(
-  db: Query,
-  actor: ProjectActor
-): Promise<string | null> {
+/** Project ownership uses verified identity facts, independently of space type. */
+export async function projectOwnerAccount(db: Query, actor: ProjectActor): Promise<string | null> {
   const result = await db.query<{ account_id: string }>(
     `SELECT a.id AS account_id FROM identity_accounts a
      JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
      JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
-     JOIN identity_tenants t ON t.id=u.tenant_id AND t.kind='personal' AND t.status='active'
-     WHERE a.status='active' AND u.id=$2 AND t.id=$1
-       AND NOT EXISTS (SELECT 1 FROM identity_users other WHERE other.tenant_id=t.id AND other.id<>u.id)`,
+     JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active'
+     WHERE a.status='active' AND u.id=$2 AND t.id=$1`,
     [actor.tenantId, actor.userId]
   );
   return result.rows.length === 1 ? result.rows[0]!.account_id : null;
@@ -69,13 +65,13 @@ export async function projectsReady(db: Query): Promise<boolean> {
   );
   return result.rows[0]?.ready === true;
 }
-export async function readPersonalProject(
+export async function readOwnedProject(
   db: Query,
   actor: ProjectActor,
   projectId: string,
   lock = false
 ): Promise<(Row & { owner_account_id: string }) | null> {
-  const accountId = await personalProjectAccount(db, actor);
+  const accountId = await projectOwnerAccount(db, actor);
   if (!accountId) return null;
   const result = await db.query<Row & { owner_account_id: string }>(
     `SELECT p.*, (SELECT count(*) FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
@@ -111,7 +107,7 @@ export async function admitProject(
   if (!input.newSession) return { ok: input.requestedProjectId === priorId };
   const projectId = input.requestedProjectId;
   if (!input.userId) return { ok: false };
-  const project = await readPersonalProject(
+  const project = await readOwnedProject(
     db,
     { tenantId: input.tenantId, userId: input.userId },
     projectId,
@@ -128,10 +124,12 @@ export async function admitProject(
 
 export class PgProjects {
   constructor(private readonly pool: Pool) {}
-  async list(actor: ProjectActor): Promise<{ available: boolean; projects: ProjectView[] }> {
-    if (!(await projectsReady(this.pool))) return { available: false, projects: [] };
-    const account = await personalProjectAccount(this.pool, actor);
-    if (!account) return { available: false, projects: [] };
+  async list(actor: ProjectActor): Promise<ProjectCatalogView> {
+    if (!(await projectsReady(this.pool)))
+      return { available: false, unavailableReason: 'service_unavailable', projects: [] };
+    const account = await projectOwnerAccount(this.pool, actor);
+    if (!account)
+      return { available: false, unavailableReason: 'identity_unavailable', projects: [] };
     const result = await this.pool.query<Row>(
       `SELECT p.*, (SELECT count(*) FROM project_sessions ps JOIN sessions s ON s.id=ps.session_id AND s.tenant_id=ps.tenant_id
          WHERE ps.project_id=p.id AND ps.tenant_id=p.tenant_id AND s.lifecycle<>'tombstoned'
@@ -145,7 +143,7 @@ export class PgProjects {
   async get(actor: ProjectActor, id: string): Promise<ProjectView> {
     if (!(await projectsReady(this.pool)))
       throw new ProjectError('project_unavailable', '项目功能等待服务更新。');
-    const row = await readPersonalProject(this.pool, actor, id);
+    const row = await readOwnedProject(this.pool, actor, id);
     if (!row) throw new ProjectError('project_denied', '项目不存在或不可访问。');
     return view(row);
   }
@@ -154,8 +152,9 @@ export class PgProjects {
     input: { name: string; description: string; commandKey: string }
   ): Promise<ProjectView> {
     return this.transaction(async (db) => {
-      const account = await personalProjectAccount(db, actor);
-      if (!account) throw new ProjectError('project_denied', '请在个人空间中创建项目。');
+      const account = await projectOwnerAccount(db, actor);
+      if (!account)
+        throw new ProjectError('project_denied', '当前账号不可创建项目，请检查登录状态。');
       const digest = createHash('sha256')
         .update(JSON.stringify([input.name, input.description]))
         .digest('hex');
@@ -169,7 +168,7 @@ export class PgProjects {
       if (prior.rows[0]) {
         if (prior.rows[0].digest !== digest)
           throw new ProjectError('project_conflict', '这次创建请求的内容已变化。');
-        const project = await readPersonalProject(db, actor, prior.rows[0].project_id);
+        const project = await readOwnedProject(db, actor, prior.rows[0].project_id);
         if (!project) throw new ProjectError('project_denied', '项目不可访问。');
         return view(project);
       }
@@ -196,7 +195,7 @@ export class PgProjects {
     }
   ): Promise<ProjectView> {
     return this.transaction(async (db) => {
-      const project = await readPersonalProject(db, actor, id);
+      const project = await readOwnedProject(db, actor, id);
       if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
       const changed = await db.query<Row>(
         `UPDATE projects SET name=$4,description=$5,lifecycle=$6,revision=revision+1,updated_at=now()
@@ -221,7 +220,7 @@ export class PgProjects {
     ids: readonly string[]
   ): Promise<Record<string, string>> {
     if (!ids.length || !(await projectsReady(this.pool))) return {};
-    const account = await personalProjectAccount(this.pool, actor);
+    const account = await projectOwnerAccount(this.pool, actor);
     if (!account) return {};
     const rows = await this.pool.query<{ session_id: string; project_id: string }>(
       `SELECT ps.session_id,ps.project_id FROM project_sessions ps JOIN projects p ON p.id=ps.project_id
@@ -267,7 +266,7 @@ export class PgProjects {
          AND owner_id=$3 AND lifecycle<>'tombstoned' FOR UPDATE`,
         [sessionId, actor.tenantId, actor.userId]
       );
-      if (!sessions.rows[0] || !(await personalProjectAccount(db, actor)))
+      if (!sessions.rows[0] || !(await projectOwnerAccount(db, actor)))
         throw new ProjectError('project_denied', '无权调整此会话的项目。');
       if (Number(sessions.rows[0].revision) !== expectedRevision)
         throw new ProjectError('project_conflict', '会话已变化，请刷新后重试。');
@@ -287,7 +286,7 @@ export class PgProjects {
       if (busy.rowCount)
         throw new ProjectError('project_busy', '请等待当前任务与排队输入结束后再调整项目。');
       if (projectId) {
-        const project = await readPersonalProject(db, actor, projectId, true);
+        const project = await readOwnedProject(db, actor, projectId, true);
         if (!project || project.lifecycle !== 'active')
           throw new ProjectError('project_denied', '项目不可用，请先恢复项目。');
         await db.query(

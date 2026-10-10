@@ -2,7 +2,7 @@ import type { MemoryScope } from '@keeco/contracts';
 import type { ResourceMemoryRequest } from './materials.js';
 
 /**
- * Four-scope write target for one CoreMemory command. Mirrors
+ * Scoped write target for one CoreMemory command. Mirrors
  * `SaveScopedMemory`/`DeleteScopedMemory` field semantics minus the command
  * id; the concrete target scope is resolved and authorized by the
  * implementation, never trusted from the caller.

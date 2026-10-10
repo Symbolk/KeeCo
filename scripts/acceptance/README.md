@@ -13,6 +13,7 @@
 
 - `node scripts/acceptance/agent-studio-browser.mjs`：4322 端口的 Agent 创建与统一 Session 调试验收；个人账号、本地模拟模型（最多 24 次请求）、独立 schema/附件/cookie，退出自动清理。启动时预置一条真实完成的调试会话：捕获模型发布修订 → 以客户端工厂的草稿形状创建 `StudioDebugAgent` → 调试快照 → session 提交 → 轮询至收敛，浏览器打开即有 T8 调试历史可查；预置不收敛或输入未 accepted 时脚本直接失败，不以就绪假象代替。显式添加 `--real-model deepseek/deepseek-flash` 可调用已授权的真实共享模型（可能计费）：来源目录与凭据以单连接只读事务访问，不修改日常配置和账本；只允许指定无 spend cap 模型，最多 8 次请求、每次 512 输出 tokens、45 秒超时，所有验收写入仍隔离。
 
+- `node scripts/acceptance/projects-browser.mjs --managed`：旧组织账号直接创建项目、项目记忆和会话归属验收，隔离 schema、附件目录和 cookie；退出清理。
 - `node scripts/acceptance/projects-browser.mjs`：4321 端口的个人项目验收；临时账号、项目与会话，独立 schema、附件目录与 cookie，退出清理。用于创建、编辑、归档恢复和会话归属，不调用真实模型。
 - `npx tsx scripts/acceptance/market-standard-browser.ts`
 - `node scripts/acceptance/published-agent-browser.mjs`

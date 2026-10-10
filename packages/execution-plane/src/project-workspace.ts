@@ -7,7 +7,7 @@ import {
   PgProjectFiles,
   ProjectError,
   ownedSessionProjectFile,
-  readPersonalProject,
+  readOwnedProject,
   recordProjectWorkspaceState,
   type ProjectActor
 } from '@keeco/session';
@@ -340,7 +340,7 @@ export class ProjectWorkspaceManager {
     work: (session: WorkspaceSession) => Promise<T>,
     signal?: AbortSignal
   ): Promise<{ value: T; sync: WorkspaceSyncReport }> {
-    const project = await readPersonalProject(this.pool, actor, projectId);
+    const project = await readOwnedProject(this.pool, actor, projectId);
     if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
     if (project.lifecycle !== 'active')
       throw new ProjectError('project_archived', '项目已归档，恢复后才能操作执行工作区。');
@@ -351,7 +351,7 @@ export class ProjectWorkspaceManager {
       await this.acquireLock(client, lockKey, signal);
       try {
         // Ownership/lifecycle may have changed while waiting behind another command.
-        const currentProject = await readPersonalProject(this.pool, actor, projectId);
+        const currentProject = await readOwnedProject(this.pool, actor, projectId);
         if (!currentProject) throw new ProjectError('project_denied', '项目不存在或不可访问。');
         if (currentProject.lifecycle !== 'active')
           throw new ProjectError('project_archived', '项目已归档，恢复后才能操作执行工作区。');

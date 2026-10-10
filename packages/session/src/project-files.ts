@@ -11,7 +11,13 @@ import {
   type ProjectWorkspaceFactsSnapshot,
   type ProjectWorkspaceStateView
 } from '@keeco/contracts';
-import { ProjectError, personalProjectAccount, projectsReady, readPersonalProject, type ProjectActor } from './projects-pg.js';
+import {
+  ProjectError,
+  projectOwnerAccount,
+  projectsReady,
+  readOwnedProject,
+  type ProjectActor
+} from './projects-pg.js';
 
 type Query = Pick<Pool, 'query'>;
 
@@ -91,7 +97,9 @@ export function applyFileEdit(
   oldString: string,
   newString: string,
   replaceAll: boolean
-): { replacements: number; next: string } | { error: 'no_match' | 'ambiguous'; occurrences: number } {
+):
+  | { replacements: number; next: string }
+  | { error: 'no_match' | 'ambiguous'; occurrences: number } {
   const occurrences = (() => {
     let count = 0;
     let at = text.indexOf(oldString);
@@ -143,11 +151,13 @@ export async function ownedSessionProjectFile(
   actor: ProjectActor,
   sessionId: string
 ): Promise<
-  { projectId: string; lifecycle: 'active' | 'archived' } | { unavailable: 'projects_unavailable' } | null
+  | { projectId: string; lifecycle: 'active' | 'archived' }
+  | { unavailable: 'projects_unavailable' }
+  | null
 > {
   if (!(await projectsReady(db)) || !(await filesReady(db)))
     return { unavailable: 'projects_unavailable' };
-  const account = await personalProjectAccount(db, actor);
+  const account = await projectOwnerAccount(db, actor);
   if (!account) return null;
   const link = await db.query<{ project_id: string }>(
     'SELECT project_id FROM project_sessions WHERE session_id=$1 AND tenant_id=$2',
@@ -159,7 +169,9 @@ export async function ownedSessionProjectFile(
     'SELECT id,lifecycle FROM projects WHERE tenant_id=$1 AND id=$2 AND owner_user_id=$3 AND owner_account_id=$4',
     [actor.tenantId, projectId, actor.userId, account]
   );
-  return project.rows[0] ? { projectId: project.rows[0].id, lifecycle: project.rows[0].lifecycle } : null;
+  return project.rows[0]
+    ? { projectId: project.rows[0].id, lifecycle: project.rows[0].lifecycle }
+    : null;
 }
 
 export class PgProjectFiles {
@@ -214,15 +226,12 @@ export class PgProjectFiles {
     await this.requireFiles(this.pool);
     await this.requireProject(this.pool, actor, projectId);
     requirePath(path);
-    const result = await this.pool.query<
-      FileRow & { content: Buffer }
-    >(
+    const result = await this.pool.query<FileRow & { content: Buffer }>(
       'SELECT path,version,content_digest,size_bytes,updated_at,deleted_at,content FROM project_files WHERE tenant_id=$1 AND project_id=$2 AND path=$3',
       [actor.tenantId, projectId, path]
     );
     const row = result.rows[0];
-    if (!row || row.deleted_at)
-      throw new ProjectError('project_file_not_found', '文件不存在。');
+    if (!row || row.deleted_at) throw new ProjectError('project_file_not_found', '文件不存在。');
     if (expectedVersion !== undefined && expectedVersion !== row.version)
       throw new ProjectError(
         'project_file_version_conflict',
@@ -436,7 +445,9 @@ export class PgProjectFiles {
       );
       if ('error' in applied)
         throw new ProjectError(
-          applied.error === 'no_match' ? 'project_file_edit_no_match' : 'project_file_edit_ambiguous',
+          applied.error === 'no_match'
+            ? 'project_file_edit_no_match'
+            : 'project_file_edit_ambiguous',
           applied.error === 'no_match'
             ? '未找到要替换的内容；请重新读取文件确认原文。'
             : `要替换的内容出现 ${applied.occurrences} 次；扩大上下文使其唯一或使用 replaceAll。`
@@ -479,7 +490,7 @@ export class PgProjectFiles {
   ): Promise<ProjectFileView> {
     return this.transaction(async (db) => {
       await this.requireFiles(db);
-      const project = await readPersonalProject(db, actor, projectId);
+      const project = await readOwnedProject(db, actor, projectId);
       if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
       requirePath(input.path);
       const locked = await this.lockRow(db, actor.tenantId, projectId, input.path);
@@ -521,7 +532,10 @@ export class PgProjectFiles {
     const files = Number(usage.rows[0]!.files) + delta.addedFiles;
     const bytes = Number(usage.rows[0]!.bytes) - delta.replacedBytes + delta.newBytes;
     if (files > PROJECT_FILE_MAX_FILES)
-      throw new ProjectError('project_file_quota', `项目文件数超过 ${PROJECT_FILE_MAX_FILES} 个上限。`);
+      throw new ProjectError(
+        'project_file_quota',
+        `项目文件数超过 ${PROJECT_FILE_MAX_FILES} 个上限。`
+      );
     if (bytes > PROJECT_FILE_MAX_TOTAL_BYTES)
       throw new ProjectError(
         'project_file_quota',
@@ -535,7 +549,7 @@ export class PgProjectFiles {
   }
 
   private async requireProject(db: Query, actor: ProjectActor, projectId: string): Promise<void> {
-    const project = await readPersonalProject(db, actor, projectId);
+    const project = await readOwnedProject(db, actor, projectId);
     if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
   }
 
@@ -550,7 +564,7 @@ export class PgProjectFiles {
     // writers; the single exclusive lock makes a same-path create race
     // surface as project_file_exists with the current version (never a raw
     // unique-index failure) and lets the quota check see committed state.
-    const accountId = await personalProjectAccount(db, actor);
+    const accountId = await projectOwnerAccount(db, actor);
     if (!accountId) throw new ProjectError('project_denied', '项目不存在或不可访问。');
     const result = await db.query<{ lifecycle: string }>(
       'SELECT lifecycle FROM projects WHERE id=$1 AND tenant_id=$2 AND owner_user_id=$3 AND owner_account_id=$4 FOR UPDATE',
@@ -596,10 +610,7 @@ export class PgProjectFiles {
   }
 
   /** Alive row metadata without bytes (sync-back compares digests, not contents). */
-  async aliveVersions(
-    actor: ProjectActor,
-    projectId: string
-  ): Promise<Map<string, number>> {
+  async aliveVersions(actor: ProjectActor, projectId: string): Promise<Map<string, number>> {
     await this.requireFiles(this.pool);
     await this.requireProject(this.pool, actor, projectId);
     const result = await this.pool.query<{ path: string; version: number }>(
@@ -653,7 +664,7 @@ export async function readProjectWorkspaceState(
   actor: ProjectActor,
   projectId: string
 ): Promise<ProjectWorkspaceStateView | null> {
-  const project = await readPersonalProject(db, actor, projectId);
+  const project = await readOwnedProject(db, actor, projectId);
   if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
   if (!(await workspaceStateReady(db))) return null;
   const result = await db.query<{

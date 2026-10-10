@@ -1,7 +1,8 @@
+import { SessionProjectMenu, SessionProjectDialog } from './SessionProjectMenu';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Modal } from 'antd';
-import { FilePlus, Folder, FileText, GitBranch, History, Plus, Archive, Pencil } from 'lucide-react';
+import { FilePlus, Folder, FileText, GitBranch, History, Archive, Pencil } from 'lucide-react';
 import type {
   ProjectFileEntry,
   ProjectFileRead,
@@ -12,8 +13,6 @@ import type {
 import { ApiError, createClientIdempotencyKey } from '@tlaic/shared/api';
 import type { FileEntry } from '../workspace/FileEntries';
 import {
-  listProjects,
-  createProject,
   getProject,
   updateProject,
   listProjectSessions,
@@ -26,166 +25,17 @@ import {
   getProjectWorkspace,
   getProjectWorkspaceDiff,
   getProjectWorkspaceLog,
-  assignSessionProject,
   projectHref,
   announceProjectsChanged
 } from './projectApi';
 import './projects.css';
+import { useProjectsCatalog } from './ProjectControls';
+import { ProjectMemory } from './ProjectMemory';
+import { ProjectHomeMaterials } from './ProjectHomeMaterials';
 
 const message = (error: unknown) => (error instanceof Error ? error.message : '操作失败，请重试。');
 
-export function ProjectNavigation({ onOpen }: { onOpen: () => void }) {
-  const navigate = useNavigate();
-  const [projects, setProjects] = useState<ProjectView[]>([]);
-  const [available, setAvailable] = useState(false);
-  const [reload, setReload] = useState(0);
-  const [creating, setCreating] = useState(false);
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
-  const commandKey = useRef('');
-  const working = useRef(false);
-  useEffect(() => {
-    const changed = () => setReload((v) => v + 1);
-    window.addEventListener('keeco-projects-changed', changed);
-    return () => window.removeEventListener('keeco-projects-changed', changed);
-  }, []);
-  useEffect(() => {
-    let active = true;
-    void listProjects()
-      .then((result) => {
-        if (active) {
-          setProjects(result.projects);
-          setAvailable(result.available);
-        }
-      })
-      .catch(() => {
-        if (active) setError('项目读取失败');
-      });
-    return () => {
-      active = false;
-    };
-  }, [reload]);
-  async function save() {
-    if (working.current || !name.trim()) return;
-    working.current = true;
-    setBusy(true);
-    setError('');
-    try {
-      const { project } = await createProject({
-        name: name.trim(),
-        description,
-        commandKey: commandKey.current
-      });
-      setCreating(false);
-      announceProjectsChanged();
-      navigate(projectHref(project.id));
-      onOpen();
-    } catch (error) {
-      setError(message(error));
-    } finally {
-      working.current = false;
-      setBusy(false);
-    }
-  }
-  if (!available && !error) return null;
-  return (
-    <section className="sess-project-nav" aria-label="项目">
-      <div className="sess-project-heading">
-        <h2>项目</h2>
-        {available ? (
-          <button
-            className="sess-icon-button"
-            type="button"
-            aria-label="新建项目"
-            onClick={() => {
-              commandKey.current = createClientIdempotencyKey('create-project');
-              setName('');
-              setDescription('');
-              setError('');
-              setCreating(true);
-            }}
-          >
-            <Plus size={15} />
-          </button>
-        ) : null}
-      </div>
-      {projects
-        .filter((p) => showArchived || p.lifecycle === 'active')
-        .map((project) => (
-          <Link
-            key={project.id}
-            to={projectHref(project.id)}
-            className="sess-history-entry"
-            onClick={onOpen}
-          >
-            <Folder size={14} />
-            <span>{project.name}</span>
-            {project.lifecycle === 'archived' ? <small>已归档</small> : null}
-          </Link>
-        ))}
-      {projects.some((p) => p.lifecycle === 'archived') ? (
-        <button className="sess-text-button" onClick={() => setShowArchived((v) => !v)}>
-          {showArchived ? '收起归档项目' : '显示归档项目'}
-        </button>
-      ) : null}
-      {error && !creating ? (
-        <p className="sess-muted" role="alert">
-          {error}
-          <button
-            className="sess-text-button"
-            onClick={() => {
-              setError('');
-              setReload((v) => v + 1);
-            }}
-          >
-            重试
-          </button>
-        </p>
-      ) : null}
-      <Modal
-        title="新建个人项目"
-        open={creating}
-        onCancel={() => {
-          if (!busy) setCreating(false);
-        }}
-        onOk={() => void save()}
-        okText="创建项目"
-        cancelText="取消"
-        confirmLoading={busy}
-        okButtonProps={{ disabled: !name.trim() }}
-      >
-        <div className="sess-project-form">
-          <label>
-            项目名称
-            <input
-              autoFocus
-              maxLength={120}
-              value={name}
-              disabled={busy}
-              onChange={(e) => setName(e.target.value)}
-            />
-          </label>
-          <label>
-            项目说明
-            <textarea
-              rows={5}
-              maxLength={12000}
-              value={description}
-              disabled={busy}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="记录项目目标、背景和需要遵循的要求"
-            />
-          </label>
-          <p className="sess-muted">项目可以包含调研、文档和代码等工作，不需要先关联代码仓库。</p>
-          {error ? <p role="alert">{error}</p> : null}
-        </div>
-      </Modal>
-    </section>
-  );
-}
+export { ProjectNavigation } from './ProjectNavigation';
 
 const materialStatus = (material: ProjectMaterialView) => {
   if (material.lifecycle === 'removed') return { label: '已移除', tone: 'muted' };
@@ -199,13 +49,7 @@ const materialStatus = (material: ProjectMaterialView) => {
  * latest — is what sessions read; a revised or deleted source is surfaced as
  * such instead of silently substituted.
  */
-export function ProjectMaterials({
-  projectId,
-  active
-}: {
-  projectId: string;
-  active: boolean;
-}) {
+export function ProjectMaterials({ projectId, active }: { projectId: string; active: boolean }) {
   const [materials, setMaterials] = useState<ProjectMaterialView[] | null>(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -389,9 +233,7 @@ export function ProjectMaterials({
               </small>
             </button>
           ))}
-          <p className="sess-muted">
-            添加时固定当前版本；文档更新后可重新添加以固定新版本。
-          </p>
+          <p className="sess-muted">添加时固定当前版本；文档更新后可重新添加以固定新版本。</p>
         </div>
       </Modal>
     </div>
@@ -405,7 +247,29 @@ export function ProjectOverview({
   projectId: string;
   onAvailability: (ready: boolean) => void;
 }) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const requestedTab = new URLSearchParams(location.search).get('tab');
+  const [tab, setTab] = useState('overview');
+  const [search, setSearch] = useState('');
+  useEffect(() => {
+    setTab(
+      ['sessions', 'settings', 'materials', 'files', 'memory'].includes(requestedTab ?? '')
+        ? requestedTab!
+        : 'overview'
+    );
+  }, [requestedTab, projectId]);
+  function selectTab(next: string) {
+    setTab(next);
+    navigate(projectHref(projectId) + (next === 'overview' ? '' : '&tab=' + next));
+  }
+  function startConversation() {
+    navigate(projectHref(projectId) + '&compose=1');
+  }
   const [project, setProject] = useState<ProjectView>();
+  useEffect(() => {
+    setProject(undefined);
+  }, [projectId]);
   const [sessions, setSessions] = useState<
     Awaited<ReturnType<typeof listProjectSessions>>['sessions']
   >([]);
@@ -416,8 +280,12 @@ export function ProjectOverview({
   const [busy, setBusy] = useState(false);
   const [reload, setReload] = useState(0);
   useEffect(() => {
+    const changed = () => setReload((value) => value + 1);
+    window.addEventListener('keeco-projects-changed', changed);
+    return () => window.removeEventListener('keeco-projects-changed', changed);
+  }, []);
+  useEffect(() => {
     let active = true;
-    setProject(undefined);
     setError('');
     onAvailability(false);
     void Promise.all([getProject(projectId), listProjectSessions(projectId)])
@@ -450,6 +318,15 @@ export function ProjectOverview({
       setBusy(false);
     }
   }
+  const openSessions = [...sessions]
+    .filter((item) => item.lifecycle !== 'archived')
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+  const shownSessions =
+    tab === 'overview'
+      ? openSessions.slice(0, 3)
+      : sessions.filter((item) =>
+          item.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+        );
   return (
     <section className="sess-project-overview" aria-label="项目概览">
       {error ? (
@@ -469,7 +346,7 @@ export function ProjectOverview({
         <>
           <header>
             <div>
-              <span className="sess-muted">个人项目</span>
+              <span className="sess-muted">项目</span>
               <h2>{project.name}</h2>
             </div>
             <div className="sess-project-actions">
@@ -497,30 +374,155 @@ export function ProjectOverview({
               </button>
             </div>
           </header>
-          {project.description ? (
-            <p className="sess-project-description">{project.description}</p>
-          ) : (
-            <p className="sess-muted">围绕同一目标，将相关会话组织在这里。</p>
-          )}
-          <p className="sess-muted">
-            项目说明和资料索引会提供给本项目会话中的助手；资料正文与其他会话历史按需读取，不会自动拼接。
-          </p>
-          <ProjectMaterials projectId={project.id} active={project.lifecycle === 'active'} />
-          <ProjectFiles projectId={project.id} />
-          <ProjectWorkspacePanel projectId={project.id} />
+
+          <div className="sess-project-tabs" role="tablist" aria-label="项目内容">
+            {(
+              [
+                ['overview', '概览'],
+                ['sessions', '会话'],
+                ['memory', '记忆'],
+                ['materials', '资料'],
+                ['files', '文件'],
+                ['settings', '设置']
+              ] as const
+            ).map(([value, label]) => (
+              <button
+                key={value}
+                role="tab"
+                type="button"
+                aria-selected={tab === value}
+                onClick={() => selectTab(value)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab === 'overview' ? (
+            <section className="sess-project-home-section" aria-label="项目目标">
+              <h3>项目目标</h3>
+              <p className="sess-project-description">
+                {project.description || '写下这个项目想完成的事，让每次会话都有共同的方向。'}
+              </p>
+              {!project.description ? (
+                <button
+                  type="button"
+                  className="sess-text-button"
+                  onClick={() => {
+                    setName(project.name);
+                    setDescription('');
+                    setEditing(true);
+                  }}
+                >
+                  添加项目说明
+                </button>
+              ) : null}
+            </section>
+          ) : null}
+          {tab === 'memory' ? (
+            <ProjectMemory
+              key={project.id}
+              projectId={project.id}
+              active={project.lifecycle === 'active'}
+            />
+          ) : null}
+          {tab === 'materials' ? (
+            <ProjectMaterials projectId={project.id} active={project.lifecycle === 'active'} />
+          ) : null}
+          {tab === 'files' ? (
+            <>
+              <ProjectFiles projectId={project.id} />
+              <details className="sess-project-environment">
+                <summary>代码工作区</summary>
+                <ProjectWorkspacePanel projectId={project.id} />
+              </details>
+            </>
+          ) : null}
+          {tab === 'settings' ? (
+            <div className="sess-project-settings">
+              <h3>项目说明</h3>
+              <p>{project.description || '尚未填写项目说明'}</p>
+              <p className="sess-muted">
+                说明用于本项目的新输入；不会自动读取其他会话的全部历史。可通过上方「编辑」修改。
+              </p>
+            </div>
+          ) : null}
           {project.lifecycle === 'archived' ? (
             <p className="sess-muted">项目已归档，历史会话仍然保留。恢复后可以继续工作。</p>
           ) : null}
-          {sessions.length ? (
+          {tab === 'overview' || tab === 'sessions' ? (
             <div className="sess-project-sessions">
-              <h3>项目会话</h3>
-              {sessions.map((item) => (
-                <Link key={item.id} to={'/session/' + encodeURIComponent(item.id)}>
-                  {item.title}
-                  <small>{new Date(item.updatedAt).toLocaleDateString()}</small>
-                </Link>
+              <div className="sess-project-section-heading">
+                <h3>{tab === 'overview' ? '继续工作' : '项目会话'}</h3>
+                <div className="sess-project-actions">
+                  {tab === 'overview' ? (
+                    <button
+                      type="button"
+                      className="sess-text-button"
+                      onClick={() => selectTab('sessions')}
+                    >
+                      全部会话
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className="sess-text-button"
+                    disabled={project.lifecycle !== 'active'}
+                    onClick={startConversation}
+                  >
+                    新建会话
+                  </button>
+                </div>
+              </div>
+              {tab === 'sessions' ? (
+                <input
+                  className="sess-project-session-search"
+                  aria-label="搜索项目会话"
+                  placeholder="搜索项目会话"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                />
+              ) : null}
+              {shownSessions.map((item) => (
+                <SessionProjectMenu key={item.id} session={{ ...item, projectId: project.id }}>
+                  <Link
+                    className="sess-history-entry"
+                    draggable={false}
+                    to={'/session/' + encodeURIComponent(item.id)}
+                  >
+                    <span>
+                      {item.title || '未命名会话'}
+                      {item.lifecycle === 'archived' ? <small> · 已归档</small> : null}
+                    </span>
+                    <small>{new Date(item.updatedAt).toLocaleDateString()}</small>
+                  </Link>
+                </SessionProjectMenu>
               ))}
             </div>
+          ) : null}
+          {(tab === 'overview' || tab === 'sessions') && !shownSessions.length ? (
+            <p className="sess-project-empty sess-muted">
+              {search && tab === 'sessions'
+                ? '没有匹配的会话。'
+                : '从下方输入框开始第一个会话，相关工作会保留在这个项目里。'}
+            </p>
+          ) : null}
+          {tab === 'overview' ? (
+            <>
+              <ProjectMemory
+                key={project.id}
+                projectId={project.id}
+                active={project.lifecycle === 'active'}
+                onBrowse={() => selectTab('memory')}
+              />
+              <ProjectHomeMaterials
+                projectId={project.id}
+                reload={reload}
+                onBrowse={() => selectTab('materials')}
+              />
+              <p className="sess-muted sess-project-context-note">
+                项目说明、已启用的记忆与资料索引用于后续会话，资料正文按需读取。
+              </p>
+            </>
           ) : null}
           <Modal
             title="编辑项目"
@@ -591,12 +593,18 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
   }, [projectId, prefix, reload]);
   async function open(entry: ProjectFileEntry) {
     if (entry.kind !== 'file') return;
-    setSelected({ path: prefix ? `${prefix}/${entry.name}` : entry.name, version: entry.version ?? 0 });
+    setSelected({
+      path: prefix ? `${prefix}/${entry.name}` : entry.name,
+      version: entry.version ?? 0
+    });
     setText('');
     setPage(null);
     setReading(true);
     try {
-      const result = await readProjectFile(projectId, prefix ? `${prefix}/${entry.name}` : entry.name);
+      const result = await readProjectFile(
+        projectId,
+        prefix ? `${prefix}/${entry.name}` : entry.name
+      );
       setPage(result);
       if (result.formatClass === 'text') setText(result.text);
     } catch (cause) {
@@ -681,7 +689,9 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
                       <FileText size={14} /> {entry.name}
                       <small>
                         v{entry.version ?? '?'}
-                        {entry.sizeBytes !== null ? ` · ${(entry.sizeBytes / 1024).toFixed(1)} KB` : ''}
+                        {entry.sizeBytes !== null
+                          ? ` · ${(entry.sizeBytes / 1024).toFixed(1)} KB`
+                          : ''}
                       </small>
                     </button>
                   )}
@@ -711,7 +721,11 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
                     <p className="sess-muted">
                       共 {page.totalCharacters} 字符 · 版本 {page.file.version}
                       {page.nextOffset !== null ? (
-                        <button className="sess-text-button" disabled={reading} onClick={() => void more()}>
+                        <button
+                          className="sess-text-button"
+                          disabled={reading}
+                          onClick={() => void more()}
+                        >
                           继续读取
                         </button>
                       ) : null}
@@ -820,7 +834,9 @@ export function ProjectWorkspacePanel({ projectId }: { projectId: string }) {
           <>
             <pre className="sess-project-diff">{diff.patch.slice(0, 64_000)}</pre>
             {diff.patch.length > 64_000 || diff.truncated ? (
-              <p className="sess-muted">差异内容较长，仅显示开头部分；完整差异请通过会话助手或 API 读取。</p>
+              <p className="sess-muted">
+                差异内容较长，仅显示开头部分；完整差异请通过会话助手或 API 读取。
+              </p>
             ) : null}
           </>
         ) : (
@@ -846,75 +862,59 @@ export function ProjectWorkspacePanel({ projectId }: { projectId: string }) {
 
 export function ProjectAssignment({
   sessionId,
+  title = '当前会话',
   projectId,
-  revision,
   disabled,
   onChanged
 }: {
   sessionId: string;
+  title?: string;
   projectId?: string | null;
   revision: number;
   disabled: boolean;
   onChanged: () => void;
 }) {
-  const [projects, setProjects] = useState<ProjectView[]>([]);
-  const [available, setAvailable] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  useEffect(() => {
-    let active = true;
-    void listProjects()
-      .then((result) => {
-        if (active) {
-          setProjects(result.projects);
-          setAvailable(result.available);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [sessionId, projectId]);
-  if (!available) return null;
+  const catalog = useProjectsCatalog();
+  const [action, setAction] = useState<'choose' | 'remove'>();
+  if (!catalog.available) return null;
   return (
     <div className="sess-project-assignment">
-      <label>
-        项目{' '}
-        <select
-          aria-label="会话所属项目"
-          value={projectId ?? ''}
-          disabled={disabled || busy}
-          onChange={async (e) => {
-            setBusy(true);
-            setError('');
-            try {
-              await assignSessionProject(sessionId, e.target.value || null, revision);
-              announceProjectsChanged();
-              onChanged();
-            } catch (error) {
-              setError(message(error));
-            } finally {
-              setBusy(false);
-            }
-          }}
-        >
-          <option value="">未归入项目</option>
-          {projects
-            .filter((p) => p.lifecycle === 'active' || p.id === projectId)
-            .map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name}
-                {p.lifecycle === 'archived' ? '（已归档）' : ''}
-              </option>
-            ))}
-        </select>
-      </label>
       {projectId ? (
         <Link className="sess-text-button" to={projectHref(projectId)}>
-          打开项目
+          {catalog.projects.find((project) => project.id === projectId)?.name ?? '打开项目'}
         </Link>
+      ) : (
+        <span>未归入项目</span>
+      )}
+      <button
+        type="button"
+        className="sess-text-button"
+        aria-label="移动会话"
+        disabled={disabled}
+        onClick={() => setAction('choose')}
+        title={disabled ? '请等待当前任务与排队输入结束后再移动会话。' : undefined}
+      >
+        {projectId ? '移动到其他项目' : '添加到项目'}
+      </button>
+      {projectId ? (
+        <button
+          type="button"
+          className="sess-text-button"
+          disabled={disabled}
+          onClick={() => setAction('remove')}
+        >
+          移出项目
+        </button>
       ) : null}
-      {error ? <span role="alert">{error}</span> : null}
+      {disabled ? <small>当前有未结束的工作，暂不能移动</small> : null}
+      {action ? (
+        <SessionProjectDialog
+          session={{ id: sessionId, title, projectId }}
+          remove={action === 'remove'}
+          onClose={() => setAction(undefined)}
+          onChanged={onChanged}
+        />
+      ) : null}
     </div>
   );
 }

@@ -1,0 +1,84 @@
+import { useEffect, useMemo } from 'react';
+import { FileText, FileDiff, X } from 'lucide-react';
+import { useOfficePreview } from '../../shared/agent/OfficePreview';
+import { ArtifactCard } from './ArtifactCard';
+import { isOlderArtifactVersion } from './artifactPayload';
+import type { SessionItemView } from './types';
+
+export function SessionChangesCard({
+  artifacts,
+  onOpen,
+  onClose,
+  onOpenWorkingFile
+}: {
+  artifacts: SessionItemView[];
+  onOpen: (resourceId: string, versionRef: string) => void;
+  onClose: () => void;
+  onOpenWorkingFile: () => void;
+}) {
+  const office = useOfficePreview();
+  const files = useMemo(() => {
+    const latest = new Map<string, SessionItemView>();
+    for (const item of artifacts) {
+      const payload = item.payload as { resourceId?: string; versionRef?: string } | null;
+      if (!payload?.resourceId) continue;
+      const previous = latest.get(payload.resourceId)?.payload as
+        { versionRef?: string } | undefined;
+      if (!isOlderArtifactVersion(payload.versionRef, previous?.versionRef)) {
+        latest.set(payload.resourceId, item);
+      }
+    }
+    return [...latest.values()];
+  }, [artifacts]);
+  useEffect(() => {
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', dismiss);
+    return () => document.removeEventListener('keydown', dismiss);
+  }, [onClose]);
+  return (
+    <section id="session-file-changes" className="sess-changes-card" aria-label="文件变更">
+      <header>
+        <h2>
+          <FileDiff size={17} aria-hidden />
+          变更
+        </h2>
+        <button
+          type="button"
+          className="sess-icon-button"
+          aria-label="收起文件变更"
+          onClick={onClose}
+        >
+          <X size={16} />
+        </button>
+      </header>
+      {office.officeFile ? (
+        <div className="sess-changes-working-file">
+          <p>当前文档</p>
+          <button
+            type="button"
+            onClick={() => {
+              office.openOfficePreview(office.officeFile!);
+              onOpenWorkingFile();
+              onClose();
+            }}
+          >
+            <FileText size={17} aria-hidden />
+            <span>{office.officeFile.name}</span>
+          </button>
+        </div>
+      ) : null}
+      {files.length ? (
+        <div className="sess-changes-files">
+          <p>会话文件</p>
+          {files.map((item) => (
+            <ArtifactCard key={item.itemId} item={item} onOpen={onOpen} />
+          ))}
+        </div>
+      ) : !office.officeFile ? (
+        <p className="sess-muted">还没有文件变更</p>
+      ) : null}
+    </section>
+  );
+}

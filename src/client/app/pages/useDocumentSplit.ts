@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useLayoutEffect, useState, type CSSProperties } from 'react';
 
 export function documentSplitSize(available: number, ratio?: number) {
   const stacked = available < 800;
@@ -12,24 +12,23 @@ export function documentSplitSize(available: number, ratio?: number) {
 }
 
 /** One split around the entire conversation; its children use their existing responsive layout. */
-export function useDocumentSplit(open: boolean) {
-  const ref = useRef<HTMLElement>(null);
+export function useDocumentSplit(open: boolean, documentSide: 'left' | 'right' = 'left') {
+  const [root, setRoot] = useState<HTMLElement | null>(null);
   const [available, setAvailable] = useState(0);
   const [ratio, setRatio] = useState<number>();
   useLayoutEffect(() => {
-    if (!open || !ref.current) return;
+    if (!open) return;
     setRatio(undefined);
   }, [open]);
   useLayoutEffect(() => {
-    const root = ref.current;
     if (!open || !root) return;
     const measure = () => setAvailable(root.getBoundingClientRect().width);
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(root);
     return () => observer.disconnect();
-  }, [open]);
-  const size = documentSplitSize(available, ratio);
+  }, [open, root]);
+  const size = documentSplitSize(available, ratio ?? (documentSide === 'right' ? 0.6 : undefined));
   const onResize = useCallback(
     (width: number) => {
       if (available > 0) setRatio(Math.min(1, Math.max(0, width / available)));
@@ -42,14 +41,30 @@ export function useDocumentSplit(open: boolean) {
     ? undefined
     : {
         gridTemplateColumns:
-          mode === 'stacked' ? 'minmax(0, 1fr)' : 'var(--agent-home-doc-track, 75%) minmax(0, 1fr)',
+          mode === 'stacked'
+            ? 'minmax(0, 1fr)'
+            : documentSide === 'right'
+              ? 'minmax(0, 1fr) var(--agent-home-doc-track, 60%)'
+              : 'var(--agent-home-doc-track, 75%) minmax(0, 1fr)',
         gridTemplateRows: mode === 'stacked' ? 'minmax(0, 1.2fr) minmax(0, 1fr)' : 'minmax(0, 1fr)',
-        ['--agent-home-doc-track' as string]: available ? `${size.width}px` : '75%'
+        ['--agent-home-doc-track' as string]: available
+          ? `${size.width}px`
+          : documentSide === 'right'
+            ? '60%'
+            : '75%'
       };
   return {
-    ref,
+    ref: setRoot,
     style,
     mode,
-    resize: mode === 'split' ? { ...size, onResize, onReset } : undefined
+    resize:
+      mode === 'split'
+        ? {
+            ...size,
+            onResize,
+            onReset,
+            edge: documentSide === 'right' ? ('left' as const) : ('right' as const)
+          }
+        : undefined
   };
 }

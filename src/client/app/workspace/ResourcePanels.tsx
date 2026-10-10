@@ -16,7 +16,7 @@ export const knowledgeSections: ExplorerSection<'self' | 'tenant'>[] = [
   { value: 'self', label: '我的知识库', icon: BookOpen },
   { value: 'tenant', label: '团队知识库', icon: Users }
 ];
-export type MemorySection = 'global' | 'team' | 'personal' | 'agent';
+export type MemorySection = 'global' | 'team' | 'personal' | 'agent' | 'project';
 export const memorySections = scopedMemorySections;
 export type AutomationSection = 'all' | 'enabled' | 'paused' | 'runs';
 export const automationSections: ExplorerSection<AutomationSection>[] = [
@@ -120,7 +120,9 @@ export function CompactMemoryPanel({
   onLocationChange: (href: string) => void;
 }) {
   const signedIn = useAuth().status === 'authenticated';
-  const [section, setSection] = useState<'global' | 'team' | 'personal' | 'agent'>('personal');
+  const [section, setSection] = useState<'global' | 'team' | 'personal' | 'agent' | 'project'>(
+    'personal'
+  );
   const scopes = useQuery({
     queryKey: ['memory-scopes'],
     queryFn: scopedMemoryApi.scopes,

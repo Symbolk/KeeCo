@@ -82,6 +82,9 @@ export const provisionPersonalSpaceSchema = z.strictObject({
   currentPassword: z.string().min(1).max(256),
   password: z.string().min(8).max(256)
 });
+export const enterPersonalSpaceSchema = z.strictObject({
+  password: z.string().min(1).max(256).optional()
+});
 export const recreatePersonalSpaceSchema = z.strictObject({});
 export const accountProfileSchema = z.strictObject({
   accountId: z.string().min(1),

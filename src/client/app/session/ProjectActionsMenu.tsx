@@ -1,0 +1,173 @@
+import { useRef, useState, type ReactElement, type ReactNode } from 'react';
+import { Dropdown, Modal } from 'antd';
+import { MoreHorizontal } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import type { ProjectView } from '@keeco/contracts';
+import { announceProjectsChanged, getProject, projectHref, updateProject } from './projectApi';
+import { projectMessage } from './ProjectControls';
+
+/** The tree and pinned shortcuts expose the same context and keyboard menu. */
+export function ProjectActionsMenu({
+  project,
+  pinned,
+  onPin,
+  onMoveUp,
+  onMoveDown,
+  beforeNavigate,
+  onOpen,
+  children
+}: {
+  project: ProjectView;
+  pinned: boolean;
+  onPin: () => void;
+  onMoveUp?: () => void;
+  onMoveDown?: () => void;
+  beforeNavigate: () => boolean;
+  onOpen: () => void;
+  children: (trigger: ReactNode) => ReactElement;
+}) {
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [name, setName] = useState(project.name);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const working = useRef(false);
+  async function save(changes: Partial<Pick<ProjectView, 'name' | 'lifecycle'>>) {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const latest = await getProject(project.id);
+      await updateProject(latest.project, changes);
+      setRenaming(false);
+      announceProjectsChanged();
+    } catch (cause) {
+      setError(projectMessage(cause));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <Dropdown
+        trigger={['contextMenu']}
+        open={open}
+        onOpenChange={setOpen}
+        menu={{
+          items: [
+            { key: 'compose', label: '新建会话', disabled: project.lifecycle !== 'active' },
+            { key: 'overview', label: '项目概览' },
+            { key: 'sessions', label: '查看全部会话' },
+            { key: 'memory', label: '查看项目记忆' },
+            { key: 'materials', label: '查看项目资料' },
+            { type: 'divider' },
+            { key: 'pin', label: pinned ? '取消置顶' : '置顶项目' },
+            { key: 'rename', label: '重命名项目' },
+            { key: 'settings', label: '项目设置' },
+            { type: 'divider' },
+            { key: 'up', label: '上移项目', disabled: !onMoveUp },
+            { key: 'down', label: '下移项目', disabled: !onMoveDown },
+            { type: 'divider' },
+            {
+              key: 'archive',
+              label: project.lifecycle === 'active' ? '归档项目' : '恢复项目',
+              disabled: busy
+            }
+          ],
+          onClick: ({ key }) => {
+            setOpen(false);
+            setError('');
+            if (
+              ['compose', 'overview', 'sessions', 'materials', 'memory'].includes(key) &&
+              beforeNavigate()
+            ) {
+              navigate(
+                projectHref(project.id) +
+                  (key === 'overview' ? '' : key === 'compose' ? '&compose=1' : '&tab=' + key)
+              );
+              onOpen();
+            }
+            if (key === 'pin') onPin();
+            if (key === 'up') onMoveUp?.();
+            if (key === 'down') onMoveDown?.();
+            if (key === 'rename') {
+              setName(project.name);
+              setRenaming(true);
+            }
+            if (key === 'settings' && beforeNavigate()) {
+              navigate(projectHref(project.id) + '&tab=settings');
+              onOpen();
+            }
+            if (key === 'archive')
+              void save({ lifecycle: project.lifecycle === 'active' ? 'archived' : 'active' });
+          }
+        }}
+      >
+        <div
+          onKeyDown={(event) => {
+            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+              event.preventDefault();
+              event.stopPropagation();
+              setOpen(true);
+            }
+          }}
+        >
+          {children(
+            <button
+              type="button"
+              className="sess-icon-button sess-project-menu-trigger"
+              aria-label={`${project.name} 的更多操作`}
+              aria-haspopup="menu"
+              aria-expanded={open}
+              onClick={() => setOpen(!open)}
+            >
+              <MoreHorizontal size={15} />
+            </button>
+          )}
+        </div>
+      </Dropdown>
+      {error && !renaming ? (
+        <p role="alert" className="sess-project-empty">
+          {error}
+        </p>
+      ) : null}
+      <Modal
+        open={renaming}
+        title="重命名项目"
+        okText="保存"
+        cancelText="取消"
+        onCancel={() => {
+          if (!working.current) setRenaming(false);
+        }}
+        onOk={() => {
+          if (name.trim()) void save({ name: name.trim() });
+        }}
+        confirmLoading={busy}
+        okButtonProps={{ disabled: !name.trim() }}
+      >
+        <div className="sess-project-form">
+          <label>
+            项目名称
+            <input
+              autoFocus
+              maxLength={120}
+              value={name}
+              disabled={busy}
+              onChange={(event) => setName(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' && !event.nativeEvent.isComposing && name.trim()) {
+                  event.preventDefault();
+                  void save({ name: name.trim() });
+                }
+              }}
+            />
+          </label>
+          {error ? <p role="alert">{error}</p> : null}
+        </div>
+      </Modal>
+    </>
+  );
+}

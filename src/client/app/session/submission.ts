@@ -133,7 +133,7 @@ export function presentSessionSubmissionError(error: unknown): string {
     if (refusalCode(error) === 'document_selection_stale')
       return '文档已更新，请重新选择需要修改的内容。修改要求已保留。';
     if (refusalCode(error) === 'document_collaboration_unavailable')
-      return '无法启动文档协作，请使用默认助手并确认文档工具可用。';
+      return '无法提交文档修改，请使用默认助手并确认文档工具可用。';
     if (refusalCode(error) === 'document_selection_not_authorized')
       return '这份文档已不可访问，请检查文件权限。修改要求已保留。';
     if (refusalCode(error) === 'steer_not_supported')

@@ -1,0 +1,324 @@
+import { useRef, useState, type ReactNode } from 'react';
+import { Dropdown, Modal } from 'antd';
+import { Folder, MoreHorizontal, Plus, Search } from 'lucide-react';
+import type { ProjectView } from '@keeco/contracts';
+import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
+import { getSessionDetail, renameSession } from './sessionApi';
+import {
+  announceSessionMetadataChanged,
+  moveSessionToProject,
+  SESSION_DRAG_TYPE,
+  useSessionPins
+} from './sessionOrganization';
+import { useSidebarDragSource } from './sidebarDrag';
+
+/** One menu for project children, recent history and search results. */
+export function SessionProjectMenu({
+  session,
+  children
+}: {
+  session: { id: string; title: string; projectId?: string | null };
+  children: ReactNode;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [action, setAction] = useState<'choose' | 'remove' | 'rename'>();
+  const [error, setError] = useState('');
+  const pins = useSessionPins();
+  const drag = useSidebarDragSource({ kind: 'session', id: session.id, identity: pins.identity });
+  const menu = {
+    items: [
+      { key: 'pin', label: pins.ids.includes(session.id) ? '取消置顶' : '置顶会话' },
+      { key: 'rename', label: '重命名会话' },
+      { key: 'choose', label: session.projectId ? '移动到其他项目' : '添加到项目' },
+      ...(session.projectId ? [{ key: 'remove', label: '移出项目' }] : [])
+    ],
+    onClick: ({ key }: { key: string }) => {
+      setMenuOpen(false);
+      setError('');
+      if (key === 'pin') {
+        try {
+          pins.toggle(session.id);
+        } catch (cause) {
+          setError(projectMessage(cause));
+        }
+      } else setAction(key === 'rename' ? 'rename' : key === 'remove' ? 'remove' : 'choose');
+    }
+  };
+  return (
+    <>
+      <Dropdown trigger={['contextMenu']} open={menuOpen} onOpenChange={setMenuOpen} menu={menu}>
+        <div
+          className="sess-history-row"
+          draggable={!!pins.identity}
+          onPointerDown={drag.onPointerDown}
+          onDragStart={(event) => {
+            if (drag.isPointerDragging()) {
+              event.preventDefault();
+              return;
+            }
+            setMenuOpen(false);
+            event.dataTransfer.clearData();
+            event.dataTransfer.setData('text/plain', session.id);
+            event.dataTransfer.setData(
+              SESSION_DRAG_TYPE,
+              JSON.stringify({ id: session.id, identity: pins.identity })
+            );
+            event.dataTransfer.effectAllowed = 'move';
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
+              event.preventDefault();
+              setMenuOpen(true);
+            }
+          }}
+        >
+          {children}
+          <button
+            type="button"
+            className="sess-icon-button sess-history-more"
+            aria-label={`${session.title || '未命名会话'} 的更多操作`}
+            aria-haspopup="menu"
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen(!menuOpen)}
+          >
+            <MoreHorizontal size={15} />
+          </button>
+        </div>
+      </Dropdown>
+      {error ? (
+        <p role="alert" className="sess-muted sess-project-empty">
+          {error}
+        </p>
+      ) : null}
+      {action === 'rename' ? (
+        <RenameSessionDialog session={session} onClose={() => setAction(undefined)} />
+      ) : action ? (
+        <SessionProjectDialog
+          session={session}
+          remove={action === 'remove'}
+          onClose={() => setAction(undefined)}
+        />
+      ) : null}
+    </>
+  );
+}
+
+export function SessionProjectDialog({
+  session,
+  remove,
+  onClose,
+  onChanged
+}: {
+  session: { id: string; title: string; projectId?: string | null };
+  remove: boolean;
+  onClose: () => void;
+  onChanged?: () => void;
+}) {
+  const catalog = useProjectsCatalog();
+  const [search, setSearch] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const working = useRef(false);
+  async function assign(project: ProjectView | null) {
+    if (working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await moveSessionToProject(session.id, project?.id ?? null, session.projectId ?? null);
+      window.dispatchEvent(
+        new CustomEvent('keeco-session-project-moved', {
+          detail: {
+            text: project
+              ? `会话已移至「${project.name}」`
+              : '会话已移出项目，可在“未归入项目”中找到。'
+          }
+        })
+      );
+      onChanged?.();
+      onClose();
+    } catch (cause) {
+      setError(projectMessage(cause));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  }
+  const candidates = catalog.projects.filter(
+    (project) =>
+      project.lifecycle === 'active' &&
+      project.id !== session.projectId &&
+      project.name.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+  );
+  return (
+    <>
+      <Modal
+        open={!creating}
+        title={remove ? '移出项目' : session.projectId ? '移动到其他项目' : '添加到项目'}
+        onCancel={() => {
+          if (!working.current) onClose();
+        }}
+        footer={remove ? undefined : null}
+        onOk={() => void assign(null)}
+        okText="移出项目"
+        cancelText="取消"
+        confirmLoading={busy}
+        closable={!busy}
+        keyboard={!busy}
+        cancelButtonProps={{ disabled: busy }}
+      >
+        <p className="sess-muted">{session.title || '未命名会话'}</p>
+        {session.projectId ? (
+          <p className="sess-muted">
+            当前项目：
+            {catalog.projects.find((project) => project.id === session.projectId)?.name ??
+              '读取中…'}
+          </p>
+        ) : null}
+        {remove ? (
+          <p>会话会保留在“未归入项目”中，消息、草稿和附件保持不变。</p>
+        ) : (
+          <div className="sess-project-destination">
+            <label className="sess-project-search">
+              <Search size={15} />
+              <input
+                autoFocus
+                aria-label="搜索目标项目"
+                placeholder="搜索项目"
+                value={search}
+                disabled={busy}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </label>
+            {catalog.loading ? <p role="status">读取项目…</p> : null}
+            {catalog.error ? (
+              <p role="alert">
+                {catalog.error}
+                <button className="sess-text-button" onClick={catalog.retry}>
+                  重试
+                </button>
+              </p>
+            ) : null}
+            {!catalog.loading && !catalog.error && !catalog.available ? (
+              <p role="status">
+                {catalog.unavailableReason === 'identity_unavailable'
+                  ? '暂时无法验证项目权限，请检查登录状态。'
+                  : '项目暂不可用，请稍后重试。'}
+              </p>
+            ) : null}
+            <div className="sess-project-picker-list">
+              {candidates.map((project) => (
+                <button
+                  type="button"
+                  className="sess-project-option"
+                  key={project.id}
+                  disabled={busy || catalog.loading || !catalog.available}
+                  onClick={() => void assign(project)}
+                >
+                  <Folder size={16} />
+                  <span>{project.name}</span>
+                </button>
+              ))}
+            </div>
+            {!catalog.loading && catalog.available && !candidates.length ? (
+              <p className="sess-muted">
+                {search ? '没有匹配的项目' : '暂无其他可用项目，可以直接新建。'}
+              </p>
+            ) : null}
+            <button
+              type="button"
+              className="sess-text-button"
+              disabled={busy || catalog.loading || !catalog.available}
+              onClick={() => setCreating(true)}
+            >
+              <Plus size={15} />
+              {session.projectId ? '新建项目并移动' : '新建项目并添加'}
+            </button>
+            <p className="sess-muted">
+              移动后消息、草稿和附件保持不变，后续输入将使用目标项目的上下文。
+            </p>
+          </div>
+        )}
+        {busy ? <p role="status">正在更新项目归属…</p> : null}
+        {error ? <p role="alert">{error}</p> : null}
+      </Modal>
+      <CreateProjectDialog
+        open={creating}
+        initialName={search}
+        onClose={() => setCreating(false)}
+        onCreated={(project) => {
+          setCreating(false);
+          void assign(project);
+        }}
+      />
+    </>
+  );
+}
+
+function RenameSessionDialog({
+  session,
+  onClose
+}: {
+  session: { id: string; title: string };
+  onClose: () => void;
+}) {
+  const [title, setTitle] = useState(session.title);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const working = useRef(false);
+  async function save() {
+    if (!title.trim() || working.current) return;
+    working.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      const detail = await getSessionDetail(session.id);
+      await renameSession(session.id, {
+        title: title.trim(),
+        expectedRevision: detail.session.revision
+      });
+      announceSessionMetadataChanged(session.id);
+      onClose();
+    } catch (cause) {
+      setError(projectMessage(cause));
+    } finally {
+      working.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <Modal
+      open
+      title="重命名会话"
+      onCancel={() => {
+        if (!busy) onClose();
+      }}
+      onOk={() => void save()}
+      okText="保存"
+      cancelText="取消"
+      confirmLoading={busy}
+      okButtonProps={{ disabled: !title.trim() }}
+    >
+      <div className="sess-project-form">
+        <label>
+          会话名称
+          <input
+            autoFocus
+            value={title}
+            maxLength={200}
+            disabled={busy}
+            onChange={(event) => setTitle(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter' && !event.nativeEvent.isComposing) {
+                event.preventDefault();
+                void save();
+              }
+            }}
+          />
+        </label>
+        {error ? <p role="alert">{error}</p> : null}
+      </div>
+    </Modal>
+  );
+}

@@ -20,6 +20,166 @@ const SKILLS_PREFIX = 'keeco.session.skills';
 const CAPABILITIES_PREFIX = 'keeco.session.capabilities';
 const ATTACHMENTS_PREFIX = 'keeco.session.attachments';
 const RECOVERY_PREFIX = 'keeco.session.recovery';
+const BUNDLE_PREFIX = 'keeco.session.bundle';
+const DOCUMENTS_PREFIX = 'keeco.session.documents';
+const AGENT_PREFIX = 'keeco.session.agent';
+const DRAFT_FIELDS = [
+  KEY_PREFIX,
+  REFERENCES_PREFIX,
+  SKILLS_PREFIX,
+  CAPABILITIES_PREFIX,
+  ATTACHMENTS_PREFIX,
+  DOCUMENTS_PREFIX,
+  AGENT_PREFIX
+] as const;
+export type SessionDraftSnapshot = Record<string, string | null>;
+type DraftBundle = {
+  values: SessionDraftSnapshot;
+  previous?: SessionDraftSnapshot;
+  history?: SessionDraftSnapshot[];
+};
+
+// Transferred drafts are one localStorage record: text and attachments commit together.
+// Existing per-field keys remain readable until a scope is transferred.
+function bundleAddress(key: string) {
+  const field = DRAFT_FIELDS.find((prefix) => key.startsWith(prefix + '.'));
+  return field ? { field, key: BUNDLE_PREFIX + key.slice(field.length) } : null;
+}
+function readDraftValue(storage: Storage, key: string): string | null {
+  const address = bundleAddress(key);
+  const raw = address && storage.getItem(address.key);
+  if (raw) return (JSON.parse(raw) as DraftBundle).values[address!.field] ?? null;
+  return storage.getItem(key);
+}
+function writeDraftValue(storage: Storage, key: string, value: string | null) {
+  const address = bundleAddress(key);
+  const raw = address && storage.getItem(address.key);
+  if (raw) {
+    const bundle = JSON.parse(raw) as DraftBundle;
+    bundle.values[address!.field] = value;
+    storage.setItem(address!.key, JSON.stringify(bundle));
+  } else if (value === null) storage.removeItem(key);
+  else storage.setItem(key, value);
+}
+function draftRead(key: string) {
+  const storage = safeStorage();
+  return storage ? readDraftValue(storage, key) : null;
+}
+function draftWrite(key: string, value: string | null) {
+  const storage = safeStorage();
+  if (storage) writeDraftValue(storage, key, value);
+}
+
+export function captureSessionDraft(
+  userId: string,
+  scope: SessionDraftScope
+): SessionDraftSnapshot {
+  const storage = safeStorage();
+  if (!storage) throw new Error('无法保存草稿，当前内容仍保留，请恢复浏览器存储后重试。');
+  return Object.fromEntries(
+    DRAFT_FIELDS.map((field) => [
+      field,
+      readDraftValue(storage, field + '.' + userId + '.' + scope)
+    ])
+  );
+}
+export function sessionDraftHasContent(snapshot: SessionDraftSnapshot): boolean {
+  return DRAFT_FIELDS.some((field) => {
+    const raw = snapshot[field];
+    if (!raw || raw === '[]') return false;
+    if (field === CAPABILITIES_PREFIX) {
+      const capabilities = loadCapabilitiesObject(JSON.parse(raw));
+      return (
+        !!capabilities &&
+        (capabilities.modelId !== 'auto' ||
+          !!capabilities.plugins.length ||
+          !!capabilities.knowledgeBaseIds.length ||
+          !!capabilities.runtimeMode)
+      );
+    }
+    return true;
+  });
+}
+/** Source is retained as a safety copy. Target's old draft stays recoverable in the same atomic record. */
+export function transferSessionDraft(
+  userId: string,
+  target: SessionDraftScope,
+  values: SessionDraftSnapshot,
+  expectedTarget: SessionDraftSnapshot
+) {
+  const storage = safeStorage();
+  if (!storage) throw new Error('无法保存草稿，尚未切换项目。');
+  if (JSON.stringify(captureSessionDraft(userId, target)) !== JSON.stringify(expectedTarget))
+    throw new Error('目标草稿已在其他页面更新，请重新选择项目。');
+  const key = BUNDLE_PREFIX + '.' + userId + '.' + target;
+  const old = storage.getItem(key);
+  const priorBundle = old ? (JSON.parse(old) as DraftBundle) : undefined;
+  const prior = priorBundle?.previous;
+  const bundle: DraftBundle = {
+    values,
+    previous: sessionDraftHasContent(expectedTarget) ? expectedTarget : prior,
+    history: [
+      ...(sessionDraftHasContent(expectedTarget) && prior ? [prior] : []),
+      ...(priorBundle?.history ?? [])
+    ]
+  };
+  storage.setItem(key, JSON.stringify(bundle));
+}
+export function hasPreviousSessionDraft(
+  userId: string | undefined,
+  scope: SessionDraftScope
+): boolean {
+  if (!userId) return false;
+  try {
+    const raw = safeStorage()?.getItem(BUNDLE_PREFIX + '.' + userId + '.' + scope);
+    return !!raw && !!(JSON.parse(raw) as DraftBundle).previous;
+  } catch {
+    return false;
+  }
+}
+export function restorePreviousSessionDraft(userId: string, scope: SessionDraftScope) {
+  const storage = safeStorage();
+  if (!storage) throw new Error('无法恢复草稿，请检查浏览器存储。');
+  const key = BUNDLE_PREFIX + '.' + userId + '.' + scope;
+  const raw = storage.getItem(key);
+  if (!raw) return;
+  const bundle = JSON.parse(raw) as DraftBundle;
+  if (bundle.previous)
+    storage.setItem(
+      key,
+      JSON.stringify({
+        values: bundle.previous,
+        previous: bundle.history?.[0] ?? bundle.values,
+        history: bundle.history?.length ? [...bundle.history.slice(1), bundle.values] : []
+      })
+    );
+}
+export function loadSessionDraftAgent(
+  userId: string | undefined,
+  scope: SessionDraftScope
+): { id: string; name: string } | undefined {
+  if (!userId) return undefined;
+  try {
+    const value = JSON.parse(draftRead(AGENT_PREFIX + '.' + userId + '.' + scope) ?? 'null');
+    return value && typeof value.id === 'string' && typeof value.name === 'string'
+      ? { id: value.id, name: value.name }
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+export function saveSessionDraftAgent(
+  userId: string | undefined,
+  scope: SessionDraftScope,
+  value: { id: string; name: string } | undefined
+) {
+  if (!userId) return;
+  try {
+    draftWrite(AGENT_PREFIX + '.' + userId + '.' + scope, value ? JSON.stringify(value) : null);
+  } catch {
+    /* keep current selection */
+  }
+}
 
 export type SessionDraftScope = 'new' | `session:${string}` | `project:${string}`;
 
@@ -30,7 +190,7 @@ export function loadSessionDocumentReferences(
   if (!userId) return [];
   try {
     const raw: unknown = JSON.parse(
-      safeStorage()?.getItem(`keeco.session.documents.${userId}.${scope}`) ?? '[]'
+      draftRead(`keeco.session.documents.${userId}.${scope}`) ?? '[]'
     );
     if (!Array.isArray(raw)) return [];
     return raw.slice(0, 16).flatMap((entry) => {
@@ -49,8 +209,8 @@ export function saveSessionDocumentReferences(
   if (!userId) return;
   try {
     const key = `keeco.session.documents.${userId}.${scope}`;
-    if (references.length) safeStorage()?.setItem(key, JSON.stringify(references.slice(0, 16)));
-    else safeStorage()?.removeItem(key);
+    if (references.length) draftWrite(key, JSON.stringify(references.slice(0, 16)));
+    else draftWrite(key, null);
   } catch {
     /* The pending references remain visible in memory. */
   }
@@ -74,7 +234,7 @@ export function loadSessionDraft(userId: string | undefined, scope: SessionDraft
   const storage = safeStorage();
   if (!storage) return '';
   try {
-    const current = storage.getItem(storageKey(userId, scope));
+    const current = readDraftValue(storage, storageKey(userId, scope));
     if (current !== null) return current;
     const legacyKey = `${LEGACY_KEY_PREFIX}.${userId}.${scope}`;
     const legacy = storage.getItem(legacyKey);
@@ -98,8 +258,7 @@ export function saveSessionDraft(
   if (!storage) return;
   const key = storageKey(userId, scope);
   try {
-    if (!text) storage.removeItem(key);
-    else storage.setItem(key, text.slice(0, 32_000));
+    writeDraftValue(storage, key, text ? text.slice(0, 32_000) : null);
   } catch {
     // Quota/private-mode: keep composing without persistence.
   }
@@ -110,6 +269,9 @@ export function clearSessionDraft(userId: string | undefined, scope: SessionDraf
   const storage = safeStorage();
   if (!storage) return;
   try {
+    storage.removeItem(BUNDLE_PREFIX + '.' + userId + '.' + scope);
+    storage.removeItem(DOCUMENTS_PREFIX + '.' + userId + '.' + scope);
+    storage.removeItem(AGENT_PREFIX + '.' + userId + '.' + scope);
     storage.removeItem(storageKey(userId, scope));
     storage.removeItem(`${LEGACY_KEY_PREFIX}.${userId}.${scope}`);
     storage.removeItem(`${REFERENCES_PREFIX}.${userId}.${scope}`);
@@ -121,8 +283,17 @@ export function clearSessionDraft(userId: string | undefined, scope: SessionDraf
   }
 }
 
+const draftUserGenerations = new Map<string, number>();
+
+/** Invalidates asynchronous draft writers when the owner signs out. */
+export function sessionDraftGeneration(userId: string | undefined): number {
+  return userId ? (draftUserGenerations.get(userId) ?? 0) : 0;
+}
+
 /** Sign-out hook: drop every draft owned by this user. */
 export function clearAllSessionDrafts(userId: string | undefined): void {
+  if (!userId) return;
+  draftUserGenerations.set(userId, sessionDraftGeneration(userId) + 1);
   const storage = safeStorage();
   if (!storage) return;
   try {
@@ -138,7 +309,10 @@ export function clearAllSessionDrafts(userId: string | undefined): void {
           SKILLS_PREFIX,
           CAPABILITIES_PREFIX,
           ATTACHMENTS_PREFIX,
-          RECOVERY_PREFIX
+          RECOVERY_PREFIX,
+          BUNDLE_PREFIX,
+          DOCUMENTS_PREFIX,
+          AGENT_PREFIX
         ].some((prefix) => key.startsWith(`${prefix}.${userId}.`))
       )
         doomed.push(key);
@@ -156,9 +330,7 @@ export function loadSessionReferences(
 ): SessionResourceReference[] {
   if (!userId) return [];
   try {
-    const value: unknown = JSON.parse(
-      safeStorage()?.getItem(`${REFERENCES_PREFIX}.${userId}.${scope}`) ?? '[]'
-    );
+    const value: unknown = JSON.parse(draftRead(`${REFERENCES_PREFIX}.${userId}.${scope}`) ?? '[]');
     return Array.isArray(value)
       ? value
           .filter(
@@ -184,8 +356,8 @@ export function saveSessionReferences(
   if (!userId) return;
   try {
     const key = `${REFERENCES_PREFIX}.${userId}.${scope}`;
-    if (references.length) safeStorage()?.setItem(key, JSON.stringify(references));
-    else safeStorage()?.removeItem(key);
+    if (references.length) draftWrite(key, JSON.stringify(references));
+    else draftWrite(key, null);
   } catch {
     /* Unsaved references still require server authorization. */
   }
@@ -203,9 +375,7 @@ export function loadSessionSkillSelections(
 ): SessionSkillSelection[] {
   if (!userId) return [];
   try {
-    const value: unknown = JSON.parse(
-      safeStorage()?.getItem(`${SKILLS_PREFIX}.${userId}.${scope}`) ?? '[]'
-    );
+    const value: unknown = JSON.parse(draftRead(`${SKILLS_PREFIX}.${userId}.${scope}`) ?? '[]');
     if (!Array.isArray(value)) return [];
     const seen = new Set<string>();
     const selections: SessionSkillSelection[] = [];
@@ -239,8 +409,8 @@ export function saveSessionSkillSelections(
   if (!userId) return;
   try {
     const key = `${SKILLS_PREFIX}.${userId}.${scope}`;
-    if (selections.length) safeStorage()?.setItem(key, JSON.stringify(selections.slice(0, 8)));
-    else safeStorage()?.removeItem(key);
+    if (selections.length) draftWrite(key, JSON.stringify(selections.slice(0, 8)));
+    else draftWrite(key, null);
   } catch {
     /* Unsaved selections still require server verification at admission. */
   }
@@ -432,7 +602,7 @@ export function loadSessionCapabilities(
   if (!userId) return { ...EMPTY_CAPABILITIES };
   try {
     const value: unknown = JSON.parse(
-      safeStorage()?.getItem(`${CAPABILITIES_PREFIX}.${userId}.${scope}`) ?? 'null'
+      draftRead(`${CAPABILITIES_PREFIX}.${userId}.${scope}`) ?? 'null'
     );
     return loadCapabilitiesObject(value) ?? { ...EMPTY_CAPABILITIES };
   } catch {
@@ -454,8 +624,8 @@ export function saveSessionCapabilities(
       !capabilities.plugins.length &&
       !Object.keys(capabilities.executionOptions).length &&
       !capabilities.runtimeMode;
-    if (empty) safeStorage()?.removeItem(key);
-    else safeStorage()?.setItem(key, JSON.stringify(capabilities));
+    if (empty) draftWrite(key, null);
+    else draftWrite(key, JSON.stringify(capabilities));
   } catch {
     /* Unsaved capabilities still require server verification at admission. */
   }
@@ -474,7 +644,7 @@ export function loadSessionAttachmentRefs(
   if (!userId) return [];
   try {
     const value: unknown = JSON.parse(
-      safeStorage()?.getItem(`${ATTACHMENTS_PREFIX}.${userId}.${scope}`) ?? '[]'
+      draftRead(`${ATTACHMENTS_PREFIX}.${userId}.${scope}`) ?? '[]'
     );
     if (!Array.isArray(value)) return [];
     const refs: { fileId: string; name: string; mimeType: string; sizeBytes: number }[] = [];
@@ -515,8 +685,8 @@ export function saveSessionAttachmentRefs(
   if (!userId) return;
   try {
     const key = `${ATTACHMENTS_PREFIX}.${userId}.${scope}`;
-    if (refs.length) safeStorage()?.setItem(key, JSON.stringify(refs.slice(0, 16)));
-    else safeStorage()?.removeItem(key);
+    if (refs.length) draftWrite(key, JSON.stringify(refs.slice(0, 16)));
+    else draftWrite(key, null);
   } catch {
     /* Unsaved refs only mean re-adding the file after a reload. */
   }
@@ -531,7 +701,7 @@ export function applySessionRecoveryDraft(
   if (!userId || !recovery) return false;
   const marker = 'keeco.session.recovery.' + userId + '.' + scope;
   try {
-    if (safeStorage()?.getItem(marker) === recovery.id) return false;
+    if (draftRead(marker) === recovery.id) return false;
   } catch {
     /* best effort */
   }
@@ -553,9 +723,45 @@ export function applySessionRecoveryDraft(
     }))
   );
   try {
-    safeStorage()?.setItem(marker, recovery.id);
+    draftWrite(marker, recovery.id);
   } catch {
     /* in-memory editor still works */
   }
   return true;
+}
+
+export function sessionDraftSnapshotFrom(input: {
+  text: string;
+  attachments: ReturnType<typeof loadSessionAttachmentRefs>;
+  capabilities: SessionCapabilityDraft;
+  skills: SessionSkillSelection[];
+  references: SessionResourceReference[];
+  documents: SessionDocumentReference[];
+  agent?: { id: string; name: string };
+}): SessionDraftSnapshot {
+  return {
+    [KEY_PREFIX]: input.text || null,
+    [REFERENCES_PREFIX]: JSON.stringify(input.references),
+    [SKILLS_PREFIX]: JSON.stringify(input.skills),
+    [CAPABILITIES_PREFIX]: JSON.stringify(input.capabilities),
+    [ATTACHMENTS_PREFIX]: JSON.stringify(input.attachments),
+    [DOCUMENTS_PREFIX]: JSON.stringify(input.documents),
+    [AGENT_PREFIX]: input.agent ? JSON.stringify(input.agent) : null
+  };
+}
+/** Unlike best-effort autosave, project navigation must fail closed if storage fails. */
+export function saveSessionDraftSnapshot(
+  userId: string,
+  scope: SessionDraftScope,
+  values: SessionDraftSnapshot
+) {
+  const storage = safeStorage();
+  if (!storage) throw new Error('无法保存草稿，尚未切换项目。');
+  const key = BUNDLE_PREFIX + '.' + userId + '.' + scope;
+  const raw = storage.getItem(key);
+  const bundle = raw ? (JSON.parse(raw) as DraftBundle) : undefined;
+  storage.setItem(
+    key,
+    JSON.stringify({ values, previous: bundle?.previous, history: bundle?.history })
+  );
 }

@@ -7,6 +7,8 @@ import MemoryPage from './MemoryPage';
 
 const api = vi.hoisted(() => ({ scopes: vi.fn(), list: vi.fn(), save: vi.fn(), forget: vi.fn() }));
 vi.mock('../../../shared/api/scopedMemory', () => ({ scopedMemoryApi: api }));
+const projectApi = vi.hoisted(() => ({ read: vi.fn(), save: vi.fn() }));
+vi.mock('../../../shared/api/projectMemory', () => ({ projectMemoryApi: projectApi }));
 const scope = { kind: 'personal', id: 'account', label: '个人记忆', writable: true };
 const record = {
   id: 'note',
@@ -44,12 +46,12 @@ beforeEach(() => {
   api.save.mockResolvedValue({ id: 'note', revision: 4, replayed: false });
   api.forget.mockResolvedValue({ id: 'note', revision: 4 });
 });
-describe('four-scope memory application', () => {
+describe('scoped memory application', () => {
   it('lets an independent person manage titled notes without joining a team or choosing a content type', async () => {
     page();
     await screen.findByRole('button', { name: '沟通偏好' });
     const navigation = screen.getByRole('navigation', { name: '记忆分类' });
-    for (const name of ['全局记忆', '团队记忆', '个人记忆', '智能体记忆'])
+    for (const name of ['全局记忆', '团队记忆', '个人记忆', '智能体记忆', '项目记忆'])
       expect(within(navigation).getByRole('button', { name })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '添加记忆' }));
     fireEvent.change(screen.getByRole('textbox', { name: '记忆标题' }), {
@@ -131,5 +133,43 @@ describe('four-scope memory application', () => {
       })
     );
     expect(await screen.findByText('尚未加入团队，你仍可使用个人记忆。')).toBeTruthy();
+  });
+  it('shows the selected project as one Markdown document using the shared project editor', async () => {
+    api.scopes.mockResolvedValue([
+      scope,
+      { kind: 'project', id: 'project-one', label: '个人产品发布', writable: true }
+    ]);
+    projectApi.read.mockResolvedValue({
+      memory: { text: '## 工作约定\n\n保留草稿与附件' },
+      revision: 2,
+      enabled: true,
+      updatedAt: '2026-10-10T00:00:00Z'
+    });
+    projectApi.save.mockResolvedValue({ revision: 3, replayed: false });
+    page('/memory/personal?section=project');
+    expect(await screen.findByRole('heading', { name: '工作约定' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: '所属项目' })).toBeTruthy();
+    expect(api.list).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: '添加记忆' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '编辑记忆' }));
+    fireEvent.change(screen.getByRole('textbox', { name: '记忆正文' }), {
+      target: { value: '# 项目决策\n\n采用 Markdown 正文' }
+    });
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /保\s*存/ }));
+    await waitFor(() =>
+      expect(projectApi.save).toHaveBeenCalledWith(
+        'project-one',
+        expect.objectContaining({
+          expectedRevision: 2,
+          memory: { text: '# 项目决策\n\n采用 Markdown 正文' }
+        })
+      )
+    );
+    expect(api.save).not.toHaveBeenCalled();
+  });
+  it('explains an empty project scope without offering an unrelated record form', async () => {
+    page('/memory/personal?section=project');
+    expect(await screen.findByText('创建项目后，可在这里管理项目记忆。')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '添加记忆' })).toBeNull();
   });
 });

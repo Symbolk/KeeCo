@@ -92,6 +92,33 @@ export class PgMemoryScopeAuthority implements MemoryScopeAuthority<ScopedMemory
         accountId
       });
     for (const member of members) {
+      // A project is owned work, not a capability granted by a space type.
+      // Managed identity proof is sufficient for its own projects, but must not
+      // grant account-wide personal memory or another member's project memory.
+      const projects = await db.query<{
+        id: string;
+        name: string;
+        lifecycle: string;
+        owner_account_id: string;
+      }>(
+        `SELECT p.id,p.name,p.lifecycle,p.owner_account_id FROM projects p
+         JOIN identity_account_memberships pm ON pm.user_id=p.owner_user_id
+           AND pm.tenant_id=p.tenant_id AND pm.account_id=p.owner_account_id AND pm.status='linked'
+         JOIN identity_accounts pa ON pa.id=p.owner_account_id AND pa.status='active'
+         WHERE p.tenant_id=$1 AND p.owner_user_id=$2
+           AND ($3::text IS NULL OR p.owner_account_id=$3)
+         ORDER BY p.id ${lock ? 'FOR SHARE OF p,pm,pa' : ''}`,
+        [member.tenant_id, member.id, accountId]
+      );
+      for (const project of projects.rows)
+        scopes.push({
+          kind: 'project',
+          id: project.id,
+          label: project.name,
+          writable: project.lifecycle === 'active',
+          accountId: project.owner_account_id,
+          tenantId: member.tenant_id
+        });
       if (member.kind === 'team')
         scopes.push({
           kind: 'team',

@@ -15,6 +15,7 @@ import {
   GitBranch,
   MoreHorizontal,
   PanelLeft,
+  ListFilter,
   Target,
   Users,
   X
@@ -42,18 +43,24 @@ import InputQueue from './InputQueue';
 import InteractionDock from './InteractionDock';
 import { pendingApprovals } from './approvalPresentation';
 import ArtifactPane from './ArtifactPane';
+import { SessionChangesCard } from './SessionChangesCard';
 import ParticipantPane from './ParticipantPane';
 import GoalPane from './GoalPane';
 import ForkPane from './ForkPane';
 import { useSessionView } from './useSessionView';
 import { ProjectOverview, ProjectAssignment } from './ProjectViews';
+import {
+  loadSessionDraftAgent,
+  saveSessionDraftAgent,
+  type SessionDraftScope
+} from './sessionDraft';
 import { artifactItems, openQuestions, orderedItems, queuedInputs } from './sessionReducer';
 import type { SessionItemView } from './types';
 import type { SessionLayoutContext } from './SessionLayout';
 
 type Panel = 'artifacts' | 'participants' | 'goals' | 'fork';
 const panelNames: Record<Panel, string> = {
-  artifacts: '产物',
+  artifacts: '文件',
   participants: '参与方',
   goals: '目标',
   fork: '会话分支'
@@ -80,13 +87,19 @@ function SessionPageContent() {
   const location = useLocation();
   const office = useOfficePreview();
   const projectId = !sessionId ? new URLSearchParams(location.search).get('project') : null;
+  const draftScope: SessionDraftScope = sessionId
+    ? `session:${sessionId}`
+    : projectId
+      ? `project:${projectId}`
+      : 'new';
+  const [draftGeneration, setDraftGeneration] = useState(0);
   const [readyProject, setReadyProject] = useState<string | null>(null);
   const projectAvailable = useCallback(
     (ready: boolean) => setReadyProject(ready ? projectId : null),
     [projectId]
   );
   const showStart = !sessionId && !projectId && Boolean(user) && !office.officePreviewOpen;
-  const documentSplit = useDocumentSplit(office.officePreviewOpen);
+
   const documentQuery = new URLSearchParams(location.search);
   const requestedDocumentId = documentQuery.get('documentId') || '';
   const requestedAttachmentId = documentQuery.get('attachmentId') || '';
@@ -138,8 +151,15 @@ function SessionPageContent() {
     agent: AgentLaunchSummary | undefined;
   }>();
   const selectedAgent =
-    agentSelection?.locationKey === location.key ? agentSelection.agent : launchAgent;
+    agentSelection?.locationKey === location.key
+      ? agentSelection.agent
+      : (launchAgent ?? loadSessionDraftAgent(user?.id, draftScope));
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [changesOpen, setChangesOpen] = useState(false);
+  const documentSplit = useDocumentSplit(
+    office.officePreviewOpen || panel === 'artifacts',
+    'right'
+  );
   const [artifactPrefill, setArtifactPrefill] = useState<{
     text: string;
     key: number;
@@ -177,6 +197,7 @@ function SessionPageContent() {
   } | null>(null);
   useEffect(() => {
     setPanel(null);
+    setChangesOpen(false);
     setArtifactFocus(undefined);
     setArchiveError(undefined);
     setEditingTitle(false);
@@ -198,6 +219,27 @@ function SessionPageContent() {
   const shownTitle = useRef<{ id: string; title: string } | null>(null);
   const observedSessionId = state.session?.id;
   const observedTitle = state.session?.title;
+  const observedProjectId = state.session?.projectId;
+  const refreshSession = session.refresh;
+  useEffect(() => {
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<{ sessionId: string }>).detail?.sessionId === sessionId)
+        void refreshSession();
+    };
+    window.addEventListener('keeco-session-project-changed', changed);
+    window.addEventListener('keeco-session-metadata-changed', changed);
+    return () => {
+      window.removeEventListener('keeco-session-project-changed', changed);
+      window.removeEventListener('keeco-session-metadata-changed', changed);
+    };
+  }, [sessionId, refreshSession]);
+  const reportActiveSession = layout?.reportActiveSession;
+  useEffect(() => {
+    reportActiveSession?.(
+      observedSessionId ? { id: observedSessionId, projectId: observedProjectId } : null
+    );
+    return () => reportActiveSession?.(null);
+  }, [observedSessionId, observedProjectId, reportActiveSession]);
   const refreshHistory = layout?.refreshHistory;
   useEffect(() => {
     if (observedSessionId === undefined || observedTitle === undefined) return;
@@ -248,11 +290,28 @@ function SessionPageContent() {
   const workflowExecutionId = workflowExecutionOf(state);
   const queue = useMemo(() => queuedInputs(state), [state]);
   const artifacts = useMemo(() => artifactItems(state), [state]);
-  const artifactCount = new Set(
-    artifacts.map(
-      (item) => (item.payload as { resourceId?: string } | null)?.resourceId ?? item.itemId
-    )
-  ).size;
+  const fileKeys = JSON.stringify([
+    ...new Set(
+      artifacts.map(
+        (item) => (item.payload as { resourceId?: string } | null)?.resourceId ?? item.itemId
+      )
+    ),
+    ...(office.officeFile
+      ? [`working:${office.officeFile.documentId ?? office.officeFile.attachmentId}`]
+      : [])
+  ]);
+  const seenFiles = useRef<{ scope: string; keys: Set<string> }>({ scope: '', keys: new Set() });
+  useEffect(() => {
+    const keys = new Set<string>(JSON.parse(fileKeys));
+    const previous = seenFiles.current;
+    if (
+      keys.size &&
+      (previous.scope !== documentScope || [...keys].some((key) => !previous.keys.has(key)))
+    ) {
+      setChangesOpen(true);
+    }
+    seenFiles.current = { scope: documentScope, keys };
+  }, [documentScope, fileKeys]);
   const questions = useMemo(() => openQuestions(state), [state]);
   const approvals = useMemo(() => pendingApprovals(orderedItems(state)), [state]);
   const waiting = questions.some(
@@ -344,15 +403,17 @@ function SessionPageContent() {
         ) : null}
       </div>
       <div className="sess-header-actions">
-        {artifacts.length ? (
+        {artifacts.length || office.officeFile ? (
           <button
             type="button"
-            className="sess-toolbar-button"
-            aria-pressed={panel === 'artifacts'}
-            onClick={() => changePanel('artifacts')}
+            className="sess-icon-button"
+            aria-label="切换文件变更"
+            title="文件变更"
+            aria-expanded={changesOpen}
+            aria-controls="session-file-changes"
+            onClick={() => setChangesOpen((open) => !open)}
           >
-            <Files size={15} />
-            产物 <span>{artifactCount}</span>
+            <ListFilter size={18} />
           </button>
         ) : null}
         {state.session?.dispatchPaused ? (
@@ -374,7 +435,7 @@ function SessionPageContent() {
             trigger={['click']}
             menu={{
               items: [
-                { key: 'artifacts', label: '查看产物', icon: <Files size={15} /> },
+                { key: 'artifacts', label: '浏览文件', icon: <Files size={15} /> },
                 { key: 'goals', label: '目标与续行', icon: <Target size={15} /> },
                 { key: 'fork', label: '建立分支', icon: <GitBranch size={15} /> },
                 { key: 'participants', label: '参与与权限', icon: <Users size={15} /> },
@@ -446,8 +507,22 @@ function SessionPageContent() {
         className="agent-document-workspace sess-document-workspace"
         style={documentSplit.style}
         data-document-layout={documentSplit.mode}
+        data-document-side="right"
+        data-file-panel={panel === 'artifacts' || undefined}
         aria-label="文档与会话"
       >
+        {changesOpen ? (
+          <SessionChangesCard
+            artifacts={artifacts}
+            onOpenWorkingFile={() => setPanel(null)}
+            onClose={() => setChangesOpen(false)}
+            onOpen={(resourceId, versionRef) => {
+              setArtifactFocus((prior) => ({ resourceId, versionRef, key: (prior?.key ?? 0) + 1 }));
+              setPanel('artifacts');
+              setChangesOpen(false);
+            }}
+          />
+        ) : null}
         <SessionDocumentPane
           resize={documentSplit.resize}
           editable={
@@ -559,6 +634,7 @@ function SessionPageContent() {
               state.connection !== 'revoked' ? (
                 <ProjectAssignment
                   sessionId={sessionId}
+                  title={state.session.title}
                   projectId={state.session.projectId}
                   revision={state.session.revision}
                   disabled={!!state.liveRun || queue.length > 0 || session.submitting}
@@ -580,16 +656,40 @@ function SessionPageContent() {
               ) : null}
             </div>
             <SessionComposerAdapter
-              key={`${sessionId ?? projectId ?? 'new'}:${state.session?.recovery?.id ?? 'current'}`}
+              key={`${sessionId ?? projectId ?? 'new'}:${state.session?.recovery?.id ?? 'current'}:${draftGeneration}`}
               scope={
                 sessionId ? `session:${sessionId}` : projectId ? `project:${projectId}` : 'new'
               }
               session={session}
+              onNavigationGuard={layout?.setDraftNavigationGuard}
               onSubmitted={() => setBottomRequest((request) => request + 1)}
               showStart={showStart}
+              focusRequest={
+                projectId && new URLSearchParams(location.search).get('compose') === '1'
+                  ? location.key
+                  : undefined
+              }
               agentId={selectedAgent?.id}
               agentName={selectedAgent?.name}
-              onAgentChange={(agent) => setAgentSelection({ locationKey: location.key, agent })}
+              projectContext={
+                !sessionId
+                  ? {
+                      projectId,
+                      onChange: (next) =>
+                        navigate(
+                          next ? '/session?project=' + encodeURIComponent(next) : '/session'
+                        ),
+                      onRestore: () => {
+                        setAgentSelection(undefined);
+                        setDraftGeneration((value) => value + 1);
+                      }
+                    }
+                  : undefined
+              }
+              onAgentChange={(agent) => {
+                saveSessionDraftAgent(user?.id, draftScope, agent);
+                setAgentSelection({ locationKey: location.key, agent });
+              }}
               prefill={
                 artifactPrefill && artifactPrefill.sessionId === sessionId
                   ? artifactPrefill
@@ -619,67 +719,67 @@ function SessionPageContent() {
               }
             />
           </div>
-          {panel ? (
-            <aside className="sess-side" data-panel={panel} aria-label={panelNames[panel]}>
-              {panel !== 'artifacts' ? (
-                <div className="sess-side-head">
-                  <h2>{panelNames[panel]}</h2>
-                  <button
-                    type="button"
-                    className="sess-icon-button"
-                    aria-label="关闭面板"
-                    onClick={() => setPanel(null)}
-                  >
-                    <X size={17} />
-                  </button>
-                </div>
-              ) : null}
-              <div className="sess-side-content">
-                {panel === 'artifacts' ? (
-                  <ArtifactPane
-                    artifacts={artifacts}
-                    focus={artifactFocus}
-                    onClose={() => setPanel(null)}
-                    onReference={(resourceReference) => {
-                      if (!sessionId) return;
-                      setArtifactPrefill((prior) => ({
-                        text: '继续修改这份产物：',
-                        key: (prior?.key ?? 0) + 1,
-                        sessionId,
-                        resourceReference
-                      }));
-                    }}
-                  />
-                ) : null}
-                {panel === 'fork' && sessionId ? (
-                  <ForkPane
-                    sessionId={sessionId}
-                    throughSeq={state.eventHead}
-                    onCreated={(id) => navigate(`/session/${id}`)}
-                    onOpen={(id) => navigate(`/session/${id}`)}
-                    role={state.role}
-                  />
-                ) : null}
-                {panel === 'goals' && sessionId ? (
-                  <GoalPane
-                    key={sessionId}
-                    sessionId={sessionId}
-                    role={state.role}
-                    revision={state.eventHead}
-                    paused={state.session?.dispatchPaused ?? false}
-                  />
-                ) : null}
-                {panel === 'participants' ? (
-                  <ParticipantPane
-                    sessionId={sessionId ?? null}
-                    role={state.role}
-                    policyRevision={state.policyRevision}
-                  />
-                ) : null}
-              </div>
-            </aside>
-          ) : null}
         </div>
+        {panel ? (
+          <aside className="sess-side" data-panel={panel} aria-label={panelNames[panel]}>
+            {panel !== 'artifacts' ? (
+              <div className="sess-side-head">
+                <h2>{panelNames[panel]}</h2>
+                <button
+                  type="button"
+                  className="sess-icon-button"
+                  aria-label="关闭面板"
+                  onClick={() => setPanel(null)}
+                >
+                  <X size={17} />
+                </button>
+              </div>
+            ) : null}
+            <div className="sess-side-content">
+              {panel === 'artifacts' ? (
+                <ArtifactPane
+                  artifacts={artifacts}
+                  focus={artifactFocus}
+                  onClose={() => setPanel(null)}
+                  onReference={(resourceReference) => {
+                    if (!sessionId) return;
+                    setArtifactPrefill((prior) => ({
+                      text: '继续修改这份文件：',
+                      key: (prior?.key ?? 0) + 1,
+                      sessionId,
+                      resourceReference
+                    }));
+                  }}
+                />
+              ) : null}
+              {panel === 'fork' && sessionId ? (
+                <ForkPane
+                  sessionId={sessionId}
+                  throughSeq={state.eventHead}
+                  onCreated={(id) => navigate(`/session/${id}`)}
+                  onOpen={(id) => navigate(`/session/${id}`)}
+                  role={state.role}
+                />
+              ) : null}
+              {panel === 'goals' && sessionId ? (
+                <GoalPane
+                  key={sessionId}
+                  sessionId={sessionId}
+                  role={state.role}
+                  revision={state.eventHead}
+                  paused={state.session?.dispatchPaused ?? false}
+                />
+              ) : null}
+              {panel === 'participants' ? (
+                <ParticipantPane
+                  sessionId={sessionId ?? null}
+                  role={state.role}
+                  policyRevision={state.policyRevision}
+                />
+              ) : null}
+            </div>
+          </aside>
+        ) : null}
       </section>
       <Modal
         title="回到此检查点？"
@@ -721,7 +821,7 @@ function SessionPageContent() {
         <p>
           将回到这条消息发送前，移除当前对话中的这条消息及后续内容，并将原消息、附件引用和运行模式恢复到输入框。当前未发送的草稿会被替换。
         </p>
-        <p>本次仅恢复对话和输入。文件、产物以及工具已经产生的影响不会撤销。</p>
+        <p>本次仅恢复对话和输入。文件以及工具已经产生的影响不会撤销。</p>
         {recoveryError ? <p role="alert">{recoveryError}</p> : null}
       </Modal>
       <Modal

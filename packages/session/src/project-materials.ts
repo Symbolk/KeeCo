@@ -4,9 +4,9 @@ import { newEntityId } from '@keeco/ids';
 import type { ProjectContextSnapshot, ProjectMaterialView } from '@keeco/contracts';
 import {
   ProjectError,
-  personalProjectAccount,
+  projectOwnerAccount,
   projectsReady,
-  readPersonalProject,
+  readOwnedProject,
   type ProjectActor
 } from './projects-pg.js';
 
@@ -86,7 +86,7 @@ export async function projectContextSnapshot(
   );
   const projectId = link.rows[0]?.project_id;
   if (!projectId) return null;
-  const account = await personalProjectAccount(db, actor);
+  const account = await projectOwnerAccount(db, actor);
   if (!account) return null;
   const project = await db.query<{
     id: string;
@@ -162,7 +162,7 @@ export async function projectMaterialForRead(
 > {
   if (!(await projectsReady(db)) || !(await materialsReady(db)))
     return { unavailable: 'projects_unavailable' };
-  const account = await personalProjectAccount(db, actor);
+  const account = await projectOwnerAccount(db, actor);
   if (!account) return null;
   const result = await db.query<{
     id: string;
@@ -239,7 +239,7 @@ export async function searchProjectSessions(
   | null
 > {
   if (!(await projectsReady(db))) return { unavailable: 'projects_unavailable' };
-  const account = await personalProjectAccount(db, actor);
+  const account = await projectOwnerAccount(db, actor);
   if (!account) return null;
   const link = await db.query<{ project_id: string }>(
     'SELECT project_id FROM project_sessions WHERE session_id=$1 AND tenant_id=$2',
@@ -311,7 +311,7 @@ export class PgProjectMaterials {
     return this.transaction(async (db) => {
       if (!(await materialsReady(db)))
         throw new ProjectError('project_unavailable', '项目资料等待服务更新。');
-      const project = await readPersonalProject(db, actor, projectId, true);
+      const project = await readOwnedProject(db, actor, projectId, true);
       if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
       if (project.lifecycle !== 'active')
         throw new ProjectError('project_denied', '项目已归档，恢复后再添加资料。');
@@ -372,7 +372,7 @@ export class PgProjectMaterials {
     await this.transaction(async (db) => {
       if (!(await materialsReady(db)))
         throw new ProjectError('project_unavailable', '项目资料等待服务更新。');
-      const project = await readPersonalProject(db, actor, projectId);
+      const project = await readOwnedProject(db, actor, projectId);
       if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
       const removed = await db.query(
         `UPDATE project_materials SET removed_at=now()
@@ -390,7 +390,7 @@ export class PgProjectMaterials {
   }
 
   private async requireProject(actor: ProjectActor, projectId: string) {
-    const project = await readPersonalProject(this.pool, actor, projectId);
+    const project = await readOwnedProject(this.pool, actor, projectId);
     if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
   }
 

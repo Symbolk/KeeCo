@@ -1,3 +1,4 @@
+import { BEFORE_WORK_CONTEXT_CHANGE } from '../../shared/auth/workContextNavigation';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { sameOfficeSelection } from '../../shared/api/office';
 import { useOfficePreview, OfficeConversationReview } from '../../shared/agent/OfficePreview';
@@ -14,6 +15,19 @@ import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
  */
 
 import type { JSX, ReactNode } from 'react';
+import { Modal } from 'antd';
+import type { ProjectView } from '@keeco/contracts';
+import { ProjectPicker, projectMessage } from './ProjectControls';
+import {
+  captureSessionDraft,
+  sessionDraftHasContent,
+  transferSessionDraft,
+  sessionDraftSnapshotFrom,
+  saveSessionDraftSnapshot,
+  hasPreviousSessionDraft,
+  restorePreviousSessionDraft,
+  type SessionDraftSnapshot
+} from './sessionDraft';
 import type { SessionExecutionOptions } from '@keeco/contracts';
 import { BookOpen, FileText, Plug, Sparkles, X } from 'lucide-react';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
@@ -71,7 +85,14 @@ import { useSessionAttachments } from './useSessionAttachments';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 
 interface SessionComposerAdapterProps {
+  onNavigationGuard?: (guard: (() => boolean) | undefined) => void;
   showStart?: boolean;
+  focusRequest?: string;
+  projectContext?: {
+    projectId: string | null;
+    onChange: (projectId: string | null) => void;
+    onRestore: () => void;
+  };
   scope: SessionDraftScope;
   session: UseSessionViewResult;
   onSubmitted?: () => void;
@@ -113,7 +134,10 @@ export default function SessionComposerAdapter({
   onAgentChange,
   prefill,
   showStart,
-  attachedTop
+  focusRequest,
+  attachedTop,
+  projectContext,
+  onNavigationGuard
 }: SessionComposerAdapterProps): JSX.Element {
   const {
     officeAgentRequest,
@@ -291,6 +315,13 @@ export default function SessionComposerAdapter({
   activeScope.current = operationScope;
   const [notice, setNotice] = useState<string>();
   const composerInput = useRef<HTMLTextAreaElement>(null);
+  const handledFocusRequest = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (focusRequest && !locked && handledFocusRequest.current !== focusRequest) {
+      handledFocusRequest.current = focusRequest;
+      composerInput.current?.focus();
+    }
+  }, [focusRequest, locked]);
   const [scenarioApplying, setScenarioApplying] = useState(false);
   const scenarioRequest = useRef(0);
   useEffect(
@@ -725,6 +756,137 @@ export default function SessionComposerAdapter({
     saveSessionAttachmentRefs(userIdRef.current, scope, uploadedRefs);
   }, [capabilitiesScope, operationScope, scope, uploadedRefs, attachmentRestoreSettled]);
 
+  const [projectConflict, setProjectConflict] = useState<{
+    project: ProjectView | null;
+    target: SessionDraftScope;
+    snapshot: SessionDraftSnapshot;
+    expected: SessionDraftSnapshot;
+  }>();
+  const projectSwitchBlocked =
+    session.submitting ||
+    scenarioApplying ||
+    !attachmentRestoreSettled ||
+    attachments.some((item) => item.state === 'uploading' || !item.attachment);
+  const projectSwitchReason = session.submitting
+    ? '请等待发送结果后切换项目。'
+    : scenarioApplying
+      ? '正在应用场景，请稍后切换。'
+      : '请等待附件上传或恢复完成；失败的附件请先重试或移除。';
+  const currentSnapshot = () =>
+    sessionDraftSnapshotFrom({
+      text: value,
+      attachments: uploadedRefs,
+      capabilities: {
+        modelId,
+        knowledgeBaseIds,
+        plugins: selectedPlugins,
+        executionOptions,
+        runtimeMode: runtimeModeSelection
+      },
+      skills: selectedSkills,
+      references: resourceReferences,
+      documents: documentReferences,
+      agent: agentId ? { id: agentId, name: agentName ?? '已选择智能体' } : undefined
+    });
+  const navigationGuardRef = useRef<() => boolean>(() => true);
+  navigationGuardRef.current = () => {
+    if (!userId) return true;
+    if (projectSwitchBlocked) {
+      setNotice(projectSwitchReason);
+      return false;
+    }
+    try {
+      saveSessionDraftSnapshot(userId, scope, currentSnapshot());
+      return true;
+    } catch {
+      setNotice('草稿未能保存，尚未离开当前项目。请恢复浏览器存储后重试。');
+      return false;
+    }
+  };
+  useEffect(() => {
+    onNavigationGuard?.(() => navigationGuardRef.current());
+    return () => onNavigationGuard?.(undefined);
+  }, [onNavigationGuard]);
+  useEffect(() => {
+    const beforeChange = (event: Event) => {
+      if (!navigationGuardRef.current()) event.preventDefault();
+    };
+    window.addEventListener(BEFORE_WORK_CONTEXT_CHANGE, beforeChange);
+    return () => window.removeEventListener(BEFORE_WORK_CONTEXT_CHANGE, beforeChange);
+  }, []);
+  function changeProject(project: ProjectView | null) {
+    if (
+      !projectContext ||
+      !userId ||
+      projectSwitchBlocked ||
+      (project?.id ?? null) === projectContext.projectId
+    )
+      return;
+    try {
+      const snapshot = currentSnapshot();
+      saveSessionDraftSnapshot(userId, scope, snapshot);
+      const target: SessionDraftScope = project ? `project:${project.id}` : 'new';
+      const expected = captureSessionDraft(userId, target);
+      if (sessionDraftHasContent(expected) && sessionDraftHasContent(snapshot)) {
+        setProjectConflict({ project, target, snapshot, expected });
+      } else {
+        if (sessionDraftHasContent(snapshot))
+          transferSessionDraft(userId, target, snapshot, expected);
+        projectContext.onChange(project?.id ?? null);
+      }
+    } catch (cause) {
+      setNotice(projectMessage(cause));
+    }
+  }
+  function resolveProjectConflict(useCurrent: boolean) {
+    if (!projectConflict || !projectContext || !userId || projectSwitchBlocked) return;
+    try {
+      if (useCurrent)
+        transferSessionDraft(
+          userId,
+          projectConflict.target,
+          projectConflict.snapshot,
+          projectConflict.expected
+        );
+      setProjectConflict(undefined);
+      projectContext.onChange(projectConflict.project?.id ?? null);
+    } catch (cause) {
+      setProjectConflict(undefined);
+      setNotice(projectMessage(cause));
+    }
+  }
+  const projectChrome =
+    projectContext && signedIn ? (
+      <div className="sess-project-context">
+        <ProjectPicker
+          projectId={projectContext.projectId}
+          disabled={projectSwitchBlocked}
+          disabledReason={projectSwitchBlocked ? projectSwitchReason : undefined}
+          onSelect={changeProject}
+        />
+        {projectSwitchBlocked ? <small role="status">{projectSwitchReason}</small> : null}
+        {hasPreviousSessionDraft(userId, scope) ? (
+          <button
+            type="button"
+            className="sess-text-button"
+            disabled={projectSwitchBlocked}
+            onClick={() => {
+              if (!userId) return;
+              try {
+                saveSessionDraftSnapshot(userId, scope, currentSnapshot());
+                restorePreviousSessionDraft(userId, scope);
+                projectContext.onRestore();
+              } catch (cause) {
+                setNotice(projectMessage(cause));
+              }
+            }}
+          >
+            恢复切换前的草稿
+          </button>
+        ) : null}
+      </div>
+    ) : null;
+
   const handleSubmit = useCallback(async () => {
     if (!signedIn) {
       requestLogin('manual');
@@ -742,7 +904,7 @@ export default function SessionComposerAdapter({
       sendMode === 'steer' &&
       (submitRefs.length || resourceReferences.length || documentReferences.length)
     ) {
-      setNotice('带附件或产物引用的内容请排入下一轮。');
+      setNotice('带附件或文件引用的内容请排入下一轮。');
       return;
     }
     if (officePreviewOpen && officeFile && !documentReferences.length) {
@@ -751,7 +913,7 @@ export default function SessionComposerAdapter({
     }
     if (documentReferences.length && (!documentSync.ready || agentId)) {
       setNotice(
-        agentId ? '文档选区修改请使用默认助手，移除当前智能体后重试。' : '请先恢复文档协作记录。'
+        agentId ? '文档选区修改请使用默认助手，移除当前智能体后重试。' : '请先恢复文档修改记录。'
       );
       return;
     }
@@ -790,7 +952,7 @@ export default function SessionComposerAdapter({
         await documentSync.saveNow();
       } catch {
         rollbackOfficeReviewAnnotations(documentReferences);
-        setNotice('文档协作记录未保存，修改要求仍保留，请重试。');
+        setNotice('文档修改记录未保存，修改要求仍保留，请重试。');
         return;
       }
     }
@@ -911,8 +1073,7 @@ export default function SessionComposerAdapter({
                   className="sess-chip-button"
                   onClick={() => focusOfficeSelection(reference.selection)}
                 >
-                  {reference.selection.name} · {reference.selection.label} · v
-                  {reference.selection.version}
+                  {reference.selection.name} · {reference.selection.label}
                 </button>
                 {explicitDocumentReferences.length ? (
                   <button
@@ -954,7 +1115,7 @@ export default function SessionComposerAdapter({
           }}
         />
         {resourceReferences.length ? (
-          <div className="sess-reference-list" aria-label="引用的产物版本">
+          <div className="sess-reference-list" aria-label="引用的文件">
             {resourceReferences.map((reference) => (
               <span
                 className="sess-reference-chip"
@@ -971,7 +1132,7 @@ export default function SessionComposerAdapter({
                 <button
                   type="button"
                   disabled={session.submitting}
-                  aria-label="移除产物引用"
+                  aria-label="移除文件引用"
                   onClick={() =>
                     setResourceReferences((prior) => prior.filter((entry) => entry !== reference))
                   }
@@ -1028,8 +1189,50 @@ export default function SessionComposerAdapter({
             ) : null}
           </div>
         ) : null}
+        <Modal
+          title="目标项目已有草稿"
+          open={!!projectConflict}
+          onCancel={() => setProjectConflict(undefined)}
+          footer={[
+            <button
+              key="cancel"
+              type="button"
+              className="sess-text-button"
+              onClick={() => setProjectConflict(undefined)}
+            >
+              取消
+            </button>,
+            <button
+              key="target"
+              type="button"
+              className="sess-text-button"
+              onClick={() => resolveProjectConflict(false)}
+            >
+              打开目标草稿
+            </button>,
+            <button
+              key="current"
+              type="button"
+              className="sess-project-primary"
+              onClick={() => resolveProjectConflict(true)}
+            >
+              使用当前草稿
+            </button>
+          ]}
+        >
+          <p>
+            使用当前草稿后，可以恢复目标项目原来的草稿。当前项目也会保留一份副本，正文、附件和已选能力均会保留。
+          </p>
+        </Modal>
         <SessionComposerInput
-          attachedTop={attachedTop}
+          attachedTop={
+            projectChrome || attachedTop ? (
+              <>
+                {projectChrome}
+                {attachedTop}
+              </>
+            ) : undefined
+          }
           agents={agents.data ?? []}
           agentsLoading={agents.isLoading}
           selectedParticipants={

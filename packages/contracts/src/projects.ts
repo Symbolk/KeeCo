@@ -171,3 +171,9 @@ export interface ProjectWorkspaceFactsSnapshot {
   /** AGENTS.md paths found in the project tree (bounded), each directory-scoped. */
   agentsFiles: string[];
 }
+
+export interface ProjectCatalogView {
+  available: boolean;
+  unavailableReason?: 'identity_unavailable' | 'service_unavailable';
+  projects: ProjectView[];
+}

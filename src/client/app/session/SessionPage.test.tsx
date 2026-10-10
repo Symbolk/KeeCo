@@ -279,7 +279,7 @@ it('confirms recovery in this session and never creates a branch', async () => {
   });
   open();
   fireEvent.click(screen.getByRole('button', { name: '回到此检查点' }));
-  expect(screen.getByText(/文件、产物以及工具已经产生的影响不会撤销/)).toBeTruthy();
+  expect(screen.getByText(/文件以及工具已经产生的影响不会撤销/)).toBeTruthy();
   expect(mocks.recover).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: /^取\s*消$/ }));
   expect(mocks.recover).not.toHaveBeenCalled();
@@ -309,4 +309,48 @@ it('keeps the recovery error visible and never forks when a checkpoint is stale'
     '会话已变化，请刷新后重新选择检查点。'
   );
   expect(mocks.fork).not.toHaveBeenCalled();
+});
+
+vi.mock('./ArtifactCard', () => ({ ArtifactCard: () => <span>会话文件</span> }));
+
+it('automatically shows existing and newly produced files, while keeping ordinary revisions collapsed after dismissal', async () => {
+  const putFile = (resourceId: string, versionRef: string) => {
+    const itemId = `${resourceId}:${versionRef}`;
+    mocks.view.state = {
+      ...mocks.view.state,
+      items: {
+        ...mocks.view.state.items,
+        [itemId]: {
+          itemId,
+          sessionId: 'session-one',
+          kind: 'artifact_version',
+          parentItemId: null,
+          revision: 1,
+          throughCursor: 'cursor',
+          audience: 'members',
+          payload: { resourceId, versionRef }
+        }
+      },
+      itemOrder: [...mocks.view.state.itemOrder, itemId]
+    };
+  };
+  const page = () => (
+    <MemoryRouter initialEntries={['/session/session-one']}>
+      <Routes>
+        <Route path="/session/:sessionId" element={<SessionPage />} />
+      </Routes>
+    </MemoryRouter>
+  );
+  putFile('file-one', 'v1');
+  const view = render(page());
+  expect(await screen.findByRole('region', { name: '文件变更' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '收起文件变更' }));
+  expect(screen.queryByRole('region', { name: '文件变更' })).toBeNull();
+  putFile('file-one', 'v2');
+  view.rerender(page());
+  expect(screen.queryByRole('region', { name: '文件变更' })).toBeNull();
+  putFile('file-two', 'v1');
+  view.rerender(page());
+  expect(await screen.findByRole('region', { name: '文件变更' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '切换文件变更' }).textContent).toBe('');
 });

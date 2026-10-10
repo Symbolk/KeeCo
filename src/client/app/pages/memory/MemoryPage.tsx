@@ -2,21 +2,24 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
 import { App, Button, Checkbox, Input, Modal, Select, Switch, Tag } from 'antd';
-import { Brain, Globe, Bot, Users } from 'lucide-react';
+import { Brain, Globe, Bot, Users, Folder } from 'lucide-react';
 import type { MemoryScope, ScopedMemoryRecord } from '@keeco/contracts';
 import { scopedMemoryApi } from '../../../shared/api/scopedMemory';
 import { createClientIdempotencyKey } from '../../../shared/api/idempotency';
 import { ContentState } from '../../../shared/ui/ContentState';
 import { ResourceExplorer } from '../../workspace/ResourceExplorer';
 import './MemoryPage.css';
+import { ProjectMemory } from '../../session/ProjectMemory';
 
 export const scopedMemorySections = [
   { value: 'global' as const, label: '全局记忆', icon: Globe },
   { value: 'team' as const, label: '团队记忆', icon: Users },
   { value: 'personal' as const, label: '个人记忆', icon: Brain },
-  { value: 'agent' as const, label: '智能体记忆', icon: Bot }
+  { value: 'agent' as const, label: '智能体记忆', icon: Bot },
+  { value: 'project' as const, label: '项目记忆', icon: Folder }
 ];
 const descriptions = {
+  project: '项目的长期事实与工作约定，仅用于这个项目中自己独立参与的会话。',
   global: '经发布的公共信息，在各应用中共同使用。',
   team: '团队共同维护的内容，只在这个团队有权使用的工作中采用。',
   personal: '你的记忆随个人账号保留。加入或离开团队不会转移它。',
@@ -49,7 +52,7 @@ export default function MemoryPage() {
   const records = useQuery({
     queryKey: ['memory-records', section, scope?.id],
     queryFn: () => scopedMemoryApi.list(scope!),
-    enabled: Boolean(scope)
+    enabled: Boolean(scope) && section !== 'project'
   });
   useEffect(() => {
     setSelected(null);
@@ -145,13 +148,16 @@ export default function MemoryPage() {
         setParams({ section: next });
       }}
       actions={
-        <Button type="primary" disabled={!scope?.writable || saving} onClick={() => choose(null)}>
-          添加记忆
-        </Button>
+        section === 'project' ? null : (
+          <Button type="primary" disabled={!scope?.writable || saving} onClick={() => choose(null)}>
+            添加记忆
+          </Button>
+        )
       }
       footer={
         <span>
-          {records.data?.length ?? 0} 条记忆{scope && !scope.writable ? ' · 只读' : ''}
+          {section === 'project' ? 'Markdown 文本' : `${records.data?.length ?? 0} 条记忆`}
+          {scope && !scope.writable ? ' · 只读' : ''}
         </span>
       }
     >
@@ -160,9 +166,12 @@ export default function MemoryPage() {
           <h1>{scopedMemorySections.find((item) => item.value === section)?.label}</h1>
           <p>{descriptions[section]}</p>
           {options.length > 0 &&
-            (section === 'team' || section === 'agent' || options.length > 1) && (
+            (section === 'team' ||
+              section === 'agent' ||
+              section === 'project' ||
+              options.length > 1) && (
               <Select
-                aria-label="所属范围"
+                aria-label={section === 'project' ? '所属项目' : '所属范围'}
                 value={scope?.id}
                 options={options.map((item) => ({ value: item.id, label: item.label }))}
                 onChange={setScopeId}
@@ -188,9 +197,13 @@ export default function MemoryPage() {
                 ? '尚未加入团队，你仍可使用个人记忆。'
                 : section === 'agent'
                   ? '创建智能体后，可在这里管理它的记忆。'
-                  : '当前没有可用的记忆范围。'
+                  : section === 'project'
+                    ? '创建项目后，可在这里管理项目记忆。'
+                    : '当前没有可用的记忆范围。'
             }
           />
+        ) : section === 'project' ? (
+          <ProjectMemory key={scope.id} projectId={scope.id} active={scope.writable} />
         ) : (
           <div
             className={`scoped-memory-layout${!editing && !records.data?.length ? ' is-empty' : ''}`}

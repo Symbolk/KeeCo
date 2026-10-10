@@ -16,7 +16,8 @@ import {
 const root = await mkdtemp(path.join(tmpdir(), 'keeco-sandbox-acceptance-'));
 const tree = path.join(root, 'project');
 const outside = path.join(root, 'outside.txt');
-const manager = new ProjectWorkspaceManager({}, { directory: root });
+const sandboxImage = process.env.KEECO_PROJECT_SANDBOX_IMAGE || 'keeco-project-runtime:local';
+const manager = new ProjectWorkspaceManager({}, { directory: root, sandboxImage });
 const run = (argv, options = {}) =>
   manager.runCommand(tree, argv, { timeoutMs: 10_000, outputBytes: 4096, ...options });
 try {
@@ -114,7 +115,7 @@ try {
     cwd: '/workspace',
     argv: ['node', '-e', 'setInterval(()=>{},1000)'],
     env: {},
-    image: 'keeco-project-runtime:local',
+    image: sandboxImage,
     timeoutMs: 10_000
   });
   const child = spawn(abandoned.argv[0], abandoned.argv.slice(1), { stdio: 'ignore' });

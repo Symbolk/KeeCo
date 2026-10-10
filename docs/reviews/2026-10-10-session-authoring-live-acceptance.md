@@ -81,3 +81,15 @@ Agent Creator 自动补齐研究规划与报告综合两个 Skill，复用已发
 真实 `/skill-optimize` 提交出现数据库 `22P02`：0230 将 tenant_id/owner_user_id 定义为 uuid，实际身份所有者表支持早期导入的 text ID。此前独立测试使用新 UUID 账号，未覆盖这个数据形态。
 
 新增前向迁移 0231，把两个优化表中的身份引用改为 text，原 ID 内容不变，优化任务 ID 仍由 @keeco/ids 分配 UUID v7。独立 TEST 临时 schema 中验证旧 UUID 行、已占用的验证集标记不丢失；旧格式身份可以创建/读取/保存/取消任务，其他所有者不能读取，验证集不能重复消费。13 项定向测试通过，不修改已执行的 0230，也不重写账号或资源标识。
+
+迁移补充验收：完整组织身份 creator/optimizer 隔离流程通过（93 次确定性模型调用），两个优化器均验证开发/留出评测、人工确认采用、其他所有者拒绝及原会话使用；临时 schema 已清理。
+
+已提交并推送 `a8ff1f3d` 到 test，测试版本为 `independent-execution-ab7974d7ad1b`。备份数据库、配置及附件并校验 pg_dump 归档后，暂停本地 launch agent 与远端测试 API，通过标准迁移入口应用 0231，再恢复两个服务。公开健康检查、镜像源码摘要、前端资源摘要与未认证 API 的 401 均通过。本地 API 工作目录为当前工作区、Vite 工作目录为 src/client，8080 返回当前 Vite 页面。
+
+迁移后原先失败的 Skill Optimizer 输入恢复执行，无需重新发送；真实页面显示 `Skill Optimizer 调用 catalog 工具`。已发布的三个 DeepResearch Skill 均出现在优化对象列表中，但评测套件列表为空，保存设置处于禁用状态。
+
+Agent Optimizer 同样通过快捷菜单的「优化智能体 /agent-optimize · Agent Optimizer」进入原会话，显示 `Agent Optimizer 调用 catalog 工具`，已发布的 DeepResearch 资料分析助手可选；评测套件为空。两个配置卡均保留为待设置，未开始正式实验、未采用任何候选。需要补齐真实开发集/独立验证集及可信 Token 预算核验后，再进行真实优化效果与采用验收。
+
+![原会话智能体优化配置](assets/2026-10-10-live-optimizer-configurations.jpg)
+
+工具活动行的展示已由声明元数据统一，模型自由回复仍有偶发直接引用内部工具标识的情况；没有对模型正文做字符串替换。会话结束检查还可能引发重复总结，已作为后续体验问题记录，不能据此宣称四条真实全流程全部通过。

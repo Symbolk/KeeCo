@@ -35,3 +35,15 @@
 ![任务需求与发布意愿](assets/2026-10-11-authoring-review.png)
 
 ![继续优化保留草稿](assets/2026-10-11-authoring-refine.png)
+
+## 测试环境部署
+
+- 代码提交：`35c0ea74`，已推送 `origin/test`。
+- 镜像：`keeco:test-35c0ea74`；发布标识：`independent-execution-e5a57174cbfa`。
+- 备份：远端 `backups/test-35c0ea74`，数据库归档已校验；本次无迁移。切换前没有 pending/running/canceling 执行。
+- `/health/live`、`/health/ready` 正常；未登录会话和项目 API 返回 401。线上前端文件与镜像发布清单的 SHA-256 一致。
+- 在已登录的测试环境实际打开 Skill Creator 详情，验证 README → SKILL.md → 相对链接工作流程 → 返回 README，全程留在同一插件详情。
+- 本地 API 工作目录仍是当前 KeeCo 工作区；8080 返回 Vite 开发页面及就绪 API。修改 Skill 文件后进程重载验证通过。
+- 部署传输附带的 macOS 元数据曾触发源码校验拦截；清理传输附属文件后源码校验、镜像构建均通过，未跳过任何发布校验。
+
+![测试环境插件文档](assets/2026-10-11-plugin-readme-test.png)

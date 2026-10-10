@@ -113,7 +113,13 @@ export function createCreatorCandidateTests(
     ]);
     const requestDigest = creatorDigest({
       actor: input.actor,
-      candidate: input.candidate,
+      // A freeze receipt has a fresh entity ID even when its immutable content
+      // is unchanged. Idempotency belongs to the draft and snapshot, not that ID.
+      candidate: {
+        draft: input.candidate.draft,
+        digest: input.candidate.digest,
+        snapshot: input.candidate.snapshot
+      },
       examples: input.examples
     });
     return options.ledger.run(input.actor, input.operationKey, requestDigest, async (run) => {
@@ -260,7 +266,19 @@ export function createCreatorCandidateTests(
           ],
           `${index}:evaluate`
         );
-        const evaluated = verdict.parse(JSON.parse(judgment));
+        // Providers may wrap an otherwise valid JSON object in one Markdown
+        // fence. Accept that transport formatting, never extract JSON from prose.
+        const text = judgment.trim();
+        const fenced = /^```(?:json)?\s*\n([\s\S]*?)\n```$/i.exec(text);
+        let evaluated: z.infer<typeof verdict>;
+        try {
+          evaluated = verdict.parse(JSON.parse(fenced?.[1] ?? text));
+        } catch {
+          throw new CreatorError(
+            'creator_test_judgment_invalid',
+            '评测返回格式无效，未判定为通过。'
+          );
+        }
         results.push({
           input: example.input,
           output,

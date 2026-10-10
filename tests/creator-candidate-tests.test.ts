@@ -16,11 +16,16 @@ function setup() {
   const actor = { tenantId: newEntityId(), userId: newEntityId(), sessionId: newEntityId() };
   const calls: { instructions: readonly string[]; transcript: { content: string }[] }[] = [];
   const saved = new Map<string, CreatorTestEvidence>();
+  const requests = new Map<string, string>();
+  let judgment: string | undefined;
   let output = '100%';
   let pass = true;
   const test = createCreatorCandidateTests({
     ledger: {
       async run(who, operationKey, requestDigest, execute) {
+        if (requests.has(operationKey) && requests.get(operationKey) !== requestDigest)
+          throw new Error('creator_test_request_conflict');
+        requests.set(operationKey, requestDigest);
         const prior = saved.get(operationKey);
         if (prior) return prior;
         const run: CreatorTestRun = { id: newEntityId(), actor: who, operationKey, requestDigest };
@@ -35,7 +40,7 @@ function setup() {
     async model(request) {
       calls.push(request);
       if (request.auditRequestId.endsWith(':evaluate'))
-        return JSON.stringify({ passed: pass, detail: 'fixture judge' });
+        return judgment ?? JSON.stringify({ passed: pass, detail: 'fixture judge' });
       return output;
     },
     async readPublishedSkill() {
@@ -73,6 +78,9 @@ function setup() {
     calls,
     model,
     skill,
+    setJudgment(value: string) {
+      judgment = value;
+    },
     setOutput(value: string) {
       output = value;
     },
@@ -83,6 +91,43 @@ function setup() {
 }
 
 describe('private candidate execution', () => {
+  it('accepts one JSON fence and reuses evidence after refreezing unchanged content', async () => {
+    const f = setup();
+    f.setJudgment('```json\n{"passed":true,"detail":"符合预期"}\n```');
+    const input = {
+      actor: f.actor,
+      candidate: f.skill.candidate!,
+      dependencies: [],
+      examples: f.skill.examples,
+      operationKey: 'refreeze'
+    };
+    const first = await f.test(input);
+    const second = await f.test({ ...input, candidate: { ...input.candidate, id: newEntityId() } });
+    expect(second).toEqual(first);
+    expect(first.passed).toBe(true);
+    expect(f.calls).toHaveLength(2);
+    await expect(
+      f.test({ ...input, examples: [{ input: 'changed', expectation: 'changed' }] })
+    ).rejects.toThrow('creator_test_request_conflict');
+  });
+  it('fails closed on malformed judgments and permits the same content to retry', async () => {
+    const f = setup();
+    const input = {
+      actor: f.actor,
+      candidate: f.skill.candidate!,
+      dependencies: [],
+      examples: f.skill.examples,
+      operationKey: 'judge-retry'
+    };
+    f.setJudgment('I think {"passed":true,"detail":"ok"}');
+    await expect(f.test(input)).rejects.toThrow('评测返回格式无效');
+    f.setJudgment('{"passed":"true","detail":"wrong type"}');
+    await expect(f.test(input)).rejects.toThrow('评测返回格式无效');
+    f.setJudgment('{"passed":false,"detail":"未通过"}');
+    expect(
+      (await f.test({ ...input, candidate: { ...input.candidate, id: newEntityId() } })).passed
+    ).toBe(false);
+  });
   it('bounds automatic retest calls and rechecks plugin authorization before each model dispatch', async () => {
     const f = setup();
     let checks = 0;

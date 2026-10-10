@@ -9,7 +9,7 @@
 - `node scripts/acceptance/conversational-creators.mjs`：两个会话命令的完整个人库闭环；独立 Skill 创建，以及 Agent 自动创建缺失 Skill，候选执行、真人确认发布、原会话使用已发布版本。使用确定性模型协议模拟器（最多 60 次调用），实际模型网关、GraphDriver、领域发布及数据库；不能视为真实供应商生成质量验收。默认完成后自动清理独立 schema/附件/cookie/模拟服务。`--browser` 在 4323 端口保留一个待确认的 Agent 与 Skill 组合供浏览器验收，结束发送 SIGINT/SIGTERM 清理；此模式报告标注 `preparedForBrowser`，不宣称发布验证完成。
   `--split-publication` 额外覆盖仅发布配套 Skill、重复确认幂等、原会话使用该 Skill、再确认发布保留的 Agent，验证最终复用同一 Skill 修订。确定性模式还在原会话发送修改要求，实际调用 revise → test → prepare，核对 Agent 身份不变、技能不重发、正式修订包含修改后的指令；结果保存至 `.local/conversational-creators-split-publication.json`。
   `--cancel-during-test` 单独运行取消验收：暂停确定性上游的一次候选评测，通过真实会话 API 发送“取消”，验证上游连接中止、后续 Agent 测试不启动、两份草稿保留且没有发布；报告为 `.local/conversational-creators-cancellation.json`。不能与真实模型、浏览器保留或分步发布模式组合。
-  加上 `--resume-after-cancel` 继续覆盖真人恢复、原草稿 ID、取消/恢复来源审计、重新测试、全新确认、发布及同会话使用。默认确定性自动清理模式还去除创建者目录角色，验证其他账号不能发现、读取或确认其资源；完成发布后加入/退出独立测试团队，验证企业上下文不能调用个人 Creator、个人上下文不能读取团队技能、退出后团队权限失效但个人资源仍可运行。所有数据仍仅位于临时 TEST schema。
+  加上 `--resume-after-cancel` 继续覆盖真人恢复、原草稿 ID、取消/恢复来源审计、重新测试、全新确认、发布及同会话使用。默认确定性自动清理模式还去除创建者目录角色，验证其他账号不能发现、读取或确认其资源；完成发布后加入/退出独立测试团队，验证团队上下文也能使用四个会话指令、个人上下文不能读取团队技能、退出后团队权限失效但个人资源仍可运行。所有数据仍仅位于临时 TEST schema。
   添加 `--real-model deepseek/deepseek-flash` 使用已授权共享模型进行实际生成与执行，可能产生供应商费用。来源目录为单连接只读事务；仅支持无 spend cap 的共享模型，最多 36 次调用、每次 2048 输出 tokens、60 秒超时，输入只包含合成销售数据。检查后续运行 `succeeded`、预期输出和正式修订绑定，不只检查会话是否结束。此模式不能与 `--browser` 合用，结束自动清理。
 
 - `node scripts/acceptance/agent-studio-browser.mjs --verify --opensandbox-config /private/opensandbox.yaml`：在正常 Agent Runtime 中验证 OpenSandbox Docker 调试、文件读写、Python 命令和 IP 直连拒绝。模型为确定性合成工具调用，沙箱及服务端是真实实例；仅批准本轮合成 sandbox 工具调用，仍经过正式审批 API。私有 YAML 提供 `opensandbox` 配置，默认读取独立测试数据库，结束清理 schema、附件、cookie 与沙箱。
@@ -75,3 +75,5 @@ node scripts/acceptance/ocr-local.mjs --execute --report .local/ocr-local.json
 - `--optimizer-browser`：同样隔离，在 4323 留下待采用的 Agent 优化卡片供 UI 验收；报告不声称自动采用已经完成，结束 SIGINT/SIGTERM 会清理 schema、附件、cookie 所属测试环境及模拟服务。
 
 - `node scripts/acceptance/conversational-creators.mjs --creator-auto-optimize`：独立 TEST 临时 schema 内验收创建测试失败自动触发优化插件、原实体修复、技能依赖刷新、复测、真人确认发布与原会话试用。使用显式测试计数器和确定性模型替身，共 30 次调用；结束自动清理，不可与其他 Creator 模式混用。报告 `.local/conversational-creators-auto-optimization.json`。
+
+- `--organization` 可与 `--creator-auto-optimize` 或 `--optimizers` 组合，在隔离数据库内将创建者空间设为组织类型，验证四个指令的闭环不依赖空间类型。组织目录读取保留原目录角色；`tests/session-authoring-access-isolated.pg.test.ts` 独立验证无目录角色的组织成员仍可使用全部指令，以及停用账号身份、退出成员关系和停用空间的拒绝。

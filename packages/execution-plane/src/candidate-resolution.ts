@@ -33,7 +33,10 @@ export function modelPublicationResolver(
 
 export function skillPublicationResolver(
   service: SkillPublicationService,
-  authorize: (actor: { tenantId: string; userId: string }) => Promise<boolean>
+  authorize: (
+    actor: { tenantId: string; userId: string },
+    revisionDigest: string
+  ) => Promise<boolean>
 ): DependencyRevisionResolver {
   return {
     async resolveDependencyRevision(actor, dependency) {
@@ -43,7 +46,7 @@ export function skillPublicationResolver(
           'Agent dependency execution authority is unavailable.'
         );
       try {
-        if (!(await authorize(actor)))
+        if (!(await authorize(actor, dependency.revisionDigest)))
           throw new SkillError('revision_not_found', 'Skill publication is not accessible');
         const revision = await service.resolve(actor.tenantId, dependency.revisionDigest);
         return {

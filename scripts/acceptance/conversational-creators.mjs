@@ -365,11 +365,12 @@ try {
   if (registered.statusCode !== 201) throw Error('Registration failed: ' + registered.body);
   const raw = registered.headers['set-cookie'];
   const cookie = (Array.isArray(raw) ? raw[0] : raw).split(';')[0];
+  let activeContextId;
   const request = async (method, url, payload) => {
     const response = await app.inject({
       method,
       url,
-      headers: { cookie },
+      headers: { cookie, ...(activeContextId ? {'x-keeco-context':activeContextId} : {}) },
       ...(payload === undefined ? {} : { payload })
     });
     if (response.statusCode >= 300) {
@@ -397,9 +398,12 @@ try {
   const privateChecks = !keep && !realModel;
   if (privateChecks) {
     const owner = await request('GET', '/api/v1/me');
-    // Prove personal creation does not rely on bootstrap directory roles.
-    await pool.query('DELETE FROM identity_user_roles WHERE user_id=$1', [owner.id]);
-    await pool.query("UPDATE identity_users SET roles='[]'::jsonb WHERE id=$1", [owner.id]);
+    // Personal catalogs are owner-authorized. Organization catalog reads retain
+    // their directory roles; role-free command access has its own isolated test.
+    if (!process.argv.includes('--organization')) {
+      await pool.query('DELETE FROM identity_user_roles WHERE user_id=$1', [owner.id]);
+      await pool.query("UPDATE identity_users SET roles='[]'::jsonb WHERE id=$1", [owner.id]);
+    }
     const peer = await app.inject({
       method: 'POST',
       url: '/api/v1/auth/register',
@@ -408,6 +412,11 @@ try {
     if (peer.statusCode !== 201) throw Error('Peer registration failed');
     const rawPeer = peer.headers['set-cookie'];
     peerCookie = (Array.isArray(rawPeer) ? rawPeer[0] : rawPeer).split(';')[0];
+  }
+  if (process.argv.includes('--organization')) {
+    const owner = await request('GET', '/api/v1/me');
+    activeContextId = owner.id;
+    await pool.query("UPDATE identity_tenants SET kind='organization' WHERE id=$1", [owner.tenantId]);
   }
   const peerDenied = async (url, payload) => {
     const response = await app.inject({
@@ -882,7 +891,7 @@ try {
     );
     const personalRead = await app.inject({
       url: `/api/v1/skill/detail?id=${teamSkill.id}`,
-      headers: { cookie }
+      headers: { cookie, ...(activeContextId ? {'x-keeco-context':activeContextId} : {}) }
     });
     if (![403, 404].includes(personalRead.statusCode))
       throw Error('Personal context bypassed team resource scope');
@@ -891,10 +900,10 @@ try {
       headers: { cookie, 'x-keeco-context': membership.contextId }
     });
     if (
-      teamCommands.statusCode !== 409 ||
-      teamCommands.json().error?.code !== 'creator_personal_space_required'
+      teamCommands.statusCode !== 200 ||
+      teamCommands.json().commands.length !== 4
     )
-      throw Error('Personal Creator was exposed in enterprise context');
+      throw Error('Session authoring commands are unavailable in a team context');
     for (const entry of completed.artifacts) {
       await request(
         'GET',
@@ -927,7 +936,7 @@ try {
     if (afterLeave.status !== 'succeeded' || !/100\s*[%％]/.test(afterLeave.output ?? ''))
       throw Error('Personal Creator publication was unusable after leaving a team');
     teamBoundary = {
-      enterpriseCreatorRejected: true,
+      teamCommandsAvailable: true,
       personalCannotReadTeamSkill: true,
       departedMembershipRejected: true,
       personalUseAfterLeave: true

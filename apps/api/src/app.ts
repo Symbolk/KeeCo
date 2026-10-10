@@ -5647,7 +5647,7 @@ async function buildAppCore(
           registry: creatorRegistry,
           additionalCommands: () => optimizationRegistry.list().map(s => ({id:s.command,command:`/${s.command}`,name:s.title,nameZh:s.title,nameEn:s.titleEn ?? s.command,description:s.description})),
           service: creatorServices.service,
-          authorizeCommands: creatorServices.authorizePersonal,
+          authorizeCommands: creatorServices.authorizeActor,
           hasOtherInteraction: creatorServices.hasOtherInteraction,
           resolveActor: sessionResolveActor
         });

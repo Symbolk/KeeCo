@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { AccountParticipationService } from '@keeco/identity';
+import { canUseSessionAuthoring } from './session-authoring-access.js';
 import { PgSessionStore } from '@keeco/session';
 import { newEntityId } from '@keeco/ids';
 import {
@@ -104,8 +104,7 @@ export function createPersonalOptimizationServices(options: {
   ako?: AkoService;
 }) {
   const { pool, skills, registry } = options;
-  const participation = new AccountParticipationService(pool),
-    sessions = new PgSessionStore(pool);
+  const sessions = new PgSessionStore(pool);
   const agentStore = new PgAgentPlatformStore(pool),
     agents = new AgentAuthoringService(agentStore),
     lifecycle = new AgentLifecycleService(agentStore);
@@ -128,12 +127,12 @@ export function createPersonalOptimizationServices(options: {
         }
       }
     });
-  const authorizePersonal = async (actor: { tenantId: string; userId: string }) => {
-    if (!(await participation.ownsPersonalSpace(actor)))
-      throw new OptimizationError('optimization_personal_space_required');
+  const authorizeActor = async (actor: { tenantId: string; userId: string }) => {
+    if (!(await canUseSessionAuthoring(pool, actor)))
+      throw new OptimizationError('optimization_unauthorized');
   };
   const authorize = async (actor: OptimizationActor) => {
-    await authorizePersonal(actor);
+    await authorizeActor(actor);
     const session = await sessions.getSession(actor, actor.sessionId);
     const members = session ? await sessions.listMemberships(actor, actor.sessionId) : [];
     if (
@@ -158,13 +157,16 @@ export function createPersonalOptimizationServices(options: {
   const author = async (
     actor: { tenantId: string; userId: string },
     agent: { createdBy: string }
-  ) => agent.createdBy === actor.userId && (await participation.ownsPersonalSpace(actor));
+  ) => agent.createdBy === actor.userId && (await canUseSessionAuthoring(pool, actor));
   const build = new NativeAgentBuildService(agentStore, author);
   const configurations = new CandidateConfigurationService(agentStore, {
     models: modelPublicationResolver(models),
-    dependencies: skillPublicationResolver(publications, (actor) =>
-      participation.ownsPersonalSpace(actor)
-    )
+    dependencies: skillPublicationResolver(publications, async (actor, revisionDigest) => {
+      if (!(await canUseSessionAuthoring(pool, actor))) return false;
+      const publication = await publications.resolve(actor.tenantId, revisionDigest);
+      const skill = await skills.getSkill(actor.tenantId, { id: publication.skillId });
+      return skill.createdBy === actor.userId && skill.status === 'active';
+    })
   });
   const admission = new AgentAdmissionService(
     agentStore,
@@ -205,6 +207,9 @@ export function createPersonalOptimizationServices(options: {
       throw new OptimizationError('optimization_model_changed');
     for (const p of (base.snapshot['skills'] ?? []) as { revisionDigest: string; text: string }[]) {
       const pub = await publications.resolve(actor.tenantId, p.revisionDigest);
+      const dependency = await skills.getSkill(actor.tenantId, { id: pub.skillId });
+      if (dependency.createdBy !== actor.userId || dependency.status !== 'active')
+        throw new OptimizationError('optimization_dependency_unavailable');
       if ((await skills.readInstruction(actor.tenantId, pub.revisionId)).text !== p.text)
         throw new OptimizationError('optimization_dependency_changed');
     }
@@ -255,7 +260,7 @@ export function createPersonalOptimizationServices(options: {
         allowGraph: true
       });
       if (installed.release.audience !== 'personal')
-        throw new OptimizationError('optimization_personal_space_required');
+        throw new OptimizationError('optimization_personal_resource_required');
       const spec = authored(installed.revision.canonicalSpec);
       const draft = await agents.getDraft(actor.tenantId, id);
       if (canonicalizeSpec(authored(draft.spec)).digest !== canonicalizeSpec(spec).digest)
@@ -274,6 +279,9 @@ export function createPersonalOptimizationServices(options: {
           .filter((p) => p.kind === 'skill')
           .map(async (p) => {
             const pub = await publications.resolve(actor.tenantId, p.revisionDigest);
+            const dependency = await skills.getSkill(actor.tenantId, { id: pub.skillId });
+            if (dependency.createdBy !== actor.userId || dependency.status !== 'active')
+              throw new OptimizationError('optimization_dependency_unavailable');
             return {
               revisionDigest: p.revisionDigest,
               text: (await skills.readInstruction(actor.tenantId, pub.revisionId)).text
@@ -576,7 +584,7 @@ export function createPersonalOptimizationServices(options: {
     service,
     registry,
     authorize,
-    authorizePersonal,
+    authorizeActor,
     ports,
     async catalog(actor: OptimizationActor) {
       await authorize(actor);
@@ -619,7 +627,7 @@ export function createPersonalOptimizationServices(options: {
         const strategy = registry.resolve(kind);
         const actor = actorOf(principal, sessionId ?? '');
         if (sessionId) await authorize(actor);
-        else await authorizePersonal(actor);
+        else await authorizeActor(actor);
         return {
           type: 'optimization',
           kind,

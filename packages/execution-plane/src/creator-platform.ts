@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import type { OptimizationRegistry } from '@keeco/optimization-runtime';
-import { AccountParticipationService } from '@keeco/identity';
+import { canUseSessionAuthoring } from './session-authoring-access.js';
 import { PgSessionStore } from '@keeco/session';
 import {
   PgCreatorStore,
@@ -57,7 +57,6 @@ export function createPersonalCreatorServices(options: {
   optimizers?: OptimizationRegistry;
 }) {
   const { pool, skills } = options;
-  const participation = new AccountParticipationService(pool);
   const sessions = new PgSessionStore(pool);
   const agentsStore = new PgAgentPlatformStore(pool);
   const agents = new AgentAuthoringService(agentsStore);
@@ -68,18 +67,15 @@ export function createPersonalCreatorServices(options: {
     new PgModelPublicationRevisionStore(pool)
   );
   const publications = new SkillPublicationService(skills, new PgSkillPublicationStore(pool));
-  const authorizePersonal = async (actor: { tenantId: string; userId: string }) => {
-    if (!(await participation.ownsPersonalSpace(actor)))
-      throw new CreatorError(
-        'creator_personal_space_required',
-        '请在个人空间创建；企业资料不会自动转入个人库。'
-      );
+  const authorizeActor = async (actor: { tenantId: string; userId: string }) => {
+    if (!(await canUseSessionAuthoring(pool, actor)))
+      throw new CreatorError('creator_unauthorized', '当前账号或工作身份不可用，请重新登录。');
   };
   const authorize = async (
     actor: CreatorActor,
     operation: 'read' | 'create' | 'test' | 'publish' = 'create'
   ) => {
-    await authorizePersonal(actor);
+    await authorizeActor(actor);
     const session = await sessions.getSession(actor, actor.sessionId);
     const members = session ? await sessions.listMemberships(actor, actor.sessionId) : [];
     if (
@@ -132,7 +128,8 @@ export function createPersonalCreatorServices(options: {
     await authorize(actor);
     const pin = await publications.resolve(actor.tenantId, revisionDigest);
     const skill = await skills.getSkill(actor.tenantId, { id: pin.skillId });
-    if (skill.status !== 'active') throw new CreatorError('creator_skill_unavailable');
+    if (skill.status !== 'active' || skill.createdBy !== actor.userId)
+      throw new CreatorError('creator_skill_unavailable');
     return (await skills.readInstruction(actor.tenantId, pin.revisionId)).text;
   };
   const callModel: CreatorCandidateTestOptions['model'] = async (input) => {
@@ -187,12 +184,15 @@ export function createPersonalCreatorServices(options: {
   const author = async (
     actor: { tenantId: string; userId: string },
     agent: { createdBy: string }
-  ) => agent.createdBy === actor.userId && (await participation.ownsPersonalSpace(actor));
+  ) => agent.createdBy === actor.userId && (await canUseSessionAuthoring(pool, actor));
   const configurations = new CandidateConfigurationService(agentsStore, {
     models: modelPublicationResolver(models),
-    dependencies: skillPublicationResolver(publications, (actor) =>
-      participation.ownsPersonalSpace(actor)
-    )
+    dependencies: skillPublicationResolver(publications, async (actor, revisionDigest) => {
+      if (!(await canUseSessionAuthoring(pool, actor))) return false;
+      const publication = await publications.resolve(actor.tenantId, revisionDigest);
+      const skill = await skills.getSkill(actor.tenantId, { id: publication.skillId });
+      return skill.createdBy === actor.userId && skill.status === 'active';
+    })
   });
   const agentOptions: CreatorAgentDomainOptions = {
     agents,
@@ -348,7 +348,7 @@ export function createPersonalCreatorServices(options: {
   });
   return {
     service,
-    authorizePersonal,
+    authorizeActor,
     commands: {
       async resolve(
         principal: import('@keeco/agent-runtime').ExecutionPrincipal,
@@ -364,7 +364,7 @@ export function createPersonalCreatorServices(options: {
           sessionId: sessionId ?? ''
         };
         if (sessionId) await authorize(actor);
-        else await authorizePersonal(actor);
+        else await authorizeActor(actor);
         return binding;
       },
       async accept(
@@ -408,7 +408,7 @@ export function createPersonalCreatorServices(options: {
       } catch (error) {
         if (
           error instanceof CreatorError &&
-          ['creator_personal_space_required', 'creator_not_found'].includes(error.code)
+          ['creator_unauthorized', 'creator_not_found'].includes(error.code)
         )
           return [];
         throw error;
@@ -461,7 +461,8 @@ export function createPersonalCreatorServices(options: {
         }
       }
       const inventory = (await skills.listSkills(actor.tenantId)).filter(
-        (skill) => skill.status === 'active' && skill.latestRevisionId
+        (skill) =>
+          skill.createdBy === actor.userId && skill.status === 'active' && skill.latestRevisionId
       );
       return {
         scope: 'personal',

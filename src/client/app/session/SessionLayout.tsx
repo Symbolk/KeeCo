@@ -7,8 +7,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { MessageSquare, PanelLeft, Plus, Search } from 'lucide-react';
-import { useAuth } from '@tlaic/shared/auth';
+import { ChevronDown, ChevronRight, PanelLeft, Plus, Search } from 'lucide-react';
+import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
+import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
+import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import { listSessions } from './sessionApi';
 import { ProjectNavigation, type ProjectDisplayMode } from './ProjectNavigation';
@@ -34,6 +36,26 @@ export default function SessionLayout() {
   const { style, compact } = useDesktopStyle();
   const mobile = compact || style === 'ios' || style === 'android';
   const { user, status } = useAuth();
+  const { requestLogin } = useAuthChallenge();
+  const [searchOpen, setSearchOpen] = useState(false);
+  const desktopWindow = useDesktopWindow();
+  useEffect(() => {
+    if (desktopWindow?.foreground === false) return;
+    const shortcut = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.isComposing ||
+        (event.target instanceof Element && event.target.closest('[role="dialog"]'))
+      )
+        return;
+      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    document.addEventListener('keydown', shortcut, true);
+    return () => document.removeEventListener('keydown', shortcut, true);
+  }, [desktopWindow?.foreground]);
   const activeId = location.pathname.startsWith('/session/')
     ? location.pathname.split('/')[2]
     : null;
@@ -57,7 +79,7 @@ export default function SessionLayout() {
     document.addEventListener('keydown', dismiss);
     return () => document.removeEventListener('keydown', dismiss);
   }, [mobile, historyOpen]);
-  const [search, setSearch] = useState('');
+  const [historyCollapsed, setHistoryCollapsed] = useState(false);
   const [displayMode, setDisplayMode] = useState<ProjectDisplayMode>('project');
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -68,7 +90,7 @@ export default function SessionLayout() {
   useEffect(() => {
     setSessions([]);
     setError(undefined);
-    setSearch('');
+    setSearchOpen(false);
   }, [identity]);
 
   useEffect(() => {
@@ -119,13 +141,9 @@ export default function SessionLayout() {
   const visible = useMemo(
     () =>
       loadedIdentity === identity
-        ? sessions.filter(
-            (entry) =>
-              (displayMode === 'recent' || !!search || !entry.projectId) &&
-              entry.title.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
-          )
+        ? sessions.filter((entry) => displayMode === 'recent' || !entry.projectId)
         : [],
-    [sessions, search, identity, loadedIdentity, displayMode]
+    [sessions, identity, loadedIdentity, displayMode]
   );
   const groups = useMemo(() => {
     const today = new Date();
@@ -169,15 +187,26 @@ export default function SessionLayout() {
       )}
       <nav className="sess-history" aria-label="会话历史" hidden={!historyOpen}>
         <div className="sess-history-tools">
-          <label className="sess-history-search">
-            <Search size={14} aria-hidden />
-            <input
-              aria-label="搜索会话历史"
-              placeholder="搜索会话"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-            />
-          </label>
+          <Link
+            to="/session"
+            className="sess-new-session"
+            onClick={() => {
+              if (mobile) setHistoryOpen(false);
+            }}
+          >
+            <Plus size={15} />
+            新会话
+          </Link>
+          <button
+            type="button"
+            className="sess-icon-button"
+            aria-label="搜索会话"
+            aria-haspopup="dialog"
+            aria-expanded={searchOpen}
+            onClick={() => setSearchOpen(true)}
+          >
+            <Search size={16} aria-hidden />
+          </button>
           <button
             type="button"
             className="sess-icon-button"
@@ -187,23 +216,13 @@ export default function SessionLayout() {
             <PanelLeft size={16} />
           </button>
         </div>
-        <Link
-          to="/session"
-          className="sess-new-session"
-          onClick={() => {
-            if (mobile) setHistoryOpen(false);
-          }}
-        >
-          <Plus size={15} />
-          新会话
-        </Link>
         <div className="sess-history-scroll">
           {status === 'authenticated' ? (
             <PinnedSessions
               key={`pins:${identity}`}
               activeId={activeId}
               reload={reload}
-              search={search}
+              search=""
               onOpen={() => {
                 if (mobile) setHistoryOpen(false);
               }}
@@ -219,7 +238,6 @@ export default function SessionLayout() {
                   : sessions.find((session) => session.id === activeId)?.projectId
               }
               knownSessions={sessions}
-              search={search}
               reload={reload}
               onModeChange={setDisplayMode}
               beforeNavigate={() => navigationGuard.current?.() ?? true}
@@ -245,57 +263,80 @@ export default function SessionLayout() {
               </button>
             </p>
           ) : null}
-          {groups.length ? (
-            <div className="sess-project-heading">
-              <h2>
-                {search ? '会话搜索结果' : displayMode === 'recent' ? '最近会话' : '未归入项目'}
-              </h2>
-            </div>
-          ) : null}
-          {groups.map(([label, entries]) => (
-            <section className="sess-history-group" key={label}>
-              <h2>{label}</h2>
-              <ul>
-                {entries.map((entry) => (
-                  <li key={entry.id}>
-                    <SessionProjectMenu session={entry}>
-                      <Link
-                        draggable={false}
-                        to={`/session/${encodeURIComponent(entry.id)}`}
-                        className="sess-history-entry"
-                        aria-current={entry.id === activeId ? 'page' : undefined}
-                        title={entry.title || '未命名会话'}
-                        onClick={() => {
-                          if (mobile) setHistoryOpen(false);
-                        }}
-                      >
-                        <MessageSquare size={14} aria-hidden />
-                        <span>{entry.title || '未命名会话'}</span>
-                        {entry.lifecycle === 'archived' ? <small>归档</small> : null}
-                      </Link>
-                    </SessionProjectMenu>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ))}
-          {cursor ? (
-            <button
-              type="button"
-              className="sess-text-button"
-              disabled={loading}
-              onClick={() => void loadMore()}
-            >
-              {loading ? '读取中…' : search ? '加载更多会话继续搜索' : '显示更多会话'}
-            </button>
-          ) : null}
-          {!loading && !error && !visible.length ? (
-            <p className="sess-muted">
-              {search ? '当前已加载记录中没有匹配会话' : '暂无未归入项目的会话'}
-            </p>
-          ) : null}
+          <div className="sess-project-heading">
+            <h2>
+              <button
+                type="button"
+                className="sess-section-toggle"
+                aria-expanded={!historyCollapsed}
+                aria-controls="session-history-list"
+                onClick={() => setHistoryCollapsed((value) => !value)}
+              >
+                {displayMode === 'recent' ? '最近会话' : '未归入项目'}
+                {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+              </button>
+            </h2>
+          </div>
+          <div id="session-history-list" hidden={historyCollapsed}>
+            {groups.map(([label, entries]) => (
+              <section className="sess-history-group" key={label}>
+                <h2>{label}</h2>
+                <ul>
+                  {entries.map((entry) => (
+                    <li key={entry.id}>
+                      <SessionProjectMenu session={entry}>
+                        <Link
+                          draggable={false}
+                          to={`/session/${encodeURIComponent(entry.id)}`}
+                          className="sess-history-entry"
+                          aria-current={entry.id === activeId ? 'page' : undefined}
+                          title={entry.title || '未命名会话'}
+                          onClick={() => {
+                            if (mobile) setHistoryOpen(false);
+                          }}
+                        >
+                          <span>{entry.title || '未命名会话'}</span>
+                          {entry.lifecycle === 'archived' ? <small>归档</small> : null}
+                        </Link>
+                      </SessionProjectMenu>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            ))}
+            {cursor ? (
+              <button
+                type="button"
+                className="sess-text-button"
+                disabled={loading}
+                onClick={() => void loadMore()}
+              >
+                {loading ? '读取中…' : '显示更多会话'}
+              </button>
+            ) : null}
+            {!loading && !error && !visible.length ? (
+              <p className="sess-muted">
+                {displayMode === 'recent' ? '暂无会话' : '暂无未归入项目的会话'}
+              </p>
+            ) : null}
+          </div>
         </div>
       </nav>
+      <WorkspaceSearch
+        open={searchOpen}
+        signedIn={status === 'authenticated'}
+        initialCategory="sessions"
+        onClose={() => setSearchOpen(false)}
+        onLogin={() => {
+          setSearchOpen(false);
+          requestLogin('manual');
+        }}
+        beforeNavigate={() => {
+          if (navigationGuard.current && !navigationGuard.current()) return false;
+          if (mobile) setHistoryOpen(false);
+          return true;
+        }}
+      />
       <main key={identity} className="sess-main" inert={mobile && historyOpen ? true : undefined}>
         <Outlet
           context={

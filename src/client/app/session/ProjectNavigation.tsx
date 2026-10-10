@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Folder,
   GripVertical,
-  MessageSquare,
   MoreHorizontal,
   Pin,
   Plus,
@@ -36,12 +35,14 @@ interface NavigationPreferences {
   order: string[];
   pinned: string[];
   collapsed: string[];
+  sectionCollapsed?: boolean;
 }
 function readPreferences(key: string): NavigationPreferences {
   try {
     const raw = JSON.parse(localStorage.getItem(key) ?? '{}');
     return {
       mode: raw.mode === 'recent' ? 'recent' : 'project',
+      sectionCollapsed: raw.sectionCollapsed === true,
       sort: raw.sort === 'manual' ? 'manual' : raw.sort === 'name' ? 'name' : 'activity',
       order: Array.isArray(raw.order)
         ? ([
@@ -93,12 +94,6 @@ export function ProjectNavigation({
   const navigate = useNavigate();
   const location = useLocation();
   const currentProject = activeProjectId || new URLSearchParams(location.search).get('project');
-  useEffect(() => {
-    const moved = (event: Event) =>
-      setNotice({ error: false, text: (event as CustomEvent<{ text: string }>).detail.text });
-    window.addEventListener('keeco-session-project-moved', moved);
-    return () => window.removeEventListener('keeco-session-project-moved', moved);
-  }, []);
   useEffect(() => {
     onModeChange?.(preferences.mode);
   }, [preferences.mode, onModeChange]);
@@ -222,7 +217,22 @@ export function ProjectNavigation({
       ) : null}
       <section className="sess-project-nav" aria-label="项目">
         <div className="sess-project-heading">
-          <h2>项目</h2>
+          <h2>
+            <button
+              type="button"
+              className="sess-section-toggle"
+              aria-expanded={!preferences.sectionCollapsed || !!search}
+              aria-controls="session-project-list"
+              onClick={() => change({ sectionCollapsed: !preferences.sectionCollapsed })}
+            >
+              项目
+              {preferences.sectionCollapsed && !search ? (
+                <ChevronRight size={13} />
+              ) : (
+                <ChevronDown size={13} />
+              )}
+            </button>
+          </h2>
           <div className="sess-project-row-actions">
             <Dropdown
               trigger={['click']}
@@ -290,89 +300,93 @@ export function ProjectNavigation({
             </button>
           </div>
         </div>
-        {notice ? (
+        {notice?.error ? (
           <p className="sess-muted sess-project-empty" role={notice.error ? 'alert' : 'status'}>
             {notice.text}
           </p>
         ) : null}
-        {catalog.loading ? (
-          <p className="sess-muted sess-project-empty" role="status">
-            读取项目…
-          </p>
-        ) : null}
-        {!catalog.loading && !catalog.available && !catalog.error ? (
-          <p className="sess-muted sess-project-empty" role="status">
-            {catalog.unavailableReason === 'identity_unavailable'
-              ? '暂时无法验证项目权限，请检查登录状态。'
-              : '项目服务暂不可用，请重试。'}
-            <button className="sess-text-button" onClick={catalog.retry}>
-              重试
-            </button>
-          </p>
-        ) : null}
-        {catalog.error ? (
-          <p role="alert" className="sess-muted">
-            {catalog.error}
-            <button className="sess-text-button" onClick={catalog.retry}>
-              重试
-            </button>
-          </p>
-        ) : null}
-        {visible.map((project, index) => (
-          <ProjectTreeRow
-            key={project.id}
-            project={project}
-            identity={identity}
-            movingSession={movingSession}
-            onDropSession={(id) => void dropSession(id, project)}
-            onReorder={(id, after) => reorder(id, project.id, after)}
-            onMoveUp={
-              index > 0 ? () => reorder(project.id, visible[index - 1]!.id, false) : undefined
-            }
-            onMoveDown={
-              index < visible.length - 1
-                ? () => reorder(project.id, visible[index + 1]!.id, true)
-                : undefined
-            }
-            activeId={activeId}
-            selected={!activeId && currentProject === project.id}
-            expanded={preferences.mode === 'project' && !preferences.collapsed.includes(project.id)}
-            onToggle={() =>
-              change({
-                collapsed: preferences.collapsed.includes(project.id)
-                  ? preferences.collapsed.filter((id) => id !== project.id)
-                  : [...preferences.collapsed, project.id]
-              })
-            }
-            pinned={preferences.pinned.includes(project.id)}
-            onPin={() =>
-              change({
-                pinned: preferences.pinned.includes(project.id)
-                  ? preferences.pinned.filter((id) => id !== project.id)
-                  : [...preferences.pinned, project.id]
-              })
-            }
-            onOpen={onOpen}
-            beforeNavigate={beforeNavigate}
-            reload={reload + catalog.revision}
-            search={search}
-          />
-        ))}
-        {!catalog.loading && catalog.available && !projects.length && !catalog.error ? (
-          <p className="sess-muted sess-project-empty">
-            {search ? '没有匹配的项目' : '将相关会话与资料整理到项目中。'}
-            {!search ? (
-              <button className="sess-text-button" onClick={() => setCreating(true)}>
-                创建第一个项目
+        <div id="session-project-list" hidden={preferences.sectionCollapsed && !search}>
+          {catalog.loading ? (
+            <p className="sess-muted sess-project-empty" role="status">
+              读取项目…
+            </p>
+          ) : null}
+          {!catalog.loading && !catalog.available && !catalog.error ? (
+            <p className="sess-muted sess-project-empty" role="status">
+              {catalog.unavailableReason === 'identity_unavailable'
+                ? '暂时无法验证项目权限，请检查登录状态。'
+                : '项目服务暂不可用，请重试。'}
+              <button className="sess-text-button" onClick={catalog.retry}>
+                重试
               </button>
-            ) : null}
-          </p>
-        ) : null}
-        {!search && projects.length > limit ? (
-          <button className="sess-text-button" onClick={() => setLimit((value) => value + 8)}>
-            显示更多项目
-          </button>
-        ) : null}
+            </p>
+          ) : null}
+          {catalog.error ? (
+            <p role="alert" className="sess-muted">
+              {catalog.error}
+              <button className="sess-text-button" onClick={catalog.retry}>
+                重试
+              </button>
+            </p>
+          ) : null}
+          {visible.map((project, index) => (
+            <ProjectTreeRow
+              key={project.id}
+              project={project}
+              identity={identity}
+              movingSession={movingSession}
+              onDropSession={(id) => void dropSession(id, project)}
+              onReorder={(id, after) => reorder(id, project.id, after)}
+              onMoveUp={
+                index > 0 ? () => reorder(project.id, visible[index - 1]!.id, false) : undefined
+              }
+              onMoveDown={
+                index < visible.length - 1
+                  ? () => reorder(project.id, visible[index + 1]!.id, true)
+                  : undefined
+              }
+              activeId={activeId}
+              selected={!activeId && currentProject === project.id}
+              expanded={
+                preferences.mode === 'project' && !preferences.collapsed.includes(project.id)
+              }
+              onToggle={() =>
+                change({
+                  collapsed: preferences.collapsed.includes(project.id)
+                    ? preferences.collapsed.filter((id) => id !== project.id)
+                    : [...preferences.collapsed, project.id]
+                })
+              }
+              pinned={preferences.pinned.includes(project.id)}
+              onPin={() =>
+                change({
+                  pinned: preferences.pinned.includes(project.id)
+                    ? preferences.pinned.filter((id) => id !== project.id)
+                    : [...preferences.pinned, project.id]
+                })
+              }
+              onOpen={onOpen}
+              beforeNavigate={beforeNavigate}
+              reload={reload + catalog.revision}
+              search={search}
+            />
+          ))}
+          {!catalog.loading && catalog.available && !projects.length && !catalog.error ? (
+            <p className="sess-muted sess-project-empty">
+              {search ? '没有匹配的项目' : '将相关会话与资料整理到项目中。'}
+              {!search ? (
+                <button className="sess-text-button" onClick={() => setCreating(true)}>
+                  创建第一个项目
+                </button>
+              ) : null}
+            </p>
+          ) : null}
+          {!search && projects.length > limit ? (
+            <button className="sess-text-button" onClick={() => setLimit((value) => value + 8)}>
+              显示更多项目
+            </button>
+          ) : null}
+        </div>
         <CreateProjectDialog
           open={creating}
           onClose={() => setCreating(false)}
@@ -636,7 +650,6 @@ function ProjectTreeRow({
                 aria-current={session.id === activeId ? 'page' : undefined}
                 title={session.title || '未命名会话'}
               >
-                <MessageSquare size={13} />
                 <span>{session.title || '未命名会话'}</span>
               </Link>
             </SessionProjectMenu>

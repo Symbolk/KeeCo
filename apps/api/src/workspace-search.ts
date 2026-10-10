@@ -126,11 +126,16 @@ const sources: SearchSource[] = [
     category: 'sessions',
     sql: `
       SELECT s.id, 'session'::text AS kind, s.title,
-        COALESCE(m.content, '') AS excerpt, '会话'::text AS location, s.updated_at,
-        CASE WHEN strpos(lower(s.title), $3)>0 THEN 'title' ELSE 'content' END AS matched_field
+        COALESCE(m.content, '') AS excerpt,
+        COALESCE(p.name, CASE WHEN ps.project_id IS NULL THEN '未归入项目' ELSE '会话' END) AS location,
+        s.updated_at,
+        CASE WHEN strpos(lower(s.title), $3)>0 OR strpos(lower(COALESCE(p.name,'')), $3)>0
+          THEN 'title' ELSE 'content' END AS matched_field
       FROM sessions s
       JOIN session_memberships member ON member.session_id=s.id AND member.tenant_id=s.tenant_id
         AND member.principal_type='human' AND member.principal_id=$2 AND member.status='active'
+      LEFT JOIN project_sessions ps ON ps.session_id=s.id AND ps.tenant_id=s.tenant_id
+      LEFT JOIN projects p ON p.id=ps.project_id AND p.tenant_id=s.tenant_id AND p.owner_user_id=$2
       LEFT JOIN LATERAL (
         SELECT left(e.payload->>'text', 180) AS content FROM session_events e
         WHERE e.session_id=s.id AND $3<>'' AND strpos(lower(e.payload->>'text'), $3)>0
@@ -143,7 +148,7 @@ const sources: SearchSource[] = [
         ORDER BY e.seq DESC LIMIT 1
       ) m ON true
       WHERE s.tenant_id=$1 AND s.lifecycle<>'tombstoned'
-        AND ($3='' OR strpos(lower(s.title), $3)>0 OR m.content IS NOT NULL)
+        AND ($3='' OR strpos(lower(s.title), $3)>0 OR strpos(lower(COALESCE(p.name,'')), $3)>0 OR m.content IS NOT NULL)
       ORDER BY s.updated_at DESC, s.id LIMIT $4 OFFSET $5`
   },
   {

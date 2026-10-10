@@ -74,9 +74,26 @@ it('drops a session into a project with a fresh revision without touching its dr
   )!;
   fireEvent.drop(row, { dataTransfer: transfer(SESSION_DRAG_TYPE, 'old') });
   await waitFor(() => expect(api.assign).toHaveBeenCalledWith('old', 'a', 12));
-  await screen.findByText('会话已归入「项目a」');
+  expect(screen.queryByText('会话已归入「项目a」')).toBeNull();
   expect(loadSessionDraft('owner', 'session:old')).toBe('未发送的内容');
   expect(loadSessionAttachmentRefs('owner', 'session:old')).toEqual(refs);
+});
+it('collapses the project section and reveals matches during search', async () => {
+  const view = nav();
+  await screen.findByRole('link', { name: '项目a' });
+  const toggle = screen.getByRole('button', { name: '项目' });
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('link', { name: '项目a' })).toBeNull();
+  fireEvent.click(toggle);
+  expect(screen.getByRole('link', { name: '项目a' })).toBeTruthy();
+  fireEvent.click(toggle);
+  view.rerender(
+    <MemoryRouter>
+      <ProjectNavigation onOpen={() => {}} search="项目a" />
+    </MemoryRouter>
+  );
+  expect(screen.getByRole('link', { name: '项目a' })).toBeTruthy();
 });
 it('ignores files and another account’s drag and explains rejected assignments', async () => {
   api.assign.mockRejectedValue(new Error('当前任务未结束'));

@@ -113,7 +113,7 @@ export function CreateProjectDialog({
       okText={useImmediately ? '创建并使用' : '创建项目'}
       cancelText="取消"
       confirmLoading={busy}
-      okButtonProps={{ disabled: !name.trim() }}
+      okButtonProps={{ disabled: !name.trim(), type: 'text', className: 'sess-project-submit' }}
     >
       <div className="sess-project-form">
         <label>

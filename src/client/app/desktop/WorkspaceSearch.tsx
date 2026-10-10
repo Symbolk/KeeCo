@@ -1,9 +1,20 @@
 import { applicationCatalog } from '../../shared/applications/catalog';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, Search, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { Modal } from 'antd';
+import {
+  BookOpen,
+  FileText,
+  LayoutGrid,
+  Search,
+  Sparkles,
+  SquarePen,
+  Target,
+  X
+} from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { apiCommand } from '@tlaic/shared/api';
 import { useAuth } from '@tlaic/shared/auth';
+import { useEditableInputValue } from '../../shared/ui/useEditableInputValue';
 import { desktopApplications } from '../workspace/applications';
 import { accessibleEntryLocation } from '../../shared/menu/preferences';
 import { visibleManagementApplications } from '../../shared/menu/visibility';
@@ -23,60 +34,92 @@ type Result = {
   matchedField: 'title' | 'content';
 };
 type Response = { items: Result[]; unavailable: Exclude<Category, 'all'>[]; hasMore: boolean };
-
 const categories: { id: Category; label: string }[] = [
   { id: 'all', label: '全部' },
+  { id: 'sessions', label: '会话' },
   { id: 'files', label: applicationCatalog.files.name },
   { id: 'knowledge', label: applicationCatalog.knowledge.name },
-  { id: 'sessions', label: '会话' },
   { id: 'matters', label: applicationCatalog.matters.name },
   { id: 'memory', label: applicationCatalog.memory.name },
   { id: 'capabilities', label: '能力' },
   { id: 'other', label: '其他' }
 ];
 const categoryName = Object.fromEntries(categories.map(({ id, label }) => [id, label]));
-
-export function WorkspaceSearch({
-  open,
-  signedIn,
-  onClose,
-  onLogin,
-  onAsk
-}: {
+const icons = {
+  sessions: null,
+  files: FileText,
+  knowledge: BookOpen,
+  matters: Target,
+  memory: Sparkles,
+  capabilities: Sparkles,
+  other: LayoutGrid
+};
+interface SearchProps {
   open: boolean;
   signedIn: boolean;
   onClose: () => void;
   onLogin: () => void;
-  onAsk: (query: string) => void;
-}) {
+  onAsk?: (query: string) => void;
+  initialCategory?: Category;
+  beforeNavigate?: () => boolean;
+}
+
+export function WorkspaceSearch(props: SearchProps) {
+  const { user } = useAuth();
+  // Remount for each opening or identity so a previous account's results never flash.
+  if (!props.open) return null;
+  return (
+    <WorkspaceSearchPanel
+      key={`${user?.tenantId}:${user?.id}:${props.initialCategory}`}
+      {...props}
+    />
+  );
+}
+
+function WorkspaceSearchPanel({
+  signedIn,
+  onClose,
+  onLogin,
+  onAsk,
+  initialCategory = 'all',
+  beforeNavigate
+}: SearchProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const input = useRef<HTMLInputElement>(null);
+  const returnFocus = useRef(
+    document.activeElement instanceof HTMLElement ? document.activeElement : null
+  );
+  const listId = useId();
   const [query, setQuery] = useState('');
-  const [category, setCategory] = useState<Category>('all');
+  const [category, setCategory] = useState<Category>(initialCategory);
   const [response, setResponse] = useState<Response>({
     items: [],
     unavailable: [],
     hasMore: false
   });
   const [offset, setOffset] = useState(0);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(signedIn);
   const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const [active, setActive] = useState(0);
-
+  const searchInput = useEditableInputValue(query, (value) => {
+    setQuery(value);
+    setOffset(0);
+    setActive(0);
+  });
+  const recent = !query.trim() && category === 'all';
+  const requestCategory = recent ? 'sessions' : category;
   useEffect(() => {
-    if (open) input.current?.focus();
-    else {
-      setQuery('');
-      setCategory('all');
-      setResponse({ items: [], unavailable: [], hasMore: false });
-      setOffset(0);
-      setActive(0);
-    }
-  }, [open]);
-
+    input.current?.focus();
+    const frame = window.requestAnimationFrame(() => input.current?.focus());
+    return () => {
+      window.cancelAnimationFrame(frame);
+      if (returnFocus.current?.isConnected) returnFocus.current.focus();
+    };
+  }, []);
   useEffect(() => {
-    if (!open || !signedIn) return;
+    if (!signedIn) return;
     const controller = new AbortController();
     if (offset === 0) setResponse({ items: [], unavailable: [], hasMore: false });
     setLoading(true);
@@ -85,7 +128,7 @@ export function WorkspaceSearch({
       () => {
         void apiCommand<Response>(
           '/api/v1/search/query',
-          { query, category, offset },
+          { query, category: requestCategory, offset },
           { signal: controller.signal }
         )
           .then((result) => {
@@ -94,7 +137,15 @@ export function WorkspaceSearch({
                 offset === 0
                   ? result
                   : {
-                      items: [...previous.items, ...result.items],
+                      items: [
+                        ...previous.items,
+                        ...result.items.filter(
+                          (item) =>
+                            !previous.items.some(
+                              (old) => old.kind === item.kind && old.id === item.id
+                            )
+                        )
+                      ],
                       unavailable: [...new Set([...previous.unavailable, ...result.unavailable])],
                       hasMore: result.hasMore
                     }
@@ -113,7 +164,7 @@ export function WorkspaceSearch({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [category, offset, open, query, signedIn]);
+  }, [requestCategory, offset, query, signedIn, retry]);
 
   // 本地应用索引：工作应用 + 统一菜单注册表里该身份可见的管理端大菜单
   // （2026-09-30 设计方案 §2.4；小菜单级搜索在“更多”窗口内）。
@@ -154,159 +205,251 @@ export function WorkspaceSearch({
       }));
     return [...local, ...managed];
   }, [category, query, signedIn, user]);
-  const items = [
-    ...(signedIn ? response.items : []),
-    ...(query.trim() ? apps : apps.slice(0, signedIn ? 5 : undefined))
-  ];
-  const selected = items[Math.min(active, items.length - 1)];
 
-  function openResult(result: Result) {
+  const remoteItems = signedIn ? response.items : [];
+  const groups = categories
+    .filter((item) => item.id !== 'all')
+    .map((item) => ({
+      key: item.id,
+      label: !query.trim() && item.id === 'sessions' ? '最近会话' : item.label,
+      items: remoteItems.filter((result) => result.category === item.id)
+    }))
+    .filter((group) => group.items.length);
+  if (query.trim() && apps.length) groups.push({ key: 'all', label: '应用', items: apps });
+  if (recent)
+    groups.forEach((group) => {
+      group.items = group.items.slice(0, 9);
+    });
+  const items = groups.flatMap((group) => group.items);
+  const selectedIndex = Math.min(active, items.length - 1);
+  const selected = items[selectedIndex];
+  useEffect(() => {
+    document.getElementById(`${listId}-${selectedIndex}`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [listId, selectedIndex]);
+  function openHref(href: string) {
+    if (beforeNavigate && !beforeNavigate()) return;
     onClose();
-    navigate(result.href);
+    navigate(href);
   }
-
-  if (!open) return null;
+  function changeCategory(next: Category) {
+    setCategory(next);
+    setOffset(0);
+    setActive(0);
+    input.current?.focus();
+  }
+  const title = initialCategory === 'sessions' ? '搜索会话' : '搜索工作空间';
   return (
-    <div
-      className="os-search-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+    <Modal
+      open
+      centered
+      width={600}
+      footer={null}
+      closable={false}
+      onCancel={onClose}
+      className="os-search-modal"
+      title={title}
+      styles={{ header: { display: 'none' } }}
+      zIndex={1500}
+      afterOpenChange={(visible) => {
+        if (visible) input.current?.focus();
       }}
     >
       <section
-        role="dialog"
-        aria-modal="true"
-        aria-label="搜索工作空间"
         className="os-search-panel"
         onKeyDown={(event) => {
-          if (event.key === 'Escape') {
+          if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+          if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
+            event.stopPropagation();
             onClose();
-          } else if (event.target === input.current && event.key === 'ArrowDown') {
+          } else if (event.key === 'Escape') {
             event.preventDefault();
-            setActive((value) => Math.min(value + 1, Math.max(0, items.length - 1)));
-          } else if (event.target === input.current && event.key === 'ArrowUp') {
+            event.stopPropagation();
+            onClose();
+          } else if (
+            event.target === input.current &&
+            ['ArrowDown', 'ArrowUp'].includes(event.key)
+          ) {
             event.preventDefault();
-            setActive((value) => Math.max(0, value - 1));
+            setActive((value) =>
+              Math.max(0, Math.min(value + (event.key === 'ArrowDown' ? 1 : -1), items.length - 1))
+            );
           } else if (event.target === input.current && event.key === 'Enter' && selected) {
             event.preventDefault();
-            openResult(selected);
+            openHref(selected.href);
+          } else if ((event.metaKey || event.ctrlKey) && /^[1-9]$/.test(event.key)) {
+            const item = items[Number(event.key) - 1];
+            if (item) {
+              event.preventDefault();
+              event.stopPropagation();
+              openHref(item.href);
+            }
           }
         }}
       >
         <div className="os-search-input-row">
-          <Search size={21} aria-hidden />
+          <Search size={18} aria-hidden />
           <input
             ref={input}
+            autoFocus
             type="search"
+            role="combobox"
+            aria-expanded="true"
+            aria-autocomplete="list"
+            aria-controls={listId}
+            aria-activedescendant={selected ? `${listId}-${selectedIndex}` : undefined}
             aria-label="搜索工作空间内容"
-            placeholder="搜索文件、知识、会话、任务、记忆或能力"
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setOffset(0);
-              setActive(0);
-            }}
+            placeholder={category === 'sessions' ? '搜索会话' : '搜索会话、文件或其他内容'}
+            maxLength={120}
+            {...searchInput}
           />
+          <select
+            aria-label="搜索范围"
+            value={category}
+            onChange={(event) => changeCategory(event.target.value as Category)}
+          >
+            {categories.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label}
+              </option>
+            ))}
+          </select>
           <button type="button" aria-label="关闭搜索" onClick={onClose}>
-            <X size={18} />
+            <X size={16} />
           </button>
         </div>
-        <div className="os-search-filters" role="group" aria-label="搜索范围">
-          {categories.map((item) => (
-            <button
-              type="button"
-              key={item.id}
-              className={category === item.id ? 'is-active' : ''}
-              aria-pressed={category === item.id}
-              onClick={() => {
-                setCategory(item.id);
-                setOffset(0);
-                setActive(0);
-              }}
-            >
-              {item.label}
-            </button>
-          ))}
-        </div>
-        <div className="os-search-results" role="listbox" aria-label="搜索结果">
-          {items.map((result, index) => (
-            <button
-              type="button"
-              role="option"
-              aria-selected={index === active}
-              className={index === active ? 'is-active' : ''}
-              key={`${result.kind}:${result.id}`}
-              onMouseEnter={() => setActive(index)}
-              onClick={() => openResult(result)}
-            >
-              <span className="os-search-result-type">
-                {result.kind === 'app' ? '应用' : categoryName[result.category]}
-              </span>
-              <span className="os-search-result-body">
-                <strong>{result.title}</strong>
-                <small>
-                  {result.location}
-                  {result.matchedField === 'content' ? ' · 内容匹配' : ''}
-                  {result.excerpt ? ` · ${result.excerpt}` : ''}
-                </small>
-              </span>
-              <ArrowRight size={15} aria-hidden />
-            </button>
-          ))}
-          {loading && (
+        <div className="os-search-scroll">
+          <div id={listId} role="listbox" aria-label="搜索结果" aria-busy={loading}>
+            {groups.map((group) => (
+              <div
+                role="group"
+                aria-label={group.label}
+                key={group.key}
+                className="os-search-group"
+              >
+                <h2>{group.label}</h2>
+                {group.items.map((result) => {
+                  const index = items.indexOf(result);
+                  const Icon = icons[result.category];
+                  return (
+                    <button
+                      type="button"
+                      role="option"
+                      id={`${listId}-${index}`}
+                      aria-selected={index === selectedIndex}
+                      className={`os-search-result${index === selectedIndex ? ' is-active' : ''}`}
+                      key={`${result.kind}:${result.id}`}
+                      onMouseEnter={() => setActive(index)}
+                      onClick={() => openHref(result.href)}
+                    >
+                      {Icon ? (
+                        <Icon size={15} aria-hidden />
+                      ) : (
+                        <span className="os-search-icon-spacer" aria-hidden="true" />
+                      )}
+                      <span className="os-search-result-body">
+                        <strong>{result.title || '未命名会话'}</strong>
+                        {query.trim() && result.matchedField === 'content' && result.excerpt ? (
+                          <small>{result.excerpt}</small>
+                        ) : null}
+                      </span>
+                      <span className="os-search-result-location" title={result.location}>
+                        {result.location}
+                      </span>
+                      {index < 9 ? (
+                        <kbd aria-hidden="true">⌃{index + 1}</kbd>
+                      ) : (
+                        <span className="os-search-key-spacer" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+          {loading ? (
             <p className="os-search-status" role="status">
               正在搜索…
             </p>
-          )}
-          {!signedIn && (
+          ) : null}
+          {!signedIn ? (
             <p className="os-search-status">
               登录后可搜索个人和团队工作内容。
               <button type="button" onClick={onLogin}>
                 登录 KeeCo
               </button>
             </p>
-          )}
-          {signedIn && error && (
+          ) : null}
+          {signedIn && error ? (
             <p className="os-search-status" role="alert">
-              搜索服务暂时不可用，应用入口仍可使用。
+              搜索暂时不可用。
+              <button type="button" onClick={() => setRetry((value) => value + 1)}>
+                重试
+              </button>
             </p>
-          )}
-          {signedIn && !loading && !error && response.unavailable.length > 0 && (
+          ) : null}
+          {signedIn && !loading && !error && response.unavailable.length ? (
             <p className="os-search-status" role="status">
               部分内容暂时无法搜索：
               {response.unavailable.map((item) => categoryName[item]).join('、')}
             </p>
-          )}
+          ) : null}
+          {signedIn && !loading && !error && !items.length && !response.unavailable.length ? (
+            <p className="os-search-status">{query.trim() ? '没有找到匹配内容' : '暂无最近记录'}</p>
+          ) : null}
           {signedIn &&
-            !loading &&
-            !error &&
-            items.length === 0 &&
-            response.unavailable.length === 0 && (
-              <p className="os-search-status">没有找到匹配内容</p>
-            )}
-          {signedIn && !loading && !error && response.hasMore && category !== 'all' && (
-            <button
-              type="button"
-              className="os-search-more"
-              onClick={() => setOffset((value) => value + 20)}
-            >
-              加载更多结果
+          !loading &&
+          !error &&
+          (response.hasMore || (recent && remoteItems.length > 9)) ? (
+            category === 'all' && !recent ? (
+              <p className="os-search-status">选择搜索范围可查看更多结果</p>
+            ) : recent ? (
+              <button
+                type="button"
+                className="os-search-more"
+                onClick={() => changeCategory('sessions')}
+              >
+                显示更多会话
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="os-search-more"
+                onClick={() => setOffset((value) => value + 20)}
+              >
+                加载更多结果
+              </button>
+            )
+          ) : null}
+          <section className="os-search-quick" aria-label="快捷操作">
+            <h2>快捷操作</h2>
+            <button type="button" onClick={() => openHref('/session')}>
+              <SquarePen size={16} />
+              新会话
             </button>
-          )}
-          {signedIn && !loading && !error && response.hasMore && category === 'all' && (
-            <p className="os-search-status">选择类别可查看更多结果</p>
-          )}
+            <button type="button" onClick={() => changeCategory('files')}>
+              <Search size={16} />
+              搜索文件
+            </button>
+            <button type="button" onClick={() => openHref('/applications')}>
+              <LayoutGrid size={16} />
+              打开应用
+            </button>
+            {query.trim() && onAsk ? (
+              <button type="button" onClick={() => onAsk(query.trim())}>
+                <Sparkles size={16} />
+                交给 KeeCo 处理
+              </button>
+            ) : null}
+          </section>
         </div>
         <footer className="os-search-footer">
-          <span>↑↓ 选择 · Enter 打开 · Esc 关闭</span>
-          {query.trim() && (
-            <button type="button" onClick={() => onAsk(query.trim())}>
-              交给 KeeCo 处理
-            </button>
-          )}
+          <span>↑↓ 选择</span>
+          <span>Enter 打开</span>
+          <span>Ctrl 1–9 直达</span>
+          <span>Esc 关闭</span>
         </footer>
       </section>
-    </div>
+    </Modal>
   );
 }

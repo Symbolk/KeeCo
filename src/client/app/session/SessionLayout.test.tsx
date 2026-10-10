@@ -6,7 +6,8 @@ const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
 vi.mock('./projectApi', () => ({ listProjects: async () => ({ available: false, projects: [] }) }));
 vi.mock('../../shared/systemAppearance/preferences', () => ({ useDesktopStyle: () => appearance }));
 vi.mock('@tlaic/shared/auth', () => ({
-  useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } })
+  useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } }),
+  useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));
 vi.mock('./sessionApi', () => ({
   listSessions: async () => ({
@@ -33,6 +34,26 @@ afterEach(() => {
   cleanup();
   appearance.style = 'ios';
   appearance.compact = true;
+});
+it('collapses unassigned history independently and opens a scoped search dialog', async () => {
+  appearance.style = 'web';
+  appearance.compact = false;
+  render(<Fixture />);
+  await screen.findByRole('link', { name: '测试会话' });
+  const toggle = screen.getByRole('button', { name: '未归入项目' });
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
+  expect(screen.queryByRole('link', { name: '测试会话' })).toBeNull();
+  expect(screen.getByRole('button', { name: '项目' }).getAttribute('aria-expanded')).toBe('true');
+  fireEvent.click(toggle);
+  expect(screen.getByRole('link', { name: '测试会话' })).toBeTruthy();
+  fireEvent.click(toggle);
+  fireEvent.click(screen.getByRole('button', { name: '搜索会话' }));
+  const dialog = await screen.findByRole('dialog', { name: '搜索会话' });
+  expect(
+    (within(dialog).getByRole('combobox', { name: '搜索范围' }) as HTMLSelectElement).value
+  ).toBe('sessions');
+  expect(toggle.getAttribute('aria-expanded')).toBe('false');
 });
 it.each(['ios', 'android'])(
   'closes the %s drawer after selecting a conversation and restores the content',

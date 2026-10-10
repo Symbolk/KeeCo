@@ -48,7 +48,9 @@ import ParticipantPane from './ParticipantPane';
 import GoalPane from './GoalPane';
 import ForkPane from './ForkPane';
 import { useSessionView } from './useSessionView';
-import { ProjectOverview, ProjectAssignment } from './ProjectViews';
+import { ProjectOverview } from './ProjectViews';
+import { SessionProjectBreadcrumb } from './SessionProjectBreadcrumb';
+import { SessionProjectDialog } from './SessionProjectMenu';
 import {
   loadSessionDraftAgent,
   saveSessionDraftAgent,
@@ -173,6 +175,7 @@ function SessionPageContent() {
   }>();
   const [archiveError, setArchiveError] = useState<string>();
   const [editingTitle, setEditingTitle] = useState(false);
+  const [projectAction, setProjectAction] = useState<'choose' | 'remove'>();
   const [titleDraft, setTitleDraft] = useState('');
   const [titleError, setTitleError] = useState<string>();
   const [savingTitle, setSavingTitle] = useState(false);
@@ -197,6 +200,7 @@ function SessionPageContent() {
   } | null>(null);
   useEffect(() => {
     setPanel(null);
+    setProjectAction(undefined);
     setChangesOpen(false);
     setArtifactFocus(undefined);
     setArchiveError(undefined);
@@ -379,7 +383,18 @@ function SessionPageContent() {
         </button>
       ) : null}
       <div className="sess-header-main">
-        {state.session || sessionId ? (
+        {state.session?.projectId ? (
+          <SessionProjectBreadcrumb
+            key={state.session.projectId}
+            projectId={state.session.projectId}
+            sessionId={state.session.id}
+          >
+            <CollaborationTitle
+              key={state.session.id}
+              title={state.session.title.trim() || '新的会话'}
+            />
+          </SessionProjectBreadcrumb>
+        ) : state.session || sessionId ? (
           <h1 title={state.session?.title}>
             <CollaborationTitle
               key={state.session?.id ?? sessionId}
@@ -433,6 +448,7 @@ function SessionPageContent() {
         {sessionId ? (
           <Dropdown
             trigger={['click']}
+            placement="bottomRight"
             menu={{
               items: [
                 { key: 'artifacts', label: '浏览文件', icon: <Files size={15} /> },
@@ -442,6 +458,25 @@ function SessionPageContent() {
                 ...(state.role === 'owner'
                   ? [
                       { key: 'rename', label: '重命名会话' },
+                      ...(state.session && state.connection !== 'revoked'
+                        ? [
+                            {
+                              key: 'choose-project',
+                              label: state.session.projectId ? '移动到其他项目' : '添加到项目',
+                              disabled: !!state.liveRun || queue.length > 0 || session.submitting
+                            },
+                            ...(state.session.projectId
+                              ? [
+                                  {
+                                    key: 'remove-project',
+                                    label: '移出项目',
+                                    disabled:
+                                      !!state.liveRun || queue.length > 0 || session.submitting
+                                  }
+                                ]
+                              : [])
+                          ]
+                        : []),
                       {
                         key: 'compact',
                         label: '保存会话摘要',
@@ -463,6 +498,8 @@ function SessionPageContent() {
               ],
               onClick: ({ key }) => {
                 if (key === 'archive') void changeLifecycle();
+                else if (key === 'choose-project') setProjectAction('choose');
+                else if (key === 'remove-project') setProjectAction('remove');
                 else if (key === 'rename') {
                   setTitleDraft(state.session?.title ?? '');
                   setTitleError(undefined);
@@ -627,17 +664,15 @@ function SessionPageContent() {
               </SessionTimeline>
             )}
             <div className="sess-composer-context">
-              {user &&
-              sessionId &&
+              {projectAction &&
               state.session &&
               state.role === 'owner' &&
               state.connection !== 'revoked' ? (
-                <ProjectAssignment
-                  sessionId={sessionId}
-                  title={state.session.title}
-                  projectId={state.session.projectId}
-                  revision={state.session.revision}
-                  disabled={!!state.liveRun || queue.length > 0 || session.submitting}
+                <SessionProjectDialog
+                  key={state.session.id}
+                  session={state.session}
+                  remove={projectAction === 'remove'}
+                  onClose={() => setProjectAction(undefined)}
                   onChanged={() => {
                     void session.refresh();
                     layout?.refreshHistory();

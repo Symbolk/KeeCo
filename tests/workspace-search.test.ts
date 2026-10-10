@@ -17,6 +17,27 @@ function appFor(actor: { tenantId: string; userId: string } | null, query = vi.f
 }
 
 describe('workspace search', () => {
+  it('uses current owned project context for session results without exposing another owner’s project', async () => {
+    const { app, query } = appFor(
+      { tenantId: 'tenant-a', userId: 'user-a' },
+      vi.fn().mockResolvedValue({ rows: [] })
+    );
+    try {
+      const response = await app.inject({
+        method: 'POST',
+        url: '/api/v1/search/query',
+        payload: { query: '产品发布', category: 'sessions' }
+      });
+      expect(response.statusCode).toBe(200);
+      const sql = query.mock.calls[0]?.[0];
+      expect(sql).toContain('ps.session_id=s.id AND ps.tenant_id=s.tenant_id');
+      expect(sql).toContain('p.tenant_id=s.tenant_id AND p.owner_user_id=$2');
+      expect(sql).toContain("member.status='active'");
+      expect(sql).toContain("strpos(lower(COALESCE(p.name,'')), $3)>0");
+    } finally {
+      await app.close();
+    }
+  });
   it('requires an actor and validates the query before touching storage', async () => {
     const { app, query } = appFor(null);
     const unauthorized = await app.inject({

@@ -1,0 +1,101 @@
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { Dropdown } from 'antd';
+import { ChevronDown, Folder } from 'lucide-react';
+import { getProject, listProjectSessions, projectHref } from './projectApi';
+import { projectMessage } from './ProjectControls';
+
+export function SessionProjectBreadcrumb({
+  projectId,
+  sessionId,
+  children
+}: {
+  projectId: string;
+  sessionId: string;
+  children: ReactNode;
+}) {
+  const [name, setName] = useState('项目');
+  const [open, setOpen] = useState(false);
+  const [sessions, setSessions] = useState<
+    Awaited<ReturnType<typeof listProjectSessions>>['sessions']
+  >([]);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    void getProject(projectId)
+      .then(({ project }) => {
+        if (active) setName(project.name);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [projectId]);
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    setLoading(true);
+    setError('');
+    void listProjectSessions(projectId)
+      .then((result) => {
+        if (active) setSessions(result.sessions);
+      })
+      .catch((cause) => {
+        if (active) setError(projectMessage(cause));
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [open, projectId]);
+  return (
+    <nav className="sess-project-breadcrumb" aria-label="项目与会话">
+      <Link className="sess-project-breadcrumb-link" to={projectHref(projectId)} title={name}>
+        <Folder size={14} />
+        <span>{name}</span>
+      </Link>
+      <span className="sess-project-breadcrumb-separator" aria-hidden="true">
+        /
+      </span>
+      <Dropdown
+        open={open}
+        onOpenChange={setOpen}
+        trigger={['click']}
+        placement="bottomLeft"
+        menu={{
+          selectedKeys: [sessionId],
+          className: 'sess-project-session-menu',
+          items: loading
+            ? [{ key: 'loading', label: '读取会话…', disabled: true }]
+            : error
+              ? [{ key: 'error', label: error, disabled: true }]
+              : sessions.length
+                ? sessions.map((entry) => ({
+                    key: entry.id,
+                    label: (
+                      <Link to={`/session/${encodeURIComponent(entry.id)}`} title={entry.title}>
+                        {entry.title || '未命名会话'}
+                      </Link>
+                    )
+                  }))
+                : [{ key: 'empty', label: '暂无会话', disabled: true }],
+          onClick: () => setOpen(false)
+        }}
+      >
+        <button
+          type="button"
+          className="sess-project-session-trigger"
+          aria-label="切换项目会话"
+          aria-haspopup="menu"
+          aria-expanded={open}
+        >
+          <span>{children}</span>
+          <ChevronDown size={13} />
+        </button>
+      </Dropdown>
+    </nav>
+  );
+}

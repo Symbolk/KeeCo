@@ -124,6 +124,31 @@ async function menu() {
   fireEvent.click(screen.getByRole('button', { name: '会话操作' }));
 }
 
+it('puts project assignment in the top menu and opens the existing removal dialog', async () => {
+  mocks.view.state.session!.projectId = 'project';
+  open();
+  expect(screen.queryByRole('button', { name: '移动会话' })).toBeNull();
+  expect(screen.getByRole('button', { name: '切换项目会话' })).toBeTruthy();
+  await menu();
+  expect(await screen.findByRole('menuitem', { name: '移动到其他项目' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('menuitem', { name: '移出项目' }));
+  expect(await screen.findByRole('dialog', { name: '移出项目' })).toBeTruthy();
+});
+
+it('disables project moves while submitting and hides them from viewers', async () => {
+  mocks.view.submitting = true;
+  const view = open();
+  await menu();
+  expect(
+    (await screen.findByRole('menuitem', { name: '添加到项目' })).getAttribute('aria-disabled')
+  ).toBe('true');
+  view.unmount();
+  mocks.view.state.role = 'viewer';
+  open();
+  await menu();
+  expect(screen.queryByRole('menuitem', { name: '添加到项目' })).toBeNull();
+});
+
 it('opens a new conversation with the welcome composer instead of an empty timeline', () => {
   mocks.view.state.session = null;
   render(

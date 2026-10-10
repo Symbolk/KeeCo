@@ -20,7 +20,7 @@ export function SessionProjectMenu({
   session: { id: string; title: string; projectId?: string | null };
   children: ReactNode;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState<'context' | 'button' | false>(false);
   const [action, setAction] = useState<'choose' | 'remove' | 'rename'>();
   const [error, setError] = useState('');
   const pins = useSessionPins();
@@ -46,7 +46,12 @@ export function SessionProjectMenu({
   };
   return (
     <>
-      <Dropdown trigger={['contextMenu']} open={menuOpen} onOpenChange={setMenuOpen} menu={menu}>
+      <Dropdown
+        trigger={['contextMenu']}
+        open={menuOpen === 'context'}
+        onOpenChange={(open) => setMenuOpen(open ? 'context' : false)}
+        menu={menu}
+      >
         <div
           className="sess-history-row"
           draggable={!!pins.identity}
@@ -68,21 +73,28 @@ export function SessionProjectMenu({
           onKeyDown={(event) => {
             if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
               event.preventDefault();
-              setMenuOpen(true);
+              setMenuOpen('button');
             }
           }}
         >
           {children}
-          <button
-            type="button"
-            className="sess-icon-button sess-history-more"
-            aria-label={`${session.title || '未命名会话'} 的更多操作`}
-            aria-haspopup="menu"
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen(!menuOpen)}
+          <Dropdown
+            trigger={['click']}
+            placement="bottomRight"
+            open={menuOpen === 'button'}
+            onOpenChange={(open) => setMenuOpen(open ? 'button' : false)}
+            menu={menu}
           >
-            <MoreHorizontal size={15} />
-          </button>
+            <button
+              type="button"
+              className="sess-icon-button sess-history-more"
+              aria-label={`${session.title || '未命名会话'} 的更多操作`}
+              aria-haspopup="menu"
+              aria-expanded={!!menuOpen}
+            >
+              <MoreHorizontal size={15} />
+            </button>
+          </Dropdown>
         </div>
       </Dropdown>
       {error ? (

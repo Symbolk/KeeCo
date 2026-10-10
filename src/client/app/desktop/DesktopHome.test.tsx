@@ -499,18 +499,19 @@ describe('application desktop', () => {
       pathname: '/applications'
     });
   });
-  it('opens workspace search, filters application entries, and returns focus on Escape', () => {
+  it('opens workspace search, filters application entries, and returns focus on Escape', async () => {
     mocks.auth.mockReturnValue({ status: 'anonymous', user: null });
     setup();
     const trigger = screen.getByRole('button', { name: '搜索工作空间' });
     fireEvent.click(trigger);
     const dialog = screen.getByRole('dialog', { name: '搜索工作空间' });
-    const input = within(dialog).getByRole('searchbox', { name: '搜索工作空间内容' });
-    expect(document.activeElement).toBe(input);
+    const input = within(dialog).getByRole('combobox', { name: '搜索工作空间内容' });
+    await waitFor(() => expect(document.activeElement).toBe(input));
     fireEvent.change(input, { target: { value: '按计划执行任务并查看运行记录' } });
-    expect(within(dialog).getByRole('option', { name: /任务/ })).toBeTruthy();
-    expect(within(dialog).queryByRole('option', { name: /知识库/ })).toBeNull();
-    fireEvent.keyDown(dialog, { key: 'Escape' });
+    const results = within(within(dialog).getByRole('listbox', { name: '搜索结果' }));
+    expect(results.getByRole('option', { name: /任务/ })).toBeTruthy();
+    expect(results.queryByRole('option', { name: /知识库/ })).toBeNull();
+    fireEvent.keyDown(input, { key: 'Escape' });
     expect(screen.queryByRole('dialog', { name: '搜索工作空间' })).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });

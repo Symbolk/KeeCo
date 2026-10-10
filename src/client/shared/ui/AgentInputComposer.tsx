@@ -968,20 +968,25 @@ export function AgentInputComposer({
   const inlineSkills = selectedCapabilities.filter(({ group }) => group.id === 'skill');
   const chromeCapabilities = selectedCapabilities.filter(({ group }) => group.id !== 'skill');
   const skillTokens = inlineSkills.map(({ item }) => composerSkillToken(item.name));
-  const skillSelectionKey = JSON.stringify(inlineSkills.map(({ item }) => [item.id, item.name]));
-  const previousSkillTokens = useRef<string[]>([]);
+  const agentTokens = selectedParticipants.map((item) => composerAgentToken(item.name));
+  const inlineTokens = [...skillTokens, ...agentTokens];
+  const inlineSelectionKey = JSON.stringify([
+    inlineSkills.map(({ item }) => [item.id, item.name]),
+    selectedParticipants.map((item) => [item.kind, item.id, item.name])
+  ]);
+  const previousInlineTokens = useRef<string[]>([]);
   useEffect(() => {
     let next = value;
-    for (const token of previousSkillTokens.current) {
-      if (!skillTokens.includes(token)) next = removeComposerToken(next, token);
+    for (const token of previousInlineTokens.current) {
+      if (!inlineTokens.includes(token)) next = removeComposerToken(next, token);
     }
-    const missing = skillTokens.filter((token) => composerTokenIndex(next, token) < 0);
+    const missing = inlineTokens.filter((token) => composerTokenIndex(next, token) < 0);
     if (missing.length) next = insertComposerToken(next, caretRef.current, missing.join(' ')).value;
-    previousSkillTokens.current = skillTokens;
+    previousInlineTokens.current = inlineTokens;
     if (next !== value) onValueChange(next);
     // External drafts and prefills must retain selected tags. Text edits remove
     // their selection in onValueChange before this reconciliation runs.
-  }, [skillSelectionKey, value]);
+  }, [inlineSelectionKey, value]);
   const capabilitiesRef = useRef(capabilities);
   const pluginCapability = capabilities.find(
     (group) => group.id === pluginControl?.capabilityGroupId
@@ -1246,8 +1251,7 @@ export function AgentInputComposer({
     }
     if (!event.nativeEvent.isComposing && (event.key === 'Backspace' || event.key === 'Delete')) {
       const { selectionStart, selectionEnd } = event.currentTarget;
-      for (const { group, item, members } of inlineSkills) {
-        const token = composerSkillToken(item.name);
+      for (const token of inlineTokens) {
         const start = composerTokenIndex(value, token);
         const end = start + token.length;
         if (start < 0) continue;
@@ -1257,7 +1261,7 @@ export function AgentInputComposer({
             (event.key === 'Delete' && selectionStart >= start && selectionStart < end))
         ) {
           event.preventDefault();
-          members.forEach((member) => group.onToggle(member, false));
+          removeDeletedInlineSelections(value.slice(0, start) + value.slice(end));
           const next = value.slice(0, start) + value.slice(end);
           onValueChange(next);
           focusComposerAt(next, start);
@@ -1291,6 +1295,20 @@ export function AgentInputComposer({
     }
     event.preventDefault();
     void onSubmit();
+  }
+
+  function removeDeletedInlineSelections(next: string) {
+    const removed = (token: string) =>
+      composerTokenIndex(value, token) >= 0 && composerTokenIndex(next, token) < 0;
+    for (const { group, item, members } of inlineSkills) {
+      if (removed(composerSkillToken(item.name)))
+        members.forEach((member) => group.onToggle(member, false));
+    }
+    const participants = selectedParticipants.filter(
+      (item) => !removed(composerAgentToken(item.name))
+    );
+    if (participants.length !== selectedParticipants.length)
+      onSelectedParticipantsChange?.(participants);
   }
 
   function requestFullAccess() {
@@ -1597,11 +1615,10 @@ export function AgentInputComposer({
               submitOnEnter={false}
               value={value}
               wrapperClassName="agent-home-composer-input-stack"
-              inlineTags={skillTokens}
+              inlineTags={inlineTokens}
               before={
                 visibleRuntimeMode ||
                 chromeCapabilities.length ||
-                selectedParticipants.length ||
                 contentReferences.length ||
                 messageReferences.length ||
                 attachments.length ? (
@@ -1659,28 +1676,6 @@ export function AgentInputComposer({
                             ) : null}
                           </span>
                         ) : null}
-                      </div>
-                    ) : null}
-                    {selectedParticipants.length ? (
-                      <div className="agent-home-composer-context" aria-label="已选择的智能体">
-                        {selectedParticipants.map((item) => (
-                          <button
-                            key={`${item.kind}-${item.id}`}
-                            type="button"
-                            aria-label={`移除智能体 ${item.name}`}
-                            onClick={() =>
-                              onSelectedParticipantsChange?.(
-                                selectedParticipants.filter(
-                                  (candidate) =>
-                                    !(candidate.kind === item.kind && candidate.id === item.id)
-                                )
-                              )
-                            }
-                          >
-                            @ {item.name}
-                            <span>×</span>
-                          </button>
-                        ))}
                       </div>
                     ) : null}
                     {contentReferences.length ? (
@@ -1830,11 +1825,7 @@ export function AgentInputComposer({
               onSelect={rememberComposerCaret}
               onValueChange={(next) => {
                 caretRef.current = composerInputRef.current?.selectionStart ?? next.length;
-                for (const { group, item, members } of inlineSkills) {
-                  const token = composerSkillToken(item.name);
-                  if (composerTokenIndex(value, token) >= 0 && composerTokenIndex(next, token) < 0)
-                    members.forEach((member) => group.onToggle(member, false));
-                }
+                removeDeletedInlineSelections(next);
                 onValueChange(next);
               }}
             />

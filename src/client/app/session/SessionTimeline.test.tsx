@@ -1061,7 +1061,7 @@ describe('SessionTimeline rounds and branching', () => {
     );
     expect(screen.getByLabelText('输入 1,000 tokens')).toBeTruthy();
     expect(screen.getByLabelText('输出 234 tokens')).toBeTruthy();
-    expect(screen.getByLabelText('缓存命中率 80%')).toBeTruthy();
+    expect(screen.queryByText(/缓存命中率/)).toBeNull();
     expect(screen.queryByRole('group', { name: '回复操作' })).toBeNull();
 
     const settled = [
@@ -1080,7 +1080,7 @@ describe('SessionTimeline rounds and branching', () => {
     expect(within(toolbar).getByText('DeepSeek-V3.2')).toBeTruthy();
     expect(within(toolbar).getByLabelText('输入 1,000 tokens')).toBeTruthy();
     expect(within(toolbar).getByLabelText('输出 234 tokens')).toBeTruthy();
-    expect(within(toolbar).getByLabelText('缓存命中率 80%')).toBeTruthy();
+    expect(within(toolbar).queryByText(/缓存命中率/)).toBeNull();
     expect(within(toolbar).getByRole('button', { name: '复制回复' })).toBeTruthy();
 
     view.rerender(
@@ -1101,7 +1101,7 @@ describe('SessionTimeline rounds and branching', () => {
     expect(previous.textContent).toContain('DeepSeek-V3.2');
     expect(within(previous).getByLabelText('输入 1,000 tokens')).toBeTruthy();
     expect(within(previous).getByLabelText('输出 234 tokens')).toBeTruthy();
-    expect(within(previous).getByLabelText('缓存命中率 80%')).toBeTruthy();
+    expect(within(previous).queryByText(/缓存命中率/)).toBeNull();
   });
 
   it('reports a refused clipboard instead of claiming a copy', async () => {

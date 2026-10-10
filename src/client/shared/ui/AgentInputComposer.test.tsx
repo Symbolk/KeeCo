@@ -9,6 +9,7 @@ import {
   type AgentInputComposerCommand,
   type AgentInputComposerContentReference,
   type AgentInputComposerCollaborationMode,
+  type AgentInputComposerParticipant,
   type AgentInputComposerPermissionMode
 } from './AgentInputComposer';
 
@@ -1091,7 +1092,7 @@ describe('AgentInputComposer', () => {
     expect(onSubmit).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps selected agent chips above the input with attachments and references', () => {
+  it('highlights selected agents within the text while keeping attachments above it', () => {
     render(
       <AntdApp>
         <AgentInputComposer
@@ -1126,19 +1127,59 @@ describe('AgentInputComposer', () => {
 
     const stack = document.querySelector('.agent-home-composer-input-stack');
     expect(stack).toBeTruthy();
-    const chips = within(stack as HTMLElement).getByLabelText('已选择的智能体');
     const attachments = within(stack as HTMLElement).getByLabelText('本轮附件');
     const input = within(stack as HTMLElement).getByRole('textbox', { name: '消息输入' });
-    expect(chips.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(
       attachments.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING
     ).toBeTruthy();
     expect(
-      chips.compareDocumentPosition(attachments) & Node.DOCUMENT_POSITION_FOLLOWING
-    ).toBeTruthy();
-    expect(within(chips).getByRole('button', { name: '移除智能体 信息核验助手' })).toBeTruthy();
-    expect(screen.queryByLabelText('已选择的智能体')).toBe(chips);
+      input.parentElement?.querySelector('.agent-composer__tag-mirror mark')?.textContent
+    ).toBe('@信息核验助手');
+    expect(screen.queryByLabelText('已选择的智能体')).toBeNull();
   });
+
+  it.each(['Backspace', 'Delete', 'replace'])(
+    'removes the selected agent through inline %s editing',
+    (key) => {
+      const onParticipantsChange = vi.fn();
+      const name = 'DeepResearch 资料分析助手';
+      function Harness() {
+        const [value, setValue] = useState('请帮我分析');
+        const [participants, setParticipants] = useState<AgentInputComposerParticipant[]>([
+          { id: 'agent-research', kind: 'agent', name }
+        ]);
+        return (
+          <AntdApp>
+            <AgentInputComposer
+              value={value}
+              onValueChange={setValue}
+              onSubmit={vi.fn()}
+              selectedParticipants={participants}
+              onSelectedParticipantsChange={(next) => {
+                onParticipantsChange(next);
+                setParticipants(next);
+              }}
+            />
+          </AntdApp>
+        );
+      }
+      render(<Harness />);
+      const input = screen.getByRole('textbox', { name: '消息输入' }) as HTMLTextAreaElement;
+      expect(input.value).toBe(`@${name} 请帮我分析`);
+      expect(document.querySelector('.agent-composer__tag-mirror mark')?.textContent).toBe(
+        `@${name}`
+      );
+      if (key === 'replace') fireEvent.change(input, { target: { value: '请帮我分析' } });
+      else {
+        const caret = key === 'Backspace' ? `@${name}`.length : 0;
+        input.setSelectionRange(caret, caret);
+        fireEvent.keyDown(input, { key });
+      }
+      expect(input.value.trim()).toBe('请帮我分析');
+      expect(onParticipantsChange).toHaveBeenLastCalledWith([]);
+      expect(document.querySelector('.agent-composer__tag-mirror mark')).toBeNull();
+    }
+  );
 
   it('stages busy drafts above the input and dispatches steer or queue from hover actions', async () => {
     const onSteer = vi.fn().mockResolvedValue(true);

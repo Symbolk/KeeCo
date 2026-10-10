@@ -1,6 +1,6 @@
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Modal } from 'antd';
+import { Modal, Select } from 'antd';
 import {
   BookOpen,
   FileText,
@@ -92,6 +92,7 @@ function WorkspaceSearchPanel({
   );
   const listId = useId();
   const [query, setQuery] = useState('');
+  const sessionsOnly = initialCategory === 'sessions';
   const [category, setCategory] = useState<Category>(initialCategory);
   const [response, setResponse] = useState<Response>({
     items: [],
@@ -237,7 +238,7 @@ function WorkspaceSearchPanel({
     setActive(0);
     input.current?.focus();
   }
-  const title = initialCategory === 'sessions' ? '搜索会话' : '搜索工作空间';
+  const title = sessionsOnly ? '搜索会话' : '搜索工作空间';
   return (
     <Modal
       open
@@ -303,17 +304,18 @@ function WorkspaceSearchPanel({
             maxLength={120}
             {...searchInput}
           />
-          <select
-            aria-label="搜索范围"
-            value={category}
-            onChange={(event) => changeCategory(event.target.value as Category)}
-          >
-            {categories.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
+          {!sessionsOnly ? (
+            <Select<Category>
+              className="os-search-category"
+              aria-label="搜索范围"
+              variant="borderless"
+              value={category}
+              options={categories.map(({ id, label }) => ({ value: id, label }))}
+              onChange={changeCategory}
+              popupMatchSelectWidth={false}
+              styles={{ popup: { root: { minWidth: 136 } } }}
+            />
+          ) : null}
           <button type="button" aria-label="关闭搜索" onClick={onClose}>
             <X size={16} />
           </button>
@@ -427,10 +429,12 @@ function WorkspaceSearchPanel({
               <SquarePen size={16} />
               新会话
             </button>
-            <button type="button" onClick={() => changeCategory('files')}>
-              <Search size={16} />
-              搜索文件
-            </button>
+            {!sessionsOnly ? (
+              <button type="button" onClick={() => changeCategory('files')}>
+                <Search size={16} />
+                搜索文件
+              </button>
+            ) : null}
             <button type="button" onClick={() => openHref('/applications')}>
               <LayoutGrid size={16} />
               打开应用

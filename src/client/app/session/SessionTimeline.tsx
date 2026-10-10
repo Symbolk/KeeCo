@@ -898,10 +898,7 @@ export default function SessionTimeline({
   const turnActions = (turn: TurnEntry): ReactNode => {
     const answer = turn.answer?.kind === 'item' ? payloadOf(turn.answer.item) : undefined;
     const text = answer?.text ?? answer?.summary;
-    const { modelName, inputTokens, outputTokens, cacheReadTokens } = turnRuntimeInfo(
-      items,
-      turn.runIds ?? []
-    );
+    const { modelName, inputTokens, outputTokens } = turnRuntimeInfo(items, turn.runIds ?? []);
     const hasUsage =
       modelName !== undefined || inputTokens !== undefined || outputTokens !== undefined;
     if (!text && !hasUsage) return null;
@@ -926,11 +923,7 @@ export default function SessionTimeline({
         {hasUsage ? (
           <span className="sess-turn-usage" aria-label="模型与 token 用量">
             <span className="sess-live-model">{modelName ?? '—'}</span>
-            <TurnTokenUsage
-              inputTokens={inputTokens}
-              outputTokens={outputTokens}
-              cacheReadTokens={cacheReadTokens}
-            />
+            <TurnTokenUsage inputTokens={inputTokens} outputTokens={outputTokens} />
           </span>
         ) : null}
       </div>

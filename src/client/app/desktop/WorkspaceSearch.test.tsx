@@ -65,6 +65,8 @@ it('shows recent conversations with project context and opens the keyboard selec
 it('ignores Enter during Chinese composition and supports direct result shortcuts', async () => {
   const { close } = show({ initialCategory: 'sessions' });
   await results().findByRole('option', { name: /发布计划/ });
+  expect(screen.queryByRole('combobox', { name: '搜索范围' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '搜索文件' })).toBeNull();
   fireEvent.keyDown(input(), { key: 'Enter', isComposing: true });
   expect(close).not.toHaveBeenCalled();
   fireEvent.keyDown(input(), { key: '2', ctrlKey: true });
@@ -94,6 +96,7 @@ it('uses the backend for the selected scope, appends pages and rejects stale res
   fireEvent.change(input(), { target: { value: '新' } });
   await results().findByRole('option', { name: /发布计划/ });
   expect(oldSignal.aborted).toBe(true);
+  expect(api.query.mock.calls.at(-1)?.[1].category).toBe('sessions');
   resolveOld({ items: [second], unavailable: [], hasMore: false });
   await waitFor(() => expect(results().queryByRole('option', { name: /发布复盘/ })).toBeNull());
 });
@@ -118,4 +121,10 @@ it('switches to file search from its quick action and respects the search length
   fireEvent.click(screen.getByRole('button', { name: '搜索文件' }));
   await waitFor(() => expect(api.query.mock.calls.at(-1)?.[1].category).toBe('files'));
   expect(input().getAttribute('maxlength')).toBe('120');
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '搜索范围' }));
+  fireEvent.click(
+    await screen.findByText('知识库', { selector: '.ant-select-item-option-content' })
+  );
+  await waitFor(() => expect(api.query.mock.calls.at(-1)?.[1].category).toBe('knowledge'));
+  expect(document.activeElement).toBe(input());
 });

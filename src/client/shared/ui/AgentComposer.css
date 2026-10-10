@@ -271,11 +271,20 @@
   white-space: pre-wrap;
   overflow-wrap: break-word;
   pointer-events: none;
-  color: transparent;
+  color: var(--agent-composer-text);
 }
 .agent-composer__tag-mirror mark {
+  color: var(--agent-composer-accent);
+  background: transparent;
+}
+
+/* The mirror paints inline colors; the native textarea still owns editing,
+   selection, accessibility and the caret. Keep both layers' metrics identical. */
+.agent-composer__text-surface:has(.agent-composer__tag-mirror) > textarea {
   color: transparent;
-  background: color-mix(in srgb, var(--agent-composer-accent) 14%, transparent);
-  border-radius: 4px;
-  box-shadow: 0 0 0 1px color-mix(in srgb, var(--agent-composer-accent) 22%, transparent);
+  caret-color: var(--agent-composer-text);
+}
+
+.agent-composer__text-surface:has(.agent-composer__tag-mirror) > textarea::selection {
+  color: var(--agent-composer-text);
 }

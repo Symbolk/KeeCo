@@ -175,7 +175,8 @@
   }
 }
 
-.agent-home-composer textarea {
+.agent-home-composer textarea,
+.agent-home-composer .agent-composer__tag-mirror {
   width: 100%;
   min-height: 34px;
   padding: 7px 30px 4px 8px;
@@ -1957,7 +1958,8 @@
   box-shadow: none;
 }
 
-.agent-home-composer-host[data-density='compact'] .agent-home-composer textarea {
+.agent-home-composer-host[data-density='compact'] .agent-home-composer textarea,
+.agent-home-composer-host[data-density='compact'] .agent-home-composer .agent-composer__tag-mirror {
   min-height: 34px;
   padding: 4px 8px 2px;
   line-height: 1.45;

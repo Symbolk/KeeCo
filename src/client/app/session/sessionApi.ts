@@ -319,6 +319,7 @@ export function getSessionSubmissionStatus(token: string): Promise<SessionSubmis
 export interface SessionSubmitInputRequest {
   submissionToken: string;
   sessionId?: string;
+  projectId?: string;
   kind: 'advance' | 'steer' | 'queue' | 'context';
   targetRunId?: string;
   expectedControlRevision?: number;
@@ -326,6 +327,7 @@ export interface SessionSubmitInputRequest {
   plugins?: SessionPluginSelection[];
   modelId?: string;
   agentId?: string;
+  agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
   /** G1 multi-agent selection: each entry becomes one delegation child of
    *  this input's mainline run; per-agent execution options ride the child.
    *  Mutually exclusive with agentId (a single selection is the mainline). */

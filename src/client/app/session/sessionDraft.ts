@@ -21,7 +21,7 @@ const CAPABILITIES_PREFIX = 'keeco.session.capabilities';
 const ATTACHMENTS_PREFIX = 'keeco.session.attachments';
 const RECOVERY_PREFIX = 'keeco.session.recovery';
 
-export type SessionDraftScope = 'new' | `session:${string}`;
+export type SessionDraftScope = 'new' | `session:${string}` | `project:${string}`;
 
 export function loadSessionDocumentReferences(
   userId: string | undefined,

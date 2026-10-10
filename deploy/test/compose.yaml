@@ -5,6 +5,10 @@ services:
     command: ['node', 'apps/api/dist/index.js', '--config', '/app/config/test.yaml']
     restart: unless-stopped
     init: true
+    # Only the trusted API controls the daemon. Project command containers
+    # receive the project tree only, never this socket or private configuration.
+    group_add:
+      - ${KEECO_DOCKER_GID:?Set the host Docker socket group id}
     # Docker client proxy defaults may point at the host's loopback proxy.
     # Runtime containers reach the platform network and providers directly.
     environment: &direct-network
@@ -19,6 +23,9 @@ services:
     volumes:
       - ${KEECO_SHARED:?Set the private shared directory}/config.yaml:/app/config/test.yaml:ro
       - ${KEECO_SHARED}/artifacts:/app/.local/artifacts
+      - /var/run/docker.sock:/var/run/docker.sock
+      # Identical paths are required: the API's Docker client addresses the host daemon.
+      - ${KEECO_SHARED}/project-workspaces:${KEECO_SHARED}/project-workspaces
     read_only: true
     tmpfs:
       - /tmp

@@ -821,6 +821,21 @@ export class PgRunStore implements RunStore {
     return result.rows.map(toRun);
   }
 
+  async countActiveDebugRuns(scope: RunScope, ownerId: string): Promise<number> {
+    // T8: same live-status triple the session admission LIVE_ROOT_SQL uses —
+    // a run stops counting exactly when it can no longer execute.
+    const result = await this.pool.query<{ count: string }>(
+      `SELECT count(*) AS count FROM agent_runs
+       WHERE tenant_id = $1 AND workspace_id = $2
+         AND input->'principal'->'subject'->>'kind' = 'user'
+         AND input->'principal'->'subject'->>'id' = $3
+         AND binding->'agentDebug' IS NOT NULL
+         AND status IN ('pending', 'running', 'canceling')`,
+      [scope.tenantId, scope.workspaceId, ownerId]
+    );
+    return Number.parseInt(result.rows[0]?.count ?? '0', 10);
+  }
+
   async getTask(taskId: string): Promise<TaskRecord | null> {
     const result = await this.pool.query('SELECT * FROM agent_tasks WHERE id = $1', [taskId]);
     const row = result.rows[0] as

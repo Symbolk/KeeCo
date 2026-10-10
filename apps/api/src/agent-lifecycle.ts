@@ -125,6 +125,7 @@ function toReleaseView(release: AgentReleaseRecord) {
     revisionId: release.revisionId,
     revisionDigest: release.revisionDigest,
     channel: release.channel,
+    audience: release.audience,
     releaseNotes: release.releaseNotes,
     rolloutConstraints: release.rolloutConstraints,
     releaseDigest: release.releaseDigest,
@@ -345,6 +346,58 @@ export function registerAgentLifecycleRoutes(
         actor: who.userId
       });
       return toInstallationView(installation);
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  /**
+   * T7 用于会话 / 更新使用配置: the caller's OWN formal configuration in one
+   * action — private (audience 'personal') stable release + installation pin.
+   * Never creates a store listing; re-activating a revision replays, and
+   * activating a new revision moves the pin (new submissions pick it up,
+   * in-flight runs keep their sealed bindings).
+   */
+  app.post('/api/v1/agents/personal-use-activation', async (request, reply) => {
+    const who = await resolveActor(request);
+    const body = (request.body ?? {}) as { agentId?: string; revisionId?: string };
+    try {
+      if (!body.agentId?.trim() || !body.revisionId?.trim())
+        throw new AgentPlatformError('agent_invalid', 'agentId and revisionId are required');
+      const { release, installation, replayed } = await lifecycle.activateForPersonalUse({
+        tenantId: who.tenantId,
+        agentId: body.agentId,
+        revisionId: body.revisionId,
+        actor: who.userId
+      });
+      return reply
+        .code(replayed ? 200 : 201)
+        .send({ release: toReleaseView(release), installation: toInstallationView(installation) });
+    } catch (error) {
+      if (sendError(error, request, reply)) return reply;
+      throw error;
+    }
+  });
+
+  /**
+   * T7 instant A2A deactivation (0226): the runtime exposure switch. Takes
+   * effect on the next card listing / read-card / submit; in-flight runs keep
+   * their sealed bindings.
+   */
+  app.post('/api/v1/agents/a2a-settings', async (request, reply) => {
+    const who = await resolveActor(request);
+    const body = (request.body ?? {}) as { agentId?: string; enabled?: boolean };
+    try {
+      if (!body.agentId?.trim() || typeof body.enabled !== 'boolean')
+        throw new AgentPlatformError('agent_invalid', 'agentId and enabled (boolean) are required');
+      const agent = await lifecycle.setA2ADisabled({
+        tenantId: who.tenantId,
+        agentId: body.agentId,
+        disabled: !body.enabled,
+        actor: who.userId
+      });
+      return { agentId: agent.id, a2aEnabled: !agent.a2aDisabled };
     } catch (error) {
       if (sendError(error, request, reply)) return reply;
       throw error;

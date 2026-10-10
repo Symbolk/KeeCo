@@ -57,6 +57,51 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
 };
 
 describe('turn grouping', () => {
+  it('does not promote a previous run plan into a running continuation of the same input', () => {
+    const oldPlan = item('old-plan', 'plan', {
+      runId: 'r1',
+      answeringInputSeq: 1,
+      steps: [{ text: 'old step', status: 'in_progress' }]
+    });
+    const previous = end('r1');
+    previous.payload = { ...(previous.payload as object), answeringInputSeq: 1 };
+    const current = item('current-call', 'call', {
+      runId: 'r2',
+      answeringInputSeq: 1,
+      tool: 'web.search',
+      status: 'running'
+    });
+    const input = state([oldPlan, previous, current]);
+    const turn = onlyTurn(presentationEntries(input));
+    expect(turn.running).toBe(true);
+    expect(turn.plan).toBeUndefined();
+    expect(ids(turn.process?.entries)).toContain('old-plan');
+    const newPlan = item('new-plan', 'plan', {
+      runId: 'r2',
+      answeringInputSeq: 1,
+      steps: [{ text: 'current step', status: 'in_progress' }]
+    });
+    const adopted = onlyTurn(presentationEntries(state([oldPlan, previous, current, newPlan])));
+    expect(adopted.plan && idOf(adopted.plan)).toBe('new-plan');
+    expect(ids(adopted.process?.entries)).toContain('old-plan');
+  });
+
+  it('keeps an unfinished old plan on its own turn when the new request has no plan', () => {
+    const entries = presentationEntries(
+      state([
+        item('old-plan', 'plan', { runId: 'r1', steps: [{ text: 'old', status: 'in_progress' }] }),
+        end('r1'),
+        item('new-request', 'user_message', { text: 'different request' }),
+        item('current-call', 'call', { runId: 'r2', tool: 'web.search', status: 'running' })
+      ])
+    );
+    const grouped = turns(entries);
+    expect(grouped).toHaveLength(2);
+    expect(ids(grouped[0]!.inline)).toContain('old-plan');
+    expect(grouped[1]!.running).toBe(true);
+    expect(grouped[1]!.plan).toBeUndefined();
+  });
+
   it('keeps delayed older versions on their producing turn without reopening it', () => {
     const entries = presentationEntries(
       state([

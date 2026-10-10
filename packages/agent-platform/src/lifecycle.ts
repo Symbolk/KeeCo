@@ -25,6 +25,19 @@ export const newInstallationId = () => newEntityId();
 export const RELEASE_CHANNELS = ['stable', 'beta', 'canary'] as const;
 export type ReleaseChannel = (typeof RELEASE_CHANNELS)[number];
 
+/**
+ * T7 audience separation — WHO a release exists for. Channel (stable/beta/
+ * canary) stays a pure ROLLOUT dimension; audience is the personal-vs-store
+ * lifecycle axis the publish idempotency key also carries (0225):
+ * - 'store': the explicit 分享/发布 act. Never created by save, debug, or
+ *   personal-use activation.
+ * - 'personal': the private publish+install transaction behind 用于会话 /
+ *   更新使用配置. Never listed by any store surface; revoking a store
+ *   release never touches personal rows and vice versa.
+ */
+export const RELEASE_AUDIENCES = ['personal', 'store'] as const;
+export type ReleaseAudience = (typeof RELEASE_AUDIENCES)[number];
+
 export type AdmissionOutcome = 'approved' | 'denied' | 'revoked';
 
 export interface AgentCandidateRecord {
@@ -66,6 +79,8 @@ export interface AgentReleaseRecord {
   readonly revisionId: string;
   readonly revisionDigest: string;
   readonly channel: ReleaseChannel;
+  /** T7: lifecycle audience — see RELEASE_AUDIENCES. */
+  readonly audience: ReleaseAudience;
   readonly releaseNotes: string;
   readonly rolloutConstraints: readonly string[];
   readonly releaseDigest: string;
@@ -260,7 +275,12 @@ export function buildAdmissionDecision(input: DecisionInput): AdmissionDecisionR
   };
 }
 
-/** Legacy AgentReleaseDigest (agent-release.tlaic.io/v1). */
+/**
+ * Legacy AgentReleaseDigest (agent-release.tlaic.io/v1). `audience` is
+ * deliberately NOT part of the digest base (0225): digests are computed once
+ * at insert and every pre-0225 row must stay reproducible; audience identity
+ * is carried by the widened unique key instead.
+ */
 export function releaseDigest(release: Omit<AgentReleaseRecord, 'releaseDigest'>): string {
   return sha256(
     stableStringify({

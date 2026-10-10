@@ -326,6 +326,19 @@ export class InMemoryRunStore implements RunStore {
     return rows.slice(0, options.limit).map(clone);
   }
 
+  async countActiveDebugRuns(scope: RunScope, ownerId: string): Promise<number> {
+    // T8: mirrors the PG count — live debug runs owned by one user subject.
+    return [...this.runs.values()].filter(
+      (run) =>
+        run.tenantId === scope.tenantId &&
+        run.workspaceId === scope.workspaceId &&
+        !!run.binding?.agentDebug &&
+        ['pending', 'running', 'canceling'].includes(run.status) &&
+        run.input.principal?.subject.kind === 'user' &&
+        run.input.principal.subject.id === ownerId
+    ).length;
+  }
+
   async getTask(taskId: string): Promise<TaskRecord | null> {
     const task = this.tasks.get(taskId);
     return task ? clone(task) : null;

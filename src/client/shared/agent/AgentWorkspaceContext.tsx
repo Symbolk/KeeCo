@@ -12,7 +12,7 @@ import {
   type SetStateAction
 } from 'react';
 import { useNavigate } from 'react-router-dom';
-import './AgentPage.css';
+import './AgentWorkspace.css';
 
 export type AgentWorkspaceResponseLanguage = 'zh-CN' | 'en-US' | 'ja-JP' | 'auto';
 export type AgentWorkspaceThinkingMode = 'off' | 'low' | 'medium' | 'high' | 'ultra';
@@ -204,7 +204,7 @@ export function collaborationPreview(collaboration: AgentCollaborationSnapshot) 
 function GlobalWorkspaceAvatar({ workspace }: { workspace: AgentWorkspaceSnapshot }) {
   return (
     <span
-      className="agent-chat-avatar"
+      className="agent-workspace-avatar"
       style={
         workspace.agentProfile?.accent
           ? ({ '--agent-avatar-accent': workspace.agentProfile.accent } as CSSProperties)

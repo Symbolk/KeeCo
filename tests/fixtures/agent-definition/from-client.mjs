@@ -7,17 +7,24 @@ import {
   createRunnableWorkflowSpec
 } from '../../../src/client/shared/authoring/agentWorkflow/model/agentDraftFactory.ts';
 
+// Optional argv[2] JSON override (T9 acceptance seeding): the browser
+// acceptance script pins a runnable spec to the model publication it just
+// captured in its isolated schema. No argument keeps the historical defaults
+// byte-identical for the existing definition-contract consumers.
+const override = process.argv[2] ? JSON.parse(process.argv[2]) : {};
 const input = {
   key: 'definition-contract',
   name: 'Definition contract',
   goal: 'Write a report.',
-  sandbox: false
+  sandbox: false,
+  ...override
 };
 const runnable = {
   ...input,
   modelId: 'model-fixture',
   modelCatalogId: 'catalog-fixture',
-  modelRevisionDigest: `sha256:${'a'.repeat(64)}`
+  modelRevisionDigest: `sha256:${'a'.repeat(64)}`,
+  ...override
 };
 process.stdout.write(
   JSON.stringify({

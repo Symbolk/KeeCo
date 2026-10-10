@@ -1,6 +1,7 @@
 import {
   createClientIdempotencyKey,
   type AgentAdmissionResult,
+  type AgentPersonalUseActivation,
   type AgentRelease,
   type AgentRevisionSummary,
   type AgentPluginView,
@@ -14,7 +15,12 @@ import {
 } from '@tlaic/shared/api';
 import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
 
-export type AgentPublishStage = 'saving' | 'preparing' | 'validating' | 'publishing';
+export type AgentPublishStage =
+  | 'saving'
+  | 'preparing'
+  | 'validating'
+  | 'publishing'
+  | 'activating';
 
 export interface AgentPublishProgress {
   stage: AgentPublishStage;
@@ -36,6 +42,12 @@ export interface AgentPublishFlowClient {
   startValidation: (agentId: string, candidateId: string) => Promise<ValidationEvidence[]>;
   requestAdmission: (agentId: string, candidateId: string) => Promise<AgentAdmissionResult>;
   createRelease: (agentId: string, body: CreateAgentReleaseRequest) => Promise<AgentRelease>;
+  /** T7 用于会话 terminal: private release + installation pin in one action.
+   * Optional — only executeAgentPersonalUseFlow requires it. */
+  activatePersonalUse?: (
+    agentId: string,
+    revisionId: string
+  ) => Promise<AgentPersonalUseActivation>;
 }
 
 interface ExecuteAgentPublishFlowOptions {
@@ -92,6 +104,108 @@ export async function executeAgentPublishFlow({
   onProgress,
   onConstructionRun
 }: ExecuteAgentPublishFlowOptions): Promise<AgentRelease> {
+  const { admission } = await admitDraftRevision({
+    client,
+    agentId,
+    draftVersion,
+    source,
+    pluginProviderSelections,
+    idempotencyKey,
+    wait,
+    pollIntervalMs,
+    maxPollAttempts,
+    onProgress,
+    onConstructionRun
+  });
+
+  onProgress?.({ stage: 'publishing', title: '正在发布正式版本' });
+  return client.createRelease(agentId, {
+    revisionId: admission.revision!.id,
+    channel,
+    releaseNotes: releaseNotes.trim(),
+    rolloutConstraints,
+    idempotencyKey: idempotencyKey()
+  });
+}
+
+/**
+ * T7 用于会话 / 更新使用配置: the same admission pipeline (construction →
+ * plugin resolution → validation → admission) but the terminal is the PRIVATE
+ * personal-use activation — a stable `audience:'personal'` release plus the
+ * installation pin — never a store listing, never the current draft. New
+ * submissions use the new configuration; in-flight runs keep their sealed
+ * bindings.
+ */
+export async function executeAgentPersonalUseFlow({
+  client,
+  agentId,
+  draftVersion,
+  source = { kind: 'native', version: 'native/v1', native: {} },
+  pluginProviderSelections = [],
+  idempotencyKey = () => createClientIdempotencyKey('agent-personal-use'),
+  wait = defaultWait,
+  pollIntervalMs = 1_500,
+  maxPollAttempts = 80,
+  onProgress,
+  onConstructionRun
+}: Omit<ExecuteAgentPublishFlowOptions, 'releaseNotes' | 'channel' | 'rolloutConstraints'>): Promise<AgentPersonalUseActivation> {
+  if (!client.activatePersonalUse)
+    throw new Error('用于会话流程需要提供 activatePersonalUse 客户端方法。');
+  const { admission } = await admitDraftRevision({
+    client,
+    agentId,
+    draftVersion,
+    source,
+    pluginProviderSelections,
+    idempotencyKey,
+    wait,
+    pollIntervalMs,
+    maxPollAttempts,
+    onProgress,
+    onConstructionRun
+  });
+
+  onProgress?.({ stage: 'activating', title: '正在设置自己的正式使用配置' });
+  return client.activatePersonalUse!(agentId, admission.revision.id);
+}
+
+/**
+ * Shared pipeline tail both flows need: run construction to a candidate, then
+ * resolve plugins, validate, and obtain an APPROVED admission with a minted
+ * revision id. The caller owns the terminal act (store release or personal
+ * activation) — this helper never publishes anything.
+ */
+async function admitDraftRevision({
+  client,
+  agentId,
+  draftVersion,
+  source,
+  pluginProviderSelections,
+  idempotencyKey,
+  wait,
+  pollIntervalMs,
+  maxPollAttempts,
+  onProgress,
+  onConstructionRun
+}: Required<
+  Pick<
+    ExecuteAgentPublishFlowOptions,
+    | 'client'
+    | 'agentId'
+    | 'draftVersion'
+    | 'source'
+    | 'pluginProviderSelections'
+    | 'idempotencyKey'
+    | 'wait'
+    | 'pollIntervalMs'
+    | 'maxPollAttempts'
+  >
+> & {
+  onProgress: ExecuteAgentPublishFlowOptions['onProgress'];
+  onConstructionRun: ExecuteAgentPublishFlowOptions['onConstructionRun'];
+}): Promise<{
+  admission: AgentAdmissionResult & { revision: { id: string } };
+}> {
   // AgentSpec does not include the current Workflow release or plugin pins.
   // Let the platform snapshot and deduplicate the complete dependency identity
   // on every publish, including when the visible draft did not change.
@@ -126,15 +240,7 @@ export async function executeAgentPublishFlow({
       '当前配置未通过发布检查，请根据检查结果调整后重试。'
     );
   }
-
-  onProgress?.({ stage: 'publishing', title: '正在发布正式版本' });
-  return client.createRelease(agentId, {
-    revisionId: admission.revision.id,
-    channel,
-    releaseNotes: releaseNotes.trim(),
-    rolloutConstraints,
-    idempotencyKey: idempotencyKey()
-  });
+  return { admission: admission as AgentAdmissionResult & { revision: { id: string } } };
 }
 
 export function buildPublishPluginProviderSelections(

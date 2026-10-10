@@ -11,8 +11,10 @@ import {
 export default function SubmissionRecovery({
   submissionKey,
   busy,
-  onAccepted
+  onAccepted,
+  embedded = false
 }: {
+  embedded?: boolean;
   submissionKey: string | null;
   busy: boolean;
   onAccepted: (sessionId: string, originalText: string) => void;
@@ -55,7 +57,7 @@ export default function SubmissionRecovery({
     acknowledgeRecoveredSubmission(key, sessionId);
     onAccepted(sessionId, recovery.text);
     setRecovery(null);
-    navigate(`/session/${encodeURIComponent(sessionId)}`);
+    if (!embedded) navigate(`/session/${encodeURIComponent(sessionId)}`);
   };
   const retry = async () => {
     if (retryLock.current || busy) return;

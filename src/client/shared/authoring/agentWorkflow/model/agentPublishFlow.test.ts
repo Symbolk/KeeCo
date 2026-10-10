@@ -1,7 +1,9 @@
+// WRITTEN, NOT RUN (未运行) — executed in the unified K07/F08 verification.
 import { describe, expect, it, vi } from 'vitest';
 import {
   AgentPublishFlowError,
   buildPublishPluginProviderSelections,
+  executeAgentPersonalUseFlow,
   executeAgentPublishFlow,
   type AgentPublishFlowClient
 } from './agentPublishFlow';
@@ -288,6 +290,113 @@ describe('executeAgentPublishFlow', () => {
       'agent-1',
       expect.objectContaining({ revisionId: 'revision-1' })
     );
+  });
+});
+
+describe('executeAgentPersonalUseFlow (T7 用于会话)', () => {
+  const activation = {
+    release: {
+      id: 'personal-release-1',
+      agentId: 'agent-1',
+      revisionId: 'revision-1',
+      revisionDigest: `sha256:${'e'.repeat(64)}`,
+      channel: 'stable' as const,
+      audience: 'personal' as const,
+      releaseNotes: '',
+      rolloutConstraints: []
+    },
+    installation: {
+      id: 'installation-1',
+      agentId: 'agent-1',
+      releaseId: 'personal-release-1',
+      status: 'installed' as const,
+      version: 1
+    }
+  };
+
+  it('walks the same admission chain but terminates in a private activation, never a store release', async () => {
+    const client = createClient({
+      activatePersonalUse: vi.fn().mockResolvedValue(activation)
+    });
+    const progress = vi.fn();
+
+    const result = await executeAgentPersonalUseFlow({
+      client,
+      agentId: 'agent-1',
+      draftVersion: 7,
+      digest: `sha256:${'e'.repeat(64)}`,
+      idempotencyKey: () => 'personal-key',
+      wait: vi.fn().mockResolvedValue(undefined),
+      onProgress: progress
+    });
+
+    expect(client.startConstruction).toHaveBeenCalledWith('agent-1', {
+      expectedDraftVersion: 7,
+      idempotencyKey: 'personal-key',
+      source: { kind: 'native', version: 'native/v1', native: {} }
+    });
+    expect(client.requestAdmission).toHaveBeenCalledWith('agent-1', 'candidate-1');
+    expect(client.activatePersonalUse).toHaveBeenCalledWith('agent-1', 'revision-1');
+    expect(client.createRelease).not.toHaveBeenCalled();
+    expect(progress.mock.calls.map(([value]) => value.stage)).toEqual([
+      'preparing',
+      'validating',
+      'activating'
+    ]);
+    expect(result.installation.releaseId).toBe('personal-release-1');
+  });
+
+  it('refuses to start when the client cannot activate personal use', async () => {
+    const client = createClient();
+    expect(client.activatePersonalUse).toBeUndefined();
+
+    await expect(
+      executeAgentPersonalUseFlow({
+        client,
+        agentId: 'agent-1',
+        draftVersion: 7,
+        digest: `sha256:${'e'.repeat(64)}`,
+        wait: vi.fn().mockResolvedValue(undefined)
+      })
+    ).rejects.toThrow(/activatePersonalUse/);
+    expect(client.startConstruction).not.toHaveBeenCalled();
+  });
+
+  it('never activates when admission denies the draft', async () => {
+    const activatePersonalUse = vi.fn().mockResolvedValue(activation);
+    const client = createClient({
+      activatePersonalUse,
+      requestAdmission: vi.fn().mockResolvedValue({
+        decision: {
+          id: 'decision-denied',
+          agentId: 'agent-1',
+          candidateId: 'candidate-1',
+          candidateDigest: `sha256:${'a'.repeat(64)}`,
+          evidenceSetDigest: `sha256:${'b'.repeat(64)}`,
+          waiverSetDigest: `sha256:${'c'.repeat(64)}`,
+          policyRevision: 'policy-1',
+          outcome: 'denied',
+          reasonCodes: ['required_suite_failed'],
+          decisionDigest: `sha256:${'d'.repeat(64)}`,
+          createdBy: 'operator-1',
+          createdAt: '2026-08-01T00:00:00Z'
+        }
+      })
+    });
+
+    await expect(
+      executeAgentPersonalUseFlow({
+        client,
+        agentId: 'agent-1',
+        draftVersion: 7,
+        digest: `sha256:${'e'.repeat(64)}`,
+        wait: vi.fn().mockResolvedValue(undefined)
+      })
+    ).rejects.toEqual(
+      expect.objectContaining<Partial<AgentPublishFlowError>>({ code: 'admission_denied' })
+    );
+    expect(activatePersonalUse).not.toHaveBeenCalled();
+    expect(client.createRelease).not.toHaveBeenCalled();
   });
 });
 

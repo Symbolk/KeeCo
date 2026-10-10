@@ -1,3 +1,8 @@
+import { AgentSessionDebugAuthority } from './agent-session-debug.js';
+import {
+  ModelPublicationRevisionService,
+  PgModelPublicationRevisionStore
+} from '@keeco/model-gateway';
 import { createSessionMediaOperations } from './session-model-operations.js';
 import { createEmbeddingClient } from '@keeco/model-gateway';
 import { createGovernedNativeModelCall } from './model-operation-governance.js';
@@ -33,6 +38,15 @@ import { createPgOfficeWorkingResourceContributor } from './office-working-conte
 import { taskWorkingStateContributor } from './task-working-context.js';
 import { PgWorkingCheckpointStore } from '@keeco/agent-runtime';
 import { createPgTaskContinuationContributor } from './task-continuation-context.js';
+import {
+  pgProjectContextSource,
+  projectContextContributor,
+  pgProjectWorkspaceFactsSource,
+  projectWorkspaceContributor
+} from './project-context.js';
+import { createProjectProcessToolsAccess } from './project-process-tools.js';
+import { createProjectToolsAccess } from './project-tools.js';
+import { createProjectFileToolsAccess } from './project-file-tools.js';
 import { SessionEvidenceReader } from './session-evidence.js';
 import { officeRunEvidenceAuthorizer } from './office-run-evidence.js';
 import { officeCurrentRunStrategy } from './office-current-run-context.js';
@@ -92,6 +106,7 @@ import {
   EchoModelAdapter,
   ExecutionBindingAuthority,
   IsolatedProcessTarget,
+  LocalTrustedTarget,
   OpenAIChatModelAdapter,
   PgRunStore,
   createPluginTarget,
@@ -172,6 +187,9 @@ import {
   skillAuthorityOf
 } from './adapters.js';
 import { assembleExecutionTargets } from './harness/bootstrap.js';
+import { ConnectorToolTarget, resolveSessionConnectors } from './connector-target.js';
+import { createHttpRequestConnector } from './http-request-connector.js';
+import { ConnectorAuthorizationService, PgCredentialStore } from '@keeco/credentials';
 import { startMcpDshToolSync } from './harness/mcp-sync.js';
 import { websearchTenantAuthorization } from './harness/websearch-authorization.js';
 import {
@@ -179,7 +197,11 @@ import {
   SessionWorkflowProjection,
   WorkflowAgentPinAuthority,
   workflowBindingAuthority,
-  type WorkflowRunHost
+  WorkflowTaskTarget,
+  type PgWorkflowRuntime,
+  type SandboxLaneResolver,
+  type WorkflowRunHost,
+  type WorkflowSubtaskPort
 } from './harness/index.js';
 import {
   PgSessionAdmission,
@@ -726,10 +748,25 @@ async function composeExecutionWorkerWithPool(
         maxOutputBytes: config.sandbox.maxOutputBytes,
         denyReadPaths: config.sandbox.denyReadPaths,
         id: 'isolated-sandbox',
+        // T5: same rule as the API composition — the lane serves its pinned
+        // runs' model transport through this delegate, so a sandbox placement
+        // never needs a local fallback target.
+        modelTarget: new LocalTrustedTarget(modelClient, [], 'sandbox-model-delegate'),
         onEvent: (name, message) => log(`sandbox ${name}: ${message}`)
       })
     : null;
   if (sandbox) preparationReleases.push({ name: 'sandbox', close: () => sandbox.close() });
+  // T5: lane facts for sandbox-pinned admission (same rule as the API
+  // composition) — only verified OS isolation serves sandbox-pinned specs.
+  // capabilityIds are the operator-composed lane tools, the default sealed
+  // tool surface for a sandbox-pinned debug run with no tool selection.
+  const sandboxLane: SandboxLaneResolver | null = sandbox
+    ? () => ({
+        id: sandbox.id,
+        osIsolation: sandbox.osIsolationActive,
+        capabilityIds: sandbox.capabilityIds
+      })
+    : null;
   const artifactMeta = config.artifacts ? new PgArtifactMetaStore(pool) : null;
   const blobStore =
     config.artifacts === null
@@ -816,8 +853,35 @@ async function composeExecutionWorkerWithPool(
     );
   // B01: the one canonical target assembly shared by API, Worker, CLI and
   // ACP — model routing through the local trusted target, then native tools,
-  // the plugin-platform target, collaboration office, sandbox, and verified
-  // publication targets. No entry builds its own ordering anymore.
+  // the plugin-platform target, the workflow sub-task target, collaboration
+  // office, sandbox, and verified publication targets. No entry builds its
+  // own ordering anymore.
+  // T4: the sub-task target and the debug admission port both resolve the
+  // workflow runtime lazily — the workflow lane fiber composes far below,
+  // and the closures only run at dispatch/admission time, so the declaration
+  // order is safe by construction.
+  const workflowRuntimeRef: { current: PgWorkflowRuntime | null } = { current: null };
+  const workflowSubtasksRef: { current: WorkflowSubtaskPort | null } = { current: null };
+  const workflowTaskTarget = new WorkflowTaskTarget({
+    store: runStore,
+    subtasks: () => workflowSubtasksRef.current,
+    wake: () => kickDispatch()
+  });
+  // T6: connector dispatch parity — the worker executes runs the API admits,
+  // so it opens the SAME sealed authorizations over the SAME credential
+  // records. Without the secrets composition the records cannot be opened:
+  // connectors stay null and dispatch refuses their capabilities (fail
+  // closed), never guesses.
+  const connectorAuthorizations = secretsBox
+    ? new ConnectorAuthorizationService({
+        store: new PgCredentialStore(pool, secretsBox),
+        adapters: [createHttpRequestConnector()]
+      })
+    : null;
+  const connectorTarget = new ConnectorToolTarget({
+    store: runStore,
+    authorizations: () => connectorAuthorizations
+  });
   const targets = assembleExecutionTargets({
     modelClient,
     pluginTarget: createPluginTarget(
@@ -826,6 +890,8 @@ async function composeExecutionWorkerWithPool(
       [],
       options.pluginExecutorRegistry
     ),
+    workflowTaskTarget,
+    connectorTarget,
     collaborationOfficeTarget,
     sandbox,
     ...(options.publishedTargets ? { publishedTargets: options.publishedTargets } : {})
@@ -840,6 +906,7 @@ async function composeExecutionWorkerWithPool(
   // lifecycle tables, and the loop's own agent pins serve the installed
   // graph-AGENT lane through the graph port.
   let workflowGraphResolver: ExecutionBindingAuthority | null = null;
+  let agentSessionDebug: AgentSessionDebugAuthority | null = null;
   let workflowAgentPins: AgentPinAuthority | null = null;
   let mcpDshSyncStop: (() => void) | null = null;
   let webAuthorization: IdentityAuthorizationService | null = null;
@@ -995,7 +1062,9 @@ async function composeExecutionWorkerWithPool(
     );
     const loopAgentPins = agentPinAuthorityOf(
       lifecycle,
-      new CandidateConfigurationService(agentPlatformStore)
+      new CandidateConfigurationService(agentPlatformStore),
+      sandboxLane,
+      () => workflowRuntimeRef.current
     );
     // §7.5 use-fact sink for worker-dispatched runs. The worker never serves
     // hub reads (no sources configured on its client — acquisition itself is
@@ -1012,7 +1081,48 @@ async function composeExecutionWorkerWithPool(
       new SkillPublicationService(skills, new PgSkillPublicationStore(pool)),
       new PgSkillHubStore(pool)
     );
+    const debugAuthority =
+      catalogStore && modelPolicy
+        ? new AgentSessionDebugAuthority({
+            store: agentPlatformStore,
+            models: new ModelPublicationRevisionService(
+              catalogStore,
+              modelPolicy,
+              new PgModelPublicationRevisionStore(pool)
+            ),
+            skills: new SkillPublicationService(skills, new PgSkillPublicationStore(pool)),
+            sandbox: sandboxLane,
+            // T4: bound-workflow snapshots admit and re-prove through the
+            // workflow runtime's production lane (§5.1.3/§5.1.5) — the same
+            // lazy port the API composition wires; the worker can hold the
+            // lease on a debug run, so its authority must seal equally.
+            workflows: {
+              admitLatestProduction: (actor, workflowId) => {
+                const runtime = workflowRuntimeRef.current;
+                if (!runtime) throw new Error('工作流执行服务不可用，无法调试此智能体');
+                return runtime.admitProduction(actor.tenantId, workflowId);
+              },
+              verifyPinned: async (actor, pin) => {
+                const runtime = workflowRuntimeRef.current;
+                if (!runtime) throw new Error('工作流执行服务不可用，无法调试此智能体');
+                const admitted = await runtime.admitProductionRevision(
+                  actor.tenantId,
+                  pin.runtimeRevisionId
+                );
+                if (
+                  admitted.workflowId !== pin.workflowId ||
+                  admitted.runtimeRevisionId !== pin.runtimeRevisionId ||
+                  admitted.runtimeRevisionDigest !== pin.runtimeRevisionDigest ||
+                  admitted.workflowPlanDigest !== pin.workflowPlanDigest
+                )
+                  throw new Error('调试快照固定的工作流版本与当前授权不一致');
+              }
+            }
+          })
+        : null;
+    agentSessionDebug = debugAuthority;
     const bindingDeps = {
+      ...(debugAuthority ? { agentDebug: debugAuthority } : {}),
       account: accountAuthorityOf(identity),
       services: serviceAccountLivenessAuthorityOf(
         serviceAccounts.authority,
@@ -1049,6 +1159,20 @@ async function composeExecutionWorkerWithPool(
       },
       plugins: pluginPlatformStore,
       targets,
+      // T5: sandbox lane facts — the debug branch defaults a sandbox-pinned
+      // run's sealed tool surface to the lane's registered capabilities when
+      // the submission carries no tool selection (session debug surface).
+      ...(sandboxLane ? { sandbox: sandboxLane } : {}),
+      // T6: connector selections resolve through the same live authorization
+      // check as the API (sealed references only; refusal on any drift).
+      ...(connectorAuthorizations
+        ? {
+            sessionConnectors: (
+              principal: import('@keeco/agent-runtime').ExecutionPrincipal,
+              selections: readonly import('@keeco/contracts').SessionConnectorSelection[]
+            ) => resolveSessionConnectors(() => connectorAuthorizations, principal, selections)
+          }
+        : {}),
       scope
     };
     resolver = new ExecutionBindingAuthority({ ...bindingDeps, agents: loopAgentPins });
@@ -1063,7 +1187,8 @@ async function composeExecutionWorkerWithPool(
         new WorkflowAgentPinAuthority({
           pool,
           models: catalogStore,
-          installedAgents: loopAgentPins
+          installedAgents: loopAgentPins,
+          sandbox: sandboxLane
         })
       );
     }
@@ -1147,6 +1272,23 @@ async function composeExecutionWorkerWithPool(
     contextFiber!.ctx.effect(
       () => agentContextService.addContributor(createPgTaskContinuationContributor(pool, runStore)),
       'worker-task-continuation-context'
+    );
+    // Phase 2 (2026-10-09): owner-scoped project description + material index
+    // — the same shared source the API composer uses, so dispatch location
+    // never changes which sessions see project context.
+    contextFiber!.ctx.effect(
+      () =>
+        agentContextService.addContributor(projectContextContributor(pgProjectContextSource(pool))),
+      'worker-project-context'
+    );
+    // Phase 3: workspace facts (AGENTS.md index, branch/dirty/last command) —
+    // the same shared source as the API composer.
+    contextFiber!.ctx.effect(
+      () =>
+        agentContextService.addContributor(
+          projectWorkspaceContributor(pgProjectWorkspaceFactsSource(pool))
+        ),
+      'worker-project-workspace'
     );
     contextFiber!.ctx.effect(
       () => agentContextService.addInputGuard(scopedMemoryLineageGuard(pool, runStore, memory!)),
@@ -1352,6 +1494,10 @@ async function composeExecutionWorkerWithPool(
     workerId: config.runtime.workerId,
     leaseTtlMs: config.runtime.leaseTtlMs,
     maxConcurrentAttempts: config.runtime.maxConcurrentAttempts,
+    // T8: debug reserved capacity — null means no debug-specific bound.
+    ...(config.runtime.maxConcurrentDebugAttempts !== null
+      ? { maxConcurrentDebugAttempts: config.runtime.maxConcurrentDebugAttempts }
+      : {}),
     ...(options.defaultExecutionKind ? { defaultExecutionKind: options.defaultExecutionKind } : {}),
     ...(config.runtime.leaseRenewIntervalMs !== null
       ? { leaseRenewIntervalMs: config.runtime.leaseRenewIntervalMs }
@@ -1572,6 +1718,24 @@ async function composeExecutionWorkerWithPool(
       : {}),
     evidence: sessionEvidence,
     officeRunEvidence: officeRunEvidenceAuthorizer(pool, documentHost.store, runStore),
+    // Phase 2 material tools share the API's document authority, so a
+    // worker-dispatched run reads the same pinned versions.
+    projects: createProjectToolsAccess(pool, documentHost.store),
+    // Phase 3 file workspace: same store, same per-call ownership rechecks as
+    // the API process.
+    projectFiles: createProjectFileToolsAccess(pool),
+    // Phase 3 process/git tools: only when the operator configured a local
+    // workspaces directory; otherwise they fail closed per call.
+    ...(options.config.projects
+      ? {
+          projectProcess: createProjectProcessToolsAccess(pool, {
+            directory: options.config.projects.workspacesDirectory,
+            commandTimeoutMs: options.config.projects.commandTimeoutMs,
+            sandboxImage: options.config.projects.sandboxImage,
+            commandOutputBytes: options.config.projects.commandOutputBytes
+          })
+        }
+      : {}),
     delegations: nativeDelegations,
     resources: nativeSessionResources,
     surfaces: nativeSurfaces,
@@ -1616,6 +1780,10 @@ async function composeExecutionWorkerWithPool(
       workerId: config.runtime.workerId,
       leaseTtlMs: config.runtime.leaseTtlMs,
       maxConcurrentAttempts: config.runtime.maxConcurrentAttempts,
+      // T8: debug reserved capacity on the graph lane (debug runs execute here).
+      ...(config.runtime.maxConcurrentDebugAttempts !== null
+        ? { maxConcurrentDebugAttempts: config.runtime.maxConcurrentDebugAttempts }
+        : {}),
       ...(config.runtime.leaseRenewIntervalMs !== null
         ? { leaseRenewIntervalMs: config.runtime.leaseRenewIntervalMs }
         : {}),
@@ -1643,6 +1811,9 @@ async function composeExecutionWorkerWithPool(
       models: catalogStore,
       workspaceId: scope.workspaceId,
       agentPins: workflowAgentPins,
+      ...(agentSessionDebug ? { agentDebug: agentSessionDebug } : {}),
+      // T5: sandbox-pinned graph specs map to the composed sandbox lane.
+      sandbox: sandboxLane,
       // US11 workflow entry: each submitted graph run becomes the root run
       // of its execution's unified Session. The worker's workflow lane only
       // composes under an authenticated pool-backed profile, so the adapter
@@ -1666,6 +1837,13 @@ async function composeExecutionWorkerWithPool(
     });
     await workflowRunFiber;
     workflowRunsHost = contextScope.workflowRuns;
+    // T4: bind the sub-task lane and the debug admission port to the runtime
+    // now that the workflow lane exists. The runtime structurally satisfies
+    // WorkflowSubtaskPort; without this lane both refs stay null and every
+    // workflow.task dispatch / bound-workflow debug admission refuses
+    // fail-closed instead of silently narrowing.
+    workflowRuntimeRef.current = workflowRunsHost.runtime;
+    workflowSubtasksRef.current = workflowRunsHost.runtime;
     preparationReleases[preparationReleases.length - 1] = {
       name: 'workflow-runs',
       close: async () => {

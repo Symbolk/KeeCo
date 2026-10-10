@@ -306,6 +306,19 @@ export class PgA2AProtocolStore implements A2AProtocolStore {
     return result.rows.map(rowToInbound);
   }
 
+  async countRecentInboundIntents(input: {
+    tenantId: string;
+    peerKey: string;
+    since: Date;
+  }): Promise<number> {
+    const result = await this.query(
+      `SELECT count(*)::int AS count FROM ${this.tables.inbound}
+       WHERE tenant_id = $1 AND peer_key = $2 AND created_at >= $3`,
+      [input.tenantId, input.peerKey, input.since]
+    );
+    return result.rows[0]?.count ?? 0;
+  }
+
   async bindTask(input: BindTaskInput): Promise<BindTaskOutcome> {
     const inserted = await this.query(
       `INSERT INTO ${this.tables.bindings} (

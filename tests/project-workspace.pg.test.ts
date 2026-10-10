@@ -1,0 +1,398 @@
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { tmpdir } from 'node:os';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { loadConfig, configSchema } from '@keeco/config';
+import { createPool, migrate } from '@keeco/storage';
+import {
+  createProjectProcessToolsAccess,
+  projectWorkspaceDirectory,
+  workspaceGitAvailable
+} from '@keeco/execution-plane';
+import { projectWorkspaceFacts } from '@keeco/session';
+import { buildApp } from '../apps/api/src/app.js';
+
+const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
+const sleep = (ms: number) => new Promise((resolveSleep) => setTimeout(resolveSleep, ms));
+const execPath = 'node'; // Executables belong to the project runtime image, not the API host.
+
+describePg('project workspace: materialization, process sync-back, git and facts', () => {
+  it('runs controlled commands against the database-authoritative tree', async () => {
+    const config = await loadConfig('.local/test-database.yaml');
+    if (!config.database) throw Error('Dedicated test database required');
+    const schema = 'pws_' + randomBytes(8).toString('hex');
+    const directory = mkdtempSync(resolve(tmpdir(), 'keeco-pws-'));
+    const workspaceRoot = mkdtempSync(resolve(tmpdir(), 'keeco-pws-tree-'));
+    const database = { ...config.database, schema };
+    const pool = createPool(database, () => {});
+    let api: Awaited<ReturnType<typeof buildApp>> | undefined;
+    try {
+      await migrate(pool, resolve('migrations'), schema);
+      api = await buildApp(
+        configSchema.parse({
+          database,
+          artifacts: { directory },
+          projects: { workspacesDirectory: workspaceRoot },
+          identity: { cookieName: 'keeco_' + schema },
+          secrets: { masterKey: randomBytes(32).toString('base64') },
+          logging: { level: 'silent' }
+        })
+      );
+      const app = api.app;
+      async function register(email: string) {
+        const response = await app.inject({
+          method: 'POST',
+          url: '/api/v1/auth/register',
+          payload: { email, password: 'Isolated-workspace-password-123' }
+        });
+        expect(response.statusCode, response.body).toBe(201);
+        const cookies = response.headers['set-cookie'];
+        const cookie = (Array.isArray(cookies) ? cookies[0] : cookies)!.split(';')[0]!;
+        const {
+          rows: [user]
+        } = await pool.query<{ id: string; tenant_id: string }>(
+          'SELECT id,tenant_id FROM identity_users WHERE email=$1',
+          [email]
+        );
+        return { headers: { cookie }, actor: { tenantId: user!.tenant_id, userId: user!.id } };
+      }
+      const owner = await register('workspace-owner@example.test');
+      const other = await register('workspace-other@example.test');
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/v1/projects',
+        headers: owner.headers,
+        payload: { name: '执行项目', description: '进程与 Git', commandKey: 'create' }
+      });
+      expect(created.statusCode, created.body).toBe(200);
+      const project = created.json().project;
+
+      async function startSession(text: string, headers = owner.headers, withProject = true) {
+        const draft = await app.inject({
+          method: 'POST',
+          url: '/api/v1/session-drafts',
+          headers
+        });
+        expect(draft.statusCode).toBe(201);
+        const response = await app.inject({
+          method: 'POST',
+          url: '/api/v1/session-inputs',
+          headers,
+          payload: {
+            submissionToken: draft.json().submissionToken,
+            ...(withProject ? { projectId: project.id } : {}),
+            text,
+            kind: 'context'
+          }
+        });
+        expect(response.statusCode, response.body).toBe(200);
+        return response.json().sessionId as string;
+      }
+      const sessionId = await startSession('工作区会话');
+
+      const files = '/api/v1/projects/' + project.id + '/files';
+      const writeFile = (path: string, content: string, expectedVersion: number) =>
+        app
+          .inject({
+            method: 'POST',
+            url: files + '/write',
+            headers: owner.headers,
+            payload: { path, content, expectedVersion }
+          })
+          .then((response) => {
+            expect(response.statusCode, response.body).toBe(200);
+            return response.json().file;
+          });
+      await writeFile('README.md', '# 项目\n执行工作区\n', 0);
+      await writeFile('src/app.ts', 'export const value = 1;\n', 0);
+      await writeFile('AGENTS.md', '# 指令\n根目录说明。\n', 0);
+      await writeFile('src/AGENTS.md', '# 指令\nsrc 目录说明。\n', 0);
+      await writeFile('conflict.txt', 'base\n', 0);
+      await writeFile('delete-me.txt', '删除我\n', 0);
+
+      const access = createProjectProcessToolsAccess(pool, { directory: workspaceRoot });
+      const call = { actor: owner.actor, sessionId };
+      const tree = projectWorkspaceDirectory(workspaceRoot, owner.actor.tenantId, project.id);
+      async function waitForMarker(name: string) {
+        const deadline = Date.now() + 20_000;
+        while (!existsSync(resolve(tree, '.keeco', name))) {
+          if (Date.now() > deadline) throw new Error('Command did not start');
+          await sleep(50);
+        }
+      }
+
+      // A command creates a file; sync-back imports it through the same store.
+      const generated = await access.run({
+        ...call,
+        command: [execPath, '-e', "require('fs').writeFileSync('generated.txt','from process')"]
+      });
+      expect(generated.exitCode).toBe(0);
+      expect(generated.workspace.createdFiles).toEqual(['generated.txt']);
+      const generatedRead = await app.inject({
+        url: files + '/entry?path=generated.txt',
+        headers: owner.headers
+      });
+      expect(generatedRead.statusCode).toBe(200);
+      expect(generatedRead.json().text).toBe('from process');
+
+      // A database write landing mid-command surfaces as an honest conflict.
+      const conflictRun = access.run({
+        ...call,
+        command: [
+          execPath,
+          '-e',
+          "require('fs').writeFileSync('.keeco/edit-started','1');setTimeout(()=>require('fs').writeFileSync('conflict.txt','disk side'),2000)"
+        ]
+      });
+      await waitForMarker('edit-started');
+      await writeFile('conflict.txt', 'database moved\n', 1);
+      const conflicted = await conflictRun;
+      expect(conflicted.exitCode).toBe(0);
+      expect(conflicted.workspace.conflicts).toEqual([
+        { path: 'conflict.txt', reason: 'database_moved', databaseVersion: 2 }
+      ]);
+
+      await writeFile('delete-conflict.txt', 'base', 0);
+      const deleteConflict = access.run({
+        ...call,
+        command: [
+          execPath,
+          '-e',
+          "require('fs').writeFileSync('.keeco/delete-started','1');setTimeout(()=>require('fs').unlinkSync('delete-conflict.txt'),2000)"
+        ]
+      });
+      await waitForMarker('delete-started');
+      await writeFile('delete-conflict.txt', 'new database version', 1);
+      expect((await deleteConflict).workspace.conflicts).toContainEqual({
+        path: 'delete-conflict.txt',
+        reason: 'database_moved',
+        databaseVersion: 2
+      });
+      expect(
+        (
+          await app.inject({
+            url: files + '/entry?path=delete-conflict.txt',
+            headers: owner.headers
+          })
+        ).json().text
+      ).toBe('new database version');
+
+      await writeFile('remove-race.txt', 'base', 0);
+      const removeRace = access.run({
+        ...call,
+        command: [
+          execPath,
+          '-e',
+          "require('fs').writeFileSync('.keeco/remove-started','1');setTimeout(()=>require('fs').writeFileSync('remove-race.txt','disk version'),2000)"
+        ]
+      });
+      await waitForMarker('remove-started');
+      expect(
+        (
+          await app.inject({
+            method: 'POST',
+            url: files + '/remove',
+            headers: owner.headers,
+            payload: { path: 'remove-race.txt', expectedVersion: 1 }
+          })
+        ).statusCode
+      ).toBe(200);
+      expect((await removeRace).workspace.conflicts).toContainEqual({
+        path: 'remove-race.txt',
+        reason: 'database_moved'
+      });
+      expect(
+        (await app.inject({ url: files + '/entry?path=remove-race.txt', headers: owner.headers }))
+          .statusCode
+      ).toBe(404);
+
+      const output = await access.run({
+        ...call,
+        command: [execPath, '-e', 'process.stdout.write("x".repeat(70000))']
+      });
+      expect(output.stdout).toEqual({
+        text: 'x'.repeat(70000),
+        totalBytes: 70000,
+        truncated: false
+      });
+
+      // Process-side deletion tombstones the database row.
+      const removed = await access.run({
+        ...call,
+        command: [execPath, '-e', "require('fs').unlinkSync('delete-me.txt')"]
+      });
+      expect(removed.workspace.removedFiles).toEqual(['delete-me.txt']);
+      expect(
+        (await app.inject({ url: files + '/entry?path=delete-me.txt', headers: owner.headers }))
+          .statusCode
+      ).toBe(404);
+
+      // Binary process output is stored as non-text and degrades honestly on read.
+      const binary = await access.run({
+        ...call,
+        command: [
+          execPath,
+          '-e',
+          "require('fs').writeFileSync('icon.png',Buffer.from([0x89,0x50,0x4e,0x47,0x00,0x0d,0x0a,0x1a]))"
+        ]
+      });
+      expect(binary.workspace.createdFiles).toContain('icon.png');
+      const binaryRead = await app.inject({
+        url: files + '/entry?path=icon.png',
+        headers: owner.headers
+      });
+      expect(binaryRead.statusCode).toBe(200);
+      expect(binaryRead.json().formatClass).toBe('binary');
+      const binarySearch = await app.inject({
+        url: files + '/search?query=PNG',
+        headers: owner.headers
+      });
+      expect(binarySearch.statusCode).toBe(200);
+      expect(
+        binarySearch.json().hits.every((hit: { path: string }) => hit.path !== 'icon.png')
+      ).toBe(true);
+
+      // Ignored build directories stay out of the database.
+      const ignored = await access.run({
+        ...call,
+        command: [
+          execPath,
+          '-e',
+          "require('fs').mkdirSync('node_modules/pkg',{recursive:true});require('fs').writeFileSync('node_modules/pkg/index.js','x')"
+        ]
+      });
+      expect(ignored.workspace.createdFiles).not.toContain('node_modules/pkg/index.js');
+      const rootList = await app.inject({ url: files, headers: owner.headers });
+      expect(rootList.json().entries.map((entry: { name: string }) => entry.name)).not.toContain(
+        'node_modules'
+      );
+
+      // Timeouts kill the tree and are reported as such, never as success.
+      const timedOut = await access.run({
+        ...call,
+        command: [execPath, '-e', 'setTimeout(()=>{},30_000)'],
+        timeoutMs: 1_000
+      });
+      expect(timedOut.timedOut).toBe(true);
+      expect(timedOut.exitCode).toBeNull();
+
+      // Nonzero exit codes stay nonzero.
+      const failed = await access.run({ ...call, command: [execPath, '-e', 'process.exit(3)'] });
+      expect(failed.exitCode).toBe(3);
+
+      // Workspace facts: AGENTS.md index is bounded and ordered; the last
+      // command fact records the most recent recorded invocation.
+      const facts = await projectWorkspaceFacts(pool, owner.actor, sessionId);
+      expect(facts).not.toBeNull();
+      expect(facts && !('unavailable' in facts)).toBe(true);
+      if (facts && !('unavailable' in facts)) {
+        expect(facts.agentsFiles).toEqual(['AGENTS.md', 'src/AGENTS.md']);
+        expect(facts.lastCommand?.exitCode).toBe(3);
+        expect(facts.projectId).toBe(project.id);
+      }
+
+      // Owner workspace API: recorded state plus live status; unauthenticated
+      // and cross-account access are refused before touching the workspace.
+      expect(
+        (await app.inject({ url: '/api/v1/projects/' + project.id + '/workspace' })).statusCode
+      ).toBe(401);
+      expect(
+        (
+          await app.inject({
+            url: '/api/v1/projects/' + project.id + '/workspace',
+            headers: other.headers
+          })
+        ).statusCode
+      ).toBe(403);
+      const workspaceView = await app.inject({
+        url: '/api/v1/projects/' + project.id + '/workspace',
+        headers: owner.headers
+      });
+      expect(workspaceView.statusCode, workspaceView.body).toBe(200);
+      const view = workspaceView.json();
+      expect(view.state.lastCommand.command).toContain('process.exit(3)');
+      const logView = await app.inject({
+        url: '/api/v1/projects/' + project.id + '/workspace/log',
+        headers: owner.headers
+      });
+      expect(logView.statusCode, logView.body).toBe(200);
+
+      // Git cycle, guarded by real availability on this machine.
+      if (workspaceGitAvailable()) {
+        const status = await access.gitStatus(call);
+        expect(status.ok).toBe(true);
+        if (typeof status.branch === 'string') expect(status.branch.length).toBeGreaterThan(0);
+        const modified = await access.run({
+          ...call,
+          command: [
+            execPath,
+            '-e',
+            "require('fs').writeFileSync('src/app.ts','export const value = 2;\\n')"
+          ]
+        });
+        expect(modified.workspace.changedFiles).toEqual(['src/app.ts']);
+        const diff = await access.gitDiff({ ...call });
+        expect(diff.ok).toBe(true);
+        expect(String(diff.patch)).toContain('value');
+        await writeFile('README.md', '# staged elsewhere', 1);
+        expect((await access.run({ ...call, command: ['git', 'add', 'README.md'] })).exitCode).toBe(
+          0
+        );
+        const committed = await access.gitCommit({
+          ...call,
+          message: '更新 value',
+          paths: ['src/app.ts']
+        });
+        expect(committed.committed).toBe(true);
+        expect(typeof committed.commit).toBe('string');
+        expect(committed.before!.dirtyFiles).toBeGreaterThan(0);
+        expect(String((await access.gitDiff({ ...call, staged: true })).patch)).toContain(
+          'staged elsewhere'
+        );
+        const log = await access.gitLog({ ...call, limit: 5 });
+        expect(log.ok).toBe(true);
+        expect(log.entries.length).toBeGreaterThanOrEqual(2);
+        const postCommit = await app.inject({
+          url: files + '/entry?path=src/app.ts',
+          headers: owner.headers
+        });
+        expect(postCommit.json().text).toBe('export const value = 2;\n');
+      }
+
+      // Sessions without a project link, or another account's session, get nothing.
+      const unlinked = await startSession('未关联', owner.headers, false);
+      await expect(
+        access.run({ actor: owner.actor, sessionId: unlinked, command: [execPath, '--version'] })
+      ).rejects.toThrow(/project_session_required/);
+      const otherSession = await startSession('另一账号', other.headers, false);
+      await expect(
+        access.run({
+          actor: other.actor,
+          sessionId: otherSession,
+          command: [execPath, '--version']
+        })
+      ).rejects.toThrow(/project_session_required/);
+      await pool.query("UPDATE projects SET lifecycle='archived' WHERE id=$1", [project.id]);
+      const archivedCommit = await app.inject({
+        method: 'POST',
+        url: '/api/v1/projects/' + project.id + '/workspace/commit',
+        headers: owner.headers,
+        payload: { message: 'must not commit', paths: ['README.md'] }
+      });
+      expect(archivedCommit.statusCode, archivedCommit.body).toBe(403);
+    } finally {
+      try {
+        await api?.app.close();
+      } finally {
+        try {
+          await pool.query('DROP SCHEMA IF EXISTS "' + schema + '" CASCADE');
+        } finally {
+          await pool.end();
+          rmSync(directory, { recursive: true, force: true });
+          rmSync(workspaceRoot, { recursive: true, force: true });
+        }
+      }
+    }
+  }, 180_000);
+});

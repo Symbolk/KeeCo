@@ -30,9 +30,13 @@ beforeAll(() => {
 
 afterEach(cleanup);
 
+// WRITTEN, NOT RUN (未运行) — executed in the unified K07/F08 verification.
+// T7 update: 用于会话 now activates the caller's OWN private use
+// configuration (audience 'personal' release + installation pin) instead of
+// installing the just-published store release.
 function renderModal(
   onPublish = vi.fn().mockResolvedValue(undefined),
-  onUsePublished?: (releaseId: string) => Promise<void>
+  onUsePersonal?: () => Promise<void>
 ) {
   render(
     <AntApp>
@@ -43,7 +47,7 @@ function renderModal(
         sandboxEnabled
         onClose={vi.fn()}
         onPublish={onPublish}
-        onUsePublished={onUsePublished}
+        onUsePersonal={onUsePersonal}
       />
     </AntApp>
   );
@@ -51,7 +55,7 @@ function renderModal(
 }
 
 describe('PublishAgentModal', () => {
-  it('opens only the actually published version on explicit use and allows retry without republishing', async () => {
+  it('runs the personal-use activation independently of the store publish and allows retry without republishing', async () => {
     const use = vi
       .fn()
       .mockRejectedValueOnce(new Error('unavailable'))
@@ -60,10 +64,14 @@ describe('PublishAgentModal', () => {
     expect(screen.queryByRole('button', { name: '用于会话' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
     fireEvent.click(await screen.findByRole('button', { name: '用于会话' }));
-    expect(await screen.findByText('版本已发布，但暂时无法用于会话，请重试。')).toBeTruthy();
+    expect(
+      await screen.findByText('暂时无法设置自己的使用配置，请重试。已发布版本与可见范围不受影响。')
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '用于会话' }));
     await waitFor(() => expect(use).toHaveBeenCalledTimes(2));
-    expect(use).toHaveBeenLastCalledWith('published-release');
+    // The activation receives NO release id — it mints its own private
+    // release server-side; it never installs the store release above.
+    expect(use).toHaveBeenNthCalledWith(1);
     expect(publish).toHaveBeenCalledTimes(1);
   });
 

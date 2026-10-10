@@ -8,13 +8,11 @@ export interface ConversationalStudioLayoutProps {
   previewDrawerOpen?: boolean;
   onPreviewDrawerClose?: () => void;
   conflict?: ReactNode;
-  previewTitle?: string;
 }
 
 /**
  * Conversational authoring chrome: one framed workbench with config | debug preview.
- * Always mounts both panes; narrow viewports hide the preview column via CSS and
- * expose it through the drawer instead (avoids Grid breakpoint flicker / empty shell).
+ * Mounts one preview: inline on wide screens, in a persistent drawer on narrow screens.
  */
 export function ConversationalStudioLayout({
   toolbar,
@@ -22,8 +20,7 @@ export function ConversationalStudioLayout({
   preview,
   previewDrawerOpen = false,
   onPreviewDrawerClose,
-  conflict,
-  previewTitle = '调试预览'
+  conflict
 }: ConversationalStudioLayoutProps) {
   const screens = Grid.useBreakpoint();
 
@@ -33,19 +30,24 @@ export function ConversationalStudioLayout({
       {conflict}
       <div className="agent-studio-workspace agent-studio-workspace-split">
         <div className="agent-studio-pane agent-studio-pane-config">{config}</div>
-        <div className="agent-studio-pane agent-studio-pane-preview">{preview}</div>
+        {screens.xl ? (
+          <div className="agent-studio-pane agent-studio-pane-preview">{preview}</div>
+        ) : null}
       </div>
-      <Drawer
-        open={previewDrawerOpen}
-        placement="right"
-        size={screens.lg ? '50vw' : '100vw'}
-        title={previewTitle}
-        onClose={onPreviewDrawerClose}
-        className="agent-workbench-responsive-drawer"
-        destroyOnHidden
-      >
-        {preview}
-      </Drawer>
+      {!screens.xl ? (
+        <Drawer
+          open={previewDrawerOpen}
+          placement="right"
+          size={screens.lg ? '50vw' : '100vw'}
+          title="调试"
+          styles={{ header: { display: 'none' }, body: { padding: 0 } }}
+          onClose={onPreviewDrawerClose}
+          className="agent-workbench-responsive-drawer"
+          forceRender
+        >
+          {preview}
+        </Drawer>
+      ) : null}
     </div>
   );
 }

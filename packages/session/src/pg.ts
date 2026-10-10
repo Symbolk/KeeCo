@@ -744,6 +744,8 @@ export class PgSessionStore
          ON m.session_id = s.id AND m.tenant_id = s.tenant_id
         AND m.principal_type = 'human' AND m.principal_id = $3 AND m.status = 'active'
        WHERE s.tenant_id = $1 AND s.workspace_id = $2 AND s.lifecycle <> 'tombstoned'
+         AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND i.tenant_id=s.tenant_id
+           AND i.input_seq=1 AND i.authority_ceiling#>>'{executionBinding,agentDebug,agentId}' IS NOT NULL)
          ${cursorFilter}
        ORDER BY s.updated_at DESC, s.id DESC
        LIMIT $4`,
@@ -755,6 +757,29 @@ export class PgSessionStore
         ? encodeCursor(requiredRow(rows.at(-1)).updated_at, requiredRow(rows.at(-1)).id)
         : null;
     return { sessions: rows.map(mapSession), nextCursor };
+  }
+
+  async listDebugSessions(
+    scope: SessionScope,
+    input: { agentId: string; ownerId: string; limit?: number }
+  ): Promise<SessionRecord[]> {
+    // T8 调试历史: the same input_seq=1 ceiling join that listSessions uses
+    // to EXCLUDE debug sessions, inverted — filtered to the sealing owner's
+    // user subject so no other member's debug conversations leak.
+    const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
+    const result = await this.pool.query<SessionRow>(
+      `SELECT s.* FROM sessions s
+       WHERE s.tenant_id = $1 AND s.workspace_id = $2 AND s.lifecycle <> 'tombstoned'
+         AND EXISTS (SELECT 1 FROM session_inputs i
+           WHERE i.session_id = s.id AND i.tenant_id = s.tenant_id AND i.input_seq = 1
+             AND i.authority_ceiling#>>'{executionBinding,agentDebug,agentId}' = $3
+             AND i.authority_ceiling#>>'{executionBinding,principal,subject,kind}' = 'user'
+             AND i.authority_ceiling#>>'{executionBinding,principal,subject,id}' = $4)
+       ORDER BY s.updated_at DESC, s.id DESC
+       LIMIT $5`,
+      [scope.tenantId, scope.workspaceId, input.agentId, input.ownerId, limit]
+    );
+    return result.rows.map(mapSession);
   }
 
   async renameSession(

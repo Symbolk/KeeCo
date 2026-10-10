@@ -61,6 +61,20 @@ export interface ExecutionAssemblyInput {
   readonly nativeAgentTools?: ExecutionTarget;
   /** Plugin-platform target (`createPluginTarget(...)`). */
   readonly pluginTarget?: ExecutionTarget;
+  /**
+   * T4 workflow sub-task target (`WorkflowTaskTarget`) — admits the
+   * `workflow.task` capability on agent runs whose binding seals a workflow
+   * pin. Lazily bound to the workflow runtime (sub-task port + pump wake)
+   * because the runtime is composed after the target in both entrypoints.
+   */
+  readonly workflowTaskTarget?: ExecutionTarget;
+  /**
+   * T6 connector authorization target (`ConnectorToolTarget`) — admits every
+   * `connector.<id>.<op>` capability the composed adapter catalog declares.
+   * Lazily bound to the credential seam's authorization service because the
+   * composition order differs per entrypoint; absence fails closed.
+   */
+  readonly connectorTarget?: ExecutionTarget;
   readonly collaborationOfficeTarget?: ExecutionTarget | null;
   readonly sandbox?: ExecutionTarget | null;
   /** Verified first-party targets from a publication's module table. */
@@ -70,9 +84,10 @@ export interface ExecutionAssemblyInput {
 /**
  * The canonical execution-target order every entry shares (B01): model
  * routing first through the local trusted target, native tools, the
- * plugin-platform target, collaboration office, sandbox, then publication
- * targets — each validated distinct, trusted, and non-model-routing so a
- * published target can never shadow the governed model path.
+ * plugin-platform target, the workflow sub-task target, collaboration
+ * office, sandbox, then publication targets — each validated distinct,
+ * trusted, and non-model-routing so a published target can never shadow
+ * the governed model path.
  *
  * R10.5: this factory being the ONE construction site of
  * `LocalTrustedTarget` is consolidation of assembly, NOT retirement of the
@@ -85,6 +100,8 @@ export function assembleExecutionTargets(input: ExecutionAssemblyInput): Executi
     new LocalTrustedTarget(input.modelClient, builtinTestCapabilities()),
     ...(input.nativeAgentTools ? [input.nativeAgentTools] : []),
     ...(input.pluginTarget ? [input.pluginTarget] : []),
+    ...(input.workflowTaskTarget ? [input.workflowTaskTarget] : []),
+    ...(input.connectorTarget ? [input.connectorTarget] : []),
     ...(input.collaborationOfficeTarget ? [input.collaborationOfficeTarget] : []),
     ...(input.sandbox ? [input.sandbox] : [])
   ];

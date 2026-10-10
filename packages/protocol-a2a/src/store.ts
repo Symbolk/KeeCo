@@ -113,6 +113,20 @@ export interface A2AProtocolStore {
 
   listInboundIntents(filter: ListInboundFilter): Promise<A2AInboundIntentRecord[]>;
 
+  /**
+   * T7 rate-budget anchor (exact count, no list-limit window): inbound intents
+   * recorded by this peer within the tenant since `since`. The submit-time rate
+   * check refuses when this count EXCEEDS maxSubmissionsPerWindow — the
+   * just-recorded intent counts, so the limit is "at most N intents per
+   * window", and refusals land in the same window too (a spamming peer cannot
+   * rotate its way back under the cap because refused intents still count).
+   */
+  countRecentInboundIntents(input: {
+    readonly tenantId: string;
+    readonly peerKey: string;
+    readonly since: Date;
+  }): Promise<number>;
+
   /** Crash-window safe: binding an already-bound external task id is 'exists'. */
   bindTask(input: BindTaskInput): Promise<BindTaskOutcome>;
 
@@ -311,6 +325,23 @@ export class InMemoryA2AProtocolStore implements A2AProtocolStore {
       )
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
       .slice(0, filter.limit);
+  }
+
+  async countRecentInboundIntents(input: {
+    tenantId: string;
+    peerKey: string;
+    since: Date;
+  }): Promise<number> {
+    let count = 0;
+    for (const record of this.inbound.values()) {
+      if (
+        record.tenantId === input.tenantId &&
+        record.peerKey === input.peerKey &&
+        record.createdAt.getTime() >= input.since.getTime()
+      )
+        count += 1;
+    }
+    return count;
   }
 
   async bindTask(input: BindTaskInput): Promise<BindTaskOutcome> {

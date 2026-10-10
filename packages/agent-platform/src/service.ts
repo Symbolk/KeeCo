@@ -1,3 +1,4 @@
+import { isGraphAgentSpec } from './graph-definition/index.js';
 import { createHash } from 'node:crypto';
 import {
   assertEditorDocument,
@@ -8,6 +9,7 @@ import {
   newDraftId,
   newEditorDocumentId,
   newRevisionId,
+  normalizeAvatarRef,
   parseAuthoringSpec,
   requireValues,
   validateCreateIdempotency
@@ -43,13 +45,20 @@ export class AgentAuthoringService {
     private readonly now: () => Date = () => new Date()
   ) {}
 
-  /** Idempotent create: same key + same fingerprint replays; mismatch 409s. */
+  /**
+   * Idempotent create: same key + same fingerprint replays; mismatch 409s.
+   * T1: an initial workflow binding and avatar land inside the same create
+   * trio, so the studio never needs a follow-up bind call that could half-
+   * update a freshly created agent.
+   */
   async createAgent(input: {
     tenantId: string;
     name: string;
     actor: string;
     spec?: unknown;
     idempotencyKey?: string;
+    boundWorkflowId?: string | null;
+    avatarRef?: string | null;
   }): Promise<{ agent: AgentRecord; replayed: boolean }> {
     requireValues(input.tenantId, input.actor);
     const name = input.name.trim();
@@ -63,6 +72,13 @@ export class AgentAuthoringService {
         'agent_invalid',
         `spec identity must be agent.tlaic.io/v1alpha1 / Agent`
       );
+    const boundWorkflowId = input.boundWorkflowId === undefined
+      ? (isGraphAgentSpec(spec) ? spec.workflowId ?? null : null)
+      : input.boundWorkflowId?.trim() || null;
+    if (isGraphAgentSpec(spec)) {
+      if (boundWorkflowId) spec.workflowId = boundWorkflowId;
+      else delete spec.workflowId;
+    }
     const fingerprint = fingerprintSpec(spec).digest;
     const key = input.idempotencyKey?.trim() || null;
     validateCreateIdempotency(key, key === null ? null : fingerprint);
@@ -77,12 +93,22 @@ export class AgentAuthoringService {
         return { agent: existing, replayed: true };
       }
     }
+
+    if (boundWorkflowId !== null) {
+      // Existence proof up front: a create naming a missing workflow must
+      // leave nothing behind, not create an agent bound to a dangling id.
+      const workflow = await this.store.getWorkflow(input.tenantId, boundWorkflowId);
+      if (!workflow) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
+    }
+    const avatarRef = normalizeAvatarRef(input.avatarRef);
     const now = this.now();
     const agent: AgentRecord = {
       id: newAgentId(),
       tenantId: input.tenantId,
       name,
-      boundWorkflowId: null,
+      boundWorkflowId,
+      avatarRef,
+      a2aDisabled: false,
       version: 1,
       idempotencyKey: key,
       createFingerprint: key === null ? null : fingerprint,
@@ -138,13 +164,25 @@ export class AgentAuthoringService {
     return draft;
   }
 
-  /** CAS update: expectedVersion must match; digest re-fingerprinted. */
+  /**
+   * CAS update: expectedVersion must match; digest re-fingerprinted.
+   *
+   * T1 unified save: optional `boundWorkflowId` / `avatarRef` carry agent
+   * identity changes in the same save. `undefined` leaves a field alone,
+   * `null` clears it (unbind). The server re-reads the agent row itself —
+   * the client only manages the draft expectedVersion; a concurrent legacy
+   * bind that bumped the agent version fails the agent CAS and rolls the
+   * whole save back, never a half-updated association. Returns the saved
+   * draft; callers re-read the agent for the post-save identity view.
+   */
   async updateDraft(input: {
     tenantId: string;
     agentId: string;
     expectedVersion: number;
     spec: unknown;
     actor: string;
+    boundWorkflowId?: string | null;
+    avatarRef?: string | null;
   }): Promise<AgentDraftRecord> {
     requireValues(input.actor);
     const current = await this.getDraft(input.tenantId, input.agentId);
@@ -155,6 +193,38 @@ export class AgentAuthoringService {
         'agent_invalid',
         `spec identity must be agent.tlaic.io/v1alpha1 / Agent`
       );
+    const wantsAgentUpdate =
+      input.boundWorkflowId !== undefined || input.avatarRef !== undefined;
+    const savedAgent = await this.getAgent(input.tenantId, input.agentId);
+    if (isGraphAgentSpec(spec)) {
+      const workflowId = input.boundWorkflowId === undefined ? savedAgent.boundWorkflowId : input.boundWorkflowId;
+      if (workflowId) spec.workflowId = workflowId;
+      else delete spec.workflowId;
+    }
+    let nextAgent: AgentRecord | null = null;
+    let expectedAgentVersion = 0;
+    if (wantsAgentUpdate) {
+      const agent = await this.store.getAgent(input.tenantId, input.agentId);
+      if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+      const boundWorkflowId =
+        input.boundWorkflowId === undefined
+          ? agent.boundWorkflowId
+          : input.boundWorkflowId?.trim() || null;
+      if (boundWorkflowId !== null && boundWorkflowId !== agent.boundWorkflowId) {
+        const workflow = await this.store.getWorkflow(input.tenantId, boundWorkflowId);
+        if (!workflow) throw new AgentPlatformError('workflow_not_found', 'workflow not found');
+      }
+      expectedAgentVersion = agent.version;
+      nextAgent = {
+        ...agent,
+        boundWorkflowId,
+        avatarRef:
+          input.avatarRef === undefined ? agent.avatarRef : normalizeAvatarRef(input.avatarRef),
+        version: agent.version + 1,
+        updatedBy: input.actor,
+        updatedAt: this.now()
+      };
+    }
     const next: AgentDraftRecord = {
       ...current,
       spec,
@@ -163,7 +233,9 @@ export class AgentAuthoringService {
       updatedBy: input.actor,
       updatedAt: this.now()
     };
-    await this.store.saveDraft(next, current.version);
+    if (nextAgent)
+      await this.store.saveDraftWithAgent(next, current.version, nextAgent, expectedAgentVersion);
+    else await this.store.saveDraft(next, current.version);
     return next;
   }
 

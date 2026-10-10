@@ -86,6 +86,65 @@ afterEach(() => {
 });
 
 describe('bounded Session history loading', () => {
+  it.each(['initial snapshot', 'item delta'])(
+    'clears the live run when %s reaches settlement before its SSE notification',
+    async (phase) => {
+      const running = { ...detail(), liveRun: { runId: 'r1', status: 'running' } };
+      mocks.detail
+        .mockResolvedValueOnce(running)
+        .mockResolvedValue({ ...detail(), eventHead: 102 });
+      const settled = {
+        ...item('run:r1', 102),
+        kind: 'agent_message' as const,
+        payload: { runId: 'r1', status: 'succeeded', text: '完成' }
+      };
+      const page = { items: [settled], through: 102, hasMore: false, policyRevision: 1 };
+      let finish!: (value: unknown) => void;
+      if (phase === 'initial snapshot') {
+        mocks.items.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finish = resolve;
+            })
+        );
+      } else {
+        mocks.items.mockResolvedValueOnce({
+          items: [],
+          through: 100,
+          hasMore: false,
+          policyRevision: 1
+        });
+      }
+      mocks.items.mockResolvedValue(page);
+      const { result } = renderHook(() => useSessionView('s1'));
+      await waitFor(() => expect(mocks.stream).toHaveBeenCalledTimes(1));
+      const handlers = mocks.stream.mock.calls[0][2];
+      const notify = (type: string, seq: string, itemId: string) =>
+        handlers.onEnvelope({
+          kind: 'events',
+          page: {
+            cursor: seq,
+            policyRevision: 1,
+            hasMore: false,
+            events: [{ type, seq, itemId, payload: {} }]
+          }
+        });
+      if (phase === 'initial snapshot') {
+        act(() => notify('run.settled', '102', 'run:r1'));
+        await act(async () => finish(page));
+      } else {
+        await waitFor(() => expect(result.current.state.liveRun).toEqual(running.liveRun));
+        act(() => notify('call.updated', '101', 'call:c1'));
+        await waitFor(() => expect(result.current.state.items['run:r1']).toEqual(settled));
+        expect(mocks.detail).toHaveBeenCalledTimes(1);
+        act(() => notify('run.settled', '102', 'run:r1'));
+      }
+      await waitFor(() => expect(result.current.state.liveRun).toBeNull());
+      expect(result.current.state.items['run:r1']).toEqual(settled);
+      expect(mocks.detail).toHaveBeenCalledTimes(2);
+    }
+  );
+
   it('buffers real reasoning and text while the initial authorized item snapshot is loading', async () => {
     let finish!: (value: unknown) => void;
     mocks.items.mockImplementationOnce(
@@ -236,7 +295,7 @@ describe('bounded Session history loading', () => {
     expect(result.current.state.previews).toEqual({});
   });
 
-  it('ignores history covered by the snapshot while retaining events beyond a lagging projection', async () => {
+  it('deduplicates item history while retaining session facts and events beyond a lagging projection', async () => {
     let finish!: (value: unknown) => void;
     mocks.items.mockImplementationOnce(
       () =>
@@ -262,7 +321,9 @@ describe('bounded Session history loading', () => {
       })
     );
     await act(async () => finish({ items: [], through: 90, hasMore: false, policyRevision: 1 }));
-    expect(result.current.state.needsResync).toBe(false);
+    // The item snapshot proves only item coverage, not the independently read
+    // input/run state. Session facts must still request authoritative refresh.
+    expect(result.current.state.needsResync).toBe(true);
     expect(result.current.state.itemsBehind).toBe(false);
     // Detail eventHead is 100, but only the projection through 90 is confirmed.
     act(() =>

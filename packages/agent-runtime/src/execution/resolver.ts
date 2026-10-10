@@ -118,6 +118,7 @@ export function matchesAgentSelection(
 export interface SubmissionResolver {
   resolveForSubmission(input: {
     readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
+    readonly connectors?: readonly import('@keeco/contracts').SessionConnectorSelection[];
     readonly submission: RunSubmit;
     readonly principal: ExecutionPrincipal | null;
     readonly scope: RunScope;
@@ -128,6 +129,7 @@ export interface SubmissionResolver {
      * chain for exactly this agent.
      */
     readonly agent: AgentSubmissionReference | null;
+    readonly agentDebug?: import('./binding.js').BoundAgentDebug;
     readonly model?: ModelSubmissionReference;
     /**
      * A previously sealed binding to REVALIDATE instead of re-resolving
@@ -205,6 +207,13 @@ export interface SubmissionContext {
   readonly sessionContext?: import('../context.js').RunSessionContext;
   readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
   /**
+   * T6 connector selections (Session input): references to the submitter's
+   * authorized external-service accounts. Server-owned like the plugins list;
+   * the resolver re-validates each authorization and seals only reference
+   * facts — credentials never ride the wire, the context, or the binding.
+   */
+  readonly connectors?: readonly import('@keeco/contracts').SessionConnectorSelection[];
+  /**
    * Explicit fixed skill revisions selected by the submitter (Session input
    * skill selection). Server-owned like the principal: the public RunSubmit
    * wire accepts no skill ids. Each entry is re-verified against the skills
@@ -219,6 +228,7 @@ export interface SubmissionContext {
   readonly principal: ExecutionPrincipal | null;
   /** Installed-agent execution context; null for free runs. */
   readonly agent?: AgentSubmissionReference | null;
+  readonly agentDebug?: import('./binding.js').BoundAgentDebug;
   /** Stored binding to inherit (retry/resume/rebuild); revalidated, never re-resolved. */
   readonly existingBinding?: ExecutionBinding | null;
   /**

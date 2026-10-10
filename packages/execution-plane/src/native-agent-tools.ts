@@ -29,6 +29,11 @@ export interface NativeSessionCapabilities {
   titles?: Pick<SessionTitles, 'rename'>;
   evidence?: Pick<import('./session-evidence.js').SessionEvidenceReader, 'read'>;
   officeRunEvidence?: import('./run-evidence.js').RunEvidenceAuthorizer;
+  /** Project materials/search; absent = the tools fail closed with a clear error. */
+  projects?: import('./project-tools.js').ProjectToolsAccess;
+  /** Project file workspace; absent = the file tools fail closed. */
+  projectFiles?: import('./project-file-tools.js').ProjectFileToolsAccess;
+  projectProcess?: import('./project-process-tools.js').ProjectProcessToolsAccess;
 }
 import type {
   ExecutionInstructionProvider,
@@ -516,6 +521,288 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
           ...(result.outcome === 'revision_conflict' ? { reason: 'changed_concurrently' } : {})
         };
       }
+    },
+    {
+      id: 'project.material.read',
+      description:
+        'Read one material explicitly added to this session\'s project. The pinned version is returned; a revised or deleted source is reported as such, never silently substituted. Text is paginated; binary office documents return metadata only.',
+      schema: z.strictObject({
+        materialId: z.string().min(1).max(200),
+        offset: z.number().int().min(0).max(64_000_000).optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projects) throw new Error('project_tools_unavailable');
+        return ctx.owners.projects.readMaterial({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          materialId: input['materialId'] as string,
+          offset: (input['offset'] as number | undefined) ?? 0,
+          ...(signal ? { signal } : {})
+        });
+      }
+    },
+    {
+      id: 'project.sessions.search',
+      description:
+        'Search the user\'s other sessions linked to this session\'s project for a phrase, returning locatable excerpts with session and item ids. Use it when project history is relevant; current-session history is already in context.',
+      schema: z.strictObject({
+        query: z.string().trim().min(2).max(200),
+        limit: z.number().int().min(1).max(20).optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projects) throw new Error('project_tools_unavailable');
+        return ctx.owners.projects.searchSessions({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          query: input['query'] as string,
+          limit: (input['limit'] as number | undefined) ?? 10,
+          ...(signal ? { signal } : {})
+        });
+      }
+    },
+    {
+      id: 'project.files.list',
+      description:
+        'List one level of the file workspace of this session\'s project: files with their version and size, plus the subdirectories implied by deeper paths. Use prefixes to walk the tree; paths are workspace-relative like "src/index.ts".',
+      schema: z.strictObject({
+        prefix: z.string().max(512).optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projectFiles) throw new Error('project_file_tools_unavailable');
+        return ctx.owners.projectFiles.list({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          ...(input['prefix'] ? { prefix: input['prefix'] as string } : {}),
+          ...(signal ? { signal } : {})
+        });
+      }
+    },
+    {
+      id: 'project.files.read',
+      description:
+        'Read one file of this session\'s project workspace, paginated in text pages of 20000 characters. Returns the file\'s version and digest; pass that version as expectedVersion when editing so a concurrent change surfaces as a conflict instead of being overwritten.',
+      schema: z.strictObject({
+        path: z.string().min(1).max(512),
+        offset: z.number().int().min(0).max(64_000_000).optional(),
+        expectedVersion: z.number().int().positive().optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projectFiles) throw new Error('project_file_tools_unavailable');
+        return {
+          ...(await ctx.owners.projectFiles.read({
+            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+            sessionId: ctx.sessionId,
+            path: input['path'] as string,
+            offset: (input['offset'] as number | undefined) ?? 0,
+            ...(input['expectedVersion'] !== undefined
+              ? { expectedVersion: input['expectedVersion'] as number }
+              : {}),
+            ...(signal ? { signal } : {})
+          }))
+        };
+      }
+    },
+    {
+      id: 'project.files.search',
+      description:
+        'Search the project workspace files for a phrase, case-insensitive, with 1-based line and column per hit. Optionally scope to a path prefix. Use it to locate code before reading or editing.',
+      schema: z.strictObject({
+        query: z.string().trim().min(1).max(200),
+        prefix: z.string().max(512).optional(),
+        limit: z.number().int().min(1).max(50).optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projectFiles) throw new Error('project_file_tools_unavailable');
+        return ctx.owners.projectFiles.search({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          query: input['query'] as string,
+          ...(input['prefix'] ? { prefix: input['prefix'] as string } : {}),
+          limit: (input['limit'] as number | undefined) ?? 20,
+          ...(signal ? { signal } : {})
+        });
+      }
+    },
+    {
+      id: 'project.files.write',
+      description:
+        'Create or overwrite a file in the project workspace with full text content. expectedVersion 0 creates (and fails if the file exists); otherwise it must equal the file\'s current version, so concurrent edits return a conflict instead of overwriting. Keep files under 1 MiB.',
+      schema: z.strictObject({
+        path: z.string().min(1).max(512),
+        content: z.string().max(1_100_000),
+        expectedVersion: z.number().int().nonnegative()
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projectFiles) throw new Error('project_file_tools_unavailable');
+        return ctx.owners.projectFiles.write({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          path: input['path'] as string,
+          content: input['content'] as string,
+          expectedVersion: input['expectedVersion'] as number,
+          ...(signal ? { signal } : {})
+        });
+      }
+    },
+    {
+      id: 'project.files.edit',
+      description:
+        'Apply a precise string replacement to a project workspace file. oldString must occur exactly once unless replaceAll is true; include surrounding context to make it unique. expectedVersion must equal the version from your last read — a stale version is a conflict, never a silent overwrite.',
+      schema: z.strictObject({
+        path: z.string().min(1).max(512),
+        oldString: z.string().min(1).max(262_144),
+        newString: z.string().max(262_144),
+        expectedVersion: z.number().int().positive(),
+        replaceAll: z.boolean().optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projectFiles) throw new Error('project_file_tools_unavailable');
+        return {
+          ...(await ctx.owners.projectFiles.edit({
+            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+            sessionId: ctx.sessionId,
+            path: input['path'] as string,
+            oldString: input['oldString'] as string,
+            newString: input['newString'] as string,
+            expectedVersion: input['expectedVersion'] as number,
+            replaceAll: (input['replaceAll'] as boolean | undefined) ?? false,
+            ...(signal ? { signal } : {})
+          }))
+        };
+      }
+    },
+    {
+      id: 'project.files.remove',
+      description:
+        'Delete a file from the project workspace (tombstone; its version history keeps monotonic). expectedVersion must equal the current version. Removing an already-removed file succeeds idempotently.',
+      schema: z.strictObject({
+        path: z.string().min(1).max(512),
+        expectedVersion: z.number().int().nonnegative()
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projectFiles) throw new Error('project_file_tools_unavailable');
+        return {
+          ...(await ctx.owners.projectFiles.remove({
+            actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+            sessionId: ctx.sessionId,
+            path: input['path'] as string,
+            expectedVersion: input['expectedVersion'] as number,
+            ...(signal ? { signal } : {})
+          }))
+        };
+      }
+    },
+    {
+      id: 'project.process.run',
+      description:
+        'Run a command in this session\'s isolated project container at /workspace. Use container executables such as node, npm, python3 or git, not host absolute paths. command is an argv array. The tree is materialized from the project database first; afterwards file changes sync back with version checks. Output has bounded head+tail capture. Nonzero exit, timeout and cancellation are reported. Network is disabled; only this project is mounted; processes cannot survive the command. Dependencies must be available in the runtime image or project.',
+      sideEffect: 'external-unknown',
+      schema: z.strictObject({
+        command: z.array(z.string().min(1).max(2_000)).min(1).max(64),
+        cwd: z.string().min(1).max(512).optional(),
+        timeoutMs: z.number().int().min(1_000).max(600_000).optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projectProcess) throw new Error('project_process_tools_unavailable');
+        return ctx.owners.projectProcess.run({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          command: input['command'] as string[],
+          ...(input['cwd'] ? { cwd: input['cwd'] as string } : {}),
+          ...(input['timeoutMs'] !== undefined
+            ? { timeoutMs: input['timeoutMs'] as number }
+            : {}),
+          ...(signal ? { signal } : {})
+        });
+      }
+    },
+    {
+      id: 'project.git.status',
+      description:
+        'Show the git status of the project workspace: branch, dirty file count and bounded porcelain entries. The workspace repository keeps a baseline commit from materialization, so entries reflect changes against the current database state.',
+      sideEffect: 'none',
+      schema: z.strictObject({}),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projectProcess) throw new Error('project_process_tools_unavailable');
+        return ctx.owners.projectProcess.gitStatus({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          ...(signal ? { signal } : {})
+        });
+      }
+    },
+    {
+      id: 'project.git.diff',
+      description:
+        'Show a unified diff of the project workspace against HEAD (staged plus unstaged), optionally for one path or staged-only. Output is bounded with an honest truncation flag.',
+      sideEffect: 'none',
+      schema: z.strictObject({
+        path: z.string().min(1).max(512).optional(),
+        staged: z.boolean().optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projectProcess) throw new Error('project_process_tools_unavailable');
+        return ctx.owners.projectProcess.gitDiff({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          ...(input['path'] ? { path: input['path'] as string } : {}),
+          staged: (input['staged'] as boolean | undefined) ?? false,
+          ...(signal ? { signal } : {})
+        });
+      }
+    },
+    {
+      id: 'project.git.log',
+      description:
+        'Read back recent commit history of the project workspace (oneline entries, newest first), optionally scoped to one path.',
+      sideEffect: 'none',
+      schema: z.strictObject({
+        limit: z.number().int().min(1).max(50).optional(),
+        path: z.string().min(1).max(512).optional()
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projectProcess) throw new Error('project_process_tools_unavailable');
+        return ctx.owners.projectProcess.gitLog({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          limit: (input['limit'] as number | undefined) ?? 20,
+          ...(input['path'] ? { path: input['path'] as string } : {}),
+          ...(signal ? { signal } : {})
+        });
+      }
+    },
+    {
+      id: 'project.git.commit',
+      description:
+        'Stage explicit paths and commit them in the project workspace. Only the named paths are staged — other dirty files stay untouched. Returns the commit id plus before/after dirty counts. Push and remotes are out of scope.',
+      sideEffect: 'external-unknown',
+      schema: z.strictObject({
+        message: z.string().trim().min(1).max(500),
+        paths: z.array(z.string().min(1).max(512)).min(1).max(100)
+      }),
+      async run(input, run, signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.projectProcess) throw new Error('project_process_tools_unavailable');
+        return ctx.owners.projectProcess.gitCommit({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          message: input['message'] as string,
+          paths: input['paths'] as string[],
+          ...(signal ? { signal } : {})
+        });
+      }
     }
   ];
 }
@@ -573,7 +860,7 @@ export class NativeAgentTools implements ExecutionTarget {
       {
         id: 'agent.plan',
         description:
-          "Record progress for the current request. If the user continues earlier work, reuse its verified progress from history; an unrelated request needs its own plan. If the user explicitly narrows this turn or defers earlier work, keep only the currently requested work in this run's plan and preserve deferred work in the final reply as future work, never as completed steps. Do not treat user-deferred work as a blocker to the current request. Batch plan updates with independent work calls in the same response instead of using a separate planning round. Mark a step in_progress when starting it and completed only after observing its successful result, never alongside the work being claimed complete. Omit steps to read this run's latest plan only when it is absent from context. Plans survive process restarts in this run.",
+          "Record progress for the current request. If the user continues earlier work, reuse its verified progress from history; an unrelated request needs its own plan. If the user explicitly narrows this turn or defers earlier work, keep only the currently requested work in this run's plan and preserve deferred work in the final reply as future work, never as completed steps. Do not treat user-deferred work as a blocker to the current request. Batch plan updates with independent work calls in the same response instead of using a separate planning round. Mark a step in_progress when starting it and completed only after observing its successful result, never alongside the work being claimed complete. Keep at most one step in_progress. Review after every work batch and include an explicit update before or alongside the next batch, keeping the same active step when it still needs work. Advance steps promptly rather than closing the whole plan only at the end. Omit steps to read this run's latest plan only when it is absent from context. Plans survive process restarts in this run.",
         schema: z.strictObject({
           steps: z
             .array(
@@ -584,6 +871,9 @@ export class NativeAgentTools implements ExecutionTarget {
             )
             .min(1)
             .max(50)
+            .refine((steps) => steps.filter((step) => step.status === 'in_progress').length <= 1, {
+              message: 'Work through one in_progress plan step at a time.'
+            })
             .optional()
         }),
         async run(input, run) {

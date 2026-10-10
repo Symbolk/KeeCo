@@ -7,7 +7,7 @@ import { SessionDocumentPane } from './SessionDocumentPane';
 import '../pages/AgentDocumentLayout.css';
 import { createPortal } from 'react-dom';
 import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Dropdown, Input, Modal } from 'antd';
 import {
   Archive,
@@ -46,6 +46,7 @@ import ParticipantPane from './ParticipantPane';
 import GoalPane from './GoalPane';
 import ForkPane from './ForkPane';
 import { useSessionView } from './useSessionView';
+import { ProjectOverview, ProjectAssignment } from './ProjectViews';
 import { artifactItems, openQuestions, orderedItems, queuedInputs } from './sessionReducer';
 import type { SessionItemView } from './types';
 import type { SessionLayoutContext } from './SessionLayout';
@@ -78,7 +79,13 @@ function SessionPageContent() {
   const navigate = useNavigate();
   const location = useLocation();
   const office = useOfficePreview();
-  const showStart = !sessionId && Boolean(user) && !office.officePreviewOpen;
+  const projectId = !sessionId ? new URLSearchParams(location.search).get('project') : null;
+  const [readyProject, setReadyProject] = useState<string | null>(null);
+  const projectAvailable = useCallback(
+    (ready: boolean) => setReadyProject(ready ? projectId : null),
+    [projectId]
+  );
+  const showStart = !sessionId && !projectId && Boolean(user) && !office.officePreviewOpen;
   const documentSplit = useDocumentSplit(office.officePreviewOpen);
   const documentQuery = new URLSearchParams(location.search);
   const requestedDocumentId = documentQuery.get('documentId') || '';
@@ -86,7 +93,7 @@ function SessionPageContent() {
   const documentScope =
     requestedDocumentId || requestedAttachmentId
       ? `${user?.tenantId}:${user?.id}:document:${requestedDocumentId || requestedAttachmentId}`
-      : `${user?.tenantId}:${user?.id}:session:${sessionId || 'new'}`;
+      : `${user?.tenantId}:${user?.id}:session:${sessionId || (projectId ? 'project:' + projectId : 'new')}`;
   const { setOfficeCollaborationId, openOfficePreview } = office;
   useEffect(() => {
     setOfficeCollaborationId(documentScope);
@@ -478,6 +485,12 @@ function SessionPageContent() {
                   重新加载
                 </button>
               </div>
+            ) : projectId ? (
+              <ProjectOverview
+                key={projectId}
+                projectId={projectId}
+                onAvailability={projectAvailable}
+              />
             ) : showStart ? null : (
               <SessionTimeline
                 sessionKey={sessionId ?? 'new'}
@@ -539,6 +552,22 @@ function SessionPageContent() {
               </SessionTimeline>
             )}
             <div className="sess-composer-context">
+              {user &&
+              sessionId &&
+              state.session &&
+              state.role === 'owner' &&
+              state.connection !== 'revoked' ? (
+                <ProjectAssignment
+                  sessionId={sessionId}
+                  projectId={state.session.projectId}
+                  revision={state.session.revision}
+                  disabled={!!state.liveRun || queue.length > 0 || session.submitting}
+                  onChanged={() => {
+                    void session.refresh();
+                    layout?.refreshHistory();
+                  }}
+                />
+              ) : null}
               <InputQueue
                 queued={queue}
                 onWithdraw={session.withdraw}
@@ -551,8 +580,10 @@ function SessionPageContent() {
               ) : null}
             </div>
             <SessionComposerAdapter
-              key={`${sessionId ?? 'new'}:${state.session?.recovery?.id ?? 'current'}`}
-              scope={sessionId ? `session:${sessionId}` : 'new'}
+              key={`${sessionId ?? projectId ?? 'new'}:${state.session?.recovery?.id ?? 'current'}`}
+              scope={
+                sessionId ? `session:${sessionId}` : projectId ? `project:${projectId}` : 'new'
+              }
               session={session}
               onSubmitted={() => setBottomRequest((request) => request + 1)}
               showStart={showStart}
@@ -569,6 +600,7 @@ function SessionPageContent() {
                       : undefined
               }
               locked={
+                (!!projectId && readyProject !== projectId) ||
                 recovering ||
                 state.session?.lifecycle === 'archived' ||
                 state.connection === 'revoked'

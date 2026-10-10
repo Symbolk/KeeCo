@@ -308,8 +308,18 @@ export function presentationEntries(state: SessionViewState): PresentationEntry[
           runIds.includes(state.session.mainRunId) &&
           !!state.liveRun));
     const isPlan = (entry: TimelineEntry) => entry.kind === 'item' && entry.item.kind === 'plan';
-    const plan = running ? allSteps.findLast(isPlan) : undefined;
-    const steps = running ? allSteps.filter((entry) => !isPlan(entry)) : allSteps;
+    // Continuation runs can share an input group. Only the active run owns the
+    // live plan; a previous run's checklist remains historical until adopted.
+    const activeRunId =
+      state.session?.mainRunId && runIds.includes(state.session.mainRunId)
+        ? state.session.mainRunId
+        : runIds.findLast(
+            (id) => !TERMINAL.includes(String(record(settlementOf(id)?.payload)?.status))
+          );
+    const plan = running
+      ? allSteps.findLast((entry) => isPlan(entry) && runOf(entry) === activeRunId)
+      : undefined;
+    const steps = allSteps.filter((entry) => entry !== plan);
     const attention = family.some((i) => hasPendingApproval(i.payload));
     let live: LiveActivity | undefined;
     if (running) {

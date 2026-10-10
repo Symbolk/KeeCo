@@ -1,3 +1,5 @@
+import { AgentSessionDebugAuthority, createDebugRunQuota } from '@keeco/execution-plane';
+import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
 import { createEmbeddingClient } from '@keeco/model-gateway';
 import { scopedMemoryLineageGuard } from '@keeco/execution-plane';
 import { PgCoreMemoryProvider } from '@keeco/execution-plane';
@@ -13,6 +15,8 @@ import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-run
 import { publishNativeRunObservation } from './cordis-native-events.js';
 import { resolveSessionPlugins } from './cordis-session-binding.js';
 import { nativeHostServices } from './cordis-native-services.js';
+import { registerProjectRoutes } from './projects.js';
+import { registerConnectorRoutes } from './connectors.js';
 import { CordisNativeManagement } from './cordis-native-management.js';
 import { nativeExecutorResolver, ownedNativePlugin } from './cordis-native-executor.js';
 import { createDocumentOfficePlugin } from '@keeco/office';
@@ -27,10 +31,17 @@ import {
   PgWorkflowRuntime,
   SessionWorkflowProjection,
   WorkflowAgentPinAuthority,
+  WorkflowTaskTarget,
   workflowBindingAuthority,
+  ConnectorToolTarget,
+  createHttpRequestConnector,
+  resolveSessionConnectors,
   websearchTenantAuthorization,
+  type SandboxLaneFacts,
+  type SandboxLaneResolver,
   type WorkflowRunHost,
-  type WorkflowSessionProjection
+  type WorkflowSessionProjection,
+  type WorkflowSubtaskPort
 } from '@keeco/execution-plane';
 import {
   CHANNEL_PROVIDERS,
@@ -64,6 +75,7 @@ import { createPgRateWindows } from '@keeco/quota';
 import { OrgSyncService } from '@keeco/identity';
 import { orgSnapshotLoader } from './org-sync-source.js';
 import { PersonalSpaceCleanup } from './personal-space-cleanup.js';
+import { DebugSnapshotSweep } from './debug-snapshot-sweep.js';
 import {
   SkillImportService,
   SkillPublicationService,
@@ -120,6 +132,7 @@ import {
   ExecutionPublicationService,
   InMemoryRunStore,
   IsolatedProcessTarget,
+  LocalTrustedTarget,
   OpenAIChatModelAdapter,
   PgExecutionPublicationStore,
   PgRunStore,
@@ -161,6 +174,14 @@ import {
   taskWorkingStateContributor,
   createPgOfficeWorkingResourceContributor,
   createPgTaskContinuationContributor,
+  pgProjectContextSource,
+  projectContextContributor,
+  pgProjectWorkspaceFactsSource,
+  projectWorkspaceContributor,
+  ProjectWorkspaceManager,
+  createProjectToolsAccess,
+  createProjectFileToolsAccess,
+  createProjectProcessToolsAccess,
   PgSessionArtifacts,
   sessionModelMessageItemId,
   recordSessionSkillAdoption,
@@ -196,7 +217,12 @@ import {
   STANDARD_ACTION_PERMISSIONS
 } from '@keeco/identity';
 import { SecretsBox } from '@keeco/secrets';
-import { PgCredentialStore, createCredentialsPlugin } from '@keeco/credentials';
+import {
+  ConnectorAuthorizationService,
+  InMemoryCredentialStore,
+  PgCredentialStore,
+  createCredentialsPlugin
+} from '@keeco/credentials';
 import {
   GatewayKeyService,
   GovernedGatewayKeyService,
@@ -351,7 +377,6 @@ import { MatterService, PgMatterStore } from '@keeco/matter';
 import {
   AgentLifecycleService,
   NativeAgentBuildService,
-  AgentDebugService,
   CandidateConfigurationService,
   CandidateEvidenceService,
   CandidatePluginResolutionService,
@@ -470,7 +495,6 @@ import { registerArtifactRoutes } from './artifacts.js';
 import { PgFileCatalog, registerFileRoutes } from './files.js';
 import { registerAgentPlatformRoutes } from './agent-platform.js';
 import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
-import { registerAgentDebugRoutes } from './agent-debug.js';
 import { registerAgentConstructionRoutes } from './agent-construction.js';
 import { registerAgentRuntimePackageRoutes } from './agent-runtime-package.js';
 import { registerAgentCandidateConfigurationRoutes } from './agent-candidate-configuration.js';
@@ -848,6 +872,7 @@ async function buildAppCore(
    * covers models/providers/routes/grants without catching unrelated paths.
    */
   const PROTECTED_API_PREFIXES = [
+    '/api/v1/projects',
     '/api/v1/team-spaces',
     '/api/v1/sessions',
     '/api/v1/surfaces',
@@ -921,8 +946,7 @@ async function buildAppCore(
     '/api/v1/org/sync',
     '/api/v1/agent-center',
     '/api/v1/agents/candidates',
-    '/api/v1/agents/debug-runtime-revisions',
-    '/api/v1/agents/debug-snapshots',
+    '/api/v1/agents/session-debug-snapshots',
     '/api/self/v1/entry',
     '/api/self/v1/entry-capabilities',
     '/api/self/v1/entry-context',
@@ -2478,6 +2502,13 @@ async function buildAppCore(
   const candidateEvidence = agentPlatformStore
     ? new CandidateEvidenceService(agentPlatformStore)
     : null;
+  // T5: sandbox lane facts, resolved lazily. The isolated-sandbox target is
+  // composed further below (after this point), so every early consumer — the
+  // admission check, the debug authority, the binding authorities — reads
+  // this ref at call time. Null until the lane exists, null forever when no
+  // sandbox is configured: both mean sandbox-pinned specs refuse.
+  const sandboxLaneRef: { current: SandboxLaneFacts | null } = { current: null };
+  const sandboxLane: SandboxLaneResolver = () => sandboxLaneRef.current;
   const agentAdmission =
     agentPlatformStore && candidateConfigurations
       ? new AgentAdmissionService(
@@ -2488,7 +2519,7 @@ async function buildAppCore(
           pool && catalogStore
             ? (plan) => {
                 assertExecutableGraphPlan(plan);
-                graphRuntimeRequirements(plan.definition.executionRequirements);
+                graphRuntimeRequirements(plan.definition.executionRequirements, sandboxLane);
               }
             : undefined
         )
@@ -2506,7 +2537,51 @@ async function buildAppCore(
     ? new WorkflowLifecycleService(agentPlatformStore)
     : null;
   const workflowDebug = agentPlatformStore ? new WorkflowDebugService(agentPlatformStore) : null;
-  const agentDebug = agentPlatformStore ? new AgentDebugService(agentPlatformStore) : null;
+  // T4: the workflow admission port for debug snapshots (§5.1.3 接纳时固定
+  // 工作流配置). The workflow runtime is composed much later (the
+  // workflow-runs plugin below), so the port resolves lazily; without a
+  // workflow lane the ref stays null and the debug authority refuses
+  // bound-workflow agents — fail closed, the same rule as every other
+  // capability the composition cannot honor.
+  const workflowRuntimeRef: { current: PgWorkflowRuntime | null } = { current: null };
+  const agentSessionDebug =
+    agentPlatformStore && modelPublicationRevisions
+      ? new AgentSessionDebugAuthority({
+          store: agentPlatformStore,
+          models: modelPublicationRevisions,
+          ...(skillPublications ? { skills: skillPublications } : {}),
+          ...(candidatePluginResolutions ? { pluginResolutions: candidatePluginResolutions } : {}),
+          sandbox: sandboxLane,
+          workflows: {
+            admitLatestProduction: (actor, workflowId) => {
+              const runtime = workflowRuntimeRef.current;
+              if (!runtime) throw new Error('工作流执行服务不可用，无法调试此智能体');
+              return runtime.admitProduction(actor.tenantId, workflowId);
+            },
+            verifyPinned: async (actor, pin) => {
+              const runtime = workflowRuntimeRef.current;
+              if (!runtime) throw new Error('工作流执行服务不可用，无法调试此智能体');
+              // §5.1.5 版本固定不豁免撤销检查: resolve by the EXACT sealed
+              // revision — the authority fails when it was revoked or no
+              // longer exists — then require every sealed digest to still
+              // match. A republication is a NEW revision and never rewrites
+              // this pin (§6.2).
+              const admitted = await runtime.admitProductionRevision(
+                actor.tenantId,
+                pin.runtimeRevisionId
+              );
+              if (
+                admitted.workflowId !== pin.workflowId ||
+                admitted.runtimeRevisionId !== pin.runtimeRevisionId ||
+                admitted.runtimeRevisionDigest !== pin.runtimeRevisionDigest ||
+                admitted.workflowPlanDigest !== pin.workflowPlanDigest
+              )
+                throw new Error('调试快照固定的工作流版本与当前授权不一致');
+            }
+          }
+        })
+      : null;
+
   // Runtime package drafts (P12c batch 6 b-3a): authoring codec + baseline
   // catalog are native to the package, so the service is always available
   // when the store is. Constructed before ConstructionService so the OCI
@@ -3052,6 +3127,10 @@ async function buildAppCore(
         maxOutputBytes: config.sandbox.maxOutputBytes,
         denyReadPaths: config.sandbox.denyReadPaths,
         id: 'isolated-sandbox',
+        // T5: the lane serves its pinned runs' model transport through this
+        // delegate, so a sandbox placement never needs a local fallback
+        // target — the claimed target is the lane and stays the lane.
+        modelTarget: new LocalTrustedTarget(modelClient, [], 'sandbox-model-delegate'),
         onEvent: (name, message) =>
           monitor.record({
             layer: 'L3',
@@ -3062,7 +3141,19 @@ async function buildAppCore(
           })
       })
     : null;
-  if (sandbox) startupCleanup.borrow('sandbox', () => sandbox.close());
+  if (sandbox) {
+    startupCleanup.borrow('sandbox', () => sandbox.close());
+    // Lane facts for sandbox-pinned admission: only verified OS isolation
+    // counts (a bare child process is not a sandbox — see graphRuntimeRequirements).
+    // capabilityIds are the operator-composed lane tools — the default sealed
+    // tool surface for a sandbox-pinned debug run whose submission carries no
+    // tool selection (the unified-session debug surface has no tools channel).
+    sandboxLaneRef.current = {
+      id: sandbox.id,
+      osIsolation: sandbox.osIsolationActive,
+      capabilityIds: sandbox.capabilityIds
+    };
+  }
   // One capability registry for submission-time fact sealing AND dispatch-time
   // execution (E01/B03): the LIVE first-party registry resolves inside this
   // target at call time — canExecute, describeCapability and execute all
@@ -3337,10 +3428,35 @@ async function buildAppCore(
         })
       );
   };
+  // T4: the workflow sub-task target — `workflow.task` dispatch for agent
+  // bindings that seal a workflow pin (§6.3 "Agent 可调用的具名任务"). The
+  // sub-task lane and the execution pump are both composed AFTER this point,
+  // so the target holds lazy refs; the closures run only at dispatch time,
+  // which makes the declaration order safe by construction.
+  const workflowSubtasksRef: { current: WorkflowSubtaskPort | null } = { current: null };
+  const workflowTaskTarget = new WorkflowTaskTarget({
+    store: runStore,
+    subtasks: () => workflowSubtasksRef.current,
+    wake: () => kickExecution()
+  });
+  // T6: connector authorization — the credential seam's service over the SAME
+  // sealed store (Pg when the database is composed; in-memory for single-node
+  // dev setups). First real service adapter: http-request. The isolated test
+  // adapter is dev/test tooling and is never composed on this profile.
+  const connectorAuthorizations = new ConnectorAuthorizationService({
+    store: sealedCredentials ?? new InMemoryCredentialStore(),
+    adapters: [createHttpRequestConnector()]
+  });
+  const connectorTarget = new ConnectorToolTarget({
+    store: runStore,
+    authorizations: () => connectorAuthorizations
+  });
   const targets = assembleExecutionTargets({
     modelClient,
     nativeAgentTools,
     pluginTarget,
+    workflowTaskTarget,
+    connectorTarget,
     collaborationOfficeTarget,
     sandbox
   });
@@ -3364,8 +3480,18 @@ async function buildAppCore(
             ) => resolveSessionPlugins(nativeTextOptions, targets, principal, selections)
           }
         : {}),
+      // T6: connector selections resolve through the credential seam's live
+      // authorization check — sealed pins carry references only, and a revoked
+      // or cross-account selection refuses submission outright.
+      sessionConnectors: (
+        principal: import('@keeco/agent-runtime').ExecutionPrincipal,
+        selections: readonly import('@keeco/contracts').SessionConnectorSelection[]
+      ) => resolveSessionConnectors(() => connectorAuthorizations, principal, selections),
       account: accountAuthorityOf(identity),
-      agents: agentLifecycle ? agentPinAuthorityOf(agentLifecycle, candidateConfigurations) : null,
+      agents: agentLifecycle
+        ? agentPinAuthorityOf(agentLifecycle, candidateConfigurations, sandboxLane, () => workflowRuntimeRef.current)
+        : null,
+      ...(agentSessionDebug ? { agentDebug: agentSessionDebug } : {}),
       model:
         catalogStore && modelPolicy
           ? modelAuthorityOf(catalogStore, modelPolicy, catalogCredentials)
@@ -3386,6 +3512,10 @@ async function buildAppCore(
           ? serviceAccountLivenessAuthorityOf(serviceAccounts.authority, gatewayKeyStore)
           : null,
       targets,
+      // T5: sandbox lane facts — the debug branch defaults a sandbox-pinned
+      // run's sealed tool surface to the lane's registered capabilities when
+      // the submission carries no tool selection (session debug surface).
+      sandbox: sandboxLane,
       // B03: publication identity of the harness generation backing an
       // installation, read from the instance associations mounted by the
       // lifecycle surface; absent association = fact not sealed, never guessed.
@@ -3433,7 +3563,8 @@ async function buildAppCore(
         new WorkflowAgentPinAuthority({
           pool,
           models: catalogStore,
-          installedAgents: loopAgentPins
+          installedAgents: loopAgentPins,
+          sandbox: sandboxLane
         })
       );
     }
@@ -3515,6 +3646,11 @@ async function buildAppCore(
       // O05: bounded concurrent dispatch + lease renewal for long calls. null
       // lets the service derive leaseTtlMs/3 (floor 500ms).
       maxConcurrentAttempts: config.runtime.maxConcurrentAttempts,
+      // T8: debug reserved capacity — full debug slots skip queued debug runs
+      // without failing them; null means no debug-specific bound.
+      ...(config.runtime.maxConcurrentDebugAttempts !== null
+        ? { maxConcurrentDebugAttempts: config.runtime.maxConcurrentDebugAttempts }
+        : {}),
       ...(config.runtime.leaseRenewIntervalMs !== null
         ? { leaseRenewIntervalMs: config.runtime.leaseRenewIntervalMs }
         : {}),
@@ -3596,6 +3732,10 @@ async function buildAppCore(
         workerId: config.runtime.workerId,
         leaseTtlMs: config.runtime.leaseTtlMs,
         maxConcurrentAttempts: config.runtime.maxConcurrentAttempts,
+        // T8: debug reserved capacity on the graph lane (debug runs execute here).
+        ...(config.runtime.maxConcurrentDebugAttempts !== null
+          ? { maxConcurrentDebugAttempts: config.runtime.maxConcurrentDebugAttempts }
+          : {}),
         ...(config.runtime.leaseRenewIntervalMs !== null
           ? { leaseRenewIntervalMs: config.runtime.leaseRenewIntervalMs }
           : {}),
@@ -3623,6 +3763,7 @@ async function buildAppCore(
         models: catalogStore!,
         workspaceId: scope.workspaceId,
         agentPins: workflowAgentPins,
+        ...(agentSessionDebug ? { agentDebug: agentSessionDebug } : {}),
         // US11: each submitted graph run becomes the root run of its
         // execution's unified Session (see the ref above for the ordering).
         sessionProjection: {
@@ -3631,7 +3772,9 @@ async function buildAppCore(
             if (!target) return Promise.resolve();
             return target.projectSubmittedExecution(input);
           }
-        }
+        },
+        // T5: sandbox-pinned graph specs map to the composed sandbox lane.
+        sandbox: sandboxLane
       })
     });
     workflowRunsHost = runtime.context.workflowRuns;
@@ -3639,6 +3782,17 @@ async function buildAppCore(
   }
   /** P14/F06: the workflow_executions claim/reconcile runtime (routes + pump). */
   const workflowRuntime: PgWorkflowRuntime | null = workflowRunsHost?.runtime ?? null;
+  // T4: bind the sub-task lane now that the workflow runtime exists. The
+  // runtime structurally satisfies WorkflowSubtaskPort (findSubtask/
+  // createSubtask/subtaskStatus/countSubtasks beside its own requestCancel —
+  // SQL stays in one owner), so the target admitted at assembly gains its
+  // execution surface here; without a workflow lane the ref stays null and
+  // every workflow.task dispatch refuses 'workflow_task_unavailable' (fail
+  // closed, never a silently dropped capability).
+  if (workflowRuntime) {
+    workflowRuntimeRef.current = workflowRuntime;
+    workflowSubtasksRef.current = workflowRuntime;
+  }
   // P12 → US11 (全入口收敛): the inbound channel plane admits into real
   // conversations through the UNIFIED session surface — one neutral Session
   // per channel conversation (alias 'channel'), one input per message with
@@ -3785,6 +3939,27 @@ async function buildAppCore(
       () =>
         runtime.agentContext.addContributor(createPgTaskContinuationContributor(pool, runStore)),
       'task-continuation-context'
+    );
+    // Phase 2 (2026-10-09): bounded project description + material index for
+    // the OWNER of a session's personal project. Shared participants resolve
+    // null inside the contributor; no material bytes ever enter context here.
+    runtime.context.effect(
+      () =>
+        runtime.agentContext.addContributor(
+          projectContextContributor(pgProjectContextSource(pool))
+        ),
+      'project-context'
+    );
+    // Phase 3: bounded workspace facts (AGENTS.md index, branch, dirty count,
+    // last command) for the owner's project sessions. Separate from the
+    // material snapshot: these facts legitimately change with every command,
+    // so identity is project + agents-file index only.
+    runtime.context.effect(
+      () =>
+        runtime.agentContext.addContributor(
+          projectWorkspaceContributor(pgProjectWorkspaceFactsSource(pool))
+        ),
+      'project-workspace'
     );
     runtime.context.effect(
       () =>
@@ -4198,6 +4373,36 @@ async function buildAppCore(
     startupCleanup.borrow('personal-space-cleanup-tick', async () => {
       clearInterval(cleanupTick);
       await cleanupPass;
+    });
+  // T8 快照清理: hourly PG sweep of unreferenced debug snapshots past the
+  // admission window. Referenced snapshots (audit trail, recovery, sealed run
+  // bindings) are retained by the sweep's own predicate; failures retain
+  // everything and retry on the next tick.
+  const debugSnapshotSweep =
+    pool && agentPlatformStore
+      ? new DebugSnapshotSweep(pool, agentPlatformStore, {
+          log: (error) =>
+            app.log.warn(
+              { component: 'debug-snapshot-sweep', err: error },
+              'Debug snapshot sweep pass failed'
+            )
+        })
+      : null;
+  let debugSweepPass = Promise.resolve();
+  const debugSweepTick = debugSnapshotSweep
+    ? setInterval(() => {
+        debugSweepPass = debugSweepPass
+          .then(async () => {
+            await debugSnapshotSweep.runOnce();
+          })
+          .catch(() => undefined);
+      }, 3_600_000)
+    : null;
+  debugSweepTick?.unref();
+  if (debugSweepTick)
+    startupCleanup.borrow('debug-snapshot-sweep-tick', async () => {
+      clearInterval(debugSweepTick);
+      await debugSweepPass;
     });
   app.decorateRequest('sessionPrincipal', null);
   app.decorateRequest('accountPrincipal', null);
@@ -4979,6 +5184,15 @@ async function buildAppCore(
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
         steer: steerPort,
         messages: sessionMessages,
+        // T8 调试配额: live debug runs per user, enforced at fresh admission.
+        ...(config.runtime.maxConcurrentDebugRuns !== null
+          ? {
+              debugQuota: createDebugRunQuota(runStore!, {
+                workspaceId: scope.workspaceId,
+                maxConcurrentDebugRuns: config.runtime.maxConcurrentDebugRuns
+              })
+            }
+          : {}),
         ...(knowledge ? { knowledge: createSessionKnowledgePort(knowledge) } : {}),
         session: {
           store: unifiedSessionStore,
@@ -5162,7 +5376,47 @@ async function buildAppCore(
             sessionMessages.getCall(tenantId, sessionId, runId, callId)
         }
       });
+      // Phase 3 execution environment: an operator-opted-in local directory
+      // materializing project file trees for controlled commands and git. When
+      // it is not configured the process/git tools fail closed and the
+      // workspace routes answer 503 — the database file tools keep working.
+      const projectWorkspace =
+        config.projects && pool
+          ? new ProjectWorkspaceManager(pool, {
+              directory: config.projects.workspacesDirectory,
+              commandTimeoutMs: config.projects.commandTimeoutMs,
+              sandboxImage: config.projects.sandboxImage,
+              commandOutputBytes: config.projects.commandOutputBytes
+            })
+          : null;
       registerSessionRoutes(app, {
+        // Material pinning resolves documents through the mounted document
+        // authority; without it the material routes honestly report 503.
+        projects: registerProjectRoutes(
+          app,
+          pool,
+          projectWorkspace ?? undefined,
+          documentStore
+            ? (actor, documentId) =>
+                documentStore!
+                  .readDocument(
+                    { tenantId: actor.tenantId, userId: actor.userId } satisfies DocumentActor,
+                    documentId,
+                    0
+                  )
+                  .then((document) => ({
+                    version: document.version,
+                    digest: document.digest,
+                    format: document.format,
+                    sourceName: document.sourceName
+                  }))
+                  .catch((error: unknown) =>
+                    error instanceof DocumentError && error.code === 'document_not_found'
+                      ? null
+                      : Promise.reject(error)
+                  )
+            : undefined
+        ),
         ...(skills ? { scenarioSkills: skills } : {}),
         context: sessionContext,
         titles: sessionTitles,
@@ -5184,6 +5438,18 @@ async function buildAppCore(
       registerSessionFeedbackRoutes(app, {
         pool,
         store: unifiedSessionStore,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          return principal
+            ? { tenantId: principal.user.tenantId, userId: principal.user.id }
+            : null;
+        }
+      });
+      // T6: connected external-service accounts — catalog, connect, list,
+      // revoke, refresh. Every response is a presence view; credentials stay
+      // sealed in the credential seam.
+      registerConnectorRoutes(app, {
+        authorizations: connectorAuthorizations,
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
           return principal
@@ -5363,6 +5629,25 @@ async function buildAppCore(
         ...(sessionEvidence ? { evidence: sessionEvidence } : {}),
         ...(documentStore
           ? { officeRunEvidence: officeRunEvidenceAuthorizer(pool, documentStore, runStore) }
+          : {}),
+        // Phase 2 material tools: pinned reads + cross-session search, both
+        // rechecking owner access per call. Without the document authority the
+        // tools fail closed instead of guessing.
+        ...(documentStore ? { projects: createProjectToolsAccess(pool, documentStore) } : {}),
+        // Phase 3 file workspace: listing/read/search plus versioned
+        // conditional writes, resolved per call from the session's project.
+        ...(pool ? { projectFiles: createProjectFileToolsAccess(pool) } : {}),
+        // Phase 3 process/git tools: only when the operator configured a
+        // workspaces directory; otherwise they fail closed per call.
+        ...(projectWorkspace
+          ? {
+              projectProcess: createProjectProcessToolsAccess(pool, {
+                directory: config.projects!.workspacesDirectory,
+                commandTimeoutMs: config.projects!.commandTimeoutMs,
+                sandboxImage: config.projects!.sandboxImage,
+                commandOutputBytes: config.projects!.commandOutputBytes
+              })
+            }
           : {})
       };
       registerSessionSurfaceRoutes(app, {
@@ -5584,7 +5869,8 @@ async function buildAppCore(
                 : null;
             }
           });
-          // Sandbox fleet operations: honest empty fleet (no adapter composed).
+          // Sandbox fleet operations: honest lane reporting when the sandbox
+          // execution lane is composed, honest empty fleet otherwise.
           registerSandboxRoutes(app, {
             authorize: async (actor, permission) =>
               hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission),
@@ -5593,7 +5879,9 @@ async function buildAppCore(
               return principal
                 ? { tenantId: principal.user.tenantId, userId: principal.user.id }
                 : null;
-            }
+            },
+            lane: sandboxLane,
+            laneTools: () => sandbox?.capabilityIds ?? []
           });
           // Agent conversations + model specs.
           if (pool) {
@@ -6089,6 +6377,21 @@ async function buildAppCore(
           {
             baseUrl: `http://${config.server.host}:${config.server.port}`,
             cookieName: config.identity.cookieName,
+            // T7 deployment budgets for inbound peer traffic: 120 submissions
+            // per peer per minute (replays of accepted intents never recount),
+            // recursion depth ≤ 4 for relayed agent-to-agent messages, and a
+            // per-run cost ceiling (64 calls / 2 attempts each / 30 min)
+            // sealed into every admitted submission.
+            budgets: {
+              maxSubmissionsPerWindow: 120,
+              windowMs: 60_000,
+              maxDepth: 4,
+              runBudget: {
+                maxCalls: 64,
+                maxAttemptsPerCall: 2,
+                runDeadlineMs: 30 * 60_000
+              }
+            },
             kickExecution
           }
         )
@@ -6299,7 +6602,7 @@ async function buildAppCore(
                 try {
                   const plan = compileSealedPlan(spec);
                   assertExecutableGraphPlan(plan);
-                  graphRuntimeRequirements(plan.definition.executionRequirements);
+                  graphRuntimeRequirements(plan.definition.executionRequirements, sandboxLane);
                 } catch {
                   throw new AgentPlatformError(
                     'agent_graph_unsupported',
@@ -6644,17 +6947,27 @@ async function buildAppCore(
         }
       });
     }
-    if (agentDebug && pool) {
-      registerAgentDebugRoutes(app, {
-        debug: agentDebug,
-        pool,
-        resolveActor: (request) => {
-          const principal = request.sessionPrincipal;
-          if (!principal) throw new Error('Agent debug route reached without a session principal');
-          return {
-            tenantId: principal.user.tenantId,
-            userId: principal.user.id
-          };
+    if (agentSessionDebug && pool) {
+      // The legacy agent debug compile routes (`/api/v1/agents/debug-snapshots*`,
+      // `agent-debug.ts`) were retired with their consumer-free client chain in
+      // the 2026-10 cycle (T9); debug conversations now enter exclusively
+      // through the session-debug snapshot authority below.
+      registerAgentSessionDebugRoutes(app, agentSessionDebug, {
+        // T8 调试历史: the PG session store's owner-scoped debug listing.
+        // Same guard shape as the neighboring agent routes — the principal
+        // is non-null because the route sits behind the session guard.
+        workspaceId: scope.workspaceId,
+        list: async (actor, agentId, limit) => {
+          const sessions = await unifiedSessionSurfacesRef.current!.store.listDebugSessions(
+            { tenantId: actor.tenantId, workspaceId: scope.workspaceId },
+            { agentId, ownerId: actor.userId, limit }
+          );
+          return sessions.map((session) => ({
+            sessionId: session.id,
+            title: session.title,
+            lifecycle: session.lifecycle,
+            updatedAt: session.updatedAt.toISOString()
+          }));
         }
       });
     }

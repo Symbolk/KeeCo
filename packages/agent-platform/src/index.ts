@@ -29,7 +29,6 @@ export { WorkflowLifecycleService } from './workflow-lifecycle-service.js';
 export * from './workflow-debug.js';
 export { WorkflowDebugService } from './workflow-debug-service.js';
 export * from './agent-debug.js';
-export { AgentDebugService, newAgentSnapshotId } from './agent-debug-service.js';
 export * from './workflow-import.js';
 export { convertCozeCanvas, COZE_ADAPTER_VERSION } from './workflow-import-coze.js';
 export { convertBishengFlow, BISHENG_ADAPTER_VERSION } from './workflow-import-bisheng.js';

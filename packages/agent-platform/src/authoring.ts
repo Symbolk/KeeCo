@@ -92,6 +92,31 @@ export function editorViewDigest(document: EditorDocument): string {
   return `sha256:${createHash('sha256').update(json, 'utf8').digest('hex')}`;
 }
 
+// T1: server-side avatar identity shapes. Bundled library avatars are static
+// asset paths; uploads are pinned to their attachment-plane id (UUID v7).
+const ATTACHMENT_AVATAR_REF = /^attachment:[0-9a-f][0-9a-f-]{35}$/;
+
+/**
+ * Normalizes an avatar persistence reference (T1). `undefined` means "callers
+ * left the field alone"; null/'' clears it back to the platform default.
+ * Everything else must be a rooted static path or `attachment:<uuid>` — data
+ * URLs are refused because uploaded bytes belong to the attachment plane.
+ */
+export function normalizeAvatarRef(value: string | null | undefined): string | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim();
+  if (trimmed === '') return null;
+  if (trimmed.length > 512 || CONTROL_CHARS.test(trimmed))
+    throw new AgentPlatformError('agent_invalid', 'avatar reference is malformed');
+  if (!trimmed.startsWith('/') && !ATTACHMENT_AVATAR_REF.test(trimmed))
+    throw new AgentPlatformError(
+      'agent_invalid',
+      'avatar reference must be a static asset path or attachment id'
+    );
+  return trimmed;
+}
+
+
 function flattenKeys(value: unknown, into: Record<string, true> = {}): Record<string, true> {
   if (value !== null && typeof value === 'object') {
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {

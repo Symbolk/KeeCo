@@ -8,6 +8,7 @@ import {
   applyModelResponse,
   applyToolReceipts,
   initialDriverState,
+  planProgressRefusal,
   nextDriverAction
 } from '@keeco/agent-runtime';
 
@@ -23,6 +24,76 @@ const plan = (status: string) => ({
 });
 
 describe('execution completion follows committed plans', () => {
+  it.each([
+    '{}',
+    'invalid',
+    '{"steps":[]}',
+    '{"steps":[{"text":"x","status":"in_progress"}],"tenantId":"forged"}',
+    '{"steps":[{"text":"x","status":"in_progress"},{"text":"y","status":"in_progress"}]}'
+  ])('does not accept a read or malformed plan as a progress review: %s', (arguments_) => {
+    const state = {
+      ...initialDriverState('task'),
+      plan: [{ text: 'research', status: 'in_progress' as const }],
+      planReviewRequired: true,
+      pendingTools: [{ toolCallId: 'plan', name: 'agent.plan', arguments: arguments_ }]
+    };
+    expect(planProgressRefusal(state, 'write.document')).toContain('Plan progress checkpoint:');
+    for (const tool of [
+      'agent.plan',
+      'agent.finish',
+      'session.question',
+      'agent.result',
+      'session.evidence.read'
+    ])
+      expect(planProgressRefusal(state, tool)).toBeNull();
+  });
+
+  it('preserves a progress checkpoint through recovery and does not carry it into a new request', () => {
+    let state = applyModelResponse(initialDriverState('research'), plan('in_progress'));
+    state = applyToolReceipts(state, [
+      {
+        toolCallId: 'plan-in_progress',
+        succeeded: true,
+        output: JSON.stringify({ steps: [{ text: 'research', status: 'in_progress' }] })
+      }
+    ]);
+    state = applyModelResponse(state, {
+      content: null,
+      toolCalls: [{ id: 'search', name: 'web.search', arguments: '{}' }]
+    });
+    state = applyToolReceipts(state, [
+      { toolCallId: 'search', succeeded: false, output: 'tool failed: timeout' }
+    ]);
+    state = JSON.parse(JSON.stringify(state));
+    expect(state.planReviewRequired).toBe(true);
+    const next = nextDriverAction(state);
+    if (next.action !== 'create-model-call') throw new Error('expected model');
+    expect(next.transcript.at(-1)?.content).toContain('Plan progress checkpoint:');
+    expect(state.transcript.at(-1)?.content).toBe('tool failed: timeout');
+    expect(state.plan?.[0]?.status).toBe('in_progress');
+    // Merely reading a plan, or a failed update, cannot acknowledge the work.
+    for (const [arguments_, succeeded] of [
+      ['{}', true],
+      ['{"steps":[{"text":"research","status":"in_progress"}]}', false]
+    ] as const) {
+      const attempted = applyModelResponse(state, {
+        content: null,
+        toolCalls: [{ id: 'review', name: 'agent.plan', arguments: arguments_ }]
+      });
+      expect(
+        applyToolReceipts(attempted, [
+          { toolCallId: 'review', succeeded, output: JSON.stringify({ steps: state.plan }) }
+        ]).planReviewRequired
+      ).toBe(true);
+    }
+    const fresh = initialDriverState('different question');
+    expect(fresh.plan).toBeUndefined();
+    expect(fresh.planReviewRequired).toBeUndefined();
+    expect(nextDriverAction(fresh)).toMatchObject({
+      transcript: [{ role: 'user', content: 'different question' }]
+    });
+  });
+
   it('continues after a premature stop and completes only after the plan receipt', async () => {
     const store = new InMemoryRunStore();
     const model = new ScriptedModelAdapter([

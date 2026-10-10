@@ -44,6 +44,12 @@ export interface Agent {
   description?: string;
   /** Bound independent Workflow id; omitted means unbound. */
   boundWorkflowId?: string;
+  /**
+   * Server-side avatar identity (T1): a bundled static asset path or
+   * `attachment:<id>` on the agent attachment plane. Omitted means the
+   * platform default; never a data URL.
+   */
+  avatarRef?: string;
   version: number;
   /** Latest construction source kind; list projection defaults to native. */
   sourceKind?: 'native' | 'git' | 'oci' | 'source' | 'template';
@@ -70,6 +76,11 @@ export interface AgentDraft {
   spec: AgentSpec;
   digest: string;
   version: number;
+  /**
+   * Post-save agent projection returned by the unified draft update (T1) so
+   * the studio can reset pending binding/avatar state from the server row.
+   */
+  agent?: Agent;
 }
 
 export interface EditorNodeView {
@@ -125,59 +136,10 @@ export interface DraftEditorDocument {
   viewVersion: number;
 }
 
-export interface AgentAuthoringSnapshot {
-  id: string;
-  agentId: string;
-  purpose: 'admission' | 'debug';
-  behaviorDigest: string;
-  /** Immutable admission identity; equals behaviorDigest for unbound snapshots. */
-  authorityDigest: string;
-  /** Exact Workflow release/revision pins captured for admission snapshots. */
-  workflowBindings: Array<{
-    workflowId: string;
-    workflowReleaseId: string;
-    workflowRevisionId: string;
-    workflowRevisionDigest: string;
-  }>;
-  viewDigest: string;
-}
-
-export interface CompileAgentDebugRuntimeRevisionRequest {
-  candidateId?: string;
-  environmentId?: string;
-  providerMode?: 'real';
-  ttlSeconds?: number;
-}
-
-export interface AgentDebugRuntimeRevision {
-  id: string;
-  agentId: string;
-  agentAuthoringSnapshotId: string;
-  behaviorDigest: string;
-  revisionDigest: string;
-  executionMode: 'sandbox' | 'platform' | 'external';
-  memoryConfigured: boolean;
-  triggers: Array<{
-    triggerId: string;
-    kind: 'manual' | 'http';
-  }>;
-  expiresAt: string;
-}
-
-export interface TriggerAgentDebugRuntimeExecutionRequest {
-  triggerId?: string;
-  kind?: string;
-  deliveryKey?: string;
-  payload: unknown;
-}
-
-export interface AgentDebugExecutionAdmission {
-  executionId: string;
-  agentDebugRuntimeRevisionId: string;
-  runtimeRevisionDigest: string;
-  agentPlanDigest: string;
-  created: boolean;
-}
+// The legacy agent debug compile API (debug-snapshots / debug runtime
+// revisions / debug execution admission) was retired with its server routes:
+// debug conversations now run through the unified session debug chain
+// (session-debug-snapshots + session submit with agentDebug).
 
 export type AgentConstructionSource =
   | {
@@ -568,14 +530,36 @@ export interface AgentRevisionSummary {
 
 export type AgentReleaseChannel = 'stable' | 'beta' | 'canary';
 
+/**
+ * T7 release audience — WHO the release exists for. 'store' is the explicit
+ * share/publish act; 'personal' is the private publish+install transaction
+ * behind 用于会话 (never listed on any store surface).
+ */
+export type AgentReleaseAudience = 'personal' | 'store';
+
 export interface AgentRelease {
   id: string;
   agentId: string;
   revisionId: string;
   revisionDigest: string;
   channel: AgentReleaseChannel;
+  /** T7 lifecycle audience; always present in new responses.
+   * Optional only for pre-upgrade servers. */
+  audience?: AgentReleaseAudience;
   releaseNotes: string;
   rolloutConstraints: string[];
+}
+
+/** T7 用于会话 result: the private release plus the installation pin. */
+export interface AgentPersonalUseActivation {
+  release: AgentRelease;
+  installation: {
+    id: string;
+    agentId: string;
+    releaseId: string;
+    status: 'installed' | 'uninstalled';
+    version: number;
+  };
 }
 
 export interface CreateAgentReleaseRequest {
@@ -631,11 +615,18 @@ export const agentLifecycleApi = {
   getWorkflowSecurityMaterials: () =>
     apiGet<{ materials: WorkflowSecurityMaterial[] }>('/api/v1/workflow-materials/security'),
   listAgents: () => apiQuery<Agent[]>('/api/v1/agents'),
+  listMcpTools: async () =>
+    (await apiQuery<{ data: AgentPluginView[] }>('/api/v1/agents/mcp-tools')).data,
   listPlugins: async () => (await apiQuery<{ data: AgentPluginView[] }>('/api/v1/plugins')).data,
   listSelfPlugins: async () =>
     (await apiQuery<{ data: AgentPluginView[] }>('/api/self/v1/plugins')).data,
-  createAgent: (body: { name: string; spec: AgentSpec }) =>
-    apiCommand<Agent>('/api/v1/agents', body),
+  createAgent: (body: {
+    name: string;
+    spec: AgentSpec;
+    /** T1: initial binding/avatar ride inside the create trio — no follow-up bind. */
+    boundWorkflowId?: string | null;
+    avatarRef?: string | null;
+  }) => apiCommand<Agent>('/api/v1/agents', body),
   getAgent: (agentId: string) =>
     apiQuery<Agent>('/api/v1/agents/detail', { query: { agentId: agentId } }),
   bindWorkflow: (agentId: string, workflowId: string) =>
@@ -652,7 +643,16 @@ export const agentLifecycleApi = {
     }),
   getDraft: (agentId: string) =>
     apiQuery<AgentDraft>('/api/v1/agents/draft', { query: { agentId: agentId } }),
-  updateDraft: (agentId: string, body: { expectedVersion: number; spec: AgentSpec }) =>
+  updateDraft: (
+    agentId: string,
+    body: {
+      expectedVersion: number;
+      spec: AgentSpec;
+      /** T1 unified save: undefined leaves the field alone, null clears it. */
+      boundWorkflowId?: string | null;
+      avatarRef?: string | null;
+    }
+  ) =>
     apiUpdate<AgentDraft>('/api/v1/agents/draft/update', body, {
       query: { agentId: agentId }
     }),
@@ -840,30 +840,6 @@ export const agentLifecycleApi = {
         { imageReference }
       )
     ).data,
-  createAgentDebugSnapshot: (agentId: string) =>
-    apiCommand<AgentAuthoringSnapshot>('/api/v1/agents/debug-snapshots', undefined, {
-      query: { agentId: agentId }
-    }),
-  compileAgentDebugRuntimeRevision: (
-    agentId: string,
-    agentAuthoringSnapshotId: string,
-    body: CompileAgentDebugRuntimeRevisionRequest = {}
-  ) =>
-    apiCommand<AgentDebugRuntimeRevision>(
-      '/api/v1/agents/debug-snapshots/runtime-revisions',
-      body,
-      { query: { agentId: agentId, agentAuthoringSnapshotId: agentAuthoringSnapshotId } }
-    ),
-  triggerAgentDebugRuntimeExecution: (
-    agentId: string,
-    agentDebugRuntimeRevisionId: string,
-    body: TriggerAgentDebugRuntimeExecutionRequest
-  ) =>
-    apiCommand<AgentDebugExecutionAdmission>(
-      '/api/v1/agents/debug-runtime-revisions/executions',
-      body,
-      { query: { agentId: agentId, agentDebugRuntimeRevisionId: agentDebugRuntimeRevisionId } }
-    ),
   startConstruction: (agentId: string, body: StartAgentConstructionRequest) =>
     apiCommand<ConstructionRun>('/api/v1/agents/construction-runs', body, {
       query: { agentId: agentId }
@@ -955,6 +931,27 @@ export const agentLifecycleApi = {
     apiCommand<{ id: string; agentId: string; releaseId: string }>('/api/v1/agent-installations', {
       agentId,
       releaseId
+    }),
+  /**
+   * T7 用于会话 / 更新使用配置: mint the caller's OWN private (audience
+   * 'personal') release from an admitted revision and pin the installation to
+   * it — one action, no store listing. Re-running with the same revision
+   * replays; a new revision moves the pin for future submissions.
+   */
+  activatePersonalUse: (agentId: string, revisionId: string) =>
+    apiCommand<AgentPersonalUseActivation>('/api/v1/agents/personal-use-activation', {
+      agentId,
+      revisionId
+    }),
+  /**
+   * T7 instant A2A deactivation: the runtime exposure switch. Disabling takes
+   * effect on the next card listing / read-card / submit; in-flight runs keep
+   * their sealed bindings.
+   */
+  setAgentA2AEnabled: (agentId: string, enabled: boolean) =>
+    apiCommand<{ agentId: string; a2aEnabled: boolean }>('/api/v1/agents/a2a-settings', {
+      agentId,
+      enabled
     }),
   revokeRelease: (
     agentId: string,

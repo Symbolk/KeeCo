@@ -67,6 +67,15 @@ describe('original frontend definition contract', () => {
       expect(JSON.parse(canonical.json)).toEqual(original[key]);
       expect(canonical.compilerVersion).toBe(GRAPH_WORKFLOW_COMPILER_VERSION);
     });
+  it('preserves and fingerprints A2A opt-in while refusing malformed policy', () => {
+    const base = parseAgentSpec(original.runnableAgent);
+    const enabled = parseAgentSpec({ ...base, protocolPolicy: { a2a: true } });
+    expect(enabled.protocolPolicy).toEqual({ a2a: true });
+    expect(canonicalizeSpec(enabled).digest).not.toBe(canonicalizeSpec(base).digest);
+    for (const protocolPolicy of [{ a2a: 'true' }, { a2a: true, public: true }, {}]) {
+      expect(() => parseAgentSpec({ ...base, protocolPolicy })).toThrow();
+    }
+  });
   it('keeps historical canonical bytes and digests unchanged', () => {
     expect(canonicalizeSpec(parseAgentSpec(historical.agent!.spec))).toEqual(
       historical.agent!.canonical

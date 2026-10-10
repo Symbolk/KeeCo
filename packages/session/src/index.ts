@@ -31,3 +31,6 @@ export * from './activity.js';
 export { sessionA2uiToolGuidance } from './a2ui.js';
 
 export * from './recovery/model.js';
+export * from './projects-pg.js';
+export * from './project-materials.js';
+export * from './project-files.js';

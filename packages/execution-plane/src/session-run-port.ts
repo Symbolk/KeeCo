@@ -95,12 +95,41 @@ export interface LaneOnBehalfOf {
   readonly source: 'channel' | 'automation';
 }
 
+/**
+ * T8 调试配额: how many live session-debug runs one user may hold in a scope.
+ * Enforced at preflight for FRESH debug admissions only — a steer/retry bound
+ * to an already-admitted run (inherited binding) never consumes or needs a
+ * new slot, so quota pressure can never wedge an in-flight conversation.
+ */
+export interface DebugRunQuota {
+  countActiveDebugRuns(principal: { tenantId: string; subjectId: string }): Promise<number>;
+  maxConcurrentDebugRuns: number;
+}
+
+/** Adapts the run ledger's debug-run count into the preflight quota port. */
+export function createDebugRunQuota(
+  runStore: Pick<RunStore, 'countActiveDebugRuns'>,
+  input: { workspaceId: string; maxConcurrentDebugRuns: number }
+): DebugRunQuota {
+  return {
+    maxConcurrentDebugRuns: Math.max(1, Math.floor(input.maxConcurrentDebugRuns)),
+    async countActiveDebugRuns(principal) {
+      if (!runStore.countActiveDebugRuns) throw new Error('debug_run_quota_unavailable');
+      return runStore.countActiveDebugRuns(
+        { tenantId: principal.tenantId, workspaceId: input.workspaceId },
+        principal.subjectId
+      );
+    }
+  };
+}
+
 export function createAgentRunSessionExecutionPort(options: {
   runs: AgentRunService;
   graphRuns?: () => AgentRunService | null;
   runStore: Pick<RunStore, 'getRun' | 'revalidateSessionRun' | 'reserveChildBudget'>;
   workspaceId: string;
   nativeTools: readonly string[];
+  debugQuota?: DebugRunQuota;
   steer?: SteerDeliveryPort;
   messages?: Pick<
     import('./session-messages.js').PgSessionModelMessages,
@@ -190,6 +219,11 @@ export function createAgentRunSessionExecutionPort(options: {
       // selection is a human consent surface; no lane expands it on its own.
       if (input.actor.type !== 'human' && input.plugins.length > 0)
         return { ok: false, reason: 'service_execution_grant_required' };
+      // T6: connector authorizations are a human consent surface too — no
+      // internal lane (goal wake, delegation answer, channel) may attach an
+      // external account the user never selected for it.
+      if (input.actor.type !== 'human' && input.connectors?.length)
+        return { ok: false, reason: 'service_execution_grant_required' };
       // Skill selection is a human consent surface too: a lane (goal wake,
       // delegation answer, channel) never widens its own skill pins.
       if (input.actor.type !== 'human' && input.skills?.length)
@@ -203,7 +237,12 @@ export function createAgentRunSessionExecutionPort(options: {
           !options.session?.documents
         )
           return { ok: false, reason: 'document_selection_unavailable' };
-        if (input.agents?.length || input.agentId || input.plugins.length)
+        if (
+          input.agents?.length ||
+          input.agentId ||
+          input.plugins.length ||
+          input.connectors?.length
+        )
           return { ok: false, reason: 'document_selection_requires_direct_session' };
         try {
           documentReferences = await verifySessionDocumentReferences(
@@ -327,6 +366,52 @@ export function createAgentRunSessionExecutionPort(options: {
           if (!pinned || pinned.revisionId !== selected.revisionId)
             return { ok: false, reason: 'steer_cannot_expand_skill_authority' };
         }
+        // T6: a steer (or any inherited-binding submission) may only re-assert
+        // the connector authorizations already sealed on the target run — never
+        // a different account, and never operations beyond the sealed consent.
+        for (const selected of input.connectors ?? []) {
+          const pinned = inherited.tools.find(
+            (t) => t.connector?.authorizationId === selected.authorizationId
+          );
+          if (
+            !pinned ||
+            pinned.connector?.connectorId !== selected.connectorId ||
+            selected.operations.some((op) => !pinned.connector!.grantedOperations.includes(op))
+          )
+            return { ok: false, reason: 'steer_cannot_expand_connector_authority' };
+        }
+      }
+      const agentDebug = input.agentDebug ?? inherited?.agentDebug;
+      if (
+        input.agentDebug &&
+        (input.actor.type !== 'human' ||
+          input.agentId ||
+          input.agents?.length ||
+          input.modelId ||
+          input.plugins.length ||
+          input.connectors?.length ||
+          input.skills?.length ||
+          input.runtimeMode ||
+          input.parentRunId ||
+          input.targetRunId ||
+          input.executionOptions)
+      )
+        return { ok: false, reason: 'agent_debug_isolation_required' };
+      if (agentDebug && !options.graphRuns?.())
+        return { ok: false, reason: 'graph_execution_unavailable' };
+      // T8 调试配额: only a FRESH admission (no inherited debug binding to
+      // continue from) consumes a slot. The count is live runs, so a settled
+      // turn frees its slot immediately; the refusal reason maps to a friendly
+      // message at the session surface instead of a generic admission refusal.
+      if (input.agentDebug && !inherited?.agentDebug && options.debugQuota) {
+        if (principal.subject.kind !== 'user')
+          return { ok: false, reason: 'agent_debug_isolation_required' };
+        const active = await options.debugQuota.countActiveDebugRuns({
+          tenantId: principal.tenantId,
+          subjectId: principal.subject.id
+        });
+        if (active >= options.debugQuota.maxConcurrentDebugRuns)
+          return { ok: false, reason: 'debug_quota_exceeded' };
       }
       let agent: import('@keeco/agent-runtime').AgentSubmissionReference | undefined =
         inherited?.agent
@@ -395,6 +480,8 @@ export function createAgentRunSessionExecutionPort(options: {
       }
       if (agent && input.plugins.length)
         return { ok: false, reason: 'agent_publication_controls_plugin_selection' };
+      if (agent && input.connectors?.length)
+        return { ok: false, reason: 'agent_publication_controls_connector_selection' };
       if (agent && input.skills?.length)
         return { ok: false, reason: 'agent_publication_controls_skill_selection' };
       let inheritedOptions = target?.input.sessionContext?.executionOptions;
@@ -436,7 +523,7 @@ export function createAgentRunSessionExecutionPort(options: {
           prompt: input.prompt,
           ...(inherited && !freshAgent
             ? { tools: inherited.tools.map((t) => t.capability) }
-            : agent
+            : agent || agentDebug
               ? {}
               : { tools: documentReferences.length ? ['session.office'] : [...nativeTools] }),
           ...(input.modelId ? { modelPreference: input.modelId } : {})
@@ -444,14 +531,18 @@ export function createAgentRunSessionExecutionPort(options: {
         {
           principal,
           plugins: input.plugins,
+          ...(input.connectors?.length ? { connectors: input.connectors } : {}),
           ...(input.skills?.length ? { skills: input.skills } : {}),
           ...(agent ? { agent } : {}),
+          ...(agentDebug ? { agentDebug } : {}),
           ...(inherited && !freshAgent ? { existingBinding: inherited } : {})
         }
       );
       if (result.outcome === 'refused') return { ok: false, reason: result.reason };
       return {
         ok: true,
+        ...(agentDebug && !inherited?.agentDebug
+          ? { debugRunLimit: options.debugQuota?.maxConcurrentDebugRuns ?? 2 } : {}),
         executionBinding: input.parentRunId
           ? buildExecutionBinding({
               ...result.binding,
@@ -871,6 +962,7 @@ export function createAgentRunSessionExecutionPort(options: {
           {
             principal: principalOf(input.actor),
             existingBinding: saved,
+            ...(saved.agentDebug ? { agentDebug: saved.agentDebug } : {}),
             ...(saved.agent
               ? {
                   agent: {

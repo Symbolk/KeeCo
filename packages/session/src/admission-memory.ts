@@ -14,7 +14,12 @@ import type {
   SessionControlIntent,
   SessionControlReceipt
 } from './admission.js';
-import { answerContinuationOf, inputExcerptOf, sameControlIntent } from './admission.js';
+import {
+  debugAgentOf,
+  answerContinuationOf,
+  inputExcerptOf,
+  sameControlIntent
+} from './admission.js';
 import type { PrincipalType, SessionInputStatus } from './domain.js';
 import { effectiveRole, roleAllows } from './domain.js';
 import { DEFAULT_SESSION_TITLE } from './title.js';
@@ -358,9 +363,14 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
   }
 
   async accept(input: AcceptSubmissionInput): Promise<AcceptSubmissionResult> {
+    // This store has no project authority; never accept an unchecked association.
+    if (input.projectId) return { outcome: 'permission_denied' };
     return this.core.lock(
       `submission:${this.draftKey(input.tenantId, input.actor.id, input.submissionToken)}`,
-      () => this.acceptLocked(input)
+      () => debugAgentOf(input.actor.authorityCeiling)
+        ? this.core.lock(`debug-quota:${JSON.stringify([input.tenantId, input.workspaceId, input.actor.id])}`,
+            () => this.acceptLocked(input))
+        : this.acceptLocked(input)
     );
   }
 
@@ -382,6 +392,23 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
       }
     }
 
+    if (debugAgentOf(input.actor.authorityCeiling) && !input.targetRunId &&
+        (input.kind === 'advance' || input.kind === 'queue')) {
+      let active = 0;
+      for (const [sessionId, rows] of this.inputs) {
+        const session = this.core.sessions.get(sessionId);
+        if (session?.tenantId !== input.tenantId || session.workspaceId !== input.workspaceId) continue;
+        for (const row of rows) {
+          if (row.actorId !== input.actor.id || !debugAgentOf(row.authorityCeiling) ||
+              !['advance', 'queue'].includes(row.kind)) continue;
+          if (this.core.runs.hasLiveInputRun(sessionId, row.id) ||
+              (!this.core.runs.hasInputRun(sessionId, row.id) &&
+               ['accepted','queued','attached','runtime_received','applied','blocked'].includes(row.status))) active++;
+        }
+      }
+      if (active >= (input.debugRunLimit ?? 2)) return { outcome: 'debug_quota_exceeded' };
+    }
+
     // 2. Draft consumption (same atomic step as the PG transaction). Service
     // actors are exempt — deterministic tokens (goal wakes) dedup through the
     // submission row; a draft credential would break their crash recovery.
@@ -400,6 +427,11 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         if (!session || session.tenantId !== input.tenantId) {
           return { outcome: 'session_not_found' } as const;
         }
+        if (
+          debugAgentOf(this.inputs.get(sessionId)?.[0]?.authorityCeiling) !==
+          debugAgentOf(input.actor.authorityCeiling)
+        )
+          return { outcome: 'permission_denied' } as const;
         if (session.lifecycle !== 'open') {
           return { outcome: 'session_not_writable' } as const;
         }
@@ -568,6 +600,21 @@ export class InMemorySessionAdmission implements SessionAdmissionStore {
         },
         occurredAt: input.now
       });
+      if (debugAgentOf(input.actor.authorityCeiling)) {
+        // T8: record the sealed debug agent AND its owning user subject —
+        // the pair listDebugSessions filters on (the mirror of the PG
+        // input_seq=1 ceiling join).
+        const ceiling = input.actor.authorityCeiling as {
+          executionBinding?: {
+            principal?: { subject?: { kind?: unknown; id?: unknown } };
+          };
+        } | null;
+        const ownerId = ceiling?.executionBinding?.principal?.subject;
+        this.core.debugSessions.set(sessionId, {
+          agentId: debugAgentOf(input.actor.authorityCeiling)!,
+          ownerId: ownerId?.kind === 'user' && typeof ownerId.id === 'string' ? ownerId.id : ''
+        });
+      }
       session.nextInputSeq = inputSeq + 1;
       session.nextEventSeq = eventSeq + 1;
       session.updatedAt = input.now;

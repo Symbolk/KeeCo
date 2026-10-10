@@ -194,6 +194,12 @@ export class InMemoryRunRegistry {
     );
   }
 
+  hasLiveInputRun(sessionId: string, inputId: string): boolean {
+    return [...this.bindings.entries()].some(([id, binding]) =>
+      binding.sessionId === sessionId && binding.inputId === inputId &&
+      LIVE_ROOT_STATUSES.has(this.statuses.get(id) ?? 'pending'));
+  }
+
   /** Latest live mainline (root/continuation, no parent, non-terminal). */
   liveRunIds(sessionId: string, beforeStopEpoch?: number): string[] {
     return [...this.bindings.entries()]
@@ -267,12 +273,15 @@ export interface MemorySessionCore {
   readonly delegationClaims: Map<string, MemoryDelegationClaimRow>;
   /** Question rows, keyed `${sessionId}|${questionId}` (mirrors session_questions). */
   readonly questions: Map<string, MemoryQuestionRow>;
+  /** T8 debug-history index: session id → sealed debug agent + owning user. */
+  readonly debugSessions: Map<string, { agentId: string; ownerId: string }>;
   readonly runs: InMemoryRunRegistry;
   readonly lock: <T>(key: string, fn: () => Promise<T>) => Promise<T>;
 }
 
 export function createMemorySessionCore(): MemorySessionCore {
   return {
+    debugSessions: new Map(),
     drafts: new Map(),
     sessions: new Map(),
     aliases: new Map(),
@@ -631,6 +640,7 @@ export class InMemorySessionStore
           s.tenantId === scope.tenantId &&
           s.workspaceId === scope.workspaceId &&
           s.lifecycle !== 'tombstoned' &&
+          !this.core.debugSessions.has(s.id) &&
           principalIds.has(s.id)
       )
       .sort((a, b) =>
@@ -647,6 +657,31 @@ export class InMemorySessionStore
     const nextCursor =
       start + limit < all.length && page.length > 0 ? (page.at(-1)?.id ?? null) : null;
     return { sessions: page.map((s) => ({ ...s })), nextCursor };
+  }
+
+  async listDebugSessions(
+    scope: SessionScope,
+    input: { agentId: string; ownerId: string; limit?: number }
+  ): Promise<SessionRecord[]> {
+    // T8 调试历史: only the sessions the admission index recorded for THIS
+    // owner + agent — the mirror of the PG input_seq=1 ceiling join.
+    const limit = Math.min(Math.max(input.limit ?? 20, 1), 100);
+    return [...this.core.sessions.values()]
+      .filter(
+        (s) =>
+          s.tenantId === scope.tenantId &&
+          s.workspaceId === scope.workspaceId &&
+          s.lifecycle !== 'tombstoned' &&
+          this.core.debugSessions.get(s.id)?.agentId === input.agentId &&
+          this.core.debugSessions.get(s.id)?.ownerId === input.ownerId
+      )
+      .sort((a, b) =>
+        a.updatedAt === b.updatedAt
+          ? b.id.localeCompare(a.id)
+          : b.updatedAt.getTime() - a.updatedAt.getTime()
+      )
+      .slice(0, limit)
+      .map((s) => ({ ...s }));
   }
 
   async renameSession(

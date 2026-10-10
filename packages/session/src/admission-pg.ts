@@ -15,10 +15,16 @@ import type {
   SessionControlIntent,
   SessionControlReceipt
 } from './admission.js';
-import { answerContinuationOf, inputExcerptOf, sameControlIntent } from './admission.js';
+import {
+  debugAgentOf,
+  answerContinuationOf,
+  inputExcerptOf,
+  sameControlIntent
+} from './admission.js';
 import { roleAllows } from './domain.js';
 import type { PrincipalType, SessionInputKind, SessionInputStatus } from './domain.js';
 import { DEFAULT_SESSION_TITLE } from './title.js';
+import { admitProject } from './projects-pg.js';
 
 /**
  * PG implementation of the T1/T2 admission store (migration 0164 tables).
@@ -415,6 +421,32 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         };
       }
 
+      // Reserve capacity atomically with the accepted input. Pending inputs
+      // without a run count too, so a crash between accept and delivery cannot
+      // oversubscribe the quota. Same-token receipts above remain replayable.
+      if (debugAgentOf(input.actor.authorityCeiling) && !input.targetRunId &&
+          (input.kind === 'advance' || input.kind === 'queue')) {
+        await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+          [JSON.stringify(['debug-quota', input.tenantId, input.workspaceId, input.actor.id])]);
+        const active = await client.query<{ count: string }>(`
+          SELECT count(*) AS count FROM session_inputs i
+          JOIN sessions s ON s.id=i.session_id AND s.tenant_id=i.tenant_id
+          WHERE i.tenant_id=$1 AND s.workspace_id=$2 AND i.actor_id=$3
+            AND i.authority_ceiling->'executionBinding'->'agentDebug'->>'agentId' IS NOT NULL
+            AND i.kind IN ('advance','queue')
+            AND (EXISTS (SELECT 1 FROM agent_runs r WHERE r.tenant_id=i.tenant_id
+                   AND r.session_id=i.session_id AND r.idempotency_key='session-input:' || i.id
+                   AND r.status IN ('pending','running','canceling'))
+              OR (i.status IN ('accepted','queued','attached','runtime_received','applied','blocked')
+                AND NOT EXISTS (SELECT 1 FROM agent_runs r WHERE r.tenant_id=i.tenant_id
+                  AND r.session_id=i.session_id AND r.idempotency_key='session-input:' || i.id)))`,
+          [input.tenantId, input.workspaceId, input.actor.id]);
+        if (Number(active.rows[0]?.count ?? 0) >= (input.debugRunLimit ?? 2)) {
+          await client.query('ROLLBACK');
+          return { outcome: 'debug_quota_exceeded' };
+        }
+      }
+
       // 2. Consume the draft credential inside the same transaction. Service
       // actors are exempt: they present DETERMINISTIC tokens (goal wakes —
       // `goal:{goalId}:wake:{n}`), whose idempotency is the submission-row
@@ -459,6 +491,18 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         if (String(locked['lifecycle']) !== 'open') {
           await client.query('ROLLBACK');
           return { outcome: 'session_not_writable' };
+        }
+        // Under the session lock; include restored/hidden inputs so recovery
+        // cannot turn a debug session into a normal session (or vice versa).
+        const first = (
+          await client.query<{ authority_ceiling: unknown }>(
+            'SELECT authority_ceiling FROM session_inputs WHERE session_id=$1 AND tenant_id=$2 ORDER BY input_seq ASC LIMIT 1',
+            [input.sessionId, input.tenantId]
+          )
+        ).rows[0];
+        if (debugAgentOf(first?.authority_ceiling) !== debugAgentOf(input.actor.authorityCeiling)) {
+          await client.query('ROLLBACK');
+          return { outcome: 'permission_denied' };
         }
         sessionId = String(locked['id']);
         dispatchPaused = locked['dispatch_paused'] === true;
@@ -529,6 +573,17 @@ export class PgSessionAdmission implements SessionAdmissionStore {
         );
       }
 
+      const project = await admitProject(client, {
+        tenantId: input.tenantId,
+        sessionId,
+        userId: input.actor.type === 'human' ? input.actor.id : null,
+        ...(input.projectId ? { requestedProjectId: input.projectId } : {}),
+        newSession: !input.sessionId
+      });
+      if (!project.ok) {
+        await client.query('ROLLBACK');
+        return { outcome: 'permission_denied' };
+      }
       // 4. Steer validation against the exact target run.
       if (input.kind === 'steer' && dispatchPaused) {
         await client.query('ROLLBACK');

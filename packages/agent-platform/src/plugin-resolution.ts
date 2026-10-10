@@ -22,6 +22,7 @@ export const PLUGIN_DEFINITION_SCHEMA_V1 = 'plugin-definition.tlaic.io/v1';
 export const PLUGIN_PROVIDER_SCHEMA_V2 = 'plugin-provider.tlaic.io/v2';
 export const PLUGIN_RESOLUTION_SCHEMA_V2 = 'plugin-resolution.tlaic.io/v2';
 export const WORKFLOW_PLUGIN_RESOLUTION_SCHEMA_V1 = 'workflow-plugin-resolution.tlaic.io/v1';
+export const DEBUG_PLUGIN_SEAL_SCHEMA_V1 = 'agent-debug-plugin-seal.tlaic.io/v1';
 
 export const newPluginDefinitionId = () => newEntityId();
 export const newPluginProviderRevisionId = () => newEntityId();
@@ -106,6 +107,35 @@ export interface PluginResolutionRecord {
 /** A Workflow candidate owns its own sealed provider set, never an Agent row. */
 export interface WorkflowPluginResolutionRecord extends Omit<PluginResolutionRecord, 'agentId'> {
   readonly workflowId: string;
+}
+
+/**
+ * A debug SNAPSHOT owns its own sealed provider set (agent-development plan
+ * T2): snapshots are not candidates, so the resolution rows keyed by
+ * candidate cannot express them. Same sealing gates as candidate resolutions
+ * (resolvedProviderFields), bound to the snapshot identity instead.
+ */
+export interface AgentDebugPluginSealRecord {
+  readonly tenantId: string;
+  readonly agentId: string;
+  readonly snapshotId: string;
+  readonly dependencyId: string;
+  readonly bindingId: string;
+  readonly pluginDefinitionId: string;
+  readonly pluginKey: string;
+  readonly definitionRevisionDigest: string;
+  readonly providerRevisionId: string;
+  readonly providerRevisionDigest: string;
+  readonly providerKind: ProviderKind;
+  readonly providerProtocol: ProviderProtocol;
+  readonly sourceId: string;
+  readonly sourceRevisionId: string;
+  readonly sourceRevisionDigest: string;
+  readonly interfaceSchemaDigest: string;
+  readonly policyDigest: string;
+  readonly allowedOperations: readonly string[];
+  readonly mcp: McpProviderSnapshot | null;
+  readonly sealDigest: string;
 }
 
 function pluginInvalid(message: string): never {
@@ -673,10 +703,125 @@ export function newWorkflowPluginResolution(
 }
 
 /**
- * Legacy PluginResolution.AssertProviderGate: rejects revoked providers,
- * schema digest drift and permission contraction before compile or admission
- * may pin the resolution.
+ * New debug-snapshot seal: the SAME resolvedProviderFields gates as a
+ * candidate resolution (definition/provider digest match, provider not
+ * revoked, operations within both grants), keyed to the snapshot that will
+ * carry it. There is no candidate row and no separate resolution row — the
+ * seal IS the snapshot's capability evidence.
  */
+export function newAgentDebugPluginSeal(
+  input: ResolutionSource & {
+    agentId: string;
+    snapshotId: string;
+  }
+): AgentDebugPluginSealRecord {
+  if (input.agentId.trim() === '' || !isValidPluginDigest(input.candidate.candidateDigest))
+    pluginInvalid('debug seal agent or snapshot identity is invalid');
+  const base = {
+    ...resolvedProviderFields(input),
+    agentId: input.agentId,
+    snapshotId: input.snapshotId
+  };
+  return { ...base, sealDigest: debugPluginSealDigest(base) };
+}
+
+/** Wire digest over the seal content (everything except the digest itself). */
+export function debugPluginSealDigest(
+  seal: Omit<AgentDebugPluginSealRecord, 'sealDigest'>
+): string {
+  return digestPluginWire(DEBUG_PLUGIN_SEAL_SCHEMA_V1, debugSealWireJson(seal));
+}
+
+function debugSealWireJson(seal: Omit<AgentDebugPluginSealRecord, 'sealDigest'>): string {
+  return wireJson([
+    ['schemaVersion', DEBUG_PLUGIN_SEAL_SCHEMA_V1],
+    ['tenantId', seal.tenantId],
+    ['agentId', seal.agentId],
+    ['snapshotId', seal.snapshotId],
+    ...resolutionCommonWireFields(seal)
+  ]);
+}
+
+export function encodeAgentDebugPluginSeal(
+  seal: AgentDebugPluginSealRecord
+): Record<string, unknown> {
+  if (debugPluginSealDigest(seal) !== seal.sealDigest)
+    throw new AgentPlatformError(
+      'plugin_definition_mismatch',
+      'Agent debug plugin seal digest does not match its content.'
+    );
+  return JSON.parse(debugSealWireJson(seal)) as Record<string, unknown>;
+}
+
+export function decodeAgentDebugPluginSeal(
+  snapshot: unknown,
+  persisted: { tenantId: string; agentId: string; snapshotId: string }
+): AgentDebugPluginSealRecord {
+  if (typeof snapshot !== 'object' || snapshot === null || Array.isArray(snapshot))
+    pluginInvalid('agent debug plugin seal is malformed');
+  const wire = snapshot as Record<string, unknown>;
+  const allowedKeys = new Set([
+    'schemaVersion',
+    'tenantId',
+    'agentId',
+    'snapshotId',
+    'sealDigest',
+    ...RESOLUTION_WIRE_FIELDS
+  ]);
+  for (const key of Object.keys(wire)) {
+    if (!allowedKeys.has(key) || key === 'candidateId' || key === 'candidateDigest')
+      pluginInvalid(`agent debug plugin seal has unknown field '${key}'`);
+  }
+  if (wire['schemaVersion'] !== DEBUG_PLUGIN_SEAL_SCHEMA_V1 || 'candidateId' in wire)
+    pluginInvalid('agent debug plugin seal schema mismatch');
+  const seal: AgentDebugPluginSealRecord = {
+    tenantId: readWireString(wire, 'tenantId'),
+    agentId: readWireString(wire, 'agentId'),
+    snapshotId: readWireString(wire, 'snapshotId'),
+    dependencyId: readWireString(wire, 'dependencyId'),
+    bindingId: readWireString(wire, 'bindingId'),
+    pluginDefinitionId: readWireString(wire, 'pluginDefinitionId'),
+    pluginKey: readWireString(wire, 'pluginKey'),
+    definitionRevisionDigest: readWireString(wire, 'definitionRevisionDigest'),
+    providerRevisionId: readWireString(wire, 'providerRevisionId'),
+    providerRevisionDigest: readWireString(wire, 'providerRevisionDigest'),
+    providerKind: readWireString(wire, 'providerKind') as ProviderKind,
+    providerProtocol: readWireString(wire, 'providerProtocol') as ProviderProtocol,
+    sourceId: readWireString(wire, 'sourceId'),
+    sourceRevisionId: readWireString(wire, 'sourceRevisionId'),
+    sourceRevisionDigest: readWireString(wire, 'sourceRevisionDigest'),
+    interfaceSchemaDigest: readWireString(wire, 'interfaceSchemaDigest'),
+    policyDigest: readWireString(wire, 'policyDigest'),
+    allowedOperations: readStringArray(wire['allowedOperations']),
+    mcp: readMcpWire(wire['mcp']),
+    sealDigest: readWireString(wire, 'sealDigest')
+  };
+  if (
+    seal.tenantId !== persisted.tenantId ||
+    seal.agentId !== persisted.agentId ||
+    seal.snapshotId !== persisted.snapshotId
+  )
+    pluginInvalid('agent debug plugin seal does not belong to this snapshot');
+  if (
+    !PROVIDER_KINDS.includes(seal.providerKind) ||
+    !PROVIDER_PROTOCOLS.includes(seal.providerProtocol) ||
+    !providerProtocolAllowed(seal.providerKind, seal.providerProtocol) ||
+    !isValidPluginDigest(seal.definitionRevisionDigest) ||
+    !isValidPluginDigest(seal.providerRevisionDigest) ||
+    !isNormalizedPluginIdentifier(seal.pluginKey)
+  )
+    pluginInvalid('agent debug plugin seal content is invalid');
+  if (normalizePluginOperations(seal.allowedOperations) === null)
+    pluginInvalid('agent debug plugin seal operations are not normalized');
+  if (debugPluginSealDigest(seal) !== seal.sealDigest)
+    throw new AgentPlatformError(
+      'plugin_definition_mismatch',
+      'Agent debug plugin seal digest does not match its content.'
+    );
+  return seal;
+}
+
+
 export function assertProviderGate(
   resolution: PluginResolutionRecord | WorkflowPluginResolutionRecord,
   provider: PluginProviderRevisionRecord

@@ -15,11 +15,17 @@ import {
   type AgentInstallationRecord,
   type AgentReleaseRecord,
   type AgentReleaseRevocationRecord,
+  type ReleaseAudience,
   type ReleaseChannel
 } from './lifecycle.js';
 import { canonicalizeSpec, type AgentSpec } from './spec.js';
 import type { AgentPlatformStore } from './store.js';
-import { AgentPlatformError, type AgentDraftRecord, type AgentRevisionRecord } from './types.js';
+import {
+  AgentPlatformError,
+  type AgentDraftRecord,
+  type AgentRecord,
+  type AgentRevisionRecord
+} from './types.js';
 import { newRevisionId } from './authoring.js';
 import {
   NATIVE_ARTIFACT_DEPENDENCY,
@@ -172,12 +178,19 @@ export class AgentLifecycleService {
     return 'pending';
   }
 
-  /** Publish requires an admission-minted revision that is not revoked. */
+  /**
+   * Publish requires an admission-minted revision that is not revoked.
+   * T7 audience axis (0225): `audience` defaults to 'store' (the explicit
+   * share act); 'personal' is minted only by activateForPersonalUse. The two
+   * audiences are separate rows under the widened unique key with independent
+   * revocation lifecycles.
+   */
   async publishRelease(input: {
     tenantId: string;
     agentId: string;
     revisionId: string;
     channel: ReleaseChannel;
+    audience?: ReleaseAudience;
     releaseNotes?: string;
     rolloutConstraints?: readonly string[];
     actor: string;
@@ -198,6 +211,7 @@ export class AgentLifecycleService {
         'the specific approving decision is not live'
       );
 
+    const audience = input.audience ?? 'store';
     const base = {
       id: newReleaseId(),
       tenantId: input.tenantId,
@@ -205,6 +219,7 @@ export class AgentLifecycleService {
       revisionId: revision.id,
       revisionDigest: revision.revisionDigest,
       channel: input.channel,
+      audience,
       releaseNotes: (input.releaseNotes ?? '').trim(),
       rolloutConstraints: (input.rolloutConstraints ?? []).map((c) => c.trim()),
       createdBy: input.actor.trim(),
@@ -214,7 +229,7 @@ export class AgentLifecycleService {
     const inserted = await this.store.insertRelease(release);
     if (inserted) return { release: inserted, replayed: false };
     const existing = (await this.store.listReleases(input.tenantId, input.agentId)).find(
-      (r) => r.revisionId === revision.id && r.channel === input.channel
+      (r) => r.revisionId === revision.id && r.channel === input.channel && r.audience === audience
     );
     if (!existing) throw new AgentPlatformError('agent_invalid', 'release replay lookup failed');
     return { release: existing, replayed: true };
@@ -332,6 +347,88 @@ export class AgentLifecycleService {
 
   listInstallations(tenantId: string): Promise<AgentInstallationRecord[]> {
     return this.store.listInstallations(tenantId);
+  }
+
+  /**
+   * T7 用于会话 / 更新使用配置: establish (or move) the caller's OWN formal
+   * configuration from an admission-minted revision in one action — a private
+   * `audience:'personal'` release on the stable channel plus the installation
+   * pin. The composite is idempotent, not one store transaction: the release
+   * insert is unique on (revision, channel, audience) and the install is a CAS
+   * move, so a crash between the two converges on retry (release replays, pin
+   * moves). It never creates a store listing — sharing requires the explicit
+   * publishRelease act — and in-flight runs keep their sealed bindings because
+   * execution resolves through the installation pin only for NEW submissions.
+   */
+  async activateForPersonalUse(input: {
+    tenantId: string;
+    agentId: string;
+    revisionId: string;
+    actor: string;
+  }): Promise<{
+    release: AgentReleaseRecord;
+    installation: AgentInstallationRecord;
+    replayed: boolean;
+  }> {
+    const { release } = await this.publishRelease({
+      tenantId: input.tenantId,
+      agentId: input.agentId,
+      revisionId: input.revisionId,
+      channel: 'stable',
+      audience: 'personal',
+      actor: input.actor
+    });
+    // Re-activating the same revision must not burn an installation version:
+    // the pin already targets this release, so the composite reports a full
+    // replay instead of performing a CAS move against itself.
+    const current = await this.store.getInstallation(input.tenantId, input.agentId);
+    if (current && current.status === 'installed' && current.releaseId === release.id) {
+      return { release, installation: current, replayed: true };
+    }
+    const installation = await this.install({
+      tenantId: input.tenantId,
+      agentId: input.agentId,
+      releaseId: release.id,
+      actor: input.actor
+    });
+    return { release, installation, replayed: false };
+  }
+
+  /**
+   * T7 instant A2A deactivation (0226): flips the live agent-level switch.
+   * Idempotent — re-asserting the current state returns the row unchanged
+   * without a version bump, so polling clients cannot burn CAS versions.
+   */
+  async setA2ADisabled(input: {
+    tenantId: string;
+    agentId: string;
+    disabled: boolean;
+    actor: string;
+  }): Promise<AgentRecord> {
+    if (input.actor.trim() === '')
+      throw new AgentPlatformError('agent_invalid', 'actor is required');
+    const agent = await this.store.getAgent(input.tenantId, input.agentId);
+    if (!agent) throw new AgentPlatformError('agent_not_found', 'agent not found');
+    if (agent.a2aDisabled === input.disabled) return agent;
+    const next: AgentRecord = {
+      ...agent,
+      a2aDisabled: input.disabled,
+      version: agent.version + 1,
+      updatedBy: input.actor.trim(),
+      updatedAt: this.now()
+    };
+    await this.store.saveAgent(next, agent.version);
+    return next;
+  }
+
+  /**
+   * Live A2A exposure gate. Missing agent → true: the A2A surface must fail
+   * closed when it cannot establish that exposure is allowed (deleted agent,
+   * wrong tenant).
+   */
+  async isA2ADisabled(tenantId: string, agentId: string): Promise<boolean> {
+    const agent = await this.store.getAgent(tenantId, agentId);
+    return agent ? agent.a2aDisabled : true;
   }
 
   /**
@@ -477,7 +574,7 @@ export class AgentLifecycleService {
         verifyNativeCandidate(candidate, artifact, true);
       }
     }
-    if (candidate.canonicalSpec.graph.nodes.length > 0 && !input.allowGraph)
+    if (candidate.canonicalSpec.graph.nodes.length > 0 && (!input.allowGraph || !isGraphAgentSpec(candidate.canonicalSpec)))
       throw new AgentPlatformError(
         'agent_graph_unsupported',
         'this spec declares graph execution semantics the runtime does not implement yet; refusing instead of ignoring the graph'

@@ -1,0 +1,1122 @@
+import { spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, readdir, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import type { Pool, PoolClient } from 'pg';
+import {
+  PgProjectFiles,
+  ProjectError,
+  ownedSessionProjectFile,
+  readPersonalProject,
+  recordProjectWorkspaceState,
+  type ProjectActor
+} from '@keeco/session';
+import { projectFilePathSchema } from '@keeco/contracts';
+import {
+  cleanupProjectSandboxes,
+  createProjectSandbox,
+  DEFAULT_PROJECT_IMAGE
+} from './project-sandbox.js';
+
+/**
+ * Per-project on-disk execution workspaces (Phase 3, work packages 3–4).
+ *
+ * The database (project_files) stays the file-content authority; the workspace
+ * directory is a materialized execution surface. Before a command the tree is
+ * brought in sync with the database; after the command, process-side changes
+ * are written back through the same per-path version CAS the file tools use,
+ * and files the database moved meanwhile surface as conflicts, never silent
+ * overwrites. The whole prepare→run→sync-back sequence holds a PG advisory
+ * lock on a dedicated connection so commands for one project serialize, while
+ * model-facing file tools keep their own transactional safety.
+ */
+
+/** Directory entries never materialized-from/synced-back-to the database. */
+export const WORKSPACE_IGNORED_ENTRIES: ReadonlySet<string> = new Set([
+  'node_modules',
+  'dist',
+  'build',
+  'out',
+  'coverage',
+  '__pycache__',
+  '.venv',
+  'venv',
+  '.cache',
+  '.next',
+  '.nuxt',
+  'target',
+  '.idea',
+  '.vscode',
+  '.DS_Store'
+]);
+/** Internal sidecar directory holding the materialization manifest. */
+const SIDECAR = '.keeco';
+const manifestPathFor = (directory: string) => `${directory}.manifest.json`;
+/** Walk cap: a workspace larger than this reports scan truncation honestly. */
+const WALK_FILE_CAP = 5_000;
+/** Kill grace between SIGTERM and SIGKILL for a timed-out/canceled tree. */
+/** Max advisory-lock wait before giving up with a busy error. */
+const LOCK_WAIT_MS = 120_000;
+const LOCK_POLL_MS = 250;
+
+export interface WorkspaceSyncReport {
+  changed: string[];
+  created: string[];
+  removed: string[];
+  conflicts: Array<{
+    path: string;
+    reason: 'database_moved' | 'unknown_base';
+    databaseVersion?: number;
+  }>;
+  skippedOversized: string[];
+  skippedInvalid: string[];
+  rejected: Array<{ path: string; reason: string }>;
+  ignoredNew: number;
+  scanTruncated: boolean;
+}
+
+export interface OutputSegment {
+  text: string;
+  totalBytes: number;
+  truncated: boolean;
+}
+
+export interface CommandOutcome {
+  argv: string[];
+  exitCode: number | null;
+  signal: string | null;
+  timedOut: boolean;
+  canceled: boolean;
+  durationMs: number;
+  stdout: OutputSegment;
+  stderr: OutputSegment;
+}
+
+export interface CommandFact {
+  command: string;
+  exitCode: number | null;
+}
+
+export interface RunCommandOptions {
+  cwd?: string;
+  timeoutMs?: number;
+  /** Record this invocation as the project's last command fact. */
+  record?: boolean;
+  signal?: AbortSignal;
+  /** Extra env (git identity); merged over the whitelist, never replacing it. */
+  env?: NodeJS.ProcessEnv;
+}
+
+const emptySegment = (): OutputSegment => ({ text: '', totalBytes: 0, truncated: false });
+
+/** Honest head+tail output capture: never pretend truncated output is complete. */
+export class OutputCollector {
+  private head: Buffer[] = [];
+  private headBytes = 0;
+  private tail: Buffer[] = [];
+  private tailBytes = 0;
+  totalBytes = 0;
+
+  constructor(
+    private readonly headCap: number,
+    private readonly tailCap: number
+  ) {}
+
+  push(chunk: Buffer): void {
+    this.totalBytes += chunk.length;
+    if (this.headBytes < this.headCap) {
+      const length = Math.min(chunk.length, this.headCap - this.headBytes);
+      this.head.push(Buffer.from(chunk.subarray(0, length)));
+      this.headBytes += length;
+      chunk = chunk.subarray(length);
+    }
+    if (chunk.length === 0 || this.tailCap === 0) return;
+    this.tail.push(Buffer.from(chunk.subarray(-this.tailCap)));
+    this.tailBytes += this.tail[this.tail.length - 1]!.length;
+    while (this.tailBytes > this.tailCap) {
+      const first = this.tail[0]!;
+      const dropped = Math.min(first.length, this.tailBytes - this.tailCap);
+      if (dropped === first.length) this.tail.shift();
+      else this.tail[0] = Buffer.from(first.subarray(dropped));
+      this.tailBytes -= dropped;
+    }
+  }
+
+  finish(): OutputSegment {
+    const kept = this.headBytes + this.tailBytes;
+    const truncated = this.totalBytes > kept;
+    const text = truncated
+      ? `${Buffer.concat(this.head).toString('utf8')}\n…[输出超出上限，已截断中间 ${this.totalBytes - kept} 字节]…\n${Buffer.concat(this.tail).toString('utf8')}`
+      : Buffer.concat([...this.head, ...this.tail]).toString('utf8');
+    return { text, totalBytes: this.totalBytes, truncated };
+  }
+}
+
+/** argv must be a real array of non-empty strings — no shell string is ever accepted. */
+export function validateCommandArgv(
+  command: unknown
+): { ok: true; argv: string[] } | { ok: false; reason: string } {
+  if (!Array.isArray(command) || command.length === 0 || command.length > 64)
+    return { ok: false, reason: '命令必须是 1–64 个参数的数组。' };
+  for (const part of command) {
+    if (typeof part !== 'string' || part.length === 0 || part.length > 2_000)
+      return { ok: false, reason: '每个命令参数必须是 1–2000 字符的字符串。' };
+    if (part.includes('\0')) return { ok: false, reason: '命令参数不允许包含空字节。' };
+  }
+  return { ok: true, argv: command as string[] };
+}
+
+/** Whitelisted environment: workspace paths plus what tools need to run at all. */
+export function buildCommandEnv(workspaceHome: string, workspaceTmp: string): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {
+    PATH: '/usr/local/bin:/usr/bin:/bin',
+    LANG: 'C.UTF-8',
+    TERM: 'dumb',
+    HOME: workspaceHome,
+    TMPDIR: workspaceTmp,
+    TEMP: workspaceTmp,
+    TMP: workspaceTmp,
+    KEECO_WORKSPACE: '1',
+    GIT_CONFIG_COUNT: '1',
+    GIT_CONFIG_KEY_0: 'safe.directory',
+    GIT_CONFIG_VALUE_0: '/workspace'
+  };
+  if (process.env.TZ) env.TZ = process.env.TZ;
+  if (process.platform === 'win32') {
+    for (const key of ['SystemRoot', 'SystemDrive', 'ComSpec', 'windir', 'PATHEXT'] as const)
+      if (process.env[key]) env[key] = process.env[key];
+    env.USERPROFILE = workspaceHome;
+  }
+  return env;
+}
+
+function killTree(childPid: number, signal: 'SIGTERM' | 'SIGKILL'): void {
+  if (process.platform === 'win32') {
+    spawnSync('taskkill', ['/pid', String(childPid), '/T', '/F'], { stdio: 'ignore' });
+    return;
+  }
+  try {
+    process.kill(-childPid, signal);
+  } catch {
+    try {
+      process.kill(childPid, signal);
+    } catch {
+      /* already gone */
+    }
+  }
+}
+
+interface ManifestEntry {
+  version: number;
+  digest: string;
+}
+type Manifest = Record<string, ManifestEntry>;
+
+const digestBytes = (content: Buffer) => createHash('sha256').update(content).digest('hex');
+
+function ignoredEntry(name: string): boolean {
+  return name === '.git' || name === SIDECAR || WORKSPACE_IGNORED_ENTRIES.has(name);
+}
+
+/** True when any path segment is workspace-ignored: such paths are never
+ *  materialized or synced, so a database file named e.g. node_modules/x is not
+ *  misread as "deleted by the process" on the first command. */
+function ignoredPath(relative: string): boolean {
+  return relative.split('/').some((segment) => ignoredEntry(segment));
+}
+
+/** Workspace directory for one project; id segments are server-generated ids. */
+export function projectWorkspaceDirectory(
+  base: string,
+  tenantId: string,
+  projectId: string
+): string {
+  for (const segment of [tenantId, projectId])
+    if (!/^[a-f0-9-]{8,64}$/u.test(segment))
+      throw new Error(`project_workspace_invalid_segment: ${segment}`);
+  return path.resolve(base, tenantId, projectId);
+}
+
+/** A validated relative path (or '' = root), plus its resolved absolute form under root. */
+function resolveInside(
+  root: string,
+  relative: string
+): { relative: string; absolute: string } | null {
+  const normalized = relative.replaceAll('\\', '/').replace(/^\/+/u, '').replace(/\/+$/u, '');
+  if (normalized && !projectFilePathSchema.safeParse(normalized).success) return null;
+  const absolute = path.resolve(root, normalized);
+  if (absolute !== root && !absolute.startsWith(root + path.sep)) return null;
+  return { relative: normalized, absolute };
+}
+
+export interface WorkspaceSession {
+  /** Absolute materialized project directory the command runs in. */
+  directory: string;
+  runCommand(argv: string[], options?: RunCommandOptions): Promise<CommandOutcome>;
+  lastCommand: CommandFact | null;
+}
+
+export interface ProjectWorkspaceManagerOptions {
+  directory: string;
+  commandTimeoutMs?: number;
+  commandOutputBytes?: number;
+  sandboxImage?: string;
+}
+
+/** Call only while no project process is alive; never follow a process-created link. */
+async function assertSafePath(root: string, target: string): Promise<void> {
+  const relative = path.relative(root, target);
+  if (relative.startsWith('..') || path.isAbsolute(relative))
+    throw new Error('project_workspace_unsafe_path');
+  let current = root;
+  for (const segment of ['', ...relative.split('/').filter(Boolean)]) {
+    if (segment) current = path.join(current, segment);
+    try {
+      const info = await lstat(current);
+      if (info.isSymbolicLink() || (!info.isDirectory() && (!info.isFile() || info.nlink > 1)))
+        throw new Error(
+          'project_workspace_unsafe_path: 符号链接、硬链接或特殊文件不能用于文件同步。'
+        );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return;
+      throw error;
+    }
+  }
+}
+
+/** True when a usable git is on PATH (checked once per process, cached). */
+let gitAvailable: boolean | null = null;
+export function workspaceGitAvailable(): boolean {
+  if (gitAvailable === null) {
+    try {
+      const probe = spawnSync('git', ['--version'], { timeout: 5_000, stdio: 'ignore' });
+      gitAvailable = probe.status === 0;
+    } catch {
+      gitAvailable = false;
+    }
+  }
+  return gitAvailable;
+}
+
+export class ProjectWorkspaceManager {
+  private readonly files: PgProjectFiles;
+  private readonly timeoutMs: number;
+  private readonly outputBytes: number;
+
+  constructor(
+    private readonly pool: Pool,
+    private readonly options: ProjectWorkspaceManagerOptions
+  ) {
+    this.files = new PgProjectFiles(pool);
+    this.timeoutMs = options.commandTimeoutMs ?? 180_000;
+    this.outputBytes = options.commandOutputBytes ?? 65_536;
+  }
+
+  /** Resolves the owned project for a session, or throws the honest reason. */
+  async resolveOwnedProject(
+    actor: ProjectActor,
+    sessionId: string
+  ): Promise<{ projectId: string; lifecycle: 'active' | 'archived' }> {
+    const resolved = await ownedSessionProjectFile(this.pool, actor, sessionId);
+    if (resolved === null || 'unavailable' in resolved)
+      throw new Error(
+        resolved === null
+          ? 'project_session_required: 会话未关联你的项目。'
+          : 'projects_unavailable: 项目服务等待更新。'
+      );
+    if (resolved.lifecycle !== 'active')
+      throw new Error('project_archived: 项目已归档，恢复后才能运行命令。');
+    return resolved;
+  }
+
+  /**
+   * Serializes prepare→work→sync-back for one project under an advisory lock
+   * held on a dedicated connection for the whole span. The workspace state row
+   * is refreshed from git (when available) after sync-back.
+   */
+  async withWorkspace<T>(
+    actor: ProjectActor,
+    projectId: string,
+    work: (session: WorkspaceSession) => Promise<T>,
+    signal?: AbortSignal
+  ): Promise<{ value: T; sync: WorkspaceSyncReport }> {
+    const project = await readPersonalProject(this.pool, actor, projectId);
+    if (!project) throw new ProjectError('project_denied', '项目不存在或不可访问。');
+    if (project.lifecycle !== 'active')
+      throw new ProjectError('project_archived', '项目已归档，恢复后才能操作执行工作区。');
+    const directory = projectWorkspaceDirectory(this.options.directory, actor.tenantId, projectId);
+    const client = await this.pool.connect();
+    try {
+      const lockKey = `keeco-project-workspace:${actor.tenantId}:${projectId}`;
+      await this.acquireLock(client, lockKey, signal);
+      try {
+        // Ownership/lifecycle may have changed while waiting behind another command.
+        const currentProject = await readPersonalProject(this.pool, actor, projectId);
+        if (!currentProject) throw new ProjectError('project_denied', '项目不存在或不可访问。');
+        if (currentProject.lifecycle !== 'active')
+          throw new ProjectError('project_archived', '项目已归档，恢复后才能操作执行工作区。');
+        await assertSafePath(path.resolve(this.options.directory), directory);
+        await mkdir(directory, { recursive: true });
+        await cleanupProjectSandboxes(await realpath(directory));
+        signal?.throwIfAborted();
+        const manifest = await this.materialize(actor, projectId, directory);
+        const session: WorkspaceSession = {
+          directory,
+          lastCommand: null,
+          runCommand: (argv, runOptions) =>
+            this.runCommand(directory, argv, {
+              timeoutMs: this.timeoutMs,
+              outputBytes: this.outputBytes,
+              ...runOptions,
+              ...(signal
+                ? {
+                    signal: runOptions?.signal
+                      ? AbortSignal.any([signal, runOptions.signal])
+                      : signal
+                  }
+                : {}),
+              onRecord: (fact) => {
+                session.lastCommand = fact;
+              }
+            })
+        };
+        const value = await work(session);
+        const sync = await this.syncback(actor, projectId, directory, manifest);
+        await this.refreshState(actor, projectId, session.lastCommand);
+        return { value, sync };
+      } finally {
+        await client
+          .query('SELECT pg_advisory_unlock(hashtextextended($1,0))', [lockKey])
+          .catch(() => undefined);
+      }
+    } finally {
+      client.release();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Git operations (work package 4) — one implementation shared by the session
+  // tools and the owner API; each runs inside the same locked workspace span.
+  // -------------------------------------------------------------------------
+
+  /** Fresh status: materialize → git status → recorded state. */
+  async gitStatus(
+    actor: ProjectActor,
+    projectId: string,
+    signal?: AbortSignal
+  ): Promise<{
+    branch: string | null;
+    dirtyFiles: number;
+    entries: string[];
+    entriesTruncated: boolean;
+    exitCode: number | null;
+    stderr: OutputSegment;
+  }> {
+    const { value } = await this.withWorkspace(
+      actor,
+      projectId,
+      async (session) =>
+        session.runCommand(['git', '--no-optional-locks', 'status', '--porcelain=v1', '-b'], {
+          timeoutMs: 30_000,
+          record: false
+        }),
+      signal
+    );
+    const parsed = parseGitStatus(value.exitCode === 0 ? value.stdout.text : '');
+    return {
+      branch: parsed.branch,
+      dirtyFiles: parsed.dirtyFiles,
+      entries: parsed.entries.slice(0, 200),
+      entriesTruncated: parsed.entries.length > 200 || value.stdout.truncated,
+      exitCode: value.exitCode,
+      stderr: value.stderr
+    };
+  }
+
+  async gitDiff(
+    actor: ProjectActor,
+    projectId: string,
+    options: { path?: string; staged?: boolean; signal?: AbortSignal } = {}
+  ): Promise<CommandOutcome> {
+    const args = ['git', '--literal-pathspecs', '--no-optional-locks', 'diff'];
+    if (options.staged) args.push('--cached');
+    args.push('--');
+    if (options.path) args.push(options.path);
+    const { value } = await this.withWorkspace(
+      actor,
+      projectId,
+      async (session) => session.runCommand(args, { timeoutMs: 60_000, record: false }),
+      options.signal
+    );
+    return value;
+  }
+
+  async gitLog(
+    actor: ProjectActor,
+    projectId: string,
+    options: { limit?: number; path?: string; signal?: AbortSignal } = {}
+  ): Promise<CommandOutcome> {
+    const limit = Math.min(Math.max(options.limit ?? 20, 1), 50);
+    const args = [
+      'git',
+      '--literal-pathspecs',
+      '--no-optional-locks',
+      'log',
+      '--oneline',
+      `-n${limit}`
+    ];
+    if (options.path) args.push('--', options.path);
+    const { value } = await this.withWorkspace(
+      actor,
+      projectId,
+      async (session) => session.runCommand(args, { timeoutMs: 30_000, record: false }),
+      options.signal
+    );
+    return value;
+  }
+
+  /**
+   * Controlled stage/commit: only explicit paths are staged, so the owner's
+   * other dirty files stay untouched; before/after dirty counts come back as
+   * the change baseline.
+   */
+  async gitCommit(
+    actor: ProjectActor,
+    projectId: string,
+    input: { message: string; paths: string[] },
+    signal?: AbortSignal
+  ): Promise<{
+    committed: boolean;
+    commit: string | null;
+    stagedPaths: string[];
+    before: { dirtyFiles: number } | null;
+    after: { dirtyFiles: number } | null;
+    exitCode: number | null;
+    output: string;
+    stderr: OutputSegment | null;
+    sync: Pick<WorkspaceSyncReport, 'changed' | 'created' | 'removed' | 'conflicts' | 'rejected'>;
+  }> {
+    if (!workspaceGitAvailable())
+      throw new Error('git_unavailable: 当前环境没有可用的 git，无法提交。');
+    const identity = await this.pool
+      .query<{ display_name: string; email: string }>(
+        'SELECT display_name,email FROM identity_users WHERE tenant_id=$1 AND id=$2',
+        [actor.tenantId, actor.userId]
+      )
+      .then((result) => result.rows[0])
+      .catch(() => undefined);
+    const identityEnv: NodeJS.ProcessEnv = {
+      GIT_AUTHOR_NAME: identity?.display_name || 'KeeCo 用户',
+      GIT_AUTHOR_EMAIL: identity?.email || 'keeco-user@localhost',
+      GIT_COMMITTER_NAME: identity?.display_name || 'KeeCo 用户',
+      GIT_COMMITTER_EMAIL: identity?.email || 'keeco-user@localhost'
+    };
+    const { value, sync } = await this.withWorkspace(
+      actor,
+      projectId,
+      async (session) => {
+        const statusBefore = await session.runCommand(
+          ['git', '--no-optional-locks', 'status', '--porcelain=v1'],
+          { timeoutMs: 30_000, record: false }
+        );
+        if (statusBefore.exitCode !== 0)
+          return {
+            stage: null,
+            commit: null,
+            head: null,
+            before: null,
+            after: null,
+            stderr: statusBefore.stderr
+          };
+        const before = parseGitStatus(statusBefore.stdout.text);
+        const stage = await session.runCommand(
+          ['git', '--literal-pathspecs', 'add', '--', ...input.paths],
+          {
+            timeoutMs: 60_000,
+            record: false,
+            env: identityEnv
+          }
+        );
+        if (stage.exitCode !== 0)
+          return { stage, commit: null, head: null, before, after: null, stderr: stage.stderr };
+        const commit = await session.runCommand(
+          [
+            'git',
+            '--literal-pathspecs',
+            'commit',
+            '--only',
+            '-q',
+            '-m',
+            input.message,
+            '--',
+            ...input.paths
+          ],
+          {
+            timeoutMs: 60_000,
+            env: identityEnv
+          }
+        );
+        if (commit.exitCode !== 0)
+          return { stage, commit, head: null, before, after: null, stderr: commit.stderr };
+        const head = await session.runCommand(['git', 'rev-parse', '--short', 'HEAD'], {
+          timeoutMs: 15_000,
+          record: false,
+          env: identityEnv
+        });
+        const statusAfter = await session.runCommand(
+          ['git', '--no-optional-locks', 'status', '--porcelain=v1'],
+          { timeoutMs: 30_000, record: false }
+        );
+        const after = statusAfter.exitCode === 0 ? parseGitStatus(statusAfter.stdout.text) : null;
+        return { stage, commit, head, before, after, stderr: commit.stderr };
+      },
+      signal
+    );
+    return {
+      committed: value.commit !== null && value.commit.exitCode === 0,
+      commit:
+        value.head !== null && value.head.exitCode === 0 ? value.head.stdout.text.trim() : null,
+      stagedPaths: input.paths,
+      before: value.before ? { dirtyFiles: value.before.dirtyFiles } : null,
+      after: value.after ? { dirtyFiles: value.after.dirtyFiles } : null,
+      exitCode: value.commit ? value.commit.exitCode : null,
+      output: value.commit ? value.commit.stdout.text : (value.stderr?.text ?? ''),
+      stderr: value.commit ? value.commit.stderr : value.stderr,
+      sync: {
+        changed: sync.changed,
+        created: sync.created,
+        removed: sync.removed,
+        conflicts: sync.conflicts,
+        rejected: sync.rejected
+      }
+    };
+  }
+
+  private async acquireLock(
+    client: PoolClient,
+    lockKey: string,
+    signal?: AbortSignal
+  ): Promise<void> {
+    const deadline = Date.now() + LOCK_WAIT_MS;
+    for (;;) {
+      signal?.throwIfAborted();
+      const result = await client.query<{ locked: boolean }>(
+        'SELECT pg_try_advisory_lock(hashtextextended($1,0)) AS locked',
+        [lockKey]
+      );
+      if (result.rows[0]?.locked) return;
+      if (Date.now() >= deadline)
+        throw new Error('project_workspace_busy: 该项目已有命令在执行，请稍后重试。');
+      await new Promise((resolveDelay) => setTimeout(resolveDelay, LOCK_POLL_MS));
+    }
+  }
+
+  /** Brings the workspace tree to the database state; DB wins on divergence. */
+  private async materialize(
+    actor: ProjectActor,
+    projectId: string,
+    directory: string
+  ): Promise<Manifest> {
+    await mkdir(directory, { recursive: true });
+    const home = path.join(directory, '.keeco', 'home');
+    const tmp = path.join(directory, '.keeco', 'tmp');
+    await assertSafePath(directory, home);
+    await assertSafePath(directory, tmp);
+    await mkdir(home, { recursive: true });
+    await mkdir(tmp, { recursive: true });
+    const manifestPath = manifestPathFor(directory);
+    let manifest: Manifest;
+    try {
+      manifest = Object.assign(
+        Object.create(null) as Manifest,
+        JSON.parse(await readFile(manifestPath, 'utf8'))
+      );
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      manifest = Object.create(null) as Manifest;
+      // Migrate the old in-workspace manifest as a path inventory ONLY. Its
+      // versions/digests were command-writable and must never authorize CAS.
+      // Keeping the inventory avoids resurrecting old database deletions.
+      const legacyPath = path.join(directory, SIDECAR, 'manifest.json');
+      await assertSafePath(directory, legacyPath);
+      try {
+        if ((await lstat(legacyPath)).size > 2_097_152)
+          throw new Error('project_manifest_too_large', { cause: error });
+        const legacy = JSON.parse(await readFile(legacyPath, 'utf8')) as Record<string, unknown>;
+        for (const key of Object.keys(legacy)) {
+          if (projectFilePathSchema.safeParse(key).success && !ignoredPath(key))
+            manifest[key] = { version: 0, digest: '' };
+        }
+      } catch (legacyError) {
+        if ((legacyError as NodeJS.ErrnoException).code !== 'ENOENT') throw legacyError;
+      }
+    }
+    const snapshot = await this.files.snapshotForWorkspace(actor, projectId);
+    const alive = new Set(snapshot.map((row) => row.path));
+    for (const row of snapshot) {
+      if (ignoredPath(row.path)) continue;
+      const resolved = resolveInside(directory, row.path);
+      if (!resolved) continue;
+      const target = resolved.absolute;
+      await assertSafePath(directory, target);
+      await mkdir(path.dirname(target), { recursive: true });
+      const digest = digestBytes(row.content);
+      const current = manifest[row.path];
+      let matches = false;
+      if (current?.version === row.version && current.digest === digest) {
+        try {
+          matches = digestBytes(await readFile(target)) === digest;
+        } catch {
+          matches = false;
+        }
+      }
+      if (!matches) await writeFile(target, row.content);
+      manifest[row.path] = { version: row.version, digest };
+    }
+    for (const tracked of Object.keys(manifest)) {
+      if (alive.has(tracked)) continue;
+      const resolved = resolveInside(directory, tracked);
+      if (resolved) {
+        await assertSafePath(directory, resolved.absolute);
+        await rm(resolved.absolute, { force: true });
+      }
+      delete manifest[tracked];
+    }
+    const bootstrap = await this.ensureGitRepository(actor, projectId, directory);
+    if (bootstrap)
+      manifest[bootstrap.path] = { version: bootstrap.version, digest: bootstrap.digest };
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    return manifest;
+  }
+
+  /**
+   * Initializes the workspace repo (history lives in the directory, not the
+   * DB). The default .gitignore is infrastructure, not a command product: it
+   * is stored as a real project file here so the first sync-back reports it
+   * as unchanged instead of attributing it to the first command.
+   */
+  private async ensureGitRepository(
+    actor: ProjectActor,
+    projectId: string,
+    directory: string
+  ): Promise<{ path: string; version: number; digest: string } | null> {
+    if (!workspaceGitAvailable()) return null;
+    try {
+      await stat(path.join(directory, '.git'));
+      return null;
+    } catch {
+      /* not initialized yet */
+    }
+    const identityEnv: NodeJS.ProcessEnv = {
+      GIT_AUTHOR_NAME: 'KeeCo Workspace',
+      GIT_AUTHOR_EMAIL: 'keeco-workspace@localhost',
+      GIT_COMMITTER_NAME: 'KeeCo Workspace',
+      GIT_COMMITTER_EMAIL: 'keeco-workspace@localhost'
+    };
+    try {
+      const gitignore = path.join(directory, '.gitignore');
+      await assertSafePath(directory, gitignore);
+      let created: { path: string; version: number; digest: string } | null = null;
+      try {
+        await stat(gitignore);
+      } catch {
+        const content = `${[SIDECAR, ...WORKSPACE_IGNORED_ENTRIES].map((entry) => `${entry}/`).join('\n')}\n`;
+        const bytes = Buffer.from(content, 'utf8');
+        await writeFile(gitignore, bytes);
+        const view = await this.files.store(actor, projectId, {
+          path: '.gitignore',
+          content: bytes,
+          expectedVersion: 0
+        });
+        created = { path: '.gitignore', version: view.version, digest: digestBytes(bytes) };
+      }
+      let init = await this.runCommand(directory, ['git', 'init', '-q', '-b', 'main'], {
+        timeoutMs: 30_000,
+        outputBytes: 8_192,
+        record: false,
+        env: identityEnv
+      });
+      if (init.exitCode !== 0)
+        init = await this.runCommand(directory, ['git', 'init', '-q'], {
+          timeoutMs: 30_000,
+          outputBytes: 8_192,
+          record: false,
+          env: identityEnv
+        });
+      if (init.exitCode !== 0) return created;
+      await this.runCommand(directory, ['git', 'add', '-A'], {
+        timeoutMs: 60_000,
+        outputBytes: 8_192,
+        record: false,
+        env: identityEnv
+      });
+      await this.runCommand(directory, ['git', 'commit', '-q', '-m', 'KeeCo workspace baseline'], {
+        timeoutMs: 60_000,
+        outputBytes: 8_192,
+        record: false,
+        env: identityEnv
+      });
+      return created;
+    } catch {
+      /* repository bootstrap is best-effort; tools report git honestly when absent */
+      return null;
+    }
+  }
+
+  /**
+   * Writes process-side changes back through the per-path CAS. Files the
+   * database moved while the command ran (another tool call) are reported as
+   * conflicts; oversized and invalid paths are skipped honestly.
+   */
+  private async syncback(
+    actor: ProjectActor,
+    projectId: string,
+    directory: string,
+    manifest: Manifest
+  ): Promise<WorkspaceSyncReport> {
+    const report: WorkspaceSyncReport = {
+      changed: [],
+      created: [],
+      removed: [],
+      conflicts: [],
+      skippedOversized: [],
+      skippedInvalid: [],
+      rejected: [],
+      ignoredNew: 0,
+      scanTruncated: false
+    };
+    const root = await realpath(directory);
+    const diskFiles: string[] = [];
+    await this.walk(root, '', diskFiles, report);
+    const dbVersions = await this.files.aliveVersions(actor, projectId);
+    const onDisk = new Set(diskFiles);
+    for (const relative of diskFiles) {
+      const resolved = resolveInside(directory, relative);
+      if (!resolved) {
+        report.skippedInvalid.push(relative);
+        continue;
+      }
+      let content: Buffer;
+      try {
+        await assertSafePath(directory, resolved.absolute);
+        if ((await lstat(resolved.absolute)).size > 1_048_576) {
+          report.skippedOversized.push(relative);
+          continue;
+        }
+        content = await readFile(resolved.absolute);
+      } catch {
+        report.skippedInvalid.push(relative);
+        continue;
+      }
+      const digest = digestBytes(content);
+      const base = manifest[relative];
+      if (base?.digest === digest) {
+        // Unchanged since materialization; adopt any newer database version so
+        // the next materialization keeps the database as the authority.
+        const dbVersion = dbVersions.get(relative);
+        if (dbVersion !== undefined && dbVersion !== base.version)
+          manifest[relative] = { version: dbVersion, digest };
+        continue;
+      }
+      if (content.length > 1_048_576) {
+        report.skippedOversized.push(relative);
+        continue;
+      }
+      const dbVersion = dbVersions.get(relative);
+      try {
+        if (dbVersion === undefined && base !== undefined) {
+          report.conflicts.push({ path: relative, reason: 'database_moved' });
+        } else if (dbVersion === undefined) {
+          const view = await this.files.store(actor, projectId, {
+            path: relative,
+            content,
+            expectedVersion: 0
+          });
+          manifest[relative] = { version: view.version, digest };
+          report.created.push(relative);
+        } else if (base === undefined) {
+          report.conflicts.push({
+            path: relative,
+            reason: 'unknown_base',
+            databaseVersion: dbVersion
+          });
+        } else if (base.version !== dbVersion) {
+          report.conflicts.push({
+            path: relative,
+            reason: 'database_moved',
+            databaseVersion: dbVersion
+          });
+        } else {
+          const view = await this.files.store(actor, projectId, {
+            path: relative,
+            content,
+            expectedVersion: dbVersion
+          });
+          manifest[relative] = { version: view.version, digest };
+          report.changed.push(relative);
+        }
+      } catch (error) {
+        if (error instanceof ProjectError && error.code === 'project_file_exists') {
+          report.conflicts.push({
+            path: relative,
+            reason: 'unknown_base',
+            ...(dbVersion !== undefined ? { databaseVersion: dbVersion } : {})
+          });
+          continue;
+        }
+        // Quota and other honest rejections are reported, not swallowed.
+        report.rejected.push({
+          path: relative,
+          reason: error instanceof ProjectError ? `${error.code}: ${error.message}` : String(error)
+        });
+      }
+    }
+    for (const relative of Object.keys(manifest)) {
+      if (report.scanTruncated || onDisk.has(relative) || ignoredPath(relative)) continue;
+      // A skipped link/directory/special entry is not a deletion. Confirm absence.
+      try {
+        await assertSafePath(directory, path.join(directory, relative));
+        await lstat(path.join(directory, relative));
+        report.skippedInvalid.push(relative);
+        continue;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+          report.skippedInvalid.push(relative);
+          continue;
+        }
+      }
+      const dbVersion = dbVersions.get(relative);
+      if (dbVersion === undefined) {
+        delete manifest[relative];
+        continue;
+      }
+      if (manifest[relative]!.version !== dbVersion) {
+        report.conflicts.push({
+          path: relative,
+          reason: 'database_moved',
+          databaseVersion: dbVersion
+        });
+        continue;
+      }
+      try {
+        await this.files.remove(actor, projectId, {
+          path: relative,
+          expectedVersion: manifest[relative]!.version
+        });
+        report.removed.push(relative);
+        delete manifest[relative];
+      } catch (error) {
+        report.rejected.push({
+          path: relative,
+          reason: error instanceof ProjectError ? `${error.code}: ${error.message}` : String(error)
+        });
+      }
+    }
+    await writeFile(manifestPathFor(directory), JSON.stringify(manifest));
+    return report;
+  }
+
+  private async walk(
+    root: string,
+    relative: string,
+    files: string[],
+    report: WorkspaceSyncReport
+  ): Promise<void> {
+    if (files.length >= WALK_FILE_CAP) {
+      report.scanTruncated = true;
+      return;
+    }
+    const entries = await readdir(path.join(root, relative), { withFileTypes: true });
+    for (const entry of entries) {
+      if (files.length >= WALK_FILE_CAP) {
+        report.scanTruncated = true;
+        return;
+      }
+      if (ignoredEntry(entry.name)) {
+        report.ignoredNew += 1;
+        continue;
+      }
+      const childRelative = relative ? `${relative}/${entry.name}` : entry.name;
+      if (entry.isDirectory()) await this.walk(root, childRelative, files, report);
+      else if (entry.isFile()) files.push(childRelative);
+      // Symlinks and other node types are skipped — never followed into.
+    }
+  }
+
+  /** Refreshes project_workspace_state from git status, if git is usable. */
+  private async refreshState(
+    actor: ProjectActor,
+    projectId: string,
+    lastCommand: CommandFact | null
+  ): Promise<void> {
+    let branch: string | null = null;
+    let dirtyFiles = 0;
+    if (workspaceGitAvailable()) {
+      const directory = projectWorkspaceDirectory(
+        this.options.directory,
+        actor.tenantId,
+        projectId
+      );
+      const status = await this.runCommand(
+        directory,
+        ['git', '--no-optional-locks', 'status', '--porcelain=v1', '-b'],
+        { timeoutMs: 30_000, outputBytes: 65_536, record: false }
+      );
+      const parsed = parseGitStatus(status.exitCode === 0 ? status.stdout.text : '');
+      branch = parsed.branch;
+      dirtyFiles = parsed.dirtyFiles;
+    }
+    await recordProjectWorkspaceState(this.pool, actor, projectId, {
+      branch,
+      dirtyFiles,
+      lastCommand
+    });
+  }
+
+  /** The controlled spawner: argv-only, whitelisted env, process-group kill, bounded output. */
+  private async runCommand(
+    directory: string,
+    argv: string[],
+    options: RunCommandOptions & {
+      outputBytes: number;
+      timeoutMs: number;
+      onRecord?: (fact: CommandFact) => void;
+    }
+  ): Promise<CommandOutcome> {
+    const validated = validateCommandArgv(argv);
+    if (!validated.ok)
+      return {
+        argv: [],
+        exitCode: null,
+        signal: null,
+        timedOut: false,
+        canceled: false,
+        durationMs: 0,
+        stdout: emptySegment(),
+        stderr: { text: validated.reason, totalBytes: 0, truncated: false }
+      };
+    let cwd = directory;
+    if (options.cwd) {
+      const resolved = resolveInside(directory, options.cwd);
+      if (!resolved)
+        return {
+          argv: validated.argv,
+          exitCode: null,
+          signal: null,
+          timedOut: false,
+          canceled: false,
+          durationMs: 0,
+          stdout: emptySegment(),
+          stderr: {
+            text: '无效的工作目录：必须是工作区内的相对目录。',
+            totalBytes: 0,
+            truncated: false
+          }
+        };
+      cwd = resolved.absolute;
+    }
+    await assertSafePath(directory, cwd);
+    options.signal?.throwIfAborted();
+    const env = { ...buildCommandEnv('/workspace/.keeco/home', '/tmp'), ...options.env };
+    const sandbox = await createProjectSandbox({
+      directory: await realpath(directory),
+      cwd: path.posix.join('/workspace', path.relative(directory, cwd).split(path.sep).join('/')),
+      argv: validated.argv,
+      env,
+      image: this.options.sandboxImage ?? DEFAULT_PROJECT_IMAGE,
+      timeoutMs: Math.min(Math.max(options.timeoutMs, 1_000), 600_000)
+    });
+    if (options.signal?.aborted) {
+      await sandbox.dispose();
+      options.signal.throwIfAborted();
+    }
+    const timeout = Math.min(Math.max(options.timeoutMs, 1_000), 600_000);
+    const started = Date.now();
+    const stdout = new OutputCollector(options.outputBytes, Math.floor(options.outputBytes / 4));
+    const stderr = new OutputCollector(options.outputBytes, Math.floor(options.outputBytes / 4));
+    const outcome = await new Promise<CommandOutcome>((resolveRun) => {
+      const child = spawn(sandbox.argv[0]!, sandbox.argv.slice(1), {
+        detached: process.platform !== 'win32',
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+      let timedOut = false;
+      let canceled = false;
+      let settled = false;
+      const killWithEscalation = () => {
+        void sandbox
+          .dispose()
+          .catch(() => undefined)
+          .finally(() => {
+            if (typeof child.pid === 'number') killTree(child.pid, 'SIGKILL');
+          });
+      };
+      // Started before the listeners below so a synchronous abort path can
+      // never observe an uninitialized timer; cleared only via finish().
+      const timer: NodeJS.Timeout = setTimeout(() => {
+        timedOut = true;
+        killWithEscalation();
+      }, timeout);
+      const finish = (
+        exitCode: number | null,
+        signalName: string | null,
+        stderrOverride?: OutputSegment
+      ) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (options.signal && onAbort) options.signal.removeEventListener('abort', onAbort);
+        resolveRun({
+          argv: validated.argv,
+          exitCode: timedOut || canceled ? null : exitCode,
+          signal: signalName,
+          timedOut,
+          canceled,
+          durationMs: Date.now() - started,
+          stdout: stdout.finish(),
+          stderr: stderrOverride ?? stderr.finish()
+        });
+      };
+      const onAbort = () => {
+        canceled = true;
+        killWithEscalation();
+      };
+      if (options.signal) {
+        if (options.signal.aborted) onAbort();
+        else options.signal.addEventListener('abort', onAbort, { once: true });
+      }
+      child.stdout?.on('data', (chunk: Buffer) => stdout.push(chunk));
+      child.stderr?.on('data', (chunk: Buffer) => stderr.push(chunk));
+      child.on('error', (error) =>
+        finish(null, null, {
+          text: `无法启动命令：${String(error)}`,
+          totalBytes: 0,
+          truncated: false
+        })
+      );
+      child.on('close', (exitCode, signalName) => finish(exitCode, signalName));
+    }).finally(() => sandbox.dispose());
+    if (options.record !== false && options.onRecord)
+      options.onRecord({ command: validated.argv.join(' '), exitCode: outcome.exitCode });
+    return outcome;
+  }
+}
+
+/** Parses `git status --porcelain=v1 -b` into bounded facts. */
+export function parseGitStatus(output: string): {
+  branch: string | null;
+  dirtyFiles: number;
+  entries: string[];
+} {
+  const lines = output.split('\n').filter((line) => line.length > 0);
+  let branch: string | null = null;
+  const entries: string[] = [];
+  for (const line of lines) {
+    if (line.startsWith('## ')) {
+      const head = line.slice(3).split('...')[0]!.trim();
+      branch = head.startsWith('HEAD (no branch)')
+        ? null
+        : head.replace('HEAD detached at ', 'detached:');
+    } else entries.push(line);
+  }
+  return { branch, dirtyFiles: entries.length, entries };
+}

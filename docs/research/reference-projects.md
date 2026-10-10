@@ -41,7 +41,21 @@
 - OpenClaw：显式候选链、错误分类、调用权限和冷却恢复。本地 `openclaw/src/agents/model-fallback-*.ts`。
 - LangChain：重试范围与流式 fallback 边界。本地 `langchain/libs/core/langchain_core/runnables/{retry,fallbacks}.py`。
 
+## Coding Agent 对照（2026-10-09）
+
+用户指定 DeepSeek Harness、ZCode、Codex 为编码智能体参考，优先评估个人项目闭环和现有内核复用；Cordis Coding Plugins 是可选架构，不作为采用前提。
+
+| 项目 | 本地目录与本轮阅读提交 | 重点参考 |
+|---|---|---|
+| [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) | `/Users/zhpeng/workspace/opensource/deepseek-harness`；`5badb15009ae1756c3afe0ae0cef1faafc290ccc` | 文件 provider/工具/策略分工，shell/进程任务，项目归属，目录指令与变更记录的适用边界 |
+| [ZCode](https://github.com/zai-org/ZCode) | `/Users/zhpeng/workspace/opensource/ZCode`；`29628c9acdb81b703bbd4080c207a0e7ce5e276e` | 内置 Read/Write/Edit/Bash，条件写入，后台命令，Git 上下文及项目工作台 |
+| [Codex](https://github.com/openai/codex) | `/Users/zhpeng/workspace/opensource/codex`；`57d57df60845f6f59e1c30c71210c8af5246b32d` | 核心补丁工具、进程管理、沙箱与授权编排、真实补丁差异；不将桌面产品全部功能算作开源实现 |
+
+详细源码证据、六个必交付工作包及架构决策见 [Coding Agent 差距评估](2026-10-09-coding-agent-gap-analysis.md)。本轮建议首版由 KeeCo 内置领域模块接入既有原生工具桥接，独立分发有实际收益的扩展再插件化；此为设计结论，不表示 Coding 已实施，也不声称本地参考提交是上游最新版本。
+
 ## 使用方式
+
+统一入口的补充对照包括 DeerFlow、PilotDeck、OpenClaw 与 OpenHands Software Agent SDK；固定版本、实际阅读文件和采用边界见 [项目与统一 Chat / Work / Coding 设计](../plans/2026-10-09-project-unified-entry-design.md)。项目、会话和执行环境分别建模；参考通用工作流并不表示复制另一套 Agent 引擎。
 
 比较需求与具体源码责任，引用可定位的实现。维护研究时补充检出版本、验证范围及差异；参考项目的界面、宣传能力、测试结果不能直接作为 KeeCo 已完成能力的证据。
 

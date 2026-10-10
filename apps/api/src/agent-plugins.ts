@@ -68,10 +68,15 @@ export function registerAgentPluginRoutes(
 ): void {
   const { catalog, authorize, resolveActor } = options;
 
-  const listPlugins = async (request: FastifyRequest, reply: FastifyReply, aliasScope?: 'own') => {
+  const listPlugins = async (
+    request: FastifyRequest,
+    reply: FastifyReply,
+    aliasScope?: 'own',
+    mcpTools = false
+  ) => {
     const who = await resolveActor(request);
     // Legacy order: the nil-port 503 fires before query parsing.
-    if (!catalog && !options.cordis) {
+    if (!catalog && (mcpTools || !options.cordis)) {
       return fail(
         reply,
         request,
@@ -128,9 +133,15 @@ export function registerAgentPluginRoutes(
               workspaceIds: [],
               includeAllScopes: scope === 'all'
             },
-            options.cordis ? 0 : limit
+            options.cordis || mcpTools ? 0 : limit
           )
         : [];
+      // MCP connections are tool capabilities, not another plugin category.
+      // The catalog has already checked current installation ownership and approval.
+      if (mcpTools) {
+        const items = views.filter((view) => view.protocol === 'mcp').map(toPluginView);
+        return reply.send({ data: limit > 0 ? items.slice(0, limit) : items });
+      }
       if (options.cordis) {
         const items = cordisAgentItems(await options.cordis(who), views);
         return reply.send({ data: limit > 0 ? items.slice(0, limit) : items });
@@ -155,6 +166,9 @@ export function registerAgentPluginRoutes(
     }
   };
 
+  app.get('/api/v1/agents/mcp-tools', (request, reply) =>
+    listPlugins(request, reply, undefined, true)
+  );
   app.get('/api/v1/plugins', (request, reply) => listPlugins(request, reply));
   app.get('/api/self/v1/plugins', (request, reply) => listPlugins(request, reply, 'own'));
 }

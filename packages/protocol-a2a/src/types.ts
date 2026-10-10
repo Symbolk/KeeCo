@@ -50,10 +50,23 @@ export const A2A_SERVER_ERROR = {
   /** The addressed published agent does not exist / is no longer published. */
   AGENT_NOT_PUBLISHED: -32052,
   /** Adapter is closed; admission is refused. */
-  ADMISSION_CLOSED: -32053
+  ADMISSION_CLOSED: -32053,
+  /** Peer exceeded its inbound submission budget for the current window. */
+  RATE_LIMITED: -32054,
+  /** Message metadata declares a deeper keeco.a2a.depth than the configured cap. */
+  RECURSION_DEPTH_EXCEEDED: -32055
 } as const;
 
 export type A2AInboundIntentState = 'pending' | 'submitted' | 'refused' | 'unknown';
+
+/**
+ * T7 recursion-depth stamp: message metadata key carrying a non-negative
+ * integer — how many agent-to-agent hops this message already made inside the
+ * KeeCo mesh. Outbound sends stamp `depth + 1` (own hop); the inbound side
+ * refuses anything above the configured maxDepth. Foreign A2A peers that
+ * never set the key count as depth 0.
+ */
+export const A2A_DEPTH_METADATA_KEY = 'keeco.a2a.depth';
 
 /**
  * Inbound idempotent intent: one A2A message from one authenticated peer,

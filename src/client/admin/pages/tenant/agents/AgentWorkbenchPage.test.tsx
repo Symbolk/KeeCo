@@ -1,9 +1,15 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { App as AntApp } from 'antd';
 import { useState, type ReactNode } from 'react';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryRouter, RouterProvider } from 'react-router-dom';
-import { ApiError, selfModelsApi, type AgentPluginView } from '@tlaic/shared/api';
+import {
+  ApiError,
+  agentLifecycleApi,
+  selfModelsApi,
+  type AgentPluginView
+} from '@tlaic/shared/api';
 import type { AgentSpec, NativeNodeKind, WorkflowSpec } from '@tlaic/shared/agent-lifecycle';
 import {
   createCatalogNode,
@@ -17,7 +23,17 @@ import AgentWorkbenchPage, {
   resolveAgentWorkbenchMode
 } from './AgentWorkbenchPage';
 
-const renderSharedAgentPage = vi.hoisted(() => vi.fn());
+beforeEach(() => {
+  vi.spyOn(agentLifecycleApi, 'listMcpTools').mockResolvedValue([]);
+});
+
+const renderSessionConversation = vi.hoisted(() => vi.fn());
+
+// The authoring surface reads/writes the react-query cache (agent lifecycle
+// queries, debug rails); the page router mounts inside one client.
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
+});
 
 const conversationalSpec = createRunnableAgentSpec({
   key: 'support-agent',
@@ -192,6 +208,7 @@ const memoryOperations = [
 ];
 const pluginProjectsFixture: AgentPluginView[] = [
   {
+    cordisIdentity: 'cordis:test:memory',
     installationHandle: 'platform-tl-memory',
     packageKey: 'tl-memory',
     packageVersion: '1.0.0',
@@ -205,7 +222,7 @@ const pluginProjectsFixture: AgentPluginView[] = [
     definitionRevisionDigest: `sha256:${'3'.repeat(64)}`,
     interfaceSchemaDigest: `sha256:${'5'.repeat(64)}`,
     operations: memoryOperations,
-    protocol: 'mcp'
+    protocol: 'builtin'
   }
 ];
 const skillProjectsFixture: [] = [];
@@ -350,11 +367,8 @@ vi.mock('@tlaic/shared/hooks', () => ({
   useUpdateWorkflowDraft: () => mutation,
   useUpdateAgentEditorDocument: useUpdateEditorDocumentMock,
   useUpdateWorkflowEditorDocument: useUpdateEditorDocumentMock,
-  useCreateAgentDebugSnapshot: () => mutation,
   useCreateWorkflowDebugSnapshot: () => mutation,
-  useCompileAgentDebugRuntimeRevision: () => mutation,
   useCompileWorkflowDebugRuntimeRevision: () => mutation,
-  useTriggerAgentDebugRuntimeExecution: () => mutation,
   useTriggerWorkflowDebugRuntimeExecution: () => mutation,
   useCancelRuntimeExecution: () => mutation,
   useCancelAgentExecution: () => mutation,
@@ -422,10 +436,10 @@ vi.mock('@tlaic/shared/hooks', () => ({
   useCreateAgentRelease: () => mutation
 }));
 
-vi.mock('@tlaic/shared/agent', () => ({
+vi.mock('../../../../app/session/SessionAgentDebugConversation', () => ({
   default: (props: unknown) => {
-    renderSharedAgentPage(props);
-    return <div data-testid="shared-agent-conversation" />;
+    renderSessionConversation(props);
+    return <section aria-label="调试会话" data-testid="session-conversation" />;
   }
 }));
 
@@ -628,7 +642,9 @@ function renderWorkbench(entry = '/tenant/agent/studio?tid=tenant-1&id=project-1
   );
   const view = render(
     <AntApp>
-      <RouterProvider router={router} />
+      <QueryClientProvider client={queryClient}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>
     </AntApp>
   );
   return { ...view, router };
@@ -748,14 +764,17 @@ describe('AgentWorkbenchPage', () => {
     renderWorkbench('/tenant/agent/studio?tid=tenant-1');
 
     expect(screen.getByRole('region', { name: '配置智能体' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: '调试与预览' })).toBeTruthy();
-    expect(screen.getByTestId('shared-agent-conversation')).toBeTruthy();
+    expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
+    expect(screen.getByTestId('session-conversation')).toBeTruthy();
     expect(screen.queryByText('调试预览')).toBeNull();
     expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '发布' })).toBeTruthy();
     expect(screen.getByLabelText('智能体名称')).toBeTruthy();
     expect(screen.getByRole('region', { name: '插件配置' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '运行配置' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /高级设置|添加能力|高级插件组合/ })).toBeNull();
+    expect(screen.getByRole('switch', { name: '沙箱安全运行' })).toBeTruthy();
+    expect(screen.getByRole('switch', { name: '允许 A2A 发现与调用' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '添加工作流' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '选择已安装插件' })).toBeTruthy();
     expect(screen.queryByRole('button', { name: '自建插件' })).toBeNull();
@@ -925,7 +944,7 @@ describe('AgentWorkbenchPage', () => {
     });
     renderWorkbench();
 
-    fireEvent.click(screen.getByRole('switch'));
+    fireEvent.click(screen.getByRole('switch', { name: '沙箱安全运行' }));
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
     fireEvent.click(await screen.findByRole('button', { name: /记忆（KeeCoMem）/ }));
 
@@ -938,7 +957,7 @@ describe('AgentWorkbenchPage', () => {
     const request = mutation.mutateAsync.mock.calls[0]?.[0] as { spec: AgentSpec };
     expect(request.spec.executionRequirements).toMatchObject({
       sandbox: true,
-      networkPolicy: 'declared'
+      networkPolicy: conversationalSpec.executionRequirements.networkPolicy
     });
     expect(request.spec.pluginBindings).toContainEqual({
       id: 'plugin-memory',
@@ -952,13 +971,32 @@ describe('AgentWorkbenchPage', () => {
     });
   });
 
+  it('persists A2A opt-in without changing the independent network policy', async () => {
+    draftQueryResult.data = buildDraftData(structuredClone(conversationalSpec));
+    mutation.mutateAsync.mockImplementationOnce(async (variables: unknown) => ({
+      ...draftQueryResult.data,
+      spec: (variables as { spec: AgentSpec }).spec,
+      version: draftQueryResult.data.version + 1
+    }));
+    renderWorkbench();
+    expect(
+      screen.getByRole('switch', { name: '允许 A2A 发现与调用' }).getAttribute('aria-checked')
+    ).toBe('false');
+    fireEvent.click(screen.getByRole('switch', { name: '允许 A2A 发现与调用' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
+    await waitFor(() => expect(mutation.mutateAsync).toHaveBeenCalledTimes(1));
+    const request = mutation.mutateAsync.mock.calls[0]?.[0] as { spec: AgentSpec };
+    expect(request.spec.protocolPolicy).toEqual({ a2a: true });
+    expect(request.spec.executionRequirements).toEqual(conversationalSpec.executionRequirements);
+  });
+
   it('defaults isomorphic drafts to the conversational builder', () => {
     renderWorkbench();
 
-    expect(screen.getByTestId('shared-agent-conversation')).toBeTruthy();
+    expect(screen.getByTestId('session-conversation')).toBeTruthy();
     expect(screen.queryByText('调试预览')).toBeNull();
     expect(screen.getByRole('region', { name: '配置智能体' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: '调试与预览' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '保存' })).toBeTruthy();
     expect(screen.getByRole('button', { name: '发布' })).toBeTruthy();
     expect(screen.getByLabelText('智能体名称')).toBeTruthy();
@@ -994,8 +1032,12 @@ describe('AgentWorkbenchPage', () => {
     fireEvent.click(await screen.findByTitle('DeepSeek-V4-Flash'));
 
     await waitFor(() => {
-      expect(renderSharedAgentPage.mock.lastCall?.[0]).toMatchObject({
-        studioPreview: { defaultModelId: 'deepseek/deepseek-v4-flash' }
+      expect(renderSessionConversation.mock.lastCall?.[0]).toMatchObject({
+        spec: {
+          dependencyRequirements: expect.arrayContaining([
+            expect.objectContaining({ id: 'dS6n5mAGQxJ6', kind: 'model' })
+          ])
+        }
       });
     });
 
@@ -1021,12 +1063,10 @@ describe('AgentWorkbenchPage', () => {
 
     renderWorkbench();
 
-    expect(screen.getByTestId('shared-agent-conversation')).toBeTruthy();
-    expect(renderSharedAgentPage.mock.lastCall?.[0]).toMatchObject({
-      studioPreview: {
-        agentId: 'studio-preview:project-1',
-        defaultModelId: 'sophnet/qwen3.5-flash'
-      }
+    expect(screen.getByTestId('session-conversation')).toBeTruthy();
+    expect(renderSessionConversation.mock.lastCall?.[0]).toMatchObject({
+      agentId: 'project-1',
+      spec: expect.any(Object)
     });
     expect(mutation.mutateAsync).not.toHaveBeenCalled();
   });
@@ -1640,7 +1680,7 @@ describe('AgentWorkbenchPage', () => {
     renderWorkbench('/tenant/agent/studio?tid=tenant-1&id=project-1');
 
     expect(await screen.findByRole('region', { name: '配置智能体' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: '调试与预览' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '调试会话' })).toBeTruthy();
     expect(screen.queryByLabelText('工作流编辑画布')).toBeNull();
   });
 

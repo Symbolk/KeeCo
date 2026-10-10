@@ -1,0 +1,12 @@
+-- T7 (agent development plan): instant A2A deactivation. spec.protocolPolicy
+-- .a2a is an immutable per-revision fact — flipping it requires the full
+-- candidate → decision → revision → release → install chain. Product needs a
+-- runtime-level switch: deactivating A2A must stop discovery and NEW calls on
+-- the next request, with no republish. The column is consulted live by the
+-- A2A card source and the read-card/submit authorization gate; in-flight
+-- runs keep their sealed bindings (deactivation blocks discovery and new
+-- submissions, it does not poison accepted tasks).
+--   false — A2A exposure governed by the installed release's protocolPolicy
+--   true  — agent invisible on every A2A card endpoint; read-card/submit
+--           refuse 'agent-a2a-disabled' immediately
+ALTER TABLE agents ADD COLUMN a2a_disabled boolean NOT NULL DEFAULT false;

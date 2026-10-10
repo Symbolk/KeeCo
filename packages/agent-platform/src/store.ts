@@ -43,10 +43,7 @@ import type {
   SourceSnapshot
 } from './construction.js';
 import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
-import type {
-  AgentAuthoringSnapshotRecord,
-  AgentDebugRuntimeRevisionRecord
-} from './agent-debug.js';
+import type { AgentAuthoringSnapshotRecord } from './agent-debug.js';
 import type {
   PluginDefinitionRecord,
   PluginProviderRevisionRecord,
@@ -84,6 +81,17 @@ export interface AgentPlatformStore {
   ): Promise<AgentDraftRecord | null>;
   /** Throws agent_version_conflict when expectedVersion no longer matches. */
   saveDraft(draft: AgentDraftRecord, expectedVersion: number): Promise<void>;
+  /**
+   * T1 unified save transaction: draft CAS and agent identity columns
+   * (workflow binding, avatar) commit together or not at all. Either CAS
+   * failing rolls the whole save back — never a half-updated association.
+   */
+  saveDraftWithAgent(
+    draft: AgentDraftRecord,
+    expectedDraftVersion: number,
+    agent: AgentRecord,
+    expectedAgentVersion: number
+  ): Promise<void>;
 
   getEditorDocument(tenantId: string, agentId: string): Promise<DraftEditorDocumentRecord | null>;
   saveEditorDocument(
@@ -128,7 +136,7 @@ export interface AgentPlatformStore {
     candidateId: string
   ): Promise<AdmissionDecisionRecord[]>;
 
-  /** Returns null when the (tenant, agent, revision, channel) row exists. */
+  /** Returns null when the (tenant, agent, revision, channel, audience) row exists. */
   insertRelease(release: AgentReleaseRecord): Promise<AgentReleaseRecord | null>;
   getRelease(tenantId: string, id: string): Promise<AgentReleaseRecord | null>;
   listReleases(tenantId: string, agentId: string): Promise<AgentReleaseRecord[]>;
@@ -296,30 +304,26 @@ export interface AgentPlatformStore {
     revisionDigest: string
   ): Promise<WorkflowDebugRuntimeRevisionRecord | null>;
 
-  // P19 batch 26: agent debug compile records (mirror of the workflow debug
-  // compile plane above).
+  // P19 batch 26: agent authoring snapshots. The legacy agent debug compile
+  // plane (agent_debug_runtime_revisions) was retired in the 2026-10 cycle;
+  // only the snapshot surface below remains (sealed by the unified session
+  // debug authority).
   insertAgentSnapshot(snapshot: AgentAuthoringSnapshotRecord): Promise<void>;
-  findAgentSnapshot(
-    tenantId: string,
-    agentId: string,
-    purpose: string,
-    behaviorDigest: string,
-    viewDigest: string
-  ): Promise<AgentAuthoringSnapshotRecord | null>;
   getAgentSnapshot(tenantId: string, id: string): Promise<AgentAuthoringSnapshotRecord | null>;
-
-  /** Returns null when the revision digest already exists (compile replay). */
-  insertAgentDebugRevision(
-    revision: AgentDebugRuntimeRevisionRecord
-  ): Promise<AgentDebugRuntimeRevisionRecord | null>;
-  getAgentDebugRevision(
-    tenantId: string,
-    id: string
-  ): Promise<AgentDebugRuntimeRevisionRecord | null>;
-  findAgentDebugRevisionByDigest(
-    tenantId: string,
-    revisionDigest: string
-  ): Promise<AgentDebugRuntimeRevisionRecord | null>;
+  /**
+   * T8 快照清理: delete debug-purpose snapshots older than the admission
+   * window that no recorded reference (audit history, recovery, an in-flight
+   * admitted run) still names. `isReferenced` is the caller's per-snapshot
+   * retention predicate; a snapshot it retains is NEVER purged here,
+   * regardless of age. Returns the number purged (bounded by `limit`).
+   */
+  purgeExpiredDebugSnapshots(input: {
+    tenantId: string;
+    now: Date;
+    admissionWindowMs: number;
+    isReferenced: (snapshotId: string) => Promise<boolean>;
+    limit?: number;
+  }): Promise<number>;
 
   // P12c batch 6 (b-1): construction build plane. Inputs, outputs, resolution
   // items, step evidence, snapshots and bindings are append-only; runs mutate

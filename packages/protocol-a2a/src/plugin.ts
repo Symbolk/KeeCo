@@ -2,7 +2,12 @@ import { Service, type Context, type Plugin } from '@keeco/cordis';
 import type { AgentRunService, RunStore } from '@keeco/agent-runtime';
 import type { A2AAuthorizationPort } from './authz.js';
 import type { A2ACardSource } from './card.js';
-import { A2AInboundService, type A2AInboundConfig, type A2ASessionProjection } from './server.js';
+import {
+  A2AInboundService,
+  type A2AInboundBudgets,
+  type A2AInboundConfig,
+  type A2ASessionProjection
+} from './server.js';
 import {
   A2AOutboundService,
   type A2AOutboundConfig,
@@ -43,6 +48,11 @@ export interface A2AProtocolPluginConfig {
   readonly verifyListPageSize: number;
   /** Allow unauthenticated AgentCard reads (default false: fail closed). */
   readonly allowAnonymousCard: boolean;
+  /**
+   * T7 inbound abuse budgets (rate / recursion / run cost). Absent budgets
+   * stay unbounded — the composition root decides the deployment defaults.
+   */
+  readonly budgets?: A2AInboundBudgets;
   /** App-owned dispatch pump, called after a durable accept (non-blocking). */
   readonly kickExecution?: () => void;
 }
@@ -63,6 +73,7 @@ export function validateA2AProtocolConfig(input: {
   readonly requestTimeoutMs?: number;
   readonly verifyListPageSize?: number;
   readonly allowAnonymousCard?: boolean;
+  readonly budgets?: A2AInboundBudgets;
   readonly kickExecution?: () => void;
 }): A2AProtocolPluginConfig {
   let url: URL;
@@ -81,6 +92,7 @@ export function validateA2AProtocolConfig(input: {
       throw new Error(`a2a protocol config: ${name} must be an integer in [1, 3600000]`);
     return value;
   };
+  const budgets = validateBudgets(input.budgets);
   return {
     baseUrl: input.baseUrl,
     blockingWaitMs: positive('blockingWaitMs', input.blockingWaitMs),
@@ -88,7 +100,48 @@ export function validateA2AProtocolConfig(input: {
     requestTimeoutMs: positive('requestTimeoutMs', input.requestTimeoutMs),
     verifyListPageSize: positive('verifyListPageSize', input.verifyListPageSize),
     allowAnonymousCard: input.allowAnonymousCard ?? DEFAULT_CONFIG.allowAnonymousCard,
+    ...(budgets !== undefined ? { budgets } : {}),
     ...(input.kickExecution !== undefined ? { kickExecution: input.kickExecution } : {})
+  };
+}
+
+/**
+ * T7 budget validation (hand-rolled like the rest): positive integers only —
+ * maxSubmissionsPerWindow ∈ [1, 1e6], windowMs ∈ [1000, 86_400_000] (a
+ * sub-second window would flap on clock granularity), maxDepth ∈ [0, 16]
+ * (0 refuses any relayed message), runBudget parts inside the run-ledger
+ * schema ranges. `undefined` (whole budgets object or runBudget) = unbounded.
+ */
+function validateBudgets(input: A2AInboundBudgets | undefined): A2AInboundBudgets | undefined {
+  if (input === undefined) return undefined;
+  const int = (name: string, value: number, min: number, max: number): number => {
+    if (!Number.isInteger(value) || value < min || value > max)
+      throw new Error(`a2a protocol config: budgets.${name} must be an integer in [${min}, ${max}]`);
+    return value;
+  };
+  const budgets: A2AInboundBudgets = {
+    maxSubmissionsPerWindow: int(
+      'maxSubmissionsPerWindow',
+      input.maxSubmissionsPerWindow,
+      1,
+      1_000_000
+    ),
+    windowMs: int('windowMs', input.windowMs, 1000, 86_400_000),
+    maxDepth: int('maxDepth', input.maxDepth, 0, 16)
+  };
+  if (input.runBudget === undefined) return budgets;
+  return {
+    ...budgets,
+    runBudget: {
+      maxCalls: int('runBudget.maxCalls', input.runBudget.maxCalls, 1, 1000),
+      maxAttemptsPerCall: int(
+        'runBudget.maxAttemptsPerCall',
+        input.runBudget.maxAttemptsPerCall,
+        1,
+        10
+      ),
+      runDeadlineMs: int('runBudget.runDeadlineMs', input.runBudget.runDeadlineMs, 1000, 86_400_000)
+    }
   };
 }
 
@@ -149,6 +202,7 @@ export class A2AProtocolService extends Service {
       baseUrl: config.baseUrl,
       blockingWaitMs: config.blockingWaitMs,
       pollIntervalMs: config.pollIntervalMs,
+      ...(config.budgets !== undefined ? { budgets: config.budgets } : {}),
       ...(config.kickExecution !== undefined ? { kickExecution: config.kickExecution } : {}),
       ...(deps.now !== undefined ? { now: deps.now } : {})
     };

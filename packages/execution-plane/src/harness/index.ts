@@ -147,10 +147,19 @@ export {
   graphRuntimeRequirements,
   assertExecutableGraphPlan,
   compileSealedPlan,
+  subtaskDeliveryKey,
   workflowBindingAuthority,
+  type SandboxLaneFacts,
+  type SandboxLaneResolver,
   type WorkflowClaimedExecution,
   type WorkflowGraphPortOptions
 } from './workflow-runtime.js';
+export {
+  WorkflowTaskTarget,
+  type WorkflowSubtaskPort,
+  type WorkflowSubtaskRow,
+  type WorkflowTaskTargetOptions
+} from './workflow-task-target.js';
 export {
   SessionWorkflowProjection,
   workflowConversationSourceId,

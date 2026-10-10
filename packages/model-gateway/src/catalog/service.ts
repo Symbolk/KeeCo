@@ -115,6 +115,8 @@ export interface ProviderView {
 }
 
 export interface ModelView {
+  /** Configured gateway protocols; no route or credential details are exposed. */
+  readonly nativeProtocols?: readonly string[];
   readonly id: string;
   readonly providerId: string;
   readonly ownerUserId: string | null;
@@ -459,7 +461,17 @@ export class ModelCatalogService {
     };
     const visible: ModelView[] = [];
     for (const row of rows) {
-      if (await keep(row)) visible.push(this.modelView(row));
+      if (await keep(row)) {
+        const routes = await this.store.listRoutes(actor.tenantId, row.id);
+        const nativeProtocols = [
+          ...new Set(
+            routes
+              .filter((route) => route.status === 'enabled' && lookupProtocol(route.protocol))
+              .map((route) => route.protocol)
+          )
+        ];
+        visible.push({ ...this.modelView(row), nativeProtocols });
+      }
     }
     return visible;
   }

@@ -1,6 +1,6 @@
 import { App, Button, Form, Input, Popover, Select, Upload } from 'antd';
 import { ImagePlus, Rocket, Save } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
 import type {
   AuthorizedModelAuthoringView,
@@ -25,6 +25,8 @@ export interface ConversationalConfigPanelProps {
   tenantId: string;
   currentAgentId?: string;
   boundWorkflowId?: string;
+  draftWorkflowId?: string;
+  onDraftWorkflowChange?: (workflowId?: string) => void;
   models: AuthorizedModelAuthoringView[];
   modelsLoading?: boolean;
   plugins: AgentPluginView[];
@@ -50,7 +52,19 @@ export interface ConversationalConfigPanelProps {
   /** Used for local IM channel / workflow draft persistence until backend lands. */
   studioStorageKey?: string;
   onPluginCatalogRequest: (kind: 'plugin' | 'skill') => void;
-  onAvatarChange: (avatarUrl: string) => void;
+  /**
+   * T1 avatar identity: the picker/upload hands the owning page both a
+   * display URL and the server-side persistence reference (`null` when the
+   * choice is preview-only — legacy fallback before any save). The page
+   * folds the ref into the unified save transaction.
+   */
+  onAvatarChange: (avatar: { url: string; ref: string | null }) => void;
+  /**
+   * Persists upload bytes to the agent attachment plane and returns the
+   * `attachment:<id>` reference. Absent hosts degrade to a local preview
+   * with no persistence (ref null).
+   */
+  onAvatarUpload?: (file: File) => Promise<string | null>;
   onChange: (spec: AgentSpec) => void;
   onModelChange: (modelCatalogId?: string) => Promise<void> | void;
   onSave: () => void;
@@ -82,6 +96,7 @@ interface ConfigFormValues {
   systemPrompt: string;
   modelCatalogId?: string;
   sandbox: boolean;
+  a2a: boolean;
 }
 
 function valuesFromSpec(
@@ -100,6 +115,7 @@ function valuesFromSpec(
     description: spec.metadata.description ?? '',
     systemPrompt: spec.instructions.system,
     modelCatalogId: selectedModel?.modelCatalogId,
+    a2a: spec.protocolPolicy?.a2a === true,
     sandbox: Boolean(spec.executionRequirements.sandbox)
   } satisfies ConfigFormValues;
 }
@@ -111,6 +127,8 @@ export function ConversationalConfigPanel({
   tenantId,
   currentAgentId,
   boundWorkflowId,
+  draftWorkflowId,
+  onDraftWorkflowChange,
   models,
   modelsLoading,
   plugins,
@@ -130,6 +148,7 @@ export function ConversationalConfigPanel({
   studioStorageKey = 'create-draft',
   onPluginCatalogRequest,
   onAvatarChange,
+  onAvatarUpload,
   onChange,
   onModelChange,
   onSave,
@@ -148,6 +167,13 @@ export function ConversationalConfigPanel({
   const [form] = Form.useForm<ConfigFormValues>();
   const [modelChanging, setModelChanging] = useState(false);
   const [avatarPickerOpen, setAvatarPickerOpen] = useState(false);
+
+  const previousSyncKey = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (previousSyncKey.current === syncKey) return;
+    previousSyncKey.current = syncKey;
+    form.setFieldsValue(valuesFromSpec(spec, agentName, models, modelDependencyId));
+  }, [syncKey, spec, agentName, models, modelDependencyId, form]);
 
   useEffect(() => {
     const resolved = valuesFromSpec(spec, agentName, models, modelDependencyId);
@@ -179,7 +205,7 @@ export function ConversationalConfigPanel({
       ...spec,
       metadata: {
         ...spec.metadata,
-        name: values.name.trim() || spec.metadata.name,
+        name: values.name.trim(),
         description: values.description.trim(),
         key: spec.metadata.key
       },
@@ -189,9 +215,9 @@ export function ConversationalConfigPanel({
       },
       executionRequirements: {
         ...spec.executionRequirements,
-        sandbox,
-        networkPolicy: sandbox ? 'declared' : 'denied'
+        sandbox
       },
+      protocolPolicy: { a2a: values.a2a },
       experience: {
         ...spec.experience,
         surfaces: spec.experience.surfaces.map((surface) =>
@@ -224,15 +250,33 @@ export function ConversationalConfigPanel({
     }
   }
 
-  function uploadAvatar(file: File) {
+  async function uploadAvatar(file: File) {
     if (!file.type.startsWith('image/')) {
       void message.warning('请选择图片文件');
       return false;
     }
+    if (file.size > 2 * 1024 * 1024) {
+      void message.warning('头像图片不能超过 2 MB');
+      return false;
+    }
+    if (onAvatarUpload) {
+      try {
+        const ref = await onAvatarUpload(file);
+        if (ref) {
+          // Preview straight from the picked bytes; the attachment plane
+          // holds the persisted copy referenced by `ref`.
+          onAvatarChange({ url: URL.createObjectURL(file), ref });
+          return false;
+        }
+      } catch (error) {
+        void message.error(error instanceof Error ? error.message : '头像上传失败');
+        return false;
+      }
+    }
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        onAvatarChange(reader.result);
+        onAvatarChange({ url: reader.result, ref: null });
       }
     };
     reader.readAsDataURL(file);
@@ -250,7 +294,7 @@ export function ConversationalConfigPanel({
         disabled={disabled}
         className="agent-conversation-form-shell"
         initialValues={{
-          ...valuesFromSpec(spec, agentName, models),
+          ...valuesFromSpec(spec, agentName, models, modelDependencyId),
           ...(sandboxLocked ? { sandbox: true } : {})
         }}
         onValuesChange={(changed) => {
@@ -265,105 +309,86 @@ export function ConversationalConfigPanel({
           commit(changed);
         }}
       >
-        <header className="agent-conversation-pane-header">
-          <Form.Item
-            name="name"
-            rules={[{ required: true, whitespace: true, message: '请输入名称' }]}
-            className="agent-conversation-header-name-item"
-          >
-            <Input
-              className="agent-conversation-header-name"
-              variant="borderless"
-              maxLength={256}
-              placeholder="未命名智能体"
-              aria-label="智能体名称"
-            />
-          </Form.Item>
-          <div className="agent-conversation-header-actions">
-            {dirty ? <span className="agent-conversation-header-dirty">未保存</span> : null}
-            {headerExtra}
-            <Button
-              type="primary"
-              htmlType="button"
-              icon={<Save size={15} />}
-              loading={saveLoading}
-              disabled={saveDisabled || modelChanging}
-              onClick={onSave}
-            >
-              保存
-            </Button>
-            <Button
-              htmlType="button"
-              icon={<Rocket size={15} />}
-              loading={publishLoading}
-              disabled={disabled || modelChanging || publishDisabled}
-              onClick={onPublish}
-            >
-              {publishLabel}
-            </Button>
-          </div>
-        </header>
-
         <div className="agent-conversation-form">
           <div className="agent-conversation-primary">
-            <div className="agent-studio-avatar-block">
-              <Upload
-                accept="image/*"
-                className="agent-studio-avatar-uploader"
-                showUploadList={false}
-                beforeUpload={uploadAvatar}
-                disabled={disabled}
-              >
-                <button
-                  type="button"
-                  className="agent-studio-avatar-current"
-                  aria-label="上传自定义头像"
+            <div className="agent-studio-identity">
+              <div className="agent-studio-identity-avatar">
+                <Upload
+                  accept="image/*"
+                  className="agent-studio-avatar-uploader"
+                  showUploadList={false}
+                  beforeUpload={uploadAvatar}
                   disabled={disabled}
                 >
-                  <img src={avatarUrl || DEFAULT_AGENT_AVATARS[0].src} alt="" />
-                  <span className="agent-studio-avatar-upload-overlay">
-                    <ImagePlus size={16} aria-hidden />
-                  </span>
-                </button>
-              </Upload>
-              <Popover
-                trigger="click"
-                placement="bottomLeft"
-                open={avatarPickerOpen && !disabled}
-                onOpenChange={setAvatarPickerOpen}
-                content={
-                  <div className="agent-studio-avatar-library" role="listbox" aria-label="选择头像">
-                    {DEFAULT_AGENT_AVATARS.map((avatar) => (
-                      <button
-                        key={avatar.id}
-                        type="button"
-                        role="option"
-                        aria-selected={avatarUrl === avatar.src}
-                        aria-label={avatar.label}
-                        title={avatar.label}
-                        className={avatarUrl === avatar.src ? 'is-active' : undefined}
-                        disabled={disabled}
-                        onClick={() => {
-                          onAvatarChange(avatar.src);
-                          setAvatarPickerOpen(false);
-                        }}
-                      >
-                        <img src={avatar.src} alt="" />
-                      </button>
-                    ))}
-                  </div>
-                }
-              >
-                <Button type="text" disabled={disabled} aria-expanded={avatarPickerOpen}>
-                  选择头像
-                </Button>
-              </Popover>
+                  <button
+                    type="button"
+                    className="agent-studio-avatar-current"
+                    aria-label="上传自定义头像"
+                    disabled={disabled}
+                  >
+                    <img src={avatarUrl || DEFAULT_AGENT_AVATARS[0].src} alt="" />
+                    <span className="agent-studio-avatar-upload-overlay">
+                      <ImagePlus size={16} aria-hidden />
+                    </span>
+                  </button>
+                </Upload>
+                <Popover
+                  trigger="click"
+                  placement="bottomLeft"
+                  open={avatarPickerOpen && !disabled}
+                  onOpenChange={setAvatarPickerOpen}
+                  content={
+                    <div
+                      className="agent-studio-avatar-library"
+                      role="listbox"
+                      aria-label="选择头像"
+                    >
+                      {DEFAULT_AGENT_AVATARS.map((avatar) => (
+                        <button
+                          key={avatar.id}
+                          type="button"
+                          role="option"
+                          aria-selected={avatarUrl === avatar.src}
+                          aria-label={avatar.label}
+                          title={avatar.label}
+                          className={avatarUrl === avatar.src ? 'is-active' : undefined}
+                          disabled={disabled}
+                          onClick={() => {
+                            onAvatarChange({ url: avatar.src, ref: avatar.src });
+                            setAvatarPickerOpen(false);
+                          }}
+                        >
+                          <img src={avatar.src} alt="" />
+                        </button>
+                      ))}
+                    </div>
+                  }
+                >
+                  <Button type="text" disabled={disabled} aria-expanded={avatarPickerOpen}>
+                    选择头像
+                  </Button>
+                </Popover>
+              </div>
+
+              <div className="agent-studio-identity-copy">
+                <Form.Item
+                  label="名称"
+                  name="name"
+                  rules={[{ required: true, whitespace: true, message: '请输入名称' }]}
+                  className="agent-studio-name-item"
+                >
+                  <Input
+                    className="agent-studio-name-input"
+                    maxLength={256}
+                    placeholder="未命名智能体"
+                    aria-label="智能体名称"
+                  />
+                </Form.Item>
+                <Form.Item label="简介" name="description">
+                  <Input maxLength={2_000} placeholder="一句话说明用途" />
+                </Form.Item>
+              </div>
             </div>
-
-            <Form.Item label="简介" name="description">
-              <Input maxLength={2_000} placeholder="一句话说明用途" />
-            </Form.Item>
-
             {hideSystemPrompt ? null : (
               <Form.Item
                 label="系统提示词"
@@ -371,7 +396,7 @@ export function ConversationalConfigPanel({
                 className="agent-conversation-prompt"
               >
                 <TextArea
-                  autoSize={{ minRows: 8, maxRows: 18 }}
+                  autoSize={{ minRows: 5, maxRows: 14 }}
                   maxLength={8_000}
                   placeholder="定义角色、任务与回答方式"
                 />
@@ -382,9 +407,10 @@ export function ConversationalConfigPanel({
               <Form.Item label="默认模型" name="modelCatalogId">
                 <Select
                   allowClear
+                  disabled={disabled || modelChanging}
                   showSearch={{ optionFilterProp: 'label' }}
                   loading={modelsLoading || modelChanging}
-                  placeholder="选择默认模型（发布前必选）"
+                  placeholder="选择用于调试和运行的模型"
                   options={models.map((model) => ({
                     value: model.modelCatalogId,
                     label: model.displayName || model.modelId,
@@ -395,31 +421,88 @@ export function ConversationalConfigPanel({
             )}
           </div>
 
-          {hidePlugins ? null : (
-            <PluginConfigSection
-              spec={spec}
-              tenantId={tenantId}
-              studioStorageKey={studioStorageKey}
-              currentAgentId={currentAgentId}
-              boundWorkflowId={boundWorkflowId}
-              plugins={plugins}
-              skills={skills}
-              pluginsLoading={pluginsLoading}
-              skillsLoading={skillsLoading}
-              disabled={disabled}
-              workflowEditorHref={workflowEditorHref}
-              hideWorkflow={hideWorkflow}
-              onPluginCatalogRequest={onPluginCatalogRequest}
-              onChange={onChange}
-            />
-          )}
-
-          {beforeRuntime}
-          <RuntimeConfigSection disabled={disabled} sandboxLocked={sandboxLocked}>
-            {runtimeRows}
-          </RuntimeConfigSection>
-          {afterRuntime}
+          {!hidePlugins ? (
+            <section className="agent-studio-flat-section" aria-label="能力绑定">
+              <header className="agent-studio-flat-heading">
+                <strong>能力</strong>
+                <span>按需选择智能体可以使用的资源</span>
+              </header>
+              <PluginConfigSection
+                spec={spec}
+                tenantId={tenantId}
+                studioStorageKey={studioStorageKey}
+                currentAgentId={currentAgentId}
+                boundWorkflowId={boundWorkflowId}
+                draftWorkflowId={draftWorkflowId}
+                onDraftWorkflowChange={onDraftWorkflowChange}
+                plugins={plugins}
+                skills={skills}
+                pluginsLoading={pluginsLoading}
+                skillsLoading={skillsLoading}
+                disabled={disabled}
+                workflowEditorHref={workflowEditorHref}
+                hideWorkflow={hideWorkflow}
+                hideHeader
+                simple
+                onPluginCatalogRequest={onPluginCatalogRequest}
+                onChange={onChange}
+              />
+            </section>
+          ) : null}
+          <section className="agent-studio-flat-section" aria-label="运行与协作">
+            {beforeRuntime}
+            <RuntimeConfigSection disabled={disabled} sandboxLocked={sandboxLocked} showA2A>
+              {runtimeRows}
+            </RuntimeConfigSection>
+            {afterRuntime}
+          </section>
         </div>
+        <footer className="agent-studio-actionbar">
+          <span className="agent-studio-save-state" role="status">
+            {saveLoading
+              ? '正在保存…'
+              : dirty
+                ? '未保存'
+                : currentAgentId
+                  ? '已保存'
+                  : '新建智能体'}
+          </span>
+          <div className="agent-conversation-header-actions">
+            {headerExtra}
+            <Button
+              type="text"
+              htmlType="button"
+              icon={<Rocket size={15} />}
+              loading={publishLoading}
+              disabled={disabled || saveLoading || modelChanging || publishDisabled}
+              onClick={() =>
+                void form
+                  .validateFields(['name'])
+                  .then(onPublish)
+                  .catch(() => undefined)
+              }
+            >
+              {publishLabel}
+            </Button>
+            <Button
+              type="text"
+              color="primary"
+              variant="text"
+              htmlType="button"
+              icon={<Save size={15} />}
+              loading={saveLoading}
+              disabled={disabled || saveDisabled || publishLoading || modelChanging}
+              onClick={() =>
+                void form
+                  .validateFields(['name'])
+                  .then(onSave)
+                  .catch(() => undefined)
+              }
+            >
+              保存
+            </Button>
+          </div>
+        </footer>
       </Form>
     </section>
   );

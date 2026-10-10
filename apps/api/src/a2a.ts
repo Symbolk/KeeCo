@@ -15,6 +15,7 @@ import {
   type A2AAuthorizationPort,
   type A2ACardSource,
   type A2AHostContext,
+  type A2AInboundBudgets,
   type A2AMachineExecutionPrincipalMint,
   type A2APeerApprovalStore,
   type A2APeerCredentialAuthority,
@@ -150,6 +151,8 @@ export interface A2AProductionConfig {
   readonly requestTimeoutMs?: number;
   readonly verifyListPageSize?: number;
   readonly allowAnonymousCard?: boolean;
+  /** T7 inbound abuse budgets (rate / recursion / run cost); absent = unbounded. */
+  readonly budgets?: A2AInboundBudgets;
   /** App-owned dispatch pump, called after a durable accept (non-blocking). */
   readonly kickExecution?: () => void;
 }
@@ -181,10 +184,16 @@ export function installedAgentCardSource(deps: {
         if (installation.status !== 'installed') continue;
         try {
           const resolved = await lifecycle.resolveInstalledConfig({
+            allowGraph: true,
             tenantId: scope.tenantId,
             agentId: installation.agentId
           });
           const spec = resolved.canonicalSpec;
+          if (spec.protocolPolicy?.a2a !== true) continue;
+          // T7 runtime deactivation (0226): the LIVE switch, not the immutable
+          // per-revision policy, decides visibility — flipping it removes the
+          // agent from discovery on the next listing, with no republish.
+          if (await lifecycle.isA2ADisabled(scope.tenantId, installation.agentId)) continue;
           published.push({
             agentKey: installation.agentId,
             name: spec.metadata.name || installation.agentId,
@@ -457,19 +466,37 @@ export function deploymentA2AAuthorization(deps: {
         }
       }
       switch (operation.kind) {
-        case 'read-card':
         case 'list-tasks':
           // Visibility itself is chain-scoped (card source / ledger owner).
           return { allowed: true };
+        case 'read-card':
         case 'submit': {
           // Real-time publication gate: the SAME proof chain the card source
           // and the E01 submission walk — a revoked/uninstalled agent stops
           // accepting submissions on its next request, not at cache expiry.
           try {
-            await lifecycle.resolveInstalledConfig({
+            const resolved = await lifecycle.resolveInstalledConfig({
+            allowGraph: true,
               tenantId: scope.tenantId,
               agentId: operation.agentKey
             });
+            if (resolved.canonicalSpec.protocolPolicy?.a2a !== true) {
+              return {
+                allowed: false,
+                code: 'agent-a2a-disabled',
+                message: 'agent has not enabled A2A discovery and invocation'
+              };
+            }
+            // T7 runtime deactivation (0226): refuse on the next request —
+            // in-flight runs keep their sealed bindings; only NEW read-card
+            // and submit calls see this.
+            if (await lifecycle.isA2ADisabled(scope.tenantId, operation.agentKey)) {
+              return {
+                allowed: false,
+                code: 'agent-a2a-disabled',
+                message: 'agent A2A exposure is deactivated'
+              };
+            }
             return { allowed: true };
           } catch {
             return {
@@ -901,6 +928,7 @@ export function defineA2AProductionPlugin(
       ...(config.allowAnonymousCard !== undefined
         ? { allowAnonymousCard: config.allowAnonymousCard }
         : {}),
+      ...(config.budgets !== undefined ? { budgets: config.budgets } : {}),
       ...(config.kickExecution !== undefined ? { kickExecution: config.kickExecution } : {})
     }
   );

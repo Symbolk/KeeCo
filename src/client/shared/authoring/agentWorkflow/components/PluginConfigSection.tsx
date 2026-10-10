@@ -1,4 +1,5 @@
-import { App, Button, Drawer, Empty, Grid, Space, Tag, Typography } from 'antd';
+import { ConnectorConfigRow } from './ConnectorConfigRow';
+import { App, Button, Drawer, Empty, Grid, Input, Space, Tag, Typography } from 'antd';
 import { Code2, Compass, GitBranch, Puzzle, Sparkles, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
@@ -6,7 +7,7 @@ import type {
   PluginBinding,
   DependencyRequirement
 } from '@tlaic/shared/agent-lifecycle';
-import type { AgentPluginView, TenantSkillView } from '@tlaic/shared/api';
+import { agentLifecycleApi, type AgentPluginView, type TenantSkillView } from '@tlaic/shared/api';
 import { useBindAgentWorkflow, useUnbindAgentWorkflow, useWorkflows } from '@tlaic/shared/hooks';
 import { applyConversationalPluginBindings } from '../model/conversationalTemplate';
 import { WorkflowPickerDrawer } from './WorkflowPickerDrawer';
@@ -15,6 +16,7 @@ import { PluginCompositionSelector, PluginIdentity, PluginStatus } from '../../.
 const { Text } = Typography;
 
 export type PluginSource = 'plugin' | 'skill';
+type BindingSource = PluginSource | 'mcp';
 type PickerSource = 'owned' | 'market';
 
 const WORKFLOW_STORAGE_PREFIX = 'tlaic.agent-studio.workflow:';
@@ -27,6 +29,8 @@ export interface PluginConfigSectionProps {
   currentAgentId?: string;
   /** Canonical server-side relation for an existing Agent. */
   boundWorkflowId?: string;
+  draftWorkflowId?: string;
+  onDraftWorkflowChange?: (workflowId?: string) => void;
   plugins: AgentPluginView[];
   skills: TenantSkillView[];
   pluginsLoading?: boolean;
@@ -37,6 +41,8 @@ export interface PluginConfigSectionProps {
   hideWorkflow?: boolean;
   /** Hide the section heading when embedded in another configuration card. */
   hideHeader?: boolean;
+  /** Omit legacy composition management on the conversational studio. */
+  simple?: boolean;
   /** Compact tiles for wide pages; rows stay the workbench sidebar layout. */
   layout?: 'rows' | 'tiles' | 'compact';
   /** Limit the embedded section to specific source types. */
@@ -83,12 +89,12 @@ function normalizeDependencyId(value: string) {
     .replace(/^-+|-+$/g, '');
 }
 
-function bindingIdFor(kind: PluginSource, projectId: string) {
+function bindingIdFor(kind: BindingSource, projectId: string) {
   const base = normalizeDependencyId(`${kind}-${projectId}`);
   return base || `${kind}-binding`;
 }
 
-function selectedPluginIds(spec: AgentSpec, kind: PluginSource) {
+function selectedPluginIds(spec: AgentSpec, kind: BindingSource) {
   if (kind === 'skill') {
     return spec.dependencyRequirements
       .filter((dependency) => dependency.kind === 'skill')
@@ -187,82 +193,89 @@ function projectByDependencyId(projects: PluginCatalogResource[], dependencyId: 
 }
 
 function pluginDisplayName(
-  kind: PluginSource,
+  kind: BindingSource,
   dependencyId: string,
   project?: PluginCatalogResource
 ) {
   if (project?.plugin?.displayName.trim()) return project.plugin.displayName;
   if (project?.name.trim()) return project.name;
   if (dependencyId.trim().toLowerCase() === 'memory') return '记忆（KeeCoMem）';
-  return kind === 'plugin' ? '已配置插件' : '已配置技能';
+  return kind === 'skill' ? '已配置技能' : kind === 'mcp' ? '已配置 MCP 工具' : '已配置插件';
 }
 
-function applyPluginSelection(
+export function applyPluginSelection(
   spec: AgentSpec,
-  kind: PluginSource,
+  kind: BindingSource,
   selectedIds: string[],
-  projects: PluginCatalogResource[]
+  projects: PluginCatalogResource[],
+  refreshIds: string[] = []
 ): AgentSpec {
-  const otherBindings = spec.pluginBindings.filter((binding) => !binding.id.startsWith(`${kind}-`));
-  const nextBindings: PluginBinding[] = [...otherBindings];
-  const nextPluginDeps: DependencyRequirement[] = [];
-
-  for (const binding of otherBindings) {
-    const existing = spec.dependencyRequirements.find(
-      (dependency) => dependency.kind === 'plugin' && dependency.id === binding.pluginDependencyId
-    );
-    if (existing && !nextPluginDeps.some((dependency) => dependency.id === existing.id)) {
-      nextPluginDeps.push(existing);
-    }
+  const selected = new Set(selectedIds);
+  const removed = spec.pluginBindings.filter(
+    (binding) => binding.id.startsWith(kind + '-') && !selected.has(binding.pluginDependencyId)
+  );
+  const nextBindings: PluginBinding[] = spec.pluginBindings.filter(
+    (binding) => !removed.includes(binding)
+  );
+  const removedIds = new Set(removed.map((binding) => binding.pluginDependencyId));
+  const retainedHandles = new Set(
+    nextBindings.map(
+      (binding) =>
+        projectByDependencyId(projects, binding.pluginDependencyId)?.plugin?.installationHandle
+    )
+  );
+  for (const binding of removed) {
+    const handle = projectByDependencyId(projects, binding.pluginDependencyId)?.plugin
+      ?.installationHandle;
+    if (handle && !retainedHandles.has(handle)) removedIds.add(handle);
   }
-
-  for (const projectId of selectedIds) {
-    const project =
-      projectByDependencyId(projects, projectId) ??
-      projects.find((item) => item.projectId === projectId);
-    const revisionDigest = project?.revisionDigest;
-    if (!project || !revisionDigest || !project.available) continue;
-    const dependencyId = project.dependencyId;
-    const id = bindingIdFor(kind, dependencyId);
-    if (!nextBindings.some((binding) => binding.id === id)) {
-      nextBindings.push({
-        id,
-        pluginDependencyId: dependencyId,
-        operations: project.operations.length ? [...project.operations] : ['invoke']
-      });
-    }
-    if (!nextPluginDeps.some((dependency) => dependency.id === dependencyId)) {
-      nextPluginDeps.push({
-        id: dependencyId,
-        kind: 'plugin',
-        revisionDigest
-      });
-    }
-    const installationHandle = project.plugin?.installationHandle.trim();
-    const projectionDigest = project.plugin?.projectionDigest.trim();
+  const dependencies: DependencyRequirement[] = spec.dependencyRequirements.filter(
+    (dependency) =>
+      dependency.kind !== 'plugin' ||
+      !removedIds.has(dependency.id) ||
+      nextBindings.some((binding) => binding.pluginDependencyId === dependency.id)
+  );
+  function pin(id: string, revisionDigest: string) {
+    const index = dependencies.findIndex((item) => item.kind === 'plugin' && item.id === id);
+    const value: DependencyRequirement = { id, kind: 'plugin', revisionDigest };
+    if (index < 0) dependencies.push(value);
+    else dependencies[index] = value;
+  }
+  const refreshHandles = new Set(
+    refreshIds
+      .map((id) => projectByDependencyId(projects, id)?.plugin?.installationHandle)
+      .filter(Boolean)
+  );
+  for (const dependencyId of selectedIds) {
+    const existing = nextBindings.find((binding) => binding.pluginDependencyId === dependencyId);
+    // Catalog refreshes must not silently unbind unavailable tools or repin other selections.
     if (
-      installationHandle &&
-      projectionDigest &&
-      !nextPluginDeps.some((dependency) => dependency.id === installationHandle)
-    ) {
-      nextPluginDeps.push({
-        id: installationHandle,
-        kind: 'plugin',
-        revisionDigest: projectionDigest
-      });
+      existing &&
+      !refreshIds.includes(dependencyId) &&
+      !refreshHandles.has(projectByDependencyId(projects, dependencyId)?.plugin?.installationHandle)
+    )
+      continue;
+    const project = projectByDependencyId(projects, dependencyId);
+    if (!project?.available || !project.revisionDigest) continue;
+    const binding: PluginBinding = {
+      id: existing?.id ?? bindingIdFor(kind, project.dependencyId),
+      pluginDependencyId: project.dependencyId,
+      // Updating a version never widens the operations the user selected.
+      operations: existing ? [...existing.operations] : [...project.operations]
+    };
+    if (existing) nextBindings[nextBindings.indexOf(existing)] = binding;
+    else nextBindings.push(binding);
+    pin(project.dependencyId, project.revisionDigest);
+    if (project.plugin?.installationHandle && project.plugin.projectionDigest) {
+      pin(project.plugin.installationHandle, project.plugin.projectionDigest);
     }
   }
-
-  const next = {
-    ...spec,
-    pluginBindings: nextBindings,
-    dependencyRequirements: [
-      ...spec.dependencyRequirements.filter((dependency) => dependency.kind !== 'plugin'),
-      ...nextPluginDeps
-    ]
-  };
   return applyConversationalPluginBindings(
-    next,
+    {
+      ...spec,
+      pluginBindings: nextBindings,
+      dependencyRequirements: dependencies
+    },
     projects.map((project) => ({
       bindingId: bindingIdFor(kind, project.dependencyId),
       name: project.name,
@@ -271,32 +284,14 @@ function applyPluginSelection(
   );
 }
 
-function removePlugin(spec: AgentSpec, bindingId: string): AgentSpec {
-  const removed = spec.pluginBindings.find((binding) => binding.id === bindingId);
-  const pluginBindings = spec.pluginBindings.filter((binding) => binding.id !== bindingId);
-  const stillUsed = pluginBindings.some(
-    (binding) => binding.pluginDependencyId === removed?.pluginDependencyId
-  );
-  return applyConversationalPluginBindings({
-    ...spec,
-    pluginBindings,
-    dependencyRequirements: spec.dependencyRequirements.filter(
-      (dependency) =>
-        !(
-          !stillUsed &&
-          dependency.kind === 'plugin' &&
-          dependency.id === removed?.pluginDependencyId
-        )
-    )
-  });
-}
-
 export function PluginConfigSection({
   spec,
   tenantId,
   studioStorageKey,
   currentAgentId,
   boundWorkflowId,
+  draftWorkflowId,
+  onDraftWorkflowChange,
   plugins,
   skills,
   pluginsLoading,
@@ -305,8 +300,9 @@ export function PluginConfigSection({
   workflowEditorHref,
   hideWorkflow = false,
   hideHeader = false,
+  simple = false,
   layout = 'rows',
-  sources = ['plugin', 'skill'],
+  sources = ['skill', 'plugin'],
   renderVariableRows,
   onPluginCatalogRequest,
   onChange
@@ -314,49 +310,112 @@ export function PluginConfigSection({
   const { message } = App.useApp();
   const screens = Grid.useBreakpoint();
   const [picker, setPicker] = useState<{ kind: PluginSource; source: PickerSource }>();
+  const [mcpTools, setMcpTools] = useState<AgentPluginView[]>([]);
+  const [mcpLoading, setMcpLoading] = useState(false);
+  const [mcpError, setMcpError] = useState(false);
+  const [pluginProtocol, setPluginProtocol] = useState<'all' | 'mcp'>('all');
+  const [search, setSearch] = useState('');
   const [workflowPickerOpen, setWorkflowPickerOpen] = useState(false);
   const [marketComposerOpen, setMarketComposerOpen] = useState(false);
   const marketComposerTrigger = useRef<HTMLButtonElement>(null);
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | undefined>(() =>
-    currentAgentId ? boundWorkflowId?.trim() || undefined : readStoredWorkflowId(studioStorageKey)
+    onDraftWorkflowChange
+      ? draftWorkflowId
+      : currentAgentId
+        ? boundWorkflowId?.trim() || undefined
+        : readStoredWorkflowId(studioStorageKey)
   );
-  const workflowsQuery = useWorkflows({ enabled: !hideWorkflow && workflowPickerOpen });
+  const workflowsQuery = useWorkflows({
+    enabled: !hideWorkflow && (workflowPickerOpen || Boolean(selectedWorkflowId))
+  });
   const bindWorkflow = useBindAgentWorkflow();
   const unbindWorkflow = useUnbindAgentWorkflow();
   const workflowMutationPending = bindWorkflow.isPending || unbindWorkflow.isPending;
 
   useEffect(() => {
+    // Deferred mode (onDraftWorkflowChange): the visible selection always
+    // tracks the page's pending value — the server row only catches up on
+    // save. Immediate mode keeps the legacy bind/unbind mutation contract.
+    if (onDraftWorkflowChange) {
+      setSelectedWorkflowId(draftWorkflowId);
+      return;
+    }
     if (currentAgentId) {
       writeStoredWorkflowId(studioStorageKey, undefined);
       setSelectedWorkflowId(boundWorkflowId?.trim() || undefined);
       return;
     }
     setSelectedWorkflowId(readStoredWorkflowId(studioStorageKey));
-  }, [boundWorkflowId, currentAgentId, studioStorageKey]);
+  }, [boundWorkflowId, currentAgentId, studioStorageKey, draftWorkflowId, onDraftWorkflowChange]);
 
   const selectedPackagePluginIds = useMemo(() => selectedPluginIds(spec, 'plugin'), [spec]);
   const skillIds = useMemo(() => selectedPluginIds(spec, 'skill'), [spec]);
-  const allPluginProjects = useMemo(() => plugins.map(pluginResource), [plugins]);
-  const pluginProjects = useMemo(
+  const allPluginProjects = useMemo(
     () =>
-      allPluginProjects.filter(
-        (item) => item.plugin?.protocol === 'mcp' || item.plugin?.protocol === 'builtin'
-      ),
+      plugins
+        .filter((item) => Boolean(item.cordisIdentity) && item.selectable !== false)
+        .map(pluginResource),
+    [plugins]
+  );
+  const mcpProjects = useMemo(() => mcpTools.map(pluginResource), [mcpTools]);
+  const selectedMcpIds = useMemo(() => selectedPluginIds(spec, 'mcp'), [spec]);
+
+  useEffect(() => {
+    let active = true;
+    setMcpLoading(true);
+    setMcpError(false);
+    agentLifecycleApi
+      .listMcpTools()
+      .then((items) => {
+        if (active) setMcpTools(items);
+      })
+      .catch(() => {
+        if (active) setMcpError(true);
+      })
+      .finally(() => {
+        if (active) setMcpLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [tenantId]);
+  const pluginProjects = useMemo(
+    () => allPluginProjects.filter((item) => item.plugin?.protocol === 'builtin'),
     [allPluginProjects]
   );
   const skillProjects = useMemo(() => skills.map(skillResource), [skills]);
 
   const pickerProjects = useMemo(() => {
-    const projects = picker?.kind === 'plugin' ? pluginProjects : skillProjects;
-    if (!picker || picker.kind === 'plugin') return projects;
-    return projects.filter((project) =>
-      picker.source === 'market'
-        ? project.catalogSource === 'platform'
-        : project.catalogSource !== 'platform'
+    const projects =
+      picker?.kind === 'plugin'
+        ? pluginProtocol === 'mcp'
+          ? mcpProjects
+          : pluginProjects
+        : skillProjects;
+    if (!picker || picker.kind === 'plugin')
+      return projects.filter((project) =>
+        (project.name + ' ' + project.description).toLowerCase().includes(search.toLowerCase())
+      );
+    return projects.filter(
+      (project) =>
+        (picker.source === 'market'
+          ? project.catalogSource === 'platform'
+          : project.catalogSource !== 'platform') &&
+        (project.name + ' ' + project.description).toLowerCase().includes(search.toLowerCase())
     );
-  }, [picker, pluginProjects, skillProjects]);
-  const pickerLoading = picker?.kind === 'plugin' ? pluginsLoading : skillsLoading;
-  const selectedInPicker = picker?.kind === 'plugin' ? selectedPackagePluginIds : skillIds;
+  }, [picker, pluginProjects, mcpProjects, skillProjects, pluginProtocol, search]);
+  const pickerLoading =
+    picker?.kind === 'plugin'
+      ? pluginProtocol === 'mcp'
+        ? mcpLoading
+        : pluginsLoading
+      : skillsLoading;
+  const selectedInPicker =
+    picker?.kind === 'plugin'
+      ? pluginProtocol === 'mcp'
+        ? selectedMcpIds
+        : selectedPackagePluginIds
+      : skillIds;
   const workflows = Array.isArray(workflowsQuery.data) ? workflowsQuery.data : [];
 
   const selectedWorkflow = useMemo(
@@ -366,58 +425,67 @@ export function PluginConfigSection({
 
   function openPicker(kind: PluginSource, source: PickerSource) {
     if (disabled) return;
+    setSearch('');
+    setPluginProtocol('all');
     onPluginCatalogRequest(kind);
     setPicker({ kind, source });
   }
 
   function selectWorkflow(workflowId: string) {
-    const previous = selectedWorkflowId;
     setSelectedWorkflowId(workflowId);
+    if (onDraftWorkflowChange) {
+      onDraftWorkflowChange(workflowId);
+      return;
+    }
     if (!currentAgentId) {
       writeStoredWorkflowId(studioStorageKey, workflowId);
+      return;
     }
-    if (currentAgentId) {
-      void bindWorkflow.mutateAsync({ agentId: currentAgentId, workflowId }).catch(() => {
-        setSelectedWorkflowId(previous);
-        void message.error('绑定工作流失败');
-      });
-    }
+    void bindWorkflow.mutateAsync({ agentId: currentAgentId, workflowId }).catch(() => {
+      setSelectedWorkflowId(boundWorkflowId?.trim() || undefined);
+      void message.error('绑定工作流失败');
+    });
   }
 
   function clearWorkflow() {
-    const previous = selectedWorkflowId;
     setSelectedWorkflowId(undefined);
+    if (onDraftWorkflowChange) {
+      onDraftWorkflowChange(undefined);
+      return;
+    }
     if (!currentAgentId) {
       writeStoredWorkflowId(studioStorageKey, undefined);
+      return;
     }
-    if (currentAgentId) {
-      void unbindWorkflow.mutateAsync({ agentId: currentAgentId }).catch(() => {
-        setSelectedWorkflowId(previous);
-        void message.error('解除工作流绑定失败');
-      });
-    }
+    void unbindWorkflow.mutateAsync({ agentId: currentAgentId }).catch(() => {
+      setSelectedWorkflowId(boundWorkflowId?.trim() || undefined);
+      void message.error('解除工作流绑定失败');
+    });
   }
 
   function toggleProject(project: PluginCatalogResource) {
     if (!picker) return;
     if (!project.revisionDigest || !project.available) {
-      void message.warning('该插件还没有可用版本');
+      void message.warning('该能力当前不可用');
       return;
     }
     const dependencyId = picker.kind === 'skill' ? project.projectId : project.dependencyId;
-    const current = picker.kind === 'plugin' ? selectedPackagePluginIds : skillIds;
+    const current = selectedInPicker;
     const next = current.includes(dependencyId)
       ? current.filter((id) => id !== dependencyId)
       : [...current, dependencyId];
     onChange(
       picker.kind === 'skill'
         ? applySkillSelection(spec, next, skillProjects)
-        : applyPluginSelection(spec, 'plugin', next, pluginProjects)
+        : applyPluginSelection(spec, pluginProtocol === 'mcp' ? 'mcp' : 'plugin', next, [
+            ...pluginProjects,
+            ...mcpProjects
+          ])
     );
   }
 
   function renderSelected(
-    kind: PluginSource,
+    kind: BindingSource,
     projects: PluginCatalogResource[],
     options?: { empty?: boolean; emptyLabel?: string }
   ) {
@@ -462,7 +530,7 @@ export function PluginConfigSection({
       if (options?.empty === false) return null;
       return (
         <Text type="secondary" className="agent-plugin-empty">
-          {options?.emptyLabel ?? (kind === 'plugin' ? '尚未添加插件' : '尚未添加技能')}
+          {options?.emptyLabel ?? (kind === 'mcp' ? '尚未添加 MCP 工具' : '尚未添加插件')}
         </Text>
       );
     }
@@ -475,9 +543,20 @@ export function PluginConfigSection({
               key={binding.id}
               color={kind === 'plugin' ? 'blue' : 'purple'}
               closable={!disabled}
-              onClose={() => onChange(removePlugin(spec, binding.id))}
+              onClose={() =>
+                onChange(
+                  applyPluginSelection(
+                    spec,
+                    kind,
+                    (kind === 'mcp' ? selectedMcpIds : selectedPackagePluginIds).filter(
+                      (id) => id !== binding.pluginDependencyId
+                    ),
+                    [...allPluginProjects, ...mcpProjects]
+                  )
+                )
+              }
             >
-              {pluginDisplayName(kind, binding.pluginDependencyId, project)}
+              <span>{pluginDisplayName(kind, binding.pluginDependencyId, project)}</span>
             </Tag>
           );
         })}
@@ -528,8 +607,9 @@ export function PluginConfigSection({
   function renderPluginSource(kind: PluginSource) {
     const projects = kind === 'plugin' ? allPluginProjects : skillProjects;
     const Icon = kind === 'plugin' ? Puzzle : Sparkles;
-    const title = kind === 'plugin' ? '插件' : '技能';
-    const description = kind === 'plugin' ? '选择可调用的工具与外部服务' : '选择可复用的技能指令';
+    const title = kind === 'plugin' ? '插件' : 'Skill 技能';
+    const description =
+      kind === 'plugin' ? '选择已安装且可用于此智能体的插件' : '选择可复用的技能指令';
     if (layout === 'compact') {
       return (
         <div className="agent-plugin-compact-row" key={kind}>
@@ -553,7 +633,7 @@ export function PluginConfigSection({
               <Text type="secondary">{description}</Text>
             </div>
           </header>
-          {renderSelected(kind, projects)}
+          {renderSelected(kind, projects, { empty: !simple })}
           {renderPluginActions(kind)}
         </article>
       );
@@ -566,7 +646,7 @@ export function PluginConfigSection({
         <div className="agent-plugin-row-copy">
           <strong>{title}</strong>
           <Text type="secondary">{description}</Text>
-          {renderSelected(kind, projects)}
+          {renderSelected(kind, projects, { empty: !simple })}
         </div>
         {renderPluginActions(kind)}
       </div>
@@ -586,10 +666,46 @@ export function PluginConfigSection({
     >
       {hideHeader ? null : (
         <header className="agent-plugin-config-header">
-          <Text strong>插件配置</Text>
+          <Text strong>能力绑定</Text>
         </header>
       )}
 
+      {renderVariableRows
+        ? renderVariableRows({
+            actions: (kind) => renderPluginActions(kind, 'small'),
+            selected: (kind) =>
+              renderSelected(kind, kind === 'plugin' ? allPluginProjects : skillProjects, {
+                emptyLabel: '未选择'
+              })
+          })
+        : sources.map((kind) => renderPluginSource(kind))}
+
+      {sources.includes('plugin') ? (
+        <>
+          <div className="agent-plugin-row">
+            <span className="agent-plugin-row-icon" aria-hidden>
+              <Puzzle size={16} />
+            </span>
+            <div className="agent-plugin-row-copy">
+              <strong>MCP 工具</strong>
+              <Text type="secondary">连接已授权的 MCP 工具服务。</Text>
+              {renderSelected('mcp', mcpProjects, { empty: false })}
+              {mcpError ? <Text type="danger">MCP 工具目录暂时不可用</Text> : null}
+            </div>
+            <Button
+              type="text"
+              disabled={disabled}
+              onClick={() => {
+                openPicker('plugin', 'owned');
+                setPluginProtocol('mcp');
+              }}
+            >
+              选择 MCP
+            </Button>
+          </div>
+          <ConnectorConfigRow spec={spec} onChange={onChange} disabled={disabled} />
+        </>
+      ) : null}
       {hideWorkflow ? null : (
         <div className="agent-plugin-row">
           <span className="agent-plugin-row-icon" aria-hidden>
@@ -597,7 +713,15 @@ export function PluginConfigSection({
           </span>
           <div className="agent-plugin-row-copy">
             <strong>工作流</strong>
-            <Text type="secondary">最多关联 1 个工作流</Text>
+            <Text type="secondary">
+              {onDraftWorkflowChange
+                ? currentAgentId
+                  ? '最多关联 1 个工作流，随保存生效'
+                  : '最多关联 1 个工作流，随本次创建保存'
+                : currentAgentId
+                  ? '最多关联 1 个工作流，绑定与解除立即保存'
+                  : '最多关联 1 个工作流，随本次创建保存'}
+            </Text>
             {selectedWorkflowId ? (
               <Space wrap size={[6, 6]} className="agent-plugin-selected">
                 <Tag closable={!disabled && !workflowMutationPending} onClose={clearWorkflow}>
@@ -612,39 +736,31 @@ export function PluginConfigSection({
             icon={<GitBranch size={14} />}
             onClick={() => setWorkflowPickerOpen(true)}
           >
-            添加工作流
+            {selectedWorkflowId ? '更换工作流' : '添加工作流'}
           </Button>
         </div>
       )}
 
-      {renderVariableRows
-        ? renderVariableRows({
-            actions: (kind) => renderPluginActions(kind, 'small'),
-            selected: (kind) =>
-              renderSelected(kind, kind === 'plugin' ? allPluginProjects : skillProjects, {
-                emptyLabel: '未选择'
-              })
-          })
-        : sources.map((kind) => renderPluginSource(kind))}
-
-      <div className="agent-plugin-row">
-        <span className="agent-plugin-row-icon" aria-hidden>
-          <Compass size={16} />
-        </span>
-        <div className="agent-plugin-row-copy">
-          <strong>插件组合</strong>
-          <Text type="secondary">配置发布时的插件与按需扩展。</Text>
+      {!simple ? (
+        <div className="agent-plugin-row">
+          <span className="agent-plugin-row-icon" aria-hidden>
+            <Compass size={16} />
+          </span>
+          <div className="agent-plugin-row-copy">
+            <strong>插件组合</strong>
+            <Text type="secondary">配置发布时的插件与按需扩展。</Text>
+          </div>
+          <Button
+            type="text"
+            ref={marketComposerTrigger}
+            disabled={disabled || !currentAgentId}
+            icon={<Compass size={14} />}
+            onClick={() => setMarketComposerOpen(true)}
+          >
+            {currentAgentId ? '配置插件' : '先保存智能体'}
+          </Button>
         </div>
-        <Button
-          type="text"
-          ref={marketComposerTrigger}
-          disabled={disabled || !currentAgentId}
-          icon={<Compass size={14} />}
-          onClick={() => setMarketComposerOpen(true)}
-        >
-          {currentAgentId ? '配置插件' : '先保存智能体'}
-        </Button>
-      </div>
+      ) : null}
 
       {hideWorkflow ? null : (
         <WorkflowPickerDrawer
@@ -664,7 +780,9 @@ export function PluginConfigSection({
         onClose={() => setPicker(undefined)}
         title={
           picker?.kind === 'plugin'
-            ? '已安装插件'
+            ? pluginProtocol === 'mcp'
+              ? 'MCP 工具'
+              : '已安装插件'
             : picker?.source === 'market'
               ? '技能市场'
               : '自建技能'
@@ -672,10 +790,28 @@ export function PluginConfigSection({
         size={screens.lg ? '50vw' : '100vw'}
         destroyOnHidden
       >
+        <Input.Search
+          aria-label="搜索可绑定能力"
+          placeholder="搜索名称或说明"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+          allowClear
+          className="agent-resource-search"
+        />
         {pickerProjects.length === 0 ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description={pickerLoading ? '正在加载…' : '暂无可用项'}
+            description={
+              pickerLoading
+                ? '正在加载…'
+                : pluginProtocol === 'mcp' && mcpError
+                  ? 'MCP 工具目录暂时不可用，请稍后重试'
+                  : search
+                    ? '没有匹配的能力'
+                    : picker?.kind === 'plugin' && pluginProtocol !== 'mcp'
+                      ? '暂无可绑定的插件'
+                      : '暂无可用项'
+            }
           />
         ) : (
           <ul className="agent-plugin-picker-list">

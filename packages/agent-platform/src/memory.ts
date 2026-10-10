@@ -58,10 +58,7 @@ import type {
 import type { CandidateConfigurationResolutionRecord } from './candidate-configuration.js';
 import type { ValidationEvidenceRecord } from './validation-evidence.js';
 import type { InstallationDesiredConfigurationRecord } from './installation-configuration.js';
-import type {
-  AgentAuthoringSnapshotRecord,
-  AgentDebugRuntimeRevisionRecord
-} from './agent-debug.js';
+import type { AgentAuthoringSnapshotRecord } from './agent-debug.js';
 import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
 import type { AgentPlatformStore } from './store.js';
 import {
@@ -143,6 +140,41 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
         )
       );
     this.drafts.set(key, structuredClone(draft));
+    return Promise.resolve();
+  }
+
+  saveDraftWithAgent(
+    draft: AgentDraftRecord,
+    expectedDraftVersion: number,
+    agent: AgentRecord,
+    expectedAgentVersion: number
+  ): Promise<void> {
+    const draftKey = this.key(draft.tenantId, draft.agentId);
+    const agentKey = this.key(agent.tenantId, agent.id);
+    // Validate both CAS preconditions before either mutation lands — the
+    // same all-or-nothing guarantee the PG transaction provides.
+    const currentDraft = this.drafts.get(draftKey);
+    if (!currentDraft)
+      return Promise.reject(new AgentPlatformError('agent_draft_not_found', 'draft not found'));
+    if (currentDraft.version !== expectedDraftVersion)
+      return Promise.reject(
+        new AgentPlatformError(
+          'agent_version_conflict',
+          `expected draft version ${expectedDraftVersion}, current is ${currentDraft.version}`
+        )
+      );
+    const currentAgent = this.agents.get(agentKey);
+    if (!currentAgent)
+      return Promise.reject(new AgentPlatformError('agent_not_found', 'agent not found'));
+    if (currentAgent.version !== expectedAgentVersion)
+      return Promise.reject(
+        new AgentPlatformError(
+          'agent_version_conflict',
+          `expected agent version ${expectedAgentVersion}, current is ${currentAgent.version}`
+        )
+      );
+    this.drafts.set(draftKey, structuredClone(draft));
+    this.agents.set(agentKey, structuredClone(agent));
     return Promise.resolve();
   }
 
@@ -398,7 +430,8 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
         existing.tenantId === release.tenantId &&
         existing.agentId === release.agentId &&
         existing.revisionId === release.revisionId &&
-        existing.channel === release.channel
+        existing.channel === release.channel &&
+        existing.audience === release.audience
       )
         return Promise.resolve(null);
     }
@@ -696,32 +729,14 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     );
   }
 
-  // P19 batch 26: agent debug compile records.
+  // P19 batch 26: agent authoring snapshots (the legacy agent debug compile
+  // plane was retired in the 2026-10 cycle).
 
   private readonly agentSnapshots = new Map<string, AgentAuthoringSnapshotRecord>();
-  private readonly agentDebugRevisions = new Map<string, AgentDebugRuntimeRevisionRecord>();
 
   insertAgentSnapshot(snapshot: AgentAuthoringSnapshotRecord): Promise<void> {
     this.agentSnapshots.set(this.key(snapshot.tenantId, snapshot.id), structuredClone(snapshot));
     return Promise.resolve();
-  }
-
-  findAgentSnapshot(
-    tenantId: string,
-    agentId: string,
-    purpose: string,
-    behaviorDigest: string,
-    viewDigest: string
-  ): Promise<AgentAuthoringSnapshotRecord | null> {
-    const found = [...this.agentSnapshots.values()].find(
-      (row) =>
-        row.tenantId === tenantId &&
-        row.agentId === agentId &&
-        row.purpose === purpose &&
-        row.behaviorDigest === behaviorDigest &&
-        row.viewDigest === viewDigest
-    );
-    return Promise.resolve(structuredClone(found ?? null));
   }
 
   getAgentSnapshot(tenantId: string, id: string): Promise<AgentAuthoringSnapshotRecord | null> {
@@ -730,37 +745,30 @@ export class InMemoryAgentPlatformStore implements AgentPlatformStore {
     );
   }
 
-  insertAgentDebugRevision(
-    revision: AgentDebugRuntimeRevisionRecord
-  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
-    const duplicate = [...this.agentDebugRevisions.values()].find(
-      (row) => row.tenantId === revision.tenantId && row.revisionDigest === revision.revisionDigest
-    );
-    if (duplicate) return Promise.resolve(null);
-    this.agentDebugRevisions.set(
-      this.key(revision.tenantId, revision.id),
-      structuredClone(revision)
-    );
-    return Promise.resolve(structuredClone(revision));
-  }
-
-  getAgentDebugRevision(
-    tenantId: string,
-    id: string
-  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
-    return Promise.resolve(
-      structuredClone(this.agentDebugRevisions.get(this.key(tenantId, id)) ?? null)
-    );
-  }
-
-  findAgentDebugRevisionByDigest(
-    tenantId: string,
-    revisionDigest: string
-  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
-    const found = [...this.agentDebugRevisions.values()].find(
-      (row) => row.tenantId === tenantId && row.revisionDigest === revisionDigest
-    );
-    return Promise.resolve(structuredClone(found ?? null));
+  async purgeExpiredDebugSnapshots(input: {
+    tenantId: string;
+    now: Date;
+    admissionWindowMs: number;
+    isReferenced: (snapshotId: string) => Promise<boolean>;
+    limit?: number;
+  }): Promise<number> {
+    const cutoff = input.now.getTime() - input.admissionWindowMs;
+    const candidates = [...this.agentSnapshots.entries()]
+      .filter(
+        ([key, row]) =>
+          row.tenantId === input.tenantId &&
+          row.purpose === 'debug' &&
+          row.createdAt.getTime() < cutoff
+      )
+      .sort((a, b) => a[1].createdAt.getTime() - b[1].createdAt.getTime())
+      .slice(0, Math.max(1, input.limit ?? 100));
+    let purged = 0;
+    for (const [key, row] of candidates) {
+      if (await input.isReferenced(row.id)) continue;
+      this.agentSnapshots.delete(key);
+      purged += 1;
+    }
+    return purged;
   }
 
   insertWorkflowCandidate(candidate: WorkflowCandidateRecord): Promise<void> {

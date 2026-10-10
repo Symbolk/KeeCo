@@ -1,0 +1,300 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool } from 'pg';
+import { z } from 'zod';
+import {
+  projectCreateSchema,
+  projectFileEditSchema,
+  projectFilePathSchema,
+  projectFileRemoveSchema,
+  projectFileWriteSchema,
+  projectIdSchema,
+  projectMaterialAddSchema,
+  projectUpdateSchema
+} from '@keeco/contracts';
+import {
+  PgProjectFiles,
+  PgProjectMaterials,
+  PgProjects,
+  ProjectError,
+  readProjectWorkspaceState,
+  type ProjectActor,
+  type ProjectMaterialDocument
+} from '@keeco/session';
+import { ProjectSandboxError, ProjectWorkspaceManager, validStagePaths } from '@keeco/execution-plane';
+
+/** Document authority for pinning material versions; reads go through its owner checks. */
+export type ProjectDocumentSource = (
+  actor: { tenantId: string; userId: string },
+  documentId: string
+) => Promise<ProjectMaterialDocument | null>;
+
+export function registerProjectRoutes(
+  app: FastifyInstance,
+  pool: Pool,
+  workspace?: ProjectWorkspaceManager,
+  documents?: ProjectDocumentSource
+): PgProjects {
+  const projects = new PgProjects(pool);
+  const materials = new PgProjectMaterials(pool);
+  const files = new PgProjectFiles(pool);
+  const use =
+    (
+      operation: (
+        actor: ProjectActor,
+        request: FastifyRequest,
+        reply: FastifyReply
+      ) => Promise<unknown>
+    ) =>
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      reply.header('cache-control', 'private, no-store');
+      const user = request.sessionPrincipal?.user;
+      if (!user)
+        return reply
+          .code(401)
+          .send({ error: { code: 'authentication_required', message: '请先登录。' } });
+      try {
+        return await operation({ tenantId: user.tenantId, userId: user.id }, request, reply);
+      } catch (error) {
+        if (error instanceof ProjectSandboxError)
+          return reply.code(503).send({ error: { code: 'project_sandbox_unavailable', message: error.message } });
+        if (error instanceof z.ZodError)
+          return reply
+            .code(400)
+            .send({ error: { code: 'project_invalid', message: '请检查请求内容。' } });
+        if (!(error instanceof ProjectError)) throw error;
+        const status =
+          error.code === 'project_denied' || error.code === 'project_archived'
+            ? 403
+            : error.code === 'project_unavailable'
+              ? 503
+              : error.code === 'project_file_invalid_path'
+                ? 400
+                : error.code === 'project_file_not_found'
+                  ? 404
+                  : error.code === 'project_file_too_large' || error.code === 'project_file_quota'
+                    ? 413
+                    : 409;
+        return reply.code(status).send({ error: { code: error.code, message: error.message } });
+      }
+    };
+  const idOf = (request: FastifyRequest) =>
+    projectIdSchema.parse((request.params as { projectId: string }).projectId);
+  app.get(
+    '/api/v1/projects',
+    use((actor) => projects.list(actor))
+  );
+  app.post(
+    '/api/v1/projects',
+    use(async (actor, request) => ({
+      project: await projects.create(actor, projectCreateSchema.parse(request.body))
+    }))
+  );
+  app.get(
+    '/api/v1/projects/:projectId',
+    use(async (actor, request) => ({ project: await projects.get(actor, idOf(request)) }))
+  );
+  app.post(
+    '/api/v1/projects/:projectId/update',
+    use(async (actor, request) => ({
+      project: await projects.update(actor, idOf(request), projectUpdateSchema.parse(request.body))
+    }))
+  );
+  app.get(
+    '/api/v1/projects/:projectId/sessions',
+    use(async (actor, request) => ({ sessions: await projects.sessions(actor, idOf(request)) }))
+  );
+  app.get(
+    '/api/v1/projects/:projectId/materials',
+    use(async (actor, request) => ({ materials: await materials.list(actor, idOf(request)) }))
+  );
+  app.post(
+    '/api/v1/projects/:projectId/materials',
+    use(async (actor, request, reply) => {
+      if (!documents)
+        return reply.code(503).send({
+          error: { code: 'project_unavailable', message: '项目资料等待服务更新。' }
+        });
+      const input = projectMaterialAddSchema.parse(request.body);
+      const material = await materials.add(actor, idOf(request), input, (documentId) =>
+        documents(actor, documentId)
+      );
+      return { material };
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/materials/:materialId/remove',
+    use(async (actor, request) => {
+      const materialId = z.string().min(1).max(200).parse(
+        (request.params as { materialId: string }).materialId
+      );
+      await materials.remove(actor, idOf(request), materialId);
+      return { updated: true };
+    })
+  );
+  // Project file workspace: read-side listings/pages plus the same conditional
+  // writes the session tools use — one authority, no separate surface.
+  app.get(
+    '/api/v1/projects/:projectId/files',
+    use(async (actor, request) => {
+      const query = request.query as Record<string, string | undefined>;
+      return files.list(actor, idOf(request), query.prefix || undefined);
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/files/entry',
+    use(async (actor, request) => {
+      const query = z
+        .strictObject({
+          path: projectFilePathSchema,
+          offset: z.coerce.number().int().min(0).max(64_000_000).optional(),
+          expectedVersion: z.coerce.number().int().positive().optional()
+        })
+        .parse(request.query);
+      return files.read(
+        actor,
+        idOf(request),
+        query.path,
+        query.offset ?? 0,
+        query.expectedVersion
+      );
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/files/search',
+    use(async (actor, request) => {
+      const query = z
+        .strictObject({
+          query: z.string().trim().min(1).max(200),
+          prefix: z.string().max(512).optional(),
+          limit: z.coerce.number().int().min(1).max(50).optional()
+        })
+        .parse(request.query);
+      return files.search(actor, idOf(request), {
+        query: query.query,
+        ...(query.prefix ? { prefix: query.prefix } : {}),
+        ...(query.limit !== undefined ? { limit: query.limit } : {})
+      });
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/write',
+    use(async (actor, request) => ({
+      file: await files.write(actor, idOf(request), projectFileWriteSchema.parse(request.body))
+    }))
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/edit',
+    use(async (actor, request) => files.edit(actor, idOf(request), projectFileEditSchema.parse(request.body)))
+  );
+  app.post(
+    '/api/v1/projects/:projectId/files/remove',
+    use(async (actor, request) => ({
+      file: await files.remove(actor, idOf(request), projectFileRemoveSchema.parse(request.body))
+    }))
+  );
+  // Workspace panel (work packages 3–4): owner-facing projections of the real
+  // execution workspace — recorded state, live diff, history readback and a
+  // controlled commit. Without the operator-configured workspaces directory
+  // every route answers 503 instead of pretending a workspace exists.
+  const workspaceUnavailable = (reply: FastifyReply) =>
+    reply.code(503).send({
+      error: {
+        code: 'project_workspace_unavailable',
+        message: '未配置项目执行工作区目录（projects.workspacesDirectory），进程与 Git 能力未开启。'
+      }
+    });
+  app.get(
+    '/api/v1/projects/:projectId/workspace',
+    use(async (actor, request, reply) => {
+      if (!workspace) return workspaceUnavailable(reply);
+      const projectId = idOf(request);
+      const [state, status] = await Promise.all([
+        readProjectWorkspaceState(pool, actor, projectId),
+        workspace.gitStatus(actor, projectId)
+      ]);
+      return { state, status };
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/diff',
+    use(async (actor, request, reply) => {
+      if (!workspace) return workspaceUnavailable(reply);
+      const query = z
+        .strictObject({
+          path: projectFilePathSchema.optional(),
+          staged: z.stringbool().optional()
+        })
+        .parse(request.query);
+      const diff = await workspace.gitDiff(actor, idOf(request), {
+        ...(query.path ? { path: query.path } : {}),
+        ...(query.staged !== undefined ? { staged: query.staged } : {})
+      });
+      return {
+        exitCode: diff.exitCode,
+        patch: diff.stdout.text,
+        truncated: diff.stdout.truncated,
+        totalBytes: diff.stdout.totalBytes
+      };
+    })
+  );
+  app.get(
+    '/api/v1/projects/:projectId/workspace/log',
+    use(async (actor, request, reply) => {
+      if (!workspace) return workspaceUnavailable(reply);
+      const query = z
+        .strictObject({
+          limit: z.coerce.number().int().min(1).max(50).optional(),
+          path: projectFilePathSchema.optional()
+        })
+        .parse(request.query);
+      const log = await workspace.gitLog(actor, idOf(request), {
+        ...(query.limit !== undefined ? { limit: query.limit } : {}),
+        ...(query.path ? { path: query.path } : {})
+      });
+      return {
+        exitCode: log.exitCode,
+        entries: log.stdout.text
+          .split('\n')
+          .filter((line) => line.trim().length > 0)
+          .slice(0, query.limit ?? 20)
+      };
+    })
+  );
+  app.post(
+    '/api/v1/projects/:projectId/workspace/commit',
+    use(async (actor, request, reply) => {
+      if (!workspace) return workspaceUnavailable(reply);
+      const input = z
+        .strictObject({
+          message: z.string().trim().min(1).max(500),
+          paths: z.array(z.string().min(1).max(512)).min(1).max(100)
+        })
+        .parse(request.body);
+      const paths = validStagePaths(input.paths);
+      if (!paths)
+        return reply.code(400).send({
+          error: { code: 'project_git_invalid_paths', message: '需要显式路径（1–100 个，不含 . 或 ..）。' }
+        });
+      return workspace.gitCommit(actor, idOf(request), { message: input.message, paths });
+    })
+  );
+  app.post(
+    '/api/v1/sessions/:sessionId/project',
+    use(async (actor, request) => {
+      const sessionId = z
+        .string()
+        .min(1)
+        .max(128)
+        .parse((request.params as { sessionId: string }).sessionId);
+      const input = z
+        .strictObject({
+          projectId: projectIdSchema.nullable(),
+          expectedRevision: z.number().int().nonnegative()
+        })
+        .parse(request.body);
+      await projects.assign(actor, sessionId, input.projectId, input.expectedRevision);
+      return { updated: true };
+    })
+  );
+  return projects;
+}

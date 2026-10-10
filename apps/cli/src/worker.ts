@@ -22,6 +22,7 @@ import {
   archivedWorkerCapabilitySources,
   buildWorkerCapabilityRegistrations,
   createAgentRunSessionExecutionPort,
+  createDebugRunQuota,
   createSessionKnowledgePort,
   createInstallationLifecycleSurface,
   scanBridgeRecoverableRuns,
@@ -508,6 +509,15 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
         steer: steerPort,
         messages: new PgSessionModelMessages(bootstrapPool, workerRunLedger!, store),
+        // T8 调试配额: same ledger-backed per-user bound as the API lane.
+        ...(config.runtime.maxConcurrentDebugRuns !== null
+          ? {
+              debugQuota: createDebugRunQuota(runStore, {
+                workspaceId: config.runtime.workspaceId,
+                maxConcurrentDebugRuns: config.runtime.maxConcurrentDebugRuns
+              })
+            }
+          : {}),
         resolveAgent: lane.resolveAgent,
         graphRuns: () => lane.graphRuns ?? null,
         ...(config.knowledge

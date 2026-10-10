@@ -287,6 +287,15 @@ export interface RunStore {
     options: { limit: number; afterCreatedAt?: Date; afterRunId?: string; ownerId?: string }
   ): Promise<RunRecord[]>;
 
+  /**
+   * T8 debug quota metering: live (pending/running/canceling) session-debug
+   * runs a user subject owns in this scope. Counted at the same status set
+   * admission uses, so a settled run frees its slot exactly when it stops
+   * being executable. Optional — absence disables quota enforcement rather
+   * than blocking debug submissions.
+   */
+  countActiveDebugRuns?(scope: RunScope, ownerId: string): Promise<number>;
+
   getTask(taskId: string): Promise<TaskRecord | null>;
 
   /**

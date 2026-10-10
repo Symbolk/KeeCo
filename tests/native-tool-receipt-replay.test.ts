@@ -74,6 +74,82 @@ const definition = (
 });
 
 describe('native tools use durable intent and receipt under the held writer', () => {
+  it('records stale-plan refusals before effects and accepts a reviewed batch without another model call', async () => {
+    const h = await fixture();
+    let effects = 0;
+    h.tools.register(definition(async () => ({ revision: ++effects }), 'external-unknown'));
+    h.tools.register({
+      ...definition(async (args) => args),
+      name: 'agent.plan',
+      sideEffect: 'none',
+      parameters: { type: 'object', properties: { steps: { type: 'array' } } }
+    });
+    const first = [
+      { text: 'research', status: 'in_progress' },
+      { text: 'write', status: 'pending' }
+    ];
+    const second = [
+      { text: 'research', status: 'completed' },
+      { text: 'write', status: 'in_progress' }
+    ];
+    const ownership = (await h.ledger.resolveRunForSession('tool-session'))!;
+    let round = 0;
+    const model = async (toolCalls: { id: string; name: string; arguments: string }[]) => {
+      const callId = `model-${++round}`;
+      const record = {
+        runId: ownership.runId,
+        callId,
+        attemptId: callId,
+        kind: 'model' as const,
+        providerOrTool: 'test-model',
+        writerFence: ownership.writerFence
+      };
+      await h.ledger.beginDispatch({ ...record, ownership });
+      await h.ledger.recordReceipt(record, { outcome: 'succeeded', result: { toolCalls } });
+    };
+    const plan = (id: string, steps = first) => ({
+      id,
+      name: 'agent.plan',
+      arguments: JSON.stringify({ steps })
+    });
+    const work = (id: string) => ({ id, name: 'write.document', arguments: '{"text":"draft"}' });
+    const execute = (call: ReturnType<typeof work>) =>
+      h.tools.execute({
+        callId: call.id as never,
+        name: call.name,
+        arguments: JSON.parse(call.arguments),
+        agent: h.run.agent,
+        signal: new AbortController().signal
+      });
+    try {
+      await model([plan('plan-1'), work('work-1')]);
+      expect((await execute(plan('plan-1'))).isError).toBe(false);
+      expect((await execute(work('work-1'))).isError).toBe(false);
+      await model([work('work-2')]);
+      const refused = await execute(work('work-2'));
+      expect(refused).toMatchObject({
+        isError: true,
+        error: { info: { code: 'plan_progress_required' } }
+      });
+      expect(await execute(work('work-2'))).toEqual(refused);
+      expect(effects).toBe(1);
+      expect(
+        h.ledger.correlationsOf('tool-run').find((call) => call.callId === 'tool:work-2')?.receipt
+          ?.outcome
+      ).toBe('failed');
+      await model([plan('plan-3', second), work('work-3')]);
+      // Independent work is admitted even when it dispatches before the same-batch plan receipt.
+      expect((await execute(work('work-3'))).isError).toBe(false);
+      expect((await execute(plan('plan-3', second))).isError).toBe(false);
+      expect(effects).toBe(2);
+      await model([work('work-4')]);
+      expect((await execute(work('work-4'))).isError).toBe(true);
+      expect(effects).toBe(2);
+    } finally {
+      await h.close();
+    }
+  });
+
   it('ends the turn on a real waiting question and preserves that control in receipt replay', async () => {
     const h = await fixture();
     let questions = 0;

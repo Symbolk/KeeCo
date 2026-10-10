@@ -604,6 +604,125 @@ describe('native Agent tools through the execution ledger', () => {
 });
 
 describe('native finalization contract', () => {
+  it('requires progress review before more work, then executes the reviewed next phase in the same round', async () => {
+    let turn = 0;
+    const workTurns: number[] = [];
+    const research = [
+      { text: 'research', status: 'in_progress' },
+      { text: 'verify', status: 'pending' }
+    ];
+    const verify = [
+      { text: 'research', status: 'completed' },
+      { text: 'verify', status: 'in_progress' }
+    ];
+    const update = (steps: typeof research) => ({
+      id: `plan-${turn}`,
+      name: 'agent.plan',
+      arguments: JSON.stringify({ steps })
+    });
+    const work = () => ({ id: `work-${turn}`, name: 'web.search', arguments: '{"query":"topic"}' });
+    const { store, service } = setup(
+      {
+        id: 'review-progress',
+        async generate(request) {
+          turn++;
+          if (turn === 1) return { content: null, toolCalls: [update(research), work()] };
+          if (turn <= 4) {
+            expect(request.transcript.at(-1)?.content).toContain('Plan progress checkpoint:');
+            if (turn === 2) return { content: null, toolCalls: [work()] };
+            if (turn === 3) {
+              expect(workTurns).toEqual([1]);
+              expect(
+                request.transcript.some((entry) => entry.content.includes('plan_progress_required'))
+              ).toBe(true);
+              // Keeping the current phase is legitimate; no invented completion.
+              return { content: null, toolCalls: [update(research), work()] };
+            }
+            return { content: null, toolCalls: [update(verify), work()] };
+          }
+          if (turn === 5)
+            return {
+              content: null,
+              toolCalls: [
+                {
+                  id: 'finish',
+                  name: 'agent.finish',
+                  arguments:
+                    '{"status":"completed","summary":"Verified","completedStepIndexes":[1]}'
+                }
+              ]
+            };
+          throw new Error('unexpected round');
+        }
+      },
+      new InMemoryRunStore(),
+      {
+        web: () => ({
+          async search() {
+            workTurns.push(turn);
+            return { action: 'search', query: 'topic', results: [] };
+          },
+          async fetch() {
+            throw new Error('unexpected fetch');
+          }
+        })
+      }
+    );
+    const submitted = await service.submit(
+      {
+        idempotencyKey: 'review-progress',
+        prompt: 'research then verify',
+        tools: ['agent.plan', 'web.search', 'agent.finish']
+      },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    await service.dispatchAll();
+    expect(workTurns).toEqual([1, 3, 4]);
+    expect(await store.getRun(submitted.run.id)).toMatchObject({
+      status: 'succeeded',
+      output: 'Verified'
+    });
+    const plans = (await store.listCalls(submitted.run.id)).filter(
+      (call) => call.capabilityId === 'agent.plan'
+    );
+    expect(plans.map((call) => call.result?.['steps'])).toEqual([research, research, verify]);
+  });
+
+  it('rejects multiple active steps without accepting them as progress', async () => {
+    const { target, service } = setup({
+      id: 'unused',
+      async generate() {
+        throw new Error('unused');
+      }
+    });
+    const submitted = await service.submit(
+      {
+        idempotencyKey: 'one-active-step',
+        prompt: 'task',
+        tools: ['agent.plan']
+      },
+      { principal }
+    );
+    if (submitted.outcome !== 'created') throw new Error('submit failed');
+    try {
+      await expect(
+        target.invokeTool(
+          'agent.plan',
+          {
+            steps: [
+              { text: 'research', status: 'in_progress' },
+              { text: 'write', status: 'in_progress' }
+            ]
+          },
+          submitted.run
+        )
+      ).rejects.toThrow('one in_progress');
+    } finally {
+      await target.close();
+    }
+  });
+
   it('does not make a new request complete an unfinished historical plan', async () => {
     const ledger = new InMemoryRunStore();
     vi.spyOn(ledger, 'revalidateSessionRun').mockResolvedValue({ ok: true });

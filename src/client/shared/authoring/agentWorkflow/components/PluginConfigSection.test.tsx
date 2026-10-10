@@ -2,9 +2,18 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App as AntApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentPluginView, TenantSkillView } from '@tlaic/shared/api';
+import { agentLifecycleApi, type AgentPluginView, type TenantSkillView } from '@tlaic/shared/api';
 import { createInitialAgentSpec } from '../model/agentDraftFactory';
-import { PluginConfigSection, type PluginConfigSectionProps } from './PluginConfigSection';
+import {
+  PluginConfigSection,
+  applyPluginSelection,
+  type PluginConfigSectionProps
+} from './PluginConfigSection';
+
+vi.mock('@tlaic/shared/api', async (original) => {
+  const actual = await original<typeof import('@tlaic/shared/api')>();
+  return { ...actual, agentLifecycleApi: { ...actual.agentLifecycleApi, listMcpTools: vi.fn() } };
+});
 
 const hookState = vi.hoisted(() => ({
   bindWorkflow: vi.fn(),
@@ -46,20 +55,21 @@ const memoryOperations = [
 ];
 
 const memoryPlugin: AgentPluginView = {
-  installationHandle: 'platform-tl-memory',
-  packageKey: 'tl-memory',
+  cordisIdentity: 'cordis:bundled:keeco-memory',
+  installationHandle: 'platform-keeco-memory',
+  packageKey: 'keeco-memory',
   packageVersion: '1.0.0',
   displayName: '记忆（KeeCoMem）',
   description: '提供会话记忆写入与长期上下文召回',
   projectionDigest: `sha256:${'1'.repeat(64)}`,
   policyReceiptDigest: `sha256:${'3'.repeat(64)}`,
   componentKey: 'memory',
-  componentKind: 'mcp_server',
+  componentKind: 'builtin',
   pluginKey: 'memory',
   definitionRevisionDigest: `sha256:${'2'.repeat(64)}`,
   interfaceSchemaDigest: `sha256:${'4'.repeat(64)}`,
   operations: memoryOperations,
-  protocol: 'mcp'
+  protocol: 'builtin'
 };
 
 const memoryWriterPlugin: AgentPluginView = {
@@ -72,6 +82,7 @@ const memoryWriterPlugin: AgentPluginView = {
 };
 
 const tenantPlugin: AgentPluginView = {
+  cordisIdentity: 'cordis:test:weather',
   installationHandle: 'tenant-weather',
   packageKey: 'weather-suite',
   packageVersion: '2.3.0',
@@ -80,12 +91,12 @@ const tenantPlugin: AgentPluginView = {
   projectionDigest: `sha256:${'5'.repeat(64)}`,
   policyReceiptDigest: `sha256:${'6'.repeat(64)}`,
   componentKey: 'weather',
-  componentKind: 'mcp_server',
+  componentKind: 'builtin',
   pluginKey: 'weather',
   definitionRevisionDigest: `sha256:${'7'.repeat(64)}`,
   interfaceSchemaDigest: `sha256:${'8'.repeat(64)}`,
   operations: ['lookup'],
-  protocol: 'mcp'
+  protocol: 'builtin'
 };
 
 const unsupportedHTTPPlugin: AgentPluginView = {
@@ -98,6 +109,7 @@ const unsupportedHTTPPlugin: AgentPluginView = {
 };
 
 const officePlugin: AgentPluginView = {
+  cordisIdentity: 'cordis:bundled:office',
   ...tenantPlugin,
   installationHandle: 'office-installation',
   packageKey: 'keeco-office',
@@ -136,6 +148,7 @@ const spec = createInitialAgentSpec({
 });
 
 beforeEach(() => {
+  vi.mocked(agentLifecycleApi.listMcpTools).mockResolvedValue([]);
   hookState.bindWorkflow.mockReset();
   hookState.bindWorkflow.mockResolvedValue({});
   hookState.createWorkflow.mockReset();
@@ -175,7 +188,10 @@ function renderSection(
   onChange = vi.fn(),
   skills: TenantSkillView[] = [],
   workflow?: { currentAgentId?: string; boundWorkflowId?: string },
-  extra?: Pick<PluginConfigSectionProps, 'hideHeader' | 'hideWorkflow' | 'renderVariableRows'>,
+  extra?: Pick<
+    PluginConfigSectionProps,
+    'hideHeader' | 'hideWorkflow' | 'renderVariableRows' | 'simple'
+  >,
   plugins: AgentPluginView[] = [tenantPlugin, memoryPlugin]
 ) {
   render(
@@ -189,6 +205,7 @@ function renderSection(
           boundWorkflowId={workflow?.boundWorkflowId}
           plugins={plugins}
           skills={skills}
+          simple={extra?.simple}
           hideHeader={extra?.hideHeader}
           hideWorkflow={extra?.hideWorkflow}
           renderVariableRows={extra?.renderVariableRows}
@@ -228,7 +245,7 @@ describe('PluginConfigSection', () => {
     expect(screen.getByRole('button', { name: '配置插件' }).hasAttribute('disabled')).toBe(false);
   });
 
-  it('does not read a cached workflow envelope as an array before the picker opens', () => {
+  it('loads a bound workflow name without assuming cached response shape', () => {
     hookState.workflowsData = {
       data: [{ id: 'workflow-1', name: '报销工作流', version: 1 }]
     };
@@ -240,7 +257,7 @@ describe('PluginConfigSection', () => {
 
     expect(screen.getByText('workflow-1')).toBeTruthy();
     expect(
-      hookState.workflowsOptions.mock.calls.every(([options]) => options?.enabled === false)
+      hookState.workflowsOptions.mock.calls.some(([options]) => options?.enabled === true)
     ).toBe(true);
   });
 
@@ -250,6 +267,16 @@ describe('PluginConfigSection', () => {
     fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
     expect(screen.getByText('天气查询')).toBeTruthy();
     expect(screen.getByText('记忆（KeeCoMem）')).toBeTruthy();
+  });
+
+  it('does not advertise protocol records as Cordis plugins', () => {
+    renderSection(vi.fn(), [], undefined, undefined, [
+      officePlugin,
+      { ...tenantPlugin, cordisIdentity: undefined }
+    ]);
+    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
+    expect(screen.getByText('KeeCo Office')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /天气查询/ })).toBeNull();
   });
 
   it('hides HTTP toolsets until a governed executor is available', () => {
@@ -323,7 +350,7 @@ describe('PluginConfigSection', () => {
             revisionDigest: memoryPlugin.definitionRevisionDigest
           },
           {
-            id: 'platform-tl-memory',
+            id: 'platform-keeco-memory',
             kind: 'plugin',
             revisionDigest: memoryPlugin.projectionDigest
           }
@@ -481,5 +508,78 @@ describe('PluginConfigSection', () => {
         ])
       })
     );
+  });
+});
+
+describe('plugin binding revision safety', () => {
+  const resource = {
+    projectId: 'tenant-weather:weather',
+    dependencyId: 'weather',
+    name: '天气查询',
+    description: '',
+    operations: ['lookup', 'write'],
+    available: true,
+    revisionDigest: tenantPlugin.definitionRevisionDigest,
+    plugin: tenantPlugin
+  };
+  it('retains unavailable existing bindings when adding another tool', () => {
+    const current = structuredClone(spec);
+    current.pluginBindings = [
+      { id: 'plugin-missing', pluginDependencyId: 'missing', operations: ['read'] }
+    ];
+    current.dependencyRequirements.push({
+      id: 'missing',
+      kind: 'plugin',
+      revisionDigest: 'sha256:' + 'e'.repeat(64)
+    });
+    const next = applyPluginSelection(current, 'plugin', ['missing', 'weather'], [resource]);
+    expect(next.pluginBindings).toContainEqual(current.pluginBindings[0]);
+    expect(next.dependencyRequirements).toContainEqual(current.dependencyRequirements.at(-1));
+  });
+  it('repins explicitly without unbinding or broadening operations', () => {
+    const current = structuredClone(spec);
+    current.pluginBindings = [
+      { id: 'plugin-weather', pluginDependencyId: 'weather', operations: ['lookup'] }
+    ];
+    current.dependencyRequirements.push({
+      id: 'weather',
+      kind: 'plugin',
+      revisionDigest: 'sha256:' + 'e'.repeat(64)
+    });
+    expect(
+      applyPluginSelection(current, 'plugin', ['weather'], [resource]).dependencyRequirements
+    ).toEqual(current.dependencyRequirements);
+    const updated = applyPluginSelection(current, 'plugin', ['weather'], [resource], ['weather']);
+    expect(updated.pluginBindings).toEqual(current.pluginBindings);
+    expect(updated.dependencyRequirements).toContainEqual({
+      id: 'weather',
+      kind: 'plugin',
+      revisionDigest: resource.revisionDigest
+    });
+  });
+  it('keeps basic tool selection without version controls in the simple studio', () => {
+    renderSection(vi.fn(), [], undefined, { simple: true }, [tenantPlugin]);
+    fireEvent.click(screen.getByRole('button', { name: '选择已安装插件' }));
+    expect(screen.getByRole('button', { name: /天气查询/ })).toBeTruthy();
+    expect(screen.queryByText(/更新至当前安装版本|固定版本/)).toBeNull();
+  });
+  it('keeps authorized MCP tools separate from Cordis plugins and searchable', async () => {
+    vi.mocked(agentLifecycleApi.listMcpTools).mockResolvedValue([
+      { ...tenantPlugin, cordisIdentity: undefined, protocol: 'mcp', componentKind: 'mcp_server' }
+    ]);
+    const onChange = renderSection(vi.fn(), [], undefined, undefined, [tenantPlugin, officePlugin]);
+    fireEvent.click(screen.getByRole('button', { name: '选择 MCP' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: /天气查询/ })).toBeTruthy());
+    expect(screen.queryByRole('button', { name: /KeeCo Office/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /天气查询/ }));
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pluginBindings: expect.arrayContaining([
+          expect.objectContaining({ id: 'mcp-weather', operations: ['lookup'] })
+        ])
+      })
+    );
+    fireEvent.change(screen.getByLabelText('搜索可绑定能力'), { target: { value: '不存在' } });
+    expect(screen.getByText('没有匹配的能力')).toBeTruthy();
   });
 });

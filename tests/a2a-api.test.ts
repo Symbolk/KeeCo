@@ -68,6 +68,7 @@ import {
   defineA2AProductionPlugin,
   defineSecretsBoxPeerCredentials,
   deploymentA2AAuthorization,
+  installedAgentCardSource,
   scopeAwarePeerCredentials
 } from '../apps/api/src/a2a.js';
 
@@ -102,6 +103,7 @@ const COOKIE_NAME = 'a2a_test_session';
 const SPEC = {
   apiVersion: 'agent.tlaic.io/v1alpha1',
   kind: 'Agent',
+  protocolPolicy: { a2a: true },
   metadata: { key: 'support-bot', name: 'Support Bot', description: 'Production chain probe' },
   instructions: { system: 'You help users.' },
   graph: { nodes: [], controlEdges: [] },
@@ -355,7 +357,7 @@ interface ProductionHarness {
 }
 
 async function startProductionHarness(
-  options: { modelDelayMs?: number } = {}
+  options: { modelDelayMs?: number; a2a?: boolean } = {}
 ): Promise<ProductionHarness> {
   // 1. REAL identity: users + sessions of this deployment's tenant, plus the
   //    REAL service-account domain (identity C1) machine callers resolve to.
@@ -410,7 +412,7 @@ async function startProductionHarness(
     tenantId: SCOPE.tenantId,
     name: 'Support Bot',
     actor: 'author-1',
-    spec: SPEC
+    spec: { ...SPEC, protocolPolicy: { a2a: options.a2a ?? true } }
   });
   const { candidate } = await lifecycle.createCandidate({
     tenantId: SCOPE.tenantId,
@@ -1244,6 +1246,35 @@ describe('P25b round-3 machine credentials: REAL service chain over http-api-key
           })
         ).status
       ).toBe(200);
+    } finally {
+      await h.close();
+    }
+  });
+
+  it('hides an installed agent and refuses direct invocation when A2A is disabled', async () => {
+    const h = await startProductionHarness({ a2a: false });
+    try {
+      const authorization = deploymentA2AAuthorization({
+        identity: h.identity,
+        peerApprovals: h.peerApprovals,
+        lifecycle: h.lifecycle,
+        scope: SCOPE,
+        cookieName: COOKIE_NAME,
+        trustedOrigins: [new URL(h.base).origin]
+      });
+      const principal: A2ATransportPrincipal = {
+        kind: 'user',
+        id: 'author-1',
+        ...SCOPE,
+        authenticatedBy: 'http-session'
+      };
+      for (const kind of ['read-card', 'submit'] as const) {
+        expect(
+          await authorization.authorize(principal, { kind, agentKey: h.agentId })
+        ).toMatchObject({ allowed: false, code: 'agent-a2a-disabled' });
+      }
+      const source = installedAgentCardSource({ lifecycle: h.lifecycle, scope: SCOPE });
+      expect(await source.listPublishedAgents(principal)).toEqual([]);
     } finally {
       await h.close();
     }

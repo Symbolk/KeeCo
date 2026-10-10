@@ -34,6 +34,7 @@ import {
 } from './sessionApi';
 import {
   initialSessionViewState,
+  isSessionFactEvent,
   sessionViewReducer,
   type SessionViewState
 } from './sessionReducer';
@@ -53,6 +54,7 @@ export interface SessionSubmitInput {
   plugins?: SessionPluginSelection[];
   modelId?: string;
   agentId?: string;
+  agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
   knowledgeBaseIds?: string[];
   documentReferences?: SessionDocumentReference[];
   resourceReferences?: { resourceId: string; versionRef: string }[];
@@ -105,7 +107,12 @@ export interface UseSessionViewResult {
   showForkOrigin: boolean;
 }
 
-export function useSessionView(sessionId: string | null): UseSessionViewResult {
+export function useSessionView(
+  sessionId: string | null,
+  embedded?: { scope: string; onCreated: (id: string) => void }
+): UseSessionViewResult {
+  const embeddedRef = useRef(embedded);
+  embeddedRef.current = embedded;
   const [state, dispatch] = useReducer(sessionViewReducer, initialSessionViewState);
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -164,7 +171,11 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
           ...envelope,
           page: {
             ...envelope.page,
-            events: envelope.page.events.filter((event) => Number(event.seq) > through)
+            // Items and session facts are read independently. A reply snapshot
+            // can include settlement before liveRun has been refreshed.
+            events: envelope.page.events.filter(
+              (event) => isSessionFactEvent(event.type) || Number(event.seq) > through
+            )
           }
         }
       });
@@ -603,7 +614,13 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
       if (inflight.current) return { ok: false, error: '上一次发送仍在进行，请稍候。' };
       inflight.current = true;
       setSubmitting(true);
-      const scope = sessionId ? `session:${sessionId}` : 'new';
+      const projectId =
+        !sessionId && !embeddedRef.current
+          ? new URLSearchParams(location.search).get('project')
+          : null;
+      const scope = sessionId
+        ? `session:${sessionId}`
+        : (embeddedRef.current?.scope ?? (projectId ? `project:${projectId}` : 'new'));
       const key = userId ? `${userId}:${scope}` : '';
       try {
         const liveRun = state.liveRun as { runId?: string } | null;
@@ -615,8 +632,10 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
           plugins: input.plugins ?? [],
           kind,
           ...(sessionId ? { sessionId } : {}),
+          ...(projectId ? { projectId } : {}),
           ...(input.modelId ? { modelId: input.modelId } : {}),
           ...(input.agentId ? { agentId: input.agentId } : {}),
+          ...(input.agentDebug ? { agentDebug: input.agentDebug } : {}),
           ...(input.knowledgeBaseIds?.length ? { knowledgeBaseIds: input.knowledgeBaseIds } : {}),
           ...(input.skills?.length ? { skills: input.skills } : {}),
           ...(input.documentReferences?.length
@@ -635,6 +654,10 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
             : {})
         });
         if (!sessionId) {
+          if (embeddedRef.current) {
+            embeddedRef.current.onCreated(result.sessionId);
+            return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
+          }
           seedSessionPreferences(
             userId,
             result.sessionId,
@@ -647,7 +670,11 @@ export function useSessionView(sessionId: string | null): UseSessionViewResult {
             },
             input.skills ?? []
           );
-          navigate(`/session/${result.sessionId}${location.search}`, { replace: true });
+          const query = new URLSearchParams(location.search);
+          query.delete('project');
+          navigate(`/session/${result.sessionId}${query.size ? '?' + query.toString() : ''}`, {
+            replace: true
+          });
           return { ok: true, sessionId: result.sessionId, disposition: result.disposition };
         }
         // Same session: the tail delivers the facts; refresh the page so

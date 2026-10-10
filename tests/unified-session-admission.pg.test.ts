@@ -649,3 +649,24 @@ describePg('queued input edits', () => {
     ).toMatchObject({ outcome: 'control_revision_conflict' });
   });
 });
+
+describePg('atomic debug admission capacity (PostgreSQL)', () => {
+  it('serializes concurrent tabs before run creation and preserves replay and normal capacity', async () => {
+    const c = await ctx();
+    const tokens = await Promise.all(Array.from({ length: 6 }, () => newToken(c)));
+    const debugActor = { ...actor, authorityCeiling: { ...actor.authorityCeiling as object,
+      executionBinding: { agentDebug: { agentId: newEntityId() } } } };
+    const inputs = tokens.map((token) => acceptInput(token, { actor: debugActor, debugRunLimit: 1 }));
+    const outcomes = await Promise.all(inputs.map((input) => c.admission.accept(input)));
+    const winner = outcomes.findIndex((result) => result.outcome === 'accepted');
+    expect(outcomes.filter((result) => result.outcome === 'accepted')).toHaveLength(1);
+    expect(outcomes.filter((result) => result.outcome === 'debug_quota_exceeded')).toHaveLength(5);
+    expect((await c.admission.accept(inputs[winner]!)).outcome).toBe('replay');
+    const losers = inputs.filter((_, index) => index !== winner);
+    expect((await c.admission.accept({ ...losers[0]!, actor })).outcome).toBe('accepted');
+    const accepted = outcomes[winner]!;
+    if (accepted.outcome !== 'accepted') throw Error('accepted result expected');
+    await c.admission.markInputEvidence(scope, accepted.sessionId, accepted.inputId, 'rejected', {}, new Date());
+    expect((await c.admission.accept(losers[1]!)).outcome).toBe('accepted');
+  });
+});

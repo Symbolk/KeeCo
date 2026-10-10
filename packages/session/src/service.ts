@@ -1,4 +1,10 @@
-import type { SessionPluginSelection, RunSubmit, SessionDocumentReference } from '@keeco/contracts';
+import { debugAgentOf } from './admission.js';
+import type {
+  SessionPluginSelection,
+  SessionConnectorSelection,
+  RunSubmit,
+  SessionDocumentReference
+} from '@keeco/contracts';
 import { createHash } from 'node:crypto';
 import type {
   AcceptSubmissionResult,
@@ -30,10 +36,15 @@ export interface SessionExecutionPort {
     prompt: string;
     actor: SessionActorRef;
     plugins: readonly SessionPluginSelection[];
+    /** T6 connector selections: the submitter's own authorized external-service
+     *  accounts; the port re-validates each authorization live and seals only
+     *  the reference facts (credentials never ride this input). */
+    connectors?: readonly SessionConnectorSelection[];
     /** Explicit fixed skill revisions; the execution port re-verifies and seals them. */
     skills?: readonly { skillId: string; revisionId: string }[];
     modelId?: string;
     agentId?: string;
+    agentDebug?: import('@keeco/contracts').AgentSessionDebugReference;
     /** G1: validate a multi-agent selection up front (each entry resolved for
      *  real, honest refusal otherwise). Nothing here binds the MAINLINE run —
      *  each entry becomes a delegation child with its own binding. */
@@ -53,6 +64,7 @@ export interface SessionExecutionPort {
     | {
         ok: true;
         executionBinding?: unknown;
+        debugRunLimit?: number;
         historyFromInputSeq?: number;
         executionOptions?: SessionExecutionOptions;
         referenceContext?: unknown;
@@ -143,6 +155,7 @@ export interface SessionServiceOptions {
 export type SubmitBody = {
   submissionToken: string;
   sessionId?: string | undefined;
+  projectId?: string | undefined;
   kind: 'advance' | 'steer' | 'queue' | 'context';
   targetRunId?: string | undefined;
   expectedControlRevision?: number | undefined;
@@ -150,9 +163,11 @@ export type SubmitBody = {
   content?: unknown | undefined;
   attachmentVersionIds?: string[] | undefined;
   plugins?: SessionPluginSelection[] | undefined;
+  connectors?: SessionConnectorSelection[] | undefined;
   skills?: { skillId: string; revisionId: string }[] | undefined;
   modelId?: string | undefined;
   agentId?: string | undefined;
+  agentDebug?: import('@keeco/contracts').AgentSessionDebugReference | undefined;
   /** G1: multi-agent selection — one delegation child per entry under this
    *  input's mainline run; per-agent execution options ride the child. */
   agents?:
@@ -312,6 +327,7 @@ export class SessionService {
         body.agentId ||
         body.agents?.length ||
         body.plugins?.length ||
+        body.connectors?.length ||
         body.skills?.length ||
         body.knowledgeBaseIds?.length ||
         body.resourceReferences?.length ||
@@ -342,15 +358,18 @@ export class SessionService {
     const payloadDigest = digestOf({
       token: body.submissionToken,
       sessionId: body.sessionId ?? null,
+      ...(body.projectId ? { projectId: body.projectId } : {}),
       kind: body.kind,
       targetRunId: body.targetRunId ?? null,
       expectedControlRevision: body.expectedControlRevision ?? null,
       content: body.content ?? body.text ?? null,
       attachmentVersionIds: body.attachmentVersionIds ?? [],
       plugins: body.plugins ?? [],
+      connectors: body.connectors ?? [],
       skills: body.skills ?? [],
       modelId: body.modelId ?? null,
       agentId: body.agentId ?? null,
+      ...(body.agentDebug ? { agentDebug: body.agentDebug } : {}),
       agents: body.agents ?? null,
       knowledgeBaseIds: body.knowledgeBaseIds ?? [],
       resourceReferences: body.resourceReferences ?? [],
@@ -366,6 +385,7 @@ export class SessionService {
       actor.id,
       body.submissionToken
     );
+    let debugRunLimit: number | undefined;
     let acceptedActor: SessionActorRef = {
       ...actor,
       authorityCeiling: {
@@ -386,11 +406,13 @@ export class SessionService {
         actor: acceptedActor,
         ...(continuationRunId ? { continuationRunId } : {}),
         plugins: body.plugins ?? [],
+        ...(body.connectors?.length ? { connectors: body.connectors } : {}),
         ...(body.skills?.length ? { skills: body.skills } : {}),
         ...(body.sessionId ? { sessionId: body.sessionId } : {}),
         ...(body.executionOptions ? { executionOptions: body.executionOptions } : {}),
         ...(body.modelId ? { modelId: body.modelId } : {}),
         ...(body.agentId ? { agentId: body.agentId } : {}),
+        ...(body.agentDebug ? { agentDebug: body.agentDebug } : {}),
         ...(body.agents?.length ? { agents: body.agents.map(({ agentId }) => ({ agentId })) } : {}),
         ...(body.knowledgeBaseIds?.length ? { knowledgeBaseIds: body.knowledgeBaseIds } : {}),
         ...(body.documentReferences?.length ? { documentReferences: body.documentReferences } : {}),
@@ -459,11 +481,17 @@ export class SessionService {
             ? 'continuation_authorization_unavailable'
             : preflight.reason === 'steer_not_supported'
               ? 'steer_not_supported'
-              : 'model_admission_refused',
+              : preflight.reason === 'debug_quota_exceeded'
+                ? 'debug_quota_exceeded'
+                : 'model_admission_refused',
           status: continuationRefused ? 403 : 422,
-          message: preflight.reason
+          message:
+            preflight.reason === 'debug_quota_exceeded'
+              ? '调试任务并发已达上限，请等待正在运行的调试完成或稍后重试。'
+              : preflight.reason
         };
       }
+      debugRunLimit = preflight.debugRunLimit;
       acceptedActor = {
         ...acceptedActor,
         authorityCeiling: {
@@ -497,9 +525,11 @@ export class SessionService {
       tenantId: scope.tenantId,
       workspaceId: scope.workspaceId,
       actor: acceptedActor,
+      ...(debugRunLimit === undefined ? {} : { debugRunLimit }),
       submissionToken: body.submissionToken,
       payloadDigest,
       ...(body.sessionId === undefined ? {} : { sessionId: body.sessionId }),
+      ...(body.projectId ? { projectId: body.projectId } : {}),
       kind: body.kind,
       ...(body.targetRunId === undefined ? {} : { targetRunId: body.targetRunId }),
       ...(body.expectedControlRevision === undefined
@@ -513,12 +543,13 @@ export class SessionService {
     });
     const mapped = this.mapAccept(accepted);
     if (!mapped.ok || accepted.outcome === 'replay') return mapped;
-    this.onInputAccepted?.(scope, mapped.sessionId, {
-      inputId: mapped.inputId,
-      inputSeq: mapped.inputSeq,
-      actor: acceptedActor,
-      text: prompt
-    });
+    if (!debugAgentOf(acceptedActor.authorityCeiling))
+      this.onInputAccepted?.(scope, mapped.sessionId, {
+        inputId: mapped.inputId,
+        inputSeq: mapped.inputSeq,
+        actor: acceptedActor,
+        text: prompt
+      });
 
     // Delivery happens AFTER the durable accept: submit the run intent and
     // bind it as the session's mainline run.
@@ -893,6 +924,8 @@ export class SessionService {
   // ---- Helpers -------------------------------------------------------------------------
 
   private mapAccept(accepted: AcceptSubmissionResult): ServiceSubmitResult {
+    if (accepted.outcome === 'debug_quota_exceeded')
+      return { ok: false, code: 'debug_quota_exceeded', status: 429, message: '调试任务并发已达上限，请等待正在运行的调试完成。' };
     if (accepted.outcome === 'execution_service_conflict')
       return {
         ok: false,

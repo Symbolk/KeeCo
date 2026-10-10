@@ -28,7 +28,12 @@ interface PublishAgentModalProps {
   memoryEnabled: boolean;
   sandboxEnabled: boolean;
   onClose: () => void;
-  onUsePublished?: (releaseId: string) => Promise<void>;
+  /**
+   * T7 用于会话: activates the caller's OWN private use configuration — a
+   * separate `audience:'personal'` release plus the installation pin. It is
+   * NOT an install of the store release this modal just created.
+   */
+  onUsePersonal?: () => Promise<void>;
   onPublish: (input: {
     releaseNotes: string;
     onProgress: (progress: AgentPublishProgress) => void;
@@ -42,14 +47,13 @@ export function PublishAgentModal({
   sandboxEnabled,
   onClose,
   onPublish,
-  onUsePublished
+  onUsePersonal
 }: PublishAgentModalProps) {
   const screens = Grid.useBreakpoint();
   const [form] = Form.useForm<PublishAgentFormValues>();
   const [progress, setProgress] = useState<AgentPublishProgress>();
   const [error, setError] = useState<string>();
   const [published, setPublished] = useState(false);
-  const [releaseId, setReleaseId] = useState<string>();
   const [opening, setOpening] = useState(false);
   const publishing = Boolean(progress) && !published;
 
@@ -59,7 +63,6 @@ export function PublishAgentModal({
     setProgress(undefined);
     setError(undefined);
     setPublished(false);
-    setReleaseId(undefined);
   }, [form, open]);
 
   async function publish() {
@@ -67,17 +70,10 @@ export function PublishAgentModal({
     setError(undefined);
     setProgress({ stage: 'saving', title: '正在保存当前配置' });
     try {
-      const release = await onPublish({
+      await onPublish({
         releaseNotes: values.releaseNotes?.trim() ?? '',
         onProgress: setProgress
       });
-      if (
-        release &&
-        typeof release === 'object' &&
-        'id' in release &&
-        typeof release.id === 'string'
-      )
-        setReleaseId(release.id);
       setPublished(true);
       setProgress(undefined);
     } catch (publishError) {
@@ -120,10 +116,10 @@ export function PublishAgentModal({
         <Result
           status="success"
           title="发布完成"
-          subTitle="已创建经过验证的正式版本。成员可见范围仍保持原设置。"
+          subTitle="已创建经过验证的正式版本；商店可见范围仍保持原设置。"
           extra={
             <>
-              {onUsePublished && releaseId ? (
+              {onUsePersonal ? (
                 <Button
                   type="primary"
                   loading={opening}
@@ -133,9 +129,11 @@ export function PublishAgentModal({
                     setOpening(true);
                     setError(undefined);
                     try {
-                      await onUsePublished(releaseId);
+                      await onUsePersonal();
                     } catch {
-                      setError('版本已发布，但暂时无法用于会话，请重试。');
+                      setError(
+                        '暂时无法设置自己的使用配置，请重试。已发布版本与可见范围不受影响。'
+                      );
                     } finally {
                       setOpening(false);
                     }

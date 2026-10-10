@@ -136,7 +136,7 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
             已安装插件
           </Title>
           <Paragraph type="secondary">
-            查看团队的 Cordis 插件装配。执行工具还需智能体发布和授权。
+            查看团队的 插件装配。执行工具还需智能体发布和授权。
           </Paragraph>
         </div>
         <Button
@@ -365,7 +365,7 @@ function InstalledPluginCard({
           }
         />
         {plugin.managedBy === 'composition' ? (
-          <Text type="secondary">由 Cordis 运行组合管理</Text>
+          <Text type="secondary">由运行组合管理</Text>
         ) : hasActiveLease ? (
           <Popconfirm
             title="撤销插件激活？"

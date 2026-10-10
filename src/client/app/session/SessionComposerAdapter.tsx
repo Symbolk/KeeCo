@@ -20,6 +20,7 @@ import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker'
 
 import SubmissionRecovery from './SubmissionRecovery';
 import SessionStart from './SessionStart';
+import SessionComposerInput from './SessionComposerInput';
 import { scenarioPluginSelections, type OfficeScenario } from './officeScenarios';
 import { SessionResourceName } from './SessionResourceName';
 import { SessionAttachmentPreview } from './SessionAttachment';
@@ -59,15 +60,14 @@ import {
   useSelfExecutionModels,
   useSelfSkills
 } from '@tlaic/shared/hooks';
-import { getAgentAttachment, uploadAgentAttachment, selectedRuntimeMode } from '@tlaic/shared/api';
+import { selectedRuntimeMode } from '@tlaic/shared/api';
 import {
-  AgentInputComposer,
   type AgentInputComposerAgent,
-  type AgentInputComposerAttachment,
   type AgentInputComposerCapabilityGroup
 } from '@tlaic/shared/ui';
-import type { SessionAttachmentRef, SessionPluginSelection } from './types';
+import type { SessionPluginSelection } from './types';
 import type { UseSessionViewResult } from './useSessionView';
+import { useSessionAttachments } from './useSessionAttachments';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
 
 interface SessionComposerAdapterProps {
@@ -94,8 +94,6 @@ interface SessionComposerAdapterProps {
   /** Waiting approvals/questions, joined to the top edge of the input box. */
   attachedTop?: ReactNode;
 }
-
-let localSequence = 0;
 
 const toolEffectLabels: Record<ExecutionPluginEffect, string> = {
   read: '只读',
@@ -140,7 +138,6 @@ export default function SessionComposerAdapter({
     applySessionRecoveryDraft(userId, scope, session.state.session?.recovery)
   );
   const [value, setValue] = useState('');
-  const [attachments, setAttachments] = useState<AgentInputComposerAttachment[]>([]);
   const [previewAttachment, setPreviewAttachment] = useState<AgentAttachmentView>();
   // Capability selections load once per (user, scope) and persist as one
   // draft — refresh recovery for everything admission re-verifies anyway.
@@ -151,12 +148,27 @@ export default function SessionComposerAdapter({
       : {})
   }));
   const [capabilitiesScope, setCapabilitiesScope] = useState(operationScope);
-  // Attachment refs restore asynchronously (server views re-fetched below).
-  // Until that restore settles for THIS scope, the in-memory attachment list
-  // is NOT authoritative — persisting it would drop stored refs (data loss on
-  // every reload) before the restore effect ever read them. State, not a ref:
-  // the settle flip re-runs the save effect so the restored draft converges.
-  const [attachmentRestoreSettled, setAttachmentRestoreSettled] = useState(false);
+  // T8 统一附件组件: the shared upload/restore machine (also the agent debug
+  // conversation's). Refs restore asynchronously (server views re-fetched in
+  // the hook); until that restore settles for THIS scope the in-memory list
+  // is NOT authoritative — persisting it would drop stored refs. State inside
+  // the hook: the settle flip re-runs the save effect below so the restored
+  // draft converges.
+  const attachmentsApi = useSessionAttachments({
+    scope,
+    userId,
+    scopeKey: operationScope,
+    restoreRefs: () =>
+      recoveryApplied && session.state.session?.recovery
+        ? session.state.session.recovery.draft.attachmentVersionIds.map((fileId) => ({
+            fileId,
+            name: '正在恢复附件',
+            mimeType: 'application/octet-stream',
+            sizeBytes: 0
+          }))
+        : loadSessionAttachmentRefs(userId, scope)
+  });
+  const { attachments, restoreSettled: attachmentRestoreSettled } = attachmentsApi;
   const [modelId, setModelId] = useState(initialCapabilities.modelId);
   const [knowledgeBaseIds, setKnowledgeBaseIds] = useState<string[]>(
     initialCapabilities.knowledgeBaseIds
@@ -299,7 +311,7 @@ export default function SessionComposerAdapter({
         ? session.state.session.recovery.draft.text
         : loadSessionDraft(userIdRef.current, scope)
     );
-    setAttachments([]);
+    // Attachment state resets inside the shared hook's restore effect.
     setPreviewAttachment(undefined);
     const restored = loadSessionCapabilities(userId, scope);
     if (recoveryApplied)
@@ -378,101 +390,7 @@ export default function SessionComposerAdapter({
     composerInput.current?.focus();
   }, [prefill, persist, setSelectedSkills]);
 
-  const handleFiles = useCallback(async (files: File[]) => {
-    const uploadScope = activeScope.current;
-    for (const file of files) {
-      if (activeScope.current !== uploadScope) return;
-      localSequence += 1;
-      const localId = `sess-attachment-${localSequence}`;
-      setAttachments((current) => [
-        ...current,
-        {
-          localId,
-          name: file.name,
-          mediaType: file.type || 'application/octet-stream',
-          sizeBytes: file.size,
-          state: 'uploading'
-        }
-      ]);
-      try {
-        const uploaded = await uploadAgentAttachment(file);
-        if (activeScope.current !== uploadScope) return;
-        // Persist the server-issued identity as soon as upload succeeds.
-        // Parsing may outlive a reload; pending files still cannot be sent.
-        setAttachments((current) =>
-          current.map((item) =>
-            item.localId === localId ? { ...item, attachment: uploaded } : item
-          )
-        );
-        let view = uploaded;
-        // Text parsing may still be running — settle before enabling send.
-        for (let attempt = 0; view.status === 'pending' && attempt < 12; attempt += 1) {
-          await new Promise((resolve) => window.setTimeout(resolve, 1500));
-          view = await getAgentAttachment(uploaded.id);
-        }
-        if (activeScope.current !== uploadScope) return;
-        setAttachments((current) =>
-          current.map((item) =>
-            item.localId === localId
-              ? {
-                  ...item,
-                  state: view.status === 'ready' ? 'ready' : 'error',
-                  attachment: view,
-                  error:
-                    view.status === 'ready'
-                      ? undefined
-                      : view.status === 'failed'
-                        ? '附件解析失败'
-                        : '附件尚未解析完成，请稍后重试'
-                }
-              : item
-          )
-        );
-      } catch {
-        if (activeScope.current !== uploadScope) return;
-        setAttachments((current) =>
-          current.map((item) =>
-            item.localId === localId ? { ...item, state: 'error', error: '上传失败' } : item
-          )
-        );
-      }
-    }
-  }, []);
-
-  const removeAttachment = useCallback((localId: string) => {
-    setAttachments((current) => current.filter((item) => item.localId !== localId));
-  }, []);
-
-  const submitRefs = useMemo(
-    (): SessionAttachmentRef[] =>
-      attachments
-        .filter(
-          (item) => item.state === 'ready' && item.attachment && item.attachment.status !== 'failed'
-        )
-        .map((item) => ({
-          fileId: item.attachment!.id,
-          name: item.attachment!.name,
-          mimeType: item.attachment!.mediaType,
-          sizeBytes: item.attachment!.sizeBytes
-        })),
-    [attachments]
-  );
-  const uploadedRefs = useMemo(
-    (): SessionAttachmentRef[] =>
-      attachments.flatMap((item) =>
-        item.attachment
-          ? [
-              {
-                fileId: item.attachment.id,
-                name: item.attachment.name,
-                mimeType: item.attachment.mediaType,
-                sizeBytes: item.attachment.sizeBytes
-              }
-            ]
-          : []
-      ),
-    [attachments]
-  );
+  const { handleFiles, removeAttachment, removeMany, submitRefs, uploadedRefs } = attachmentsApi;
 
   const [selectedPlugins, setSelectedPlugins] = useState<SessionPluginSelection[]>(
     initialCapabilities.plugins
@@ -806,76 +724,6 @@ export default function SessionComposerAdapter({
     if (!attachmentRestoreSettled) return;
     saveSessionAttachmentRefs(userIdRef.current, scope, uploadedRefs);
   }, [capabilitiesScope, operationScope, scope, uploadedRefs, attachmentRestoreSettled]);
-  useEffect(() => {
-    const restoreScope = operationScope;
-    setAttachmentRestoreSettled(false);
-    const refs =
-      recoveryApplied && session.state.session?.recovery
-        ? session.state.session.recovery.draft.attachmentVersionIds.map((fileId) => ({
-            fileId,
-            name: '正在恢复附件',
-            mimeType: 'application/octet-stream',
-            sizeBytes: 0
-          }))
-        : loadSessionAttachmentRefs(userId, scope);
-    if (!refs.length) {
-      setAttachmentRestoreSettled(true);
-      return;
-    }
-    const placeholders = refs.map((ref) => {
-      localSequence += 1;
-      return {
-        localId: `sess-attachment-${localSequence}`,
-        name: ref.name,
-        mediaType: ref.mimeType,
-        sizeBytes: ref.sizeBytes,
-        state: 'uploading' as const
-      };
-    });
-    setAttachments(placeholders);
-    void (async () => {
-      for (let index = 0; index < refs.length; index += 1) {
-        const ref = refs[index]!;
-        const placeholder = placeholders[index]!;
-        try {
-          let view = await getAgentAttachment(ref.fileId);
-          for (let attempt = 0; view.status === 'pending' && attempt < 12; attempt += 1) {
-            await new Promise((resolve) => window.setTimeout(resolve, 1500));
-            view = await getAgentAttachment(ref.fileId);
-          }
-          if (activeScope.current !== restoreScope) return;
-          setAttachments((current) =>
-            current.map((item) =>
-              item.localId === placeholder.localId
-                ? {
-                    ...item,
-                    state: view.status === 'ready' ? 'ready' : 'error',
-                    attachment: view,
-                    name: view.name,
-                    mediaType: view.mediaType,
-                    sizeBytes: view.sizeBytes,
-                    error:
-                      view.status === 'ready' ? undefined : '附件尚未解析完成，恢复后请重试发送'
-                  }
-                : item
-            )
-          );
-        } catch {
-          if (activeScope.current !== restoreScope) return;
-          setAttachments((current) =>
-            current.map((item) =>
-              item.localId === placeholder.localId
-                ? { ...item, state: 'error', error: '附件恢复失败' }
-                : item
-            )
-          );
-        }
-      }
-      // Every stored ref was re-fetched (or failed honestly): the draft is
-      // authoritative again and later changes may persist.
-      if (activeScope.current === restoreScope) setAttachmentRestoreSettled(true);
-    })();
-  }, [scope, userId, operationScope]);
 
   const handleSubmit = useCallback(async () => {
     if (!signedIn) {
@@ -976,7 +824,7 @@ export default function SessionComposerAdapter({
         persist('');
       }
       const sent = new Set(attachments.map((item) => item.localId));
-      setAttachments((current) => current.filter((item) => !sent.has(item.localId)));
+      removeMany([...sent]);
       setResourceReferences((current) =>
         current.filter(
           (entry) =>
@@ -1180,9 +1028,8 @@ export default function SessionComposerAdapter({
             ) : null}
           </div>
         ) : null}
-        <AgentInputComposer
+        <SessionComposerInput
           attachedTop={attachedTop}
-          features={{ quickCommands: false }}
           agents={agents.data ?? []}
           agentsLoading={agents.isLoading}
           selectedParticipants={
@@ -1232,7 +1079,6 @@ export default function SessionComposerAdapter({
             detail: '选择本轮使用的插件工具',
             disabled: Boolean(locked)
           }}
-          actionLayout="single"
           inputRef={composerInput}
           value={value}
           onValueChange={(next) => {

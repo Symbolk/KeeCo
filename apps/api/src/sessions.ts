@@ -49,6 +49,7 @@ const sessionPatchRequestSchema = z.strictObject({
 });
 
 export interface SessionRouteOptions {
+  projects?: import('@keeco/session').PgProjects;
   scenarioSkills?: SkillService;
   context?: SessionContextService;
   /** Title writer that announces renames to other readers; absent = silent store rename. */
@@ -429,9 +430,15 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       ...(query['cursor'] ? { cursor: query['cursor'] } : {}),
       ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
     });
+    const projectIds =
+      (await options.projects?.sessionProjects(
+        { tenantId: tenantOf(actor), userId: actor.id },
+        page.sessions.map((session) => session.id)
+      )) ?? {};
     return reply.send({
       sessions: page.sessions.map((session) => ({
         id: session.id,
+        projectId: projectIds[session.id] ?? null,
         title: session.title,
         lifecycle: session.lifecycle,
         revision: session.revision,
@@ -476,9 +483,14 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     });
     const liveRun = await admission.liveRootRun(scope, sessionId);
     const origin = await forkOriginOf(scope, actor, session, position);
+    const projectIds =
+      (await options.projects?.sessionProjects({ tenantId: tenantOf(actor), userId: actor.id }, [
+        session.id
+      ])) ?? {};
     return reply.send({
       session: {
         id: session.id,
+        projectId: projectIds[session.id] ?? null,
         title: session.title,
         lifecycle: session.lifecycle,
         revision: session.revision,

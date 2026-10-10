@@ -160,6 +160,17 @@ export interface SessionStore {
     options?: { limit?: number; cursor?: string }
   ): Promise<{ sessions: SessionRecord[]; nextCursor: string | null }>;
 
+  /**
+   * T8 调试历史: the caller's session-debug conversations for one agent,
+   * newest-updated first. Ordinary listSessions EXCLUDES debug sessions by
+   * contract; this is the only listing surface that surfaces them, and only
+   * to the owner recorded at admission (the sealing principal's subject id).
+   */
+  listDebugSessions(
+    scope: SessionScope,
+    input: { agentId: string; ownerId: string; limit?: number }
+  ): Promise<SessionRecord[]>;
+
   renameSession(
     scope: SessionTenantScope,
     sessionId: string,

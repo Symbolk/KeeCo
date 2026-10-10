@@ -59,6 +59,7 @@ export interface BranchFrom {
 }
 
 interface SessionTimelineProps {
+  agentProfile?: { name: string; avatarUrl?: string };
   children?: ReactNode;
   state: SessionViewState;
   draft: boolean;
@@ -340,12 +341,18 @@ function ForkOrigin({
   );
 }
 
-function AgentHeading(): JSX.Element {
+function AgentHeading({
+  profile
+}: { profile?: { name: string; avatarUrl?: string } } = {}): JSX.Element {
   const { profile: branding } = useBranding();
   return (
     <div className="sess-turn-head">
-      <img className="sess-turn-mark" src={resolveBrandingAsset(branding, 'logo_mark')} alt="" />
-      <span className="sess-turn-name">KeeCo</span>
+      <img
+        className="sess-turn-mark"
+        src={profile?.avatarUrl || resolveBrandingAsset(branding, 'logo_mark')}
+        alt=""
+      />
+      <span className="sess-turn-name">{profile?.name || 'KeeCo'}</span>
     </div>
   );
 }
@@ -478,8 +485,10 @@ function AgentTurn({
   state,
   items,
   actions,
+  profile,
   latest
 }: {
+  profile?: { name: string; avatarUrl?: string };
   turn: TurnEntry;
   renderEntry: (entry: TimelineEntry) => JSX.Element | null;
   state: SessionViewState;
@@ -499,11 +508,11 @@ function AgentTurn({
   return (
     <article
       className="sess-turn"
-      aria-label="KeeCo 的回复"
+      aria-label={`${profile?.name || 'KeeCo'} 的回复`}
       data-running={turn.running || undefined}
       data-latest={latest || undefined}
     >
-      <AgentHeading />
+      <AgentHeading profile={profile} />
       {turn.process ? (
         <ProcessDisclosure process={turn.process}>
           {turn.process.entries.map(renderEntry)}
@@ -536,6 +545,7 @@ function AgentTurn({
 
 export default function SessionTimeline({
   state,
+  agentProfile,
   draft,
   sessionKey = state.session?.id ?? 'new',
   bottomRequest = 0,
@@ -632,14 +642,14 @@ export default function SessionTimeline({
   // Incoming data, not reveal animation, scrolling, or an expanded disclosure.
   const receivedPreviews = useMemo(
     () =>
-      Object.fromEntries(
-        Object.keys(state.previews).flatMap((id) =>
-          (['text', 'reasoning', 'tool'] as const).map((kind) => [
+      Object.fromEntries<string>([
+        ...Object.keys(state.previews).flatMap((id) =>
+          (['text', 'reasoning', 'tool'] as const).map((kind): [string, string] => [
             `${id}:${kind}`,
             previewText(state, id, kind)
           ])
         )
-      ),
+      ]),
     [state.previews]
   );
 
@@ -933,6 +943,7 @@ export default function SessionTimeline({
       return (
         <AgentTurn
           key={entry.key}
+          profile={agentProfile}
           turn={entry}
           renderEntry={renderEntry}
           state={state}

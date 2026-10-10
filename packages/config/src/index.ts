@@ -140,6 +140,20 @@ export const configSchema = z.strictObject({
        */
       maxConcurrentAttempts: z.number().int().min(1).max(256).default(4),
       /**
+       * T8 debug reserved capacity: session-debug attempts one process
+       * executes at once, in addition to reserved normal capacity. null uses
+       * the safe default of one debug slot; full debug slots make the
+       * dispatcher skip queued debug runs without failing them.
+       */
+      maxConcurrentDebugAttempts: z.number().int().min(1).max(256).nullish().transform((value) => value ?? 1),
+      /**
+       * T8 调试配额: live session-debug runs ONE USER may hold per scope.
+       * A fresh debug admission past the cap is refused with a friendly
+       * 调试并发已达上限 message; settled turns free their slot immediately.
+       * null uses the safe default of two concurrent debug runs.
+       */
+      maxConcurrentDebugRuns: z.number().int().min(1).max(64).nullish().transform((value) => value ?? 2),
+      /**
        * O05 lease renewal cadence for in-flight attempts; null derives
        * leaseTtlMs/3 (floor 500ms) so two renewals always land before expiry.
        */
@@ -244,6 +258,26 @@ export const configSchema = z.strictObject({
     })
     .refine((value) => value.directory !== null || value.s3 !== null, {
       message: 'artifacts.directory or artifacts.s3 is required'
+    })
+    .nullable()
+    .default(null),
+  /** Personal-project execution workspaces (Phase 3): a LOCAL directory where
+   *  project file trees materialize so controlled processes and Git can run
+   *  against them. This is an explicit operator opt-in — artifacts storage may
+   *  be S3-backed, so workspaces deliberately have their own key. null or
+   *  absent = the project process/git tools fail closed (project.workspaces
+   *  answers "not configured") while database file tools keep working. */
+  projects: z
+    .strictObject({
+      /** Absolute or cwd-relative root; each project materializes under
+       *  <workspacesDirectory>/<tenantId>/<projectId>/. */
+      workspacesDirectory: z.string().trim().min(1).max(1024),
+      /** Preinstalled container image; execution never falls back to host processes. */
+      sandboxImage: z.string().trim().min(1).max(512).default('keeco-project-runtime:local'),
+      /** Per-command wall-clock ceiling for project.process.run. */
+      commandTimeoutMs: z.number().int().min(1_000).max(600_000).default(180_000),
+      /** Captured stdout/stderr per stream before honest head+tail truncation. */
+      commandOutputBytes: z.number().int().min(4_096).max(1_048_576).default(65_536)
     })
     .nullable()
     .default(null),

@@ -15,6 +15,7 @@
 # `npm run build` only — no `npm run setup`, so no config/local.yaml is ever
 # created inside a layer. The runtime stage serves one port as the
 # unprivileged `node` user with dist/, migrations and deploy/container.yaml.
+FROM docker:29-cli@sha256:1a4c7cb63513f349bdad01fcc6e0f3f2f67d37b9da86f14dc0d4a0942eecda00 AS project-docker-cli
 FROM node:24-bookworm-slim AS build
 WORKDIR /app
 ENV NPM_CONFIG_FUND=false NPM_CONFIG_AUDIT=false
@@ -31,6 +32,7 @@ COPY public public
 COPY migrations migrations
 COPY deploy/container.yaml deploy/container.yaml
 COPY deploy/Dockerfile deploy/Dockerfile
+COPY deploy/project-runtime.Dockerfile deploy/project-runtime.Dockerfile
 COPY .dockerignore .dockerignore
 COPY scripts/release-manifest.mjs scripts/release-manifest.mjs
 COPY release-manifest.json release-manifest.json
@@ -51,6 +53,7 @@ RUN node scripts/release-manifest.mjs --verify-source && node scripts/release-ma
 FROM node:24-bookworm-slim AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+COPY --from=project-docker-cli /usr/local/bin/docker /usr/local/bin/docker
 COPY --from=build --chown=node:node /app/package.json /app/package-lock.json ./
 # node_modules keeps npm's workspace symlinks (@keeco/* -> packages/*);
 # apps/ and packages/ are copied too, so every remaining link resolves

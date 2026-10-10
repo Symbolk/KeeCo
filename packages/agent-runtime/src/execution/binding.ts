@@ -249,6 +249,12 @@ export function principalOfAcpHostGrant(
 }
 
 /** Agent pin facts proven from agent_installations → release → revision → candidate/decision. */
+export interface BoundAgentDebug {
+  readonly agentId: string;
+  readonly snapshotId: string;
+  readonly behaviorDigest: string;
+}
+
 export interface BoundAgent {
   readonly agentId: string;
   readonly installationId: string;
@@ -283,6 +289,20 @@ export interface BoundTool {
   readonly schemaDigest?: string;
   /** B03: publication identity of the harness generation backing the plugin. */
   readonly publicationId?: string;
+  /**
+   * T4 workflow sub-task pin backing this capability (workflow.task); a
+   * workflow-backed tool never carries plugin facts. Absent on historical
+   * bindings, so the closure digest stays stable.
+   */
+  readonly workflow?: BoundWorkflowTask;
+  /**
+   * T6 connector authorization pin backing this capability
+   * (`connector.<connectorId>.<operationId>`); a connector tool never carries
+   * plugin or workflow facts. Presence facts ONLY — the credential stays in
+   * the credential seam and is re-authorized live at dispatch. Absent on
+   * historical bindings, so the closure digest stays stable.
+   */
+  readonly connector?: BoundConnectorTool;
 }
 
 /**
@@ -302,6 +322,35 @@ export interface BoundSkill {
   readonly entryContentDigest: string | null;
 }
 
+/**
+ * T4 workflow sub-task pin (§5.1.3 接纳时固定工作流配置). The shape is
+ * exactly the workflow runtime's production admission result, so the sealed
+ * pin and the execution row can never disagree. Optional on BoundTool: its
+ * absence preserves historical closure digests.
+ */
+export interface BoundWorkflowTask {
+  readonly workflowId: string;
+  readonly runtimeRevisionId: string;
+  readonly runtimeRevisionDigest: string;
+  readonly workflowPlanDigest: string;
+}
+
+/**
+ * T6 connector authorization pin (§6.4 连接器授权引用). Exactly the
+ * authorization facts the credential seam returned at admission — references
+ * and consent bounds, never credential material (tokens live only in the
+ * credential seam; the agent spec and this pin both stay credential-free).
+ * Optional on BoundTool: its absence preserves historical closure digests.
+ */
+export interface BoundConnectorTool {
+  readonly connectorId: string;
+  readonly authorizationId: string;
+  readonly ownerUserId: string;
+  readonly visibility: 'personal' | 'organization';
+  readonly accountLabel: string;
+  readonly grantedOperations: readonly string[];
+}
+
 export interface TargetRequirements {
   readonly networkPolicy: string | null;
   readonly deploymentTarget: string | null;
@@ -314,6 +363,8 @@ export interface ExecutionBinding {
   readonly createdAt: string;
   readonly principal: ExecutionPrincipal;
   readonly agent: BoundAgent | null;
+  /** Isolated authoring snapshot; never an installation or publication. */
+  readonly agentDebug?: BoundAgentDebug;
   readonly model: BoundModel | null;
   /** Added only for graph executions; omission preserves historical digests. */
   readonly graph?: BoundGraph;
@@ -367,7 +418,13 @@ export type SubmissionRefusal =
   // covers the ceiling accepted at submission. Not-yet-started calls refuse;
   // history and settled side effects stay in the ledger.
   | 'credential_revoked'
-  | 'account_scope_narrowed';
+  | 'account_scope_narrowed'
+  // T6 — connector authorization: the selected external-account authorization
+  // is unknown, revoked, expired, not usable by this principal (personal =
+  // owner only), or does not grant the requested operations. The same name
+  // answers at admission and at every dispatch revalidation, so a revoked
+  // account can never ride a previously sealed binding.
+  | 'connector_unauthorized';
 
 export type DispatchRefusal = SubmissionRefusal | 'missing_binding';
 
@@ -532,8 +589,15 @@ export function buildExecutionBinding(
       throw new Error('execution binding: model.semanticDigest does not cover the model facts');
   };
   if (source.model !== null) checkModel(source.model);
+  if (source.agentDebug) {
+    if (source.agent || !source.graph)
+      throw new Error('debug snapshot requires an isolated graph binding');
+    assertRowId(source.agentDebug.agentId, 'agentDebug.agentId');
+    assertRowId(source.agentDebug.snapshotId, 'agentDebug.snapshotId');
+    assertDigest(source.agentDebug.behaviorDigest, 'agentDebug.behaviorDigest');
+  }
   if (source.graph !== undefined) {
-    if (source.agent === null || source.model !== null)
+    if ((!source.agent && !source.agentDebug) || source.model !== null)
       throw new Error('execution binding: graph requires an agent and no implicit primary model');
     assertBoundGraph(source.graph, checkModel);
   }
@@ -556,6 +620,61 @@ export function buildExecutionBinding(
     if (tool.schemaDigest !== undefined) assertDigest(tool.schemaDigest, 'tool.schemaDigest');
     if (tool.publicationId !== undefined)
       assertOpaqueString(tool.publicationId, 'tool.publicationId', 1, 128);
+    // T4: a workflow sub-task pin and plugin facts are mutually exclusive —
+    // the two execution lanes have different dispatch authorities, so a tool
+    // can never claim both at once. Pin fields follow the workflow runtime's
+    // own row-id and sealed-digest rules.
+    if (tool.workflow !== undefined) {
+      if (tool.plugin !== null)
+        throw new Error('execution binding: tool.workflow cannot carry plugin facts');
+      if (tool.connector !== undefined)
+        throw new Error('execution binding: tool.workflow cannot carry connector facts');
+      assertRowId(tool.workflow.workflowId, 'tool.workflow.workflowId');
+      assertRowId(tool.workflow.runtimeRevisionId, 'tool.workflow.runtimeRevisionId');
+      assertDigest(tool.workflow.runtimeRevisionDigest, 'tool.workflow.runtimeRevisionDigest');
+      assertDigest(tool.workflow.workflowPlanDigest, 'tool.workflow.workflowPlanDigest');
+    }
+    // T6: a connector pin is likewise exclusive with plugin facts, and the
+    // capability MUST live under the pinned connector's namespace with the
+    // operation id inside the granted consent set — the pin cannot widen what
+    // the authorizing user consented to.
+    if (tool.connector !== undefined) {
+      const connector = tool.connector;
+      if (tool.plugin !== null)
+        throw new Error('execution binding: tool.connector cannot carry plugin facts');
+      const identifier = /^[a-z][a-z0-9-]*$/;
+      if (!identifier.test(connector.connectorId))
+        throw new Error('execution binding: tool.connector.connectorId must be a lowercase identifier');
+      if (!/^(?:ca-)?[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(connector.authorizationId))
+        throw new Error(
+          'execution binding: tool.connector.authorizationId must be a UUID v7'
+        );
+      assertOpaqueString(connector.ownerUserId, 'tool.connector.ownerUserId', 1, 128);
+      if (connector.visibility !== 'personal' && connector.visibility !== 'organization')
+        throw new Error('execution binding: tool.connector.visibility must be personal|organization');
+      assertOpaqueString(connector.accountLabel, 'tool.connector.accountLabel', 1, 200);
+      if (connector.grantedOperations.length === 0)
+        throw new Error('execution binding: tool.connector.grantedOperations must not be empty');
+      for (const operation of connector.grantedOperations)
+        if (!identifier.test(operation))
+          throw new Error(
+            'execution binding: tool.connector.grantedOperations entries must be lowercase identifiers'
+          );
+      const prefix = `connector.${connector.connectorId}.`;
+      if (!tool.capability.startsWith(prefix))
+        throw new Error(
+          `execution binding: connector tool capability must start with ${prefix}`
+        );
+      const operationId = tool.capability.slice(prefix.length);
+      if (!identifier.test(operationId))
+        throw new Error(
+          'execution binding: connector tool capability operation segment must be a lowercase identifier'
+        );
+      if (!connector.grantedOperations.includes(operationId))
+        throw new Error(
+          `execution binding: connector pin does not grant operation ${operationId}`
+        );
+    }
     if (tool.plugin !== null) {
       assertRowId(tool.plugin.installationId, 'tool.plugin.installationId');
       if (
@@ -622,6 +741,7 @@ export function buildExecutionBinding(
     createdAt: source.createdAt ?? new Date().toISOString(),
     principal,
     agent: source.agent,
+    ...(source.agentDebug ? { agentDebug: source.agentDebug } : {}),
     model: source.model,
     ...(source.graph !== undefined ? { graph: source.graph } : {}),
     tools: source.tools,
@@ -636,12 +756,13 @@ export function buildExecutionBinding(
 /** Re-computes the closure digest of a persisted binding to detect drift. */
 export function isBindingIntact(binding: ExecutionBinding): boolean {
   if (binding.schemaVersion === BINDING_SCHEMA_VERSION) {
-    if (Object.hasOwn(binding, 'graph')) return false;
+    if (Object.hasOwn(binding, 'graph') || binding.agentDebug) return false;
   } else if (binding.schemaVersion === GRAPH_BINDING_SCHEMA_VERSION) {
     if (
       !binding.graph ||
       binding.model !== null ||
-      binding.agent === null ||
+      (!binding.agent && !binding.agentDebug) ||
+      Boolean(binding.agent && binding.agentDebug) ||
       binding.compilerVersion !== GRAPH_BINDING_COMPILER_VERSION
     )
       return false;

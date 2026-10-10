@@ -66,6 +66,15 @@ export interface ExecutionTarget {
 export const MODEL_CAPABILITY_ID = 'model.generate';
 
 /**
+ * T4: the single built-in capability an agent's bound workflow is admitted
+ * under (§6.3 "Agent 可调用的具名任务"). One id shared by the binding
+ * authority (sealing the workflow pin), the workflow sub-task target
+ * (dispatch) and the admission gate — exactly one workflow.task tool may
+ * appear in a binding, carrying the sealed production revision pin.
+ */
+export const WORKFLOW_TASK_CAPABILITY_ID = 'workflow.task';
+
+/**
  * E01 round-5: the capability namespace a plugin's execution surface is
  * admitted under. One naming rule shared by the binding authority (sealing),
  * the admission gate (per-call operation bound) and any production target

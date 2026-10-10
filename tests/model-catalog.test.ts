@@ -496,6 +496,7 @@ function catalogContract(
       expect(authoring.map((m) => m.modelId)).toEqual(['private-a']);
       const execution = await h.service.listModelsForUser(USER_A, 'execution');
       expect(execution.map((m) => m.modelId).sort()).toEqual(['gpt-pro', 'private-a']);
+      expect(execution.every((model) => model.nativeProtocols?.includes('openai.chat'))).toBe(true);
       const full = await h.service.listModelsForUser(USER_A, 'full');
       expect(full.map((m) => m.modelId).sort()).toEqual(['gpt-pro', 'private-a']);
       expect(ownModel.ownerUserId).toBe('user-a');

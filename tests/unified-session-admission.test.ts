@@ -9,7 +9,8 @@
  * original actor, S06 steer targeting, S07 token idempotency, plus T3
  * stop/continue/cancel_queued control convergence.
  *
- * WRITTEN, NOT RUN — executed in the unified verification phase (US14).
+ * Verified 2026-10-10 (verification round 1, agent-development §11 matrix):
+ * passed in full.
  */
 import { describe, expect, it } from 'vitest';
 import Fastify from 'fastify';
@@ -505,4 +506,26 @@ it('forwards edited text through the HTTP route and resumes object content as us
   } finally {
     await app.close();
   }
+});
+
+describe('atomic debug admission capacity', () => {
+  it('counts undelivered inputs, serializes different tokens, replays and releases without blocking normal input', async () => {
+    const h = harness();
+    const tokens = await Promise.all(Array.from({ length: 6 }, () => draft(h)));
+    const debugActor = { ...actor, authorityCeiling: { ...actor.authorityCeiling as object,
+      executionBinding: { agentDebug: { agentId: 'debug-agent' } } } };
+    const inputs = tokens.map((submissionToken) => ({ tenantId: TENANT, workspaceId: WORKSPACE,
+      actor: debugActor, submissionToken, payloadDigest: submissionToken, kind: 'advance' as const,
+      content: 'debug', now: new Date(), debugRunLimit: 1 }));
+    const outcomes = await Promise.all(inputs.map((input) => h.admission.accept(input)));
+    expect(outcomes.filter((result) => result.outcome === 'accepted')).toHaveLength(1);
+    expect(outcomes.filter((result) => result.outcome === 'debug_quota_exceeded')).toHaveLength(5);
+    const accepted = outcomes[0]!;
+    if (accepted.outcome !== 'accepted') throw Error('first input must win');
+    expect((await h.admission.accept(inputs[0]!)).outcome).toBe('replay');
+    expect((await h.admission.accept({ ...inputs[1]!, actor })).outcome).toBe('accepted');
+    await h.admission.markInputEvidence({ tenantId: TENANT }, accepted.sessionId, accepted.inputId,
+      'rejected', {}, new Date());
+    expect((await h.admission.accept(inputs[2]!)).outcome).toBe('accepted');
+  });
 });

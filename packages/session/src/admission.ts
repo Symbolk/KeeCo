@@ -31,6 +31,8 @@ export function answerContinuationOf(
 }
 
 export interface AcceptSubmissionInput {
+  /** Trusted execution policy; never read from the request body. */
+  debugRunLimit?: number;
   tenantId: string;
   workspaceId: string;
   actor: SessionActorRef;
@@ -39,6 +41,7 @@ export interface AcceptSubmissionInput {
   payloadDigest: string;
   /** Target session; absent = create on first accept. */
   sessionId?: string;
+  projectId?: string;
   kind: SessionInputKind;
   /** steer: the exact run being steered + control revision it observed. */
   targetRunId?: string;
@@ -85,6 +88,7 @@ export type AcceptSubmissionResult =
   | { outcome: 'replay'; sessionId: string; inputId: string; receipt: SubmissionReceipt }
   | { outcome: 'submission_conflict' }
   | { outcome: 'draft_invalid' }
+  | { outcome: 'debug_quota_exceeded' }
   | { outcome: 'session_not_found' }
   | { outcome: 'session_not_writable' }
   | { outcome: 'execution_service_conflict' }
@@ -337,4 +341,11 @@ export interface SessionAdmissionStore {
     result: { outcome: string; runId: string | null },
     now: Date
   ): Promise<void>;
+}
+
+/** Derive debug identity only from the server-sealed execution binding. */
+export function debugAgentOf(ceiling: unknown): string | null {
+  const debug = (ceiling as { executionBinding?: { agentDebug?: { agentId?: unknown } } } | null)
+    ?.executionBinding?.agentDebug;
+  return typeof debug?.agentId === 'string' ? debug.agentId : null;
 }

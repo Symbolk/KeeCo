@@ -19,7 +19,12 @@ export type {
   A2ATaskBindingRecord,
   A2AWireTaskState
 } from './types.js';
-export { A2A_SERVER_ERROR, isTerminalA2ATaskState, TERMINAL_A2A_TASK_STATES } from './types.js';
+export {
+  A2A_DEPTH_METADATA_KEY,
+  A2A_SERVER_ERROR,
+  isTerminalA2ATaskState,
+  TERMINAL_A2A_TASK_STATES
+} from './types.js';
 
 export type {
   A2AAuthenticationMethod,
@@ -55,7 +60,12 @@ export type {
 export { InMemoryA2AProtocolStore } from './store.js';
 export type { A2AProtocolStore } from './store.js';
 
-export type { A2AInboundConfig, A2AInboundDeps, A2ASessionProjection } from './server.js';
+export type {
+  A2AInboundBudgets,
+  A2AInboundConfig,
+  A2AInboundDeps,
+  A2ASessionProjection
+} from './server.js';
 export {
   A2AInboundService,
   A2A_PRINCIPAL_STATE_KEY,
@@ -87,6 +97,7 @@ export {
   A2AUnknownPeerError,
   classifySendFailure,
   guardedFetchFor,
+  outboundDepthMetadata,
   wireOfTaskStateEnum
 } from './client.js';
 

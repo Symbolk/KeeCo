@@ -146,6 +146,19 @@ export interface AgentRecord {
   readonly tenantId: string;
   readonly name: string;
   readonly boundWorkflowId: string | null;
+  /**
+   * Server-side avatar identity (T1): a bundled static path or
+   * `attachment:<id>` on the agent attachment plane. Never a data URL —
+   * uploaded bytes live in the attachment plane, not this row.
+   */
+  readonly avatarRef: string | null;
+  /**
+   * T7 runtime A2A deactivation (0226). Immutable per-revision spec facts
+   * (protocolPolicy.a2a) republish to change; this live switch removes the
+   * agent from A2A discovery and refuses new read-card/submit calls on the
+   * NEXT request. In-flight runs keep their sealed bindings.
+   */
+  readonly a2aDisabled: boolean;
   readonly version: number;
   readonly idempotencyKey: string | null;
   readonly createFingerprint: string | null;

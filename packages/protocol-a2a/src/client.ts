@@ -23,7 +23,11 @@ import {
 } from './mapping.js';
 import type { A2AProtocolStore } from './store.js';
 import type { A2AOutboundIntentRecord, A2AWireTaskState } from './types.js';
-import { A2A_SERVER_ERROR, isTerminalA2ATaskState } from './types.js';
+import {
+  A2A_DEPTH_METADATA_KEY,
+  A2A_SERVER_ERROR,
+  isTerminalA2ATaskState
+} from './types.js';
 
 /**
  * Outbound A2A 1.0 client adapter (P25b). Every connection goes to an
@@ -212,9 +216,34 @@ export interface A2AOutboundSendInput {
   readonly contextId?: string;
   readonly taskId?: string;
   readonly metadata?: Record<string, unknown>;
+  /**
+   * T7 recursion-depth stamp for this message: 1 for a direct user-initiated
+   * send (default); an agent relaying an inbound A2A message passes
+   * inboundDepth + 1. Rendered into the reserved keeco.a2a.depth metadata key.
+   */
+  readonly depth?: number;
   readonly historyLength?: number;
   readonly returnImmediately?: boolean;
   readonly acceptedOutputModes?: readonly string[];
+}
+
+/**
+ * T7 recursion-depth stamp: exact metadata map sent on the wire AND hashed
+ * into the request digest — one helper, so the two can never drift. Callers
+ * cannot set the reserved key directly and cannot forge depth 0 or absurd
+ * values (integer in [1, 64] only).
+ */
+export function outboundDepthMetadata(
+  input: Pick<A2AOutboundSendInput, 'metadata' | 'depth'>
+): Record<string, unknown> {
+  const raw = input.depth ?? 1;
+  if (!Number.isInteger(raw) || raw < 1 || raw > 64)
+    throw new Error(
+      `a2a outbound depth must be an integer in [1, 64], got ${JSON.stringify(input.depth)}`
+    );
+  if (input.metadata !== undefined && A2A_DEPTH_METADATA_KEY in input.metadata)
+    throw new Error(`a2a outbound metadata may not set reserved key ${A2A_DEPTH_METADATA_KEY}`);
+  return { ...(input.metadata ?? {}), [A2A_DEPTH_METADATA_KEY]: raw };
 }
 
 export interface A2AOutboundConfig {
@@ -824,7 +853,7 @@ export class A2AOutboundService {
       taskId: input.taskId ?? null,
       role: 'ROLE_USER',
       text: input.text,
-      metadata: input.metadata ?? null
+      metadata: outboundDepthMetadata(input)
     };
     const digest = outboundRequestDigest({ scopeKey, message: messageShape, configuration });
 
@@ -883,7 +912,8 @@ export class A2AOutboundService {
       taskId: input.taskId ?? '',
       role: Role.ROLE_USER,
       parts: [textPart(input.text)],
-      metadata: {},
+      // Same stamped map the digest hashed — depth stamp reaches the wire.
+      metadata: outboundDepthMetadata(input),
       extensions: [],
       referenceTaskIds: []
     };

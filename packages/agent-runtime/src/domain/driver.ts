@@ -1,5 +1,6 @@
 import type { DriverTranscriptEntry, ModelResponse } from '@keeco/agent-protocol';
 import { toolMediaParts } from '@keeco/agent-protocol';
+import { isPlanWorkTool, proposedPlan, PLAN_PROGRESS_CHECKPOINT } from './plan-progress.js';
 export { toolMediaParts } from '@keeco/agent-protocol';
 export type { ModelContentPart, ModelMediaSource } from '@keeco/agent-protocol';
 export type {
@@ -51,6 +52,8 @@ export interface DriverState {
   pendingSteers?: { inputId: string; text: string }[];
   /** Only successful plan receipts from this run; never inferred from prose. */
   plan?: { text: string; status: 'pending' | 'in_progress' | 'completed' }[];
+  /** Work receipts since the last explicit review. Persisted for restart/retry, scoped to this Run. */
+  planReviewRequired?: boolean;
   completionRetries?: number;
   completionFailure?: string;
   requireCompletion?: boolean;
@@ -130,15 +133,27 @@ export function nextDriverAction(state: DriverState): DriverAction {
       return { action: 'create-tool-calls', tools: state.pendingTools };
     return {
       action: 'create-model-call',
-      transcript: state.transcript,
+      transcript: planReviewTranscript(state),
       iteration: state.iteration + 1
     };
   }
   return {
     action: 'create-model-call',
-    transcript: state.transcript,
+    transcript: planReviewTranscript(state),
     iteration: state.iteration
   };
+}
+
+function planReviewTranscript(state: DriverState): DriverTranscriptEntry[] {
+  if (!state.plan?.length || !state.planReviewRequired) return state.transcript;
+  // Request-local reminder: do not append a growing series of reminders to durable history.
+  return [
+    ...state.transcript,
+    {
+      role: 'user',
+      content: `${PLAN_PROGRESS_CHECKPOINT}\nCurrent run plan (data): ${JSON.stringify(state.plan)}`
+    }
+  ];
 }
 
 export interface ToolReceiptOutcome {
@@ -237,6 +252,7 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
   const byCall = new Map(settled.map((outcome) => [outcome.toolCallId, outcome]));
   const transcript = [...state.transcript];
   let plan = state.plan;
+  let planReviewRequired = state.planReviewRequired ?? false;
   for (const pending of state.pendingTools) {
     const outcome = byCall.get(pending.toolCallId);
     if (pending.name === 'agent.plan' && outcome?.succeeded) {
@@ -254,8 +270,10 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
               ['pending', 'in_progress', 'completed'].includes(String(item['status']))
             );
           })
-        )
+        ) {
           plan = steps as NonNullable<DriverState['plan']>;
+          if (proposedPlan(state)) planReviewRequired = false;
+        }
       } catch {
         // Failed/unparseable receipts cannot clear a previously accepted plan.
       }
@@ -281,7 +299,15 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
       toolName: pending.name
     });
   }
-  const next = { ...state, ...(plan ? { plan } : {}), pendingTools: [], transcript };
+  // An update batched with work reviews PREVIOUS receipts, not work in that same batch.
+  if (plan?.length && state.pendingTools.some((tool) => isPlanWorkTool(tool.name)))
+    planReviewRequired = true;
+  const next = {
+    ...state,
+    ...(plan ? { plan, planReviewRequired } : {}),
+    pendingTools: [],
+    transcript
+  };
   // A durable human question ends this execution segment. Its answer starts
   // the continuation through Session's input ledger. Sending another model
   // request here lets the completion checkpoint pressure the model into
@@ -339,7 +365,12 @@ export function applyToolReceipts(state: DriverState, settled: ToolReceiptOutcom
           next.plan = plan;
         }
         if (result.status === 'completed' && !plan?.some((step) => step.status !== 'completed'))
-          return { ...next, phase: 'done', finalOutput: result.summary };
+          return {
+            ...next,
+            ...(plan ? { planReviewRequired: false } : {}),
+            phase: 'done',
+            finalOutput: result.summary
+          };
       }
     } catch {
       /* An invalid receipt never authorizes completion. */

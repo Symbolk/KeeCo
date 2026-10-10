@@ -4,6 +4,7 @@ import type { WorkflowCandidateRecord } from './workflow-lifecycle.js';
 import { parseWorkflowSpec } from './workflow-spec.js';
 import type { AgentPlatformStore } from './store.js';
 import {
+  newAgentDebugPluginSeal,
   newPluginDefinition,
   newPluginDefinitionId,
   newPluginProviderRevision,
@@ -11,6 +12,7 @@ import {
   newPluginResolution,
   newPluginResolutionId,
   newWorkflowPluginResolution,
+  type AgentDebugPluginSealRecord,
   type PluginDefinitionRecord,
   type PluginProviderRevisionRecord,
   type PluginResolutionRecord,
@@ -302,7 +304,45 @@ export class CandidatePluginResolutionService {
     );
   }
 
-  private async resolveBindings<T extends PluginResolutionRecord | WorkflowPluginResolutionRecord>(
+  /**
+   * Debug-snapshot capability sealing (agent-development plan T2): the SAME
+   * selection normalization, package materialization and binder attestation
+   * as candidate resolution, but the output is sealed into the caller's
+   * snapshot instead of candidate-keyed resolution rows. There is no
+   * candidate to pin, so the snapshot identity stands in: the caller supplies
+   * the already-minted snapshotId plus the digest the snapshot will pin.
+   */
+  async resolveSnapshotPluginSeals(
+    actor: PluginResolutionActor,
+    spec: ResolutionSpec,
+    snapshot: { agentId: string; snapshotId: string; behaviorDigest: string },
+    selections: readonly PluginProviderSelectionInput[]
+  ): Promise<AgentDebugPluginSealRecord[]> {
+    return this.resolveBindings(
+      actor,
+      spec,
+      selections,
+      ({ dependency, binding, definition, provider }) =>
+        newAgentDebugPluginSeal({
+          agentId: snapshot.agentId,
+          snapshotId: snapshot.snapshotId,
+          candidate: {
+            tenantId: actor.tenantId,
+            id: snapshot.snapshotId,
+            candidateDigest: snapshot.behaviorDigest
+          },
+          dependency,
+          binding,
+          definition,
+          provider
+        }),
+      (seals) => Promise.resolve([...seals])
+    );
+  }
+
+  private async resolveBindings<
+    T extends PluginResolutionRecord | WorkflowPluginResolutionRecord | AgentDebugPluginSealRecord
+  >(
     actor: PluginResolutionActor,
     spec: ResolutionSpec,
     selected: readonly PluginProviderSelectionInput[],
@@ -439,14 +479,19 @@ export class CandidatePluginResolutionService {
   }
 }
 
-/** Legacy pluginBindingFromResolution. */
+/** Legacy pluginBindingFromResolution (seals attest by snapshot id + seal digest). */
 export function pluginBindingFromResolution(
-  resolution: PluginResolutionRecord | WorkflowPluginResolutionRecord,
+  resolution:
+    | PluginResolutionRecord
+    | WorkflowPluginResolutionRecord
+    | AgentDebugPluginSealRecord,
   endpoint: string
 ): PluginBinding {
+  const isSeal = (value: typeof resolution): value is AgentDebugPluginSealRecord =>
+    (value as AgentDebugPluginSealRecord).sealDigest !== undefined;
   return {
-    subjectHandle: resolution.id,
-    subjectDigest: resolution.resolutionDigest,
+    subjectHandle: isSeal(resolution) ? resolution.snapshotId : resolution.id,
+    subjectDigest: isSeal(resolution) ? resolution.sealDigest : resolution.resolutionDigest,
     bindingSlot: resolution.bindingId,
     installationHandle: resolution.sourceId,
     projectionDigest: resolution.sourceRevisionDigest,

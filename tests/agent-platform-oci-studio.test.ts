@@ -33,6 +33,8 @@ const agent: AgentRecord = {
   tenantId: 't1',
   name: 'OCI Agent',
   boundWorkflowId: null,
+  avatarRef: null,
+  a2aDisabled: false,
   version: 3,
   idempotencyKey: null,
   createFingerprint: null,

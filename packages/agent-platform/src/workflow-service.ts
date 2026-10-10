@@ -357,6 +357,11 @@ export class WorkflowAuthoringService {
    * carries the pointer; CAS on the agent version keeps concurrent binds and
    * renames from clobbering each other. Binding to a workflow outside the
    * tenant (or a missing one) is refused.
+   *
+   * T1: this pair remains for legacy immediate-save consumers only. The
+   * conversational studio now saves binding + draft + avatar through
+   * AgentAuthoringService.updateDraft's unified transaction, so a failed
+   * save never leaves a half-updated association behind.
    */
   async bindWorkflow(input: {
     tenantId: string;

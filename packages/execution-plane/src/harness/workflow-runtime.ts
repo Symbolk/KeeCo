@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { workflowNodeRuns, workflowRunEvents } from './workflow-node-runs.js';
 import { WorkflowInteractions, projectNodeOutputs } from './workflow-interactions.js';
 import type { WorkflowSessionProjection } from './workflow-session.js';
@@ -21,7 +22,8 @@ import {
   type ResolvedModelView,
   type RunRecord,
   type RunStore,
-  type TargetRequirements
+  type TargetRequirements,
+  type BoundWorkflowTask
 } from '@keeco/agent-runtime';
 import {
   GraphPlanError,
@@ -48,6 +50,7 @@ import {
   type WorkflowSpec
 } from '@keeco/agent-platform';
 import type { NodeSpec } from '@keeco/contracts/graph-definition';
+import type { WorkflowSubtaskRow } from './workflow-task-target.js';
 import '../agent-run-plugin.js';
 import '../budget-plugin.js';
 
@@ -103,6 +106,15 @@ class WorkflowAuthorityError extends Error {
 }
 
 export const WORKFLOW_IDEMPOTENCY_PREFIX = 'workflow:';
+
+/**
+ * T4 sub-task idempotency key: one parent tool call converges to exactly one
+ * workflow_executions row, the same delivery-key discipline the HTTP lane
+ * uses (0160 unique partial index).
+ */
+export function subtaskDeliveryKey(parentRunId: string, callId: string): string {
+  return `agent-task:${parentRunId}:${callId}`;
+}
 /** Equals agent-platform GRAPH_WORKFLOW_COMPILER_VERSION. */
 const WORKFLOW_GRAPH_COMPILER_VERSION = 'keeco-workflow-graph-canonicalizer/v1';
 
@@ -119,27 +131,97 @@ interface GraphExecutionRequirements {
 }
 
 /**
+ * T5 sandbox lane facts: what the composed `isolated-sandbox` target actually
+ * provides. `osIsolation` is true only when the OS-enforced isolation profile
+ * (macOS Seatbelt) verified — a bare child process is a process boundary, not
+ * a sandbox, and must not satisfy `sandbox: true` specs.
+ */
+export interface SandboxLaneFacts {
+  readonly id: string;
+  readonly osIsolation: boolean;
+  /**
+   * The lane's registered capability ids. A sandbox-pinned debug run whose
+   * submission carries NO tool selection (the unified-session debug surface
+   * has no tools channel) seals exactly these as its tool surface — the
+   * operator composed them for sandbox runs, and the pin already constrains
+   * dispatch to this lane, so no other id could seal anyway.
+   */
+  readonly capabilityIds?: readonly string[];
+}
+
+/**
+ * Read lazily: both entrypoints compose the sandbox target AFTER the debug
+ * authority and the admission closures, so the wiring hands this resolver a
+ * mutable ref that is filled once the lane exists. Null = no lane composed.
+ */
+export type SandboxLaneResolver = () => SandboxLaneFacts | null;
+
+/**
  * TargetRequirements mapping for graph specs. A spec that pins a placement
- * this plane cannot serve (any container target or sandbox provider) is
- * refused honestly — never silently remapped to something weaker. Shared by
- * the workflow lane here and the agent-graph lane in adapters.ts.
+ * this plane cannot serve is refused honestly — never silently remapped to
+ * something weaker. Shared by the workflow lane here and the agent-graph lane
+ * in adapters.ts.
+ *
+ * T5: with a sandbox resolver wired, a `sandbox: true` spec whose lane is a
+ * REAL OS-isolated target maps to that lane (network always denied — the OS
+ * profile allows loopback egress only for tool transport, never free egress).
+ * Every other placement pin stays refused: container targets and named
+ * providers (docker/kubernetes/opensandbox) have no fleet composed here, a
+ * lane without verified OS isolation is not a sandbox, and no lane at all
+ * means the spec is unservable — 无可用沙箱 → 明确拒绝，无宿主降级执行
+ * (§352). Removing the refusals without composing a lane is forbidden.
  */
 export function graphRuntimeRequirements(
-  executionRequirements: GraphExecutionRequirements
+  executionRequirements: GraphExecutionRequirements,
+  sandbox?: SandboxLaneResolver | null
 ): TargetRequirements {
-  if (
+  const pinned =
     executionRequirements.sandbox === true ||
     executionRequirements.deploymentTarget !== undefined ||
-    executionRequirements.sandboxProvider !== undefined
+    executionRequirements.sandboxProvider !== undefined;
+  if (!pinned)
+    return {
+      networkPolicy: executionRequirements.networkPolicy ?? 'denied',
+      deploymentTarget: 'platform',
+      sandboxProvider: null
+    };
+  if (
+    executionRequirements.deploymentTarget !== undefined &&
+    executionRequirements.deploymentTarget !== 'sandbox'
   )
     throw new WorkflowAuthorityError(
       'agent_graph_unsupported',
-      'graph execution requirements pin a placement this runtime does not serve'
+      `graph execution requirements pin a placement this runtime does not serve (deploymentTarget ${executionRequirements.deploymentTarget})`
+    );
+  // The parser vocabulary only produces container providers ('docker'/
+  // 'opensandbox'), and no such fleet is composed; '' (any sandbox) is the
+  // one provider value this lane can satisfy.
+  const provider = executionRequirements.sandboxProvider;
+  if (provider !== undefined && provider !== '')
+    throw new WorkflowAuthorityError(
+      'agent_graph_unsupported',
+      `graph execution requirements pin a sandbox provider this runtime does not serve (${executionRequirements.sandboxProvider})`
+    );
+  if (executionRequirements.networkPolicy === 'declared')
+    throw new WorkflowAuthorityError(
+      'agent_graph_unsupported',
+      'the sandbox lane enforces a denied network policy; declared-egress specs are not servable'
+    );
+  const lane = sandbox?.() ?? null;
+  if (!lane)
+    throw new WorkflowAuthorityError(
+      'sandbox_unavailable',
+      'the spec requires a sandbox and no sandbox execution lane is composed (fail closed, no host fallback)'
+    );
+  if (!lane.osIsolation)
+    throw new WorkflowAuthorityError(
+      'sandbox_unavailable',
+      'the composed sandbox lane has no verified OS isolation and cannot serve sandbox-pinned specs'
     );
   return {
-    networkPolicy: executionRequirements.networkPolicy ?? 'denied',
-    deploymentTarget: 'platform',
-    sandboxProvider: null
+    networkPolicy: 'denied',
+    deploymentTarget: 'sandbox',
+    sandboxProvider: lane.id
   };
 }
 
@@ -361,6 +443,8 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
       models: ModelCatalogStore;
       now?: () => Date;
       installedAgents?: AgentPinAuthority | null;
+      /** T5: sandbox lane facts for sandbox-pinned executionRequirements. */
+      sandbox?: SandboxLaneResolver | null;
     }
   ) {}
 
@@ -460,7 +544,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
       graph: {
         plan,
         artifactRevisionDigest: runtime.revision_digest,
-        runtimeRequirements: graphRuntimeRequirements(parsed.executionRequirements)
+        runtimeRequirements: graphRuntimeRequirements(parsed.executionRequirements, this.deps.sandbox)
       },
       installation: { id: snapshot.id, version: 1, releaseId: runtime.id },
       release: { id: runtime.id, revisionId: snapshot.id, revisionDigest: runtime.revision_digest },
@@ -606,7 +690,7 @@ export class WorkflowAgentPinAuthority implements AgentPinAuthority {
       graph: {
         plan,
         artifactRevisionDigest: runtime.revision_digest_value,
-        runtimeRequirements: graphRuntimeRequirements(parsed.executionRequirements)
+        runtimeRequirements: graphRuntimeRequirements(parsed.executionRequirements, this.deps.sandbox)
       },
       installation: { id: chain.release_id, version: 1, releaseId: chain.release_id },
       release: {
@@ -733,6 +817,7 @@ export interface WorkflowGraphPortOptions {
   readonly pool: Pool;
   /** Release pins for the installed graph-AGENT lane (adapters' authority). */
   readonly agentPins: AgentPinAuthority | null;
+  readonly agentDebug?: import('@keeco/agent-runtime').AgentDebugAuthority;
   readonly now?: () => Date;
   readonly prepareAgentModel?: AgentRunService['prepareGraphAgentModel'];
 }
@@ -800,12 +885,23 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
         operations: [...new Set([...(previous?.operations ?? []), entry.operation])]
       });
     }
+    // T4: the binding's sealed workflow sub-task pin is invocable from every
+    // agent step (§6.3 “Agent 可调用的具名任务”). The appended entry IS the
+    // sealed BoundTool, so admission, model-facing specs and dispatch all read
+    // the same pin; a node never declares workflow.task itself (the plugin
+    // lane cannot resolve it), and workflow-lane runs never carry the
+    // capability in their bindings, so nothing is appended there.
+    for (const tool of run.binding?.tools ?? []) {
+      if (tool.workflow || tool.connector ||
+          (run.binding?.targetRequirements.deploymentTarget === 'sandbox' && !tool.plugin))
+        selected.set(tool.capability, tool);
+    }
     if (next.kind === 'tool') {
       const tool = selected.get(next.tool.name);
       const prepared = prepareToolInput(next.tool, next.round);
       if (
         !prepared.admission &&
-        (!tool || !tool.operations.includes(String(prepared.input.operation)))
+        (!tool || (!tool.connector && tool.operations.length > 0 && !tool.operations.includes(String(prepared.input.operation))))
       )
         prepared.input.admission = {
           code: 'graph_tool_not_allowed',
@@ -1027,11 +1123,18 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
   private async loadAgentLane(
     run: RunRecord
   ): Promise<{ plan: GraphPlan; input: GraphValue } | null> {
-    if (!this.options.agentPins || !run.binding?.agent || !run.binding.graph) return null;
-    const view = await this.options.agentPins.resolveInstalledRelease({
-      tenantId: run.tenantId,
-      agentId: run.binding.agent.agentId
-    });
+    if (!run.binding?.graph) return null;
+    const view = run.binding.agentDebug
+      ? await (this.options.agentDebug?.revalidateForExecution?.bind(this.options.agentDebug)
+          ?? this.options.agentDebug?.resolve.bind(this.options.agentDebug))?.(run.binding.principal, run.binding.agentDebug)
+      : run.binding.agent && this.options.agentPins
+        ? await this.options.agentPins.resolveInstalledRelease({
+            tenantId: run.tenantId,
+            agentId: run.binding.agent.agentId,
+            workflowPins: run.binding.tools.flatMap((tool) => tool.workflow ? [tool.workflow] : [])
+          })
+        : null;
+    if (!view) return null;
     if (!view.graph || view.graph.plan.digest !== run.binding.graph.planDigest)
       throw new WorkflowAuthorityError(
         'agent_release_revoked',
@@ -1128,7 +1231,8 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
     } else if (binding && run.binding?.agent && this.options.agentPins) {
       const view = await this.options.agentPins.resolveInstalledRelease({
         tenantId: run.tenantId,
-        agentId: run.binding.agent.agentId
+        agentId: run.binding.agent.agentId,
+            workflowPins: run.binding.tools.flatMap((tool) => tool.workflow ? [tool.workflow] : [])
       });
       const pin = (
         await this.options.pool.query<QueryResultRow>(
@@ -1143,6 +1247,22 @@ export class WorkflowGraphExecutionPort implements GraphExecutionPort {
         )
       )
         resolutionDigest = pin?.['resolution_digest'];
+    } else if (binding && run.binding?.agentDebug) {
+      // Debug runs resolve node tools from the snapshot's sealed capability
+      // evidence: the snapshot row is immutable, so the stored seal digest is
+      // the resolution identity for this binding (T2 — the same matching
+      // contract as the installed-agent lane above).
+      const pin = (
+        await this.options.pool.query<QueryResultRow>(
+          `SELECT seal->>'sealDigest' AS resolution_digest
+        FROM agent_authoring_snapshots s
+        CROSS JOIN LATERAL jsonb_array_elements(s.capability_resolutions) seal
+        WHERE s.tenant_id = $1 AND s.id = $2
+          AND seal->>'bindingId' = $3 AND seal->>'snapshotId' = s.id`,
+          [run.tenantId, run.binding.agentDebug.snapshotId, binding.id]
+        )
+      ).rows[0];
+      resolutionDigest = pin?.['resolution_digest'];
     }
     const tool = run.binding?.tools.find(
       (item) =>
@@ -1416,6 +1536,22 @@ function rowOf(row: Record<string, unknown>): WorkflowExecutionFullRow {
   };
 }
 
+/** T4 sub-task projection: the columns a parent attempt polls (see 0224). */
+function subtaskRowOf(row: Record<string, unknown>): WorkflowSubtaskRow {
+  const status = String(row['status'] ?? 'pending');
+  return {
+    executionId: String(row['id'] ?? ''),
+    workflowId: String(row['workflow_id'] ?? ''),
+    status:
+      status === 'running' || status === 'succeeded' || status === 'failed' || status === 'cancelled'
+        ? status
+        : 'pending',
+    failureCode: String(row['failure_code'] ?? ''),
+    output: row['output'] ?? null,
+    agentRunId: String(row['agent_run_id'] ?? '')
+  };
+}
+
 export class PgWorkflowRuntime {
   private readonly workflowAuthority: WorkflowAgentPinAuthority;
   readonly graph: WorkflowGraphExecutionPort;
@@ -1442,13 +1578,16 @@ export class PgWorkflowRuntime {
        * composition without unified-session surfaces).
        */
       sessionProjection?: WorkflowSessionProjection | null;
+      /** T5: sandbox lane facts for sandbox-pinned executionRequirements. */
+      sandbox?: SandboxLaneResolver | null;
     }
   ) {
     this.service = options.service ?? null;
     this.workflowAuthority = new WorkflowAgentPinAuthority({
       pool: options.pool,
       models: options.models,
-      ...(options.now === undefined ? {} : { now: options.now })
+      ...(options.now === undefined ? {} : { now: options.now }),
+      ...(options.sandbox === undefined ? {} : { sandbox: options.sandbox })
     });
     this.graph = new WorkflowGraphExecutionPort({
       pool: options.pool,
@@ -1477,9 +1616,13 @@ export class PgWorkflowRuntime {
   }
 
   /** Wires the agent-lane release pins (composition time, before any load). */
-  withAgentPins(agentPins: AgentPinAuthority | null): this {
+  withAgentPins(
+    agentPins: AgentPinAuthority | null,
+    agentDebug?: import('@keeco/agent-runtime').AgentDebugAuthority
+  ): this {
     (this.graph as unknown as { options: WorkflowGraphPortOptions }).options = {
       ...this.graph['options'],
+      ...(agentDebug ? { agentDebug } : {}),
       agentPins
     };
     return this;
@@ -1854,6 +1997,106 @@ export class PgWorkflowRuntime {
     return true;
   }
 
+  // -- T4 workflow sub-task lane ----------------------------------------------
+
+  /**
+   * Converge lookup for a parent tool call's existing sub-task (by delivery
+   * key). A replayed dispatch resumes the SAME execution instead of counting
+   * against the per-run limit or creating a second row.
+   */
+  async findSubtask(
+    tenantId: string,
+    parentRunId: string,
+    callId: string
+  ): Promise<WorkflowSubtaskRow | null> {
+    const row = (
+      await this.options.pool.query<QueryResultRow>(
+        `SELECT * FROM workflow_executions
+         WHERE tenant_id = $1 AND delivery_key = $2`,
+        [tenantId, subtaskDeliveryKey(parentRunId, callId)]
+      )
+    ).rows[0];
+    return row ? subtaskRowOf(row) : null;
+  }
+
+  /**
+   * T4: creates (or converges to) the sub-task execution row for one parent
+   * tool call. The INSERT carries the SEALED pin's revision identity — never
+   * a fresh admission — so the row executes exactly what the binding sealed;
+   * the pump's submitClaimed re-proves the chain before any node runs. The
+   * delivery key `agent-task:{parentRunId}:{callId}` makes a raced insert
+   * converge to the SAME row (重复提交统一收敛).
+   */
+  async createSubtask(input: {
+    tenantId: string;
+    createdBy: string;
+    parentRunId: string;
+    callId: string;
+    pin: BoundWorkflowTask;
+    payload: unknown;
+  }): Promise<WorkflowSubtaskRow> {
+    const deliveryKey = subtaskDeliveryKey(input.parentRunId, input.callId);
+    const inserted = (
+      await this.options.pool.query<QueryResultRow>(
+        `INSERT INTO workflow_executions
+           (id, tenant_id, workflow_id, runtime_authority, runtime_revision_id,
+            runtime_revision_digest, workflow_plan_digest, trigger_id, trigger_kind,
+            created_by, input, delivery_key, parent_run_id)
+         VALUES ($1,$2,$3,'production',$4,$5,$6,$7,'manual',$8,$9,$10,$11)
+         ON CONFLICT DO NOTHING
+         RETURNING *`,
+        [
+          newEntityId(),
+          input.tenantId,
+          input.pin.workflowId,
+          input.pin.runtimeRevisionId,
+          input.pin.runtimeRevisionDigest,
+          input.pin.workflowPlanDigest,
+          input.callId,
+          input.createdBy,
+          JSON.stringify(input.payload ?? null),
+          deliveryKey,
+          input.parentRunId
+        ]
+      )
+    ).rows[0];
+    if (inserted) return subtaskRowOf(inserted);
+    const raced = (
+      await this.options.pool.query<QueryResultRow>(
+        `SELECT * FROM workflow_executions WHERE tenant_id = $1 AND delivery_key = $2`,
+        [input.tenantId, deliveryKey]
+      )
+    ).rows[0];
+    if (raced) return subtaskRowOf(raced);
+    throw new WorkflowAuthorityError(
+      'workflow_task_idempotency_conflict',
+      'workflow sub-task delivery key conflicts with a different execution'
+    );
+  }
+
+  /** Tenant-scoped status read for a parent attempt's poll loop. */
+  async subtaskStatus(tenantId: string, executionId: string): Promise<WorkflowSubtaskRow | null> {
+    const row = (
+      await this.options.pool.query<QueryResultRow>(
+        `SELECT * FROM workflow_executions WHERE id = $1 AND tenant_id = $2`,
+        [executionId, tenantId]
+      )
+    ).rows[0];
+    return row ? subtaskRowOf(row) : null;
+  }
+
+  /** Existing sub-tasks of one parent run (the per-run fan-out bound). */
+  async countSubtasks(tenantId: string, parentRunId: string): Promise<number> {
+    const row = (
+      await this.options.pool.query<{ count: string }>(
+        `SELECT count(*) AS count FROM workflow_executions
+         WHERE tenant_id = $1 AND parent_run_id = $2`,
+        [tenantId, parentRunId]
+      )
+    ).rows[0];
+    return Number(row?.count ?? 0);
+  }
+
   private async failExecution(id: string, code: string, message: string): Promise<void> {
     await this.options.pool.query(
       `UPDATE workflow_executions
@@ -2022,12 +2265,24 @@ export class WorkflowRunHost extends Service {
       workspaceId: string;
       /** Release pins for the installed graph-AGENT lane. */
       agentPins?: AgentPinAuthority | null;
+      agentDebug?: import('@keeco/agent-runtime').AgentDebugAuthority;
       /** US11: unified-Session projection for submitted graph runs. */
       sessionProjection?: WorkflowSessionProjection | null;
+      /** T5: sandbox lane facts for sandbox-pinned executionRequirements. */
+      sandbox?: SandboxLaneResolver | null;
     }
   ) {
     super(ctx, 'workflowRuns');
-    const { pool, models, workspaceId, agentPins, sessionProjection, ...serviceOptions } = options;
+    const {
+      pool,
+      models,
+      workspaceId,
+      agentPins,
+      agentDebug,
+      sessionProjection,
+      sandbox,
+      ...serviceOptions
+    } = options;
     // The service's graph port IS the runtime's port — that identity is the
     // whole composition: the service advances exactly the runs this runtime
     // claims, and the runtime submits exactly through this service.
@@ -2040,13 +2295,14 @@ export class WorkflowRunHost extends Service {
       ...(serviceOptions.leaseTtlMs !== undefined
         ? { staleClaimMs: serviceOptions.leaseTtlMs * 3 }
         : {}),
-      ...(sessionProjection !== undefined ? { sessionProjection } : {})
+      ...(sessionProjection !== undefined ? { sessionProjection } : {}),
+      ...(sandbox !== undefined ? { sandbox } : {})
     });
     this.runs = new AgentRunService({
       ...serviceOptions,
       graph: this.runtime.graph
     });
-    this.runtime.bindService(this.runs).withAgentPins(agentPins ?? null);
+    this.runtime.bindService(this.runs).withAgentPins(agentPins ?? null, agentDebug);
   }
 
   async release(): Promise<void> {
@@ -2061,8 +2317,11 @@ export function createWorkflowRunsPlugin(
     models: ModelCatalogStore;
     workspaceId: string;
     agentPins?: AgentPinAuthority | null;
+    agentDebug?: import('@keeco/agent-runtime').AgentDebugAuthority;
     /** US11: unified-Session projection for submitted graph runs. */
     sessionProjection?: WorkflowSessionProjection | null;
+    /** T5: sandbox lane facts for sandbox-pinned executionRequirements. */
+    sandbox?: SandboxLaneResolver | null;
   }
 ): Plugin.Object {
   return {

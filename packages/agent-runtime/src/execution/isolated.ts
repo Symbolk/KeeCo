@@ -16,7 +16,7 @@ import {
   uniquePaths,
   writeToolSeatbelt
 } from './sandbox-policy.js';
-import type { ExecutionTarget, ToolCapability } from './target.js';
+import type { ExecutionRuntimeContext, ExecutionTarget, ToolCapability } from './target.js';
 
 /**
  * Isolated execution target: tool code runs in a separate child process,
@@ -86,6 +86,15 @@ export interface IsolatedTargetOptions {
   hostPath?: string;
   /** Diagnostics hook (gateway wires it to the monitor); never throws. */
   onEvent?: (name: string, message: string) => void;
+  /**
+   * T5: model delegate. When composed, this target also serves model.generate
+   * through it — a sandbox-pinned run keeps its placement (the claimed target
+   * is this lane, and the pin stays satisfied) while model transport runs in
+   * the gateway process it already belonged to. The delegate never enters the
+   * shared targets array: dispatch reaches it only through execute() here, so
+   * no selection can fall back to a bare local target for sandbox runs.
+   */
+  modelTarget?: ExecutionTarget;
 }
 
 type ReadyResponse = { ready: true; tools: number };
@@ -153,6 +162,9 @@ function finiteLimit(value: number | undefined, fallback: number): number {
   return value !== undefined && Number.isSafeInteger(value) && value > 0 ? value : fallback;
 }
 
+/** Race sentinel: the runtime aborted before the host answered. */
+const ABORTED = Symbol('sandbox.aborted');
+
 export class IsolatedProcessTarget implements ExecutionTarget {
   readonly id: string;
   readonly kind = 'sandbox' as const;
@@ -166,6 +178,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
   private readonly denyReadPaths: string[];
   private readonly hostPath: string;
   private readonly onEvent: (name: string, message: string) => void;
+  private readonly modelTarget: ExecutionTarget | null;
   private trustedSession: HostSession | null = null;
   private scratchRoots: string[] = [];
 
@@ -179,6 +192,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     this.denyReadPaths = options.denyReadPaths ?? [];
     this.hostPath = options.hostPath ?? HOST_PATH;
     this.onEvent = options.onEvent ?? (() => undefined);
+    this.modelTarget = options.modelTarget ?? null;
     this.entries = new Map(options.tools.map((tool) => [tool.id, tool]));
   }
 
@@ -187,13 +201,23 @@ export class IsolatedProcessTarget implements ExecutionTarget {
     return this.isolation === 'os' && seatbeltAvailable();
   }
 
+  /** Registered capability ids (operator/diagnostic surface; T5 lane reporting). */
+  get capabilityIds(): string[] {
+    return [...this.entries.keys()];
+  }
+
   canExecute(capabilityId: string): boolean {
-    return this.entries.has(capabilityId);
+    return this.entries.has(capabilityId) || this.modelTarget?.canExecute(capabilityId) === true;
   }
 
   describeCapability(capabilityId: string): ToolCapability | null {
     const entry = this.entries.get(capabilityId);
-    if (!entry) return null;
+    if (!entry) {
+      // Model delegation mirrors the local target: model.generate stays
+      // UNDECLARED (dispatch exempts the model capability from declaration),
+      // so the sandbox lane never fabricates a tool offer for it.
+      return this.modelTarget?.describeCapability(capabilityId) ?? null;
+    }
     return {
       id: entry.id,
       version: entry.version ?? '1.0.0',
@@ -207,7 +231,17 @@ export class IsolatedProcessTarget implements ExecutionTarget {
   }
 
   /** Always resolves with a receipt — sandbox trouble becomes failed calls. */
-  async execute(command: ExecutionCommand): Promise<ExecutionReceipt> {
+  async execute(
+    command: ExecutionCommand,
+    runtime?: ExecutionRuntimeContext
+  ): Promise<ExecutionReceipt> {
+    // T5 model delegation: a capability this lane does not register is served
+    // by the composed model delegate (model.generate) — before any refusal, so
+    // a sandbox-pinned run's model transport needs no second target.
+    const unregistered = !this.entries.has(command.capabilityId);
+    if (unregistered && this.modelTarget?.canExecute(command.capabilityId))
+      return this.modelTarget.execute(command, runtime);
+    if (runtime?.signal?.aborted) return this.canceledReceipt(command);
     const entry = this.entries.get(command.capabilityId);
     if (!entry)
       return baseReceipt(command, 'failed', {
@@ -246,7 +280,12 @@ export class IsolatedProcessTarget implements ExecutionTarget {
           effectReport: { sideEffect: 'external-unknown', completed: false }
         });
       }
-      return this.executeUntrusted(command, entry, entry.timeoutMs ?? this.defaultTimeoutMs);
+      return this.executeUntrusted(
+        command,
+        entry,
+        entry.timeoutMs ?? this.defaultTimeoutMs,
+        runtime
+      );
     }
     if (Buffer.byteLength(JSON.stringify(command.input)) > this.maxMessageBytes)
       return baseReceipt(command, 'failed', {
@@ -256,11 +295,23 @@ export class IsolatedProcessTarget implements ExecutionTarget {
         },
         effectReport: { sideEffect: 'external-unknown', completed: false }
       });
-    let response: CallResponse;
+    let response: CallResponse | typeof ABORTED;
     try {
       const session = this.ensureTrustedSession();
       await session.readyPromise!;
-      response = await this.request(session, command, entry.timeoutMs ?? this.defaultTimeoutMs);
+      const call = this.request(session, command, entry.timeoutMs ?? this.defaultTimeoutMs);
+      // §151 cancel propagation. The abort RACES the host call without
+      // touching session.pending: a response line arriving for an id no
+      // longer in pending is treated as a forged receipt and kills the
+      // session, so the abandoned call simply settles on its own (here, or
+      // at its per-call timeout) after the caller is gone. First-party code
+      // keeps its bounded deadline; the shared session is not torn down for
+      // a caller that walked away.
+      const aborted = this.abortRace(runtime?.signal);
+      response =
+        aborted === null
+          ? await call
+          : await Promise.race([call, aborted.then((): typeof ABORTED => ABORTED)]);
     } catch (error) {
       return baseReceipt(command, 'failed', {
         error: {
@@ -270,6 +321,7 @@ export class IsolatedProcessTarget implements ExecutionTarget {
         effectReport: { sideEffect: 'external-unknown', completed: false }
       });
     }
+    if (response === ABORTED) return this.canceledReceipt(command);
     return this.receiptFor(command, response);
   }
 
@@ -277,7 +329,8 @@ export class IsolatedProcessTarget implements ExecutionTarget {
   private async executeUntrusted(
     command: ExecutionCommand,
     entry: SandboxToolEntry,
-    timeoutMs: number
+    timeoutMs: number,
+    runtime?: ExecutionRuntimeContext
   ): Promise<ExecutionReceipt> {
     let session: HostSession | null = null;
     let scratch: string | null = null;
@@ -291,7 +344,21 @@ export class IsolatedProcessTarget implements ExecutionTarget {
         scratchDir: scratch,
         profilePath
       });
-      const response = await this.request(session, command, timeoutMs);
+      const call = this.request(session, command, timeoutMs);
+      const aborted = this.abortRace(runtime?.signal);
+      const response =
+        aborted === null
+          ? await call
+          : await Promise.race([call, aborted.then((): typeof ABORTED => ABORTED)]);
+      if (response === ABORTED) {
+        // Cancel reaches INTO the isolated tree: kill it and await containment
+        // before reporting, so the caller can trust that nothing from this
+        // call is still running (越界/崩溃清理 discipline). The finally block
+        // still removes the scratch root; killTree is safe to repeat.
+        session.tearingDown = true;
+        await this.killTree(session.child, 'canceled');
+        return this.canceledReceipt(command);
+      }
       return this.receiptFor(command, response);
     } catch (error) {
       return baseReceipt(command, 'failed', {
@@ -313,6 +380,31 @@ export class IsolatedProcessTarget implements ExecutionTarget {
         rmSync(scratch, { recursive: true, force: true });
       }
     }
+  }
+
+  /** Resolves 'aborted' when the runtime's signal fires; null without a signal. */
+  private abortRace(signal?: AbortSignal): Promise<'aborted'> | null {
+    if (!signal) return null;
+    if (signal.aborted) return Promise.resolve('aborted');
+    return new Promise((resolve) => {
+      signal.addEventListener('abort', () => resolve('aborted'), { once: true });
+    });
+  }
+
+  /**
+   * §151/§352 cancel settlement: the isolated call was abandoned by its
+   * caller. The effect truth is unknown (untrusted code may have acted before
+   * the kill), so the receipt is canceled with an external-unknown effect —
+   * never a fabricated success, and never a blind retry.
+   */
+  private canceledReceipt(command: ExecutionCommand): ExecutionReceipt {
+    return baseReceipt(command, 'canceled', {
+      error: {
+        code: 'sandbox_canceled',
+        message: `sandbox call for ${command.capabilityId} was canceled before completion; its effect is unknown and it must not be blindly repeated`
+      },
+      effectReport: { sideEffect: 'external-unknown', completed: false }
+    });
   }
 
   private receiptFor(command: ExecutionCommand, response: CallResponse): ExecutionReceipt {

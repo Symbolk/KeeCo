@@ -135,6 +135,23 @@ describe('agent plugin catalog route contract (stub catalog)', () => {
     protocol: 'mcp'
   };
 
+  it('exposes authorized MCP tools independently from the Cordis plugin directory', async () => {
+    const seen: PluginAudience[] = [];
+    const app = await stubServer(
+      [
+        VIEW,
+        { ...VIEW, pluginKey: 'cordis-office', protocol: 'builtin', componentKind: 'builtin' }
+      ],
+      seen
+    );
+    const response = await app.inject({ url: '/api/v1/agents/mcp-tools' });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().data).toEqual([VIEW]);
+    expect(seen[0]).toMatchObject({ tenantId: 't1', userId: 'u1', includeAllScopes: true });
+    const denied = await stubServer([VIEW], [], false);
+    expect((await denied.inject({ url: '/api/v1/agents/mcp-tools' })).statusCode).toBe(403);
+  });
+
   it('serves the AgentPluginView wire shape with the all-scopes audience', async () => {
     const seen: PluginAudience[] = [];
     const app = await stubServer([VIEW], seen);

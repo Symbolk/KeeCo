@@ -136,7 +136,7 @@ describe('CollaborationPluginModal', () => {
       ]
     };
     render(<CollaborationPluginModal open run={run} onClose={vi.fn()} />);
-    expect(screen.getByRole('region', { name: '当前 Cordis 插件' })).toBeTruthy();
+    expect(screen.getByRole('region', { name: '当前 插件' })).toBeTruthy();
     expect(screen.getByText('KeeCoMem')).toBeTruthy();
     expect(screen.queryByText('暂无可调整的插件')).toBeNull();
     expect(screen.queryByRole('button', { name: '添加' })).toBeNull();

@@ -38,11 +38,7 @@ import type {
   WorkflowValidationEvidenceRecord
 } from './workflow-lifecycle.js';
 import type { WorkflowDebugRuntimeRevisionRecord } from './workflow-debug.js';
-import type {
-  AgentAuthoringSnapshotRecord,
-  AgentDebugExecutionMode,
-  AgentDebugRuntimeRevisionRecord
-} from './agent-debug.js';
+import type { AgentAuthoringSnapshotRecord } from './agent-debug.js';
 import type {
   AdvanceConstructionCommand,
   ArtifactRevision,
@@ -67,9 +63,11 @@ import {
   validConstructionTransition
 } from './construction.js';
 import {
+  decodeAgentDebugPluginSeal,
   decodePluginProviderRevisionSnapshot,
   decodePluginResolutionSnapshot,
   decodeWorkflowPluginResolutionSnapshot,
+  encodeAgentDebugPluginSeal,
   encodePluginProviderRevisionSnapshot,
   encodePluginResolutionSnapshot,
   encodeWorkflowPluginResolutionSnapshot
@@ -113,6 +111,8 @@ interface AgentRow extends QueryResultRow {
   tenant_id: string;
   name: string;
   bound_workflow_id: string | null;
+  avatar_ref: string | null;
+  a2a_disabled: boolean;
   version: string;
   idempotency_key: string | null;
   create_fingerprint: string | null;
@@ -167,6 +167,8 @@ const toAgent = (row: AgentRow): AgentRecord => ({
   tenantId: row.tenant_id,
   name: row.name,
   boundWorkflowId: row.bound_workflow_id,
+  avatarRef: row.avatar_ref,
+  a2aDisabled: row.a2a_disabled,
   version: Number(row.version),
   idempotencyKey: row.idempotency_key,
   createFingerprint: row.create_fingerprint,
@@ -255,6 +257,7 @@ interface ReleaseRow extends QueryResultRow {
   revision_id: string;
   revision_digest: string;
   channel: AgentReleaseRecord['channel'];
+  audience: AgentReleaseRecord['audience'];
   release_notes: string;
   rollout_constraints: string[];
   release_digest: string;
@@ -324,6 +327,7 @@ const toRelease = (row: ReleaseRow): AgentReleaseRecord => ({
   revisionId: row.revision_id,
   revisionDigest: row.revision_digest,
   channel: row.channel,
+  audience: row.audience,
   releaseNotes: row.release_notes,
   rolloutConstraints: row.rollout_constraints,
   releaseDigest: row.release_digest,
@@ -367,14 +371,16 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     try {
       await client.query('BEGIN');
       await client.query(
-        `INSERT INTO agents (id, tenant_id, name, bound_workflow_id, version,
+        `INSERT INTO agents (id, tenant_id, name, bound_workflow_id, avatar_ref, a2a_disabled, version,
            idempotency_key, create_fingerprint, created_by, updated_by, created_at, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
         [
           agent.id,
           agent.tenantId,
           agent.name,
           agent.boundWorkflowId,
+          agent.avatarRef,
+          agent.a2aDisabled,
           agent.version,
           agent.idempotencyKey,
           agent.createFingerprint,
@@ -491,6 +497,75 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         'agent_version_conflict',
         `expected draft version ${expectedVersion}, current is ${current.version}`
       );
+    }
+  }
+
+  async saveDraftWithAgent(
+    draft: AgentDraftRecord,
+    expectedDraftVersion: number,
+    agent: AgentRecord,
+    expectedAgentVersion: number
+  ): Promise<void> {
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const draftResult = await client.query(
+        `UPDATE agent_drafts SET spec = $1, digest = $2, version = $3,
+           updated_by = $4, updated_at = $5
+         WHERE tenant_id = $6 AND agent_id = $7 AND version = $8`,
+        [
+          JSON.stringify(draft.spec),
+          draft.digest,
+          draft.version,
+          draft.updatedBy,
+          draft.updatedAt,
+          draft.tenantId,
+          draft.agentId,
+          expectedDraftVersion
+        ]
+      );
+      if (draftResult.rowCount === 0) {
+        // Distinguish not-found from conflict before rolling back so the
+        // caller gets the same error code the plain saveDraft path reports.
+        const current = await this.getDraft(draft.tenantId, draft.agentId);
+        throw current
+          ? new AgentPlatformError(
+              'agent_version_conflict',
+              `expected draft version ${expectedDraftVersion}, current is ${current.version}`
+            )
+          : new AgentPlatformError('agent_draft_not_found', 'draft not found');
+      }
+      const agentResult = await client.query(
+        `UPDATE agents SET bound_workflow_id = $1, avatar_ref = $2, a2a_disabled = $3, version = $4,
+           updated_by = $5, updated_at = $6
+         WHERE tenant_id = $7 AND id = $8 AND version = $9`,
+        [
+          agent.boundWorkflowId,
+          agent.avatarRef,
+          agent.a2aDisabled,
+          agent.version,
+          agent.updatedBy,
+          agent.updatedAt,
+          agent.tenantId,
+          agent.id,
+          expectedAgentVersion
+        ]
+      );
+      if (agentResult.rowCount === 0) {
+        const current = await this.getAgent(agent.tenantId, agent.id);
+        throw current
+          ? new AgentPlatformError(
+              'agent_version_conflict',
+              `expected agent version ${expectedAgentVersion}, current is ${current.version}`
+            )
+          : new AgentPlatformError('agent_not_found', 'agent not found');
+      }
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
   }
 
@@ -888,9 +963,9 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
   async insertRelease(release: AgentReleaseRecord): Promise<AgentReleaseRecord | null> {
     const result = await this.pool.query<ReleaseRow>(
       `INSERT INTO agent_releases (id, tenant_id, agent_id, revision_id, revision_digest,
-         channel, release_notes, rollout_constraints, release_digest, created_by, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-       ON CONFLICT (tenant_id, agent_id, revision_id, channel) DO NOTHING
+         channel, audience, release_notes, rollout_constraints, release_digest, created_by, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+       ON CONFLICT (tenant_id, agent_id, revision_id, channel, audience) DO NOTHING
        RETURNING *`,
       [
         release.id,
@@ -899,6 +974,7 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         release.revisionId,
         release.revisionDigest,
         release.channel,
+        release.audience,
         release.releaseNotes,
         JSON.stringify(release.rolloutConstraints),
         release.releaseDigest,
@@ -1048,12 +1124,14 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
 
   async saveAgent(agent: AgentRecord, expectedVersion: number): Promise<void> {
     const result = await this.pool.query(
-      `UPDATE agents SET name = $1, bound_workflow_id = $2, version = $3,
-         updated_by = $4, updated_at = $5
-       WHERE tenant_id = $6 AND id = $7 AND version = $8`,
+      `UPDATE agents SET name = $1, bound_workflow_id = $2, avatar_ref = $3, a2a_disabled = $4,
+         version = $5, updated_by = $6, updated_at = $7
+       WHERE tenant_id = $8 AND id = $9 AND version = $10`,
       [
         agent.name,
         agent.boundWorkflowId,
+        agent.avatarRef,
+        agent.a2aDisabled,
         agent.version,
         agent.updatedBy,
         agent.updatedAt,
@@ -1775,14 +1853,17 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return row ? toWorkflowDebugRevision(row) : null;
   }
 
-  // P19 batch 26: agent debug compile records.
+  // P19 batch 26: agent authoring snapshots. The legacy agent debug compile
+  // plane (agent_debug_runtime_revisions) was retired in the 2026-10 cycle;
+  // historical rows are preserved with no remaining writer.
 
   async insertAgentSnapshot(snapshot: AgentAuthoringSnapshotRecord): Promise<void> {
     await this.pool.query(
       `INSERT INTO agent_authoring_snapshots
          (id, tenant_id, agent_id, purpose, behavior_digest, authority_digest,
-          workflow_bindings, view_digest, canonical_spec, created_by, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+          workflow_bindings, capability_resolutions, view_digest, canonical_spec,
+          created_by, created_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
       [
         snapshot.id,
         snapshot.tenantId,
@@ -1791,29 +1872,13 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
         snapshot.behaviorDigest,
         snapshot.authorityDigest,
         JSON.stringify(snapshot.workflowBindings),
+        JSON.stringify(snapshot.capabilityResolutions.map(encodeAgentDebugPluginSeal)),
         snapshot.viewDigest,
         snapshot.canonicalSpec !== undefined ? JSON.stringify(snapshot.canonicalSpec) : null,
         snapshot.createdBy,
         snapshot.createdAt
       ]
     );
-  }
-
-  async findAgentSnapshot(
-    tenantId: string,
-    agentId: string,
-    purpose: string,
-    behaviorDigest: string,
-    viewDigest: string
-  ): Promise<AgentAuthoringSnapshotRecord | null> {
-    const result = await this.pool.query<AgentSnapshotRow>(
-      `SELECT * FROM agent_authoring_snapshots
-       WHERE tenant_id = $1 AND agent_id = $2 AND purpose = $3
-         AND behavior_digest = $4 AND view_digest = $5`,
-      [tenantId, agentId, purpose, behaviorDigest, viewDigest]
-    );
-    const row = result.rows[0];
-    return row ? toAgentSnapshot(row) : null;
   }
 
   async getAgentSnapshot(
@@ -1828,60 +1893,32 @@ export class PgAgentPlatformStore implements AgentPlatformStore {
     return row ? toAgentSnapshot(row) : null;
   }
 
-  async insertAgentDebugRevision(
-    revision: AgentDebugRuntimeRevisionRecord
-  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
-    const result = await this.pool.query<AgentDebugRevisionRow>(
-      `INSERT INTO agent_debug_runtime_revisions
-         (id, tenant_id, agent_id, snapshot_id, behavior_digest, revision_digest,
-          plan_digest, execution_mode, memory_configured, triggers, environment_id,
-          created_by, created_at, expires_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-       ON CONFLICT (tenant_id, revision_digest) DO NOTHING
-       RETURNING *`,
-      [
-        revision.id,
-        revision.tenantId,
-        revision.agentId,
-        revision.snapshotId,
-        revision.behaviorDigest,
-        revision.revisionDigest,
-        revision.planDigest,
-        revision.executionMode,
-        revision.memoryConfigured,
-        JSON.stringify(revision.triggers),
-        revision.environmentId,
-        revision.createdBy,
-        revision.createdAt,
-        revision.expiresAt
-      ]
+  async purgeExpiredDebugSnapshots(input: {
+    tenantId: string;
+    now: Date;
+    admissionWindowMs: number;
+    isReferenced: (snapshotId: string) => Promise<boolean>;
+    limit?: number;
+  }): Promise<number> {
+    const cutoff = input.now.getTime() - input.admissionWindowMs;
+    // Age-only candidate scan, bounded: the retention predicate decides
+    // per-snapshot, so an audit/recovery/in-flight reference always survives.
+    const result = await this.pool.query<AgentSnapshotRow>(
+      `SELECT * FROM agent_authoring_snapshots
+       WHERE tenant_id = $1 AND purpose = 'debug' AND created_at < $2
+       ORDER BY created_at LIMIT $3`,
+      [input.tenantId, new Date(cutoff), Math.max(1, input.limit ?? 100)]
     );
-    const row = result.rows[0];
-    return row ? toAgentDebugRevision(row) : null;
-  }
-
-  async getAgentDebugRevision(
-    tenantId: string,
-    id: string
-  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
-    const result = await this.pool.query<AgentDebugRevisionRow>(
-      'SELECT * FROM agent_debug_runtime_revisions WHERE tenant_id = $1 AND id = $2',
-      [tenantId, id]
-    );
-    const row = result.rows[0];
-    return row ? toAgentDebugRevision(row) : null;
-  }
-
-  async findAgentDebugRevisionByDigest(
-    tenantId: string,
-    revisionDigest: string
-  ): Promise<AgentDebugRuntimeRevisionRecord | null> {
-    const result = await this.pool.query<AgentDebugRevisionRow>(
-      'SELECT * FROM agent_debug_runtime_revisions WHERE tenant_id = $1 AND revision_digest = $2',
-      [tenantId, revisionDigest]
-    );
-    const row = result.rows[0];
-    return row ? toAgentDebugRevision(row) : null;
+    let purged = 0;
+    for (const row of result.rows) {
+      if (await input.isReferenced(row.id)) continue;
+      await this.pool.query(
+        'DELETE FROM agent_authoring_snapshots WHERE tenant_id = $1 AND id = $2',
+        [input.tenantId, row.id]
+      );
+      purged += 1;
+    }
+    return purged;
   }
 
   // P12c batch 6 (b-1): construction build plane.
@@ -3387,6 +3424,7 @@ interface AgentSnapshotRow extends QueryResultRow {
   behavior_digest: string;
   authority_digest: string;
   workflow_bindings: Record<string, unknown>[];
+  capability_resolutions: unknown[];
   view_digest: string;
   canonical_spec: unknown;
   created_by: string;
@@ -3401,44 +3439,17 @@ const toAgentSnapshot = (row: AgentSnapshotRow): AgentAuthoringSnapshotRecord =>
   behaviorDigest: row.behavior_digest,
   authorityDigest: row.authority_digest,
   workflowBindings: row.workflow_bindings ?? [],
+  capabilityResolutions: (row.capability_resolutions ?? []).map((seal) =>
+    decodeAgentDebugPluginSeal(seal, {
+      tenantId: row.tenant_id,
+      agentId: row.agent_id,
+      snapshotId: row.id
+    })
+  ),
   viewDigest: row.view_digest,
   canonicalSpec: (row.canonical_spec ?? undefined) as AgentSpec | undefined,
   createdBy: row.created_by,
   createdAt: row.created_at
-});
-
-interface AgentDebugRevisionRow extends QueryResultRow {
-  id: string;
-  tenant_id: string;
-  agent_id: string;
-  snapshot_id: string;
-  behavior_digest: string;
-  revision_digest: string;
-  plan_digest: string;
-  execution_mode: AgentDebugExecutionMode;
-  memory_configured: boolean;
-  triggers: AgentDebugRuntimeRevisionRecord['triggers'];
-  environment_id: string;
-  created_by: string;
-  created_at: Date;
-  expires_at: Date;
-}
-
-const toAgentDebugRevision = (row: AgentDebugRevisionRow): AgentDebugRuntimeRevisionRecord => ({
-  id: row.id,
-  tenantId: row.tenant_id,
-  agentId: row.agent_id,
-  snapshotId: row.snapshot_id,
-  behaviorDigest: row.behavior_digest,
-  revisionDigest: row.revision_digest,
-  planDigest: row.plan_digest,
-  executionMode: row.execution_mode,
-  memoryConfigured: row.memory_configured,
-  triggers: row.triggers,
-  environmentId: row.environment_id,
-  createdBy: row.created_by,
-  createdAt: row.created_at,
-  expiresAt: row.expires_at
 });
 
 const toWorkflowDebugRevision = (

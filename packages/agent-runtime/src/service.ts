@@ -1,4 +1,5 @@
 import { modelFacingToolSchema } from './execution/tool-schema.js';
+import { planProgressRefusal } from './domain/plan-progress.js';
 import { initializeModelInput, canReassembleModelInput } from './model-input-recovery.js';
 import type { GraphDriverState } from './graph/driver-state.js';
 import { createHash } from 'node:crypto';
@@ -144,6 +145,16 @@ export interface AgentRunServiceOptions {
    * passes the configured value (config `runtime.maxConcurrentAttempts`).
    */
   maxConcurrentAttempts?: number;
+  /**
+   * T8 debug reserved capacity: how many claimed debug (session-debug
+   * snapshot) attempts this service executes at once. Regular runs are never
+   * blocked by debug load and vice versa: when the debug slots are full the
+   * dispatcher SKIPS debug runs (they stay pending, never fail) and keeps
+   * claiming ordinary work. Absent means no debug-specific bound — debug runs
+   * then compete within plain maxConcurrentAttempts (config
+   * `runtime.maxConcurrentDebugAttempts`).
+   */
+  maxConcurrentDebugAttempts?: number;
   /**
    * O05 lease renewal cadence for in-flight attempts. Defaults to
    * leaseTtlMs/3 (floor 500ms): two renewal opportunities always land before
@@ -321,6 +332,7 @@ export class AgentRunService {
   private readonly executorId: string;
   private readonly leaseTtlMs: number;
   private readonly maxConcurrentAttempts: number;
+  private readonly maxConcurrentDebugAttempts: number;
   private readonly leaseRenewIntervalMs: number;
   private closing = false;
   private shutdownAbort = false;
@@ -331,6 +343,13 @@ export class AgentRunService {
    * attached at track time.
    */
   private readonly dispatchTasks = new Set<Promise<void>>();
+  /**
+   * T8: debug attempts currently claimed and not yet settled, mirroring
+   * dispatchTasks for the debug capacity bound. Rising-edge throttle
+   * announcement keeps the observation at one per throttle episode.
+   */
+  private inFlightDebug = 0;
+  private debugThrottleAnnounced = false;
   private readonly now: () => Date;
   private readonly makeId: (prefix: string) => string;
   private readonly onObservation: (observation: ServiceObservation) => void;
@@ -375,6 +394,7 @@ export class AgentRunService {
     this.executorId = newEntityId();
     this.leaseTtlMs = options.leaseTtlMs ?? 120_000;
     this.maxConcurrentAttempts = Math.max(1, Math.floor(options.maxConcurrentAttempts ?? 1));
+    this.maxConcurrentDebugAttempts = Math.max(1, Math.floor(options.maxConcurrentDebugAttempts ?? 1));
     this.leaseRenewIntervalMs =
       options.leaseRenewIntervalMs ?? Math.max(500, Math.floor(this.leaseTtlMs / 3));
     this.now = options.now ?? (() => new Date());
@@ -669,6 +689,13 @@ export class AgentRunService {
       result.outcome === 'duplicate' &&
       this.resolver &&
       (!matchesAgentSelection(result.run.binding?.agent ?? null, context?.agent ?? null) ||
+        ['agentId', 'snapshotId', 'behaviorDigest'].some(
+          (key) =>
+            result.run.binding?.agentDebug?.[
+              key as keyof import('./execution/binding.js').BoundAgentDebug
+            ] !==
+            context?.agentDebug?.[key as keyof import('./execution/binding.js').BoundAgentDebug]
+        ) ||
         ((context?.model || input.modelPreference) &&
           !matchesModelSelection(
             result.run.binding?.model ?? null,
@@ -735,10 +762,12 @@ export class AgentRunService {
       resolution = await this.resolver.resolveForSubmission({
         submission: input,
         ...(context.plugins ? { plugins: context.plugins } : {}),
+        ...(context.connectors?.length ? { connectors: context.connectors } : {}),
         ...(context.skills?.length ? { skills: context.skills } : {}),
         principal: context.principal,
         scope: this.submissionScope(context.principal),
         agent: context.agent ?? null,
+        ...(context.agentDebug ? { agentDebug: context.agentDebug } : {}),
         ...(context.model ? { model: context.model } : {}),
         existing: context.existingBinding ?? null
       });
@@ -1672,11 +1701,11 @@ export class AgentRunService {
       while (
         !this.closing &&
         dispatched < limit &&
-        this.dispatchTasks.size < this.maxConcurrentAttempts
+        this.dispatchTasks.size < this.maxConcurrentAttempts + this.maxConcurrentDebugAttempts
       ) {
         const claim = await this.store.claimDispatch({
           skipUnserviceable: this.skipUnserviceable,
-          canServeRun: this.canServeRun,
+          canServeRun: (run) => this.canClaimRun(run),
           workerId: this.workerId,
           leaseTtlMs: this.leaseTtlMs,
           now: this.now(),
@@ -1690,6 +1719,32 @@ export class AgentRunService {
     });
     this.dispatchPass = pass.catch(() => undefined);
     return pass;
+  }
+
+  /**
+   * T8 dispatch-claim gate: the plain serviceability check plus the debug
+   * reserved-capacity rule. A debug run past its slot budget is SKIPPED —
+   * it stays pending in the ledger and the next claim pass retries it once a
+   * slot frees; ordinary runs are unaffected. Only the claim path composes
+   * this; initializeRun/step/recovery keep the plain canServeRun so an
+   * already-admitted run never stalls behind the throttle.
+   */
+  private canClaimRun(run: RunRecord): boolean {
+    if (!this.canServeRun(run)) return false;
+    if (!run.binding?.agentDebug)
+      return this.dispatchTasks.size - this.inFlightDebug < this.maxConcurrentAttempts;
+    if (this.inFlightDebug < this.maxConcurrentDebugAttempts) return true;
+    if (!this.debugThrottleAnnounced) {
+      this.debugThrottleAnnounced = true;
+      this.observe({
+        layer: 'L3',
+        level: 'info',
+        component: 'agent-runtime',
+        name: 'dispatch.debug_throttled',
+        message: `debug attempt capacity reached (${this.inFlightDebug} in flight); queued debug runs wait for a free slot`
+      });
+    }
+    return false;
   }
 
   private async dispatchAvailable(limit: number): Promise<number> {
@@ -1724,6 +1779,14 @@ export class AgentRunService {
   private trackClaim(claim: DispatchClaim, refill: boolean): void {
     const task = this.executeClaim(claim);
     this.dispatchTasks.add(task);
+    // T8: reserve the debug slot for as long as the attempt is tracked; the
+    // sync increment (inside the serialized claim pass) means a racing claim
+    // pass already sees the reservation.
+    const debugSlot = !!claim.run.binding?.agentDebug;
+    if (debugSlot) {
+      this.inFlightDebug += 1;
+      this.debugThrottleAnnounced = false;
+    }
     void task
       .catch((error: unknown) =>
         this.observe({
@@ -1736,6 +1799,7 @@ export class AgentRunService {
       )
       .finally(() => {
         this.dispatchTasks.delete(task);
+        if (debugSlot) this.inFlightDebug -= 1;
         if (!this.closing) {
           try {
             this.onDispatchSettled?.();
@@ -2541,6 +2605,10 @@ export class AgentRunService {
       error: { code, message }
     });
     const input = claim.command.input;
+    if (this.driver.id === 'keeco.agent-loop' && isDriverState(claim.run.driverState)) {
+      const progress = planProgressRefusal(claim.run.driverState, claim.command.capabilityId);
+      if (progress) return failed('plan_progress_required', progress);
+    }
     const admission = input['admission'];
     if (
       typeof admission === 'object' &&

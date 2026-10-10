@@ -53,7 +53,7 @@ import {
 } from './mapping.js';
 import type { A2AProtocolStore } from './store.js';
 import type { A2AInboundIntentRecord, A2ATaskBindingRecord, A2AWireTaskState } from './types.js';
-import { A2A_SERVER_ERROR } from './types.js';
+import { A2A_DEPTH_METADATA_KEY, A2A_SERVER_ERROR } from './types.js';
 
 /**
  * Inbound A2A 1.0 server adapter (P25b). One RunBackedA2ARequestHandler per
@@ -65,6 +65,25 @@ import { A2A_SERVER_ERROR } from './types.js';
  * InMemoryTaskStore — the run ledger stays the authority; this adapter maps
  * protocol facts onto it.
  */
+
+/**
+ * T7 inbound abuse budgets (rate / recursion / run cost). Absent budgets stay
+ * unbounded — deployment composition decides; defaults live in the API root.
+ */
+export interface A2AInboundBudgets {
+  /** Max recorded inbound intents per peer per window (refusals count too). */
+  readonly maxSubmissionsPerWindow: number;
+  /** Sliding window length in milliseconds. */
+  readonly windowMs: number;
+  /** Max accepted value of the keeco.a2a.depth metadata stamp. */
+  readonly maxDepth: number;
+  /** Optional per-run cost budget sealed into every admitted submission. */
+  readonly runBudget?: {
+    readonly maxCalls: number;
+    readonly maxAttemptsPerCall: number;
+    readonly runDeadlineMs: number;
+  };
+}
 
 export interface A2AInboundConfig {
   /** A2A mount prefix, e.g. "http://host:port/a2a" (per-agent URLs are derived). */
@@ -79,6 +98,8 @@ export interface A2AInboundConfig {
   readonly kickExecution?: () => void;
   readonly makeId?: (prefix: 'a2atask' | 'a2actx', seed: string) => string;
   readonly now?: () => Date;
+  /** T7 rate / recursion / run-cost budgets; absent = unbounded (legacy). */
+  readonly budgets?: A2AInboundBudgets;
 }
 
 /**
@@ -410,6 +431,30 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     return { messageId: message.messageId, text: extraction.text };
   }
 
+  /**
+   * T7 recursion-depth gate: reads the keeco.a2a.depth metadata stamp. Absent
+   * stamps count as depth 0 (foreign peers never set the key); a present but
+   * non-integer / negative value is malformed and rejected as such — never
+   * silently coerced. Above maxDepth: RECURSION_DEPTH_EXCEEDED, before any
+   * intent is recorded (no run, no ledger write).
+   */
+  private refuseAboveDepth(metadata: unknown, maxDepth: number): void {
+    if (metadata === null || metadata === undefined) return;
+    if (typeof metadata !== 'object' || Array.isArray(metadata)) return;
+    const raw = (metadata as Record<string, unknown>)[A2A_DEPTH_METADATA_KEY];
+    if (raw === undefined || raw === null) return;
+    const depth =
+      typeof raw === 'number' ? raw : typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : NaN;
+    if (!Number.isInteger(depth) || depth < 0)
+      throw new RequestMalformedError(`${A2A_DEPTH_METADATA_KEY} must be a non-negative integer`);
+    if (depth > maxDepth)
+      throw rpcError(
+        A2A_SERVER_ERROR.RECURSION_DEPTH_EXCEEDED,
+        `a2a recursion depth ${depth} exceeds the configured maximum ${maxDepth}`,
+        { reason: 'a2a_recursion_depth_exceeded', depth, maxDepth }
+      );
+  }
+
   /** Admission shared by SendMessage and SendStreamingMessage. */
   private async admitSend(
     params: SendMessageRequest,
@@ -421,6 +466,8 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
     const principal = this.requirePrincipal(context);
     await this.requireAuthorized(principal, { kind: 'submit', agentKey: this.agent.agentKey });
     const { messageId, text } = this.normalizeMessage(params.message);
+    const budgets = this.deps.config.budgets;
+    if (budgets) this.refuseAboveDepth(params.message.metadata, budgets.maxDepth);
 
     const peerKey = peerKeyOf({
       tenantId: principal.tenantId,
@@ -483,11 +530,39 @@ export class RunBackedA2ARequestHandler implements A2ARequestHandler {
       }
     }
 
+    // T7 rate budget — AFTER the bound-replay fast path (replays of accepted
+    // intents never re-count) and BEFORE the run submission. The count
+    // includes the just-recorded intent, so the limit reads "at most N
+    // intents per window"; refused intents stay counted, keeping a spamming
+    // peer over the cap until the window slides.
+    if (budgets) {
+      const since = new Date(this.now().getTime() - budgets.windowMs);
+      const recent = await this.deps.protocolStore.countRecentInboundIntents({
+        tenantId: principal.tenantId,
+        peerKey,
+        since
+      });
+      if (recent > budgets.maxSubmissionsPerWindow) {
+        await this.deps.protocolStore.updateInboundIntent({
+          intentId: intent.intentId,
+          state: 'refused',
+          refusalReason: 'a2a_rate_limited',
+          now: this.now()
+        });
+        throw rpcError(
+          A2A_SERVER_ERROR.RATE_LIMITED,
+          `inbound submission budget exceeded (${recent} > ${budgets.maxSubmissionsPerWindow} per ${budgets.windowMs}ms window)`,
+          { reason: 'a2a_rate_limited' }
+        );
+      }
+    }
+
     const submission = await this.deps.runService.submit(
       {
         idempotencyKey: intent.localSubmitKey,
         prompt: text,
-        tools: [...this.agent.tools]
+        tools: [...this.agent.tools],
+        ...(budgets?.runBudget === undefined ? {} : { budget: budgets.runBudget })
       },
       {
         principal: this.deps.authorization.executionPrincipalOf(principal),

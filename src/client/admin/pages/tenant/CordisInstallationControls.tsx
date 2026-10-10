@@ -250,7 +250,7 @@ export function CordisPackageImport({ onImported }: { onImported: () => void }) 
         throw new Error('插件包格式无效。');
       const manifest = input.package.manifest as { entries?: unknown } | undefined;
       if (!Array.isArray(manifest?.entries) || !manifest.entries.length)
-        throw new Error('必须声明原生 Cordis entries。');
+        throw new Error('插件包必须声明入口 entries。');
       const registered = await apiCommand<{ data: { id: string } }>('/api/v1/plugin-packages', {
         ...input.package,
         trust: trusted ? 'trusted' : 'untrusted'
@@ -272,9 +272,9 @@ export function CordisPackageImport({ onImported }: { onImported: () => void }) 
   }
   return (
     <>
-      <Button onClick={() => setOpen(true)}>导入 Cordis 插件包</Button>
+      <Button onClick={() => setOpen(true)}>导入 插件包</Button>
       <Modal
-        title="导入 Cordis 插件包"
+        title="导入 插件包"
         open={open}
         onCancel={() => setOpen(false)}
         onOk={() => void submit()}
@@ -287,14 +287,14 @@ export function CordisPackageImport({ onImported }: { onImported: () => void }) 
         <input
           type="file"
           accept="application/json,.json"
-          aria-label="Cordis 插件包文件"
+          aria-label="插件包文件"
           onChange={(event) => {
             const file = event.target.files?.[0];
             if (file) void file.text().then(setSource);
           }}
         />
         <Input.TextArea
-          aria-label="Cordis 插件包 JSON"
+          aria-label="插件包 JSON"
           value={source}
           onChange={(event) => setSource(event.target.value)}
           autoSize={{ minRows: 6, maxRows: 15 }}

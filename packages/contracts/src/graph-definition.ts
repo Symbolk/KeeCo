@@ -196,6 +196,9 @@ export type AgentNativeNodeKind = (typeof AGENT_NATIVE_NODE_KINDS)[number];
 export type WorkflowNativeNodeKind = (typeof WORKFLOW_NATIVE_NODE_KINDS)[number];
 
 export interface AgentSpec {
+  /** Resource references are part of the immutable published definition. */
+  workflowId?: string;
+  connectorBindings?: import('./session-connectors.js').SessionConnectorSelection[];
   apiVersion: typeof AGENT_API_VERSION;
   kind: typeof AGENT_KIND;
   metadata: AgentMetadata;
@@ -203,6 +206,8 @@ export interface AgentSpec {
   graph: AgentGraphSpec;
   instructions: InstructionSpec;
   conversation?: ConversationSpec;
+  /** Explicit opt-in; absent means A2A discovery and invocation are disabled. */
+  protocolPolicy?: { a2a: boolean };
   pluginBindings: PluginBinding[];
   stateContract: StateContract;
   triggerContract: TriggerContract;

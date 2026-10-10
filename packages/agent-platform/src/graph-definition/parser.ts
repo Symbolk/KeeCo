@@ -1,3 +1,4 @@
+import { sessionConnectorSelectionSchema } from '@keeco/contracts';
 // Definition grammar ported from the frozen first-party client.
 // Kept in the domain package: no runtime import from client/apps.
 // Canonicalization and execution authority remain separate and versioned.
@@ -57,6 +58,9 @@ const AGENT_TOP_LEVEL_KEYS = [
   'graph',
   'instructions',
   'conversation',
+  'protocolPolicy',
+  'workflowId',
+  'connectorBindings',
   'pluginBindings',
   'stateContract',
   'triggerContract',
@@ -1905,6 +1909,25 @@ export function parseAgentSpec(value: unknown): AgentSpec {
   validateInstructions(spec.instructions);
   if (spec.conversation !== undefined) {
     validateConversation(spec.conversation);
+  }
+  if (spec.workflowId !== undefined &&
+      (typeof spec.workflowId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(spec.workflowId)))
+    fail('/workflowId', 'expected a UUID v7 workflow reference');
+  if (spec.connectorBindings !== undefined) {
+    const bindings = arrayValue(spec.connectorBindings, '/connectorBindings');
+    const connectors = new Set<string>();
+    for (const [index, binding] of bindings.entries()) {
+      const parsed = sessionConnectorSelectionSchema.safeParse(binding);
+      if (!parsed.success) fail(`/connectorBindings/${index}`, 'invalid connector authorization reference');
+      else {
+        if (connectors.has(parsed.data.connectorId)) fail(`/connectorBindings/${index}`, 'select one account per connector');
+        connectors.add(parsed.data.connectorId);
+      }
+    }
+  }
+  if (spec.protocolPolicy !== undefined) {
+    const policy = closedObject(spec.protocolPolicy, '/protocolPolicy', ['a2a'], ['a2a']);
+    booleanValue(policy.a2a, '/protocolPolicy/a2a');
   }
   validatePluginBindings(spec.pluginBindings);
   validateStateContract(spec.stateContract);

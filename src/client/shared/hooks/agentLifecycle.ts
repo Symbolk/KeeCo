@@ -14,17 +14,12 @@ import {
   type AgentAdmissionStatus,
   type AgentRelease,
   type AgentRevisionSummary,
-  type AgentAuthoringSnapshot,
   type AgentPluginView,
-  type CompileAgentDebugRuntimeRevisionRequest,
   type ConstructionRun,
   type CreateAgentReleaseRequest,
-  type AgentDebugExecutionAdmission,
-  type AgentDebugRuntimeRevision,
   type DraftEditorDocument,
   type EditorDocument,
   type StartAgentConstructionRequest,
-  type TriggerAgentDebugRuntimeExecutionRequest,
   type ValidationEvidence,
   type InstallationConfiguration,
   type CandidateConfigurationResolution,
@@ -182,10 +177,18 @@ export function useRenameWorkflow(
 }
 
 export function useCreateAgent(
-  options?: UseMutationOptions<Agent, ApiError, { name: string; spec: AgentSpec }>
+  options?: UseMutationOptions<
+    Agent,
+    ApiError,
+    { name: string; spec: AgentSpec; boundWorkflowId?: string | null; avatarRef?: string | null }
+  >
 ) {
   const queryClient = useQueryClient();
-  return useMutation<Agent, ApiError, { name: string; spec: AgentSpec }>({
+  return useMutation<
+    Agent,
+    ApiError,
+    { name: string; spec: AgentSpec; boundWorkflowId?: string | null; avatarRef?: string | null }
+  >({
     ...options,
     mutationFn: agentLifecycleApi.createAgent,
     onSuccess: async (agent, variables, context, mutationContext) => {
@@ -569,18 +572,36 @@ export function useUpdateAgentDraft(
   options?: UseMutationOptions<
     AgentDraft,
     ApiError,
-    { agentId: string; expectedVersion: number; spec: AgentSpec }
+    {
+      agentId: string;
+      expectedVersion: number;
+      spec: AgentSpec;
+      /** T1 unified save: undefined leaves the field alone, null clears it. */
+      boundWorkflowId?: string | null;
+      avatarRef?: string | null;
+    }
   >
 ) {
   const queryClient = useQueryClient();
   return useMutation<
     AgentDraft,
     ApiError,
-    { agentId: string; expectedVersion: number; spec: AgentSpec }
+    {
+      agentId: string;
+      expectedVersion: number;
+      spec: AgentSpec;
+      boundWorkflowId?: string | null;
+      avatarRef?: string | null;
+    }
   >({
     ...options,
-    mutationFn: ({ agentId, expectedVersion, spec }) =>
-      agentLifecycleApi.updateDraft(agentId, { expectedVersion, spec }),
+    mutationFn: ({ agentId, expectedVersion, spec, boundWorkflowId, avatarRef }) =>
+      agentLifecycleApi.updateDraft(agentId, {
+        expectedVersion,
+        spec,
+        ...(boundWorkflowId !== undefined ? { boundWorkflowId } : {}),
+        ...(avatarRef !== undefined ? { avatarRef } : {})
+      }),
     onSuccess: async (draft, variables, context, mutationContext) => {
       queryClient.setQueryData(queryKeys.agentLifecycle.draft(draft.agentId), draft);
       await queryClient.invalidateQueries({
@@ -737,70 +758,10 @@ export function useUpdateAgentEditorDocument(
   });
 }
 
-export function useCreateAgentDebugSnapshot(
-  options?: UseMutationOptions<AgentAuthoringSnapshot, ApiError, string>
-) {
-  return useMutation<AgentAuthoringSnapshot, ApiError, string>({
-    ...options,
-    mutationFn: agentLifecycleApi.createAgentDebugSnapshot
-  });
-}
-
-export function useCompileAgentDebugRuntimeRevision(
-  options?: UseMutationOptions<
-    AgentDebugRuntimeRevision,
-    ApiError,
-    {
-      agentId: string;
-      agentAuthoringSnapshotId: string;
-      body?: CompileAgentDebugRuntimeRevisionRequest;
-    }
-  >
-) {
-  return useMutation<
-    AgentDebugRuntimeRevision,
-    ApiError,
-    {
-      agentId: string;
-      agentAuthoringSnapshotId: string;
-      body?: CompileAgentDebugRuntimeRevisionRequest;
-    }
-  >({
-    ...options,
-    mutationFn: ({ agentId, agentAuthoringSnapshotId, body }) =>
-      agentLifecycleApi.compileAgentDebugRuntimeRevision(agentId, agentAuthoringSnapshotId, body)
-  });
-}
-
-export function useTriggerAgentDebugRuntimeExecution(
-  options?: UseMutationOptions<
-    AgentDebugExecutionAdmission,
-    ApiError,
-    {
-      agentId: string;
-      agentDebugRuntimeRevisionId: string;
-      body: TriggerAgentDebugRuntimeExecutionRequest;
-    }
-  >
-) {
-  return useMutation<
-    AgentDebugExecutionAdmission,
-    ApiError,
-    {
-      agentId: string;
-      agentDebugRuntimeRevisionId: string;
-      body: TriggerAgentDebugRuntimeExecutionRequest;
-    }
-  >({
-    ...options,
-    mutationFn: ({ agentId, agentDebugRuntimeRevisionId, body }) =>
-      agentLifecycleApi.triggerAgentDebugRuntimeExecution(
-        agentId,
-        agentDebugRuntimeRevisionId,
-        body
-      )
-  });
-}
+// The legacy agent debug compile hooks (useCreateAgentDebugSnapshot /
+// useCompileAgentDebugRuntimeRevision / useTriggerAgentDebugRuntimeExecution)
+// were retired with their consumer-free server chain; agent debug
+// conversations now run through the unified session debug surface.
 
 export function useStartAgentConstruction(
   options?: UseMutationOptions<

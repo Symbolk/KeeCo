@@ -109,6 +109,10 @@ function foldItems(
   return { items: nextItems, itemOrder: order, previews, itemsBehind: false };
 }
 
+export function isSessionFactEvent(type: string): boolean {
+  return /^(control\.|run\.|input\.|member\.)/.test(type);
+}
+
 /**
  * Fold one durable event into the state. Item-carrying events merge their
  * payload over the item (shallow, event wins — the server fold's rule) and
@@ -132,11 +136,12 @@ function foldEvent(
       : {};
   }
   // Session facts (live run, input queue, control) live on the detail page.
-  const sessionFact = /^(control\.|run\.|input\.|member\.)/.test(event.type);
+  const sessionFact = isSessionFactEvent(event.type);
   if (!event.itemId) return sessionFact ? { needsResync: true } : {};
   const known = state.items[event.itemId];
   if (known && event.seq !== undefined && Number(event.seq) <= Number(known.throughCursor))
-    return {};
+    // Item hydration does not refresh liveRun, inputs or session controls.
+    return sessionFact ? { needsResync: true } : {};
   // Event payloads are references, not hydrated message bodies or surfaces.
   // Keep the visible content until the authorized item snapshot catches up.
   return sessionFact ? { itemsBehind: true, needsResync: true } : { itemsBehind: true };
@@ -328,6 +333,21 @@ export function previewPhase(
   return state.connection === 'live' ? 'streaming' : 'offline';
 }
 
+// Graph result envelopes may repeat a committed model answer. Only unwrap
+// the exact single-answer shape for comparison; preserve all other results.
+function settlementAnswer(payload: unknown): string {
+  const text = String((payload as { text?: unknown } | null)?.text ?? '').trim();
+  if ((payload as { lastEventType?: unknown } | null)?.lastEventType !== 'run.settled') return text;
+  try {
+    const result = JSON.parse(text);
+    if (result && Object.keys(result).length === 1 && typeof result.answer === 'string')
+      return result.answer.trim();
+  } catch {
+    /* Plain text settlement. */
+  }
+  return text;
+}
+
 export function orderedItems(state: SessionViewState): SessionItemView[] {
   const modelReplies = new Map<string, Set<string>>();
   for (const item of Object.values(state.items)) {
@@ -373,7 +393,7 @@ export function orderedItems(state: SessionViewState): SessionItemView[] {
           // terminal answer from a run that also published progress.
           modelReplies
             .get(String((item.payload as { runId?: unknown } | null)?.runId))
-            ?.has(String((item.payload as { text?: unknown } | null)?.text ?? '').trim())
+            ?.has(settlementAnswer(item.payload))
         )
     )
     .sort((a, b) => {

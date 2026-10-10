@@ -20,6 +20,7 @@
  */
 
 import { nativeResponseRecoveryPlan, consumeNativeResponse } from './native-response-recovery.js';
+import { nativePlanProgressRefusal } from './plan-progress.js';
 import {
   receiptUsageToRuntime,
   runtimeUsageToReceipt,
@@ -32,7 +33,11 @@ import { nativeInputRecoveryPlan } from './native-model-recovery.js';
 import { nativeToolRecoveryPlan, consumeNativeToolReceipts } from './native-tool-recovery.js';
 import { nativeReferenceRevisionSource } from './context.js';
 import { sessionModelMessageItemId } from '../session-messages.js';
-import { modelFacingToolSchema, ReferenceMaterialChangedError } from '@keeco/agent-runtime';
+import {
+  modelFacingToolSchema,
+  ReferenceMaterialChangedError,
+  isPlanWorkTool
+} from '@keeco/agent-runtime';
 import type { Context } from '@keeco/cordis';
 import type { Agent, AgentHandle, AgentOptions, AgentRegistry } from '@keeco/harness/runtime/agent';
 import {
@@ -507,6 +512,19 @@ export class AgentRunBridge {
         });
         if (input.sessionContext) {
           if (!input.executionBinding) throw new Error('session_execution_binding_required');
+          const prompt = agentCtx.get('systemPrompt') as
+            import('@keeco/harness/runtime/context').SystemPrompt | undefined;
+          if (!prompt) throw new Error('session_prompt_scope_required');
+          prompt.section({
+            name: `keeco-session-execution:${ownership.runId}`,
+            order: 100,
+            text: (assembly) =>
+              assembly.agent &&
+              assembly.scope === assembly.agent &&
+              String(assembly.agent.id) === ownership.runtimeSessionId
+                ? 'For work with agent.plan, keep one step in_progress at a time. After each work batch, review the actual receipts and include an explicit plan update alongside the next work batch. Keep the same active step if more work or a retry is needed; complete only verified steps, never work in the same batch. Do not defer progress updates until the final answer. A new request has its own plan; historical plans belong to their original requests.'
+                : ''
+          });
           const scopedTools = agentCtx.get('tools') as ToolRuntime | undefined;
           if (!scopedTools) throw new Error('session_tools_scope_required');
           const allowed = scopedTools
@@ -1502,6 +1520,31 @@ function attachDurableToolDispatch(
     exec.signal = AbortSignal.any([previousSignal, hold.abort.signal]);
     let receiptAttempted = false;
     try {
+      const progress =
+        isPlanWorkTool(facts.executionPin?.capability ?? exec.name) &&
+        nativePlanProgressRefusal(
+          ownership.runId,
+          await ledger.loadCorrelations(ownership.runId),
+          facts.executionPin?.capability ?? exec.name
+        );
+      if (progress) {
+        const result: ToolExecutionResult = {
+          isError: true,
+          error: {
+            message: progress,
+            info: { name: 'PlanProgressRequired', code: 'plan_progress_required' }
+          },
+          content: [{ type: 'text', text: progress }]
+        };
+        receiptAttempted = true;
+        await ledger.recordReceipt(record, {
+          outcome: 'failed',
+          toolResultVersion: 'native-tool-result-v1',
+          result,
+          reason: progress
+        });
+        return result;
+      }
       const result = tools.captureDispatchResult(exec as ToolRunContext, await next());
       const unknown =
         result.isError &&

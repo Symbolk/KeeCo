@@ -1,5 +1,13 @@
 export * from './adapters.js';
+export * from './connector-target.js';
+export * from './http-request-connector.js';
 export * from './agent-memory-context.js';
+export * from './project-context.js';
+export * from './project-file-tools.js';
+export * from './project-workspace.js';
+export { ProjectSandboxError } from './project-sandbox.js';
+export * from './project-process-tools.js';
+export * from './project-tools.js';
 export * from './core-memory-evidence.js';
 export * from './core-memory-input.js';
 export * from './task-working-context.js';
@@ -63,3 +71,11 @@ export { createSessionAgentResolver } from './session-agent-resolver.js';
 export * from './scoped-memory-authority.js';
 export * from './core-memory-provider.js';
 export * from './scoped-memory-lineage.js';
+
+export {
+  AgentSessionDebugAuthority,
+  DEBUG_SNAPSHOT_ADMISSION_WINDOW_MS,
+  type AgentSessionDebugPluginResolutionPort,
+  type AgentSessionDebugPluginSelection,
+  type AgentSessionDebugWorkflowPort
+} from './agent-session-debug.js';

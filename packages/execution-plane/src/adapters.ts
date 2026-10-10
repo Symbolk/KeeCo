@@ -138,10 +138,13 @@ export function serviceAccountLivenessAuthorityOf(
  */
 export function agentPinAuthorityOf(
   lifecycle: AgentLifecycleService,
-  configurations: CandidateConfigurationService | null
+  configurations: CandidateConfigurationService | null,
+  /** T5: sandbox lane facts for sandbox-pinned executionRequirements. */
+  sandbox?: import('./harness/workflow-runtime.js').SandboxLaneResolver | null,
+  workflows?: () => Pick<import('./harness/workflow-runtime.js').PgWorkflowRuntime, 'admitProduction' | 'admitProductionRevision'> | null
 ): AgentPinAuthority {
   return {
-    async resolveInstalledRelease({ tenantId, agentId }) {
+    async resolveInstalledRelease({ tenantId, agentId, workflowPins }) {
       const resolved = await lifecycle.resolveInstalledConfig({
         tenantId,
         agentId,
@@ -212,6 +215,24 @@ export function agentPinAuthorityOf(
             throw error;
         }
       }
+      if (graphSpec?.workflowId && workflowPins?.length === 0) {
+        // An explicit tool subset may omit the workflow for this run.
+        if (configuration) configuration = { ...configuration, workflows: [] };
+      } else if (graphSpec?.workflowId) {
+        const runtime = workflows?.();
+        if (!runtime || !configuration) throw new Error('工作流执行服务或发布配置不可用');
+        const pinned = workflowPins?.[0];
+        if (workflowPins && (workflowPins.length !== 1 || pinned?.workflowId !== graphSpec.workflowId))
+          throw new Error('工作流绑定与智能体发布配置不一致');
+        const admitted = pinned
+          ? await runtime.admitProductionRevision(tenantId, pinned.runtimeRevisionId)
+          : await runtime.admitProduction(tenantId, graphSpec.workflowId);
+        if (admitted.workflowId !== graphSpec.workflowId || (pinned && (
+            admitted.runtimeRevisionDigest !== pinned.runtimeRevisionDigest ||
+            admitted.workflowPlanDigest !== pinned.workflowPlanDigest)))
+          throw new Error('固定的工作流版本已失效');
+        configuration = { ...configuration, workflows: [admitted] };
+      } else if (workflowPins?.length) throw new Error('发布配置未授权工作流');
       return {
         installation: resolved.installation,
         release: resolved.release,
@@ -225,7 +246,7 @@ export function agentPinAuthorityOf(
               graph: {
                 plan,
                 artifactRevisionDigest: resolved.revision.revisionDigest,
-                runtimeRequirements: graphRuntimeRequirements(graphSpec.executionRequirements)
+                runtimeRequirements: graphRuntimeRequirements(graphSpec.executionRequirements, sandbox)
               }
             }
           : {})

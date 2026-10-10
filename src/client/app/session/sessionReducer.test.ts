@@ -242,6 +242,29 @@ describe('unified session view store', () => {
     ]);
   });
 
+  it('suppresses an identical single-answer graph envelope but preserves distinct or richer results', () => {
+    const reply = item('message:r1:c1', 'agent_message', {
+      runId: 'r1',
+      callId: 'c1',
+      text: '最终答复'
+    });
+    for (const [output, visible] of [
+      [{ answer: '最终答复' }, false],
+      [{ answer: '新的结论' }, true],
+      [{ answer: '最终答复', citations: ['source'] }, true]
+    ] as const) {
+      const terminal = item('run:r1', 'agent_message', {
+        runId: 'r1',
+        lastEventType: 'run.settled',
+        text: JSON.stringify(output)
+      });
+      const state = reduce([
+        { type: 'detailLoaded', detail: detail([]), items: [reply, terminal] }
+      ]);
+      expect(orderedItems(state).some((entry) => entry.itemId === 'run:r1')).toBe(visible);
+    }
+  });
+
   it('replaces an anchored preview in place and never accepts a superseded stream epoch', () => {
     let state = reduce([
       {

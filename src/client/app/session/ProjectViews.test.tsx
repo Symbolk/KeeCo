@@ -1,0 +1,332 @@
+import { act, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { ProjectView } from '@keeco/contracts';
+const mocks = vi.hoisted(() => ({
+  list: vi.fn(),
+  get: vi.fn(),
+  sessions: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  assign: vi.fn(),
+  materials: vi.fn(),
+  addMaterial: vi.fn(),
+  removeMaterial: vi.fn(),
+  documentFiles: vi.fn(),
+  filesList: vi.fn(),
+  fileRead: vi.fn(),
+  workspace: vi.fn(),
+  workspaceDiff: vi.fn(),
+  workspaceLog: vi.fn(),
+  send: vi.fn(),
+  navigate: vi.fn(),
+  location: { search: '?project=project-a' }
+}));
+vi.mock('./projectApi', async (original) => ({
+  ...(await original<typeof import('./projectApi')>()),
+  listProjects: mocks.list,
+  getProject: mocks.get,
+  listProjectSessions: mocks.sessions,
+  createProject: mocks.create,
+  updateProject: mocks.update,
+  assignSessionProject: mocks.assign,
+  listProjectMaterials: mocks.materials,
+  addProjectMaterial: mocks.addMaterial,
+  removeProjectMaterial: mocks.removeMaterial,
+  listDocumentFiles: mocks.documentFiles,
+  listProjectFiles: mocks.filesList,
+  readProjectFile: mocks.fileRead,
+  getProjectWorkspace: mocks.workspace,
+  getProjectWorkspaceDiff: mocks.workspaceDiff,
+  getProjectWorkspaceLog: mocks.workspaceLog
+}));
+vi.mock('react-router-dom', async (original) => ({
+  ...(await original<typeof import('react-router-dom')>()),
+  useLocation: () => mocks.location,
+  useNavigate: () => mocks.navigate
+}));
+vi.mock('@tlaic/shared/auth', () => ({
+  useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
+}));
+vi.mock('./sessionApi', () => ({
+  getSessionDetail: vi.fn(),
+  getSessionItems: vi.fn(),
+  getSessionForkOrigin: vi.fn(),
+  streamSessionEvents: vi.fn(),
+  archiveSession: vi.fn(),
+  renameSession: vi.fn(),
+  sessionControl: vi.fn()
+}));
+vi.mock('./submission', () => ({
+  sendSessionInput: mocks.send,
+  presentSessionSubmissionError: () => '发送失败',
+  AcceptedSessionSubmissionError: class extends Error {}
+}));
+import { ProjectFiles, ProjectNavigation, ProjectOverview, ProjectWorkspacePanel, ProjectAssignment } from './ProjectViews';
+import { useSessionView } from './useSessionView';
+import { saveSessionDraft, loadSessionDraft } from './sessionDraft';
+const project: ProjectView = {
+  id: 'project-a',
+  name: '个人产品',
+  description: '调研和实现',
+  lifecycle: 'active',
+  revision: 1,
+  sessionCount: 0,
+  createdAt: '2026-10-09T00:00:00Z',
+  updatedAt: '2026-10-09T00:00:00Z'
+};
+beforeEach(() => {
+  vi.clearAllMocks();
+  localStorage.clear();
+  mocks.location.search = '?project=project-a';
+  mocks.list.mockResolvedValue({ available: true, projects: [project] });
+  mocks.get.mockResolvedValue({ project });
+  mocks.sessions.mockResolvedValue({ sessions: [] });
+  mocks.materials.mockResolvedValue({ materials: [] });
+  mocks.addMaterial.mockResolvedValue({ updated: true });
+  mocks.removeMaterial.mockResolvedValue({ updated: true });
+  mocks.documentFiles.mockResolvedValue({
+    data: [
+      {
+        id: 'document-b',
+        name: '需求说明.md',
+        kind: 'document' as const,
+        mediaType: 'text/markdown',
+        sizeBytes: 128,
+        version: 3,
+        updatedAt: '2026-10-09T00:00:00Z'
+      }
+    ]
+  });
+  mocks.create.mockResolvedValue({ project });
+  mocks.update.mockImplementation(async (_p, changes) => ({
+    project: { ...project, ...changes, revision: 2 }
+  }));
+  mocks.filesList.mockResolvedValue({ prefix: '', entries: [], truncated: false });
+  mocks.fileRead.mockResolvedValue({
+    file: {
+      path: 'README.md',
+      version: 1,
+      digest: 'sha256:0',
+      sizeBytes: 12,
+      updatedAt: '2026-10-09T00:00:00Z',
+      lifecycle: 'alive'
+    },
+    formatClass: 'text',
+    offset: 0,
+    text: '',
+    totalCharacters: 0,
+    nextOffset: null
+  });
+  mocks.workspace.mockResolvedValue({
+    state: null,
+    status: { branch: null, dirtyFiles: 0, entries: [], entriesTruncated: false, exitCode: null }
+  });
+  mocks.workspaceDiff.mockResolvedValue({ exitCode: 0, patch: '', truncated: false, totalBytes: 0 });
+  mocks.workspaceLog.mockResolvedValue({ exitCode: 0, entries: [] });
+  mocks.send.mockResolvedValue({ sessionId: 'accepted-session', disposition: 'scheduled' });
+});
+it('creates through the backend and navigates using the returned authoritative ID', async () => {
+  render(
+    <MemoryRouter>
+      <ProjectNavigation onOpen={() => {}} />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '新建项目' }));
+  fireEvent.change(screen.getByLabelText('项目名称'), { target: { value: '个人产品' } });
+  fireEvent.click(screen.getByRole('button', { name: '创建项目' }));
+  await waitFor(() => expect(mocks.navigate).toHaveBeenCalledWith('/session?project=project-a'));
+  expect(mocks.create).toHaveBeenCalledOnce();
+  expect(mocks.create.mock.calls[0]![0]).toMatchObject({
+    name: '个人产品',
+    commandKey: expect.any(String)
+  });
+  expect(mocks.create.mock.calls[0]![0]).not.toHaveProperty('id');
+});
+it('reports archive/restore availability and rejects silent success on a stale update', async () => {
+  const availability = vi.fn();
+  render(
+    <MemoryRouter>
+      <ProjectOverview projectId={project.id} onAvailability={availability} />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: '归档' }));
+  await screen.findByText('项目已归档，历史会话仍然保留。恢复后可以继续工作。');
+  expect(availability).toHaveBeenLastCalledWith(false);
+  mocks.update.mockRejectedValueOnce(new Error('项目已变化，请刷新后重试。'));
+  fireEvent.click(screen.getByRole('button', { name: '恢复' }));
+  await screen.findAllByText('项目已变化，请刷新后重试。');
+  expect(availability).toHaveBeenLastCalledWith(false);
+});
+it('adds and removes pinned materials and surfaces revised sources honestly', async () => {
+  const material = {
+    id: 'material-1',
+    projectId: project.id,
+    kind: 'document' as const,
+    documentId: 'document-b',
+    title: '需求说明.md',
+    format: 'markdown',
+    pinnedVersion: 3,
+    pinnedDigest: 'sha256:' + '0'.repeat(64),
+    lifecycle: 'active' as const,
+    source: 'current' as const,
+    currentVersion: 3,
+    addedAt: '2026-10-09T00:00:00Z',
+    removedAt: null
+  };
+  mocks.materials.mockResolvedValue({ materials: [material] });
+  render(
+    <MemoryRouter>
+      <ProjectOverview projectId={project.id} onAvailability={() => {}} />
+    </MemoryRouter>
+  );
+  expect(await screen.findByText('需求说明.md')).toBeTruthy();
+  expect(screen.getByText('markdown · 固定 v3 · 当前版本')).toBeTruthy();
+  // A revised source keeps the pinned version and says so — no silent swap.
+  mocks.materials.mockResolvedValue({
+    materials: [{ ...material, source: 'revised', currentVersion: 4 }]
+  });
+  fireEvent.click(screen.getByRole('button', { name: '移除' }));
+  await waitFor(() => expect(mocks.removeMaterial).toHaveBeenCalledWith(project.id, 'material-1'));
+  await screen.findByText('markdown · 固定 v3 · 已有新版本');
+  // Adding opens the real file workspace picker and pins the chosen document.
+  mocks.materials.mockResolvedValue({ materials: [] });
+  fireEvent.click(screen.getByRole('button', { name: '添加资料' }));
+  const option = await screen.findByRole('button', { name: /需求说明\.md/ });
+  fireEvent.click(option);
+  await waitFor(() => expect(mocks.addMaterial).toHaveBeenCalledOnce());
+  expect(mocks.addMaterial.mock.calls[0]![0]).toBe(project.id);
+  expect(mocks.addMaterial.mock.calls[0]![1]).toBe('document-b');
+  expect(mocks.addMaterial.mock.calls[0]![2]).toEqual(expect.any(String));
+});
+it('disables moving a running session and sends the displayed revision when idle', async () => {
+  const changed = vi.fn();
+  const { rerender } = render(
+    <MemoryRouter>
+      <ProjectAssignment
+        sessionId="session"
+        projectId={project.id}
+        revision={3}
+        disabled
+        onChanged={changed}
+      />
+    </MemoryRouter>
+  );
+  const select = await screen.findByRole('combobox', { name: '会话所属项目' });
+  expect((select as HTMLSelectElement).disabled).toBe(true);
+  rerender(
+    <MemoryRouter>
+      <ProjectAssignment
+        sessionId="session"
+        projectId={project.id}
+        revision={3}
+        disabled={false}
+        onChanged={changed}
+      />
+    </MemoryRouter>
+  );
+  mocks.assign.mockResolvedValue({ updated: true });
+  fireEvent.change(select, { target: { value: '' } });
+  await waitFor(() => expect(mocks.assign).toHaveBeenCalledWith('session', null, 3));
+  expect(changed).toHaveBeenCalledOnce();
+});
+it('keeps project drafts and send credentials separate and removes project query after first accept', async () => {
+  saveSessionDraft('owner', 'new', '普通会话');
+  saveSessionDraft('owner', 'project:project-a', '项目 A');
+  saveSessionDraft('owner', 'project:project-b', '项目 B');
+  expect(loadSessionDraft('owner', 'project:project-a')).toBe('项目 A');
+  expect(loadSessionDraft('owner', 'new')).toBe('普通会话');
+  const { result } = renderHook(() => useSessionView(null));
+  await act(async () => {
+    await result.current.submit({ text: '继续项目', attachments: [] });
+  });
+  expect(mocks.send).toHaveBeenCalledWith(
+    'owner:project:project-a',
+    expect.objectContaining({ projectId: 'project-a', text: '继续项目' })
+  );
+  expect(mocks.navigate).toHaveBeenCalledWith('/session/accepted-session', { replace: true });
+});
+it('browses project files one level at a time and reads paginated text', async () => {
+  mocks.filesList.mockResolvedValueOnce({
+    prefix: '',
+    entries: [
+      { name: 'src', kind: 'directory', version: null, sizeBytes: null },
+      { name: 'README.md', kind: 'file', version: 2, sizeBytes: 18 }
+    ],
+    truncated: false
+  });
+  // The second listing resolves on the click's effect, so its response must
+  // be queued before the click — not after waitFor observes the call.
+  mocks.filesList.mockResolvedValueOnce({
+    prefix: 'src',
+    entries: [{ name: 'app.ts', kind: 'file', version: 1, sizeBytes: 26 }],
+    truncated: false
+  });
+  render(
+    <MemoryRouter>
+      <ProjectFiles projectId="project-a" />
+    </MemoryRouter>
+  );
+  fireEvent.click(await screen.findByRole('button', { name: /src\// }));
+  await waitFor(() => expect(mocks.filesList).toHaveBeenCalledWith('project-a', 'src'));
+  mocks.fileRead.mockResolvedValueOnce({
+    file: {
+      path: 'src/app.ts',
+      version: 1,
+      digest: 'sha256:1',
+      sizeBytes: 26,
+      updatedAt: '2026-10-09T00:00:00Z',
+      lifecycle: 'alive'
+    },
+    formatClass: 'text',
+    offset: 0,
+    text: 'export const value = 1;',
+    totalCharacters: 22,
+    nextOffset: null
+  });
+  fireEvent.click(await screen.findByRole('button', { name: /app\.ts/ }));
+  expect(await screen.findByText('export const value = 1;')).toBeTruthy();
+  expect(mocks.fileRead).toHaveBeenCalledWith('project-a', 'src/app.ts');
+});
+it('shows workspace branch, dirty count and last command, with diff and history readback', async () => {
+  mocks.workspace.mockResolvedValue({
+    state: {
+      branch: 'main',
+      dirtyFiles: 2,
+      lastCommand: { command: 'npm test', exitCode: 0, at: '2026-10-09T00:00:00Z' },
+      updatedAt: '2026-10-09T00:00:00Z'
+    },
+    status: { branch: 'main', dirtyFiles: 2, entries: [], entriesTruncated: false, exitCode: 0 }
+  });
+  mocks.workspaceDiff.mockResolvedValue({
+    exitCode: 0,
+    patch: '+export const value = 2;',
+    truncated: false,
+    totalBytes: 24
+  });
+  mocks.workspaceLog.mockResolvedValue({ exitCode: 0, entries: ['a1b2c3d 更新 value'] });
+  render(
+    <MemoryRouter>
+      <ProjectWorkspacePanel projectId="project-a" />
+    </MemoryRouter>
+  );
+  expect(await screen.findByText(/最近命令 npm test（exit 0）/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '查看差异' }));
+  expect(await screen.findByText('+export const value = 2;')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /提交历史/ }));
+  await screen.findByText('a1b2c3d 更新 value');
+  expect(mocks.workspace).toHaveBeenCalledWith('project-a');
+});
+it('reports an unconfigured workspace honestly instead of fake controls', async () => {
+  const { ApiError } = await import('@tlaic/shared/api');
+  mocks.workspace.mockRejectedValue(new ApiError(503, '未配置项目执行工作区目录'));
+  render(
+    <MemoryRouter>
+      <ProjectWorkspacePanel projectId="project-a" />
+    </MemoryRouter>
+  );
+  expect(
+    await screen.findByText(/未配置项目执行工作区目录（projects\.workspacesDirectory），进程与 Git 能力未开启。/)
+  ).toBeTruthy();
+  expect(screen.queryByRole('button', { name: '查看差异' })).toBeNull();
+});

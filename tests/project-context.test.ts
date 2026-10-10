@@ -1,0 +1,150 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { Pool } from 'pg';
+import type { ExecutionPrincipal } from '@keeco/agent-runtime';
+import { ReferenceMaterialChangedError } from '@keeco/agent-runtime';
+import type { ProjectContextSnapshot } from '@keeco/contracts';
+import {
+  pgProjectContextSource,
+  projectContextContributor,
+  type ProjectContextSource
+} from '@keeco/execution-plane';
+
+const principal: ExecutionPrincipal = {
+  tenantId: 'tenant',
+  workspaceId: 'workspace',
+  subject: { kind: 'user', id: 'owner' },
+  source: 'http-session',
+  delegatedBy: null
+};
+const scope = { tenantId: 'tenant', workspaceId: 'workspace' };
+
+const snapshot = (over: Partial<ProjectContextSnapshot> = {}): ProjectContextSnapshot => ({
+  format: 'keeco.project-context.v1',
+  projectId: 'project-1',
+  name: '个人产品',
+  description: 'bounded description',
+  lifecycle: 'active',
+  materials: [
+    {
+      id: 'material-1',
+      kind: 'document',
+      title: '需求说明.md',
+      format: 'markdown',
+      pinnedVersion: 3,
+      source: 'current'
+    }
+  ],
+  ...over
+});
+
+describe('project context contributor', () => {
+  it('carries the owner snapshot and skips sessions without projects or user principals', async () => {
+    const source: ProjectContextSource = vi.fn(async (_actor, sessionId) =>
+      sessionId === 'linked' ? snapshot() : null
+    );
+    const contributor = projectContextContributor(source);
+    const content = await contributor.contribute({
+      runId: 'run',
+      principal,
+      scope,
+      sessionId: 'linked'
+    });
+    expect(content).toBe(JSON.stringify(snapshot()));
+    expect(source).toHaveBeenCalledWith(
+      { tenantId: 'tenant', userId: 'owner' },
+      'linked',
+      undefined
+    );
+    expect(
+      await contributor.contribute({ runId: 'run', principal, scope, sessionId: 'plain' })
+    ).toBeNull();
+    expect(await contributor.contribute({ runId: 'run', principal: null, scope })).toBeNull();
+    expect(
+      await contributor.contribute({
+        runId: 'run',
+        principal: { ...principal, subject: { kind: 'service', id: 'agent' } },
+        scope
+      })
+    ).toBeNull();
+  });
+
+  it('refuses scope substitution instead of reading cross-tenant projects', async () => {
+    const source: ProjectContextSource = vi.fn(async () => snapshot());
+    const contributor = projectContextContributor(source);
+    await expect(
+      contributor.contribute({
+        runId: 'run',
+        principal,
+        scope: { tenantId: 'foreign', workspaceId: 'workspace' },
+        sessionId: 'linked'
+      })
+    ).rejects.toThrow('scope');
+    expect(source).not.toHaveBeenCalled();
+  });
+
+  it('treats identity drift as a hard error and content drift as one reassembly', async () => {
+    let current = snapshot();
+    const source: ProjectContextSource = vi.fn(async () => current);
+    const contributor = projectContextContributor(source);
+    const request = { runId: 'run', principal, scope, sessionId: 'linked' };
+    const content = (await contributor.contribute(request))!;
+    // Unchanged content revalidates without any error.
+    await expect(contributor.validate!(request, content)).resolves.toBeUndefined();
+
+    // Description edits and source-status drift keep the identity: the
+    // documented single-reassembly path, not a hard failure.
+    current = snapshot({
+      description: 'edited later',
+      materials: [{ ...snapshot().materials[0]!, source: 'revised' }]
+    });
+    await expect(contributor.validate!(request, content)).rejects.toThrow(
+      ReferenceMaterialChangedError
+    );
+
+    // A changed pinned version is identity drift: hard error, no reassembly.
+    current = snapshot({
+      materials: [{ ...snapshot().materials[0]!, pinnedVersion: 4 }]
+    });
+    await expect(contributor.validate!(request, content)).rejects.toThrow(
+      'project_context_changed_during_assembly'
+    );
+
+    // A newly emptied or populated collection is identity drift.
+    current = snapshot({ materials: [] });
+    await expect(contributor.validate!(request, content)).rejects.toThrow(
+      'project_context_changed_during_assembly'
+    );
+
+    // Project switch and lifecycle change are identity drift.
+    current = snapshot({ projectId: 'project-2' });
+    await expect(contributor.validate!(request, content)).rejects.toThrow(
+      'project_context_changed_during_assembly'
+    );
+    current = snapshot({ lifecycle: 'archived' });
+    await expect(contributor.validate!(request, content)).rejects.toThrow(
+      'project_context_changed_during_assembly'
+    );
+
+    // Project rename is content drift: one reassembly, same identity.
+    current = snapshot({ name: 'renamed project' });
+    await expect(contributor.validate!(request, content)).rejects.toThrow(
+      ReferenceMaterialChangedError
+    );
+
+    // Empty-to-empty validates; empty-to-present does not.
+    current = snapshot({ materials: [] });
+    const emptyContent = (await contributor.contribute(request))!;
+    await expect(contributor.validate!(request, emptyContent)).resolves.toBeUndefined();
+    current = snapshot();
+    await expect(contributor.validate!(request, emptyContent)).rejects.toThrow(
+      'project_context_changed_during_assembly'
+    );
+  });
+
+  it('wraps the shared PG reader without transforming its result', async () => {
+    const source = pgProjectContextSource({
+      query: vi.fn(async () => ({ rows: [] }))
+    } as unknown as Pick<Pool, 'query'>);
+    await expect(source({ tenantId: 't', userId: 'u' }, 'session')).resolves.toBeNull();
+  });
+});

@@ -2474,6 +2474,10 @@ export interface CreateGrantRequest {
 
 /** Authorized execution-model projection normalized for Agent/Workflow authoring. */
 export interface AuthorizedModelAuthoringView {
+  /** Gateway-projected protocol evidence retained for prompt debugging. */
+  nativeProtocols?: ModelProtocol[];
+  ingressProtocols?: ModelProtocol[];
+  protocolCapabilities?: Partial<Record<ModelProtocol, ModelProtocolCapability>>;
   modelCatalogId: string;
   modelId: string;
   displayName: string;

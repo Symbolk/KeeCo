@@ -1,0 +1,168 @@
+import type { Pool } from 'pg';
+import { PgProjectFiles, ProjectError, ownedSessionProjectFile } from '@keeco/session';
+
+/** Result shapes derived from the store itself so both sides of the access
+ * interface share one resolution of the contracts types. */
+type ProjectFileReadResult = Awaited<ReturnType<PgProjectFiles['read']>>;
+type ProjectFileEditResult = Awaited<ReturnType<PgProjectFiles['edit']>>;
+type ProjectFileViewResult = Awaited<ReturnType<PgProjectFiles['remove']>>;
+
+/**
+ * Session-domain project file tools: every call re-resolves the session's
+ * owned project — there is no cached workspace handle and no cross-session
+ * access. Absent from NativeSessionCapabilities the tools fail closed.
+ */
+export interface ProjectFileToolsAccess {
+  list(input: {
+    actor: { tenantId: string; userId: string };
+    sessionId: string;
+    prefix?: string;
+    signal?: AbortSignal;
+  }): Promise<Record<string, unknown>>;
+  read(input: {
+    actor: { tenantId: string; userId: string };
+    sessionId: string;
+    path: string;
+    offset: number;
+    expectedVersion?: number;
+    signal?: AbortSignal;
+  }): Promise<ProjectFileReadResult>;
+  search(input: {
+    actor: { tenantId: string; userId: string };
+    sessionId: string;
+    query: string;
+    prefix?: string;
+    limit: number;
+    signal?: AbortSignal;
+  }): Promise<Record<string, unknown>>;
+  write(input: {
+    actor: { tenantId: string; userId: string };
+    sessionId: string;
+    path: string;
+    content: string;
+    expectedVersion: number;
+    signal?: AbortSignal;
+  }): Promise<Record<string, unknown>>;
+  edit(input: {
+    actor: { tenantId: string; userId: string };
+    sessionId: string;
+    path: string;
+    oldString: string;
+    newString: string;
+    expectedVersion: number;
+    replaceAll: boolean;
+    signal?: AbortSignal;
+  }): Promise<ProjectFileEditResult>;
+  remove(input: {
+    actor: { tenantId: string; userId: string };
+    sessionId: string;
+    path: string;
+    expectedVersion: number;
+    signal?: AbortSignal;
+  }): Promise<ProjectFileViewResult>;
+}
+
+type FileActor = { tenantId: string; userId: string };
+
+/**
+ * The workspace lives inside the project, not beside it: session → owned
+ * project → file tree, resolved per call. Shared-session participants keep
+ * their own identities and resolve nothing here.
+ */
+export function createProjectFileToolsAccess(pool: Pool): ProjectFileToolsAccess {
+  const files = new PgProjectFiles(pool);
+  async function target(actor: FileActor, sessionId: string) {
+    const resolved = await ownedSessionProjectFile(pool, actor, sessionId);
+    if (!resolved) throw new Error('project_session_required');
+    if ('unavailable' in resolved) throw new Error(resolved.unavailable);
+    return resolved;
+  }
+  // Domain errors carry user-facing messages; the model gets the code plus the
+  // message so a version conflict names the current version to re-read.
+  async function call<T>(work: () => Promise<T>): Promise<T> {
+    try {
+      return await work();
+    } catch (error) {
+      if (error instanceof ProjectError)
+        throw new Error(`${error.code}: ${error.message}`, { cause: error });
+      throw error;
+    }
+  }
+  return {
+    async list(input) {
+      input.signal?.throwIfAborted();
+      const { projectId } = await target(input.actor, input.sessionId);
+      const result = await call(() =>
+        files.list(input.actor, projectId, input.prefix)
+      );
+      return {
+        projectId,
+        ...result,
+        note: '目录一次列一层；子目录用它的名称作为新的 prefix 继续。truncated 为 true 时还有更多条目。'
+      };
+    },
+    async read(input) {
+      input.signal?.throwIfAborted();
+      const { projectId } = await target(input.actor, input.sessionId);
+      return call(() =>
+        files.read(input.actor, projectId, input.path, input.offset, input.expectedVersion)
+      );
+    },
+    async search(input) {
+      input.signal?.throwIfAborted();
+      const { projectId } = await target(input.actor, input.sessionId);
+      const result = await call(() =>
+        files.search(input.actor, projectId, {
+          query: input.query,
+          ...(input.prefix ? { prefix: input.prefix } : {}),
+          ...(input.limit !== undefined ? { limit: input.limit } : {})
+        })
+      );
+      return {
+        projectId,
+        ...result,
+        note: '结果按文件分组、按行定位；编辑前用 project.files.read 核对原文与版本。'
+      };
+    },
+    async write(input) {
+      input.signal?.throwIfAborted();
+      const { projectId, lifecycle } = await target(input.actor, input.sessionId);
+      if (lifecycle !== 'active') throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
+      const file = await call(() =>
+        files.write(input.actor, projectId, {
+          path: input.path,
+          content: input.content,
+          expectedVersion: input.expectedVersion
+        })
+      );
+      return {
+        file,
+        note: '已保存；后续修改把这个 version 作为 expectedVersion 传入，版本不符会得到明确冲突而不是覆盖。'
+      };
+    },
+    async edit(input) {
+      input.signal?.throwIfAborted();
+      const { projectId, lifecycle } = await target(input.actor, input.sessionId);
+      if (lifecycle !== 'active') throw new Error('project_archived: 项目已归档，恢复后才能修改文件。');
+      return call(() =>
+        files.edit(input.actor, projectId, {
+          path: input.path,
+          oldString: input.oldString,
+          newString: input.newString,
+          expectedVersion: input.expectedVersion,
+          replaceAll: input.replaceAll
+        })
+      );
+    },
+    async remove(input) {
+      input.signal?.throwIfAborted();
+      const { projectId } = await target(input.actor, input.sessionId);
+      return call(() =>
+        files.remove(input.actor, projectId, {
+          path: input.path,
+          expectedVersion: input.expectedVersion
+        })
+      );
+    }
+  };
+}

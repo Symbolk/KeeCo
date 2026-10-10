@@ -37,6 +37,7 @@
     "@keeco/office": "0.1.0",
     "@keeco/automation": "0.1.0",
     "@keeco/contracts": "0.1.0",
+    "@keeco/credentials": "0.1.0",
     "@keeco/session": "0.1.0",
     "zod": "4.6.5",
     "@keeco/harness": "0.1.0",

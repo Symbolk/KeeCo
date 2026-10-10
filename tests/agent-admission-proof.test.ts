@@ -90,6 +90,7 @@ async function legacyHistory(h: Awaited<ReturnType<typeof seed>>) {
     revisionId: revision!.id,
     revisionDigest: revision!.revisionDigest,
     channel: 'stable' as const,
+    audience: 'store' as const,
     releaseNotes: 'historical',
     rolloutConstraints: [],
     createdBy: actor.userId,

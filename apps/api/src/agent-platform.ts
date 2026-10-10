@@ -32,6 +32,7 @@ const ERROR_STATUS: Record<string, number> = {
   agent_draft_not_found: 404,
   agent_editor_document_not_found: 404,
   agent_revision_not_found: 404,
+  workflow_not_found: 404,
   agent_invalid: 400,
   agent_version_conflict: 409,
   agent_idempotency_conflict: 409,
@@ -61,6 +62,10 @@ function toAgentView(agent: AgentRecord, draft: AgentDraftRecord | null) {
     name: draft?.spec.metadata.name.trim() || agent.name,
     ...(draft?.spec.metadata.description ? { description: draft.spec.metadata.description } : {}),
     ...(agent.boundWorkflowId ? { boundWorkflowId: agent.boundWorkflowId } : {}),
+    ...(agent.avatarRef ? { avatarRef: agent.avatarRef } : {}),
+    // T7 runtime A2A switch — always present (false is meaningful), unlike
+    // the optional identity fields above.
+    a2aEnabled: !agent.a2aDisabled,
     version: agent.version,
     createdBy: agent.createdBy,
     updatedBy: agent.updatedBy
@@ -131,6 +136,8 @@ export function registerAgentPlatformRoutes(
       name?: string;
       spec?: unknown;
       idempotencyKey?: string;
+      boundWorkflowId?: string | null;
+      avatarRef?: string | null;
     };
     try {
       const { agent, replayed } = await service.createAgent({
@@ -138,7 +145,11 @@ export function registerAgentPlatformRoutes(
         name: body.name ?? '',
         actor: who.userId,
         ...(body.spec !== undefined ? { spec: body.spec } : {}),
-        ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {})
+        ...(body.idempotencyKey !== undefined ? { idempotencyKey: body.idempotencyKey } : {}),
+        ...(body.boundWorkflowId !== undefined
+          ? { boundWorkflowId: body.boundWorkflowId }
+          : {}),
+        ...(body.avatarRef !== undefined ? { avatarRef: body.avatarRef } : {})
       });
       const draft = await service.getDraft(who.tenantId, agent.id).catch(() => null);
       return reply.code(replayed ? 200 : 201).send(toAgentView(agent, draft));
@@ -173,7 +184,12 @@ export function registerAgentPlatformRoutes(
 
   app.post('/api/v1/agents/draft/update', async (request, reply) => {
     const who = await resolveActor(request);
-    const body = (request.body ?? {}) as { expectedVersion?: number; spec?: unknown };
+    const body = (request.body ?? {}) as {
+      expectedVersion?: number;
+      spec?: unknown;
+      boundWorkflowId?: string | null;
+      avatarRef?: string | null;
+    };
     try {
       if (typeof body.expectedVersion !== 'number')
         throw new AgentPlatformError('agent_invalid', 'expectedVersion is required');
@@ -182,9 +198,16 @@ export function registerAgentPlatformRoutes(
         agentId: agentIdOf(request),
         expectedVersion: body.expectedVersion,
         spec: body.spec,
-        actor: who.userId
+        actor: who.userId,
+        ...(body.boundWorkflowId !== undefined
+          ? { boundWorkflowId: body.boundWorkflowId }
+          : {}),
+        ...(body.avatarRef !== undefined ? { avatarRef: body.avatarRef } : {})
       });
-      return toDraftView(draft);
+      // T1: the saved agent view rides along so the studio can reset its
+      // pending binding/avatar state from the authoritative row.
+      const agent = await service.getAgent(who.tenantId, draft.agentId);
+      return { ...toDraftView(draft), agent: toAgentView(agent, draft) };
     } catch (error) {
       if (sendError(error, request, reply)) return reply;
       throw error;

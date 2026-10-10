@@ -11,6 +11,7 @@ import { MessageSquare, PanelLeft, Plus, Search } from 'lucide-react';
 import { useAuth } from '@tlaic/shared/auth';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import { listSessions } from './sessionApi';
+import { ProjectNavigation } from './ProjectViews';
 import './session.css';
 import type { SessionSummary } from './types';
 
@@ -144,6 +145,14 @@ export default function SessionLayout() {
           新会话
         </Link>
         <div className="sess-history-scroll">
+          {status === 'authenticated' ? (
+            <ProjectNavigation
+              key={identity}
+              onOpen={() => {
+                if (mobile) setHistoryOpen(false);
+              }}
+            />
+          ) : null}
           {loading && !sessions.length ? (
             <p className="sess-muted" role="status">
               读取中…

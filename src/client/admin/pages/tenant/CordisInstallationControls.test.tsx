@@ -93,7 +93,7 @@ describe('Cordis installation controls', () => {
       .mockResolvedValueOnce({ data: { contentDigest: 'digest' } });
     const imported = vi.fn();
     show(<CordisPackageImport onImported={imported} />);
-    fireEvent.click(screen.getByRole('button', { name: '导入 Cordis 插件包' }));
+    fireEvent.click(screen.getByRole('button', { name: '导入 插件包' }));
     const pkg = {
       sourceNamespace: 'acme',
       packageKey: '@acme/math',
@@ -101,7 +101,7 @@ describe('Cordis installation controls', () => {
       trust: 'trusted'
     };
     const files = [{ path: 'index.js', contentBase64: 'YQ==' }];
-    fireEvent.change(screen.getByLabelText('Cordis 插件包 JSON'), {
+    fireEvent.change(screen.getByLabelText('插件包 JSON'), {
       target: { value: JSON.stringify({ package: pkg, files }) }
     });
     fireEvent.click(screen.getByRole('button', { name: /^导\s*入$/ }));

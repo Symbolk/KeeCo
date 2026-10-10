@@ -38,8 +38,19 @@ working directories need not match. Migrating old local attachments is not
 required. Live session previews remain in the accepting API. Other APIs can
 read durable shared events without consuming that API's execution work.
 
-The image runs as UID 1000, which must own the artifact directory and be able
-to read the private configuration.
+The image runs as UID 1000, which must own the artifact and project-workspaces
+directories and be able to read the private configuration. Set `KEECO_DOCKER_GID`
+to the group of `/var/run/docker.sock`. The trusted API gets that socket and a
+Docker CLI; project command containers never receive the socket. Treat API
+access to the daemon as host-level infrastructure authority.
+
+For project execution, build `deploy/project-runtime.Dockerfile` as an immutable
+release-tagged image on the same daemon. Set `projects.sandboxImage` to that tag
+and `projects.workspacesDirectory` to the absolute host path
+`${KEECO_SHARED}/project-workspaces` in the private YAML. Compose mounts that
+directory at the identical path. Commands run without network access, with only
+the individual project bound to `/workspace`; unavailable Docker or image
+refuses execution. Keep the runtime image alongside its matching API release.
 
 ## Release and cutover
 

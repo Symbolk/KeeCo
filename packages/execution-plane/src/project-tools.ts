@@ -1,0 +1,131 @@
+import type { Pool } from 'pg';
+import type { DocumentStore } from '@keeco/document';
+import { DocumentError } from '@keeco/document';
+import {
+  projectMaterialForRead,
+  searchProjectSessions
+} from '@keeco/session';
+
+/** Session-domain project tools: every call rechecks ownership and source state. */
+export interface ProjectToolsAccess {
+  readMaterial(input: {
+    actor: { tenantId: string; userId: string };
+    sessionId: string;
+    materialId: string;
+    offset: number;
+    signal?: AbortSignal;
+  }): Promise<Record<string, unknown>>;
+  searchSessions(input: {
+    actor: { tenantId: string; userId: string };
+    sessionId: string;
+    query: string;
+    limit: number;
+    signal?: AbortSignal;
+  }): Promise<Record<string, unknown>>;
+}
+
+const TEXT_PAGE_CHARACTERS = 20_000;
+const BINARY_FORMATS = new Set(['pptx', 'docx', 'xlsx', 'pdf']);
+
+/**
+ * Reads the PINNED version — a revised source never silently substitutes its
+ * new content. Office binaries report metadata honestly instead of pretending
+ * extracted text; the pinned document stays openable through document tools.
+ */
+export function createProjectToolsAccess(
+  pool: Pick<Pool, 'query'>,
+  documents: Pick<DocumentStore, 'readDocument'>
+): ProjectToolsAccess {
+  return {
+    async readMaterial(input) {
+      input.signal?.throwIfAborted();
+      const resolved = await projectMaterialForRead(pool, input.actor, input.sessionId, input.materialId);
+      if (!resolved) throw new Error('material_not_in_project');
+      if ('unavailable' in resolved) throw new Error(resolved.unavailable);
+      const { material } = resolved;
+      const actor = { tenantId: input.actor.tenantId, userId: input.actor.userId };
+      let document;
+      try {
+        document = await documents.readDocument(actor, material.documentId, material.pinnedVersion);
+      } catch (error) {
+        if (error instanceof DocumentError && error.code === 'document_not_found')
+          throw new Error('material_source_missing', { cause: error });
+        throw error;
+      }
+      input.signal?.throwIfAborted();
+      if (document.version !== material.pinnedVersion || document.digest !== material.pinnedDigest)
+        throw new Error('material_source_changed');
+      let currentVersion: number | null;
+      try {
+        currentVersion = (await documents.readDocument(actor, material.documentId, 0)).version;
+      } catch (error) {
+        if (error instanceof DocumentError && error.code === 'document_not_found')
+          currentVersion = null;
+        else throw error;
+      }
+      const base = {
+        materialId: material.id,
+        documentId: material.documentId,
+        title: material.title,
+        format: material.format,
+        pinnedVersion: material.pinnedVersion,
+        digest: material.pinnedDigest,
+        source: currentVersion === null ? 'missing' : currentVersion > material.pinnedVersion ? 'revised' : 'current',
+        currentVersion
+      };
+      if (BINARY_FORMATS.has(material.format))
+        return {
+          ...base,
+          formatClass: 'binary',
+          contentLength: document.content.length,
+          note: '该格式是二进制文档，项目资料读取不提取其正文；请说明可在文档工具中打开的版本信息。'
+        };
+      let text: string;
+      try {
+        text = new TextDecoder('utf-8', { fatal: true }).decode(document.content);
+      } catch {
+        return {
+          ...base,
+          formatClass: 'binary',
+          contentLength: document.content.length,
+          note: '内容不是有效 UTF-8 文本，无法分页读取。'
+        };
+      }
+      // eslint-disable-next-line no-control-regex -- binary sniffing is the point
+      if (/[\u0000-\u0008\u000e-\u001f]/u.test(text))
+        return {
+          ...base,
+          formatClass: 'binary',
+          contentLength: document.content.length,
+          note: '内容包含二进制字节，无法分页读取。'
+        };
+      const offset = Math.max(0, Math.min(input.offset, text.length));
+      return {
+        ...base,
+        formatClass: 'text',
+        offset,
+        text: text.slice(offset, offset + TEXT_PAGE_CHARACTERS),
+        totalCharacters: text.length,
+        nextOffset: offset + TEXT_PAGE_CHARACTERS < text.length ? offset + TEXT_PAGE_CHARACTERS : null
+      };
+    },
+    async searchSessions(input) {
+      input.signal?.throwIfAborted();
+      const result = await searchProjectSessions(
+        pool,
+        input.actor,
+        input.sessionId,
+        input.query,
+        input.limit
+      );
+      if (!result) throw new Error('project_session_required');
+      if ('unavailable' in result) throw new Error(result.unavailable);
+      return {
+        projectId: result.project.id,
+        query: input.query,
+        note: '结果来自本项目其他会话的成员可见消息；引用时注明会话与条目来源。',
+        hits: result.hits
+      };
+    }
+  };
+}

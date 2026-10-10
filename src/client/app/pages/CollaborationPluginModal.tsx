@@ -388,9 +388,9 @@ export function CollaborationPluginPanel({
         ) : null}
 
         {!readOnly && activeCatalogFilter !== 'available' && currentCordisPlugins.length ? (
-          <section className="collaboration-plugin-group" aria-label="当前 Cordis 插件">
+          <section className="collaboration-plugin-group" aria-label="当前 插件">
             <div className="collaboration-plugin-group__section-title">
-              <strong>当前 Cordis 插件</strong>
+              <strong>当前 插件</strong>
               <span>{currentCordisPlugins.length} 项</span>
             </div>
             <p className="plugin-quiet-label">
@@ -588,7 +588,7 @@ function PluginGroup({
       {!readOnly && filter !== 'mounted' ? (
         <>
           <div className="collaboration-plugin-group__section-title is-available">
-            <strong>{group.catalog.canRevise ? '可添加插件' : '当前 Cordis 插件目录'}</strong>
+            <strong>{group.catalog.canRevise ? '可添加插件' : '当前 插件目录'}</strong>
             <span>{available.length} 项</span>
           </div>
           <div

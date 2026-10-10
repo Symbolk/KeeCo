@@ -53,14 +53,19 @@ import {
   useWorkflowApprovers,
   useUpdateAgentDraft,
   useUpdateAgentEditorDocument,
-  useWorkflows
+  useWorkflows,
+  queryKeys
 } from '@tlaic/shared/hooks';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   ApiError,
   agentLifecycleApi,
   maasGatewayApi,
   workflowApi,
   selfModelsApi,
+  readAgentAttachmentBlob,
+  uploadAgentAttachment,
+  type Agent,
   type AuthorizedModelAuthoringView,
   type PluginProviderSelection,
   type EditorDocument,
@@ -105,8 +110,8 @@ import {
 import { WorkflowCanvas } from './canvas/WorkflowCanvas';
 import type { WorkflowNodeResources } from './canvas/workflowNodeResources';
 import { ConversationalConfigPanel } from './components/ConversationalConfigPanel';
-import { readStoredWorkflowId, writeStoredWorkflowId } from './components/PluginConfigSection';
-import { ConversationalPreviewPanel } from './components/ConversationalPreviewPanel';
+import { writeStoredWorkflowId } from './components/PluginConfigSection';
+import { AgentDebugSession } from './components/AgentDebugSession';
 import { ConversationalStudioLayout } from './components/ConversationalStudioLayout';
 import { NodeCatalog, type WorkflowCatalogMaterialKey } from './components/NodeCatalog';
 import { WorkflowNodeFinder } from './components/WorkflowNodeFinder';
@@ -138,7 +143,9 @@ import { presentWorkflowIssue } from './model/workflowIssuePresentation';
 import {
   AgentPublishFlowError,
   buildPublishPluginProviderSelections,
+  executeAgentPersonalUseFlow,
   executeAgentPublishFlow,
+  type AgentPublishFlowClient,
   type AgentPublishProgress
 } from './model/agentPublishFlow';
 import { collectPublishBlockers } from './model/publishReadiness';
@@ -206,6 +213,7 @@ const { Text, Paragraph } = Typography;
 const { TextArea } = Input;
 
 const AVATAR_STORAGE_PREFIX = 'tlaic.agent-studio.avatar:';
+const AVATAR_PREVIEW_MAX_BYTES = 2 * 1024 * 1024;
 
 function useActivatedSurface(open: boolean) {
   const [activated, setActivated] = useState(open);
@@ -262,6 +270,13 @@ function DeferredModalFallback({
   );
 }
 
+/**
+ * Legacy display-only fallback (T1): avatars picked before server-side
+ * identity landed live in localStorage as data URLs. The server value
+ * always wins; the legacy value shows only while the server row is empty.
+ * Nothing writes these keys anymore — new picks persist through the
+ * attachment plane / static paths on the agents row.
+ */
 function readStoredAvatar(agentId?: string) {
   if (!agentId || typeof window === 'undefined') return DEFAULT_AGENT_AVATARS[0].src;
   try {
@@ -273,12 +288,85 @@ function readStoredAvatar(agentId?: string) {
   }
 }
 
-function writeStoredAvatar(agentId: string, avatarUrl: string) {
-  try {
-    localStorage.setItem(`${AVATAR_STORAGE_PREFIX}${agentId}`, avatarUrl);
-  } catch {
-    // ignore quota / private mode
-  }
+/**
+ * Resolves a server-side avatar reference to a display URL (T1). Static
+ * library paths render directly; `attachment:<id>` refs must go through the
+ * authenticated blob transport — pointing <img src> at the download URL
+ * drops the auth headers, so it never loads.
+ */
+function useResolvedAvatarUrl(avatarRef: string | null | undefined) {
+  const [url, setUrl] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    if (!avatarRef) {
+      setUrl(undefined);
+      return;
+    }
+    if (avatarRef.startsWith('/')) {
+      setUrl(avatarRef);
+      return;
+    }
+    const attachmentId = avatarRef.startsWith('attachment:')
+      ? avatarRef.slice('attachment:'.length)
+      : '';
+    if (!attachmentId) {
+      setUrl(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    let objectUrl: string | undefined;
+    let active = true;
+    readAgentAttachmentBlob(attachmentId, controller.signal, AVATAR_PREVIEW_MAX_BYTES)
+      .then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setUrl(objectUrl);
+      })
+      .catch(() => {
+        if (active) setUrl(undefined);
+      });
+    return () => {
+      active = false;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [avatarRef]);
+  return url;
+}
+
+/**
+ * Tracks a pending avatar choice before it saves: the display URL plus the
+ * server-side persistence reference. Fresh-upload previews are blob URLs —
+ * replaced/unmounted previews get revoked, static paths pass through.
+ */
+function usePendingAvatarChoice() {
+  const [pending, setPending] = useState<{ url: string; ref: string | null }>();
+  const urlRef = useRef(pending?.url);
+  urlRef.current = pending?.url;
+  const apply = useCallback((choice: { url: string; ref: string | null }) => {
+    setPending((current) => {
+      if (current?.url.startsWith('blob:')) URL.revokeObjectURL(current.url);
+      return choice;
+    });
+  }, []);
+  const clear = useCallback(() => {
+    setPending((current) => {
+      if (current?.url.startsWith('blob:')) URL.revokeObjectURL(current.url);
+      return undefined;
+    });
+  }, []);
+  useEffect(
+    () => () => {
+      if (urlRef.current?.startsWith('blob:')) URL.revokeObjectURL(urlRef.current);
+    },
+    []
+  );
+  return { pending, apply, clear };
+}
+
+/** Uploads avatar bytes to the agent attachment plane; returns `attachment:<id>`. */
+async function uploadAvatarToAttachmentPlane(file: File): Promise<string | null> {
+  const attachment = await uploadAgentAttachment(file);
+  return `attachment:${attachment.id}`;
 }
 
 type WorkbenchMode = 'create' | 'author';
@@ -286,10 +374,10 @@ type AuthoringSurface = 'conversation' | 'canvas';
 export type WorkbenchKind = 'studio' | 'workflow';
 type RuntimeAction = 'debug' | 'release';
 type AuthoringSpec = AgentSpec | WorkflowSpec;
-type SavedDraft = { spec: AuthoringSpec; digest: string; version: number };
+/** Post-save agent projection (T1) rides along on the agent draft path only. */
+type SavedDraft = { spec: AuthoringSpec; digest: string; version: number; agent?: Agent };
 type WorkbenchTarget =
-  | { kind: 'agent'; agentId: string }
-  | { kind: 'workflow'; workflowId: string };
+  { kind: 'agent'; agentId: string } | { kind: 'workflow'; workflowId: string };
 
 function requireAgentSpec(spec: AuthoringSpec): AgentSpec {
   if (spec.kind !== AGENT_KIND || spec.apiVersion !== AGENT_API_VERSION) {
@@ -565,12 +653,13 @@ async function resolveConversationalModelPin(
 const CREATE_STUDIO_PLACEHOLDER_SPEC = createRunnableAgentSpec({
   key: buildAgentKey('新智能体'),
   name: '未命名智能体',
-  goal: '描述这个智能体要完成的目标',
+  goal: '你是一个乐于助人的助手。请准确、清晰地回答用户的问题。',
   sandbox: false,
   modelId: 'pending-model',
   modelCatalogId: 'pending-catalog',
   modelRevisionDigest: STUDIO_PENDING_MODEL_REVISION_DIGEST
 });
+CREATE_STUDIO_PLACEHOLDER_SPEC.metadata.description = '';
 
 function AgentCreateStudio({
   tenantId,
@@ -607,8 +696,10 @@ function AgentCreateStudio({
   const [spec, setSpec] = useState<AgentSpec>(() =>
     structuredClone(CREATE_STUDIO_PLACEHOLDER_SPEC)
   );
-  const [avatarUrl, setAvatarUrl] = useState(DEFAULT_AGENT_AVATARS[0].src);
+  const avatarChoice = usePendingAvatarChoice();
+  const avatarUrl = avatarChoice.pending?.url ?? DEFAULT_AGENT_AVATARS[0].src;
   const [previewDrawerOpen, setPreviewDrawerOpen] = useState(false);
+  const [pendingWorkflowId, setPendingWorkflowId] = useState<string>();
   async function selectCreateModel(modelCatalogId?: string) {
     if (!modelCatalogId?.trim()) {
       setSpec((current) =>
@@ -647,7 +738,6 @@ function AgentCreateStudio({
       }
     }
     const name = spec.metadata.name.trim() || '未命名智能体';
-    const goal = (spec.metadata.description ?? '').trim() || spec.instructions.system.trim() || '';
     // Soft save: persist incomplete drafts. Model / channel / AgentSpec gates belong to publish.
     const persisted: AgentSpec = {
       ...spec,
@@ -655,7 +745,7 @@ function AgentCreateStudio({
         ...spec.metadata,
         key: spec.metadata.key?.trim() || buildAgentKey(name),
         name,
-        description: goal || spec.metadata.description
+        description: spec.metadata.description?.trim() ?? ''
       },
       experience: {
         ...spec.experience,
@@ -665,27 +755,16 @@ function AgentCreateStudio({
       }
     };
     try {
+      // T1 unified create: initial workflow binding and avatar ride inside
+      // the create trio itself — no follow-up bind that could half-fail and
+      // leave a freshly created agent without its chosen association.
       const agent = await createAgent.mutateAsync({
         name,
-        spec: persisted
+        spec: persisted,
+        boundWorkflowId: pendingWorkflowId ?? null,
+        avatarRef: avatarChoice.pending?.ref ?? null
       });
-      const pendingWorkflowId = readStoredWorkflowId(`create:${tenantId}`);
-      if (pendingWorkflowId) {
-        try {
-          await agentLifecycleApi.bindWorkflow(agent.id, pendingWorkflowId);
-        } catch (error) {
-          writeStoredAvatar(agent.id, avatarUrl);
-          navigate(navigation.agentEditorHref(agent.id), { replace: true });
-          void message.error(
-            error instanceof ApiError
-              ? error.message
-              : '智能体已创建，但工作流绑定失败；当前智能体保持独立运行'
-          );
-          return;
-        }
-      }
       writeStoredWorkflowId(`create:${tenantId}`, undefined);
-      writeStoredAvatar(agent.id, avatarUrl);
       void message.success(openPublish ? '草稿已保存，打开发布' : '草稿已保存');
       navigate(
         navigation.agentEditorHref(agent.id, {
@@ -731,6 +810,8 @@ function AgentCreateStudio({
             syncKey="create-draft"
             tenantId={tenantId}
             studioStorageKey={`create:${tenantId}`}
+            draftWorkflowId={pendingWorkflowId}
+            onDraftWorkflowChange={setPendingWorkflowId}
             models={modelsQuery.data ?? []}
             modelsLoading={modelsQuery.isLoading}
             plugins={pluginsQuery.data ?? []}
@@ -745,7 +826,7 @@ function AgentCreateStudio({
             headerExtra={
               screens.xl ? null : (
                 <Button type="text" onClick={() => setPreviewDrawerOpen(true)}>
-                  预览
+                  调试
                 </Button>
               )
             }
@@ -756,7 +837,8 @@ function AgentCreateStudio({
                 setSkillCatalogRequested(true);
               }
             }}
-            onAvatarChange={setAvatarUrl}
+            onAvatarChange={avatarChoice.apply}
+            onAvatarUpload={uploadAvatarToAttachmentPlane}
             workflowEditorHref={navigation.workflowEditorHref}
             onChange={setSpec}
             onModelChange={selectCreateModel}
@@ -765,9 +847,11 @@ function AgentCreateStudio({
           />
         }
         preview={
-          <ConversationalPreviewPanel
+          <AgentDebugSession
+            onClose={screens.xl ? undefined : () => setPreviewDrawerOpen(false)}
             tenantId={tenantId}
             spec={spec}
+            boundWorkflowId={pendingWorkflowId}
             avatarUrl={avatarUrl}
             models={modelsQuery.data ?? []}
             onModelChange={selectCreateModel}
@@ -792,6 +876,7 @@ function AuthoringWorkbench({
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const { message, modal } = App.useApp();
+  const queryClient = useQueryClient();
   const screens = Grid.useBreakpoint();
   const compact = !screens.xl;
   const forceCanvas = target.kind === 'workflow';
@@ -948,7 +1033,17 @@ function AuthoringWorkbench({
   const createWorkflowDebugSnapshot = useCreateWorkflowDebugSnapshot();
   const startConstruction = useStartAgentConstruction();
   const [spec, setSpec] = useState<AuthoringSpec>();
-  const [avatarUrl, setAvatarUrl] = useState(() => readStoredAvatar(resourceId));
+  // T1 avatar identity: the server row is authoritative; a pending choice
+  // (library pick or fresh upload) holds until the unified save commits it.
+  const avatarChoice = usePendingAvatarChoice();
+  const resolvedAvatarUrl = useResolvedAvatarUrl(agentQuery.data?.avatarRef ?? null);
+  const avatarUrl =
+    avatarChoice.pending?.url ??
+    resolvedAvatarUrl ??
+    (agentQuery.data?.avatarRef ? undefined : readStoredAvatar(resourceId));
+  const [pendingWorkflowChoice, setPendingWorkflowChoice] = useState<string | null | undefined>(
+    undefined
+  );
   const [editor, setEditor] = useState<EditorDocument>();
   const [draftDirty, setDraftDirty] = useState(false);
   const [workflowNameDraft, setWorkflowNameDraft] = useState('');
@@ -1134,7 +1229,20 @@ function AuthoringWorkbench({
     setEditorDirty(true);
   }
 
-  const hasUnsavedChanges = draftDirty || editorDirty || updateDraftPending || updateEditorPending;
+  const hasUnsavedChanges =
+    draftDirty ||
+    editorDirty ||
+    updateDraftPending ||
+    updateEditorPending ||
+    // T1: a pending workflow binding or avatar choice is unsaved identity.
+    pendingWorkflowChoice !== undefined ||
+    avatarChoice.pending !== undefined;
+  /** Server binding unless a pending choice (bind/unbind) supersedes it. */
+  const effectiveBoundWorkflowId =
+    pendingWorkflowChoice === undefined
+      ? agentQuery.data?.boundWorkflowId
+      : pendingWorkflowChoice ?? undefined;
+  const identityDirty = pendingWorkflowChoice !== undefined || avatarChoice.pending !== undefined;
   const desktopWindow = useDesktopWindow();
   const navigationBlocker = useBlocker(
     ({ nextLocation }) =>
@@ -1394,7 +1502,11 @@ function AuthoringWorkbench({
       !draftQuery.data ||
       updateDraftPending ||
       conflict === 'draft' ||
-      failedDraftSaveSequence.current === savingSequence
+      failedDraftSaveSequence.current === savingSequence ||
+      // T1: the conversational studio saves explicitly (保存/发布) — remote
+      // draft autosave there raced the pending binding/avatar save contract.
+      // Workflows and the agent canvas surface keep background autosave.
+      (target.kind === 'agent' && (authoringSurface ?? 'conversation') !== 'canvas')
     ) {
       return;
     }
@@ -1405,7 +1517,7 @@ function AuthoringWorkbench({
       void saveDraftRef.current?.({ announceSuccess: false }).catch(() => undefined);
     }, DRAFT_AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [conflict, draftDirty, draftQuery.data, spec, updateDraftPending]);
+  }, [authoringSurface, conflict, draftDirty, draftQuery.data, spec, target.kind, updateDraftPending]);
 
   const publishDeepLinkDependenciesLoading =
     target.kind === 'agent' && (modelsQuery.isLoading || modelsQuery.isFetching);
@@ -1511,7 +1623,7 @@ function AuthoringWorkbench({
     if (navigationBlocker.state !== 'blocked') return;
     const instance = modal.confirm({
       title: '还有修改没有保存',
-      content: '现在离开会丢失本次修改。你可以留在画布继续保存。',
+      content: '现在离开会丢失本次修改。可以继续编辑，保存后再离开。',
       okText: '仍要离开',
       cancelText: '继续编辑',
       okButtonProps: { danger: true },
@@ -1817,12 +1929,10 @@ function AuthoringWorkbench({
       });
     }
     commands.push(
-      ...serialGraphConnectionPlan.edgesToAdd.map(
-        (edge): WorkflowSemanticCommand => ({
-          type: 'connect-port',
-          edge
-        })
-      )
+      ...serialGraphConnectionPlan.edgesToAdd.map((edge): WorkflowSemanticCommand => ({
+        type: 'connect-port',
+        edge
+      }))
     );
     if (!applySemanticCommands(commands)) return;
     message.success(
@@ -1996,12 +2106,10 @@ function AuthoringWorkbench({
       });
     }
     commands.push(
-      ...insertion.edgesToAdd.map(
-        (edge): WorkflowSemanticCommand => ({
-          type: 'connect-port',
-          edge
-        })
-      )
+      ...insertion.edgesToAdd.map((edge): WorkflowSemanticCommand => ({
+        type: 'connect-port',
+        edge
+      }))
     );
     const next = applySemanticCommands(commands);
     if (!next) return;
@@ -2431,10 +2539,14 @@ function AuthoringWorkbench({
       !draftDirty &&
       !employeeTriggerRepaired &&
       !workflowEndBindingRepaired &&
-      !workflowResourceReferencesRepaired
+      !workflowResourceReferencesRepaired &&
+      pendingWorkflowChoice === undefined &&
+      !avatarChoice.pending
     )
       return activeDraft;
     const savingSequence = draftChangeSequence.current;
+    const savingWorkflowChoice = pendingWorkflowChoice;
+    const savingAvatarPending = avatarChoice.pending !== undefined;
     try {
       let saved: SavedDraft;
       if (target.kind === 'workflow') {
@@ -2447,7 +2559,13 @@ function AuthoringWorkbench({
         saved = await updateAgentDraft.mutateAsync({
           agentId: target.agentId,
           expectedVersion: activeDraft.version,
-          spec: requireAgentSpec(specToSave)
+          spec: requireAgentSpec(specToSave),
+          // T1 unified save: pending binding/avatar commit with the draft
+          // in one server transaction; absent fields stay untouched there.
+          ...(savingWorkflowChoice !== undefined ? { boundWorkflowId: savingWorkflowChoice } : {}),
+          ...(savingAvatarPending && avatarChoice.pending?.ref
+            ? { avatarRef: avatarChoice.pending.ref }
+            : {})
         });
       }
       if (draftChangeSequence.current === savingSequence) {
@@ -2459,6 +2577,15 @@ function AuthoringWorkbench({
         failedDraftSaveSequence.current = undefined;
       } else {
         throw new DraftChangedDuringSaveError();
+      }
+      if (target.kind === 'agent' && saved.agent) {
+        // Prime the agent cache with the post-save row so clearing the
+        // pending choice below never flashes back to the previous avatar.
+        queryClient.setQueryData(queryKeys.agentLifecycle.agent(target.agentId), saved.agent);
+      }
+      if (draftChangeSequence.current === savingSequence) {
+        setPendingWorkflowChoice(undefined);
+        if (savingAvatarPending) avatarChoice.clear();
       }
       setConflict((current) => (current === 'draft' ? undefined : current));
       if (announceSuccess) message.success('草稿已保存');
@@ -2644,6 +2771,41 @@ function AuthoringWorkbench({
     }
   }
 
+  /**
+   * Debug-snapshot plugin selections (T2): the same live-catalog picker output
+   * publish uses, rebuilt at snapshot time so a stale catalog never seals a
+   * superseded provider. Publish-only drafts without plugin bindings skip it.
+   */
+  async function resolveDebugPluginSelections(): Promise<PluginProviderSelection[]> {
+    const current = requireAgentSpec(activeSpec);
+    if (!current.pluginBindings.length) return [];
+    const [pluginResult, skillResult, mcpTools] = await Promise.all([
+      pluginsQuery.refetch(),
+      skillsQuery.refetch(),
+      current.pluginBindings.some((binding) => binding.id.startsWith('mcp-'))
+        ? agentLifecycleApi.listMcpTools()
+        : Promise.resolve([])
+    ]);
+    if (pluginResult.error || skillResult.error)
+      throw new AgentPublishFlowError('plugin_catalog_unavailable', '插件配置暂时无法校验，请稍后重试。');
+    return buildPublishPluginProviderSelections(current, {
+      plugins: [...(pluginResult.data ?? []), ...mcpTools],
+      skills: skillResult.data ?? []
+    });
+  }
+
+  /** T7: the shared admission-pipeline client; the terminal differs per flow. */
+  const publishFlowClient: AgentPublishFlowClient = {
+    listRevisions: agentLifecycleApi.listRevisions,
+    startConstruction: (agentId, body) => startConstruction.mutateAsync({ agentId, body }),
+    getConstruction: agentLifecycleApi.getConstruction,
+    resolveCandidatePlugins: agentLifecycleApi.resolveCandidatePlugins,
+    startValidation: agentLifecycleApi.startValidation,
+    requestAdmission: agentLifecycleApi.requestAdmission,
+    createRelease: agentLifecycleApi.createRelease,
+    activatePersonalUse: agentLifecycleApi.activatePersonalUse
+  };
+
   async function publishCurrentAgent(input: {
     releaseNotes: string;
     onProgress: (progress: AgentPublishProgress) => void;
@@ -2655,9 +2817,12 @@ function AuthoringWorkbench({
     let pluginProviderSelections: PluginProviderSelection[] = [];
     if (savedAgentSpec.pluginBindings.length > 0) {
       input.onProgress({ stage: 'preparing', title: '正在准备当前配置' });
-      const [pluginResult, skillResult] = await Promise.all([
+      const [pluginResult, skillResult, mcpTools] = await Promise.all([
         pluginsQuery.refetch(),
-        skillsQuery.refetch()
+        skillsQuery.refetch(),
+        savedAgentSpec.pluginBindings.some((binding) => binding.id.startsWith('mcp-'))
+          ? agentLifecycleApi.listMcpTools()
+          : Promise.resolve([])
       ]);
       if (pluginResult.error || skillResult.error) {
         throw new AgentPublishFlowError(
@@ -2666,26 +2831,61 @@ function AuthoringWorkbench({
         );
       }
       pluginProviderSelections = buildPublishPluginProviderSelections(savedAgentSpec, {
-        plugins: pluginResult.data ?? [],
+        plugins: [...(pluginResult.data ?? []), ...mcpTools],
         skills: skillResult.data ?? []
       });
     }
     return executeAgentPublishFlow({
-      client: {
-        listRevisions: agentLifecycleApi.listRevisions,
-        startConstruction: (agentId, body) => startConstruction.mutateAsync({ agentId, body }),
-        getConstruction: agentLifecycleApi.getConstruction,
-        resolveCandidatePlugins: agentLifecycleApi.resolveCandidatePlugins,
-        startValidation: agentLifecycleApi.startValidation,
-        requestAdmission: agentLifecycleApi.requestAdmission,
-        createRelease: agentLifecycleApi.createRelease
-      },
+      client: publishFlowClient,
       agentId: target.agentId,
       draftVersion: draft.version,
       digest: draft.digest,
       releaseNotes: input.releaseNotes,
       pluginProviderSelections,
       onProgress: input.onProgress
+    });
+  }
+
+  /**
+   * T7 用于会话 / 更新使用配置: the caller's OWN formal configuration from the
+   * current draft — private (audience 'personal') release + installation pin.
+   * Never creates a store listing; new submissions use the new configuration,
+   * in-flight runs keep their sealed bindings.
+   */
+  async function useCurrentAgentForSession() {
+    if (target.kind !== 'agent') throw new Error('工作流不能用于会话。');
+    const draft = await saveDraft({ announceSuccess: false });
+    const savedAgentSpec = requireAgentSpec(draft.spec);
+    let pluginProviderSelections: PluginProviderSelection[] = [];
+    if (savedAgentSpec.pluginBindings.length > 0) {
+      const [pluginResult, skillResult, mcpTools] = await Promise.all([
+        pluginsQuery.refetch(),
+        skillsQuery.refetch(),
+        savedAgentSpec.pluginBindings.some((binding) => binding.id.startsWith('mcp-'))
+          ? agentLifecycleApi.listMcpTools()
+          : Promise.resolve([])
+      ]);
+      if (pluginResult.error || skillResult.error) {
+        throw new AgentPublishFlowError(
+          'plugin_catalog_unavailable',
+          '插件配置暂时无法校验，请稍后重试。'
+        );
+      }
+      pluginProviderSelections = buildPublishPluginProviderSelections(savedAgentSpec, {
+        plugins: [...(pluginResult.data ?? []), ...mcpTools],
+        skills: skillResult.data ?? []
+      });
+    }
+    await executeAgentPersonalUseFlow({
+      client: publishFlowClient,
+      agentId: target.agentId,
+      draftVersion: draft.version,
+      digest: draft.digest,
+      pluginProviderSelections
+    });
+    setReleaseOpen(false);
+    navigate('/session', {
+      state: { mentionAgent: { id: target.agentId, name: displayName } }
     });
   }
 
@@ -2940,18 +3140,6 @@ function AuthoringWorkbench({
     }
   }
 
-  async function prepareAgentConversationDebug() {
-    if (target.kind !== 'agent') throw new Error('只有智能体可以启动会话调试');
-    const saved = await saveDraft({ announceSuccess: false });
-    const savedSpec = requireAgentSpec(saved.spec);
-    return {
-      digest: saved.digest,
-      memoryBindings: savedSpec.pluginBindings
-        .filter(({ pluginDependencyId }) => pluginDependencyId.trim().toLowerCase() === 'memory')
-        .map(({ id, operations }) => ({ id, operations })),
-      sandbox: savedSpec.executionRequirements.sandbox === true
-    };
-  }
   const saveState = conflict
     ? { label: '保存冲突', color: 'error' as const }
     : updateDraftPending || updateEditorPending
@@ -3128,6 +3316,10 @@ function AuthoringWorkbench({
               tenantId={tenantId}
               currentAgentId={target.agentId}
               boundWorkflowId={agentQuery.data?.boundWorkflowId}
+              draftWorkflowId={effectiveBoundWorkflowId}
+              onDraftWorkflowChange={(workflowId) =>
+                setPendingWorkflowChoice(workflowId ?? null)
+              }
               studioStorageKey={target.agentId}
               models={modelsQuery.data ?? []}
               modelsLoading={modelsQuery.isLoading}
@@ -3135,14 +3327,15 @@ function AuthoringWorkbench({
               skills={skillCatalog.data ?? []}
               pluginsLoading={pluginCatalog.isLoading}
               skillsLoading={skillCatalog.isLoading}
-              avatarUrl={avatarUrl}
-              dirty={draftDirty}
+              avatarUrl={avatarUrl ?? ''}
+              dirty={draftDirty || identityDirty}
+              disabled={updateDraftPending}
               saveLoading={updateDraftPending}
-              saveDisabled={!draftDirty}
+              saveDisabled={!draftDirty && !identityDirty}
               headerExtra={
                 compact ? (
                   <Button type="text" onClick={() => setPreviewDrawerOpen(true)}>
-                    预览
+                    调试
                   </Button>
                 ) : null
               }
@@ -3153,10 +3346,8 @@ function AuthoringWorkbench({
                   setSkillCatalogRequested(true);
                 }
               }}
-              onAvatarChange={(next) => {
-                setAvatarUrl(next);
-                writeStoredAvatar(target.agentId, next);
-              }}
+              onAvatarChange={avatarChoice.apply}
+              onAvatarUpload={uploadAvatarToAttachmentPlane}
               workflowEditorHref={navigation.workflowEditorHref}
               onChange={applySpecUpdate}
               onModelChange={selectConversationalModel}
@@ -3165,15 +3356,16 @@ function AuthoringWorkbench({
             />
           }
           preview={
-            <ConversationalPreviewPanel
+            <AgentDebugSession
+              onClose={compact ? () => setPreviewDrawerOpen(false) : undefined}
               agentId={target.agentId}
               tenantId={tenantId}
+              boundWorkflowId={effectiveBoundWorkflowId}
               spec={requireAgentSpec(activeSpec)}
               avatarUrl={avatarUrl}
               models={modelsQuery.data ?? []}
-              digest={activeDraft.digest}
               onModelChange={selectConversationalModel}
-              onPrepareDebug={prepareAgentConversationDebug}
+              resolvePluginSelections={resolveDebugPluginSelections}
             />
           }
         />
@@ -3624,17 +3816,7 @@ function AuthoringWorkbench({
             sandboxEnabled={requireAgentSpec(activeSpec).executionRequirements.sandbox === true}
             onClose={() => setReleaseOpen(false)}
             onPublish={publishCurrentAgent}
-            onUsePublished={
-              surface === 'market'
-                ? async (releaseId) => {
-                    await agentLifecycleApi.installRelease(target.agentId, releaseId);
-                    setReleaseOpen(false);
-                    navigate('/session', {
-                      state: { mentionAgent: { id: target.agentId, name: displayName } }
-                    });
-                  }
-                : undefined
-            }
+            onUsePersonal={useCurrentAgentForSession}
           />
         </Suspense>
       ) : null}

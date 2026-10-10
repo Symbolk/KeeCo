@@ -1,3 +1,4 @@
+import { newEntityId } from '@keeco/ids';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -8,6 +9,7 @@ import {
   AgentPlatformError,
   InMemoryAgentPlatformStore,
   PgAgentPlatformStore,
+  WorkflowAuthoringService,
   emptyEditorDocument,
   fingerprintSpec,
   parseAgentSpec,
@@ -21,6 +23,10 @@ import {
  * fingerprinting vs strict canonicalization, immutable revision pins, and
  * total tenant isolation. Runs the identical contract against the in-memory
  * and PostgreSQL adapters.
+ *
+ * T1 adds the unified save contract: workflow binding and avatar identity
+ * commit with the draft in one transaction (dual CAS), so a failed save
+ * never leaves a half-updated association behind.
  */
 
 const cleanup: (() => Promise<unknown>)[] = [];
@@ -132,6 +138,203 @@ function contractSuite(label: string, make: () => Promise<Harness>): void {
       expect(updated.version).toBe(draft.version + 1);
       expect(updated.updatedBy).toBe('user-2');
       expect(updated.digest).not.toBe(draft.digest);
+    });
+
+    it('commits draft + binding + avatar atomically and never half-updates on CAS failure', async () => {
+      const { service, store } = await make();
+      const workflows = new WorkflowAuthoringService(store);
+      const { workflow } = await workflows.createWorkflow({
+        tenantId: 'ta',
+        name: '报销流程',
+        actor: 'user-1'
+      });
+      const attachmentRef = 'attachment:0192a7c5-8f1e-7abc-9def-0123456789ab';
+      const { agent } = await service.createAgent({
+        tenantId: 'ta',
+        name: 'Bot',
+        actor: 'user-1',
+        spec: validSpec()
+      });
+      const draft = await service.getDraft('ta', agent.id);
+
+      // Unified save: spec, binding, and avatar commit in one transaction.
+      const saved = await service.updateDraft({
+        tenantId: 'ta',
+        agentId: agent.id,
+        expectedVersion: draft.version,
+        spec: validSpec('V2'),
+        actor: 'user-2',
+        boundWorkflowId: workflow.id,
+        avatarRef: attachmentRef
+      });
+      expect(saved.version).toBe(draft.version + 1);
+      expect(saved.digest).not.toBe(draft.digest);
+      const bound = await service.getAgent('ta', agent.id);
+      expect(bound).toMatchObject({
+        boundWorkflowId: workflow.id,
+        avatarRef: attachmentRef,
+        version: agent.version + 1,
+        updatedBy: 'user-2'
+      });
+
+      // Spec-only saves leave agent identity and its version untouched.
+      const specOnly = await service.updateDraft({
+        tenantId: 'ta',
+        agentId: agent.id,
+        expectedVersion: saved.version,
+        spec: validSpec('V3'),
+        actor: 'user-1'
+      });
+      expect((await service.getAgent('ta', agent.id)).version).toBe(bound.version);
+
+      // A concurrent legacy bind that bumped the agent row fails the whole
+      // save: the draft CAS alone would pass, but the association must never
+      // end up half-updated. Serve the service a stale agent row (version 1)
+      // to force the agent CAS against the real row.
+      const staleStore: AgentPlatformStore = new Proxy(store, {
+        get(target, prop) {
+          if (prop === 'getAgent') {
+            return async (tenantId: string, id: string) => {
+              const row = await target.getAgent(tenantId, id);
+              return row && row.id === agent.id ? { ...row, version: 1 } : row;
+            };
+          }
+          const value = Reflect.get(target, prop, target) as unknown;
+          return typeof value === 'function'
+            ? (value as (...args: unknown[]) => unknown).bind(target)
+            : value;
+        }
+      });
+      const staleService = new AgentAuthoringService(staleStore);
+      const beforeFailure = await service.getDraft('ta', agent.id);
+      await expect(
+        staleService.updateDraft({
+          tenantId: 'ta',
+          agentId: agent.id,
+          expectedVersion: beforeFailure.version,
+          spec: validSpec('V4'),
+          actor: 'user-2',
+          avatarRef: '/agent-avatars/other.png'
+        })
+      ).rejects.toMatchObject({ code: 'agent_version_conflict' });
+      expect(await service.getDraft('ta', agent.id)).toMatchObject({
+        version: beforeFailure.version,
+        digest: beforeFailure.digest
+      });
+      expect(await service.getAgent('ta', agent.id)).toMatchObject({
+        version: bound.version,
+        boundWorkflowId: workflow.id,
+        avatarRef: attachmentRef
+      });
+
+      // Unbind and avatar clear ride the same transaction.
+      const unbound = await service.updateDraft({
+        tenantId: 'ta',
+        agentId: agent.id,
+        expectedVersion: specOnly.version,
+        spec: validSpec('V5'),
+        actor: 'user-2',
+        boundWorkflowId: null,
+        avatarRef: null
+      });
+      expect(unbound.version).toBe(specOnly.version + 1);
+      expect(await service.getAgent('ta', agent.id)).toMatchObject({
+        boundWorkflowId: null,
+        avatarRef: null
+      });
+    });
+
+    it('creates with the binding and avatar in the trio and refuses dangling workflows', async () => {
+      const { service, store } = await make();
+      const workflows = new WorkflowAuthoringService(store);
+      const { workflow } = await workflows.createWorkflow({
+        tenantId: 'tb',
+        name: '审批流',
+        actor: 'user-1'
+      });
+      const staticRef = '/agent-avatars/office-avatar-01.png';
+      const { agent } = await service.createAgent({
+        tenantId: 'tb',
+        name: 'Bound Bot',
+        actor: 'user-1',
+        boundWorkflowId: workflow.id,
+        avatarRef: staticRef
+      });
+      expect(agent.boundWorkflowId).toBe(workflow.id);
+      expect(agent.avatarRef).toBe(staticRef);
+      expect(await service.getAgent('tb', agent.id)).toMatchObject({
+        boundWorkflowId: workflow.id,
+        avatarRef: staticRef
+      });
+
+      // Existence proof up front: a create naming a missing workflow leaves
+      // nothing behind — no orphan agent bound to a dangling id.
+      await expect(
+        service.createAgent({
+          tenantId: 'tb',
+          name: 'Ghost Bind',
+          actor: 'user-1',
+          boundWorkflowId: 'wf-missing'
+        })
+      ).rejects.toMatchObject({ code: 'workflow_not_found' });
+      expect((await service.listAgents('tb')).map(({ name }) => name)).toEqual(['Bound Bot']);
+
+      // Rebinding to a missing workflow fails without touching draft or identity.
+      const draft = await service.getDraft('tb', agent.id);
+      await expect(
+        service.updateDraft({
+          tenantId: 'tb',
+          agentId: agent.id,
+          expectedVersion: draft.version,
+          spec: validSpec('Rebind'),
+          actor: 'user-2',
+          boundWorkflowId: 'wf-missing'
+        })
+      ).rejects.toMatchObject({ code: 'workflow_not_found' });
+      expect(await service.getDraft('tb', agent.id)).toMatchObject({
+        version: draft.version,
+        digest: draft.digest
+      });
+      expect(await service.getAgent('tb', agent.id)).toMatchObject({
+        version: agent.version,
+        boundWorkflowId: workflow.id
+      });
+    });
+
+    it('accepts only rooted static paths and attachment ids as avatar references', async () => {
+      const { service } = await make();
+      const rejected = [
+        'data:image/png;base64,AAAA',
+        `attachment:${'x'.repeat(36)}`,
+        `/${'a'.repeat(513)}`,
+        'agent-avatars/relative.png'
+      ];
+      for (const avatarRef of rejected) {
+        await expect(
+          service.createAgent({ tenantId: 'tc', name: 'Bad Avatar', actor: 'user-1', avatarRef })
+        ).rejects.toMatchObject({ code: 'agent_invalid' });
+      }
+      expect(await service.listAgents('tc')).toEqual([]);
+
+      // The update path refuses the same shapes without touching the draft.
+      const { agent } = await service.createAgent({
+        tenantId: 'tc',
+        name: 'Bot',
+        actor: 'user-1',
+        spec: validSpec()
+      });
+      const draft = await service.getDraft('tc', agent.id);
+      await expect(
+        service.updateDraft({
+          tenantId: 'tc',
+          agentId: agent.id,
+          expectedVersion: draft.version,
+          spec: validSpec('Bad Avatar'),
+          actor: 'user-1',
+          avatarRef: 'data:image/png;base64,AAAA'
+        })
+      ).rejects.toMatchObject({ code: 'agent_invalid' });
+      expect(await service.getDraft('tc', agent.id)).toMatchObject({ version: draft.version });
     });
 
     it('saves incomplete drafts but refuses identity violations', async () => {
@@ -290,19 +493,13 @@ describePg('agent platform core (PostgreSQL)', () => {
   async function makePg(): Promise<Harness> {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
-    await pool.query(
-      `TRUNCATE workflow_plugin_resolutions, agent_installation_configurations, agent_evidence, agent_candidate_configuration_resolutions, plugin_resolutions, plugin_provider_revisions, plugin_definitions,
-       agent_candidate_artifacts, agent_construction_artifacts,
-       agent_artifact_revisions, agent_candidate_sources,
-       agent_construction_step_evidence, agent_construction_resolution_items,
-       agent_construction_outputs, agent_construction_inputs,
-       agent_construction_runs, agent_source_snapshots, agent_installations, agent_release_revocations, agent_releases,
-       agent_admission_decisions, agent_candidates, agent_revisions,
-       agent_editor_documents, agent_drafts, agent_runtime_package_drafts, agents`
-    );
+    const schema = `agent_platform_${newEntityId().replaceAll('-', '')}`;
+    const pool = createPool({ ...fileConfig.database, schema }, () => {});
+    cleanup.push(async () => {
+      try { await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`); }
+      finally { await pool.end(); }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     const store = new PgAgentPlatformStore(pool);
     return { service: new AgentAuthoringService(store), store };
   }
@@ -323,6 +520,36 @@ describePg('agent platform core (PostgreSQL)', () => {
         ...(await service.getEditorDocument('t1', agent.id))
       })
     ).rejects.toThrow();
+  });
+
+  // Migration 0223: the avatar_ref CHECK is the database-level backstop
+  // behind normalizeAvatarRef — a raw store write cannot smuggle a data URL.
+  it('enforces the avatar reference shape at the database level', async () => {
+    const { service, store } = await makePg();
+    const { agent } = await service.createAgent({
+      tenantId: 't1',
+      name: 'Bot',
+      actor: 'user-1'
+    });
+    const accepted = {
+      ...agent,
+      avatarRef: '/agent-avatars/office-avatar-01.png',
+      version: agent.version + 1
+    };
+    await store.saveAgent(accepted, agent.version);
+    expect((await store.getAgent('t1', agent.id))?.avatarRef).toBe(
+      '/agent-avatars/office-avatar-01.png'
+    );
+    await expect(
+      store.saveAgent(
+        { ...accepted, avatarRef: 'data:image/png;base64,AAAA', version: accepted.version + 1 },
+        accepted.version
+      )
+    ).rejects.toThrow();
+    // The rejected write left the accepted value untouched.
+    expect((await store.getAgent('t1', agent.id))?.avatarRef).toBe(
+      '/agent-avatars/office-avatar-01.png'
+    );
   });
 
   it('maps AgentPlatformError codes stably', () => {

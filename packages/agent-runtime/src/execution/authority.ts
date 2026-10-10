@@ -26,6 +26,7 @@ import type {
   BoundPlugin,
   BoundSkill,
   BoundTool,
+  BoundWorkflowTask,
   ServiceScopeCeiling,
   TargetRequirements
 } from './binding.js';
@@ -47,6 +48,7 @@ import { matchesAgentSelection, matchesModelSelection } from './resolver.js';
 import {
   MODEL_CAPABILITY_ID,
   PLUGIN_CAPABILITY_PREFIX,
+  WORKFLOW_TASK_CAPABILITY_ID,
   admissibleCapabilityTarget,
   pluginCapabilityId,
   type ExecutionTarget,
@@ -154,6 +156,8 @@ export interface ServiceAccountLivenessAuthority {
  * structural shapes directly.
  */
 export interface ReleaseSpecView {
+  readonly workflowId?: string;
+  readonly connectorBindings?: readonly import('@keeco/contracts').SessionConnectorSelection[];
   /** Server-proven published instruction bytes; never Session/user reference text. */
   readonly instructions?: { readonly system: string };
   readonly executionRequirements: {
@@ -206,6 +210,12 @@ export interface ReleaseConfigurationView {
     /** Exact provider/source closure selected by candidate resolution. */
     readonly provider?: NonNullable<BoundPlugin['provider']>;
   }[];
+  /**
+   * T4: sealed workflow sub-task pins (§5.1.3 接纳时固定工作流配置). Optional
+   * and absent on historical release views, so their sealed digests stay valid;
+   * a view that carries pins must produce exactly one workflow.task tool.
+   */
+  readonly workflows?: readonly BoundWorkflowTask[];
 }
 
 export interface InstalledReleaseView {
@@ -243,6 +253,26 @@ export interface InstalledReleaseView {
   readonly configuration: ReleaseConfigurationView | null;
 }
 
+export type GraphConfigurationView = Pick<InstalledReleaseView, 'spec' | 'configuration' | 'graph'>;
+export interface AgentDebugAuthority {
+  resolve(
+    principal: ExecutionPrincipal,
+    reference: import('./binding.js').BoundAgentDebug
+  ): Promise<GraphConfigurationView>;
+  /**
+   * T8 execution-lease revalidation for an ALREADY-admitted debug run
+   * (inheritance resume, recovery, dispatch claims): same proof core as
+   * resolve() but WITHOUT the new-admission time window, so a long task does
+   * not fail mid-flight when its snapshot ages out of fresh admission.
+   * Optional for structural compatibility; the fallback (resolve) keeps
+   * fail-closed behavior. Revocation checks must stay immediate either way.
+   */
+  revalidateForExecution?(
+    principal: ExecutionPrincipal,
+    reference: import('./binding.js').BoundAgentDebug
+  ): Promise<GraphConfigurationView>;
+}
+
 export interface AgentPinAuthority {
   /**
    * Resolves the installed release of an agent, honoring the installation's
@@ -252,6 +282,7 @@ export interface AgentPinAuthority {
   resolveInstalledRelease(input: {
     tenantId: string;
     agentId: string;
+    workflowPins?: readonly import('./binding.js').BoundWorkflowTask[];
   }): Promise<InstalledReleaseView>;
 }
 
@@ -431,6 +462,7 @@ export interface ExecutionBindingAuthorityDeps {
   readonly services: ServiceAccountLivenessAuthority | null;
   /** Installed-agent release pins; null = no agent runs. */
   readonly agents: AgentPinAuthority | null;
+  readonly agentDebug?: AgentDebugAuthority;
   /**
    * REQUIRED (E01 round-4): null refuses every submission. An authenticated
    * deployment without a model authority must never fall back to the echo
@@ -451,6 +483,32 @@ export interface ExecutionBindingAuthorityDeps {
     principal: ExecutionPrincipal,
     selections: readonly import('@keeco/contracts').SessionPluginSelection[]
   ) => Promise<readonly BoundTool[]>;
+  /**
+   * T6: server-owned connector authorization resolver (structural — the
+   * composition adapts the credential seam's ConnectorAuthorizationService
+   * without a package dependency). Turns the submitter's selected external-
+   * account authorizations into sealed connector tool pins: references and
+   * consent bounds only, credentials never leave the seam. Absent = connector
+   * selections refuse with missing_service, never silently drop.
+   */
+  readonly sessionConnectors?: (
+    principal: ExecutionPrincipal,
+    selections: readonly import('@keeco/contracts').SessionConnectorSelection[]
+  ) => Promise<readonly BoundTool[]>;
+  /**
+   * T5: facts of the composed sandbox execution lane (structural — the
+   * execution plane's SandboxLaneResolver satisfies this without a package
+   * dependency). Used ONLY to default a sandbox-pinned debug run's tool
+   * surface when the submission carries no tool selection (the unified-session
+   * debug surface has no tools channel): the lane's registered capabilities
+   * become the sealed tools. An explicit tool list always wins; an explicit
+   * empty array stays empty (a deliberate no-tools run).
+   */
+  readonly sandbox?: (() => {
+    readonly id: string;
+    readonly osIsolation: boolean;
+    readonly capabilityIds?: readonly string[];
+  } | null) | null;
 
   /** The SAME target instances the dispatcher executes on. */
   readonly targets: readonly ExecutionTarget[];
@@ -486,11 +544,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
 
   async resolveForSubmission(input: {
     readonly plugins?: readonly import('@keeco/contracts').SessionPluginSelection[];
+    readonly connectors?: readonly import('@keeco/contracts').SessionConnectorSelection[];
     readonly skills?: readonly { skillId: string; revisionId: string }[];
     readonly submission: RunSubmit;
     readonly principal: ExecutionPrincipal | null;
     readonly scope: RunScope;
     readonly agent: AgentSubmissionReference | null;
+    readonly agentDebug?: import('./binding.js').BoundAgentDebug;
     readonly existing: ExecutionBinding | null;
     readonly model?: ModelSubmissionReference;
   }): Promise<SubmissionResolution> {
@@ -523,6 +583,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     // principal/agent against the sealed ones (E01 round-4) — never re-resolve,
     // and never let a different principal or agent adopt an accepted request.
     if (existing) {
+      if (stableJSON(existing.agentDebug ?? null) !== stableJSON(input.agentDebug ?? null))
+        return refuse(
+          'agent_pin_drift',
+          'Debug and published execution bindings cannot be interchanged'
+        );
       const inheritance = this.inheritanceRefusal(existing, principal, scope, agent);
       if (inheritance) return inheritance;
       if (selected && !matchesModelSelection(existing.model, selected))
@@ -568,6 +633,103 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     const account = await this.accountRefusal(principal);
     if (account) return account;
 
+    if (input.agentDebug) {
+      if (
+        agent ||
+        input.plugins?.length ||
+        input.connectors?.length ||
+        input.skills?.length ||
+        selected ||
+        Object.keys(requestedParameters ?? {}).length
+      )
+        return refuse(
+          'agent_pin_drift',
+          'Debug snapshot exclusively owns its execution configuration'
+        );
+      if (!this.deps.agentDebug)
+        return refuse('missing_service', 'Agent debug authority unavailable');
+      try {
+        const view = await this.deps.agentDebug.resolve(principal, input.agentDebug);
+        const graph = await this.graphFact(view, principal);
+        if (!graph.ok) return graph;
+        const skills = await this.releaseSkills(
+          view.spec.dependencyRequirements.filter((d) => d.kind === 'skill'),
+          view.configuration,
+          scope.tenantId
+        );
+        if (!skills.ok) return skills;
+        // T2: debug plugin bindings seal through the SAME release tool path —
+        // the snapshot's sealed capability evidence is the configuration
+        // contract, so installation liveness and operation grants are checked
+        // exactly like an installed release. The snapshot authority rejects
+        // unsupported bindings; nothing is silently omitted here.
+        const tools = await this.releaseTools(
+          view.spec,
+          view.spec.dependencyRequirements.filter((d) => d.kind === 'plugin'),
+          view.configuration,
+          scope.tenantId,
+          view.graph!.runtimeRequirements
+        );
+        if (!tools.ok) return tools;
+        const connectors = await this.agentConnectorTools(view.spec, principal);
+        if (!connectors.ok) return connectors;
+        // T4: the snapshot's sealed workflow pin becomes the invocable
+        // workflow.task tool (§6.3 “Agent 可调用的具名任务”). Fail closed when
+        // no admissible target declares the capability — the binding is
+        // honored or the run refuses, never silently narrowed.
+        const workflowTool = this.releaseWorkflowTool(
+          view.configuration,
+          view.graph!.runtimeRequirements
+        );
+        if (!workflowTool.ok) return workflowTool;
+        // T5: a sandbox-pinned debug run executes its tool calls on the sandbox
+        // lane itself, so the submission's tool list is sealed through the
+        // SAME fact path — an admissible target under the pinned requirements
+        // (the composed sandbox lane) or an honest refusal. The sealed facts
+        // become the model's tool surface and dispatch's sealed-operation
+        // contract; without them a sandbox debug run could offer tools it can
+        // never dispatch. A submission with NO tool list (the unified-session
+        // debug surface) defaults to the lane's registered capabilities — the
+        // operator composed them for exactly these runs, and the pin already
+        // confines dispatch to the lane, so no other id could seal anyway.
+        // Non-sandbox debug runs keep their snapshot-exclusive configuration
+        // (submission tools stay ignored, as before).
+        const sandboxTools =
+          view.graph!.runtimeRequirements.deploymentTarget === 'sandbox'
+            ? this.toolFacts(
+                submission.tools ?? this.deps.sandbox?.()?.capabilityIds ?? [],
+                view.graph!.runtimeRequirements
+              )
+            : { ok: true as const, tools: [] as BoundTool[] };
+        if (!sandboxTools.ok) return sandboxTools;
+        return {
+          ok: true,
+          binding: buildExecutionBinding({
+            principal,
+            agent: null,
+            agentDebug: input.agentDebug,
+            model: null,
+            graph: graph.graph,
+            tools: [
+              ...tools.tools,
+              ...connectors.tools,
+              ...sandboxTools.tools,
+              ...(workflowTool.tool ? [workflowTool.tool] : [])
+            ],
+            skills: skills.skills,
+            budget: runBudgetSchema.parse({ ...DEFAULT_RUN_BUDGET, ...(submission.budget ?? {}) }),
+            targetRequirements: view.graph!.runtimeRequirements,
+            compilerVersion: BINDING_COMPILER_VERSION
+          })
+        };
+      } catch {
+        return refuse(
+          'graph_semantics_unsupported',
+          '调试快照不可用、权限已变更，或配置包含当前运行器不支持的能力。'
+        );
+      }
+    }
+
     let boundAgent: BoundAgent | null = null;
     let targetRequirements: TargetRequirements = {
       networkPolicy: null,
@@ -579,7 +741,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     let releaseSkills: BoundSkill[] = [];
     let releaseTools: BoundTool[] = [];
     if (agent) {
-      const release = await this.resolveRelease(scope, agent);
+      const release = await this.resolveRelease(scope, agent, principal);
       if (!release.ok) return release;
       boundAgent = release.agent;
       const drift = this.expectedAgentRefusal(boundAgent, agent);
@@ -597,6 +759,15 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       return refuse(
         'skill_selection_unauthorized',
         'an installed agent publication controls its own skills; a request may not add skill pins'
+      );
+
+    // T6: connector authorizations are a free-run consent surface — an
+    // installed agent publication owns its configuration, and a request may
+    // not bolt an external account onto it (same shape as the skill refusal).
+    if (agent && input.connectors?.length)
+      return refuse(
+        'connector_unauthorized',
+        'an installed agent publication controls its own configuration; a request may not add connector authorizations'
       );
 
     // E01 round-5: the SEALED tool facts are the run's entire tool surface —
@@ -631,6 +802,26 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           sealedTools = [...sealedTools, ...selected];
         } catch {
           return refuse('plugin_operation_revoked', 'Selected plugin changed or is unavailable');
+        }
+      }
+      // T6: selected external-account authorizations become sealed connector
+      // tool pins. The resolver re-validates every authorization live (owner or
+      // organization visibility, active, granted operations) — a revoked,
+      // expired or cross-account selection refuses here, at admission, with
+      // the same name dispatch later re-checks.
+      if (input.connectors?.length) {
+        if (!this.deps.sessionConnectors)
+          return refuse('missing_service', 'Native session connector resolver unavailable');
+        try {
+          const connectorTools = await this.deps.sessionConnectors(principal, input.connectors);
+          if (new Set(connectorTools.map((t) => t.capability)).size !== connectorTools.length)
+            return refuse('unknown_capability', 'Duplicate connector selections');
+          sealedTools = [...sealedTools, ...connectorTools];
+        } catch {
+          return refuse(
+            'connector_unauthorized',
+            'Selected connector authorization is unknown, revoked, expired, or does not grant the requested operations'
+          );
         }
       }
     }
@@ -874,13 +1065,78 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         'unknown_capability',
         'Network and external execution tools are restricted for Skill Hub content.'
       );
+    let debugConfiguration: ReleaseConfigurationView | null = null;
+    if (binding.agentDebug) {
+      if (!this.deps.agentDebug || binding.agent)
+        return refuse('agent_pin_drift', 'Debug authority missing');
+      try {
+        // T8: this gate serves ALREADY-admitted runs (inheritance, recovery,
+        // dispatch claims) — the execution-lease variant drops the 24h NEW
+        // admission window while keeping every revocation/seal check. The
+        // submission gate below still uses the windowed resolve().
+        const authority = this.deps.agentDebug;
+        const view = await (authority.revalidateForExecution?.bind(authority) ?? authority.resolve.bind(authority))(
+          binding.principal,
+          binding.agentDebug
+        );
+        if (view.graph?.plan.digest !== binding.graph?.planDigest)
+          return refuse('binding_digest_drift', 'Debug snapshot changed');
+        // T2: the snapshot's capability evidence is the dispatch-time grant
+        // source for debug runs (resolve() just re-verified provider
+        // liveness, digests and operation coverage).
+        debugConfiguration = view.configuration;
+      } catch {
+        return refuse('agent_pin_drift', 'Debug snapshot no longer authorized');
+      }
+    }
     const agent = await this.agentPinRefusal(binding);
     if (agent.refusal) return agent.refusal;
     const model = await this.modelDriftRefusal(binding);
     if (model) return model;
     const skills = await this.skillsRefusal(binding);
     if (skills) return skills;
-    return (await this.pluginsRefusal(binding, agent.release)) ?? { ok: true };
+    const plugins = await this.pluginsRefusal(binding, agent.release, debugConfiguration);
+    if (plugins) return plugins;
+    return this.workflowTaskRefusal(binding, debugConfiguration ?? agent.release?.configuration ?? null);
+  }
+
+  /**
+   * T4 continuation/dispatch revalidation for the sealed workflow sub-task
+   * pin. The workflow.task capability is sealed ONLY on debug snapshot
+   * bindings today — an installed (production) binding carrying it means an
+   * authority the production lane never had, which is pin drift, not a
+   * narrower tool set. On debug bindings the re-resolved snapshot must seal
+   * EXACTLY the pinned workflow revision (§5.1.5 版本固定不豁免撤销检查:
+   * resolve() already re-proved the pinned revision is still unrevoked;
+   * a republication never rewrites a sealed binding — §6.2).
+   */
+  private workflowTaskRefusal(
+    binding: ExecutionBinding,
+    debugConfiguration: ReleaseConfigurationView | null
+  ): FactOutcome {
+    const sealed = binding.tools.find((tool) => tool.capability === WORKFLOW_TASK_CAPABILITY_ID);
+    if (!sealed) return { ok: true };
+    if (!sealed.workflow)
+      return refuse(
+        'agent_pin_drift',
+        'the workflow.task capability requires its sealed workflow pin; run refused'
+      );
+    if (!binding.agentDebug && !binding.agent)
+      return refuse('agent_pin_drift', 'workflow tools require an authorized agent configuration');
+    const pin = sealed.workflow;
+    const match = (debugConfiguration?.workflows ?? []).some(
+      (candidate) =>
+        candidate.workflowId === pin.workflowId &&
+        candidate.runtimeRevisionId === pin.runtimeRevisionId &&
+        candidate.runtimeRevisionDigest === pin.runtimeRevisionDigest &&
+        candidate.workflowPlanDigest === pin.workflowPlanDigest
+    );
+    if (!match)
+      return refuse(
+        'release_revoked',
+        'the sealed workflow revision no longer matches the snapshot authority; run refused'
+      );
+    return { ok: true };
   }
 
   /**
@@ -983,7 +1239,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
    */
   private async resolveRelease(
     scope: RunScope,
-    agent: { agentId: string; installationId: string }
+    agent: { agentId: string; installationId: string },
+    principal: ExecutionPrincipal
   ): Promise<
     | FactRefusal
     | {
@@ -1050,6 +1307,14 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       requirements
     );
     if (!tools.ok) return tools;
+    const workflow = this.releaseWorkflowTool(release.configuration, requirements);
+    if (!workflow.ok) return workflow;
+    const connectors = await this.agentConnectorTools(spec, principal);
+    if (!connectors.ok) return connectors;
+    const sandboxTools = requirements.deploymentTarget === 'sandbox'
+      ? this.toolFacts(this.deps.sandbox?.()?.capabilityIds ?? [], requirements)
+      : { ok: true as const, tools: [] as BoundTool[] };
+    if (!sandboxTools.ok) return sandboxTools;
 
     return {
       ok: true,
@@ -1070,11 +1335,24 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       model,
       graphRelease: release.graph ? release : null,
       skills: skills.skills,
-      tools: tools.tools
+      tools: [...tools.tools, ...connectors.tools, ...sandboxTools.tools, ...(workflow.tool ? [workflow.tool] : [])]
     };
   }
 
-  private graphPins(release: InstalledReleaseView): {
+  private async agentConnectorTools(spec: ReleaseSpecView, principal: ExecutionPrincipal): Promise<FactRefusal | { ok: true; tools: BoundTool[] }> {
+    if (!spec.connectorBindings?.length) return { ok: true, tools: [] };
+    if (!this.deps.sessionConnectors) return refuse('missing_service', 'Connector authority unavailable');
+    try {
+      const tools = await this.deps.sessionConnectors(principal, spec.connectorBindings);
+      if (new Set(tools.map((tool) => tool.capability)).size !== tools.length)
+        return refuse('connector_unauthorized', 'Duplicate connector operations');
+      return { ok: true, tools: [...tools] };
+    } catch {
+      return refuse('connector_unauthorized', '连接器授权已失效、已撤销或不允许当前账号使用');
+    }
+  }
+
+  private graphPins(release: GraphConfigurationView): {
     plan: GraphPlan;
     artifactRevisionDigest: string;
     pins: ReleaseConfigurationView['models'];
@@ -1143,7 +1421,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   }
 
   private async graphFact(
-    release: InstalledReleaseView,
+    release: GraphConfigurationView,
     principal: ExecutionPrincipal
   ): Promise<FactRefusal | { ok: true; graph: BoundGraph }> {
     let description: ReturnType<ExecutionBindingAuthority['graphPins']>;
@@ -1562,6 +1840,49 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     return { ok: true, tools };
   }
 
+  /**
+   * T4: seals the workflow sub-task tool from a configuration's pinned
+   * workflows (§5.1.3 接纳时固定工作流配置). Exactly one workflow may be
+   * pinned (§6.3 仅关联一个工作流); the pin rides the tool as the sealed
+   * production revision, the declared operation set is the single `run`
+   * action, and the capability version comes from the ADMISSIBLE target's
+   * declaration (the same intent/claim/execute rule plugins follow). A
+   * workflow pin with no admissible target refuses the run — never a
+   * silently dropped binding.
+   */
+  private releaseWorkflowTool(
+    configuration: ReleaseConfigurationView | null,
+    requirements: TargetRequirements
+  ): FactRefusal | { readonly ok: true; readonly tool: BoundTool | null } {
+    const pins = configuration?.workflows ?? [];
+    if (pins.length === 0) return { ok: true, tool: null };
+    if (pins.length > 1)
+      return refuse(
+        'graph_semantics_unsupported',
+        'at most one workflow may be bound to an agent; the configuration pins more'
+      );
+    const admissible = admissibleCapabilityTarget(
+      this.deps.targets,
+      WORKFLOW_TASK_CAPABILITY_ID,
+      requirements
+    );
+    if (!admissible || !admissible.capability)
+      return refuse(
+        'unknown_capability',
+        'the bound workflow requires the workflow.task capability but no execution target satisfying the binding requirements declares it; run refused'
+      );
+    return {
+      ok: true,
+      tool: {
+        capability: WORKFLOW_TASK_CAPABILITY_ID,
+        capabilityVersion: admissible.capability.version,
+        plugin: null,
+        operations: ['run'],
+        workflow: structuredClone(pins[0]!)
+      }
+    };
+  }
+
   /** Typed lifecycle failures → lean refusal reasons; anything else fails closed. */
   private mapLifecycleRefusal(error: unknown): FactRefusal {
     const code = (error as { code?: unknown }).code;
@@ -1610,7 +1931,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     try {
       release = await this.deps.agents.resolveInstalledRelease({
         tenantId: binding.principal.tenantId,
-        agentId: pinned.agentId
+        agentId: pinned.agentId,
+        workflowPins: binding.tools.flatMap((tool) => tool.workflow ? [tool.workflow] : [])
       });
     } catch (error) {
       return { refusal: this.mapLifecycleRefusal(error), release: null };
@@ -1909,7 +2231,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
    */
   private async pluginsRefusal(
     binding: ExecutionBinding,
-    release: InstalledReleaseView | null
+    release: InstalledReleaseView | null,
+    debugConfiguration?: ReleaseConfigurationView | null
   ): Promise<FactRefusal | null> {
     const pinned = binding.tools.filter(
       (tool) => tool.plugin !== null || tool.capability.startsWith(PLUGIN_CAPABILITY_PREFIX)
@@ -1928,7 +2251,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     } catch {
       return refuse('missing_service', 'plugin authority failed; call refused (fail closed)');
     }
-    if (!release) {
+    if (!release && !debugConfiguration) {
       if (!this.deps.sessionPlugins || pinned.some((t) => !t.plugin))
         return refuse('plugin_operation_revoked', 'Free-run plugin authority unavailable');
       try {
@@ -1968,11 +2291,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             `plugin installation ${pin.installationId} backing ${tool.capability} is no longer live at the pinned version`
           );
       }
-      // Current operation grant: the release's live configuration must still
-      // authorize every sealed operation of this plugin-backed capability.
+      // Current operation grant: the live configuration must still authorize
+      // every sealed operation of this plugin-backed capability — for release
+      // runs the installed release's, for debug runs the snapshot's sealed
+      // capability evidence (the same contract shape).
       if (tool.capability.startsWith(PLUGIN_CAPABILITY_PREFIX)) {
         const pluginKey = tool.capability.slice(PLUGIN_CAPABILITY_PREFIX.length);
-        const grant = release?.configuration?.plugins.find(
+        const grant = (debugConfiguration ?? release?.configuration)?.plugins.find(
           (entry) => entry.pluginKey === pluginKey
         );
         const narrowed = tool.operations.filter(

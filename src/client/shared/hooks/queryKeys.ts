@@ -86,6 +86,9 @@ export const queryKeys = {
       ['tenant', 'agentLifecycle', 'agents', agentId, 'revisions'] as const,
     releases: (agentId: string) =>
       ['tenant', 'agentLifecycle', 'agents', agentId, 'releases'] as const,
+    /** T8 调试历史: the signed-in owner's debug conversations for one agent. */
+    debugSessions: (agentId: string) =>
+      ['tenant', 'agentLifecycle', 'agents', agentId, 'debugSessions'] as const,
     workflows: ['tenant', 'agentLifecycle', 'workflows'] as const,
     workflowAuthorizationMode: [
       'tenant',

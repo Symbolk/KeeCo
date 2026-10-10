@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { projectIdSchema } from './projects.js';
 import { sessionDocumentReferenceSchema } from './session-document.js';
 import { sessionExecutionOptionsSchema } from './execution-options.js';
 import { sessionPluginSelectionSchema } from './session-plugins.js';
+import { sessionConnectorSelectionSchema } from './session-connectors.js';
 import { productSessionIdSchema, sessionRunRefSchema } from './session.js';
 
 /**
@@ -39,6 +41,13 @@ export type SessionContentBlock = z.infer<typeof sessionContentBlockSchema>;
 
 // ---- Submission -------------------------------------------------------------------
 
+export const agentSessionDebugReferenceSchema = z.strictObject({
+  agentId: z.string().uuid(),
+  snapshotId: z.string().uuid(),
+  behaviorDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/)
+});
+export type AgentSessionDebugReference = z.infer<typeof agentSessionDebugReferenceSchema>;
+
 export const sessionInputKindSchema = z.enum(['advance', 'steer', 'queue', 'context']);
 export type SessionInputKind = z.infer<typeof sessionInputKindSchema>;
 
@@ -48,12 +57,19 @@ export const sessionSubmissionRequestSchema = z
     submissionToken: z.string().min(16).max(200),
     /** Absent on the first send: the same transaction creates the session. */
     sessionId: productSessionIdSchema.optional(),
+    /** First-send project association; changing an existing association uses its owner API. */
+    projectId: projectIdSchema.optional(),
     kind: sessionInputKindSchema,
     /** Required for steer: the run being steered (never silently retargeted). */
     targetRunId: sessionRunRefSchema.optional(),
     /** Control revision check for steer/control-bearing submissions (S06). */
     expectedControlRevision: z.number().int().nonnegative().optional(),
     plugins: z.array(sessionPluginSelectionSchema).max(32).default([]),
+    /** T6 connector selections: references to the submitter's own authorized
+     *  external-service accounts. The server re-validates each authorization
+     *  (owner/organization visibility, active, granted operations) and seals
+     *  only the reference facts; credentials never ride the input or spec. */
+    connectors: z.array(sessionConnectorSelectionSchema).max(16).default([]),
     /** Explicit fixed skill revisions from the tenant's skill catalog. The
      *  server re-verifies each revision (live, ready, digest-covered) and
      *  seals it into the run binding; ids alone grant nothing. */
@@ -71,6 +87,7 @@ export const sessionSubmissionRequestSchema = z
       .optional(),
     modelId: z.string().min(1).max(200).optional(),
     agentId: z.string().min(1).max(128).optional(),
+    agentDebug: agentSessionDebugReferenceSchema.optional(),
     /** G1 multi-agent selection: each entry becomes ONE delegation child of
      *  this input's mainline run; per-agent execution options ride that
      *  child's own binding. Mutually exclusive with agentId — a single
@@ -119,6 +136,26 @@ export const sessionSubmissionRequestSchema = z
   .refine((body) => body.kind !== 'steer' || Boolean(body.targetRunId), {
     message: 'steer 必须指定目标 Run。'
   })
+  .refine(
+    (body) =>
+      !body.agentDebug ||
+      (body.kind === 'advance' &&
+        !body.agentId &&
+        !body.agents?.length &&
+        !body.modelId &&
+        !body.projectId &&
+        !body.plugins.length &&
+        !body.connectors.length &&
+        !body.skills?.length &&
+        !body.runtimeMode &&
+        !body.executionOptions &&
+        !body.documentReferences?.length &&
+        !body.resourceReferences?.length &&
+        !body.knowledgeBaseIds?.length &&
+        !body.attachmentVersionIds.length &&
+        (!Array.isArray(body.content) || body.content.every((block) => block.type === 'text'))),
+    { message: '调试快照只能独立用于调试会话。' }
+  )
   .refine((body) => !(body.agentId && body.agents?.length), {
     message: 'agentId 与 agents 不能同时提供。'
   })

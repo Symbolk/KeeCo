@@ -89,7 +89,7 @@ function toCode(status: number): ApiErrorCode {
 
 /** Extract the human message from a backend error body. */
 export function readErrorMessage(body: unknown, fallback: string): string {
-  if (body && typeof body === 'object' && 'error' in body) {
+  if (body && typeof body === 'object') {
     const problem = body as Record<string, unknown>;
     const v = problem.error;
     if (

@@ -458,7 +458,7 @@ export function createInitialAgentSpec(input: InitialAgentSpecInput): AgentSpec 
     executionRequirements: {
       maxWallTimeSeconds: 300,
       maxNodeRuns: 0,
-      networkPolicy: input.sandbox ? 'declared' : 'denied',
+      networkPolicy: 'denied',
       sandbox: input.sandbox
     },
     experience: {
@@ -560,7 +560,7 @@ export function createInitialWorkflowSpec(input: InitialWorkflowSpecInput): Work
     executionRequirements: {
       maxWallTimeSeconds: 300,
       maxNodeRuns: 0,
-      networkPolicy: input.sandbox ? 'declared' : 'denied',
+      networkPolicy: 'denied',
       sandbox: input.sandbox
     },
     // Use the lifecycle service's executable structural validation by default.

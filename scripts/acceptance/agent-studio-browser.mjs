@@ -289,6 +289,23 @@ try {
     name: 'StudioDebugAgent',
     spec: specs.runnableAgent
   });
+  // The deployment has a project command sandbox, not an agent execution
+  // lane. A sandbox-pinned draft must remain refused with an actionable cause.
+  const sandboxRefusal = await app.inject({
+    method: 'POST',
+    url: '/api/v1/agents/session-debug-snapshots',
+    headers: { cookie },
+    payload: {
+      agentId: agent.id,
+      spec: {
+        ...specs.runnableAgent,
+        executionRequirements: { ...specs.runnableAgent.executionRequirements, sandbox: true }
+      }
+    }
+  });
+  if (sandboxRefusal.statusCode !== 422 || sandboxRefusal.json().code !== 'sandbox_unavailable') {
+    throw Error('Sandbox-pinned debug must report its unavailable execution lane');
+  }
   // Exercise the real app session guard, not only an isolated route plugin:
   // authenticated connector routes must resolve the same principal as Agent/Session.
   const connectorCatalog = await get('/api/v1/connectors');

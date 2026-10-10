@@ -137,6 +137,17 @@ describe('localizedApiErrorMessage', () => {
 });
 
 describe('structured API failure messages', () => {
+  it('shows a top-level debug refusal instead of only the HTTP status', () => {
+    expect(
+      readErrorMessage(
+        { code: 'sandbox_unavailable', message: '当前环境未提供智能体调试沙箱。' },
+        '请求失败 (422)'
+      )
+    ).toBe('当前环境未提供智能体调试沙箱。');
+    expect(readErrorMessage({ code: 'invalid_request', message: '' }, '请求失败 (422)')).toBe(
+      '请求失败 (422)'
+    );
+  });
   it('shows the Session refusal message', () => {
     expect(
       readErrorMessage(

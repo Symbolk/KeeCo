@@ -73,6 +73,12 @@ export function registerAgentSessionDebugRoutes(
         )
       );
     } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'sandbox_unavailable') {
+        return reply.code(422).send({
+          code: 'sandbox_unavailable',
+          message: '当前环境未提供智能体调试沙箱，无法按已开启的沙箱配置运行。'
+        });
+      }
       return reply.code(422).send({
         code: 'agent_debug_unavailable',
         message: error instanceof Error ? error.message : '无法创建调试快照'

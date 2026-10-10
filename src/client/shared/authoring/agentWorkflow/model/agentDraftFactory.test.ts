@@ -25,6 +25,25 @@ import {
 } from './conversationalTemplate';
 
 describe('createRunnableAgentSpec', () => {
+  it('keeps network permission denied when enabling sandbox isolation', () => {
+    const input = {
+      key: 'sandbox-agent',
+      name: '沙箱智能体',
+      goal: '回答问题',
+      sandbox: true,
+      modelId: 'model',
+      modelCatalogId: 'catalog',
+      modelRevisionDigest: `sha256:${'a'.repeat(64)}`
+    };
+    for (const spec of [
+      createInitialAgentSpec(input),
+      createInitialWorkflowSpec(input),
+      createRunnableAgentSpec(input)
+    ]) {
+      expect(spec.executionRequirements.sandbox).toBe(true);
+      expect(spec.executionRequirements.networkPolicy).toBe('denied');
+    }
+  });
   it('emits the closed AgentStep conversational template and pins the model revision', () => {
     const digest = `sha256:${'a'.repeat(64)}`;
     const spec = createRunnableAgentSpec({

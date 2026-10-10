@@ -6,6 +6,8 @@
 
 可用隔离入口：
 
+- `node scripts/acceptance/agent-studio-browser.mjs --verify --opensandbox-config /private/opensandbox.yaml`：在正常 Agent Runtime 中验证 OpenSandbox Docker 调试、文件读写、Python 命令和 IP 直连拒绝。模型为确定性合成工具调用，沙箱及服务端是真实实例；仅批准本轮合成 sandbox 工具调用，仍经过正式审批 API。私有 YAML 提供 `opensandbox` 配置，默认读取独立测试数据库，结束清理 schema、附件、cookie 与沙箱。
+
 - `node scripts/acceptance/project-sandbox.mjs`：项目容器的真实文件/网络隔离、子进程、超时、取消、Git 和回收验收；仅使用临时合成文件，无数据库写入。需预先构建项目运行时镜像，并使 Docker 共享当前宿主机临时目录。运行条件与复审证据见 `docs/reviews/2026-10-09-project-workspace-fixes.md`。
 
 - `node scripts/acceptance/agent-studio-browser.mjs`：4322 端口的 Agent 创建与统一 Session 调试验收；个人账号、本地模拟模型（最多 24 次请求）、独立 schema/附件/cookie，退出自动清理。启动时预置一条真实完成的调试会话：捕获模型发布修订 → 以客户端工厂的草稿形状创建 `StudioDebugAgent` → 调试快照 → session 提交 → 轮询至收敛，浏览器打开即有 T8 调试历史可查；预置不收敛或输入未 accepted 时脚本直接失败，不以就绪假象代替。显式添加 `--real-model deepseek/deepseek-flash` 可调用已授权的真实共享模型（可能计费）：来源目录与凭据以单连接只读事务访问，不修改日常配置和账本；只允许指定无 spend cap 模型，最多 8 次请求、每次 512 输出 tokens、45 秒超时，所有验收写入仍隔离。

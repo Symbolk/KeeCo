@@ -1,5 +1,37 @@
 name: keeco-test
 services:
+  opensandbox:
+    image: ${KEECO_OPENSANDBOX_IMAGE:-opensandbox/server:release-1.1.1}
+    restart: unless-stopped
+    init: true
+    environment:
+      HTTP_PROXY: ''
+      HTTPS_PROXY: ''
+      ALL_PROXY: ''
+      http_proxy: ''
+      https_proxy: ''
+      all_proxy: ''
+    ports:
+      - '127.0.0.1:8090:8080'
+      - '${KEECO_DOCKER_GATEWAY:-172.17.0.1}:8090:8080'
+    volumes:
+      - ${KEECO_SHARED}/opensandbox.toml:/etc/opensandbox/config.toml:ro
+      - ${KEECO_SHARED}/opensandbox-state:/var/lib/opensandbox
+      - /var/run/docker.sock:/var/run/docker.sock
+    # OpenSandbox's Docker egress readiness checks use the default bridge.
+    # The control service must be able to reach those sidecar addresses.
+    network_mode: bridge
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'python',
+          '-c',
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
   api:
     image: ${KEECO_IMAGE:?Set the immutable KeeCo image tag}
     command: ['node', 'apps/api/dist/index.js', '--config', '/app/config/test.yaml']
@@ -9,6 +41,8 @@ services:
     # receive the project tree only, never this socket or private configuration.
     group_add:
       - ${KEECO_DOCKER_GID:?Set the host Docker socket group id}
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
     # Docker client proxy defaults may point at the host's loopback proxy.
     # Runtime containers reach the platform network and providers directly.
     environment: &direct-network
@@ -32,6 +66,9 @@ services:
     cap_drop: [ALL]
     security_opt: ['no-new-privileges:true']
     stop_grace_period: 30s
+    depends_on:
+      opensandbox:
+        condition: service_healthy
     networks:
       platform:
         aliases: [keeco-test-api]

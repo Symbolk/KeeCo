@@ -237,6 +237,22 @@ export const configSchema = z.strictObject({
     })
     .nullable()
     .default(null),
+  /** Remote OpenSandbox Docker service. Credentials are operator-only; never
+   * supplied by the agent or exposed to the browser. Mutually exclusive with sandbox. */
+  opensandbox: z
+    .strictObject({
+      domain: z.string().trim().min(1).max(1024),
+      apiKey: z.string().min(32).max(4096),
+      protocol: z.enum(['http', 'https']).default('http'),
+      image: z.string().trim().min(1).max(512),
+      timeoutSeconds: z.number().int().min(60).max(3600).default(900),
+      commandTimeoutMs: z.number().int().min(1000).max(120_000).default(30_000),
+      readyTimeoutSeconds: z.number().int().min(5).max(120).default(60),
+      maxOutputBytes: z.number().int().min(1024).max(262_144).default(65_536),
+      maxSandboxes: z.number().int().min(1).max(100).default(8)
+    })
+    .nullable()
+    .default(null),
   /** Artifact byte storage (P13); null = disabled. Requires the database for
    *  metadata; bytes stream behind the BlobStore port to exactly one backend:
    *  a confined local directory, or S3-compatible object storage (RustFS /

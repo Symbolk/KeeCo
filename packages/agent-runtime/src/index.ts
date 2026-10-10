@@ -24,6 +24,7 @@ export * from './execution/plugin-target.js';
 export * from './execution/publication.js';
 export * from './execution/providers.js';
 export * from './execution/isolated.js';
+export * from './execution/opensandbox.js';
 // P07-L (root export, per docs/verification/P07-L.md §3): long-lived OS-isolated
 // stdio host and per-turn workspace file/terminal capabilities consumed by the
 // ACP/MCP writers. sandbox-policy / process-lifecycle stay internal helpers.

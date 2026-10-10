@@ -1,0 +1,41 @@
+# Copy outside Git and insert a cryptographically random API key (32+ bytes).
+[server]
+host = "0.0.0.0"
+port = 8080
+api_key = "REPLACE_WITH_PRIVATE_RANDOM_KEY"
+max_sandbox_timeout_seconds = 3600
+
+[runtime]
+type = "docker"
+execd_image = "opensandbox/execd:release-1.1.1"
+
+[store]
+type = "sqlite"
+path = "/var/lib/opensandbox/state.db"
+
+[proxy]
+resolve_internal = true
+
+[storage]
+allowed_host_paths = ["/var/empty/keeco-sandbox-mounts"]
+
+[docker]
+network_mode = "bridge"
+publish_host = "172.17.0.1"
+host_ip = "172.17.0.1"
+pids_limit = 256
+no_new_privileges = true
+# SETUID/SETGID/CHOWN are required by the trusted execd daemon to launch
+# commands as uid 1000. User commands run without these effective privileges.
+drop_capabilities = ["AUDIT_WRITE", "MKNOD", "NET_ADMIN", "NET_RAW", "SYS_ADMIN", "SYS_MODULE", "SYS_PTRACE", "SYS_TIME", "SYS_TTY_CONFIG"]
+
+[egress]
+image = "opensandbox/egress:release-1.1.1"
+mode = "dns+nft"
+readiness_timeout_seconds = 30.0
+
+[ingress]
+mode = "direct"
+
+[renew_intent]
+enabled = false

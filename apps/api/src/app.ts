@@ -67,6 +67,7 @@ import {
   createLedgerNativeRunResolver,
   createAgentDriverPlugin,
   createNativeAgentToolsPlugin,
+  createSandboxPlugin,
   createExecutionScopedTarget
 } from '@keeco/execution-plane';
 import { registerWorkspaceSearchRoutes } from './workspace-search.js';
@@ -131,7 +132,6 @@ import {
   invocationOf,
   ExecutionPublicationService,
   InMemoryRunStore,
-  IsolatedProcessTarget,
   LocalTrustedTarget,
   OpenAIChatModelAdapter,
   PgExecutionPublicationStore,
@@ -3115,36 +3115,85 @@ async function buildAppCore(
         canApproveSkillUpgrade
       )
     : null;
-  // Tool code runs in an isolated child process, never in the gateway. A
-  // bare child process is a process boundary only — untrusted tools are
-  // refused on it; they require sandbox.isolation: 'os' (macOS Seatbelt).
-  // Local-trusted capabilities keep priority; the sandbox only takes what it
-  // explicitly registers. Not configured = no out-of-process tools at all.
-  const sandbox = config.sandbox
-    ? new IsolatedProcessTarget({
-        tools: config.sandbox.tools,
-        timeoutMs: config.sandbox.timeoutMs,
-        isolation: config.sandbox.isolation,
-        readyTimeoutMs: config.sandbox.readyTimeoutMs,
-        maxOutputBytes: config.sandbox.maxOutputBytes,
-        denyReadPaths: config.sandbox.denyReadPaths,
-        id: 'isolated-sandbox',
-        // T5: the lane serves its pinned runs' model transport through this
-        // delegate, so a sandbox placement never needs a local fallback
-        // target — the claimed target is the lane and stays the lane.
-        modelTarget: new LocalTrustedTarget(modelClient, [], 'sandbox-model-delegate'),
-        onEvent: (name, message) =>
-          monitor.record({
-            layer: 'L3',
-            level: 'warn',
-            component: 'sandbox',
-            name,
-            message
-          })
-      })
-    : null;
+  // Both ordinary and debug runs consume the Cordis-owned sandbox target.
+  if (config.sandbox && config.opensandbox)
+    throw new Error('Configure only one agent sandbox backend');
+  const sandboxFiber =
+    config.opensandbox || config.sandbox
+      ? await composition.mount({
+          name: '@keeco/execution-plane/sandbox',
+          plugin: createSandboxPlugin(
+            config.opensandbox
+              ? {
+                  provider: 'opensandbox',
+                  options: {
+                    ...config.opensandbox,
+                    modelTarget: new LocalTrustedTarget(modelClient, [], 'sandbox-model-delegate'),
+                    isRunActive: async (id) => {
+                      const run = await runStore.getRun(id);
+                      return !!run && !['succeeded', 'failed', 'canceled'].includes(run.status);
+                    },
+                    canCreateWorkspace: async (id) =>
+                      !(await runStore.listCalls(id)).some(
+                        (call) =>
+                          call.capabilityId.startsWith('sandbox.') &&
+                          (call.status === 'succeeded' || call.attemptCount > 1)
+                      ),
+                    onEvent: (name, message) =>
+                      monitor.record({
+                        layer: 'L3',
+                        level: 'warn',
+                        component: 'sandbox',
+                        name,
+                        message
+                      })
+                  }
+                }
+              : {
+                  provider: 'isolated-process',
+                  options: {
+                    tools: config.sandbox!.tools,
+                    timeoutMs: config.sandbox!.timeoutMs,
+                    isolation: config.sandbox!.isolation,
+                    readyTimeoutMs: config.sandbox!.readyTimeoutMs,
+                    maxOutputBytes: config.sandbox!.maxOutputBytes,
+                    denyReadPaths: config.sandbox!.denyReadPaths,
+                    id: 'isolated-sandbox',
+                    // T5: the lane serves its pinned runs' model transport through this
+                    // delegate, so a sandbox placement never needs a local fallback
+                    // target — the claimed target is the lane and stays the lane.
+                    modelTarget: new LocalTrustedTarget(modelClient, [], 'sandbox-model-delegate'),
+                    onEvent: (name, message) =>
+                      monitor.record({
+                        layer: 'L3',
+                        level: 'warn',
+                        component: 'sandbox',
+                        name,
+                        message
+                      })
+                  }
+                }
+          )
+        })
+      : null;
+  const sandboxHost = sandboxFiber ? runtime.context.sandbox : null;
+  if (sandboxHost) {
+    startupCleanup.borrow('sandbox', () => sandboxHost.close());
+    try {
+      await sandboxHost.start();
+    } catch {
+      monitor.record({
+        layer: 'L3',
+        level: 'error',
+        component: 'sandbox',
+        name: 'sandbox.unavailable',
+        message: 'Sandbox startup verification failed; sandbox runs remain unavailable'
+      });
+    }
+  }
+  const sandbox = sandboxHost?.target ?? null;
+  const remoteSandbox = config.opensandbox ? sandbox : null;
   if (sandbox) {
-    startupCleanup.borrow('sandbox', () => sandbox.close());
     // Lane facts for sandbox-pinned admission: only verified OS isolation
     // counts (a bare child process is not a sandbox — see graphRuntimeRequirements).
     // capabilityIds are the operator-composed lane tools — the default sealed
@@ -4656,7 +4705,10 @@ async function buildAppCore(
     ]);
     const infrastructureRelease = await Promise.allSettled([
       releaseOwner('cordis-runtime', () => runtime.close()),
-      releaseOwner('sandbox', () => sandbox?.close()),
+      releaseOwner('sandbox', async () => {
+        await sandboxHost?.close();
+        await sandboxFiber?.dispose();
+      }),
       releaseOwner('redis', async () => {
         await redisConnection?.close();
       })
@@ -4833,10 +4885,12 @@ async function buildAppCore(
         {
           id: 'sandbox',
           name: 'Isolated Tool Host',
-          state: sandbox ? 'active' : 'disabled',
-          description: sandbox
-            ? `${config.sandbox!.tools.length} tool(s) · isolation: ${config.sandbox!.isolation} · scrubbed env`
-            : 'No out-of-process tools configured'
+          state: sandbox?.osIsolationActive ? 'active' : 'disabled',
+          description: remoteSandbox
+            ? `OpenSandbox · ${remoteSandbox.capabilityIds.length} tools · denied egress`
+            : config.sandbox
+              ? `${config.sandbox.tools.length} tool(s) · isolation: ${config.sandbox.isolation} · scrubbed env`
+              : 'No out-of-process tools configured'
         },
         {
           id: 'imports',

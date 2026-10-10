@@ -54,6 +54,51 @@ refuses execution. Keep the runtime image alongside its matching API release.
 
 ## Release and cutover
 
+### OpenSandbox agent runtime
+
+The `opensandbox` service uses the official `opensandbox/server:release-1.1.1`
+image and Docker backend. Copy `opensandbox.toml.example` to the private shared
+directory as `opensandbox.toml`, insert a cryptographically random API key,
+and create `opensandbox-state/`. Keep this file readable only by the operator.
+Use the matching `release-1.1.1` execd and egress images; the older `v1.1.0`
+execd image does not support the SDK's identity-aware file API.
+
+Add this block to private API YAML (never commit the real key):
+
+```yaml
+opensandbox:
+  domain: host.docker.internal:8090
+  protocol: http
+  apiKey: <same private key as opensandbox.toml>
+  image: python:3.12-slim
+  timeoutSeconds: 900
+  commandTimeoutMs: 30000
+  readyTimeoutSeconds: 60
+  maxOutputBytes: 65536
+  maxSandboxes: 8
+```
+
+Pin image digests in operator configuration for reproducible deployment.
+The old `sandbox` block and `opensandbox` block are mutually exclusive.
+The Cordis `ctx.sandbox` plugin owns the normal Runtime execution target,
+startup verification, per-run environments and cleanup; debugging uses that
+same runtime. Model credentials remain in KeeCo's governed model gateway.
+
+The control API binds only loopback and the Docker bridge gateway. If the
+gateway is not `172.17.0.1`, set `KEECO_DOCKER_GATEWAY` and update both
+`docker.host_ip` and `docker.publish_host` in the private TOML. The control
+service needs Docker socket authority; the agent environments never receive
+that socket, host directories or API credentials. The egress sidecar uses
+`dns+nft` to deny outbound traffic, including direct IP connections.
+
+The API performs a real create/execute/policy check before admitting sandbox
+runs. Server failure leaves sandbox admission unavailable. Environments are
+destroyed on cancellation, completion and shutdown, with a finite server TTL
+for crashes. A restarted API refuses to replace a previously used workspace
+with an empty one; start a new debug run in that case.
+
+### Deployment steps
+
 1. Build `deploy/Dockerfile` from a recorded, immutable source snapshot. Check the
    frontend and server build and record any failing test cases.
    If the host has slow access to npm, supply a reachable registry with

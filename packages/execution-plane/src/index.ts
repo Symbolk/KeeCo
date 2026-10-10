@@ -79,3 +79,5 @@ export {
   type AgentSessionDebugPluginSelection,
   type AgentSessionDebugWorkflowPort
 } from './agent-session-debug.js';
+
+export * from './sandbox-plugin.js';

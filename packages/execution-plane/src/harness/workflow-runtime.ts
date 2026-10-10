@@ -195,11 +195,10 @@ export function graphRuntimeRequirements(
       'agent_graph_unsupported',
       `graph execution requirements pin a placement this runtime does not serve (deploymentTarget ${executionRequirements.deploymentTarget})`
     );
-  // The parser vocabulary only produces container providers ('docker'/
-  // 'opensandbox'), and no such fleet is composed; '' (any sandbox) is the
-  // one provider value this lane can satisfy.
+  const lane = sandbox?.() ?? null;
+  // A named provider must match the actually composed execution target.
   const provider = executionRequirements.sandboxProvider;
-  if (provider !== undefined && provider !== '')
+  if (provider !== undefined && provider !== '' && provider !== lane?.id)
     throw new WorkflowAuthorityError(
       'agent_graph_unsupported',
       `graph execution requirements pin a sandbox provider this runtime does not serve (${executionRequirements.sandboxProvider})`
@@ -209,7 +208,6 @@ export function graphRuntimeRequirements(
       'agent_graph_unsupported',
       'the sandbox lane enforces a denied network policy; declared-egress specs are not servable'
     );
-  const lane = sandbox?.() ?? null;
   if (!lane)
     throw new WorkflowAuthorityError(
       'sandbox_unavailable',

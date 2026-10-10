@@ -24,6 +24,12 @@ import {
 } from '@keeco/model-gateway';
 import { buildApp } from '../../apps/api/dist/app.js';
 const verify = process.argv.includes('--verify');
+const sandboxConfigIndex = process.argv.indexOf('--opensandbox-config');
+const sandboxConfigPath = sandboxConfigIndex < 0 ? null : process.argv[sandboxConfigIndex + 1];
+if (sandboxConfigIndex >= 0 && (!sandboxConfigPath || sandboxConfigPath.startsWith('--')))
+  throw Error('--opensandbox-config requires a private YAML config path');
+const opensandbox = sandboxConfigPath ? (await loadConfig(sandboxConfigPath)).opensandbox : null;
+if (sandboxConfigPath && !opensandbox) throw Error('OpenSandbox configuration required');
 const port = 4322;
 const schema = 'agent_studio_browser_' + randomBytes(8).toString('hex');
 const directory = mkdtempSync(resolve(tmpdir(), 'keeco-agent-studio-browser-'));
@@ -37,7 +43,8 @@ let pool, app, closing, sourcePool, liveCall, liveBinding;
 const sourcePrincipal = { tenantId: 'local', userId: newEntityId() };
 let modelRequests = 0;
 const model = createServer((request, response) => {
-  void serveModel(request, response).catch(() => {
+  void serveModel(request, response).catch((error) => {
+    console.error('Isolated model fixture failed:', error.message);
     if (!response.headersSent) response.writeHead(502, { 'content-type': 'application/json' });
     response.end(
       JSON.stringify({
@@ -91,22 +98,81 @@ async function serveModel(request, response) {
     return;
   }
   const content = '隔离调试成功：已收到当前提示词和测试问题。';
+  // Deterministic model drives the actual tool loop against real Docker.
+  const previousTools = (body.messages ?? []).filter((message) => message.role === 'tool');
+  const toolNamed = (id) =>
+    body.tools?.find(
+      (tool) =>
+        tool.function?.name === id ||
+        tool.function?.name?.replaceAll('_', '.').endsWith(id.replaceAll('_', '.'))
+    )?.function;
+  const sandboxSteps = [
+    [
+      'sandbox.write_file',
+      { path: '/workspace/result.txt', content: 'keeco-opensandbox-verified' }
+    ],
+    [
+      'sandbox.exec',
+      {
+        command:
+          "python -c \"from pathlib import Path; p=Path('/workspace/result.txt'); assert p.read_text() == 'keeco-opensandbox-verified'; print(p.read_text()); assert not Path('/var/run/docker.sock').exists(); assert not Path('/app/config/test.yaml').exists()\""
+      }
+    ],
+    ['sandbox.read_file', { path: '/workspace/result.txt' }],
+    [
+      'sandbox.exec',
+      {
+        command:
+          "python -c \"import socket; s=socket.socket(); s.settimeout(1); result=s.connect_ex(('1.1.1.1',443)); assert result != 0, 'egress bypass'; print('network-denied')\""
+      }
+    ]
+  ];
+  const step = opensandbox && !liveCall ? sandboxSteps[previousTools.length] : null;
+  let sandboxTool;
+  if (step) {
+    sandboxTool = toolNamed(step[0]);
+    if (!sandboxTool)
+      throw Error(
+        'Sandbox tool missing: ' +
+          step[0] +
+          ' available=' +
+          JSON.stringify(body.tools?.map((tool) => tool.function?.name))
+      );
+  }
+  if (opensandbox && !liveCall && !step) {
+    const evidence = JSON.stringify(previousTools);
+    if (
+      !evidence.includes('keeco-opensandbox-verified') ||
+      !evidence.includes('network-denied') ||
+      evidence.includes('sandbox_execution_failed')
+    )
+      throw Error('Missing actual sandbox execution evidence');
+  }
   const finishTool = body.tools?.find((tool) =>
     tool.function?.description?.startsWith('Finalize this request')
   )?.function;
-  const toolCalls = finishTool
+  const toolCalls = sandboxTool
     ? [
         {
           index: 0,
-          id: 'fixture-finish-call',
+          id: 'sandbox-call-' + previousTools.length,
           type: 'function',
-          function: {
-            name: finishTool.name,
-            arguments: JSON.stringify({ status: 'completed', summary: content })
-          }
+          function: { name: sandboxTool.name, arguments: JSON.stringify(step[1]) }
         }
       ]
-    : undefined;
+    : finishTool
+      ? [
+          {
+            index: 0,
+            id: 'fixture-finish-call',
+            type: 'function',
+            function: {
+              name: finishTool.name,
+              arguments: JSON.stringify({ status: 'completed', summary: content })
+            }
+          }
+        ]
+      : undefined;
   const message = toolCalls
     ? { role: 'assistant', tool_calls: toolCalls }
     : { role: 'assistant', content };
@@ -211,7 +277,8 @@ try {
     identity: { cookieName: 'keeco_' + schema },
     dev: { ui: { upstream: 'http://127.0.0.1:5173' } },
     secrets: { masterKey: randomBytes(32).toString('base64') },
-    logging: { level: 'silent' }
+    logging: { level: 'silent' },
+    ...(opensandbox ? { opensandbox } : {})
   });
   await new Promise((done) => model.listen(0, '127.0.0.1', done));
   app = (await buildApp(config)).app;
@@ -289,6 +356,10 @@ try {
     name: 'StudioDebugAgent',
     spec: specs.runnableAgent
   });
+  if (opensandbox) {
+    specs.runnableAgent.executionRequirements.sandbox = true;
+    specs.runnableAgent.executionRequirements.sandboxProvider = 'opensandbox';
+  }
   // The deployment has a project command sandbox, not an agent execution
   // lane. A sandbox-pinned draft must remain refused with an actionable cause.
   const sandboxRefusal = await app.inject({
@@ -303,9 +374,14 @@ try {
       }
     }
   });
-  if (sandboxRefusal.statusCode !== 422 || sandboxRefusal.json().code !== 'sandbox_unavailable') {
+  if (
+    !opensandbox &&
+    (sandboxRefusal.statusCode !== 422 || sandboxRefusal.json().code !== 'sandbox_unavailable')
+  ) {
     throw Error('Sandbox-pinned debug must report its unavailable execution lane');
   }
+  if (opensandbox && sandboxRefusal.statusCode !== 200 && sandboxRefusal.statusCode !== 201)
+    throw Error('OpenSandbox debug snapshot refused: ' + sandboxRefusal.body);
   // Exercise the real app session guard, not only an isolated route plugin:
   // authenticated connector routes must resolve the same principal as Agent/Session.
   const connectorCatalog = await get('/api/v1/connectors');
@@ -337,6 +413,21 @@ try {
   let seeded;
   for (let attempt = 0; attempt < 120 && !seeded; attempt++) {
     await new Promise((done) => setTimeout(done, 1000));
+    if (opensandbox) {
+      // Exercise the existing approval API for this script's synthetic tools;
+      // do not weaken the product's approval policy to make a test pass.
+      const runs = await pool.query('SELECT id FROM agent_runs WHERE session_id=$1', [submitted.sessionId]);
+      for (const run of runs.rows) {
+        const { approvals } = await get('/api/v1/runs/' + run.id + '/approvals');
+        for (const approval of approvals.filter((item) => item.actionable)) {
+          if (!['sandbox.exec', 'sandbox.write_file', 'sandbox.read_file'].includes(approval.capabilityId))
+            throw Error('Unexpected tool approval in isolated acceptance');
+          await post('/api/v1/runs/' + run.id + '/approvals/' + approval.callId, {
+            decision: 'approved', requestDigest: approval.requestDigest
+          });
+        }
+      }
+    }
     const view = await get('/api/v1/sessions/' + submitted.sessionId);
     if (view.liveRun || view.inputs.some((input) => input.status === 'queued')) continue;
     seeded = view;
@@ -355,7 +446,9 @@ try {
     console.log(
       JSON.stringify({
         verified: true,
-        scenario: 'debug-snapshot/session/model/settlement',
+        scenario: opensandbox
+          ? 'debug-snapshot/session/model/opensandbox-docker/files/denied-egress/settlement'
+          : 'debug-snapshot/session/model/settlement',
         modelRequests
       })
     );
@@ -375,6 +468,7 @@ try {
     );
   }
 } catch (error) {
+  console.error('Isolated debug acceptance failed:', error.message);
   await close();
   throw error;
 }

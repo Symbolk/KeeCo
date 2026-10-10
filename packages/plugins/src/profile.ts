@@ -34,6 +34,7 @@ export const apiProfile = [
   { id: 'keeco-team-spaces', name: '@keeco/identity/team-spaces' },
   { id: 'keeco-office', name: '@keeco/office' },
   { id: 'keeco-native-agent-tools', name: '@keeco/execution-plane/native-tools' },
+  { id: 'keeco-sandbox', name: '@keeco/execution-plane/sandbox' },
   { id: 'keeco-execution-binding', name: '@keeco/execution-binding' },
   { id: 'keeco-agent-driver', name: '@keeco/execution-plane/agent-driver' },
   { id: 'keeco-agent-runs', name: '@keeco/execution-plane/agent-runs' },

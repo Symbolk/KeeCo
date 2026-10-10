@@ -1581,6 +1581,7 @@ export class NativeAgentTools implements ExecutionTarget {
     return tool
       ? {
           id,
+          ...(tool.display ? { display: { ...tool.display } } : {}),
           version: '1.0.0',
           sideEffect: tool.sideEffect ?? 'none',
           description: tool.description,

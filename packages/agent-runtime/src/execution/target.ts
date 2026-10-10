@@ -16,6 +16,8 @@ import type { InvocationContext, TargetRequirements } from './binding.js';
  * does not exist yet, and this target refuses it explicitly.
  */
 export interface ToolCapability {
+  /** Declared display facts, independent of the callable identifier. */
+  readonly display?: { readonly provider: string; readonly operation: string };
   readonly id: string;
   readonly version: string;
   /** Conservative bound used when an input cannot be classified. */

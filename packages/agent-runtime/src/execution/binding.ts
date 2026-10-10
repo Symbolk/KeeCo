@@ -272,6 +272,8 @@ export interface BoundAgent {
 }
 
 export interface BoundTool {
+  /** Presentation captured at binding time, never resolved from a newer tool registration. */
+  readonly display?: { readonly provider: string; readonly operation: string };
   readonly capability: string;
   /** Registry version recorded at resolution; 'unresolved' when undeclared. */
   readonly capabilityVersion: string;
@@ -611,6 +613,10 @@ export function buildExecutionBinding(
     seen.add(tool.capability);
     // contracts capabilitySchema version: opaque 1..40 ('unresolved' fits).
     assertOpaqueString(tool.capabilityVersion, 'tool.capabilityVersion', 1, 40);
+    if (tool.display !== undefined) {
+      assertOpaqueString(tool.display.provider, 'tool.display.provider', 1, 200);
+      assertOpaqueString(tool.display.operation, 'tool.display.operation', 1, 100);
+    }
     // B03 sealed executor facts: epoch is the live registry's snapshot
     // counter (positive integer); digests/ids follow the shared bounds.
     if (tool.executorEpoch !== undefined) {
@@ -644,14 +650,20 @@ export function buildExecutionBinding(
         throw new Error('execution binding: tool.connector cannot carry plugin facts');
       const identifier = /^[a-z][a-z0-9-]*$/;
       if (!identifier.test(connector.connectorId))
-        throw new Error('execution binding: tool.connector.connectorId must be a lowercase identifier');
-      if (!/^(?:ca-)?[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(connector.authorizationId))
         throw new Error(
-          'execution binding: tool.connector.authorizationId must be a UUID v7'
+          'execution binding: tool.connector.connectorId must be a lowercase identifier'
         );
+      if (
+        !/^(?:ca-)?[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+          connector.authorizationId
+        )
+      )
+        throw new Error('execution binding: tool.connector.authorizationId must be a UUID v7');
       assertOpaqueString(connector.ownerUserId, 'tool.connector.ownerUserId', 1, 128);
       if (connector.visibility !== 'personal' && connector.visibility !== 'organization')
-        throw new Error('execution binding: tool.connector.visibility must be personal|organization');
+        throw new Error(
+          'execution binding: tool.connector.visibility must be personal|organization'
+        );
       assertOpaqueString(connector.accountLabel, 'tool.connector.accountLabel', 1, 200);
       if (connector.grantedOperations.length === 0)
         throw new Error('execution binding: tool.connector.grantedOperations must not be empty');
@@ -662,18 +674,14 @@ export function buildExecutionBinding(
           );
       const prefix = `connector.${connector.connectorId}.`;
       if (!tool.capability.startsWith(prefix))
-        throw new Error(
-          `execution binding: connector tool capability must start with ${prefix}`
-        );
+        throw new Error(`execution binding: connector tool capability must start with ${prefix}`);
       const operationId = tool.capability.slice(prefix.length);
       if (!identifier.test(operationId))
         throw new Error(
           'execution binding: connector tool capability operation segment must be a lowercase identifier'
         );
       if (!connector.grantedOperations.includes(operationId))
-        throw new Error(
-          `execution binding: connector pin does not grant operation ${operationId}`
-        );
+        throw new Error(`execution binding: connector pin does not grant operation ${operationId}`);
     }
     if (tool.plugin !== null) {
       assertRowId(tool.plugin.installationId, 'tool.plugin.installationId');

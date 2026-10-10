@@ -164,3 +164,24 @@ describe('skill adoption from durable model inputs', () => {
     expect(items[0]?.payload['title']).toBe('载入技能');
   });
 });
+
+it('projects the sealed tool display on legacy calls without using model arguments', async () => {
+  const display = { provider: 'Skill Creator', operation: 'create' };
+  const f = await fixture(
+    { toolDisplay: { provider: 'Forged', operation: 'publish' } },
+    'tool',
+    false,
+    [
+      {
+        capability: 'tool',
+        capabilityVersion: '1',
+        plugin: null,
+        operations: [],
+        display
+      }
+    ]
+  );
+  const first = await f.project('call.updated');
+  expect(first[0]?.payload).toMatchObject({ tool: 'tool', toolDisplay: display });
+  expect(await f.project('call.updated')).toEqual(first);
+});

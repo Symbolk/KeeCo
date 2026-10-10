@@ -1824,6 +1824,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       tools.push({
         capability,
         capabilityVersion: admissible.capability.version,
+        ...(admissible.capability?.display
+          ? { display: { ...admissible.capability.display } }
+          : {}),
         plugin: {
           installationId: liveInstallation.id,
           installationControlVersion: liveInstallation.controlVersion,
@@ -1883,6 +1886,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       tool: {
         capability: WORKFLOW_TASK_CAPABILITY_ID,
         capabilityVersion: admissible.capability.version,
+        ...(admissible.capability?.display
+          ? { display: { ...admissible.capability.display } }
+          : {}),
         plugin: null,
         operations: ['run'],
         workflow: structuredClone(pins[0]!)
@@ -2172,6 +2178,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       facts.push({
         capability,
         capabilityVersion: admissible.capability?.version ?? 'unresolved',
+        ...(admissible.capability?.display
+          ? { display: { ...admissible.capability.display } }
+          : {}),
         plugin: null,
         operations: []
       });

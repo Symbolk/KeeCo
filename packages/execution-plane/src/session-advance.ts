@@ -569,6 +569,12 @@ export class SessionAdvance {
             runId: run.runId,
             callId: call.id,
             tool: call.capabilityId,
+            ...(run.tools?.find((tool) => tool.capability === call.capabilityId)?.display
+              ? {
+                  toolDisplay: run.tools.find((tool) => tool.capability === call.capabilityId)!
+                    .display
+                }
+              : {}),
             ...(call.kind === 'model' && run.modelName ? { modelName: run.modelName } : {}),
             status: call.status,
             attemptCount: call.attemptCount,

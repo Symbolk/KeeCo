@@ -17,9 +17,10 @@ const labels: Record<SessionOptimizationView['state'], string> = {
   cancelled: '已停止'
 };
 const reasons: Record<string, string> = {
-  gain_uncertain: '开发集提升尚未达到统计可信标准，保留候选供参考。',
+  gain_uncertain: '独立验证集提升尚未达到统计可信标准，保留候选供参考。',
   model_call_budget_unverifiable:
-    '当前模型无法验证 Token 预算，请配置可信的输入计数能力与模型容量后重试。',
+    '当前模型无法验证 Token 预算，请检查模型容量或输入计数能力后重试。',
+  optimization_model_capacity_required: '当前模型缺少可信的上下文容量，暂时无法预留调用额度。',
   optimization_holdout_already_used: '这组独立验证用例已使用，请提供新的验证用例。',
   insufficient_development_gain: '开发集提升不足',
   holdout_regression: '独立验证集效果下降',

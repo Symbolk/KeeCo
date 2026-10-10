@@ -418,6 +418,31 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
       const adapter = createProviderModelClient(await providerOptions());
       assertBudgetInput(request);
       const response = await adapter.generate(guarded(request, assertBudgetInput));
+      if (request.callBudget) {
+        const usage = response.usage;
+        const valid =
+          usage &&
+          [usage.promptTokens, usage.completionTokens, usage.totalTokens].every(
+            (value) => Number.isSafeInteger(value) && value >= 0
+          ) &&
+          usage.promptTokens > 0 &&
+          usage.completionTokens > 0 &&
+          usage.totalTokens >= usage.promptTokens + usage.completionTokens;
+        if (
+          !valid ||
+          usage.promptTokens > request.callBudget.maxInputTokens ||
+          usage.completionTokens > request.callBudget.maxOutputTokens ||
+          usage.totalTokens > request.callBudget.maxInputTokens + request.callBudget.maxOutputTokens
+        )
+          throw new ProviderHttpError(
+            'provider_invalid_response',
+            502,
+            valid
+              ? 'Bounded model call exceeded reserved usage'
+              : 'Bounded model call has no valid usage receipt',
+            valid ? usage : undefined
+          );
+      }
       try {
         return deps.persistOutput ? await deps.persistOutput(response, request.signal) : response;
       } catch {

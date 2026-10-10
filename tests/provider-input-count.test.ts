@@ -37,7 +37,13 @@ afterEach(async () => {
 
 async function fixture(protocol: 'openai.responses' | 'anthropic.messages' = 'openai.responses') {
   const requests: { path: string; auth: unknown; body: Record<string, unknown> }[] = [];
-  const state = { count: 17 as unknown, status: 200, hang: false, afterCount: async () => {} };
+  const state = {
+    count: 17 as unknown,
+    status: 200,
+    hang: false,
+    afterCount: async () => {},
+    usage: { input_tokens: 17, output_tokens: 2, total_tokens: 19 } as unknown
+  };
   const server = createServer(async (req, res) => {
     let raw = '';
     for await (const chunk of req) raw += String(chunk);
@@ -66,7 +72,7 @@ async function fixture(protocol: 'openai.responses' | 'anthropic.messages' = 'op
         JSON.stringify({
           status: 'completed',
           output: [{ type: 'message', content: [{ type: 'output_text', text: 'done' }] }],
-          usage: { input_tokens: 17, output_tokens: 2, total_tokens: 19 }
+          usage: state.usage
         })
       );
     else
@@ -274,6 +280,65 @@ describe('authorized provider input counting', () => {
         expect(f.requests).toHaveLength(1);
       }
     }
+  });
+
+  it('reserves full provider capacity without claiming a count or making an extra request', async () => {
+    const f = await fixture();
+    const request: ModelGenerateRequest = {
+      ...input(),
+      callBudget: {
+        maxInputTokens: 100,
+        maxOutputTokens: 20,
+        inputAccounting: 'capacity-reservation'
+      }
+    };
+    const response = await f.client().generate(request);
+    expect(response.usage).toMatchObject({
+      promptTokens: 17,
+      completionTokens: 2,
+      totalTokens: 19
+    });
+    expect(request.contextBudget).toMatchObject({ decision: 'unknown', count: null });
+    expect(f.requests.map((r) => r.path)).toEqual(['/v1/responses']);
+    expect(f.requests[0]!.body.max_output_tokens).toBe(20);
+  });
+
+  it('refuses a reservation smaller than the full provider context before spending', async () => {
+    const f = await fixture();
+    await expect(
+      f.client().generate({
+        ...input(),
+        callBudget: {
+          maxInputTokens: 99,
+          maxOutputTokens: 20,
+          inputAccounting: 'capacity-reservation'
+        }
+      })
+    ).rejects.toThrow('model_call_budget_unverifiable');
+    expect(f.requests).toHaveLength(0);
+  });
+
+  it.each([
+    undefined,
+    {},
+    { total_tokens: 19 },
+    { input_tokens: 101, output_tokens: 2, total_tokens: 103 },
+    { input_tokens: 17, output_tokens: 21, total_tokens: 38 },
+    { input_tokens: 17, output_tokens: 2, total_tokens: 18 }
+  ])('rejects missing, partial, inconsistent or excessive usage %j', async (usage) => {
+    const f = await fixture();
+    f.state.usage = usage;
+    await expect(
+      f.client().generate({
+        ...input(),
+        callBudget: {
+          maxInputTokens: 100,
+          maxOutputTokens: 20,
+          inputAccounting: 'capacity-reservation'
+        }
+      })
+    ).rejects.toThrow('Bounded model call');
+    expect(f.requests).toHaveLength(1);
   });
 
   it('does not retry or generate after a failed preflight in the real dispatch recovery wrapper', async () => {

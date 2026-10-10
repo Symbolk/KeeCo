@@ -135,6 +135,12 @@ export function createPersonalCreatorServices(options: {
   const callModel: CreatorCandidateTestOptions['model'] = async (input) => {
     const pin = await models.resolve(input.actor, input.model.revisionDigest);
     if (pin.catalogId !== input.model.identifier) throw new CreatorError('creator_model_changed');
+    if (
+      input.automaticRepair &&
+      (!pin.contextWindowTokens ||
+        pin.contextWindowTokens > creatorRepairBudget.maxInputReservationTokens)
+    )
+      throw new CreatorError('creator_optimization_model_capacity_required');
     const result = await options.modelCall({
       tenantId: input.actor.tenantId,
       userId: input.actor.userId,
@@ -158,7 +164,8 @@ export function createPersonalCreatorServices(options: {
         ...(input.automaticRepair
           ? {
               callBudget: {
-                maxInputTokens: creatorRepairBudget.maxInputTokens,
+                maxInputTokens: pin.contextWindowTokens,
+                inputAccounting: 'capacity-reservation' as const,
                 maxOutputTokens: creatorRepairBudget.maxOutputTokens
               }
             }

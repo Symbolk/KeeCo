@@ -58,7 +58,7 @@ import { modelPublicationResolver, skillPublicationResolver } from './candidate-
 import { assertExecutableGraphPlan, graphRuntimeRequirements } from './harness/workflow-runtime.js';
 import type { createGovernedAdHocModelCall } from './model-governance.js';
 
-type ModelPin = { identifier: string; revisionDigest: string };
+type ModelPin = { identifier: string; revisionDigest: string; contextWindowTokens?: number };
 const modelOf = (base: OptimizationBaseline) => base.snapshot['model'] as ModelPin;
 const requireGraph = (raw: unknown): GraphAgentSpec => {
   const spec = parseAgentSpec(raw);
@@ -198,7 +198,11 @@ export function createPersonalOptimizationServices(options: {
       identifier
     );
     const pin = await models.capture(actor, binding.model.id);
-    return { identifier: pin.catalogId, revisionDigest: pin.revisionDigest };
+    return {
+      identifier: pin.catalogId,
+      revisionDigest: pin.revisionDigest,
+      contextWindowTokens: pin.contextWindowTokens
+    };
   };
   const validateResources = async (actor: OptimizationActor, base: OptimizationBaseline) => {
     const model = modelOf(base);
@@ -299,7 +303,11 @@ export function createPersonalOptimizationServices(options: {
           draftVersion: draft.version,
           draftDigest: draft.digest,
           installationVersion: installed.installation.version,
-          model: { identifier: pin.catalogId, revisionDigest: pin.revisionDigest },
+          model: {
+            identifier: pin.catalogId,
+            revisionDigest: pin.revisionDigest,
+            contextWindowTokens: pin.contextWindowTokens
+          },
           skills: skillPins
         }
       };
@@ -354,8 +362,11 @@ export function createPersonalOptimizationServices(options: {
           throw new OptimizationError('optimization_baseline_changed');
       }
     },
-    tokenReservation() {
-      return 4096;
+    tokenReservation(baseline) {
+      const capacity = modelOf(baseline).contextWindowTokens;
+      if (!capacity || !Number.isSafeInteger(capacity) || capacity < 1)
+        throw new OptimizationError('optimization_model_capacity_required');
+      return capacity + 4096;
     },
     async generate(input) {
       await authorize(input.actor);
@@ -382,11 +393,8 @@ export function createPersonalOptimizationServices(options: {
           signal: input.signal,
           auditRequestId: input.auditId,
           callBudget: {
-            maxInputTokens:
-              Buffer.byteLength(
-                JSON.stringify({ instructions: input.instructions, prompt: input.prompt }),
-                'utf8'
-              ) + 4096,
+            maxInputTokens: pin.contextWindowTokens,
+            inputAccounting: 'capacity-reservation',
             maxOutputTokens: 4096
           },
           beforeDispatch: async (request) => {

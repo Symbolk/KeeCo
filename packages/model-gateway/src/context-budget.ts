@@ -139,9 +139,21 @@ export async function checkModelContextBudget(
   assertUnchanged(request);
   if (assessment.decision === 'exceeded') throw new ContextCapacityError(assessment);
   if (callBudget) {
-    if (assessment.decision !== 'fits' || !assessment.count)
+    const capacityReserved =
+      callBudget.inputAccounting === 'capacity-reservation' &&
+      model.contextWindowTokens !== null &&
+      model.contextWindowTokens > 0 &&
+      callBudget.maxInputTokens >= model.contextWindowTokens;
+    // A provider-enforced context ceiling bounds the input of a successful
+    // call. Keep the assessment unknown: reservation does not prove it fits.
+    // The caller must hold this entire amount until actual usage settles.
+    if ((assessment.decision !== 'fits' || !assessment.count) && !capacityReserved)
       throw new ModelCallBudgetError('model_call_budget_unverifiable');
-    if (assessment.count.upperBound > callBudget.maxInputTokens)
+    if (
+      assessment.count?.precision !== 'estimate' &&
+      assessment.count &&
+      assessment.count.upperBound > callBudget.maxInputTokens
+    )
       throw new ModelCallBudgetError('model_call_input_budget_exceeded');
   }
   return assertUnchanged;

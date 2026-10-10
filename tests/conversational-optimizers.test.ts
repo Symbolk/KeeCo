@@ -130,6 +130,26 @@ it('reserves before IO and stops before exceeding call budget', async () => {
   expect(job.executions).toHaveLength(2);
   expect(job.review).toBeUndefined();
 });
+it('settles only actual receipts and releases the capacity reservation after each call', async () => {
+  const f = setup();
+  f.ports.tokenReservation = () => 1000;
+  const ready = await f.prepare({ maxTokens: 1010 });
+  const job = await f.service.run(f.actor, ready.id, ready.version);
+  expect(job.state).toBe('budget_exhausted');
+  expect(job.usage).toEqual({ calls: 2, tokens: 20, reservedTokens: 0, unknownCalls: 0 });
+  expect(f.ports.generate).toHaveBeenCalledTimes(2);
+});
+it.each([0, NaN, Infinity, -1, 1.5])(
+  'rejects invalid reservation %s before provider IO',
+  async (reserve) => {
+    const f = setup();
+    f.ports.tokenReservation = () => reserve;
+    const ready = await f.prepare();
+    const job = await f.service.run(f.actor, ready.id, ready.version);
+    expect(job.failure).toBe('optimization_model_capacity_required');
+    expect(f.ports.generate).not.toHaveBeenCalled();
+  }
+);
 it('retains uncertain usage and never retries an interrupted generation', async () => {
   const f = setup();
   vi.mocked(f.ports.generate).mockRejectedValueOnce(Error('connection lost'));
@@ -149,6 +169,25 @@ it('does not adopt small-sample or regressing hidden results', async () => {
     job = await f.service.run(f.actor, ready.id, ready.version);
   expect(job.state).toBe('no_improvement');
   expect(job.final?.reasons).toContain('insufficient_independent_cases');
+  expect(job.review).toBeUndefined();
+});
+it('does not claim a credible gain from adaptive development selection alone', async () => {
+  const f = setup();
+  const original = f.ports.generate;
+  f.ports.generate = vi.fn(async (input) =>
+    input.prompt.startsWith('HIDDEN-SECRET:')
+      ? { content: 'OK', totalTokens: 10, modelFingerprint: 'fixed' }
+      : original(input)
+  );
+  const ready = await f.prepare();
+  const job = await f.service.run(f.actor, ready.id, ready.version);
+  expect(job.baselineEvidence?.score).toBe(0);
+  expect(job.candidates[0]?.development?.score).toBe(1);
+  expect(job.final?.baseline.score).toBe(1);
+  expect(job.final?.candidate.score).toBe(1);
+  expect(job.final?.gainLowerBound).toBeLessThan(0);
+  expect(job.final?.reasons).toContain('gain_uncertain');
+  expect(job.state).toBe('no_improvement');
   expect(job.review).toBeUndefined();
 });
 it('never reuses a consumed hidden suite for another candidate search', async () => {

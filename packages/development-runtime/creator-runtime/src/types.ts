@@ -6,7 +6,9 @@ export const creatorRepairBudget = {
   maxAttempts: 2,
   maxAttemptsPerArtifact: 1,
   maxModelCalls: 11,
-  maxInputTokens: 8192,
+  /** Maximum provider context capacity eligible for automatic repair. Actual
+   * usage is settled by the governed model ledger for every bounded call. */
+  maxInputReservationTokens: 1_000_000,
   maxOutputTokens: 2048,
   maxWallTimeMs: 120_000
 } as const;

@@ -16,6 +16,7 @@ import type { Context } from '@keeco/cordis';
 import type { ToolDefinition } from '@keeco/harness/runtime/tools';
 import {
   invocationOf,
+  describeToolForModel,
   type RunRecord,
   type RunStore,
   type ExecutionTarget
@@ -111,6 +112,7 @@ export function defineNativeTargetToolDefinitions(input: {
     specs: [
       {
         id: capability.id,
+        ...(capability.display ? { display: capability.display } : {}),
         description: capability.description ?? capability.id,
         schema: capability.inputSchema,
         sideEffect: capability.sideEffect
@@ -183,7 +185,7 @@ export function defineNativeToolDefinitions(
       ...(spec.display ? { display: { ...spec.display } } : {}),
       executionPin: { capability: spec.id },
       sideEffect: spec.sideEffect,
-      description: spec.description,
+      description: describeToolForModel(spec.description, spec.display),
       parameters: {
         ...spec.schema,
         additionalProperties: false

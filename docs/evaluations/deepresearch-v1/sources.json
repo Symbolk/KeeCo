@@ -1,0 +1,178 @@
+[
+  {
+    "id": "reflexion",
+    "title": "Reflexion",
+    "url": "https://arxiv.org/abs/2303.11366",
+    "partition": "train",
+    "summary": "Reflexion 使用语言反馈，在情景记忆中保存反思文本以指导后续尝试；该框架不通过更新权重来实现这一过程。",
+    "claim": "Reflexion 必须更新模型权重才能利用反思。",
+    "verdict": "反驳",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "memgpt",
+    "title": "MemGPT",
+    "url": "https://arxiv.org/abs/2310.08560",
+    "partition": "train",
+    "summary": "MemGPT 借鉴操作系统的分层内存，通过不同存储层间的数据移动管理虚拟上下文，并使用中断控制流程；论文评估文档分析和多会话聊天。",
+    "claim": "MemGPT 的评估包含文档分析和多会话聊天。",
+    "verdict": "支持",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "react",
+    "title": "ReAct",
+    "url": "https://arxiv.org/abs/2210.03629",
+    "partition": "train",
+    "summary": "ReAct 交错生成推理轨迹与任务动作，在 HotpotQA 和 FEVER 上使用 Wikipedia API，并在 ALFWorld、WebShop 上评估交互决策。",
+    "claim": "这些评估已经证明 ReAct 会提高 KeeCo 全部业务智能体的成功率。",
+    "verdict": "信息不足",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "selfrefine",
+    "title": "Self-Refine",
+    "url": "https://arxiv.org/abs/2303.17651",
+    "partition": "train",
+    "summary": "Self-Refine 用同一个语言模型生成初始结果、提供反馈并反复修订，不要求额外训练或强化学习；论文报告七类任务上的评估。",
+    "claim": "Self-Refine 的生成、反馈和修订可以由同一个语言模型承担。",
+    "verdict": "支持",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "storm",
+    "title": "STORM",
+    "url": "https://arxiv.org/abs/2402.14207",
+    "partition": "train",
+    "summary": "STORM 在写作前发现不同视角，模拟不同视角的作者向基于互联网来源的专家提问，再整理信息形成大纲。作者反馈同时指出来源偏见迁移和不相关事实的过度关联等挑战。",
+    "claim": "STORM 已彻底消除来源偏见和事实过度关联。",
+    "verdict": "反驳",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "alce",
+    "title": "ALCE",
+    "url": "https://arxiv.org/abs/2305.14627",
+    "partition": "train",
+    "summary": "ALCE 评测检索证据并生成带引用答案的系统，指标包括流畅度、正确性和引用质量。摘要指出，在 ELI5 数据上，即使表现最好的模型，也有一半的情况缺少完整引用支持。",
+    "claim": "答案只要出现引用标记，就可以判为所有主张均获得证据支持。",
+    "verdict": "反驳",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "scifact",
+    "title": "SciFact",
+    "url": "https://arxiv.org/abs/2004.14974",
+    "partition": "train",
+    "summary": "SciFact 包含约 1.4K 个专家撰写的科学主张，以及带有支持或反驳证据的摘要、标签和理由；任务要求识别支持或反驳主张的证据和理由。",
+    "claim": "SciFact 包含约 1.4K 个专家撰写的科学主张。",
+    "verdict": "支持",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "fever",
+    "title": "FEVER",
+    "url": "https://arxiv.org/abs/1803.05355",
+    "partition": "train",
+    "summary": "FEVER 的主张来自修改 Wikipedia 句子；标注类别为 Supported、Refuted、NotEnoughInfo，前两类还标注判断所需证据句。",
+    "claim": "缺少支持某个主张的证据，就必然等于存在反驳证据。",
+    "verdict": "反驳",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "rag",
+    "title": "RAG",
+    "url": "https://arxiv.org/abs/2005.11401",
+    "partition": "holdout",
+    "summary": "RAG 将预训练的参数化记忆与非参数化记忆结合；论文中非参数记忆为 Wikipedia 的稠密向量索引，由神经检索器访问，并比较按序列与按 token 使用检索段落的形式。",
+    "claim": "论文中的非参数记忆是 Wikipedia 的稠密向量索引。",
+    "verdict": "支持",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "toolformer",
+    "title": "Toolformer",
+    "url": "https://arxiv.org/abs/2302.04761",
+    "partition": "holdout",
+    "summary": "Toolformer 通过自监督训练学习何时调用 API、选择 API、传递参数和利用返回结果；每种 API 只需少量示范，工具包括计算器、搜索与翻译等。",
+    "claim": "Toolformer 完全不需要训练，只靠运行时文本反思学习调用 API。",
+    "verdict": "反驳",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "hotpotqa",
+    "title": "HotpotQA",
+    "url": "https://arxiv.org/abs/1809.09600",
+    "partition": "holdout",
+    "summary": "HotpotQA 包含基于 Wikipedia 的多文档问答，提供句子级支持事实，也包含需要提取事实并比较的问答。",
+    "claim": "HotpotQA 的评测已经证明我们的 DeepResearch 助手在所有领域都可靠。",
+    "verdict": "信息不足",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "crag",
+    "title": "CRAG",
+    "url": "https://arxiv.org/abs/2401.15884",
+    "partition": "holdout",
+    "summary": "CRAG 使用轻量检索评估器判断检索文档质量，根据置信度触发不同检索动作，并使用网络搜索扩展检索结果；还分解和重组文档以筛选信息。",
+    "claim": "CRAG 包含根据检索质量触发不同动作的机制。",
+    "verdict": "支持",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "selfrag",
+    "title": "Self-RAG",
+    "url": "https://arxiv.org/abs/2310.11511",
+    "partition": "holdout",
+    "summary": "Self-RAG 训练一个语言模型按需检索，并使用特殊反思 token 反思检索段落与自身生成内容；推理时可通过这些 token 控制行为。",
+    "claim": "Self-RAG 与无需更新权重的 Reflexion 完全相同，摘要没有描述模型训练。",
+    "verdict": "反驳",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "lostmiddle",
+    "title": "Lost in the Middle",
+    "url": "https://arxiv.org/abs/2307.03172",
+    "partition": "holdout",
+    "summary": "论文在多文档问答和键值检索任务中观察到，相关信息位于上下文首尾时表现通常较好，位于长上下文中间时表现可明显下降，即使模型显式支持长上下文。",
+    "claim": "支持长上下文就意味着模型能稳定使用窗口内每个位置的信息。",
+    "verdict": "反驳",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "webgpt",
+    "title": "WebGPT",
+    "url": "https://arxiv.org/abs/2112.09332",
+    "partition": "holdout",
+    "summary": "WebGPT 对 GPT-3 进行微调，使其在文本浏览环境中回答长问题，浏览时收集支持答案的引用。论文在 ELI5 上训练和评估，并使用人工偏好信息。",
+    "claim": "WebGPT 的论文描述了浏览时收集引用来支持答案。",
+    "verdict": "支持",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  },
+  {
+    "id": "truthfulqa",
+    "title": "TruthfulQA",
+    "url": "https://arxiv.org/abs/2109.07958",
+    "partition": "holdout",
+    "summary": "TruthfulQA 包含 817 个问题，覆盖 38 类主题，旨在衡量模型是否会模仿常见误解并产生错误回答；摘要报告所测模型的表现，并指出仅增加模型规模并不保证提高真实性。",
+    "claim": "该论文已经测得 sophnet/qwen3.7-max 在这些问题上的通过率。",
+    "verdict": "信息不足",
+    "retrievedOn": "2026-10-10",
+    "basis": "Author abstract, human-authored Chinese paraphrase"
+  }
+]

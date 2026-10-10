@@ -205,12 +205,11 @@ export class OptimizationService {
       };
       const call = async (instructions: string[], prompt: string) => {
         await alive();
-        // This is a dispatch allowance, not an asserted tokenizer bound. The
-        // governed host must verify actual input fits it and cap output before IO.
-        const reserve =
-          Buffer.byteLength(JSON.stringify({ instructions, prompt }), 'utf8') +
-          this.ports.tokenReservation(baseline) +
-          4096;
+        // The trusted host reserves the pinned context capacity plus output cap.
+        // This is an allowance, never a character-based estimate of actual usage.
+        const reserve = await this.ports.tokenReservation(baseline);
+        if (!Number.isSafeInteger(reserve) || reserve <= 0)
+          throw new OptimizationError('optimization_model_capacity_required');
         if (
           job.usage.calls >= job.budget.maxModelCalls ||
           job.usage.tokens + job.usage.reservedTokens + reserve > job.budget.maxTokens
@@ -388,11 +387,13 @@ export class OptimizationService {
         );
         const finalCandidate = await evaluate(best.instruction, best.digest, 'holdout');
         const trainGain = best.development!.score - job.baselineEvidence.score;
-        // Distribution-free one-sided 95% bound for weighted paired case gains.
-        // Repeats are averaged inside each case, never counted as independent samples.
-        const weights = suite.development.map((c) => c.weight);
+        // Candidate selection is adaptive on development cases. Only the fresh
+        // holdout can support this one-sided 95% bound for paired case gains.
+        // Repeats are averaged within a case, never treated as independent samples.
+        const weights = suite.holdout.map((c) => c.weight);
         const gainLowerBound =
-          trainGain -
+          finalCandidate.score -
+          finalBaseline.score -
           Math.sqrt(2 * Math.log(20) * weights.reduce((sum, w) => sum + w * w, 0)) /
             weights.reduce((sum, w) => sum + w, 0);
         const reasons = [

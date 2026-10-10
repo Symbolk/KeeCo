@@ -78,6 +78,7 @@ import {
   passthroughAgentContextComposer,
   sessionContextTranscript,
   SESSION_EXECUTION_INSTRUCTIONS,
+  describeToolForModel,
   type AgentContextAssembly,
   type RunContextReader,
   type RunContextReference,
@@ -1626,7 +1627,13 @@ export class AgentRunService {
   private toolSpecs(
     ids: string[],
     requirements: ExecutionBinding['targetRequirements'] | null,
-    sealed: readonly { capability: string; operations: readonly string[] }[] | null
+    sealed:
+      | readonly {
+          capability: string;
+          operations: readonly string[];
+          display?: { readonly provider: string; readonly operation: string };
+        }[]
+      | null
   ): ModelToolSpec[] {
     return ids.map((id) => {
       const capability = this.admissibleTarget(id, requirements)?.capability ?? null;
@@ -1634,7 +1641,11 @@ export class AgentRunService {
         const sealedTool = sealed?.find((tool) => tool.capability === id) ?? null;
         return {
           id,
-          ...(capability.description ? { description: capability.description } : {}),
+          ...(capability.description || sealedTool?.display
+            ? {
+                description: describeToolForModel(capability.description ?? '', sealedTool?.display)
+              }
+            : {}),
           ...(capability.inputSchema || sealedTool
             ? { inputSchema: modelFacingToolSchema(capability.inputSchema, sealedTool) }
             : {})

@@ -212,7 +212,7 @@ export interface OptimizationPorts {
     ) => Promise<{ content: string; totalTokens: number; modelFingerprint: string }>;
   }): Promise<{ content: string; totalTokens: number; modelFingerprint: string }>;
   /** Conservative upper bound including provider context + output cap; missing bounds reject dispatch. */
-  tokenReservation(baseline: OptimizationBaseline): number;
+  tokenReservation(baseline: OptimizationBaseline): number | Promise<number>;
   check(output: string, check: unknown): boolean;
   adopt(
     actor: OptimizationActor,

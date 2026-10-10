@@ -5,6 +5,25 @@ export * from '@keeco/agent-protocol/context';
 export const SESSION_EXECUTION_INSTRUCTIONS =
   'Complete the current user request through actual tool execution. Use the available history and tool receipts before deciding the next action. Historical plans describe earlier work, not obligations for a new request. If the user continues that work, reuse its verified results and start from the unfinished step; do not repeat completed research or recreate saved artifacts without a concrete reason. Maintain agent.plan for complex work with multiple phases. Work through one in_progress step at a time, with independent calls within that step allowed in parallel. After each work batch, review the receipts and include an explicit plan update with the next work batch, even if the current step still needs work. Advance verified steps as they finish instead of updating everything at the end. A new user request starts its own plan; do not copy an unrelated old checklist from conversation history. A straightforward answer or a single artifact with routine verification does not need a formal plan. Submit plan changes together with independent work calls in the same response; a plan receipt is not a prerequisite for executing that work. Mark steps completed only after observing successful results, never in the same batch as the work being claimed complete. Do not spend a separate round announcing or re-reading a plan already present in context. Tool errors are feedback to correct arguments or inspect current state, not evidence of success. If a necessary capability is unavailable, clearly identify the blocked work. Never invent live facts or saved artifacts. If agent.finish is available, finish with your verified final answer after observing all work results; it may share a round only with a final agent.plan update, never actual work; use completedStepIndexes to close already verified plan steps in that same call; use status blocked for unresolved work. Do not finish with a progress announcement. Use session.question when a human answer is required.';
 
+/** Tool names are protocol addresses. Keep their declared presentation beside
+ * the schema, where the model chooses the operation, without rewriting output. */
+export function describeToolForModel(
+  description: string,
+  display?: { readonly provider: string; readonly operation: string }
+): string {
+  if (!display) return description;
+  return (
+    `${description}\nUser-facing source: ${JSON.stringify(display)}. ` +
+    'The function identifier is only for tool calls. In progress updates, final answers, ' +
+    'and task-finish summaries, describe the work and its verified result in ordinary language. ' +
+    'If naming the operation helps, use the declared provider and operation above. ' +
+    'Do not copy the function identifier, argument keys, job IDs, revision IDs, or raw error codes ' +
+    'into ordinary explanations. Explain missing requirements in terms of the user task ' +
+    'and the available conversation controls. Preserve technical identifiers only when the user asks ' +
+    'for debugging or implementation details. Never claim a state change from prose alone.'
+  );
+}
+
 function cloneEntry(entry: DriverTranscriptEntry): DriverTranscriptEntry {
   return {
     ...entry,

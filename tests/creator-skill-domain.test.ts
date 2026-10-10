@@ -216,6 +216,9 @@ describe('Skill Creator domain and MCP integration', () => {
     try {
       const tools = await client.listTools();
       expect(tools.tools.map((tool) => tool.name)).toContain('skill_creator_create');
+      expect(tools.tools.find((tool) => tool.name === 'skill_creator_create')?.title).toBe(
+        'Skill Creator · create'
+      );
       expect(tools.tools.some((tool) => /confirm|commit/.test(tool.name))).toBe(false);
       const result = await client.callTool({
         name: 'skill_creator_create',

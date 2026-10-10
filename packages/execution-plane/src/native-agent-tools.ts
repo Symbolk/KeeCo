@@ -77,6 +77,7 @@ export interface NativeAgentToolOptions {
 }
 
 export interface NativeAgentToolContribution {
+  display?: { readonly provider: string; readonly operation: string };
   id: string;
   description: string;
   schema: z.ZodObject;
@@ -1604,6 +1605,7 @@ export class NativeAgentTools implements ExecutionTarget {
    * whose execute path goes back through {@link invokeTool} under a lease.
    */
   toolSpecs(): readonly {
+    display?: NativeAgentToolContribution['display'];
     id: string;
     description: string;
     schema: Record<string, unknown>;
@@ -1611,6 +1613,7 @@ export class NativeAgentTools implements ExecutionTarget {
   }[] {
     return this.tools.map((tool) => ({
       id: tool.id,
+      ...(tool.display ? { display: { ...tool.display } } : {}),
       description: tool.description,
       schema: z.toJSONSchema(tool.schema, { io: 'input' }) as Record<string, unknown>,
       sideEffect: tool.sideEffect ?? 'none'

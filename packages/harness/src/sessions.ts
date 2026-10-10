@@ -123,6 +123,7 @@ export type BeginDispatchResult =
 
 /** Immutable evidence of the exact native tool invocation admitted to dispatch. */
 export interface ToolDispatchIntent {
+  readonly display?: { readonly provider: string; readonly operation: string };
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
   readonly schemaDigest: string;
   readonly arguments: Record<string, unknown>;

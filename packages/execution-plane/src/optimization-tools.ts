@@ -20,6 +20,7 @@ export function optimizationTools(host: Host) {
     return [
       {
         name: `${prefix}_catalog`,
+        display: { provider: strategy.titleEn ?? strategy.title, operation: 'catalog' },
         description: `Read authorized targets and suite names for /${strategy.command}. Does not expose final validation cases. Keep work in the current conversation.`,
         schema: z.strictObject({}),
         mutates: false,
@@ -29,6 +30,7 @@ export function optimizationTools(host: Host) {
       },
       {
         name: `${prefix}_read`,
+        display: { provider: strategy.titleEn ?? strategy.title, operation: 'read' },
         description:
           'Read durable optimization progress and development evidence in this conversation. No final hidden-set diagnostics are returned to the model.',
         schema: z.strictObject({ jobId: z.string().uuid().optional() }),
@@ -45,6 +47,7 @@ export function optimizationTools(host: Host) {
       },
       {
         name: `${prefix}_configure`,
+        display: { provider: strategy.titleEn ?? strategy.title, operation: 'configure' },
         description:
           'Configure the existing host-accepted optimization job with an authorized target, existing evaluation suite and bounded budget. This prepares an in-conversation card. User starts the measured experiment and adopts a candidate from that card. No model tool can start paid trials or adopt. Never fabricate a hidden validation set; ask the user to supply one in the card if none exists.',
         schema: z.strictObject({
@@ -82,6 +85,7 @@ export function optimizationSessionOwnedTools(host: Host) {
 export function optimizationNativeTools(host: Host): NativeAgentToolContribution[] {
   return optimizationTools(host).map((tool) => ({
     id: tool.name,
+    display: tool.display,
     description: tool.description,
     schema: tool.schema,
     sideEffect: tool.mutates ? 'idempotent' : 'none',
@@ -103,6 +107,7 @@ export function createOptimizationMcpServer(host: Host, actor: OptimizationActor
     server.registerTool(
       tool.name,
       {
+        title: `${tool.display.provider} · ${tool.display.operation}`,
         description: tool.description,
         inputSchema: tool.schema,
         annotations: { readOnlyHint: !tool.mutates, destructiveHint: false }

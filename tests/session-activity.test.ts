@@ -112,3 +112,22 @@ describe('server-owned activity facts', () => {
     expect(item.payload).not.toHaveProperty('activity');
   });
 });
+
+it('preserves declared tool display without deriving labels from identifiers or arguments', () => {
+  const toolDisplay = { provider: 'Skill Creator', operation: 'create' };
+  expect(deriveSessionActivity({ tool: 'skill_creator_create', toolDisplay })).toMatchObject({
+    identity: 'skill_creator_create',
+    toolDisplay,
+    action: 'tool'
+  });
+  expect(
+    deriveSessionActivity({ tool: 'skill_creator_create', detail: { parameters: { toolDisplay } } })
+      .toolDisplay
+  ).toBeUndefined();
+  expect(
+    deriveSessionActivity({
+      tool: 'skill_creator_create',
+      toolDisplay: { provider: 42, operation: 'create' }
+    }).toolDisplay
+  ).toBeUndefined();
+});

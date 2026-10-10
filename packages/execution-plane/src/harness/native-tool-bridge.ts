@@ -26,6 +26,7 @@ import type { ContentBlock } from '@keeco/harness/runtime/types';
 
 /** One projected tool spec (from NativeAgentTools.toolSpecs or an Office adapter). */
 export interface NativeToolSpec {
+  readonly display?: ToolDefinition['display'];
   readonly id: string;
   readonly description: string;
   /** JSON Schema for the arguments (already model-facing). */
@@ -179,6 +180,7 @@ export function defineNativeToolDefinitions(
     const name = input.namePrefix ? `${input.namePrefix}.${spec.id}` : spec.id;
     const definition: ToolDefinition = {
       name,
+      ...(spec.display ? { display: { ...spec.display } } : {}),
       executionPin: { capability: spec.id },
       sideEffect: spec.sideEffect,
       description: spec.description,

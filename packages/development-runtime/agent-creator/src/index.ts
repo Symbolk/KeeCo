@@ -5,6 +5,7 @@ export { agentCreatorInput } from './input.js';
 
 // No import of Skill Creator: the dependency is a versioned capability contract.
 export const AGENT_CREATOR_INSTRUCTION = `在当前会话创建可使用的智能体，全程不跳转创建页面或另开会话。
+面向用户说明正在完成的工作和真实结果，例如“正在保存技能草稿”或“测试未通过，已保留草稿”。需要说明调用来源时使用插件的展示名称和操作名称；不要在普通回复中罗列内部函数标识，也不要机械翻译工具名称。
 按智能体创建流程确定名称、用途、指令、个人模型和需要的能力，查询实际可用技能及工具。
 没有可用模型时省略 modelId，先保存完整内容和技能草稿；请用户在本会话选择模型，再 revise 同一任务并测试，不得编造模型 ID。
 有适合的技能就复用；缺失或明显不合适时主动生成 newSkills 的完整指令和测试样例。

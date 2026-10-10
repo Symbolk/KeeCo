@@ -360,3 +360,43 @@ describe('native tools use durable intent and receipt under the held writer', ()
     }
   });
 });
+
+it('persists declared presentation on the admitted dispatch without changing tool identity', async () => {
+  const h = await fixture();
+  const display = { provider: 'Skill Creator', operation: 'create' };
+  h.tools.register(
+    defineNativeToolDefinitions({
+      specs: [
+        {
+          id: 'opaque_tool_id',
+          display,
+          description: 'Save draft',
+          schema: { type: 'object', properties: {} },
+          sideEffect: 'idempotent'
+        }
+      ],
+      runFor: async () => ({ id: 'tool-run' }) as never,
+      invoke: async () => ({ saved: true })
+    })[0]!
+  );
+  try {
+    const input = {
+      callId: 'display-call' as never,
+      name: 'opaque_tool_id',
+      arguments: {},
+      agent: h.run.agent,
+      signal: new AbortController().signal
+    };
+    const result = await h.tools.execute(input);
+    expect(result.isError).toBe(false);
+    expect(
+      h.ledger.correlationsOf('tool-run').find((call) => call.callId === 'tool:display-call')
+    ).toMatchObject({
+      providerOrTool: 'opaque_tool_id',
+      intent: { display, executionPin: { capability: 'opaque_tool_id' } }
+    });
+    expect(await h.tools.execute(input)).toEqual(result);
+  } finally {
+    await h.close();
+  }
+});

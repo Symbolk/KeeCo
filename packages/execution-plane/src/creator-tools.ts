@@ -43,6 +43,7 @@ export function creatorSessionOwnedTools(registry: CreatorRegistry): string[] {
 }
 
 interface CreatorTool {
+  display: { provider: string; operation: string };
   name: string;
   description: string;
   schema: z.ZodObject;
@@ -79,6 +80,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
   const definitions: CreatorTool[] = [
     {
       name: `${prefix}_catalog`,
+      display: { provider: command.titleEn ?? command.title, operation: 'catalog' },
       mutates: false,
       schema: z.strictObject({}),
       description: `Read the authorized creation resources and instructions for /${commandName}. ${command.description}. Start here and keep all steps in the current conversation.`,
@@ -92,6 +94,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     },
     {
       name: `${prefix}_create`,
+      display: { provider: command.titleEn ?? command.title, operation: 'create' },
       mutates: true,
       schema: z.strictObject({
         requestKey: z.string().min(1).max(200),
@@ -116,6 +119,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     },
     {
       name: `${prefix}_read`,
+      display: { provider: command.titleEn ?? command.title, operation: 'read' },
       mutates: false,
       schema: z.strictObject({ jobId: entityId.optional() }),
       description:
@@ -133,6 +137,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     },
     {
       name: `${prefix}_revise`,
+      display: { provider: command.titleEn ?? command.title, operation: 'revise' },
       mutates: true,
       schema: versioned.extend({ input: z.record(z.string(), z.unknown()) }),
       description:
@@ -155,6 +160,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     },
     {
       name: `${prefix}_test`,
+      display: { provider: command.titleEn ?? command.title, operation: 'test' },
       mutates: true,
       schema: versioned,
       description:
@@ -171,6 +177,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     },
     {
       name: `${prefix}_prepare_publication`,
+      display: { provider: command.titleEn ?? command.title, operation: 'prepare_publication' },
       mutates: true,
       schema: versioned.extend({
         artifactKeys: z.array(z.string().min(1).max(200)).min(1).max(100).optional()
@@ -218,6 +225,7 @@ export function createCreatorMcpServer(
     server.registerTool(
       tool.name,
       {
+        title: `${tool.display.provider} · ${tool.display.operation}`,
         description: tool.description,
         inputSchema: tool.schema,
         annotations: { readOnlyHint: !tool.mutates, destructiveHint: false }
@@ -249,6 +257,7 @@ export function creatorNativeTools(options: CreatorMcpOptions): NativeAgentToolC
   return options.registry.commands().flatMap((command) =>
     creatorMcpTools(options, command.name).map((tool) => ({
       id: tool.name,
+      display: tool.display,
       description: tool.description,
       schema: tool.schema,
       sideEffect: tool.mutates ? ('idempotent' as const) : ('none' as const),

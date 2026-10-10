@@ -343,7 +343,10 @@ export function presentCall(value: unknown) {
   const preparingPlugin = title?.startsWith('载入插件 ');
   const preparingSkill = title?.startsWith('载入技能 ');
   const parsedActivity = sessionActivitySchema.safeParse(payload.activity);
+  const parsedDisplay = sessionActivitySchema.shape.toolDisplay.safeParse(payload.toolDisplay);
   const activity = parsedActivity.success ? parsedActivity.data : undefined;
+  const toolDisplay =
+    activity?.toolDisplay ?? (parsedDisplay.success ? parsedDisplay.data : undefined);
   const office = tool === 'plugin.keeco-office' || tool === 'session.office';
   const officeLabel = office ? (officeActions[operation ?? ''] ?? '处理文档') : undefined;
   const skillRevisionRead = identity === 'skills-admin.get_skill_revision';
@@ -353,13 +356,17 @@ export function presentCall(value: unknown) {
       ? names[identity]
       : activity
         ? activity.action === 'tool'
-          ? (readableToolName(activity.name) ?? humanTitle ?? '使用工具')
+          ? toolDisplay
+            ? `${toolDisplay.provider} 调用 ${toolDisplay.operation} 工具`
+            : (readableToolName(activity.name) ?? humanTitle ?? '使用工具')
           : activityLabels[activity.action][0]
         : preparingPlugin
           ? '准备可用工具'
           : preparingSkill
             ? '准备操作指南'
-            : (names[identity] ?? humanTitle ?? '使用工具'));
+            : toolDisplay
+              ? `${toolDisplay.provider} 调用 ${toolDisplay.operation} 工具`
+              : (names[identity] ?? humanTitle ?? '使用工具'));
   const category = skillRevisionRead
     ? 'read'
     : activity

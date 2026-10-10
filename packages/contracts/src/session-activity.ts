@@ -27,6 +27,12 @@ export const sessionActivitySchema = z.strictObject({
   ]),
   identity: z.string().max(500),
   name: z.string().max(200).optional(),
+  toolDisplay: z
+    .strictObject({
+      provider: z.string().min(1).max(200),
+      operation: z.string().min(1).max(100)
+    })
+    .optional(),
   description: z.string().max(500).optional(),
   target: z.string().max(300).optional(),
   query: z.string().max(200).optional(),

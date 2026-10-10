@@ -1470,6 +1470,7 @@ function attachDurableToolDispatch(
     const intent = {
       arguments: exec.arguments as Record<string, unknown>,
       ...(facts.executionPin ? { executionPin: facts.executionPin } : {}),
+      ...(facts.display ? { display: facts.display } : {}),
       sideEffect: facts.sideEffect,
       schemaDigest: `sha256:${createHash('sha256').update(JSON.stringify(facts.parameters)).digest('hex')}`
     };

@@ -41,3 +41,9 @@
 
 ![Creator 中英文快捷指令](assets/2026-10-10-live-creator-commands.jpg)
 ![Optimizer 中英文快捷指令](assets/2026-10-10-live-optimizer-commands.jpg)
+
+## 工具调用展示
+
+四个插件在工具定义中声明 provider 与 operation，实际函数标识继续用于调用。MCP discovery 提供标准 title；本地执行桥将展示信息随入场固定的工具定义写入调用意图，投影到会话记录后统一显示，例如“Skill Creator 调用 create 工具”。实时事件和刷新后的历史使用同一声明；无声明的旧记录保持原回退，不按下划线拆名或机械翻译历史文本。Creator 与 Optimizer 的沟通指引要求自然说明工作和结果，普通回复不罗列内部函数标识。
+
+定向验证：41 项服务端测试、62 项前端调用/时间线测试通过；另补充实时事件展示与 MCP title 检查。记录重放测试验证展示信息与实际执行标识同时保留，模型参数中的伪造展示字段不会被活动适配器采纳。

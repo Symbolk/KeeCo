@@ -1,4 +1,8 @@
-import type { SessionActivity, SessionItemView } from '@keeco/contracts';
+import {
+  sessionActivitySchema,
+  type SessionActivity,
+  type SessionItemView
+} from '@keeco/contracts';
 const object = (value: unknown): Record<string, unknown> | undefined =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
     ? (value as Record<string, unknown>)
@@ -57,6 +61,7 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
   const args = object(decode(envelope.operation ? envelope.arguments : envelope)) ?? {};
   const identity = text(envelope.operation ?? p.tool ?? p.title, 500) ?? 'unknown';
   const title = text(p.title, 200);
+  const display = sessionActivitySchema.shape.toolDisplay.safeParse(p.toolDisplay);
   const skill = p.lastEventType === 'skill.applied' || receipt.adoption === 'prompt_context';
   const plugin = p.lastEventType === 'plugin.applied' || receipt.adoption === 'execution_binding';
   const action = skill ? 'skillLoad' : plugin ? 'pluginLoad' : (actions[identity] ?? 'tool');
@@ -95,6 +100,7 @@ export function deriveSessionActivity(value: unknown): SessionActivity {
     identity,
     source: skill ? 'skill' : plugin ? 'plugin' : 'call',
     ...(name ? { name } : {}),
+    ...(action === 'tool' && display.success && display.data ? { toolDisplay: display.data } : {}),
     ...(description ? { description } : {}),
     ...(target ? { target } : {}),
     ...(query ? { query } : {}),

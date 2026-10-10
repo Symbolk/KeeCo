@@ -655,6 +655,7 @@ export class SessionAdvance {
             runId: run.runId,
             callId: call.callId,
             tool: call.providerOrTool,
+            ...(call.intent?.display ? { toolDisplay: call.intent.display } : {}),
             ...(call.kind === 'model' && run.modelName ? { modelName: run.modelName } : {}),
             status,
             kind: call.kind,

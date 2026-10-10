@@ -1394,6 +1394,8 @@ export interface ToolOutputDefinition {
 
 /** A registered tool: its schema plus the execution function. */
 export interface ToolDefinition extends ToolSchema {
+  /** Author-declared display facts; never used for dispatch or authorization. */
+  readonly display?: { readonly provider: string; readonly operation: string };
   /** Trusted dispatch binding, never part of the model-facing schema. */
   readonly executionPin?: { readonly capability: string; readonly operation?: string };
   /** Business dispatch retry semantics. Omission is conservatively external-unknown. */
@@ -2298,12 +2300,14 @@ export class ToolRuntime extends Service {
     readonly name: string;
     readonly parameters: ToolSchema['parameters'];
     readonly executionPin?: ToolDefinition['executionPin'];
+    readonly display?: ToolDefinition['display'];
     readonly sideEffect: 'none' | 'idempotent' | 'external-unknown';
   } | null {
     const definition = this.pinnedDefinitions.get(exec.token);
     if (!definition || definition.name !== exec.name) return null;
     return {
       name: definition.name,
+      ...(definition.display ? { display: { ...definition.display } } : {}),
       parameters: definition.parameters,
       ...(definition.executionPin ? { executionPin: definition.executionPin } : {}),
       sideEffect: definition.sideEffect ?? 'external-unknown'

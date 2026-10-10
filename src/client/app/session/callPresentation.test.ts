@@ -504,3 +504,29 @@ it('uses the returned filename for Office activity subjects and retains sibling 
   });
   expect(view.technical).toBe(receipt);
 });
+
+it('shows declared plugin and operation while retaining the protocol identity', () => {
+  for (const provider of ['Agent Creator', 'Skill Creator', 'Agent Optimizer', 'Skill Optimizer']) {
+    const view = presentCall({
+      tool: 'opaque_internal_identifier',
+      activity: {
+        version: 1,
+        action: 'tool',
+        source: 'call',
+        identity: 'opaque_internal_identifier',
+        toolDisplay: { provider, operation: 'create' }
+      }
+    });
+    expect(view.label).toBe(`${provider} 调用 create 工具`);
+  }
+  expect(presentCall({ tool: 'skill_creator_create' }).label).toBe('使用工具');
+});
+
+it('uses the same declared display for live events before history hydration', () => {
+  expect(
+    presentCall({
+      tool: 'opaque_tool',
+      toolDisplay: { provider: 'Skill Creator', operation: 'test' }
+    }).label
+  ).toBe('Skill Creator 调用 test 工具');
+});

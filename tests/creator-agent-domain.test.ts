@@ -260,6 +260,9 @@ describe('Agent Creator domain integration', () => {
     try {
       const tools = await client.listTools();
       expect(tools.tools.map((tool) => tool.name)).toContain('agent_creator_create');
+      expect(tools.tools.find((tool) => tool.name === 'agent_creator_create')?.title).toBe(
+        'Agent Creator · create'
+      );
       expect(tools.tools.some((tool) => /confirm|commit|resume/.test(tool.name))).toBe(false);
       const result = await client.callTool({
         name: 'agent_creator_create',

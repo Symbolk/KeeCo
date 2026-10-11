@@ -84,7 +84,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
   const attempt = async (request: ModelGenerateRequest) => {
     const invocation = request.invocation ?? null;
     const principal: ModelPrincipal = invocation
-      ? { tenantId: invocation.principal.tenantId, userId: invocation.principal.subjectId }
+      ? { tenantId: invocation.principal.tenantId, userId: invocation.principal.subjectId, ...(invocation.principal.accountAuthentication ? { accountAuthentication: invocation.principal.accountAuthentication } : {}) }
       : deps.fallbackPrincipal;
     if (
       invocation &&
@@ -148,7 +148,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
       // lookup failure, deletion, disablement, cleared credential or
       // tenant/baseUrl drift refuses with zero requests.
       currentProvider: (providerId: string) =>
-        deps.store.getProvider(principal.tenantId, providerId)
+        deps.store.getProvider(binding.provider.tenantId, providerId)
     });
     const client = deps.wrap ? deps.wrap(inner, binding, principal, request) : inner;
     return client.generate(request);
@@ -200,6 +200,7 @@ export function createAdHocModelCall(deps: {
     readonly beforeDispatch?: ModelGenerateRequest['beforeDispatch'];
   };
 }) => Promise<{
+  toolCalls?: import('@keeco/agent-protocol').ModelToolCall[];
   content?: string | null;
   usage?: { promptTokens?: number; completionTokens?: number; totalTokens?: number };
   modelFingerprint: string;
@@ -253,7 +254,7 @@ export function createAdHocModelCall(deps: {
       credentials: deps.credentials,
       validateCurrentBinding: () =>
         validateAuthorizedModelBinding(deps.store, deps.policy, principal, binding),
-      currentProvider: (providerId) => deps.store.getProvider(principal.tenantId, providerId)
+      currentProvider: (providerId) => deps.store.getProvider(binding.provider.tenantId, providerId)
     });
     request.contextPack = createContextPackManifest(request, {
       strategyVersion: 'ad-hoc-full-v1'

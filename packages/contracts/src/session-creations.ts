@@ -36,6 +36,9 @@ export interface SessionCreationView {
     name: string;
     summary: string;
     instruction: string;
+    updatesExisting?: boolean;
+    research?: import('./research.js').AgentResearch;
+    skillBindings?: { id: string; revisionId: string }[];
     references?: { title: string; content: string }[];
     dependencies: string[];
     tests: {

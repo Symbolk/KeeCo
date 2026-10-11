@@ -59,8 +59,8 @@ export function FilesPanel({
       value={section}
       onChange={onChange}
       options={[
-        { value: 'self', label: '个人空间', icon: Folder },
-        { value: 'tenant', label: '团队空间', icon: Users },
+        { value: 'self', label: '我的文件', icon: Folder },
+        { value: 'tenant', label: '共享资料', icon: Users },
         { value: 'results', label: '工作成果', icon: Clock3 }
       ]}
     />
@@ -110,7 +110,7 @@ export function FilesScopeResources({
   const query = section === 'results' ? tasks : knowledge;
   return (
     <FileSystemExplorer
-      label={section === 'tenant' ? '团队空间' : section === 'results' ? '工作成果' : '个人资料'}
+      label={section === 'tenant' ? '共享资料' : section === 'results' ? '工作成果' : '个人资料'}
       compact={!expanded}
       items={rows.map((row) => ({ ...row, name: row.title, folder: true }))}
       onOpen={(item) => navigate(item.to)}

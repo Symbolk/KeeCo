@@ -42,6 +42,9 @@ export function usageFromUnknown(
   );
   const cacheWriteTokens =
     kind === 'anthropic' ? optionalTokenCount(record['cache_creation_input_tokens']) : undefined;
+  const outputDetails = asRecord(record['completion_tokens_details']) ?? asRecord(record['output_tokens_details']);
+  const reasoningTokens = optionalTokenCount(kind === 'gemini' ? record['thoughtsTokenCount'] : outputDetails?.['reasoning_tokens']);
+  const outputImageTokens = optionalTokenCount(outputDetails?.['image_tokens']);
   const inputTokens =
     kind === 'gemini'
       ? numberField(record['promptTokenCount'])
@@ -86,7 +89,9 @@ export function usageFromUnknown(
     ...(cacheReadTokens !== undefined && cacheReadTokens <= promptTokens
       ? { cacheReadTokens }
       : {}),
-    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {})
+    ...(cacheWriteTokens !== undefined ? { cacheWriteTokens } : {}),
+    ...(reasoningTokens !== undefined ? { reasoningTokens } : {}),
+    ...(outputImageTokens !== undefined ? { outputImageTokens } : {})
   };
 }
 

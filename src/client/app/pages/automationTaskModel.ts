@@ -14,14 +14,9 @@ import type {
  * timezone; the UI keeps the labels people read.
  */
 
-export type PermissionMode = '请求批准' | '帮我批准' | '完全访问';
+export type PermissionMode = '请求批准' | '帮我批准' | '完全访问' | '限定来源研究';
 export type FrequencyKind = 'daily' | 'weekly' | 'monthly' | 'once';
-/**
- * `conversation_model_only` exists only to project historical `conversation`
- * rows for reading; no new write may carry it — saving such a task writes
- * `agent_authored`.
- */
-export type AutomationSource = 'manual' | 'conversation_model_only' | 'agent_authored';
+export type AutomationSource = 'manual' | 'conversation' | 'agent_authored';
 
 export interface AutomationFrequency {
   kind: FrequencyKind;
@@ -60,36 +55,36 @@ export interface AutomationRunRecord {
   status: 'pending' | 'running' | 'succeeded' | 'failed' | 'skipped';
   scheduledAt: string;
   startedAt?: string;
+  executionId?: string;
   sessionId?: string;
   conversationId?: string;
   reason?: string;
 }
 
 const permissionToWire: Record<PermissionMode, AutomationPermission> = {
+  限定来源研究: 'scoped_research',
   请求批准: 'request_approval',
   帮我批准: 'auto_approve',
   完全访问: 'full_access'
 };
 
 const permissionFromWire: Record<AutomationPermission, PermissionMode> = {
+  scoped_research: '限定来源研究',
   request_approval: '请求批准',
   auto_approve: '帮我批准',
   full_access: '完全访问'
 };
 
-/**
- * The write map never emits `conversation`: historical model-only rows are
- * re-authored as `agent_authored` the next time they are saved.
- */
+/** Editing the schedule preserves its actual authoring provenance. */
 const sourceToWire: Record<AutomationSource, AutomationSourceWire> = {
   manual: 'manual',
-  conversation_model_only: 'agent_authored',
+  conversation: 'conversation',
   agent_authored: 'agent_authored'
 };
 
 const sourceFromWire: Record<AutomationSourceWire, AutomationSource> = {
   manual: 'manual',
-  conversation: 'conversation_model_only',
+  conversation: 'conversation',
   agent_authored: 'agent_authored'
 };
 
@@ -177,8 +172,10 @@ export function fromAutomationRunWire(run: AutomationRun, taskName: string): Aut
     status: run.status,
     scheduledAt: run.scheduledAt,
     startedAt: run.startedAt,
-    sessionId: run.agentExecutionId,
-    reason: run.reason
+    executionId: run.agentExecutionId,
+    reason: run.reason === 'automation_research_scope_changed'
+      ? '智能体的来源或工具范围已变化，请重新确认限定来源研究权限。'
+      : run.reason
   };
 }
 

@@ -26,7 +26,7 @@ if(process.argv.includes('--verify-source')) {
   if(saved.sourceDigest!==sourceDigest) throw new Error('Release source does not match its manifest');
   console.log(`Verified source ${saved.release}`);
 } else {
-  const artifacts=[...['apps','packages'].flatMap(root=>fs.readdirSync(root).flatMap(name=>walk(`${root}/${name}/dist`,false))),...walk('dist',false)]
+  const artifacts=[...['apps','packages'].flatMap(root=>walk(root,false).filter(file=>file.split(path.sep).includes('dist'))),...walk('dist',false)]
     .sort().map(file=>({file,sha256:sha(fs.readFileSync(file))}));
   const manifest={release:`independent-execution-${sourceDigest.slice(0,12)}`,sourceDigest,sourceFiles,artifacts};
   fs.writeFileSync('release-manifest.json',JSON.stringify(manifest,null,2)+'\n');

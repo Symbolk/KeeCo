@@ -1,0 +1,161 @@
+.sess-timeline-frame {
+  display: flex;
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  container-type: inline-size;
+}
+.sess-timeline-frame:has(.sess-navigation) > .sess-scroll {
+  padding-inline-start: 32px;
+}
+.sess-navigation {
+  position: absolute;
+  inset: 20px auto 20px 4px;
+  width: 32px;
+  z-index: 8;
+  display: flex;
+  align-items: center;
+}
+.sess-navigation-rail {
+  width: 32px;
+  max-height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.sess-navigation-rail::-webkit-scrollbar {
+  display: none;
+}
+.sess-navigation button {
+  border: 0;
+  background: none;
+  color: var(--sess-muted);
+  cursor: pointer;
+}
+.sess-navigation-rail > button {
+  --navigation-growth: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 32px;
+  height: 22px;
+  padding: 0 4px;
+  gap: 3px;
+  border-radius: 4px;
+  color: var(--sess-text);
+}
+.sess-navigation-tick {
+  width: calc(6px + var(--navigation-growth) * var(--navigation-proximity, 0));
+  flex-shrink: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: calc(0.25 + 0.75 * var(--navigation-proximity, 0));
+  transition:
+    width 160ms ease-out,
+    opacity 160ms ease-out;
+}
+.sess-navigation-rail > button[aria-current] {
+  color: var(--sess-accent);
+}
+.sess-navigation-rail > button[aria-current] .sess-navigation-tick {
+  opacity: calc(0.7 + 0.3 * var(--navigation-proximity, 0));
+}
+.sess-navigation-dot {
+  width: 3px;
+  height: 3px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.85;
+}
+.sess-navigation-preview {
+  position: absolute;
+  left: 32px;
+  width: min(340px, calc(100cqw - 52px));
+  min-height: 96px;
+  padding: 12px;
+  border: 1px solid var(--sess-border);
+  border-radius: 12px;
+  background: var(--sess-surface);
+  box-shadow: 0 6px 24px #00000014;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+.sess-navigation .sess-navigation-excerpt {
+  flex: 1;
+  min-width: 0;
+  text-align: start;
+  padding: 0;
+  line-height: 1.55;
+  font-size: 13px;
+}
+.sess-navigation-excerpt strong,
+.sess-navigation-excerpt span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.sess-navigation-excerpt strong {
+  color: var(--sess-text);
+  -webkit-line-clamp: 1;
+  font-weight: 600;
+}
+.sess-navigation-excerpt span {
+  -webkit-line-clamp: 3;
+  margin-top: 5px;
+}
+.sess-navigation-mark {
+  padding: 4px;
+  border-radius: 4px;
+  display: flex;
+  min-width: 28px;
+  min-height: 28px;
+  align-items: center;
+  justify-content: center;
+}
+.sess-navigation button:hover {
+  background: var(--sess-subtle);
+}
+.sess-navigation-rail > button:hover {
+  background: none;
+}
+.sess-navigation button:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: -2px;
+}
+.sess-navigation button:disabled {
+  cursor: default;
+}
+.sess-navigation .sess-navigation-mark[aria-pressed='true'] {
+  color: var(--sess-accent);
+}
+@container (max-width: 540px) {
+  .sess-navigation {
+    left: 0;
+    width: 24px;
+  }
+  .sess-navigation-rail,
+  .sess-navigation-rail > button {
+    width: 24px;
+  }
+  .sess-navigation-rail > button {
+    --navigation-growth: 8px;
+    height: 28px;
+    padding-inline: 2px;
+  }
+  .sess-navigation-preview {
+    left: 24px;
+  }
+  .sess-timeline-frame:has(.sess-navigation) > .sess-scroll {
+    padding-inline-start: 24px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sess-navigation-tick {
+    transition: none;
+  }
+}

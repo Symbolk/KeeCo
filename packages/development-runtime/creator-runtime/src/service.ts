@@ -972,7 +972,12 @@ export class CreatorService {
   ): Promise<CreatorJob> {
     await this.options.authorize(actor, 'publish');
     return this.options.store.locked(actor, id, async (job, save) => {
-      if (job.version !== expectedVersion) throw new CreatorError('creator_version_conflict');
+      const stale = job.version !== expectedVersion;
+      // The UI and model may both prepare the exact same tested result.
+      // Only the immediately preceding version can replay a live proposal;
+      // mutations and a different selection still require the current version.
+      if (stale && !(job.version === expectedVersion + 1 && job.state === 'awaiting_confirmation'))
+        throw new CreatorError('creator_version_conflict');
       if (source === 'model' && job.reviewChoice?.generation === job.generation)
         throw new CreatorError(
           'creator_human_review_pending',
@@ -1015,6 +1020,9 @@ export class CreatorService {
         });
       }
       const digest = creatorConfirmationDigest(job, keys);
+      if (job.confirmation?.digest === digest && new Date(job.confirmation.expiresAt) > this.now())
+        return structuredClone(job);
+      if (stale) throw new CreatorError('creator_version_conflict');
       if (job.confirmation?.digest !== digest || new Date(job.confirmation.expiresAt) <= this.now())
         job.confirmation = {
           id: newEntityId(),

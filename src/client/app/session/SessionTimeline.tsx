@@ -16,7 +16,7 @@ import {
   Check,
   Copy,
   GitBranch,
-  Highlighter,
+  Bookmark,
   Lightbulb,
   ListChecks,
   Loader2,
@@ -24,6 +24,7 @@ import {
   User
 } from 'lucide-react';
 import RunTree from './RunTree';
+import SessionNavigation, { type SessionNavigationEntry } from './SessionNavigation';
 import { parallelDelegations } from './callPresentation';
 import ProcessDisclosure from './ProcessDisclosure';
 import { ToolDraftCard, TurnLiveStatus, TurnTokenUsage, turnRuntimeInfo } from './LiveActivity';
@@ -82,7 +83,7 @@ interface SessionTimelineProps {
   onOpenSession?: (sessionId: string) => void;
   /** Marks one message as a highlight (whole message; selections are handled
    * separately). Only offered on settled, non-draft views. */
-  onMarkHighlight?: (item: SessionItemView) => void;
+  onMarkHighlight?: (item: SessionItemView) => void | Promise<void>;
 }
 
 interface ItemPayload {
@@ -217,7 +218,7 @@ function MarkHighlightButton({
     const timer = setTimeout(() => setMarked(false), 1600);
     return () => clearTimeout(timer);
   }, [marked]);
-  const name = marked ? '已标记' : '加入拾萃';
+  const name = marked ? '已添加到收藏夹' : '添加到收藏夹';
   return (
     <button
       type="button"
@@ -230,7 +231,7 @@ function MarkHighlightButton({
         onMark(item);
       }}
     >
-      {marked ? <Check size={14} aria-hidden /> : <Highlighter size={14} aria-hidden />}
+      {marked ? <Check size={14} aria-hidden /> : <Bookmark size={14} aria-hidden />}
     </button>
   );
 }
@@ -413,11 +414,7 @@ function AgentMessageItem({
   const reasoning = previewReasoning ?? payload.reasoning;
   const streaming = preview !== undefined && phase === 'streaming';
   return (
-    <div
-      className="sess-message"
-      data-role="agent"
-      data-item-id={item ? item.itemId : undefined}
-    >
+    <div className="sess-message" data-role="agent" data-item-id={item ? item.itemId : undefined}>
       {reasoning ? (
         <details className="sess-reasoning" open={streaming && !text ? true : undefined}>
           <summary>
@@ -844,6 +841,46 @@ export default function SessionTimeline({
   }, [inheritedMessages]);
 
   const [pinnedQuestion, setPinnedQuestion] = useState<string>();
+  const navigationEntries = useMemo(() => {
+    const textOf = (entry: TimelineEntry | undefined): string => {
+      if (!entry) return '';
+      if (entry.kind === 'preview') return previewText(state, entry.itemId);
+      return (
+        payloadOf(entry.item).text ??
+        payloadOf(entry.item).excerpt ??
+        payloadOf(entry.item).summary ??
+        ''
+      );
+    };
+    const result: SessionNavigationEntry[] = draft
+      ? []
+      : inheritedRounds.map((round) => ({
+          key: round.key,
+          question: round.head?.text || '历史回复',
+          answer: round.replies.map((reply) => reply.text).join('\n')
+        }));
+    for (const round of rounds) {
+      const answer = round.entries
+        .flatMap((entry) => {
+          if (entry.kind === 'turn') return textOf(entry.answer);
+          if (entry.kind === 'preview' || entry.item.kind === 'agent_message') return textOf(entry);
+          return [];
+        })
+        .filter(Boolean)
+        .join('\n');
+      if (!round.head && !answer) continue;
+      result.push({
+        key: round.key,
+        question: round.head ? messageTextOf(round.head) || '附件消息' : '会话回复',
+        answer,
+        item:
+          round.head && !payloadOf(round.head).rejected && messageTextOf(round.head)
+            ? round.head
+            : undefined
+      });
+    }
+    return result;
+  }, [draft, inheritedRounds, rounds, state]);
   const questionKeys = JSON.stringify(
     [...inheritedRounds, ...rounds].filter((round) => round.head).map((round) => round.key)
   );
@@ -954,6 +991,9 @@ export default function SessionTimeline({
     return (
       <div className="sess-turn-actions" role="group" aria-label="回复操作">
         {text ? <CopyButton text={text} label="复制回复" /> : null}
+        {text && !draft && onMarkHighlight && turn.answer?.kind === 'item' ? (
+          <MarkHighlightButton item={turn.answer.item} onMark={onMarkHighlight} />
+        ) : null}
         {text && !draft && turn.answer?.kind === 'item' ? (
           <ReplyFeedback
             key={`${turn.answer.item.sessionId}:${turn.answer.item.itemId}`}
@@ -1024,15 +1064,7 @@ export default function SessionTimeline({
       case 'user_message':
         return <UserMessageItem key={item.itemId} item={item} actions={userActions(item)} />;
       case 'agent_message': {
-        // Covers standalone agent messages and turn answers alike (turns
-        // render their answer through renderEntry).
-        const markActions =
-          !draft && onMarkHighlight && messageTextOf(item) ? (
-            <div className="sess-message-actions" role="group" aria-label="消息操作">
-              <MarkHighlightButton item={item} onMark={onMarkHighlight} />
-            </div>
-          ) : undefined;
-        return <AgentMessageItem key={item.itemId} item={item} actions={markActions} />;
+        return <AgentMessageItem key={item.itemId} item={item} />;
       }
       case 'call':
         return (
@@ -1255,136 +1287,166 @@ export default function SessionTimeline({
   };
 
   return (
-    <div
-      className="sess-scroll"
-      ref={scrollRef}
-      tabIndex={-1}
-      aria-label="会话时间线"
-      data-following={pinned || undefined}
-    >
-      {loadingOlder ? (
-        <span className="sess-history-loading sess-muted" role="status">
-          正在加载历史消息…
-        </span>
+    <div className="sess-timeline-frame">
+      {!draft ? (
+        <SessionNavigation
+          key={sessionKey}
+          entries={navigationEntries}
+          scrollRef={scrollRef}
+          contentRef={contentRef}
+          sessionId={state.session?.id}
+          hasOlder={hasOlder}
+          loadingOlder={loadingOlder}
+          onLoadOlder={onLoadOlder}
+          onMark={onMarkHighlight}
+          onNavigate={(key) => {
+            const root = scrollRef.current;
+            const target = Array.from(
+              root?.querySelectorAll<HTMLElement>('.sess-round') ?? []
+            ).find((node) => node.dataset.timelineAnchor === key);
+            if (!root || !target) return;
+            setFollowing(false);
+            moveTo(
+              root.scrollTop +
+                target.getBoundingClientRect().top -
+                root.getBoundingClientRect().top -
+                16
+            );
+            rememberPosition();
+          }}
+        />
       ) : null}
       <div
-        className="sess-column"
-        ref={contentRef}
-        onClickCapture={(event) => {
-          const target = event.target;
-          if (!(target instanceof Element)) return;
-          const toggle = target.closest('summary, button[aria-expanded]');
-          if (!toggle || toggle.getAttribute('aria-disabled') === 'true') return;
-          setFollowing(false);
-          programmaticTop.current = undefined;
-          rememberPosition();
-        }}
+        className="sess-scroll"
+        ref={scrollRef}
+        tabIndex={-1}
+        aria-label="会话时间线"
+        data-following={pinned || undefined}
       >
-        {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
-        !state.session?.personalCompanion &&
-        items.length === 0 &&
-        !streamingItemIds.length ? (
-          <div className="sess-empty">
-            <h2>{draft ? '从这里开始' : '暂无可展示的记录'}</h2>
-            <p>{draft ? '输入消息或任务。' : '当前没有可见消息，可以继续发送。'}</p>
-          </div>
+        {loadingOlder ? (
+          <span className="sess-history-loading sess-muted" role="status">
+            正在加载历史消息…
+          </span>
         ) : null}
-        {!draft && ['idle', 'loading'].includes(state.status) && !items.length ? (
-          <p className="sess-muted" role="status">
-            正在读取会话记录…
-          </p>
-        ) : null}
-
-        {!draft
-          ? inheritedRounds.map((round) => (
-              <TimelineRound
-                key={round.key}
-                anchor={round.key}
-                showPin={pinnedQuestion === round.key}
-                head={
-                  round.head
-                    ? {
-                        text: round.head.text,
-                        actions: (
-                          <div className="sess-message-actions">
-                            <CopyButton text={round.head.text} label="复制消息" />
-                          </div>
-                        )
-                      }
-                    : undefined
-                }
-              >
-                {round.replies.map((message) => (
-                  <article className="sess-turn" key={message.index}>
-                    <AgentHeading />
-                    <AgentMessageItem text={message.text} />
-                    <div className="sess-turn-actions">
-                      <CopyButton text={message.text} label="复制回复" />
-                    </div>
-                  </article>
-                ))}
-              </TimelineRound>
-            ))
-          : null}
-        {state.session?.forkOrigin && showForkOrigin && !draft ? (
-          <ForkOrigin origin={state.session.forkOrigin} onOpenSession={onOpenSession} />
-        ) : null}
-        {rounds.map((round, index) => (
-          <TimelineRound
-            key={round.key}
-            anchor={round.key}
-            showPin={pinnedQuestion === round.key}
-            head={
-              round.head
-                ? {
-                    item: round.head,
-                    actions: userActions(round.head),
-                    undo: restoreButton(round.head)
-                  }
-                : undefined
-            }
-          >
-            {round.entries.map(renderEntry)}
-            {awaitingReply && index === rounds.length - 1 ? (
-              <AgentTurn
-                turn={{
-                  kind: 'turn',
-                  key: 'awaiting',
-                  inline: [],
-                  surfaces: [],
-                  files: [],
-                  notices: [],
-                  running: true,
-                  live: { kind: 'thinking' },
-                  ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
-                }}
-                renderEntry={renderEntry}
-                state={state}
-                items={items}
-              />
-            ) : null}
-          </TimelineRound>
-        ))}
-
-        {children}
-      </div>
-      {!pinned ? (
-        <button
-          type="button"
-          className="sess-new-content"
-          data-new={newContent || undefined}
-          aria-label={newContent ? '有新内容' : '滚动到底部'}
-          title={newContent ? '有新内容，回到底部' : '滚动到底部'}
-          onClick={() => {
-            setFollowing(true);
-            followBottom();
-            setNewContent(false);
+        <div
+          className="sess-column"
+          ref={contentRef}
+          onClickCapture={(event) => {
+            const target = event.target;
+            if (!(target instanceof Element)) return;
+            const toggle = target.closest('summary, button[aria-expanded]');
+            if (!toggle || toggle.getAttribute('aria-disabled') === 'true') return;
+            setFollowing(false);
+            programmaticTop.current = undefined;
+            rememberPosition();
           }}
         >
-          <ArrowDown size={15} aria-hidden />
-          {newContent ? <span>有新内容</span> : null}
-        </button>
-      ) : null}
+          {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
+          !state.session?.personalCompanion &&
+          items.length === 0 &&
+          !streamingItemIds.length ? (
+            <div className="sess-empty">
+              <h2>{draft ? '从这里开始' : '暂无可展示的记录'}</h2>
+              <p>{draft ? '输入消息或任务。' : '当前没有可见消息，可以继续发送。'}</p>
+            </div>
+          ) : null}
+          {!draft && ['idle', 'loading'].includes(state.status) && !items.length ? (
+            <p className="sess-muted" role="status">
+              正在读取会话记录…
+            </p>
+          ) : null}
+
+          {!draft
+            ? inheritedRounds.map((round) => (
+                <TimelineRound
+                  key={round.key}
+                  anchor={round.key}
+                  showPin={pinnedQuestion === round.key}
+                  head={
+                    round.head
+                      ? {
+                          text: round.head.text,
+                          actions: (
+                            <div className="sess-message-actions">
+                              <CopyButton text={round.head.text} label="复制消息" />
+                            </div>
+                          )
+                        }
+                      : undefined
+                  }
+                >
+                  {round.replies.map((message) => (
+                    <article className="sess-turn" key={message.index}>
+                      <AgentHeading />
+                      <AgentMessageItem text={message.text} />
+                      <div className="sess-turn-actions">
+                        <CopyButton text={message.text} label="复制回复" />
+                      </div>
+                    </article>
+                  ))}
+                </TimelineRound>
+              ))
+            : null}
+          {state.session?.forkOrigin && showForkOrigin && !draft ? (
+            <ForkOrigin origin={state.session.forkOrigin} onOpenSession={onOpenSession} />
+          ) : null}
+          {rounds.map((round, index) => (
+            <TimelineRound
+              key={round.key}
+              anchor={round.key}
+              showPin={pinnedQuestion === round.key}
+              head={
+                round.head
+                  ? {
+                      item: round.head,
+                      actions: userActions(round.head),
+                      undo: restoreButton(round.head)
+                    }
+                  : undefined
+              }
+            >
+              {round.entries.map(renderEntry)}
+              {awaitingReply && index === rounds.length - 1 ? (
+                <AgentTurn
+                  turn={{
+                    kind: 'turn',
+                    key: 'awaiting',
+                    inline: [],
+                    surfaces: [],
+                    files: [],
+                    notices: [],
+                    running: true,
+                    live: { kind: 'thinking' },
+                    ...(awaitingSince !== undefined ? { startedAt: awaitingSince } : {})
+                  }}
+                  renderEntry={renderEntry}
+                  state={state}
+                  items={items}
+                />
+              ) : null}
+            </TimelineRound>
+          ))}
+
+          {children}
+        </div>
+        {!pinned ? (
+          <button
+            type="button"
+            className="sess-new-content"
+            data-new={newContent || undefined}
+            aria-label={newContent ? '有新内容' : '滚动到底部'}
+            title={newContent ? '有新内容，回到底部' : '滚动到底部'}
+            onClick={() => {
+              setFollowing(true);
+              followBottom();
+              setNewContent(false);
+            }}
+          >
+            <ArrowDown size={15} aria-hidden />
+            {newContent ? <span>有新内容</span> : null}
+          </button>
+        ) : null}
+      </div>
     </div>
   );
 }

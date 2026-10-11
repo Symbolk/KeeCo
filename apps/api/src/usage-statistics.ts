@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
+import { billingPeriod, decimalToPicos, formatPicos } from '@keeco/usage';
 
 /**
  * Usage statistics over the usage ledger (native + preserved legacy_* columns
@@ -8,12 +9,9 @@ import type { Pool } from 'pg';
  * trend, and opt-in breakdown sections. Historical imported rows and live
  * keeco rows aggregate together — one ledger, no dual authority.
  *
- * Scope honesty: team filtering filters `legacy_team_id` (preserved verbatim);
- * keeco has no teams domain yet (identity-rbac-target-design D5), and the
- * legacy ledger's team_id is all-NULL, so team-scoped statistics are an
- * honest empty. `period=billing` uses cycle day 5 — the legacy tenant quota
- * row (billing_cycle_day=5) is not yet migrated into a keeco quota plan;
- * documented here as the single divergence until the quota domain lands.
+ * Uses the tenant's Shanghai billing cycle, current team hierarchy, original
+ * currency amounts and CNY settlement amounts. Pinned live FX takes precedence;
+ * imported history uses the legacy nearest-date exchange-rate selection.
  */
 
 const SECTIONS = new Set([
@@ -31,14 +29,15 @@ const SECTIONS = new Set([
   'by_api_key'
 ]);
 
-const BILLING_CYCLE_DAY = 5;
-
 interface Range {
   readonly from: Date;
   readonly to: Date;
 }
 
-function parseRange(request: FastifyRequest): {
+function parseRange(
+  request: FastifyRequest,
+  cycleDay: number
+): {
   range: Range;
   interval: string;
   billingPeriod?: unknown;
@@ -47,31 +46,22 @@ function parseRange(request: FastifyRequest): {
   const interval =
     query['interval'] === 'hour' || query['interval'] === 'month' ? query['interval'] : 'day';
   if (query['period'] === 'billing') {
-    const now = new Date();
-    let start: Date;
-    if (now.getUTCDate() >= BILLING_CYCLE_DAY) {
-      start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), BILLING_CYCLE_DAY));
-    } else {
-      start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, BILLING_CYCLE_DAY));
-    }
-    const end = new Date(
-      Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, BILLING_CYCLE_DAY)
-    );
+    const period = billingPeriod(new Date(), cycleDay);
     return {
-      range: { from: start, to: end },
+      range: { from: new Date(period.start), to: new Date(period.end) },
       interval: 'day',
       billingPeriod: {
-        cycleDay: BILLING_CYCLE_DAY,
-        key: `${start.toISOString().slice(0, 10)}_${end.toISOString().slice(0, 10)}`,
-        start: start.toISOString(),
-        end: end.toISOString()
+        cycleDay,
+        ...period
       }
     };
   }
   const month = query['month'];
   if (month && /^\d{4}-\d{2}$/.test(month)) {
-    const start = new Date(`${month}-01T00:00:00Z`);
-    const end = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 1));
+    const start = new Date(`${month}-01T00:00:00+08:00`);
+    const end = new Date(
+      Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5)), 1) - 8 * 3_600_000
+    );
     return { range: { from: start, to: end }, interval };
   }
   let from: Date | null = null;
@@ -93,10 +83,22 @@ function parseRange(request: FastifyRequest): {
 }
 
 function bucketExpression(interval: string): string {
-  if (interval === 'hour') return `to_char(date_trunc('hour', created_at), 'YYYY-MM-DD"-HH24"')`;
-  if (interval === 'month') return `to_char(date_trunc('month', created_at), 'YYYY-MM')`;
-  return `to_char(date_trunc('day', created_at), 'YYYY-MM-DD')`;
+  if (interval === 'hour')
+    return `to_char(date_trunc('hour', e.created_at AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM-DD"-HH24"')`;
+  if (interval === 'month')
+    return `to_char(date_trunc('month', e.created_at AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM')`;
+  return `to_char(date_trunc('day', e.created_at AT TIME ZONE 'Asia/Shanghai'), 'YYYY-MM-DD')`;
 }
+
+const ORIGINAL_COST = 'coalesce(e.cost_decimal,e.cost_micros::numeric/1000000)';
+const CNY_COST = `coalesce(reservation.actual_cost,CASE WHEN upper(coalesce(nullif(e.currency,''),'CNY'))='CNY' THEN ${ORIGINAL_COST} ELSE ${ORIGINAL_COST}*fx.rate END)`;
+const USAGE_FROM = `usage_events e
+  LEFT JOIN monthly_quota_reservations reservation ON reservation.tenant_id=e.tenant_id AND reservation.request_id=e.request_id AND reservation.state='settled'
+  LEFT JOIN LATERAL (SELECT rate FROM billing_currency_rates r
+    WHERE r.base_currency=upper(e.currency) AND r.quote_currency='CNY'
+    ORDER BY CASE WHEN r.rate_date<=(e.created_at AT TIME ZONE 'Asia/Shanghai')::date THEN 0 ELSE 1 END,
+      CASE WHEN r.rate_date<=(e.created_at AT TIME ZONE 'Asia/Shanghai')::date THEN r.rate_date END DESC NULLS LAST,
+      r.rate_date ASC LIMIT 1) fx ON upper(e.currency)<>'CNY'`;
 
 const TOTALS_SELECT = `
   count(*)::int AS request_count,
@@ -107,7 +109,9 @@ const TOTALS_SELECT = `
   coalesce(sum(e.legacy_implicit_cache_hit_tokens), 0)::float8 AS implicit_cache_hit_tokens,
   coalesce(sum(e.legacy_explicit_cache_read_tokens), 0)::float8 AS explicit_cache_read_tokens,
   coalesce(sum(e.legacy_explicit_cache_create_5m_tokens), 0)::float8 + coalesce(sum(e.legacy_explicit_cache_create_1h_tokens), 0)::float8 AS explicit_cache_create_tokens,
-  coalesce(sum(e.cost_micros), 0)::float8 AS cost_micros`;
+  round(coalesce(sum(${ORIGINAL_COST}),0),12)::text AS cost_decimal,
+  round(coalesce(sum(${CNY_COST}),0),12)::text AS settled_cost,
+  count(*) FILTER(WHERE ${ORIGINAL_COST} IS NOT NULL AND ${CNY_COST} IS NULL)::int AS unconverted_count`;
 
 interface TotalsRow {
   request_count: number;
@@ -118,11 +122,14 @@ interface TotalsRow {
   implicit_cache_hit_tokens: number;
   explicit_cache_read_tokens: number;
   explicit_cache_create_tokens: number;
-  cost_micros: number;
+  cost_decimal: string;
+  settled_cost: string;
+  unconverted_count: number;
 }
 
 function toTotals(row: TotalsRow, costByCurrency: unknown[]): Record<string, unknown> {
-  const costCents = Math.round(row.cost_micros / 10_000);
+  if (row.unconverted_count) throw new Error('Historical currency conversion unavailable');
+  const costCents = Number((decimalToPicos(row.settled_cost) + 5_000_000_000n) / 10_000_000_000n);
   return {
     requestCount: row.request_count,
     promptTokens: row.prompt_tokens,
@@ -138,7 +145,11 @@ function toTotals(row: TotalsRow, costByCurrency: unknown[]): Record<string, unk
   };
 }
 
-export function registerUsageStatisticsRoutes(app: FastifyInstance, pool: Pool): void {
+export function registerUsageStatisticsRoutes(
+  app: FastifyInstance,
+  pool: Pool,
+  authorize: (actor: { id: string; tenantId: string }, permission: string) => Promise<boolean>
+): void {
   const handler =
     (scope: 'tenant' | 'self') => async (request: FastifyRequest, reply: FastifyReply) => {
       const principal = request.sessionPrincipal;
@@ -147,6 +158,12 @@ export function registerUsageStatisticsRoutes(app: FastifyInstance, pool: Pool):
           error: { code: 'E100002', message: 'Authentication required', requestId: request.id }
         });
       }
+      if (
+        !(await authorize(principal.user, scope === 'self' ? 'usage.view_self' : 'usage.view_all'))
+      )
+        return reply
+          .code(403)
+          .send({ error: { code: 'forbidden', message: 'Usage permission required' } });
       const query = request.query as Record<string, string | undefined>;
       const wanted = new Set(
         (query['sections'] ?? 'totals')
@@ -155,9 +172,19 @@ export function registerUsageStatisticsRoutes(app: FastifyInstance, pool: Pool):
           .filter((s) => SECTIONS.has(s))
       );
       if (wanted.size === 0) wanted.add('totals');
-      const { range, interval, billingPeriod } = parseRange(request);
+      const quota = (
+        await pool.query('SELECT billing_cycle_day FROM tenant_quotas WHERE tenant_id=$1', [
+          principal.user.tenantId
+        ])
+      ).rows[0];
+      const { range, interval, billingPeriod } = parseRange(request, quota?.billing_cycle_day ?? 1);
 
-      const conditions: string[] = ['e.tenant_id = $1', 'e.created_at >= $2', 'e.created_at < $3'];
+      const conditions: string[] = [
+        'e.tenant_id = $1',
+        'e.created_at >= $2',
+        'e.created_at < $3',
+        'NOT coalesce(e.legacy_quota_exempt,false)'
+      ];
       const params: unknown[] = [
         principal.user.tenantId,
         range.from.toISOString(),
@@ -172,7 +199,10 @@ export function registerUsageStatisticsRoutes(app: FastifyInstance, pool: Pool):
       }
       if (query['teamId']) {
         params.push(query['teamId']);
-        conditions.push(`e.legacy_team_id = $${params.length}`);
+        conditions.push(`e.subject_user_id IN (SELECT tm.user_id FROM team_members tm WHERE tm.team_id IN (
+          WITH RECURSIVE team_tree AS (SELECT id FROM teams WHERE id=$${params.length} AND tenant_id=$1 AND NOT deleted
+            UNION SELECT child.id FROM teams child JOIN team_tree parent ON child.parent_team_id=parent.id
+            WHERE child.tenant_id=$1 AND NOT child.deleted) SELECT id FROM team_tree))`);
       }
       const where = conditions.join(' AND ');
 
@@ -186,7 +216,7 @@ export function registerUsageStatisticsRoutes(app: FastifyInstance, pool: Pool):
 
       if (wanted.has('totals')) {
         const totals = await pool.query<TotalsRow & { currency: string | null }>(
-          `SELECT ${TOTALS_SELECT}, currency FROM usage_events e WHERE ${where} GROUP BY e.currency`,
+          `SELECT ${TOTALS_SELECT}, e.currency FROM ${USAGE_FROM} WHERE ${where} GROUP BY e.currency`,
           params
         );
         const merged = totals.rows.reduce(
@@ -202,7 +232,13 @@ export function registerUsageStatisticsRoutes(app: FastifyInstance, pool: Pool):
               acc.explicit_cache_read_tokens + row.explicit_cache_read_tokens,
             explicit_cache_create_tokens:
               acc.explicit_cache_create_tokens + row.explicit_cache_create_tokens,
-            cost_micros: acc.cost_micros + row.cost_micros
+            cost_decimal: formatPicos(
+              decimalToPicos(acc.cost_decimal) + decimalToPicos(row.cost_decimal)
+            ),
+            settled_cost: formatPicos(
+              decimalToPicos(acc.settled_cost) + decimalToPicos(row.settled_cost)
+            ),
+            unconverted_count: acc.unconverted_count + row.unconverted_count
           }),
           {
             request_count: 0,
@@ -213,13 +249,17 @@ export function registerUsageStatisticsRoutes(app: FastifyInstance, pool: Pool):
             implicit_cache_hit_tokens: 0,
             explicit_cache_read_tokens: 0,
             explicit_cache_create_tokens: 0,
-            cost_micros: 0
+            cost_decimal: '0',
+            settled_cost: '0',
+            unconverted_count: 0
           }
         );
         const costByCurrency = totals.rows
           .filter((row) => row.currency)
           .map((row) => {
-            const cents = Math.round(row.cost_micros / 10_000);
+            const cents = Number(
+              (decimalToPicos(row.cost_decimal) + 5_000_000_000n) / 10_000_000_000n
+            );
             return { currency: row.currency, cost: cents / 100, costCents: cents };
           });
         response['totals'] = toTotals(merged, costByCurrency);
@@ -234,7 +274,7 @@ export function registerUsageStatisticsRoutes(app: FastifyInstance, pool: Pool):
                 count(DISTINCT e.subject_user_id)::int AS active_user_count,
                 percentile_cont(0.5) WITHIN GROUP (ORDER BY e.legacy_latency_ms)::int AS latency_p50_ms,
                 percentile_cont(0.95) WITHIN GROUP (ORDER BY e.legacy_latency_ms)::int AS latency_p95_ms
-           FROM usage_events e
+           FROM ${USAGE_FROM}
           WHERE ${where}
           GROUP BY 1
           ORDER BY 1`,
@@ -260,7 +300,7 @@ export function registerUsageStatisticsRoutes(app: FastifyInstance, pool: Pool):
         if (!wanted.has(section)) return;
         const rows = await pool.query(
           `SELECT e.${column} AS id, coalesce(${labelColumn}, e.${column}) AS label, ${TOTALS_SELECT}
-           FROM usage_events e ${labelJoin}
+           FROM ${USAGE_FROM} ${labelJoin}
           WHERE ${where} AND e.${column} IS NOT NULL
           GROUP BY e.${column}, coalesce(${labelColumn}, e.${column})
           ORDER BY total_tokens DESC
@@ -280,7 +320,7 @@ export function registerUsageStatisticsRoutes(app: FastifyInstance, pool: Pool):
       );
       await breakdown(
         'by_model',
-        'model_catalog_id',
+        'model_id',
         'LEFT JOIN models m ON m.id = e.model_catalog_id',
         `m.display_name`
       );

@@ -285,9 +285,16 @@ describePg('knowledge repository (PostgreSQL)', () => {
   it('lists workflow usage through KnowledgeRetrieve input literals', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const pool = createPool(fileConfig.database, () => {});
-    cleanup.push(() => pool.end());
-    await migrate(pool, resolve('migrations'), fileConfig.database.schema);
+    const schema = `knowledge_usage_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...fileConfig.database, schema }, () => {});
+    cleanup.push(async () => {
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+      }
+    });
+    await migrate(pool, resolve('migrations'), schema);
     const repository = new PgKnowledgeRepository(pool);
     const tenant = newTenant();
     const base = await repository.create(tenant, {

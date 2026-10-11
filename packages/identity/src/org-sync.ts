@@ -1,7 +1,7 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { Pool } from 'pg';
-import { hashPassword } from './password.js';
+import { hashPassword, newSessionToken } from './password.js';
 
 export interface OrgSnapshot {
   externalOrgId: string;
@@ -256,7 +256,6 @@ export class OrgSyncService {
             : input.targetTeamId || null
         ]);
       const desired = new Set<string>();
-      const unusablePassword = await hashPassword(randomUUID() + randomUUID());
       for (const user of snapshot.users) {
         const email = user.email.trim().toLowerCase();
         const mapped = (
@@ -277,7 +276,7 @@ export class OrgSyncService {
           account = { id: newEntityId() };
           await client.query(
             `INSERT INTO identity_users (id,tenant_id,email,display_name,status,roles,password_hash,created_at,updated_at) VALUES ($1,$2,$3,$4,'active','["member"]',$5,now(),now())`,
-            [account.id, input.tenantId, email, user.name, unusablePassword]
+            [account.id, input.tenantId, email, user.name, await hashPassword(newSessionToken())]
           );
           await client.query(
             "INSERT INTO identity_user_roles (user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='member'",
@@ -359,7 +358,11 @@ export class OrgSyncService {
 
   private validate(snapshot: OrgSnapshot) {
     if (
+      !snapshot ||
+      typeof snapshot.externalOrgId !== 'string' ||
       !snapshot.externalOrgId ||
+      !Array.isArray(snapshot.departments) ||
+      !Array.isArray(snapshot.users) ||
       snapshot.departments.length > 1000 ||
       snapshot.users.length > 10000
     )
@@ -370,8 +373,18 @@ export class OrgSyncService {
     if (ids.size !== snapshot.departments.length)
       throw new OrgSyncError('invalid_snapshot', 'Duplicate department');
     for (const department of snapshot.departments) {
-      if (!department.id || !department.name.trim())
+      if (
+        typeof department.id !== 'string' ||
+        !department.id ||
+        typeof department.name !== 'string' ||
+        !department.name.trim()
+      )
         throw new OrgSyncError('invalid_snapshot', 'Invalid department');
+      if (
+        department.parentId !== null &&
+        (typeof department.parentId !== 'string' || !ids.has(department.parentId))
+      )
+        throw new OrgSyncError('invalid_snapshot', 'Department parent outside snapshot');
       const seen = new Set<string>([department.id]);
       let parent = department.parentId;
       while (parent && ids.has(parent)) {
@@ -381,13 +394,16 @@ export class OrgSyncService {
       }
     }
     for (const user of snapshot.users) {
-      const email = user.email.trim().toLowerCase();
+      const email = typeof user.email === 'string' ? user.email.trim().toLowerCase() : '';
       if (
+        typeof user.id !== 'string' ||
         !user.id ||
+        typeof user.name !== 'string' ||
         !user.name.trim() ||
         !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
         users.has(user.id) ||
         emails.has(email) ||
+        !Array.isArray(user.departmentIds) ||
         user.departmentIds.some((id) => !ids.has(id))
       )
         throw new OrgSyncError(

@@ -1,5 +1,5 @@
+import { readResourceIdentity, type AccountAuthentication } from '@keeco/identity';
 import type { Pool } from 'pg';
-import { readPersonalCompanion } from '@keeco/session';
 import {
   CoreMemory,
   memoryMaterialDigest,
@@ -40,9 +40,10 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     );
     const scope = candidates.length === 1 ? candidates[0]! : null;
     if (!scope) throw new Error('memory_write_destination_denied');
-    if (input.intent === 'preference' && (!scope.automatic || input.forget))
-      throw new Error('automatic_preference_write_denied');
-    const actor = { user: { id: request.userId, tenantId: request.tenantId } };
+    if (!scope.enabled && !input.forget) throw new Error('memory_document_disabled');
+    if (input.intent === 'preference' && input.forget)
+      throw new Error('explicit_forget_required');
+    const actor = await this.actorFor(request);
     const target = { kind: scope.kind, id: scope.id };
     if (input.forget) {
       return this.core.forget(actor, { scope: target, commandId }, request.sessionId ? { sessionId: request.sessionId } : {});
@@ -77,9 +78,6 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     ).rows[0];
     if (!run) return { scopes: [] };
     const { actor, scopes } = await this.destination(request);
-    const companion = request.sessionId
-      ? await readPersonalCompanion(this.pool, request, request.sessionId)
-      : null;
     const result: MemoryWritePolicy['scopes'][number][] = [];
     for (const scope of scopes) {
       if (!scope.writable || (scope.kind === 'agent' && scope.id !== run.agent_id)) continue;
@@ -87,20 +85,36 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
       result.push({
         kind: scope.kind,
         id: scope.id,
-        enabled: document.enabled,
-        automatic:
-          scope.kind === 'personal' &&
-          Boolean(request.sessionId) &&
-          document.enabled &&
-          (!companion || companion.autoRemember)
+        enabled: document.enabled
       });
     }
     return { scopes: result };
   }
 
+  private async actorFor(request: ResourceMemoryRequest): Promise<ScopedMemoryActor> {
+    if (request.runId && !request.delegated) {
+      const row = (await this.pool.query<{ proof: AccountAuthentication | null }>(
+        `SELECT input#>'{principal,accountAuthentication}' AS proof FROM agent_runs
+         WHERE id=$1 AND tenant_id=$2 AND input#>>'{principal,subject,id}'=$3
+           AND input#>>'{principal,subject,kind}'='user'
+           AND input#>>'{principal,source}' IN ('http-session','ws-session')
+           AND input#>>'{principal,delegatedBy}' IS NULL AND input->>'context' IS NULL
+           AND input->'principal'=binding->'principal'
+           AND session_id IS NOT DISTINCT FROM $4::text AND status='running'`,
+        [request.runId, request.tenantId, request.userId, request.sessionId]
+      )).rows[0];
+      if (row?.proof) {
+        const source = { account: row.proof, user: { id: request.userId, tenantId: request.tenantId } };
+        if (!(await readResourceIdentity(this.pool, source))) throw new Error('memory_destination_denied');
+        return source;
+      }
+    }
+    return { user: { id: request.userId, tenantId: request.tenantId } };
+  }
+
   private async destination(request: ResourceMemoryRequest) {
     request.signal?.throwIfAborted();
-    const actor = { user: { id: request.userId, tenantId: request.tenantId } };
+    const actor = await this.actorFor(request);
     const scopes = await this.core.scopes(actor);
     let privateTask = false;
     let teamAudience = true;
@@ -126,7 +140,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
         session.owner_type === 'human' &&
         session.owner_id === request.userId &&
         members.every((m) => m.principal_type === 'human' && m.principal_id === request.userId);
-      privateTask = session.kind === 'personal' && ownerOnlyTask;
+      privateTask = ownerOnlyTask;
       if (ownerOnlyTask && !request.delegated) {
         projectId =
           (
@@ -157,8 +171,7 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
           `SELECT binding#>>'{agent,agentId}' AS agent_id,
          (input#>>'{principal,source}' IN ('http-session','ws-session')
           AND input#>>'{principal,delegatedBy}' IS NULL AND input->>'context' IS NULL
-          AND session_id IS NULL AND EXISTS(SELECT 1 FROM identity_tenants t WHERE t.id=agent_runs.tenant_id AND t.kind='personal')
-          AND NOT EXISTS(SELECT 1 FROM identity_users other WHERE other.tenant_id=agent_runs.tenant_id AND other.id<>$3)) AS private_task
+          AND session_id IS NULL) AS private_task
          FROM agent_runs WHERE id=$1 AND tenant_id=$2
          AND input#>>'{principal,subject,id}'=$3 AND status='running'`,
           [request.runId, request.tenantId, request.userId]

@@ -367,6 +367,7 @@ export function orderedItems(state: SessionViewState): SessionItemView[] {
   return state.itemOrder
     .map((id) => state.items[id])
     .filter((item): item is SessionItemView => Boolean(item))
+    .filter((item) => (item.payload as { origin?: string } | null)?.origin !== 'companion-greeting')
     .filter((item) => {
       if (item.kind !== 'user_message') return true;
       const payload = item.payload as {

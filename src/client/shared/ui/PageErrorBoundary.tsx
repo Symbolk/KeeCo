@@ -15,6 +15,10 @@ interface PageErrorBoundaryState {
   retryKey: number;
 }
 
+export function isPageModuleLoadError(error: Error): boolean {
+  return /Failed to fetch dynamically imported module|Importing a module script failed|Loading (?:CSS )?chunk .+ failed|error loading dynamically imported module/i.test(error.message);
+}
+
 /**
  * Page-level error boundary that keeps the surrounding shell (sidebar,
  * header) intact when a page component throws during render.
@@ -39,6 +43,13 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
   }
 
   private handleRetry = () => {
+    // React.lazy caches rejected imports. Remounting the same lazy component
+    // cannot recover after a deployment removes its chunk. Reload only on the
+    // user's explicit action so an unrelated render error cannot lose drafts.
+    if (this.state.error && isPageModuleLoadError(this.state.error)) {
+      window.location.reload();
+      return;
+    }
     this.setState((current) => ({ error: null, retryKey: current.retryKey + 1 }));
   };
 
@@ -71,7 +82,7 @@ export class PageErrorBoundary extends Component<PageErrorBoundaryProps, PageErr
           subTitle={subtitle}
           extra={
             <Button type="primary" icon={<RefreshCw size={14} />} onClick={this.handleRetry}>
-              重试
+              {isPageModuleLoadError(error) ? '重新加载页面' : '重试'}
             </Button>
           }
         />

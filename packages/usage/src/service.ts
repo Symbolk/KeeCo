@@ -1,4 +1,6 @@
-import { computeCostMicros } from './pricing.js';
+import { computeCostPicos, parsePriceToPicos } from './pricing.js';
+import { formatPicos, picosToMicros } from './money.js';
+import { MonthlyBudgetError, type MonthlyBudgetService } from './monthly-budget.js';
 import type { UsageStore } from './port.js';
 import type { UsageEventInput } from './types.js';
 
@@ -12,6 +14,7 @@ export interface UsagePricingResolver {
     tenantId: string;
     modelCatalogId: string | null;
     modelId: string;
+    providerId?: string | null;
   }): Promise<Record<string, unknown> | null>;
 }
 
@@ -29,7 +32,9 @@ export interface UsageRecordOutcome {
  * wrappers around one are plain objects — no nominal subclassing.
  */
 export interface UsageRecorder {
-  record(input: Omit<UsageEventInput, 'costMicros' | 'currency'>): Promise<UsageRecordOutcome>;
+  record(
+    input: Omit<UsageEventInput, 'costMicros' | 'costDecimal' | 'currency'>
+  ): Promise<UsageRecordOutcome>;
 }
 
 /**
@@ -48,30 +53,85 @@ const microsAsNumber = (micros: bigint): number | null =>
 export class UsageMeter implements UsageRecorder {
   constructor(
     private readonly store: UsageStore,
-    private readonly pricing: UsagePricingResolver | null = null
+    private readonly pricing: UsagePricingResolver | null = null,
+    private readonly monthly: MonthlyBudgetService | null = null
   ) {}
 
+  /** Authorize the estimated legacy monthly charge before any upstream send. */
+  async reserve(input: {
+    tenantId: string;
+    subjectUserId: string | null;
+    requestId: string;
+    modelCatalogId: string;
+    pricing: Record<string, unknown> | null;
+    estimatedTokens: number | null;
+  }): Promise<void> {
+    if (!this.monthly || !(await this.monthly.isManaged(input.tenantId))) return;
+    if (!input.subjectUserId) throw new MonthlyBudgetError('billing_subject_unavailable', 403);
+    if (input.estimatedTokens === null)
+      throw new MonthlyBudgetError('billing_media_price_unavailable', 503);
+    if (!Number.isSafeInteger(input.estimatedTokens) || input.estimatedTokens < 0)
+      throw new MonthlyBudgetError('invalid_billing_estimate', 400);
+    const price = computeCostPicos(input.pricing, {
+      promptTokens: 0,
+      completionTokens: 0,
+      totalTokens: 0
+    });
+    if (!price) throw new MonthlyBudgetError('billing_price_unavailable', 503);
+    const inputRate = parsePriceToPicos(input.pricing?.inputPer1k) ?? 0n;
+    const outputRate = parsePriceToPicos(input.pricing?.outputPer1k) ?? 0n;
+    await this.monthly.reserve({
+      tenantId: input.tenantId,
+      userId: input.subjectUserId,
+      requestId: input.requestId,
+      currency: price.currency,
+      estimatedTokens: BigInt(input.estimatedTokens),
+      estimatedCost: formatPicos(
+        ((inputRate > outputRate ? inputRate : outputRate) * BigInt(input.estimatedTokens) + 500n) /
+          1000n
+      ),
+      pricingSnapshot: input.pricing!,
+      modelCatalogId: input.modelCatalogId
+    });
+  }
+
   async record(
-    input: Omit<UsageEventInput, 'costMicros' | 'currency'>
+    input: Omit<UsageEventInput, 'costMicros' | 'costDecimal' | 'currency'>
   ): Promise<UsageRecordOutcome> {
-    const pricing = this.pricing
-      ? await this.pricing.pricingFor({
-          tenantId: input.tenantId,
-          modelCatalogId: input.modelCatalogId ?? null,
-          modelId: input.modelId
-        })
-      : null;
+    const pinned = await this.monthly?.pricingForReceipt(
+      input.tenantId,
+      input.requestId,
+      input.modelCatalogId ?? null
+    );
+    const pricing =
+      pinned ??
+      (this.pricing
+        ? await this.pricing.pricingFor({
+            tenantId: input.tenantId,
+            modelCatalogId: input.modelCatalogId ?? null,
+            modelId: input.modelId,
+            providerId: input.providerId ?? null
+          })
+        : null);
     // An absent provider usage report is not evidence of a free operation.
     const cost =
-      input.errorCode === 'usage_unavailable' ? null : computeCostMicros(pricing, input.usage);
+      input.errorCode === 'usage_unavailable'
+        ? null
+        : computeCostPicos(pricing, input.usage, {
+            protocol: input.protocol,
+            ...(typeof pricing?.providerKey === 'string'
+              ? { providerKey: pricing.providerKey }
+              : {})
+          });
     const settled = await this.store.record({
       ...input,
-      costMicros: cost?.micros ?? null,
+      costMicros: cost ? picosToMicros(cost.picos) : null,
+      costDecimal: cost ? formatPicos(cost.picos) : null,
       currency: cost?.currency ?? null
     });
     return {
       outcome: settled.outcome,
-      costMicros: cost ? microsAsNumber(cost.micros) : null,
+      costMicros: cost ? microsAsNumber(picosToMicros(cost.picos)) : null,
       currency: cost?.currency ?? null
     };
   }

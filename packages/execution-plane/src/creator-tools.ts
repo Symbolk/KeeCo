@@ -11,7 +11,12 @@ import {
 } from '@keeco/creator-runtime';
 import type { NativeAgentToolContribution } from './native-agent-tools.js';
 
-function modelPin({ plugin, version, digest, configDigest }: CreatorPin) {
+function modelPin({
+  plugin,
+  version,
+  digest,
+  configDigest
+}: Pick<CreatorPin, 'plugin' | 'version' | 'digest' | 'configDigest'>) {
   return { plugin, version, digest, configDigest };
 }
 
@@ -20,8 +25,83 @@ export function creatorModelPins(pins: Record<string, CreatorPin>) {
   return Object.fromEntries(Object.entries(pins).map(([key, pin]) => [key, modelPin(pin)]));
 }
 
-function modelJob(job: CreatorJob) {
-  return { ...job, pins: creatorModelPins(job.pins) };
+export function creatorModelJob(job: CreatorJob) {
+  return {
+    ...job,
+    pins: creatorModelPins(job.pins),
+    optimizationPins: Object.fromEntries(
+      Object.entries(job.optimizationPins ?? {}).map(([kind, pin]) => [kind, modelPin(pin)])
+    ),
+    // Compiled snapshots duplicate instructions, schemas and dependency
+    // archives in every tool reply. Keep authoring content and real test
+    // evidence; immutable executable details stay in the host's store.
+    artifacts: job.artifacts.map(
+      ({ candidate, draft: { authoring: _authoring, ...draft }, ...artifact }) => ({
+        ...artifact,
+        draft,
+        ...(candidate ? { candidate: { id: candidate.id, digest: candidate.digest } } : {})
+      })
+    )
+  };
+}
+
+/** Apply the same host/model boundary when replaying older saved tool receipts. */
+export function creatorModelReceipt(tool: string, receipt: unknown): unknown {
+  if (!/^(agent|skill)_(creator|optimizer)_/.test(tool)) return receipt;
+  const record = (value: unknown): value is Record<string, unknown> =>
+    value !== null && typeof value === 'object' && !Array.isArray(value);
+  const project = (value: unknown): unknown => {
+    if (
+      !record(value) ||
+      !record(value.pins) ||
+      !Array.isArray(value.artifacts) ||
+      !value.artifacts.every((artifact) => record(artifact) && record(artifact.draft))
+    )
+      return value;
+    const job = creatorModelJob(value as unknown as CreatorJob);
+    if (
+      !/^(agent|skill)_creator_(create|revise|test|prepare_publication|record_requirements)$/.test(
+        tool
+      )
+    )
+      return job;
+    // Mutation receipts identify the saved revision. Full editable content is
+    // available through read, rather than copied after every state transition.
+    const { input: _input, ...status } = job;
+    return {
+      ...status,
+      ...(!job.artifacts.length ? { input: job.input } : {}),
+      contentReadTool: tool.replace(
+        /_(create|revise|test|prepare_publication|record_requirements)$/,
+        '_read'
+      ),
+      artifacts: job.artifacts.map(
+        ({ content: _content, examples: _examples, evidence, ...artifact }) => ({
+          ...artifact,
+          ...(evidence
+            ? {
+                evidence: tool.endsWith('_test')
+                  ? evidence
+                  : {
+                      id: evidence.id,
+                      passed: evidence.passed,
+                      candidateDigest: evidence.candidateDigest,
+                      executionId: evidence.executionId
+                    }
+              }
+            : {})
+        })
+      )
+    };
+  };
+  if (!record(receipt)) return receipt;
+  // Native tool receipts may wrap their returned value; preserve both forms.
+  if (record(receipt.value)) return { ...receipt, value: creatorModelReceipt(tool, receipt.value) };
+  return {
+    ...receipt,
+    ...('creation' in receipt ? { creation: project(receipt.creation) } : {}),
+    ...(Array.isArray(receipt.creations) ? { creations: receipt.creations.map(project) } : {})
+  };
 }
 
 export interface CreatorMcpOptions {
@@ -156,7 +236,7 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
       async run(actor, input) {
         await ownJob(actor, String(input['jobId']));
         return {
-          creation: modelJob(
+          creation: creatorModelJob(
             await options
               .service()
               .recordRequirements(
@@ -239,12 +319,13 @@ export function creatorMcpTools(options: CreatorMcpOptions, commandName: string)
     ...tool,
     async run(...args) {
       const result = await tool.run(...args);
-      if (result['creation']) result['creation'] = modelJob(result['creation'] as CreatorJob);
+      if (result['creation'])
+        result['creation'] = creatorModelJob(result['creation'] as CreatorJob);
       if (result['creations'])
-        result['creations'] = (result['creations'] as CreatorJob[]).map(modelJob);
+        result['creations'] = (result['creations'] as CreatorJob[]).map(creatorModelJob);
       const command = result['command'] as { pin: CreatorPin } | undefined;
       if (command) result['command'] = { ...command, pin: modelPin(command.pin) };
-      return result;
+      return creatorModelReceipt(tool.name, result) as Record<string, unknown>;
     }
   }));
 }

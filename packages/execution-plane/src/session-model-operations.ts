@@ -37,7 +37,7 @@ export function createSessionMediaOperations(
     const principal = run.input.principal;
     if (!principal || principal.subject.kind !== 'user')
       throw new Error('model_operation_user_required');
-    const actor = { tenantId: principal.tenantId, userId: principal.subject.id };
+    const actor = { tenantId: principal.tenantId, userId: principal.subject.id, ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}) };
     if (input.parameters['stream'] === true) throw new Error('model_tool_requires_settled_output');
     const multipart = [
       'openai.images.edits',

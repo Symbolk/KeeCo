@@ -97,13 +97,13 @@ export function ArtifactCard({
             title: name
           })
             .then(() => {
-              setMarkState('已加入拾萃');
+              setMarkState('已添加到收藏夹');
               notifyHighlightsChanged();
             })
             .catch(() => setMarkState('标记失败，请重试'));
         }}
       >
-        {markState || '加入拾萃'}
+        {markState || '添加到收藏夹'}
       </button>
     </div>
   );

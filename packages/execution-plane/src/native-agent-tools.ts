@@ -12,8 +12,11 @@ import type {
   SessionTitles
 } from '@keeco/session';
 import { sessionA2uiToolGuidance } from '@keeco/session';
+import { companionPromptJsonl } from './companion-prompt.js';
 
 export interface NativeSessionCapabilities {
+  automations?: ReturnType<typeof import('./session-automation-tools.js').createSessionAutomationTools>;
+  continuation?: ReturnType<typeof import('./session-continuation-tools.js').createSessionContinuationTools>;
   media?: ReturnType<typeof import('./session-model-operations.js').createSessionMediaOperations>;
   embeddings?: (
     run: RunRecord,
@@ -158,6 +161,48 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
     };
   };
   return [
+    {
+      id: 'session.prompt',
+      sideEffect: 'idempotent',
+      description:
+        'Offer one purposeful question as an interactive GenUI card. Learn something that will concretely improve future assistance: work or creative direction, a current goal, an interest the user wants to pursue, or habits and preferences affecting collaboration. Before asking, consider how the answer changes a future task, depth, format or pace. Do not collect generic personal facts or hobby lists merely to fill a profile. With little context, start from what the user is working on or wants to move forward. Life interests are valid agent-use scenarios too. Use proactively, including a first greeting. Generate one question and 2–5 concise contextual options; free text and skip are automatic. Do not ask known or declined questions, request unnecessary sensitive data, or issue successive cards after every answer. Publishing does not save memory; only the user response can inform later memory judgment. After success, speak naturally without announcing card creation or repeating the question.',
+      schema: z.strictObject({
+        question: z.string().trim().min(3).max(160),
+        choices: z.array(z.string().trim().min(1).max(40)).min(2).max(5)
+      }),
+      async run(input, run, _signal, dispatch) {
+        const ctx = context(run, dispatch);
+        const result = await ctx.owners.surfaces.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+          // This surface is the projection of the trusted host's UUID v7 call.
+          surfaceId: ctx.callId,
+          sourceCallId: ctx.callId,
+          rendererKey: 'companion.prompt',
+          components: [{ component: 'a2ui', jsonl: companionPromptJsonl(input['question'] as string, input['choices'] as string[]) }],
+          actions: [{ actionKey: 'session.input', label: '回应', ttlMs: 900_000 }]
+        });
+        if (result.outcome === 'refused') throw new Error(result.message);
+        return { surfaceId: result.surface.surfaceId, question: input['question'], published: true, replyGuidance: 'The user can already see your question. For an opening greeting, your final reply should simply greet them, without announcing the card, waiting for an answer, or explaining what to click. For a follow-up, continue the topic in one short sentence. Do not repeat the question.' };
+      }
+    },
+    {
+      id: 'session.continuation',
+      description:
+        'In the personal companion conversation, find relevant existing conversations by title and prepare a new-conversation link. Use only when the current topic would benefit from continuing a concrete task elsewhere, or the user requests it; not for every chat or greeting. Supply a short title search phrase and a concise self-contained task summary (aim for 150–250 Chinese characters), carrying the confirmed goal, blocker, constraints and next step, not a transcript or full prior answer. Return at most one useful recommendation naturally in your reply using the exact returned href. This only prepares a draft link, never creates a conversation or sends a message. Do not claim work has started. Shared destinations do not carry the summary; tell the user if recommending one.',
+      schema: z.strictObject({
+        query: z.string().trim().min(1).max(120),
+        summary: z.string().trim().min(1).max(2000)
+      }),
+      async run(input, run, _signal, dispatch) {
+        const ctx = context(run, dispatch);
+        if (!ctx.owners.continuation) throw new Error('session_continuation_unavailable');
+        return ctx.owners.continuation({
+          actor: { tenantId: ctx.scope.tenantId, userId: ctx.actor.id },
+          sessionId: ctx.sessionId,
+          query: input['query'] as string,
+          summary: input['summary'] as string
+        });
+      }
+    },
     {
       id: 'session.model.media',
       sideEffect: 'external-unknown',
@@ -904,7 +949,7 @@ export class NativeAgentTools implements ExecutionTarget {
       {
         id: 'agent.finish',
         description:
-          'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer in summary. Use completed for finished work (including ordinary answers), or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status.',
+          'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. For ordinary chat, summary is the natural conversational reply. If you already gave that reply, reuse it without expansion; preserve the user\'s requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work (including ordinary answers), or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status.',
         schema: z.strictObject({
           status: z.enum(['completed', 'blocked']),
           summary: z.string().min(1),

@@ -10,7 +10,8 @@ import {
   PgIdentityStore,
   hashPassword,
   isPbkdf2Record,
-  migrateLegacyIdentity
+  migrateLegacyIdentity,
+  restoreLegacyPasswordHashes
 } from '@keeco/identity';
 import type { Pool } from 'pg';
 
@@ -250,5 +251,17 @@ run('legacy identity migration (PostgreSQL)', () => {
     expect(again.alreadyMapped).toBe(7);
     const after = await pool.query('SELECT count(*)::int AS c FROM identity_users');
     expect(after.rows[0]!.c).toBe(5);
+
+    // The importer creates a real PBKDF2 placeholder. The repair must restore
+    // exactly that placeholder, not mistake it for a user-upgraded password.
+    const repair = await restoreLegacyPasswordHashes(pool, {sourceSchema: FIXTURE_SCHEMA, apply: true});
+    expect(repair.restored).toBe(1);
+    const restored = await pool.query<{password_hash:string}>("SELECT password_hash FROM identity_users WHERE email='bob@example.com'");
+    expect(restored.rows[0]!.password_hash).toBe('b044acc111d1' + '0'.repeat(52));
+    const userPassword = await hashPassword('User-changed-password-123');
+    await pool.query("UPDATE identity_users SET password_hash=$1 WHERE email='bob@example.com'", [userPassword]);
+    const protect = await restoreLegacyPasswordHashes(pool, {sourceSchema: FIXTURE_SCHEMA, apply: true});
+    expect(protect.restored).toBe(0);
+    expect(protect.alreadyUpgraded).toBe(1);
   }, 120_000);
 });

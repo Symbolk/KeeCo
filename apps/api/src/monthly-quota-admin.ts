@@ -1,0 +1,430 @@
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
+import type { Pool, PoolClient, QueryResultRow } from 'pg';
+import { newEntityId } from '@keeco/ids';
+import {
+  billingPeriod,
+  decimalToPicos,
+  formatPicos,
+  MonthlyBudgetError,
+  MonthlyBudgetService
+} from '@keeco/usage';
+import type { AdminRouteOptions } from './admin-surfaces.js';
+
+type Actor = { tenantId: string; userId: string };
+const fail = () => {
+  throw new MonthlyBudgetError('invalid_quota', 400);
+};
+const integer = (value: unknown): number => {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) return fail();
+  return value;
+};
+const safe = (value: string | number | bigint): number => {
+  const number = Number(value);
+  if (!Number.isSafeInteger(number)) throw new MonthlyBudgetError('billing_display_overflow', 503);
+  return number;
+};
+const cents = (value: string) => safe((decimalToPicos(value) + 5_000_000_000n) / 10_000_000_000n);
+const amount = (
+  body: Record<string, unknown>,
+  yuan: string,
+  cent: string,
+  fallback: string
+): string => {
+  try {
+    const exact = body[yuan] === undefined ? undefined : decimalToPicos(String(body[yuan]));
+    const legacy =
+      body[cent] === undefined ? undefined : BigInt(integer(body[cent])) * 10_000_000_000n;
+    if (
+      (exact !== undefined && exact < 0n) ||
+      (exact !== undefined &&
+        legacy !== undefined &&
+        cents(formatPicos(exact)) !== Number(body[cent]))
+    )
+      return fail();
+    return formatPicos(exact ?? legacy ?? decimalToPicos(fallback));
+  } catch {
+    return fail();
+  }
+};
+const policyView = (r: QueryResultRow) => ({
+  id: r.id,
+  tenantId: r.tenant_id,
+  subjectType: r.subject_type,
+  subjectId: r.subject_id,
+  tokenLimit: safe(r.token_limit),
+  costLimitYuan: Number(r.cost_limit),
+  costLimitCents: cents(r.cost_limit),
+  costLimit: r.cost_limit,
+  warningThresholds: r.warning_thresholds,
+  overagePolicy: r.overage_policy,
+  temporaryAllowanceTokens: safe(r.temporary_allowance_tokens),
+  temporaryAllowanceCostYuan: Number(r.temporary_allowance_cost),
+  temporaryAllowanceCostCents: cents(r.temporary_allowance_cost),
+  status: r.status,
+  updatedBy: r.updated_by,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at
+});
+const tenantView = (r: QueryResultRow) => ({
+  id: r.tenant_id,
+  tenantId: r.tenant_id,
+  maxUsers: r.max_users,
+  maxInstances: r.max_instances,
+  maxRunningInstances: r.max_running_instances,
+  billingCycleDay: r.billing_cycle_day,
+  monthlyTokenLimit: safe(r.monthly_token_limit),
+  monthlyCostLimitCents: cents(r.monthly_cost_limit),
+  memberMonthlyTokenLimit: safe(r.member_monthly_token_limit),
+  memberMonthlyCostLimitCents: cents(r.member_monthly_cost_limit),
+  createdAt: r.created_at,
+  updatedAt: r.updated_at
+});
+async function transaction<T>(pool: Pool, actor: Actor, work: (client: PoolClient) => Promise<T>) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query("SELECT pg_advisory_xact_lock(hashtext('monthly-budget'),hashtext($1))", [
+      actor.tenantId
+    ]);
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+async function audit(
+  client: PoolClient,
+  actor: Actor,
+  action: string,
+  resource: string,
+  payload: unknown
+) {
+  await client.query(
+    `INSERT INTO identity_audit_log(id,tenant_id,actor_user_id,action,resource_type,resource_id,payload,created_at)
+    VALUES ($1,$2,$3,$4,'monthly_quota',$5,$6,now())`,
+    [newEntityId(), actor.tenantId, actor.userId, action, resource, JSON.stringify(payload)]
+  );
+}
+async function subject(client: PoolClient, actor: Actor, body: Record<string, unknown>) {
+  const type = body.subjectType;
+  const id = type === 'tenant' && !body.subjectId ? actor.tenantId : String(body.subjectId ?? '');
+  const query =
+    type === 'tenant'
+      ? 'SELECT id FROM identity_tenants WHERE id=$1 AND id=$2'
+      : type === 'user'
+        ? "SELECT id FROM identity_users WHERE id=$1 AND tenant_id=$2 AND status='active'"
+        : type === 'team'
+          ? "SELECT id FROM teams WHERE id=$1 AND tenant_id=$2 AND NOT deleted AND status='active'"
+          : null;
+  if (!query || !(await client.query(query, [id, actor.tenantId])).rowCount)
+    throw new MonthlyBudgetError('quota_subject_unavailable', 404);
+  return { type, id };
+}
+
+/** Monthly administration shares the dispatch lock and ledger. Request-rate
+ * policies are a separate concern and are never written by these endpoints. */
+export function registerMonthlyQuotaAdmin(app: FastifyInstance, options: AdminRouteOptions): void {
+  const pool = options.pool;
+  const route =
+    (permission: string, work: (actor: Actor, request: FastifyRequest) => Promise<unknown>) =>
+    async (request: FastifyRequest, reply: FastifyReply) => {
+      const actor = options.resolveActor(request);
+      if (!actor) return reply.code(401).send({ error: { code: 'authentication_required' } });
+      if (!(await options.authorize(actor, permission)))
+        return reply.code(403).send({ error: { code: 'forbidden' } });
+      try {
+        return reply.send(await work(actor, request));
+      } catch (error) {
+        if (error instanceof MonthlyBudgetError)
+          return reply.code(error.httpStatus).send({ error: { code: error.code } });
+        throw error;
+      }
+    };
+  const quota = async (client: Pool | PoolClient, tenantId: string) => {
+    const row = (await client.query('SELECT * FROM tenant_quotas WHERE tenant_id=$1', [tenantId]))
+      .rows[0];
+    if (!row) throw new MonthlyBudgetError('billing_policy_unavailable', 503);
+    return row;
+  };
+  app.get(
+    '/api/v1/quota',
+    route('workspace.access', async (actor) => tenantView(await quota(pool, actor.tenantId)))
+  );
+  app.post(
+    '/api/v1/quota/update',
+    route('quota.manage', async (actor, request) =>
+      transaction(pool, actor, async (client) => {
+        const body = (request.body ?? {}) as Record<string, unknown>;
+        const columns: Record<string, string> = {
+          maxUsers: 'max_users',
+          maxInstances: 'max_instances',
+          maxRunningInstances: 'max_running_instances',
+          billingCycleDay: 'billing_cycle_day',
+          monthlyTokenLimit: 'monthly_token_limit',
+          monthlyCostLimitCents: 'monthly_cost_limit_cents',
+          memberMonthlyTokenLimit: 'member_monthly_token_limit',
+          memberMonthlyCostLimitCents: 'member_monthly_cost_limit_cents'
+        };
+        const assignments: string[] = [];
+        const values: (number | string)[] = [actor.tenantId];
+        for (const [field, column] of Object.entries(columns)) {
+          if (body[field] === undefined) continue;
+          const n = integer(body[field]);
+          if (field === 'billingCycleDay' && (n < 1 || n > 31)) return fail();
+          if (['maxUsers', 'maxInstances', 'maxRunningInstances'].includes(field) && n > 2147483647)
+            return fail();
+          values.push(n);
+          assignments.push(`${column}=$${values.length}`);
+        }
+        if (!assignments.length) return fail();
+        await quota(client, actor.tenantId);
+        await client.query(
+          `UPDATE tenant_quotas SET ${assignments.join(',')},updated_at=now() WHERE tenant_id=$1`,
+          values
+        );
+        const updated = await quota(client, actor.tenantId);
+        await new MonthlyBudgetService(pool).refreshCurrentLimitsInTransaction(
+          client,
+          actor.tenantId,
+          {
+            tenant:
+              body.monthlyTokenLimit !== undefined || body.monthlyCostLimitCents !== undefined,
+            members:
+              body.memberMonthlyTokenLimit !== undefined ||
+              body.memberMonthlyCostLimitCents !== undefined
+          }
+        );
+        await audit(client, actor, 'quota.tenant.update', actor.tenantId, tenantView(updated));
+        return tenantView(updated);
+      })
+    )
+  );
+  app.post(
+    '/api/v1/quota/policies/upsert',
+    route('quota.manage', async (actor, request) =>
+      transaction(pool, actor, async (client) => {
+        const body = (request.body ?? {}) as Record<string, unknown>;
+        const target = await subject(client, actor, body);
+        const previous = (
+          await client.query(
+            'SELECT * FROM monthly_quota_policies WHERE tenant_id=$1 AND subject_type=$2 AND subject_id=$3',
+            [actor.tenantId, target.type, target.id]
+          )
+        ).rows[0];
+        const policy = {
+          tokenLimit:
+            body.tokenLimit === undefined
+              ? (previous?.token_limit ?? '0')
+              : String(integer(body.tokenLimit)),
+          cost: amount(body, 'costLimitYuan', 'costLimitCents', previous?.cost_limit ?? '0'),
+          temporaryTokens:
+            body.temporaryAllowanceTokens === undefined
+              ? (previous?.temporary_allowance_tokens ?? '0')
+              : String(integer(body.temporaryAllowanceTokens)),
+          temporaryCost: amount(
+            body,
+            'temporaryAllowanceCostYuan',
+            'temporaryAllowanceCostCents',
+            previous?.temporary_allowance_cost ?? '0'
+          ),
+          thresholds: body.warningThresholds ?? previous?.warning_thresholds ?? [80, 90, 100],
+          overage: body.overagePolicy ?? previous?.overage_policy ?? 'block',
+          status: body.status ?? previous?.status ?? 'active'
+        };
+        if (
+          !['block', 'notify'].includes(String(policy.overage)) ||
+          !['active', 'disabled'].includes(String(policy.status)) ||
+          !Array.isArray(policy.thresholds) ||
+          !policy.thresholds.length ||
+          policy.thresholds.length > 20 ||
+          !policy.thresholds.every(
+            (n: unknown) => typeof n === 'number' && Number.isInteger(n) && n > 0 && n <= 100
+          )
+        )
+          return fail();
+        const row = (
+          await client.query(
+            `INSERT INTO monthly_quota_policies(id,tenant_id,subject_type,subject_id,token_limit,cost_limit,warning_thresholds,overage_policy,
+      temporary_allowance_tokens,temporary_allowance_cost,status,updated_by,created_at,updated_at)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,now(),now()) ON CONFLICT (tenant_id,subject_type,subject_id) DO UPDATE SET
+      token_limit=EXCLUDED.token_limit,cost_limit=EXCLUDED.cost_limit,warning_thresholds=EXCLUDED.warning_thresholds,overage_policy=EXCLUDED.overage_policy,
+      temporary_allowance_tokens=EXCLUDED.temporary_allowance_tokens,temporary_allowance_cost=EXCLUDED.temporary_allowance_cost,status=EXCLUDED.status,
+      updated_by=EXCLUDED.updated_by,updated_at=now() RETURNING *`,
+            [
+              previous?.id ?? newEntityId(),
+              actor.tenantId,
+              target.type,
+              target.id,
+              policy.tokenLimit,
+              policy.cost,
+              policy.thresholds,
+              policy.overage,
+              policy.temporaryTokens,
+              policy.temporaryCost,
+              policy.status,
+              actor.userId
+            ]
+          )
+        ).rows[0];
+        const month = billingPeriod(
+          new Date(),
+          (await quota(client, actor.tenantId)).billing_cycle_day
+        ).key;
+        await client.query(
+          `INSERT INTO monthly_quotas(id,tenant_id,subject_type,subject_id,month,token_limit,cost_limit,used_tokens,used_cost,created_at,updated_at)
+          VALUES ($7,$1,$2,$3,$4,$5,$6,0,0,now(),now()) ON CONFLICT (tenant_id,subject_type,subject_id,month)
+          DO UPDATE SET token_limit=EXCLUDED.token_limit,cost_limit=EXCLUDED.cost_limit,updated_at=now()`,
+          [
+            actor.tenantId,
+            target.type,
+            target.id,
+            month,
+            BigInt(policy.tokenLimit) > 0n
+              ? (BigInt(policy.tokenLimit) + BigInt(policy.temporaryTokens)).toString()
+              : '0',
+            decimalToPicos(policy.cost) > 0n
+              ? formatPicos(decimalToPicos(policy.cost) + decimalToPicos(policy.temporaryCost))
+              : '0',
+            newEntityId()
+          ]
+        );
+        await audit(client, actor, 'quota.policy.upsert', row.id, policyView(row));
+        return policyView(row);
+      })
+    )
+  );
+  app.post(
+    '/api/v1/quota/actions',
+    route('quota.manage', async (actor, request) =>
+      transaction(pool, actor, async (client) => {
+        const body = (request.body ?? {}) as Record<string, unknown>;
+        const target = await subject(client, actor, body);
+        if (typeof body.action !== 'string' || !body.action.trim() || body.action.length > 128)
+          return fail();
+        await audit(client, actor, 'quota.action', target.id, {
+          subjectType: target.type,
+          action: body.action,
+          detail: body.detail ?? {}
+        });
+        return { status: 'recorded' };
+      })
+    )
+  );
+  app.post(
+    '/api/v1/quota/usage/reset',
+    route('quota.manage', async (actor, request) =>
+      transaction(pool, actor, async (client) => {
+        const body = (request.body ?? {}) as Record<string, unknown>;
+        const target = await subject(client, actor, body);
+        if (body.acknowledged !== true || typeof body.reason !== 'string' || !body.reason.trim())
+          return fail();
+        const month =
+          body.month ??
+          billingPeriod(new Date(), (await quota(client, actor.tenantId)).billing_cycle_day).key;
+        if (typeof month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return fail();
+        const before = (
+          await client.query(
+            'SELECT * FROM monthly_quotas WHERE tenant_id=$1 AND subject_type=$2 AND subject_id=$3 AND month=$4 FOR UPDATE',
+            [actor.tenantId, target.type, target.id, month]
+          )
+        ).rows[0];
+        if (!before) throw new MonthlyBudgetError('quota_not_found', 404);
+        if (BigInt(before.reserved_tokens) || decimalToPicos(before.reserved_cost))
+          throw new MonthlyBudgetError('quota_has_pending_usage', 409);
+        await client.query(
+          'UPDATE monthly_quotas SET used_tokens=0,used_cost=0,updated_at=now() WHERE id=$1',
+          [before.id]
+        );
+        await audit(client, actor, 'quota.usage.reset', before.id, { before, reason: body.reason });
+        return {
+          tenantId: actor.tenantId,
+          subjectType: target.type,
+          subjectId: target.id,
+          month,
+          tokenLimit: safe(before.token_limit),
+          costLimitCents: cents(before.cost_limit),
+          usedTokens: 0,
+          usedCostCents: 0
+        };
+      })
+    )
+  );
+  app.get(
+    '/api/v1/quota/risks',
+    route('usage.view_all', async (actor, request) => {
+      const month =
+        (request.query as { month?: string }).month ??
+        billingPeriod(new Date(), (await quota(pool, actor.tenantId)).billing_cycle_day).key;
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return fail();
+      const rows = (
+        await pool.query(
+          `SELECT q.*,COALESCE(p.overage_policy,'block') overage_policy,COALESCE(p.warning_thresholds,ARRAY[80,90,100]) warning_thresholds,
+      COALESCE(u.display_name,t.name,it.name,q.subject_id) subject_label FROM monthly_quotas q
+      LEFT JOIN monthly_quota_policies p ON p.tenant_id=q.tenant_id AND p.subject_type=q.subject_type AND p.subject_id=q.subject_id AND p.status='active'
+      LEFT JOIN identity_users u ON q.subject_type='user' AND u.id=q.subject_id LEFT JOIN teams t ON q.subject_type='team' AND t.id=q.subject_id
+      LEFT JOIN identity_tenants it ON q.subject_type='tenant' AND it.id=q.subject_id WHERE q.tenant_id=$1 AND q.month=$2`,
+          [actor.tenantId, month]
+        )
+      ).rows;
+      const percent = (used: bigint, limit: bigint) =>
+        limit > 0n ? Number((used * 100n) / limit) : 0;
+      return {
+        data: rows
+          .map((r) => {
+            const tokenPercent = percent(BigInt(r.used_tokens), BigInt(r.token_limit));
+            const costPercent = percent(decimalToPicos(r.used_cost), decimalToPicos(r.cost_limit));
+            const triggeredLevel = Math.max(
+              0,
+              ...r.warning_thresholds.filter(
+                (n: number) => n <= Math.max(tokenPercent, costPercent)
+              )
+            );
+            return {
+              tenantId: r.tenant_id,
+              subjectType: r.subject_type,
+              subjectId: r.subject_id,
+              subjectLabel: r.subject_label,
+              month,
+              tokenLimit: safe(r.token_limit),
+              costLimitCents: cents(r.cost_limit),
+              usedTokens: safe(r.used_tokens),
+              usedCostCents: cents(r.used_cost),
+              tokenPercent,
+              costPercent,
+              triggeredLevel,
+              overagePolicy: r.overage_policy,
+              primarySource: costPercent > tokenPercent ? 'cost' : 'tokens',
+              recommendedAction: triggeredLevel >= 100 ? 'review_quota' : 'monitor'
+            };
+          })
+          .filter((r) => r.triggeredLevel > 0)
+      };
+    })
+  );
+  app.get(
+    '/api/v1/billing/exchange-rates',
+    route('usage.view_all', async (_actor, request) => {
+      const raw = (request.query as { limit?: string }).limit;
+      const limit = raw === undefined ? 100 : Number(raw);
+      if (!Number.isInteger(limit) || limit < 1 || limit > 1000) return fail();
+      return {
+        data: (
+          await pool.query(
+            'SELECT * FROM billing_currency_rates ORDER BY rate_date DESC,base_currency,quote_currency LIMIT $1',
+            [limit]
+          )
+        ).rows.map((r) => ({
+          baseCurrency: r.base_currency,
+          quoteCurrency: r.quote_currency,
+          rateDate: r.rate_date,
+          rate: Number(r.rate),
+          source: r.source
+        }))
+      };
+    })
+  );
+}

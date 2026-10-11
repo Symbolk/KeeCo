@@ -22,7 +22,7 @@ export function createGovernedNativeModelCall(
     onStart: async (binding, principal, request) => {
       if (binding.provider.rpmLimit !== null && binding.provider.rpmLimit >= 1)
         await options.quotaGuard.enforceRequest({
-          tenantId: principal.tenantId,
+          tenantId: binding.model.tenantId,
           subject: `provider:${binding.provider.id}:rpm`,
           limit: binding.provider.rpmLimit,
           windowMs: 60_000
@@ -77,6 +77,35 @@ export function createGovernedNativeModelCall(
       };
       await trace(base);
       return {
+        beforeDispatch: async () => {
+          if (!options.usageMeter || request.operation === 'count_tokens') return;
+          // Multipart/media estimates require their own unit pricing. Do not
+          // silently treat media bytes as language tokens.
+          await options.usageMeter.reserve({
+            tenantId: binding.model.tenantId,
+            subjectUserId: binding.resourcePrincipal?.userId ?? principal.userId,
+            requestId,
+            modelCatalogId: binding.model.id,
+            pricing: binding.model.pricing
+              ? { ...binding.model.pricing, providerKey: binding.provider.providerKey }
+              : null,
+            estimatedTokens:
+              request.body instanceof FormData ||
+              ![
+                'openai.chat',
+                'openai.responses',
+                'anthropic.messages',
+                'gemini.generate_content',
+                'ark.chat',
+                'openai.embeddings'
+              ].includes(request.protocol)
+                ? null
+                : Math.max(
+                    1,
+                    Math.ceil(Buffer.byteLength(JSON.stringify(request.body), 'utf8') / 4)
+                  )
+          });
+        },
         settle: async (receipt) => {
           const usage = receipt.usage ?? { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
           const errorCode = receipt.errorCode ?? (receipt.usage ? null : 'usage_unavailable');
@@ -89,8 +118,8 @@ export function createGovernedNativeModelCall(
                 options.onError
               ).record({
                 id: newEntityId(),
-                tenantId: principal.tenantId,
-                subjectUserId: principal.userId,
+                tenantId: binding.model.tenantId,
+                subjectUserId: binding.resourcePrincipal?.userId ?? principal.userId,
                 requestId,
                 modelCatalogId: binding.model.id,
                 modelId: binding.model.modelId,
@@ -113,7 +142,7 @@ export function createGovernedNativeModelCall(
           ) {
             try {
               await options.quotaGuard.checkRequest({
-                tenantId: principal.tenantId,
+                tenantId: binding.model.tenantId,
                 subject: `provider:${binding.provider.id}:tpm`,
                 limit: binding.provider.tpmLimit,
                 windowMs: 60_000,

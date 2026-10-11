@@ -1,5 +1,5 @@
 import type { PoolClient } from 'pg';
-import type { AccountAuthentication } from '@keeco/identity';
+import { readResourceIdentity, type AccountAuthentication } from '@keeco/identity';
 import { CoreMemoryError, type MemoryScopeAccess, type MemoryScopeAuthority } from '@keeco/memory';
 
 /** Constructed only from verified HTTP credentials or a sealed execution principal. */
@@ -7,65 +7,16 @@ export interface ScopedMemoryActor {
   account?: AccountAuthentication;
   user?: { id: string; tenantId: string };
 }
-interface Member {
-  id: string;
-  tenant_id: string;
-  kind: string;
-  name: string;
-}
 export class PgMemoryScopeAuthority implements MemoryScopeAuthority<ScopedMemoryActor> {
   async scopes(
     db: PoolClient,
     actor: ScopedMemoryActor,
     lock: boolean
   ): Promise<MemoryScopeAccess[]> {
-    let accountId: string | null = null;
-    if (actor.account) {
-      const account = await db.query<{ id: string }>(
-        `SELECT a.id FROM identity_accounts a
-         JOIN identity_account_sessions s ON s.account_id=a.id AND s.id=$2 AND s.revoked_at IS NULL AND s.expires_at>now()
-         JOIN identity_account_credentials c ON c.account_id=a.id AND c.version=s.credential_version
-         WHERE a.id=$1 AND a.status='active' AND a.authentication_mode='account'
-         ${lock ? 'FOR SHARE OF a,s,c' : ''}`,
-        [actor.account.accountId, actor.account.sessionId]
-      );
-      if (!account.rows[0]) throw new CoreMemoryError('memory_denied');
-      accountId = account.rows[0].id;
-    }
-    let members: Member[];
-    if (accountId) {
-      members = (
-        await db.query<Member>(
-          `SELECT u.id,u.tenant_id,t.kind,t.name FROM identity_account_memberships m
-         JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
-         JOIN identity_tenants t ON t.id=m.tenant_id AND t.status='active'
-         WHERE m.account_id=$1 AND m.status='linked' ORDER BY u.id ${lock ? 'FOR SHARE OF m,u,t' : ''}`,
-          [accountId]
-        )
-      ).rows;
-    } else if (actor.user) {
-      members = (
-        await db.query<Member>(
-          `SELECT u.id,u.tenant_id,t.kind,t.name FROM identity_users u
-         JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active'
-         WHERE u.id=$1 AND u.tenant_id=$2 AND u.status='active' ${lock ? 'FOR SHARE OF u,t' : ''}`,
-          [actor.user.id, actor.user.tenantId]
-        )
-      ).rows;
-      if (!members.length) throw new CoreMemoryError('memory_denied');
-      // Workspace proof can resolve an already activated personal identity only.
-      if (members[0]!.kind === 'personal') {
-        accountId =
-          (
-            await db.query<{ id: string }>(
-              `SELECT a.id FROM identity_accounts a JOIN identity_account_memberships m ON m.account_id=a.id
-           WHERE m.user_id=$1 AND m.status='linked' AND a.status='active' AND a.authentication_mode='account'
-           ${lock ? 'FOR SHARE OF a,m' : ''}`,
-              [actor.user.id]
-            )
-          ).rows[0]?.id ?? null;
-      }
-    } else throw new CoreMemoryError('memory_denied');
+    const identity = await readResourceIdentity(db, actor, lock);
+    if (!identity) throw new CoreMemoryError('memory_denied');
+    const { members } = identity;
+    const accountId = identity.personal ? identity.accountId : null;
     const roles = (
       await db.query<{ user_id: string; code: string }>(
         `SELECT ur.user_id,r.code FROM identity_user_roles ur JOIN identity_roles r ON r.id=ur.role_id AND NOT r.deleted
@@ -80,7 +31,11 @@ export class PgMemoryScopeAuthority implements MemoryScopeAuthority<ScopedMemory
         kind: 'global',
         id: 'public',
         label: '全局记忆',
-        writable: roles.some((r) => r.code === 'system_admin')
+        writable: roles.some(
+          (r) =>
+            r.code === 'system_admin' &&
+            members.some((m) => m.id === r.user_id && m.tenant_id === '')
+        )
       }
     ];
     if (accountId)

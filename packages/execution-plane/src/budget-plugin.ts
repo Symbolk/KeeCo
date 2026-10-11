@@ -6,6 +6,7 @@ import {
   ResilientUsageStore,
   UsageMeter,
   UsageOutboxFlusher,
+  type MonthlyBudgetService,
   type NonModelUsageLedger,
   type UsageOutboxStore,
   type UsagePricingResolver,
@@ -15,7 +16,10 @@ import {
 export interface BudgetPluginOptions {
   windows: RateWindowFactory;
   /** No durable ledger means metering is unavailable, never a fake zero balance. */
-  usage: { store: UsageStore & NonModelUsageLedger; outbox: UsageOutboxStore } | null;
+  usage: {
+    store: UsageStore & NonModelUsageLedger & { monthlyBudget?: MonthlyBudgetService };
+    outbox: UsageOutboxStore;
+  } | null;
   pricing?: UsagePricingResolver | null;
   onError?: (message: string) => void;
 }
@@ -30,9 +34,8 @@ declare module '@keeco/cordis' {
  * Hard spending caps live in the governed dispatch path (P12/B04): the
  * provider row's spendLimitMicros caps the tenant's provider spend window,
  * charged from the metered cost only on a 'recorded' receipt outcome —
- * see createSpendCappedRecorder in model-governance.ts. Reservations
- * (pre-held balances) remain out of scope by design: charges follow
- * settled receipts, never projections.
+ * see createSpendCappedRecorder in model-governance.ts. Monthly user/team/tenant
+ * budgets additionally reserve before dispatch and settle from durable receipts.
  */
 export class BudgetHost extends Service {
   readonly defaultRunBudget = Object.freeze({ ...DEFAULT_RUN_BUDGET });
@@ -77,7 +80,7 @@ export class BudgetHost extends Service {
           override record(...args: Parameters<UsageMeter['record']>) {
             return enter(() => super.record(...args));
           }
-        })(this.ledger, options.pricing ?? null)
+        })(this.ledger, options.pricing ?? null, options.usage?.store.monthlyBudget ?? null)
       : null;
     // Replay to the primary ledger: flushing back through the resilient store
     // could mark a failed/re-enqueued write delivered without a primary receipt.

@@ -1,4 +1,4 @@
-import { sessionConnectorSelectionSchema } from '@keeco/contracts';
+import { agentResearchSchema, sessionConnectorSelectionSchema } from '@keeco/contracts';
 // Definition grammar ported from the frozen first-party client.
 // Kept in the domain package: no runtime import from client/apps.
 // Canonicalization and execution authority remain separate and versioned.
@@ -51,6 +51,7 @@ const plaintextSecretPattern =
   /(?:^|[^a-z0-9])(?:sk-[a-z0-9_-]{17,}|AKIA[0-9A-Z]{16})(?:$|[^a-z0-9])/i;
 
 const AGENT_TOP_LEVEL_KEYS = [
+  'research',
   'apiVersion',
   'kind',
   'metadata',
@@ -1897,6 +1898,8 @@ function expressionChildren(expression: Expression): Expression[] {
 
 export function parseAgentSpec(value: unknown): AgentSpec {
   const spec = closedObject(value, '', AGENT_TOP_LEVEL_KEYS, AGENT_TOP_LEVEL_REQUIRED);
+  if (spec.research !== undefined && !agentResearchSchema.safeParse(spec.research).success)
+    fail('/research', 'invalid research source or delivery policy');
   if (spec.apiVersion !== AGENT_API_VERSION) {
     fail('/apiVersion', `unsupported value ${String(spec.apiVersion)}`);
   }

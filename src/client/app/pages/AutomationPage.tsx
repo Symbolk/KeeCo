@@ -16,6 +16,7 @@ import { useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   useAgentCatalog,
+  useAgentExecutionResult,
   useAutomationRuns,
   useAutomationTasks,
   useCreateAutomationTask,
@@ -25,6 +26,7 @@ import {
 } from '@tlaic/shared/hooks';
 import { CatalogItem, CatalogViewControls, QueryState } from '@tlaic/shared/ui';
 import { AutomationEditorModal } from './AutomationEditorModal';
+import SessionMessageText from '../session/SessionMessageText';
 import {
   automationConversationPath,
   automationTaskFromTemplate,
@@ -526,6 +528,7 @@ function SuggestionList({ onSelect }: { onSelect: (template: AutomationTemplate)
 
 function RunList({ runs }: { runs: AutomationRunRecord[] }) {
   const navigate = useNavigate();
+  const [selected, setSelected] = useState<AutomationRunRecord>();
   return (
     <section className="automation-runs" aria-labelledby="automation-runs-title">
       <div className="automation-runs-heading">
@@ -559,10 +562,12 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
                   run.status === 'succeeded' ? 'green' : run.status === 'failed' ? 'red' : 'blue'
                 }
               >
-                {run.status}
+                {{ pending: '等待执行', running: '执行中', succeeded: '已完成', failed: '失败', skipped: '已跳过' }[run.status]}
               </Tag>
               {run.reason ? <Text type="secondary">{run.reason}</Text> : null}
-              {run.sessionId && run.conversationId ? (
+              {run.executionId && run.status === 'succeeded' ? (
+                <Button type="link" onClick={() => setSelected(run)}>查看结果</Button>
+              ) : run.sessionId && run.conversationId ? (
                 <Button
                   type="link"
                   onClick={() =>
@@ -578,8 +583,36 @@ function RunList({ runs }: { runs: AutomationRunRecord[] }) {
           ))}
         </div>
       )}
+      {selected?.executionId ? <AutomationResult run={selected} onClose={() => setSelected(undefined)} /> : null}
     </section>
   );
+}
+
+function AutomationResult({ run, onClose }: { run: AutomationRunRecord; onClose(): void }) {
+  const result = useAgentExecutionResult(run.executionId);
+  return <Modal open title={`${run.automationName} · 执行结果`} footer={null} onCancel={onClose}>
+    <QueryState isLoading={result.isLoading} error={result.error} data={result.data}
+      isEmpty={() => false} onRetry={() => void result.refetch()}>
+      {(data) => {
+        let payload: unknown = data.payload;
+        if (typeof payload === 'string') {
+          try { payload = JSON.parse(payload); } catch { /* Plain text result. */ }
+        }
+        const text = payload && typeof payload === 'object' && !Array.isArray(payload)
+          ? ['answer', 'output', 'content', 'text'].map((key) => (payload as Record<string, unknown>)[key]).find((value) => typeof value === 'string')
+          : payload;
+        return <div>
+          {data.reports?.length ? <ul aria-label="已保存的 HTML 报告">
+            {data.reports.map(report => <li key={report.artifactId}>
+              <a href={report.previewUrl} target="_blank" rel="noopener noreferrer">打开报告：{report.title}</a>
+              {' · '}<a href={report.downloadUrl}>下载 HTML</a>
+            </li>)}
+          </ul> : null}
+          <SessionMessageText text={typeof text === 'string' ? text : JSON.stringify(payload, null, 2)} />
+        </div>;
+      }}
+    </QueryState>
+  </Modal>;
 }
 
 function AppMissingTaskModal({ onClose }: { onClose: () => void }) {

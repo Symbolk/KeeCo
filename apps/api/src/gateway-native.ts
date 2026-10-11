@@ -12,10 +12,16 @@ export interface NativeGatewayOptions {
   securityPolicies?: GatewaySecurityPolicyService;
 }
 
+export interface NativeGatewayActor {
+  tenantId: string;
+  userId: string;
+  authorizeModel?: (model: string, protocol: string) => Promise<void>;
+}
+
 export async function nativeGatewayInference(
   request: FastifyRequest,
   reply: FastifyReply,
-  actor: { tenantId: string; userId: string },
+  actor: NativeGatewayActor,
   options: NativeGatewayOptions,
   protocol: string,
   operation = 'inference',
@@ -132,6 +138,7 @@ export async function nativeGatewayInference(
   };
   try {
     const headers: Record<string, string> = {};
+    await actor.authorizeModel?.(model.trim(), protocol);
     for (const key of [
       'anthropic-version',
       'anthropic-beta',
@@ -143,7 +150,10 @@ export async function nativeGatewayInference(
     const result = await options.nativeCall({
       ...actor,
       modelIdentifier: model.trim(),
-      request: { protocol, operation, body, headers, signal: cancellation.signal }
+      request: { protocol, operation, body, headers, signal: cancellation.signal,
+        ...(actor.authorizeModel ? {
+          validateInput: async () => actor.authorizeModel!(model.trim(), protocol)
+        } : {}) }
     });
     if (policy?.dlpEnabled) {
       const output = await new Response(result.body).text();
@@ -205,7 +215,7 @@ export function registerNativeMediaRoutes(
   requireActor: (
     request: FastifyRequest,
     reply: FastifyReply
-  ) => Promise<{ tenantId: string; userId: string } | null>,
+  ) => Promise<NativeGatewayActor | null>,
   options: NativeGatewayOptions
 ) {
   if (!app.hasContentTypeParser('multipart/form-data'))

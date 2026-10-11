@@ -1,6 +1,6 @@
 import type { RunSubmit } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
-import { runBudgetSchema } from '@keeco/contracts';
+import { runBudgetSchema, researchCapabilities, type AgentResearch } from '@keeco/contracts';
 import { verifyGraphPlan } from '../graph/plan.js';
 import type { GraphPlan } from '../graph/plan-types.js';
 import { stableJSON } from '../graph/snapshot.js';
@@ -156,6 +156,7 @@ export interface ServiceAccountLivenessAuthority {
  * structural shapes directly.
  */
 export interface ReleaseSpecView {
+  readonly research?: AgentResearch;
   readonly workflowId?: string;
   readonly connectorBindings?: readonly import('@keeco/contracts').SessionConnectorSelection[];
   /** Server-proven published instruction bytes; never Session/user reference text. */
@@ -319,13 +320,13 @@ export interface ResolvedModelView {
 export interface ModelAuthority {
   /** Resolves and authorizes one identifier for a principal. */
   resolveAuthorized(
-    principal: { tenantId: string; userId: string },
+    principal: { tenantId: string; userId: string; accountAuthentication?: ExecutionPrincipal['accountAuthentication'] },
     identifier: string,
     /** When sealed, select this exact catalog row; never retry by name. */
     catalogId?: string
   ): Promise<ResolvedModelView>;
   /** The principal's default model identifier, or null when none resolves. */
-  defaultIdentifier(principal: { tenantId: string; userId: string }): Promise<string | null>;
+  defaultIdentifier(principal: { tenantId: string; userId: string; accountAuthentication?: ExecutionPrincipal['accountAuthentication'] }): Promise<string | null>;
 }
 
 /**
@@ -675,6 +676,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         if (!tools.ok) return tools;
         const connectors = await this.agentConnectorTools(view.spec, principal);
         if (!connectors.ok) return connectors;
+        const research = this.toolFacts(researchCapabilities(view.spec.research), view.graph!.runtimeRequirements);
+        if (!research.ok) return research;
         // T4: the snapshot's sealed workflow pin becomes the invocable
         // workflow.task tool (§6.3 “Agent 可调用的具名任务”). Fail closed when
         // no admissible target declares the capability — the binding is
@@ -715,6 +718,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             tools: [
               ...tools.tools,
               ...connectors.tools,
+              ...research.tools,
               ...sandboxTools.tools,
               ...(workflowTool.tool ? [workflowTool.tool] : [])
             ],
@@ -1308,6 +1312,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (!workflow.ok) return workflow;
     const connectors = await this.agentConnectorTools(spec, principal);
     if (!connectors.ok) return connectors;
+    const research = this.toolFacts(researchCapabilities(spec.research), requirements);
+    if (!research.ok) return research;
     const sandboxTools =
       requirements.deploymentTarget === 'sandbox'
         ? this.toolFacts(this.deps.sandbox?.()?.capabilityIds ?? [], requirements)
@@ -1336,6 +1342,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       tools: [
         ...tools.tools,
         ...connectors.tools,
+        ...research.tools,
         ...sandboxTools.tools,
         ...(workflow.tool ? [workflow.tool] : [])
       ]
@@ -1375,7 +1382,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         stableJSON(withoutArtifact(release.spec.dependencyRequirements)) ||
       stableJSON(plan.definition.executionRequirements) !==
         stableJSON(release.spec.executionRequirements) ||
-      stableJSON(plan.definition.pluginBindings) !== stableJSON(release.spec.pluginBindings)
+      stableJSON(plan.definition.pluginBindings) !== stableJSON(release.spec.pluginBindings) ||
+      stableJSON('research' in plan.definition ? plan.definition.research ?? null : null) !== stableJSON(release.spec.research ?? null)
     )
       throw new Error('Graph plan does not match its publication');
     const dependencies = plan.definition.dependencyRequirements.filter(
@@ -2024,7 +2032,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         'missing_service',
         'model authority unavailable; authenticated runs are refused rather than executing unbound'
       );
-    const subject = { tenantId: principal.tenantId, userId: principal.subject.id };
+    const subject = { tenantId: principal.tenantId, userId: principal.subject.id, ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}) };
     let identifier: string | null = releaseModelIdentifier;
     if (identifier === null) {
       try {
@@ -2064,6 +2072,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           'model authority unavailable; a pinned model run cannot be verified and is refused'
         );
       const subject = {
+        ...(binding.principal.accountAuthentication ? { accountAuthentication: binding.principal.accountAuthentication } : {}),
         tenantId: binding.principal.tenantId,
         userId: binding.principal.subject.id
       };
@@ -2090,7 +2099,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
 
   private async resolveModelFact(
     authority: ModelAuthority,
-    subject: { tenantId: string; userId: string },
+    subject: { tenantId: string; userId: string; accountAuthentication?: ExecutionPrincipal['accountAuthentication'] },
     identifier: string,
     catalogId?: string,
     parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,

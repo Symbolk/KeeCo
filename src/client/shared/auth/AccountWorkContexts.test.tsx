@@ -21,7 +21,7 @@ function renderContexts() {
   );
 }
 
-describe('account work identities', () => {
+describe('account memberships', () => {
   it('shows the account-owned membership state without claiming an administrator role', async () => {
     vi.spyOn(authApi, 'workContexts').mockResolvedValue({
       accountId: 'account-1',
@@ -37,8 +37,8 @@ describe('account work identities', () => {
         {
           id: 'user-platform',
           tenantId: 'platform-1',
-          name: '平台邀请',
-          kind: 'platform',
+          name: '团队邀请',
+          kind: 'team',
           state: 'invited',
           requiresEnterpriseAuthentication: true
         }
@@ -46,7 +46,9 @@ describe('account work identities', () => {
     });
     renderContexts();
     expect(await screen.findByText('当前企业')).toBeTruthy();
-    expect(screen.getByText('当前身份')).toBeTruthy();
+    expect(screen.getByText('已加入')).toBeTruthy();
+    expect(screen.queryByText('当前身份')).toBeNull();
+    expect(screen.queryByText('设置个人空间')).toBeNull();
     expect(screen.getByText('待加入')).toBeTruthy();
     expect(screen.queryByText('管理员')).toBeNull();
   });
@@ -54,7 +56,7 @@ describe('account work identities', () => {
   it('shows an error instead of inventing memberships when the endpoint is unavailable', async () => {
     vi.spyOn(authApi, 'workContexts').mockRejectedValue(new Error('Unavailable'));
     renderContexts();
-    expect((await screen.findByRole('alert')).textContent).toContain('工作身份读取失败');
+    expect((await screen.findByRole('alert')).textContent).toContain('企业与团队读取失败');
     expect(screen.queryByText('当前身份')).toBeNull();
   });
 });

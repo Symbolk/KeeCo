@@ -173,8 +173,8 @@ const sources: SearchSource[] = [
         SELECT DISTINCT ON (r.scope_id) r.id, 'memory'::text AS kind, '个人记忆'::text AS title, left(coalesce(r.body,''),180) AS excerpt, '个人记忆'::text AS location, r.updated_at,
           CASE WHEN strpos('个人记忆',$3)>0 THEN 'title' ELSE 'content' END AS matched_field
         FROM memory_records r JOIN identity_account_memberships m ON m.account_id=r.owner_account_id AND m.status='linked'
-        JOIN identity_accounts a ON a.id=m.account_id AND a.authentication_mode='account' AND a.status='active'
-        JOIN identity_tenants t ON t.id=m.tenant_id AND t.kind='personal'
+        JOIN identity_accounts a ON a.id=m.account_id AND a.owner_user_id=m.user_id AND a.status='active'
+        JOIN identity_tenants t ON t.id=m.tenant_id AND t.status='active' AND NOT t.sso_required
         WHERE m.tenant_id=$1 AND m.user_id=$2 AND r.scope_kind='personal' AND NOT r.deleted
           AND ($3='' OR strpos(lower('个人记忆 '||coalesce(r.body,'')),$3)>0)
         ORDER BY r.scope_id,r.created_at,r.id
@@ -362,17 +362,18 @@ export function registerWorkspaceSearchRoutes(
       }
     }
     const limit = parsed.data.category === 'all' ? 5 : 20;
-    const settled = await Promise.allSettled(
-      selected.map((source) =>
+    const offset = parsed.data.category === 'all' ? 0 : parsed.data.offset;
+    const subjects = request.resourceActors ?? [actor];
+    const settled = await Promise.allSettled(selected.map(async (source) => {
+      const pages = await Promise.all(subjects.map((subject) =>
         options.pool!.query<SearchRow>(source.sql, [
-          actor.tenantId,
-          actor.userId,
-          query,
-          limit + 1,
-          parsed.data.category === 'all' ? 0 : parsed.data.offset
+          subject.tenantId, subject.userId, query, limit + offset + 1, 0
         ])
-      )
-    );
+      ));
+      const unique = new Map(pages.flatMap((page) => page.rows).map((row) => [`${row.kind}:${row.id}`, row]));
+      const rows = [...unique.values()].sort((a,b) => b.updated_at.getTime() - a.updated_at.getTime() || a.id.localeCompare(b.id));
+      return { rows: rows.slice(offset, offset + limit + 1) };
+    }));
     const results: WorkspaceSearchResult[] = [];
     const unavailable: WorkspaceSearchResult['category'][] = [];
     let hasMore = false;

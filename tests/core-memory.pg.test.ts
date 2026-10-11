@@ -1,3 +1,4 @@
+import { PgIdentityStore } from '@keeco/identity';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -296,7 +297,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       ).toBe('任务自己的记录');
       expect(
         (await app.inject({ url: `/api/v1/sessions/${sessionId}/memory`, headers: bob })).statusCode
-      ).toBe(404);
+      ).toBe(403);
       // A real team is separately authorized; creation does not transfer personal records.
       const team = await app.inject({
         method: 'POST',
@@ -324,10 +325,12 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       ).toBe(403);
       expect((await getScopes(alice)).find((s) => s.kind === 'personal')?.id).toBe(scope.id);
       // Global scope is deployment-wide; only a current platform role can publish.
-      await pool.query(
-        "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='system_admin'",
-        [own.user_id]
-      );
+      const platformUserId = newEntityId();
+      await new PgIdentityStore(pool).createUser({
+        id: platformUserId, tenantId: '', email: 'platform@example.test', displayName: 'Platform',
+        roles: ['system_admin'], passwordHash: 'unusable:test-platform'
+      });
+      await pool.query(`UPDATE identity_account_memberships SET account_id=(SELECT account_id FROM identity_account_memberships WHERE user_id=$2) WHERE user_id=$1`, [platformUserId, own.user_id]);
       const globalWrite = await app.inject({
         method: 'POST',
         url: root,
@@ -345,7 +348,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       ).toEqual(expect.arrayContaining([expect.objectContaining({ body: '公共约定' })]));
       await pool.query(
         "DELETE FROM identity_user_roles WHERE user_id=$1 AND role_id IN(SELECT id FROM identity_roles WHERE code='system_admin')",
-        [own.user_id]
+        [platformUserId]
       );
       expect(
         (

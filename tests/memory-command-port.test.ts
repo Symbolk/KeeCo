@@ -68,7 +68,7 @@ it('keeps the PG memory implementation behind the neutral read and write ports',
 it('does not overwrite disabled Markdown that was withheld from model context', async () => {
   const provider = new PgCoreMemoryProvider({} as Pool);
   vi.spyOn(provider, 'writePolicy').mockResolvedValue({
-    scopes: [{ kind: 'personal', id: 'account', enabled: false, automatic: false }]
+    scopes: [{ kind: 'personal', id: 'account', enabled: false }]
   });
   vi.spyOn(provider.core, 'document').mockResolvedValue({
     memory: { text: 'Existing text withheld from the model' },

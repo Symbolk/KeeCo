@@ -34,8 +34,8 @@ export default function FilesPage() {
             <nav aria-label="工作空间导航">
               {(
                 [
-                  { value: 'self', label: '个人空间', Icon: Home },
-                  { value: 'tenant', label: '团队空间', Icon: Users },
+                  { value: 'self', label: '我的文件', Icon: Home },
+                  { value: 'tenant', label: '共享资料', Icon: Users },
                   { value: 'results', label: '工作成果', Icon: ListTodo }
                 ] as const
               ).map(({ value, label, Icon }) => (

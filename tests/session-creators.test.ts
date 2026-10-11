@@ -201,7 +201,10 @@ describe('conversation publication decisions', () => {
     expect(response.json().creation.confirmation.artifactKeys).toEqual([job.artifacts[0]!.key]);
     expect(response.json().creation.confirmation.accepted).toBe(false);
     expect(f.published()).toBe(0);
-    expect((await f.app.inject(request)).json().error.code).toBe('creator_version_conflict');
+    const replay = await f.app.inject(request);
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json().creation.confirmation).toEqual(response.json().creation.confirmation);
+    expect(f.published()).toBe(0);
   });
   it('does not interpret quoted, conditional, model-shaped or mixed text as a human decision', () => {
     for (const text of [

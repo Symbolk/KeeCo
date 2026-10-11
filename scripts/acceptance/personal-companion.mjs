@@ -1,9 +1,13 @@
+import { SecretsBox } from '@keeco/secrets';
+import { PgModelCatalogStore, ProviderCredentialResolver, TenantScopeModelAccessPolicy, createNativeModelCall, resolveAuthorizedModel } from '@keeco/model-gateway';
+import { verifyRealCompanion } from './personal-companion-real.mjs';
+import { PgIdentityStore } from '@keeco/identity';
 // Isolated conversation + model/tool protocol acceptance. Never writes to the daily database.
 import { createServer } from 'node:http';
 import { Buffer } from 'node:buffer';
 import { setTimeout } from 'node:timers';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
@@ -11,9 +15,24 @@ import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
 import { PgPersonalCompanion } from '@keeco/session';
 import { buildApp } from '../../apps/api/dist/app.js';
+const realIndex = process.argv.indexOf('--real-model');
+const realModel = realIndex < 0 ? undefined : process.argv[realIndex + 1];
+if (realIndex >= 0 && (!realModel || realModel.startsWith('--'))) throw Error('--real-model requires an exact configured shared model ID');
+if (realModel && process.argv.some(arg => ['--browser', '--discovery-browser', '--personalized-browser', '--greeting', '--memory-following', '--ordinary-memory'].includes(arg))) throw Error('Real companion acceptance runs separately and always cleans up');
+// UI-only replay of a captured real-model question; never used by --real-model.
+const discoveryBrowser = process.argv.includes('--discovery-browser');
+const discoveryCapture = discoveryBrowser ? JSON.parse(readFileSync('.local/personal-companion-discovery-real.json', 'utf8')).rounds[0] : null;
+let discoveryPublished = false;
+let sourcePool, liveCall;
+const sourcePrincipal = { tenantId: 'local', userId: newEntityId() };
+const proxyToken = randomBytes(32).toString('hex');
+const realRequests = [];
+let realFailure;
 const personalizedBrowser = process.argv.includes('--personalized-browser');
-const browser = process.argv.includes('--browser') || personalizedBrowser;
+const browser = process.argv.includes('--browser') || personalizedBrowser || discoveryBrowser;
 const following = process.argv.includes('--memory-following');
+const greeting = process.argv.includes('--greeting') || discoveryBrowser;
+let greetingCheck;
 const ordinaryMemory = process.argv.includes('--ordinary-memory');
 let followingCheck;
 const schema = 'companion_browser_' + randomBytes(8).toString('hex');
@@ -28,14 +47,46 @@ let app,
   readRequested = false;
 const model = createServer((request, response) => {
   void (async () => {
+    if (request.headers.authorization !== 'Bearer ' + proxyToken || request.url !== '/v1/chat/completions') {
+      response.writeHead(403); response.end(); return;
+    }
     const chunks = [];
     for await (const chunk of request) chunks.push(chunk);
     const body = JSON.parse(Buffer.concat(chunks).toString());
-    if (++calls > (ordinaryMemory ? 30 : 16)) throw Error('Isolated model budget exceeded');
+    if (++calls > (realModel ? (process.argv.includes('--work') ? 60 : 36) : ordinaryMemory ? 30 : 16)) throw Error('Isolated model budget exceeded');
+    if (liveCall) {
+      if (Buffer.concat(chunks).byteLength > 512_000) throw Error('Real model input budget exceeded');
+      const references = body.messages.flatMap(message => {
+        const contents = typeof message.content === 'string' ? [message.content] : (message.content ?? []).filter(part => part.type === 'text').map(part => part.text);
+        return contents.flatMap(text => text.split('\n\n').flatMap(part => {
+          try { const value = JSON.parse(part); return value.kind === 'reference' && value.source === 'keeco.core-memory' ? [JSON.parse(value.content)] : []; } catch { return []; }
+        }));
+      });
+      realRequests.push({ number: calls, memory: references.flatMap(ref => ref.materials.map(item => ({ scope: item.source.resourceType, text: item.text }))) });
+      const cancellation = new globalThis.AbortController();
+      response.once('close', () => { if (!response.writableFinished) cancellation.abort(); });
+      const result = await liveCall({ ...sourcePrincipal, modelIdentifier: realModel, request: {
+        protocol: 'openai.chat', operation: 'inference', body: { ...body, model: realModel, max_tokens: process.argv.includes('--work') ? 8192 : 2048 },
+        signal: globalThis.AbortSignal.any([cancellation.signal, globalThis.AbortSignal.timeout(process.argv.includes('--work') ? 240_000 : 90_000)])
+      } });
+      response.writeHead(result.status, { 'content-type': result.headers['content-type'] ?? 'application/json' });
+      for await (const chunk of result.body) response.write(chunk);
+      response.end(); return;
+    }
     const tools = body.tools?.map((entry) => entry.function) ?? [];
     let tool, args;
-    const text = targetBody ? `我已记住：${targetBody}。` : '已忘记这个偏好，我们可以继续聊。';
-    if (followingCheck && tools.length) {
+    const text = discoveryCapture ? discoveryCapture.output : greeting ? '最近的配合有什么想调整的吗？' : targetBody ? `我已记住：${targetBody}。` : '已忘记这个偏好，我们可以继续聊。';
+    if (greeting) {
+      await greetingCheck?.(body);
+      tool = tools.find((entry) => entry.description?.startsWith('Finalize this request'));
+      if (tool) args = { status: 'completed', summary: text };
+      if (discoveryBrowser && !discoveryPublished && tools.some(entry => entry.description?.startsWith('Offer one purposeful'))) {
+        tool = tools.find(entry => entry.description?.startsWith('Offer one purposeful'));
+        const captured = discoveryCapture.tools.find(entry => entry.capability_id === 'session.prompt').input;
+        args = { question: captured.question, choices: captured.choices };
+        discoveryPublished = true;
+      }
+    } else if (followingCheck && tools.length) {
       ({ tool, args } = await followingCheck(body, tools));
     } else if (tools.length) {
       if (!JSON.stringify(body.messages).includes('keeco.personal-companion.v1'))
@@ -87,7 +138,7 @@ const model = createServer((request, response) => {
             }
           ]
         }
-      : { role: 'assistant', content: tools.length ? text : '交心' };
+      : { role: 'assistant', content: tools.length || greeting ? text : '交心' };
     const reason = tool ? 'tool_calls' : 'stop';
     const usage = { prompt_tokens: 100, completion_tokens: 30, total_tokens: 130 };
     response.writeHead(200, {
@@ -120,8 +171,13 @@ const model = createServer((request, response) => {
         })
       );
   })().catch((error) => {
-    response.writeHead(500, { 'content-type': 'application/json' });
-    response.end(JSON.stringify({ error: { message: error.message } }));
+    if (greeting || realModel) console.error(error.message);
+    if (realModel && !response.destroyed) realFailure = error.message;
+    if (response.headersSent) response.destroy(error);
+    else {
+      response.writeHead(500, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ error: { message: error.message } }));
+    }
   });
 });
 async function close() {
@@ -134,6 +190,7 @@ async function close() {
         if (pool) await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
       } finally {
         await pool?.end();
+        if (sourcePool) { await sourcePool.query('ROLLBACK'); await sourcePool.end(); }
         model.closeAllConnections();
         if (model.listening) await new Promise((done) => model.close(done));
         rmSync(directory, { recursive: true, force: true });
@@ -150,6 +207,18 @@ process.once('uncaughtException', (error) => {
   void close().then(() => process.exit(1));
 });
 try {
+  if (realModel) {
+    const source = await loadConfig('config/local.yaml');
+    if (!source.database || !source.secrets) throw Error('Configured model catalog required');
+    sourcePool = createPool({ ...source.database, maxConnections: 1 }, () => {});
+    await sourcePool.query('BEGIN READ ONLY');
+    const store = new PgModelCatalogStore(sourcePool);
+    const policy = new TenantScopeModelAccessPolicy(store);
+    const binding = await resolveAuthorizedModel(store, policy, sourcePrincipal, realModel, 'openai.chat');
+    if (binding.model.ownerUserId !== null || binding.provider.ownerUserId !== null || binding.provider.spendLimitMicros !== null)
+      throw Error('Only authorized uncapped shared models are supported');
+    liveCall = createNativeModelCall({ store, policy, credentials: new ProviderCredentialResolver(new SecretsBox(source.secrets)) });
+  }
   const loaded = await loadConfig('.local/test-database.yaml');
   if (!loaded.database) throw Error('Dedicated TEST database required');
   const database = { ...loaded.database, schema };
@@ -193,7 +262,7 @@ try {
       providerKey: 'companion-test',
       name: '隔离交心测试',
       baseUrl: `http://127.0.0.1:${model.address().port}/v1`,
-      apiKey: 'isolated-only-key'
+      apiKey: proxyToken
     })
   ).data;
   const catalog = (
@@ -230,7 +299,13 @@ try {
         schema
       })
     );
-  else if (ordinaryMemory) {
+  else if (realModel) {
+    await verifyRealCompanion({ request, pool, modelId: catalog.id, realModel, realRequests, failure: () => realFailure, continuation: process.argv.includes('--continuation'), discovery: process.argv.includes('--discovery'), work: process.argv.includes('--work'), resumeWork: process.argv.includes('--resume-work') });
+    await close();
+  } else if (greeting) {
+    await verifyGreeting(request);
+    await close();
+  } else if (ordinaryMemory) {
     await verifyOrdinaryWrites(request, catalog.id);
     await close();
   } else if (following) {
@@ -360,10 +435,9 @@ async function verifyFollowing(request, modelId) {
   const user = (
     await pool.query("SELECT id FROM identity_users WHERE email='companion-browser@example.test'")
   ).rows[0];
-  await pool.query(
-    "INSERT INTO identity_user_roles(user_id,role_id) SELECT $1,id FROM identity_roles WHERE code='system_admin'",
-    [user.id]
-  );
+  const platformUserId = newEntityId();
+  await new PgIdentityStore(pool).createUser({ id: platformUserId, tenantId: '', email: 'platform-memory-follow@example.test', displayName: 'Platform', roles: ['system_admin'], passwordHash: 'unusable:test-platform' });
+  await pool.query(`UPDATE identity_account_memberships SET account_id=(SELECT account_id FROM identity_account_memberships WHERE user_id=$2) WHERE user_id=$1`, [platformUserId, user.id]);
   const scopes = (await request('GET', '/api/v1/memory/scopes')).scopes;
   const personal = scopes.find((scope) => scope.kind === 'personal');
   const global = scopes.find((scope) => scope.kind === 'global');
@@ -565,10 +639,10 @@ async function verifyOrdinaryWrites(request, modelId) {
     const writeTool = tools.find((entry) =>
       entry.description?.startsWith('Update the existing Markdown memory')
     );
-    if (!writeTool?.description.includes('不要求用户再说一次'))
+    if (!writeTool?.description.includes('判断是否需要沉淀'))
       throw Error('Ordinary automatic-write guidance missing from tool metadata');
     const scopes = JSON.parse(policy.content).scopes;
-    if (!scopes.some((scope) => scope.kind === 'personal' && scope.automatic))
+    if (!scopes.some((scope) => scope.kind === 'personal' && scope.enabled))
       throw Error('Automatic ordinary personal memory unavailable');
     if (
       refs.some((ref) => ref.source === 'keeco.personal-companion') !==
@@ -719,5 +793,65 @@ async function verifyOrdinaryWrites(request, modelId) {
     observed
   };
   writeFileSync('.local/ordinary-memory-acceptance.json', JSON.stringify(report, null, 2) + '\n');
+  console.log(JSON.stringify(report));
+}
+
+// Real Session/Agent execution against an isolated deterministic provider.
+async function verifyGreeting(request) {
+  const { companion } = await request('POST', '/api/v1/personal-companion', {});
+  const scopes = (await request('GET', '/api/v1/memory/scopes')).scopes;
+  const personal = scopes.find((scope) => scope.kind === 'personal');
+  let expected = '# 我\n\n先说结论，简短交流。';
+  async function save(commandId) {
+    await request('POST', '/api/v1/memory/document', {
+      scope: { kind: personal.kind, id: personal.id }, commandId,
+      memory: { text: expected }, enabled: true
+    });
+  }
+  await save('greeting-memory-first');
+  let observed = 0;
+  greetingCheck = async (body) => {
+    const contents = JSON.stringify(body.messages);
+    if (!contents.includes('系统主动问候触发') || !contents.includes('keeco.personal-companion.v1') ||
+        !contents.includes(expected.split('\n').at(-1)))
+      throw Error('Greeting context missing: ' + JSON.stringify({ trigger: contents.includes('系统主动问候触发'), companion: contents.includes('keeco.personal-companion.v1'), memory: contents.includes(expected.split('\n').at(-1)) }));
+    if (body.tools?.some((tool) => tool.function.description?.startsWith('Update the existing Markdown')))
+      throw Error('Greeting unexpectedly received memory mutation tools');
+    observed++;
+  };
+  async function settle(inputId) {
+    for (let i = 0; i < 120; i++) {
+      const row = (await pool.query("SELECT status,failure,input,binding FROM agent_runs WHERE idempotency_key=$1", ['session-input:' + inputId])).rows[0];
+      if (row?.status === 'succeeded') {
+        if (row.input.principal.subject.kind !== 'user' || !row.input.principal.accountAuthentication)
+          throw Error('Missing account identity on greeting');
+        return;
+      }
+      if (row && ['failed', 'canceled'].includes(row.status)) throw Error(JSON.stringify(row.failure));
+      await new Promise((done) => setTimeout(done, 250));
+    }
+    throw Error('Greeting did not settle: ' + JSON.stringify((await pool.query('SELECT status,failure FROM agent_runs')).rows));
+  }
+  const visits = await Promise.all([1,2,3].map(() => request('POST', '/api/v1/personal-companion/visit', {timeZone: 'Asia/Shanghai'})));
+  if (new Set(visits.map((visit) => visit.inputId)).size !== 1) throw Error('Duplicate greeting inputs');
+  await settle(visits[0].inputId);
+  const first = (await pool.query('SELECT actor_type,authority_ceiling FROM session_inputs WHERE id=$1', [visits[0].inputId])).rows[0];
+  if (first.actor_type !== 'service' || first.authority_ceiling.trigger !== 'companion-greeting') throw Error('Greeting impersonated user');
+  const page = await request('GET', '/api/v1/sessions/' + companion.sessionId + '/items');
+  const messages = page.items.filter((item) => item.kind === 'agent_message');
+  if (!messages.some((item) => JSON.stringify(item.payload).includes('最近的配合'))) throw Error('No normal assistant message');
+  const repeated = await request('POST', '/api/v1/personal-companion/visit', {timeZone: 'Asia/Shanghai'});
+  if (repeated.inputId !== visits[0].inputId || observed !== 1) throw Error('Repeat visit invoked model');
+  expected = '# 我\n\n喜欢简短交流，可以聊聊最近的阅读。';
+  await save('greeting-memory-latest');
+  // Advance only the isolated fixture's last visit, then use the real endpoint again.
+  await pool.query("UPDATE session_events SET occurred_at=occurred_at-interval '1 day' WHERE session_id=$1 AND type='personal-companion.greeting-requested'", [companion.sessionId]);
+  const next = await request('POST', '/api/v1/personal-companion/visit', {timeZone: 'Asia/Shanghai'});
+  await settle(next.inputId);
+  if (next.inputId === repeated.inputId || observed !== 2) throw Error('Next-day greeting did not run');
+  if ((await pool.query('SELECT 1 FROM memory_commands')).rowCount !== 2) throw Error('Greeting unexpectedly wrote memory');
+  const report = { passed: true, deterministicProtocol: true, verifiedModelRounds: observed,
+    concurrentDeduplication: true, nextDayLatestMemory: true, normalAssistantMessages: true };
+  writeFileSync('.local/companion-greeting-acceptance.json', JSON.stringify(report, null, 2) + '\n');
   console.log(JSON.stringify(report));
 }

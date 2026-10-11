@@ -94,9 +94,9 @@ export function registerSessionRecommendationRoutes(
       }
       const personal = await pool.query(
         `SELECT 1 FROM identity_users u
-        JOIN identity_tenants t ON t.id=u.tenant_id AND t.kind='personal' AND t.status='active'
+        JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active' AND NOT t.sso_required
         JOIN identity_account_memberships m ON m.user_id=u.id AND m.status='linked'
-        JOIN identity_accounts a ON a.id=m.account_id AND a.status='active' AND a.authentication_mode='account'
+        JOIN identity_accounts a ON a.id=m.account_id AND a.status='active' AND a.owner_user_id=u.id
         WHERE u.id=$1 AND u.tenant_id=$2 AND u.status='active'`,
         [actor.userId, actor.tenantId]
       );

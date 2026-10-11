@@ -18,6 +18,7 @@ export interface NativeModelResult {
 }
 
 export type NativeModelCall = (input: {
+  accountAuthentication?: import('./invocation.js').AccountSessionProof;
   tenantId: string;
   userId: string;
   modelIdentifier: string;

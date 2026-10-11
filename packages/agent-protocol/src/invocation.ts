@@ -74,7 +74,15 @@ export interface BoundMachineAuthorization {
   readonly scopeCeiling: ServiceScopeCeiling | null;
 }
 
+/** Non-secret server proof; domain owners revalidate the durable account session. */
+export interface AccountSessionProof {
+  readonly kind: 'account-session';
+  readonly accountId: string;
+  readonly sessionId: string;
+}
+
 export interface ExecutionPrincipal {
+  readonly accountAuthentication?: AccountSessionProof;
   readonly tenantId: string;
   readonly workspaceId: string;
   readonly subject: PrincipalSubject;
@@ -184,6 +192,7 @@ export interface InvocationContext {
   readonly generation: number;
   readonly bindingDigest: string | null;
   readonly principal: {
+    readonly accountAuthentication?: AccountSessionProof;
     readonly tenantId: string;
     readonly workspaceId: string;
     readonly subjectId: string;

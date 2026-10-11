@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
+import { decimalToPicos, formatPicos, picosToMicros } from './money.js';
 
 /**
  * Legacy usage-ledger import (docs/migration/data-mapping.md 计量行:
@@ -13,7 +14,8 @@ import type { Pool, PoolClient, QueryResultRow } from 'pg';
  *    schema (real migrated catalog data), falling back to 'legacy' only when
  *    absent;
  *  - status derives from legacy status_code (2xx succeeded / else failed);
- *    cost_micros = cost_cents * 10000 (exact integer conversion);
+ *    cost_decimal preserves the authoritative decimal amount; cost_micros
+ *    is its rounded display projection. Cents are only a legacy fallback.
  *  - idempotent: ON CONFLICT (tenant_id, request_id) DO NOTHING, so re-runs
  *    converge; already-imported rows are reported as conflicts.
  *
@@ -92,7 +94,7 @@ export interface LegacyUsageImportReport {
   readonly skippedSample: readonly LegacyUsageSkippedRow[];
 }
 
-const EVENT_COLUMNS = [
+export const EVENT_COLUMNS = [
   'id',
   'tenant_id',
   'request_id',
@@ -108,6 +110,7 @@ const EVENT_COLUMNS = [
   'completion_tokens',
   'total_tokens',
   'cost_micros',
+  'cost_decimal',
   'currency',
   'created_at',
   'legacy_tenant_id',
@@ -325,7 +328,7 @@ async function captureSnapshot(client: PoolClient, sourceSchema: string): Promis
     }>(
       `SELECT count(*) AS count,
               sum(total_tokens)::text AS token_sum,
-              sum(cost_cents)::text AS cost_sum,
+              sum(coalesce(cost, cost_cents::numeric/100))::text AS cost_sum,
               max(created_at) AS max_created
          FROM ${quoteIdent(sourceSchema)}.model_usage_events`
     );
@@ -367,7 +370,7 @@ async function ensureRehearsalStructure(
   return true;
 }
 
-function projectRow(
+export function projectRow(
   row: LegacyUsageEventRow,
   tenantId: string,
   identityUserId: string,
@@ -377,6 +380,12 @@ function projectRow(
     row.status_code !== null && row.status_code >= 200 && row.status_code < 300
       ? 'succeeded'
       : 'failed';
+  const amount =
+    row.cost !== null
+      ? decimalToPicos(row.cost)
+      : row.cost_cents !== null
+        ? BigInt(row.cost_cents) * 10_000_000_000n
+        : null;
   return [
     row.id, // id verbatim (stable, idempotent)
     tenantId,
@@ -392,7 +401,8 @@ function projectRow(
     row.prompt_tokens,
     row.completion_tokens,
     row.total_tokens,
-    row.cost_cents === null ? null : (BigInt(row.cost_cents) * 10000n).toString(),
+    amount === null ? null : picosToMicros(amount).toString(),
+    amount === null ? null : formatPicos(amount),
     row.cost_currency,
     row.created_at,
     // legacy_* verbatim block

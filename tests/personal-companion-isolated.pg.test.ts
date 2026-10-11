@@ -7,7 +7,7 @@ import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { isEntityId, newEntityId } from '@keeco/ids';
 import { PgPersonalCompanion } from '@keeco/session';
-import { personalCompanionContributor, PgCoreMemoryProvider } from '@keeco/execution-plane';
+import { personalCompanionContributor, PgCoreMemoryProvider, createSessionContinuationTools } from '@keeco/execution-plane';
 import { buildApp } from '../apps/api/src/app.js';
 
 it.skipIf(!existsSync('.local/test-database.yaml'))(
@@ -61,7 +61,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const companion = creates[0]!.json().companion;
       expect(isEntityId(companion.sessionId)).toBe(true);
       expect(new Set(creates.map((r) => r.json().companion.sessionId)).size).toBe(1);
-      expect(companion.greeting).toBe('你希望我怎样配合你？');
+      expect(companion).toEqual({ sessionId: expect.any(String) });
       expect((await pool.query('SELECT id FROM sessions')).rowCount).toBe(1);
       expect((await pool.query('SELECT id FROM session_inputs')).rowCount).toBe(0);
       expect((await app.inject({ url: base, headers: other.headers })).json().companion).toBeNull();
@@ -120,7 +120,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const request = { runId, principal, scope, sessionId: companion.sessionId };
       const contributor = personalCompanionContributor(pool);
       const context = await contributor.contribute(request);
-      expect(JSON.parse(context!).autoRemember).toBe(true);
+      expect(JSON.parse(context!).memoryPolicy).toContain('判断是否值得沉淀');
       const memory = new PgCoreMemoryProvider(pool);
       const destination = { runId, ...owner.actor, sessionId: companion.sessionId };
       const receipt = await memory.command(
@@ -162,38 +162,13 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       expect((await app.inject({ url: documentUrl, headers: other.headers })).statusCode).toBe(403);
       const remembered = await memory.readMaterials(destination);
       expect(await memory.authorizeHistory(destination, remembered)).toBe(true);
-      const disable = await app.inject({
-        method: 'POST',
-        url: base + '/settings',
-        headers: owner.headers,
-        payload: { autoRemember: false, expectedRevision: 1 }
-      });
-      expect(disable.statusCode, disable.body).toBe(200);
-      await expect(contributor.validate!(request, context!)).rejects.toThrow(
-        'companion_context_changed'
-      );
-      await expect(
-        memory.command(
-          destination,
-          {
-            intent: 'preference',
-            scope: 'personal',
-            text: '自动写入应拒绝',
-            forget: false
-          },
-          'disabled'
-        )
-      ).rejects.toThrow('automatic_preference_write_denied');
-      expect(
-        (
-          await app.inject({
-            method: 'POST',
-            url: base + '/settings',
-            headers: owner.headers,
-            payload: { autoRemember: true, expectedRevision: 1 }
-          })
-        ).statusCode
-      ).toBe(409);
+      // Historical per-companion settings no longer gate the shared Markdown write path.
+      await pool.query(`INSERT INTO session_events(session_id,seq,event_id,source_kind,source_id,source_event_id,actor_type,actor_id,type,payload)
+        SELECT id,next_event_seq,$2,'personal-companion',id,$2,'human',$3,'personal-companion.configured',$4 FROM sessions WHERE id=$1`,
+        [companion.sessionId, newEntityId(), owner.actor.userId, { autoRemember: false, revision: 2 }]);
+      await pool.query('UPDATE sessions SET next_event_seq=next_event_seq+1 WHERE id=$1', [companion.sessionId]);
+      await expect(contributor.validate!(request, context!)).resolves.toBeUndefined();
+      expect((await memory.writePolicy(destination)).scopes.find((scope) => scope.kind === 'personal')).toMatchObject({ enabled: true });
       await memory.command(
         destination,
         {
@@ -266,6 +241,23 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const target = handoffs[0]!.json().sessionId;
       expect(handoffs[1]!.json().sessionId).toBe(target);
       expect(target).not.toBe(companion.sessionId);
+      await pool.query('UPDATE sessions SET title=$2 WHERE id=$1', [target, '周计划']);
+      const recommend = createSessionContinuationTools(pool);
+      const recommendationInput = {
+        actor: owner.actor, sessionId: companion.sessionId, query: '周计划', summary: '整理下周安排'
+      };
+      const countBefore = (await pool.query('SELECT id FROM session_inputs')).rowCount;
+      const suggestion = await recommend(recommendationInput);
+      expect(suggestion.existingSessions).toEqual([
+        { sessionId: target, title: '周计划', shared: false,
+          href: '/session/' + target + '#continue=' + encodeURIComponent('整理下周安排') }
+      ]);
+      expect(suggestion.newSession.href).toBe('/session#continue=' + encodeURIComponent('整理下周安排'));
+      expect((await pool.query('SELECT id FROM session_inputs')).rowCount).toBe(countBefore);
+      await expect(recommend({ ...recommendationInput, actor: other.actor })).rejects.toThrow('companion_context_required');
+      await pool.query("UPDATE session_memberships SET status='removed' WHERE session_id=$1", [target]);
+      expect((await recommend(recommendationInput)).existingSessions).toEqual([]);
+      await pool.query("UPDATE session_memberships SET status='active' WHERE session_id=$1", [target]);
       expect(
         (await app.inject({ url: base, headers: owner.headers })).json().handoffs
       ).toHaveLength(1);
@@ -314,10 +306,10 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           companionService.visit(owner.actor, 'Asia/Shanghai', new Date('2026-10-11T02:00:00Z'))
         )
       );
-      expect(new Set(visits.map((visit) => visit.text)).size).toBe(1);
-      expect(visits[0]!.text).toContain('第一次见面');
+      expect(new Set(visits.map((visit) => visit!.token)).size).toBe(1);
+      expect(JSON.parse(visits[0]!.text.split('\n').at(-1)!)).toMatchObject({lastUserInteractionAt: null, companionHasUserMessages: false});
       expect(
-        (await pool.query("SELECT 1 FROM session_events WHERE type='personal-companion.greeted'"))
+        (await pool.query("SELECT 1 FROM session_events WHERE type='personal-companion.greeting-requested'"))
           .rowCount
       ).toBe(1);
       const nextDay = await companionService.visit(
@@ -325,8 +317,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         'Asia/Shanghai',
         new Date('2026-10-12T02:00:00Z')
       );
-      expect(nextDay.text).toContain('昨天');
-      expect(nextDay.text).toContain('还没在这里聊过');
+      expect(JSON.parse(nextDay!.text.split('\n').at(-1)!)).toMatchObject({lastUserInteractionAt: null, companionHasUserMessages: false});
       await pool.query(`INSERT INTO session_inputs(id,session_id,tenant_id,input_seq,actor_type,actor_id,kind,content,status,created_at)
         VALUES($1,$2,$3,1,'human',$4,'advance',$5,'processed',$6)`,
         [newEntityId(), companion.sessionId, owner.actor.tenantId, owner.actor.userId,
@@ -336,14 +327,13 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         'Asia/Shanghai',
         new Date('2027-01-12T02:00:00Z')
       );
-      expect(later.text).toContain('3 个月');
-      expect(later.text).not.toContain('还没在这里聊过');
+      expect(JSON.parse(later!.text.split('\n').at(-1)!)).toMatchObject({lastUserInteractionAt: '2000-01-01T03:00:00.000Z', companionHasUserMessages: true});
       expect(
-        (await pool.query("SELECT 1 FROM session_events WHERE type='personal-companion.greeted'"))
+        (await pool.query("SELECT 1 FROM session_events WHERE type='personal-companion.greeting-requested'"))
           .rowCount
       ).toBe(3);
       const currentCompanion = await companionService.read(owner.actor);
-      expect(currentCompanion?.greeting).toBe(later.text);
+      expect(currentCompanion).toEqual({sessionId: companion.sessionId});
       expect(
         (
           await app.inject({
@@ -374,10 +364,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await pool.query("UPDATE identity_tenants SET kind='organization' WHERE id=$1", [
         owner.actor.tenantId
       ]);
-      expect([403, 409]).toContain(
-        (await app.inject({ method: 'POST', url: base, headers: owner.headers, payload: {} }))
-          .statusCode
-      );
+      const unchanged = await app.inject({ method: 'POST', url: base, headers: owner.headers, payload: {} });
+      expect(unchanged.statusCode, unchanged.body).toBe(200);
+      expect(unchanged.json().companion.sessionId).toBe(companion.sessionId);
       memory.close();
       await memory.drain();
     } finally {

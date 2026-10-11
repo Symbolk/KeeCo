@@ -29,3 +29,6 @@ prepare_publication 已在会话内生成发布确认卡。成功后立即结束
 如果用户要求修改或暂不发布，保留草稿。以宿主的真实发布回执报告完成。
 
 需要解释流程时参考 [工作流程](references/workflow.md)；费用与权限见 [限制](references/limits.md)。
+### 更新已有技能
+
+用户提出可复用的改进时，先读取 creator.catalog 的技能指令、revisionId 和 draftContentDigest。新建 skill-creator 任务并填写 target（skillId、revisionId、draftContentDigest），保留仍适用的规则，测试并确认后发布同一技能的新修订。临时的单期要求不能写入长期技能。已发布智能体固定其技能修订，因此更新技能后还须使用 Agent Creator 的 target 更新关联并确认发布，不能声称旧执行会自动变化。

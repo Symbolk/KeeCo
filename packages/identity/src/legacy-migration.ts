@@ -296,7 +296,7 @@ export async function migrateLegacyIdentity(
             email,
             password === 'forced-reset'
               ? user.password_hash
-                ? 'legacy hash format; forced password reset'
+                ? `legacy hash format; forced password reset; placeholder-sha256:${createHash('sha256').update(passwordHash).digest('hex')}`
                 : 'no password in legacy system; forced password reset'
               : null
           ]
@@ -470,8 +470,8 @@ export async function restoreLegacyPasswordHashes(
   const apply = options.apply ?? false;
 
   const mapped = (
-    await pool.query<{ legacy_user_id: string; identity_user_id: string }>(
-      `SELECT legacy_user_id, identity_user_id
+    await pool.query<{ legacy_user_id: string; identity_user_id: string; reason: string }>(
+      `SELECT legacy_user_id, identity_user_id, reason
          FROM identity_migration_map
         WHERE action = 'migrated' AND reason LIKE 'legacy hash format%'`
     )
@@ -520,13 +520,17 @@ export async function restoreLegacyPasswordHashes(
         continue;
       }
       const current = await client.query<{ password_hash: string }>(
-        'SELECT password_hash FROM identity_users WHERE id = $1',
+        `SELECT password_hash FROM identity_users WHERE id = $1${apply ? ' FOR UPDATE' : ''}`,
         [row.identity_user_id]
       );
       // First successful login through the legacy verifier transparently
       // re-hashes to PBKDF2; that account is fully migrated and must never
       // be downgraded back to the legacy construction.
-      if (isPbkdf2Record(current.rows[0]?.password_hash ?? '')) {
+      const currentHash = current.rows[0]?.password_hash ?? '';
+      const placeholderDigest = /; placeholder-sha256:([a-f0-9]{64})$/.exec(row.reason)?.[1];
+      const unchangedPlaceholder = placeholderDigest !== undefined &&
+        createHash('sha256').update(currentHash).digest('hex') === placeholderDigest;
+      if (isPbkdf2Record(currentHash) && !unchangedPlaceholder) {
         report.alreadyUpgraded += 1;
         report.rows.push({
           legacyUserId: row.legacy_user_id,

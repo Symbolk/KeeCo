@@ -11,6 +11,12 @@ export interface TokenUsage {
   readonly promptTokens: number;
   readonly completionTokens: number;
   readonly totalTokens: number;
+  readonly cacheReadTokens?: number;
+  readonly cacheWriteTokens?: number;
+  readonly implicitCacheHitTokens?: number;
+  readonly explicitCacheReadTokens?: number;
+  readonly reasoningTokens?: number;
+  readonly outputImageTokens?: number;
 }
 
 export interface UsageEventInput {
@@ -29,6 +35,8 @@ export interface UsageEventInput {
   readonly usage: TokenUsage;
   /** Micro-units (1e-6) of `currency`; null = no pricing on record. */
   readonly costMicros?: bigint | null;
+  /** Authoritative decimal currency units (up to 12 places); never a JS number. */
+  readonly costDecimal?: string | null;
   readonly currency?: string | null;
 }
 

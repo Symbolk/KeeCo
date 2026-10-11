@@ -185,6 +185,16 @@ it('keeps existing conversations on their timeline without homepage scenarios', 
   expect(screen.queryByText('新会话欢迎区')).toBeNull();
 });
 
+it.each(['/session', '/session/current'])('opens a recommendation as an editable draft at %s', (path) => {
+  if (path === '/session') mocks.view.state.session = null;
+  render(
+    <MemoryRouter initialEntries={[path + '#continue=' + encodeURIComponent('整理下周安排')]}>
+      <Routes><Route path={path} element={<SessionPage />} /></Routes>
+    </MemoryRouter>
+  );
+  expect(JSON.parse(screen.getByLabelText('会话带入内容').textContent!)).toMatchObject({ text: '整理下周安排' });
+});
+
 it('carries a pinned skill into a new session when no artifact reference exists', () => {
   mocks.view.state.session = null;
   const skill = { skillId: 'skill-one', revisionId: 'revision-two', name: '材料摘要' };

@@ -41,11 +41,11 @@ describe('automation task wire mapping', () => {
     expect(request.schedule.kind).toBe('weekly');
   });
 
-  it('never writes the historical conversation source', () => {
+  it('preserves conversation authoring provenance when editing a task', () => {
     const request = toAutomationTaskRequest(
-      taskFixture({ source: 'conversation_model_only', agentId: 'agent-9' })
+      taskFixture({ source: 'conversation', agentId: 'agent-9' })
     );
-    expect(request.source).toBe('agent_authored');
+    expect(request.source).toBe('conversation');
   });
 
   it('projects the wire task with version and digest, legacy conversation read-only', () => {
@@ -64,7 +64,7 @@ describe('automation task wire mapping', () => {
       definitionDigest: 'sha256:beef'
     });
 
-    expect(task.source).toBe('conversation_model_only');
+    expect(task.source).toBe('conversation');
     expect(task.version).toBe(2);
     expect(task.definitionDigest).toBe('sha256:beef');
     expect(task.enabled).toBe(false);

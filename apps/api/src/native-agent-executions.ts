@@ -16,6 +16,7 @@ import type {
   ExecutionPublicationService
 } from '@keeco/agent-runtime';
 import { z } from 'zod';
+import { isEntityId } from '@keeco/ids';
 import type { AgentRuntimeTrigger } from './agent-runtime-sessions.js';
 
 export interface AgentExecutionRoutesOptions {
@@ -36,6 +37,15 @@ export interface AgentExecutionRoutesOptions {
 }
 const query = z.strictObject({ executionID: z.string().min(1).max(256) });
 const sha = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+export function savedExecutionReports(calls: readonly CallRecord[]) {
+  return calls.flatMap((call) => {
+    if (call.kind !== 'tool' || call.capabilityId !== 'report.html' || call.status !== 'succeeded') return [];
+    const receipt = z.object({ saved: z.literal(true), artifactId: z.string(), title: z.string() }).safeParse(call.result);
+    if (!receipt.success || !isEntityId(receipt.data.artifactId)) return [];
+    const { artifactId, title } = receipt.data;
+    return [{ artifactId, title, previewUrl: `/api/v1/reports/${artifactId}/preview`, downloadUrl: `/api/v1/reports/${artifactId}/download` }];
+  });
+}
 const statusOf = (run: RunRecord, calls: CallRecord[]) => {
   if (run.status === 'pending') return 'queued';
   if (run.status === 'canceling') return 'cancelling';
@@ -219,7 +229,8 @@ export function registerAgentExecutionRoutes(
     }
     if (!['succeeded', 'failed', 'canceled'].includes(execution.run.status))
       return fail(reply, 409, 'execution_not_terminal', 'Execution has not finished.');
-    return reply.send({ executionId: execution.row['id'], payload: execution.run.output });
+    const reports = savedExecutionReports(execution.calls);
+    return reply.send({ executionId: execution.row['id'], payload: execution.run.output, ...(reports.length ? { reports } : {}) });
   };
   const cancel = async (request: FastifyRequest, reply: FastifyReply) => {
     const execution = await read(request, reply);

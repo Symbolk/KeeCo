@@ -222,7 +222,7 @@ describePg('legacy usage import rehearsal (PostgreSQL)', () => {
     await admin.query(LEGACY_SOURCE_DDL.replace('%S%', sourceSchema));
     const insert = `INSERT INTO ${sourceSchema}.model_usage_events (${SOURCE_COLUMNS})
                     VALUES ${SOURCE_VALUES}`;
-    await admin.query(insert, eventRow('evt_1', 'req_1', 'leg_a'));
+    await admin.query(insert, eventRow('evt_1', 'req_1', 'leg_a', { cost: '0.070000123456' }));
     await admin.query(
       insert,
       eventRow('evt_2', 'req_2', 'leg_b', {
@@ -323,10 +323,11 @@ describePg('legacy usage import rehearsal (PostgreSQL)', () => {
         protocol: string;
         status: string;
         cost_micros: string;
+        cost_decimal: string;
         legacy_user_id: string;
         legacy_metered_usage: { input: number };
       }>(
-        `SELECT id, subject_user_id, protocol, status, cost_micros::text, legacy_user_id, legacy_metered_usage
+        `SELECT id, subject_user_id, protocol, status, cost_micros::text, cost_decimal::text, legacy_user_id, legacy_metered_usage
            FROM usage_events WHERE tenant_id = $1 ORDER BY id`,
         [TENANT]
       )
@@ -338,6 +339,7 @@ describePg('legacy usage import rehearsal (PostgreSQL)', () => {
       protocol: 'openai.chat',
       status: 'succeeded',
       cost_micros: '70000',
+      cost_decimal: '0.070000123456',
       legacy_user_id: 'leg_a',
       legacy_metered_usage: { input: 10 }
     });

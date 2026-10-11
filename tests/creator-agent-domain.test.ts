@@ -239,6 +239,81 @@ function decision(job: Awaited<ReturnType<typeof prepare>>) {
 }
 
 describe('Agent Creator domain integration', () => {
+  it('updates one Skill with an explicit revision and draft precondition', async () => {
+    const f = setup();
+    const publish = async (input: Record<string, unknown>, key: string) => {
+      const job = await f.service.create(f.actor, 'skill-creator', input, key);
+      const tested = await f.service.test(f.actor, job.id, job.version);
+      return f.service.decide(
+        f.actor,
+        decision(await f.service.prepare(f.actor, job.id, tested.version))
+      );
+    };
+    const first = await publish(f.input.newSkills[0]!, 'skill-first');
+    const a = first.artifacts[0]!;
+    const old = await f.skills.getDraft(f.actor.tenantId, a.draft.entityId, f.actor.userId);
+    const target = {
+      skillId: a.draft.entityId,
+      revisionId: a.publication!.revisionId,
+      draftContentDigest: old?.contentDigest ?? null
+    };
+    const second = await publish(
+      {
+        ...f.input.newSkills[0],
+        target,
+        instruction: '先给结论，再解释增长率计算；上期为零时说明限制。'
+      },
+      'skill-second'
+    );
+    expect(second.artifacts[0]!.draft.entityId).toBe(a.draft.entityId);
+    expect(second.artifacts[0]!.publication!.revisionId).not.toBe(a.publication!.revisionId);
+    expect(await f.skills.listSkills(f.actor.tenantId)).toHaveLength(1);
+    await expect(
+      f.service.create(f.actor, 'skill-creator', { ...f.input.newSkills[0], target }, 'stale-skill')
+    ).rejects.toThrow();
+  });
+  it('publishes source/HTML and Skill changes as a confirmed new revision of the same Agent', async () => {
+    const f = setup();
+    const publish = async (input: Record<string, unknown>, key: string) => {
+      const job = await f.service.create(f.actor, 'agent-creator', input, key);
+      const tested = await f.service.test(f.actor, job.id, job.version);
+      return f.service.decide(
+        f.actor,
+        decision(await f.service.prepare(f.actor, job.id, tested.version))
+      );
+    };
+    const first = await publish({ ...f.input, newSkills: [] }, 'first');
+    const id = first.artifacts[0]!.draft.entityId;
+    const draft = await f.agents.getDraft(f.actor.tenantId, id);
+    const research = {
+      sources: [{ url: 'https://example.org/research/', scope: 'prefix' }],
+      htmlReports: true
+    };
+    const next = await publish(
+      { ...f.input, target: { agentId: id, expectedDraftVersion: draft.version }, research },
+      'second'
+    );
+    expect(next.artifacts.find((a) => a.draft.kind === 'agent')!.draft.entityId).toBe(id);
+    expect(await f.agents.listAgents(f.actor.tenantId)).toHaveLength(1);
+    const installed = await f.lifecycle.resolveInstalledConfig({
+      tenantId: f.actor.tenantId,
+      agentId: id,
+      allowGraph: true
+    });
+    expect(installed.canonicalSpec).toMatchObject({ research });
+    expect(
+      installed.canonicalSpec.dependencyRequirements.filter((d) => d.kind === 'skill')
+    ).toHaveLength(1);
+    expect(installed.revision.id).not.toBe(first.artifacts[0]!.publication!.revisionId);
+    await expect(
+      f.service.create(
+        f.actor,
+        'agent-creator',
+        { ...f.input, target: { agentId: id, expectedDraftVersion: draft.version } },
+        'stale'
+      )
+    ).rejects.toThrow();
+  });
   it('exposes Agent creation through actual MCP while composing Skill creation in the same Session', async () => {
     const f = setup();
     const registry = new CreatorRegistry();

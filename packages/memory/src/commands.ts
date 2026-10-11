@@ -6,7 +6,7 @@ import type { ResourceMemoryRequest } from './materials.js';
  * implementation, never trusted from the caller.
  */
 export interface MemoryWriteTarget {
-  /** Automatic preference writes require the current destination's policy. */
+  /** Records whether the user requested the update or the agent judged it useful; neither grants write access. */
   readonly intent?: 'explicit' | 'preference';
   readonly scope: MemoryScope;
   readonly scopeId?: string;
@@ -21,7 +21,6 @@ export interface MemoryWritePolicy {
     readonly kind: MemoryScope;
     readonly id: string;
     readonly enabled: boolean;
-    readonly automatic: boolean;
   }[];
 }
 

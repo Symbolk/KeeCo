@@ -122,14 +122,14 @@ describe('metered model client', () => {
     expect(rows.every((r) => r.usage.completionTokens === 900)).toBe(true);
   });
 
-  it('records generic failures with zero usage and the original error propagates', async () => {
+  it('records generic failures as unknown usage and the original error propagates', async () => {
     const store = new InMemoryUsageStore();
     const client = metered(scriptedClient({ kind: 'throw', error: new Error('boom') }), store);
     await expect(client.generate(REQUEST)).rejects.toThrow('boom');
     const rows = await store.list('t1');
-    expect(rows[0]).toMatchObject({ status: 'failed', errorCode: 'model_error' });
+    expect(rows[0]).toMatchObject({ status: 'failed', errorCode: 'usage_unavailable' });
     expect(rows[0]!.usage.totalTokens).toBe(0);
-    expect(rows[0]!.costMicros).toBe(0n);
+    expect(rows[0]!.costMicros).toBeNull();
   });
 
   it('redelivered metering for the same request bills once', async () => {

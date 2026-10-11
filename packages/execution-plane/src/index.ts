@@ -8,6 +8,9 @@ export * from './project-workspace.js';
 export { ProjectSandboxError } from './project-sandbox.js';
 export * from './project-process-tools.js';
 export * from './project-tools.js';
+export * from './session-continuation-tools.js';
+export * from './session-automation-tools.js';
+export * from './automation-creator-tools.js';
 export * from './core-memory-evidence.js';
 export * from './core-memory-input.js';
 export * from './task-working-context.js';
@@ -93,3 +96,5 @@ export * from './optimization-code.js';
 export * from './personal-companion-context.js';
 
 export { memoryWriteContributor } from './memory-write-context.js';
+export * from './research-tools.js';
+export * from './research-report.js';

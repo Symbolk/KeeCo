@@ -338,7 +338,7 @@ describe('NativeAutomationExecution.cancel maps the execution authority verdict 
     return {
       execution: new NativeAutomationExecution({
         pool: { query } as unknown as Pool,
-        ledger: null as never,
+        ledger: { getRun: async () => nativeRun } as never,
         runs: { cancel } as unknown as AgentRunService,
         resolver: null as never,
         lifecycle: null as never,
@@ -371,6 +371,20 @@ describe('NativeAutomationExecution.cancel maps the execution authority verdict 
       vi.fn().mockResolvedValue({ outcome: 'canceling', run: nativeRun })
     );
     await expect(canceling.execution.cancel(run)).resolves.toBe('canceling');
+  });
+
+  it('routes graph cancellation to the graph execution owner', async () => {
+    const plainCancel = vi.fn();
+    const graphCancel = vi.fn(async () => ({ outcome: 'canceled', run: nativeRun }));
+    const execution = new NativeAutomationExecution({
+      pool: { query: async () => ({ rows: [{ native_run_id: 'run_native' }], rowCount: 1 }) } as never,
+      ledger: { getRun: async () => ({ ...nativeRun, binding: { graph: {} } }) } as never,
+      runs: { cancel: plainCancel } as never, graphRuns: { cancel: graphCancel } as never,
+      resolver: null as never, lifecycle: null as never, workspaceId: 'ws'
+    });
+    await expect(execution.cancel(run)).resolves.toBe('canceled');
+    expect(graphCancel).toHaveBeenCalledWith('run_native');
+    expect(plainCancel).not.toHaveBeenCalled();
   });
 
   it('authority refusals map to missing/terminal and are never reported as stopped', async () => {

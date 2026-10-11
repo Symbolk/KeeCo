@@ -1,3 +1,4 @@
+import { isCompanionGreetingActor } from '@keeco/session';
 import { prepareAttachmentInput } from './attachment-understanding.js';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { verifySessionDocumentReferences } from './session-document-context.js';
@@ -92,7 +93,7 @@ export function createSessionKnowledgePort(service: {
  */
 export interface LaneOnBehalfOf {
   readonly userId: string;
-  readonly source: 'channel' | 'automation';
+  readonly source: 'channel' | 'automation' | 'http-session';
 }
 
 /**
@@ -168,6 +169,7 @@ export function createAgentRunSessionExecutionPort(options: {
   const principalOf = (actor: SessionActorRef): ExecutionPrincipal => {
     const ceiling = (actor.authorityCeiling ?? {}) as {
       tenantId?: string;
+      accountAuthentication?: ExecutionPrincipal['accountAuthentication'];
       onBehalfOf?: LaneOnBehalfOf;
     };
     if (actor.type === 'agent') {
@@ -194,6 +196,7 @@ export function createAgentRunSessionExecutionPort(options: {
           workspaceId,
           subject: { kind: 'user', id: ceiling.onBehalfOf.userId },
           source: ceiling.onBehalfOf.source,
+          ...(ceiling.accountAuthentication ? { accountAuthentication: ceiling.accountAuthentication } : {}),
           delegatedBy: null
         };
       }
@@ -212,6 +215,7 @@ export function createAgentRunSessionExecutionPort(options: {
       workspaceId,
       subject: { kind: 'user', id: actor.id },
       source: 'http-session',
+      ...(ceiling.accountAuthentication ? { accountAuthentication: ceiling.accountAuthentication } : {}),
       delegatedBy: null
     };
   };
@@ -236,7 +240,7 @@ export function createAgentRunSessionExecutionPort(options: {
       if (input.actor.type !== 'human' && input.skills?.length)
         return { ok: false, reason: 'service_execution_grant_required' };
       const principal = principalOf(input.actor);
-      let commandBinding: unknown = null;
+      let commandBinding: unknown;
       try {
         commandBinding = input.actor.type === 'human' && options.commands
           ? await options.commands.resolve(principal, input.prompt, input.sessionId) : null;
@@ -538,7 +542,9 @@ export function createAgentRunSessionExecutionPort(options: {
           ...executionOptions,
           idempotencyKey: input.idempotencyKey,
           prompt: input.prompt,
-          ...(inherited && !freshAgent
+          ...(isCompanionGreetingActor(input.actor)
+            ? { tools: ['session.prompt'] }
+            : inherited && !freshAgent
             ? { tools: inherited.tools.map((t) => t.capability) }
             : agent || agentDebug
               ? {}

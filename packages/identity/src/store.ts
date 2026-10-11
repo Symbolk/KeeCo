@@ -139,6 +139,9 @@ export interface IdentityStore {
    * self-service accounts, which live outside the configured tenant scope).
    */
   findPersonalUserByEmail(email: string): Promise<UserRecord | null>;
+  /** Explicitly migrated legacy identities only. Never discover arbitrary
+   * organization accounts by an email match or merge their authority. */
+  findMigratedUsersByEmail?(email: string): Promise<readonly UserRecord[]>;
   getUser(id: string): Promise<UserRecord | null>;
   /** Account/participation liveness, independent of the user's role projection. */
   isAccountSubjectActive(id: string): Promise<boolean>;

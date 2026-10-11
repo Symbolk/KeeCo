@@ -6,6 +6,7 @@ import AutomationPage from './AutomationPage';
 import type {
   AutomationEnablementRequest,
   AutomationTask,
+  AutomationRun,
   AutomationTaskRequest
 } from '@tlaic/shared/api';
 
@@ -14,6 +15,7 @@ import type {
 // what the page sent, not how a store happens to be shaped.
 const tenant = {
   tasks: [] as AutomationTask[],
+  runs: [] as AutomationRun[],
   created: [] as AutomationTaskRequest[],
   updated: [] as { id: string; body: AutomationTaskRequest }[],
   enablement: [] as AutomationEnablementRequest[],
@@ -30,7 +32,8 @@ vi.mock('@tlaic/shared/hooks', () => ({
   }),
   useSelfModels: () => ({ data: [], isLoading: false }),
   useAutomationTasks: () => ({ data: tenant.tasks, isLoading: false, refetch: refetchTasks }),
-  useAutomationRuns: () => ({ data: [], isLoading: false }),
+  useAutomationRuns: () => ({ data: tenant.runs, isLoading: false }),
+  useAgentExecutionResult: (executionId: string) => ({ data: { executionId, payload: '{"answer":"来自实际运行的报告"}', reports: [{ artifactId: 'report', title: '真实 HTML', previewUrl: '/api/v1/reports/report/preview', downloadUrl: '/api/v1/reports/report/download' }] }, isLoading: false, error: null, refetch: vi.fn() }),
   useCreateAutomationTask: () => ({
     mutateAsync: async (body: AutomationTaskRequest) => {
       tenant.created.push(body);
@@ -110,6 +113,7 @@ function task(overrides: Partial<AutomationTask> = {}): AutomationTask {
 describe('AutomationPage interactions', () => {
   beforeEach(() => {
     tenant.tasks = [];
+    tenant.runs = [];
     tenant.created = [];
     tenant.updated = [];
     tenant.enablement = [];
@@ -149,6 +153,17 @@ describe('AutomationPage interactions', () => {
     fireEvent.click(screen.getByRole('button', { name: /每日简报/ }));
     expect(screen.getByTestId('location').textContent).toContain('/?purpose=automation');
     expect(screen.getByTestId('location').textContent).toContain('每日工作简报自动化');
+  });
+
+  it('opens a completed native result without inventing a conversation ID', async () => {
+    tenant.tasks = [task()];
+    tenant.runs = [{ id: 'run', tenantId: 'tenant-1', taskId: 'automation-daily', status: 'succeeded', scheduledAt: '2026-10-11T01:00:00Z', createdAt: '2026-10-11T01:00:00Z', agentExecutionId: 'actual-execution' }];
+    renderAutomation('/automations?tab=runs');
+    fireEvent.click(screen.getByRole('button', { name: '查看结果' }));
+    expect(await screen.findByText('来自实际运行的报告')).toBeTruthy();
+    expect(screen.getByRole('dialog').textContent).toContain('每日简报 · 执行结果');
+    expect(screen.getByRole('link', { name: '打开报告：真实 HTML' }).getAttribute('href')).toBe('/api/v1/reports/report/preview');
+    expect(screen.getByRole('link', { name: '下载 HTML' }).getAttribute('href')).toBe('/api/v1/reports/report/download');
   });
 
   it('offers conversation and manual creation from the create menu', async () => {
@@ -267,7 +282,7 @@ describe('AutomationPage interactions', () => {
     // A paused draft can be completed later without silently assigning an agent.
     expect(tenant.updated[0]).toMatchObject({
       id: 'automation-model-only',
-      body: { agentId: undefined, source: 'agent_authored' }
+      body: { agentId: undefined, source: 'conversation' }
     });
   });
 

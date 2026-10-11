@@ -4,6 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./creator": {
+      "types": "./dist/creator.d.ts",
+      "import": "./dist/creator.js"
+    },
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"

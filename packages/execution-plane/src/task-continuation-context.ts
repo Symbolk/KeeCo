@@ -1,3 +1,4 @@
+import { readResourceIdentity } from '@keeco/identity';
 import { isDeepStrictEqual } from 'node:util';
 import type { Pool } from 'pg';
 import type { AgentContextContributor } from '@keeco/agent-context';
@@ -34,15 +35,18 @@ export class PgPersonalTaskContinuationAccess implements TaskContinuationAccess 
       context.sourceInputSeq < 0
     )
       return null;
+    const identity = await readResourceIdentity(this.pool, principal.accountAuthentication
+      ? { account: principal.accountAuthentication }
+      : { user: { id: principal.subject.id, tenantId: principal.tenantId } });
+    if (!identity?.personal || !identity.members.some((member) => member.id === principal.subject.id && member.tenant_id === run.tenantId)) return null;
     const result = await this.pool.query<{ account_id: string }>(
       `SELECT a.id AS account_id FROM identity_accounts a
        JOIN identity_account_memberships m ON m.account_id=a.id AND m.status='linked'
        JOIN identity_users u ON u.id=m.user_id AND u.tenant_id=m.tenant_id AND u.status='active'
-       JOIN identity_tenants t ON t.id=u.tenant_id AND t.kind='personal' AND t.status='active'
+       JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active' AND NOT t.sso_required
        JOIN sessions s ON s.id=$3 AND s.tenant_id=t.id AND s.workspace_id=$4
          AND s.owner_type='human' AND s.owner_id=u.id AND s.lifecycle='open'
-       WHERE a.status='active' AND a.authentication_mode='account' AND t.id=$1 AND u.id=$2
-       AND NOT EXISTS (SELECT 1 FROM identity_users other WHERE other.tenant_id=t.id AND other.id<>u.id)
+       WHERE a.status='active' AND a.id=$6 AND t.id=$1 AND u.id=$2
        AND EXISTS (SELECT 1 FROM session_memberships sm WHERE sm.session_id=s.id AND sm.tenant_id=t.id
          AND sm.principal_type='human' AND sm.principal_id=u.id AND sm.role='owner' AND sm.status='active'
          AND (sm.history_grant OR COALESCE(sm.history_from_input_seq,s.next_input_seq)<=$5))
@@ -53,7 +57,8 @@ export class PgPersonalTaskContinuationAccess implements TaskContinuationAccess 
         principal.subject.id,
         context.sessionId,
         run.workspaceId,
-        context.sourceInputSeq
+        context.sourceInputSeq,
+        identity.accountId
       ]
     );
     return result.rows.length === 1 ? result.rows[0]!.account_id : null;

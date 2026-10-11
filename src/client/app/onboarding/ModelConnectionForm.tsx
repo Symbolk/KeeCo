@@ -371,7 +371,7 @@ export function ModelSetupWizard({
             ]}
           />
           <Typography.Paragraph type="secondary" className="model-setup-note">
-            测试会向所选模型发送一条简短请求，可能产生少量用量。连接仅供当前工作空间中的你使用。
+            测试会向所选模型发送一条简短请求，可能产生少量用量。连接仅供你使用。
           </Typography.Paragraph>
           {error && <Alert type="error" showIcon title="配置尚未完成" description={error} />}
           <div className="model-setup-actions">

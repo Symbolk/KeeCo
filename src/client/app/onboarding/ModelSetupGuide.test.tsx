@@ -193,7 +193,7 @@ describe('first-use guide eligibility', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
-  it('opens for an empty personal workspace and remembers skip', async () => {
+  it('opens when no model is available and remembers skip', async () => {
     mount();
     await screen.findByText('欢迎使用 KeeCo');
     fireEvent.click(screen.getByRole('button', { name: /先看看工作台/ }));
@@ -216,13 +216,15 @@ describe('first-use guide eligibility', () => {
     await waitFor(() => expect(qc.isFetching()).toBe(0));
     expect(screen.queryByText('欢迎使用 KeeCo')).toBeNull();
   });
-  it('does not force enterprise members to create a personal connection', async () => {
+  it('offers the same optional setup to enterprise members without an available model', async () => {
     vi.mocked(authApi.workContexts).mockResolvedValue({
       contexts: [{ tenantId: 't1', kind: 'organization', state: 'active' }]
     } as never);
-    const qc = mount();
-    await waitFor(() => expect(qc.isFetching()).toBe(0));
-    expect(screen.queryByText('欢迎使用 KeeCo')).toBeNull();
+    mount();
+    await screen.findByText('欢迎使用 KeeCo');
+    expect(authApi.workContexts).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /先看看工作台/ }));
+    expect(localStorage.getItem('test-user')).toBe('dismissed');
   });
   it('reopens explicitly after skipping', async () => {
     localStorage.setItem('test-user', 'dismissed');

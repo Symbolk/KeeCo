@@ -13,6 +13,7 @@ const SESSION_INTERNAL_TOOLS: ReadonlySet<string> = new Set([
   'session.question',
   'session.delegate',
   'session.surface.publish',
+  'session.prompt',
   'session.resource.link',
   'session.title'
 ]);

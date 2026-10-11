@@ -38,6 +38,33 @@ const job: SessionCreationView = {
   }
 };
 describe('same-conversation creation results', () => {
+  it('shows reviewed source scope and the pinned Skill version before publication', () => {
+    const researchJob = {
+      ...job,
+      artifacts: job.artifacts.map((artifact) =>
+        artifact.kind === 'agent'
+          ? {
+              ...artifact,
+              updatesExisting: true,
+              research: {
+                sources: [{ url: 'https://example.org/paper', scope: 'page' as const }],
+                htmlReports: true
+              },
+              skillBindings: [{ id: 'server-skill', revisionId: 'pinned-skill-revision' }]
+            }
+          : artifact
+      )
+    };
+    render(<SessionCreationCards creations={[researchJob]} onDecision={vi.fn()} />);
+    expect(screen.getByText('更新已有智能体，确认发布后新版本生效。')).toBeTruthy();
+    expect(
+      screen
+        .getByRole('link', { name: 'https://example.org/paper', hidden: true })
+        .getAttribute('href')
+    ).toBe('https://example.org/paper');
+    expect(screen.getByText(/仅此页面/)).toBeTruthy();
+    expect(screen.getByText(/pinned-skill-revision/)).toBeTruthy();
+  });
   it('shows automatic repair evidence in the existing card without granting publication', () => {
     const decide = vi.fn();
     render(

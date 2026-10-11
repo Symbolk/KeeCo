@@ -19,11 +19,11 @@ checks current permissions before adopting history. Every model request reads th
 latest authorized document; a changed revision never prevents continuing a session.
 Personal reuse requires a private personal task backed by an independent account.
 
-Ordinary private conversations can save the user's explicitly stated lasting
-personal preferences through `memory.write(intent=preference)`. The companion uses
-the same path and additionally honors its autoRemember switch. Other scopes require
-an explicit memory request; project writes target only the session's attached
-project, and agent writes only the bound agent. `writePolicy` exposes current
+Ordinary conversations and the companion use the same five Markdown documents.
+The model judges whether to save or update information using conversation context,
+current memory and the user's wishes; no per-conversation switch or mandatory
+write rule decides this for it. The host only supplies authorized destinations.
+Project writes target the session's attached project, and agent writes the bound agent. `writePolicy` exposes current
 destinations even when all documents are empty, and rechecks them at tool dispatch.
 Tool descriptions supply update guidance; the reference contributor carries only
 host facts. Writes retain normal approval, command receipts and update history.

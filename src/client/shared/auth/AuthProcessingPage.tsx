@@ -94,7 +94,11 @@ export function AuthProcessingPage() {
       }
       const result =
         provider === 'feishu'
-          ? await authApi.feishuCallback({ authCode, rememberMe: attempt.remember })
+          ? await authApi.feishuCallback({
+              authCode,
+              state: returnedState,
+              rememberMe: attempt.remember
+            })
           : provider === 'wecom'
             ? await authApi.wecomCallback({ authCode, rememberMe: attempt.remember })
             : await authApi.dingtalkCallback({ authCode, rememberMe: attempt.remember });

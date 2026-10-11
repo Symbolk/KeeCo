@@ -1,4 +1,5 @@
 import type { UsageStore } from './port.js';
+import { decimalToPicos, picosToMicros } from './money.js';
 import { NonModelMemoryLedger } from './nonmodel-memory.js';
 import type {
   CurrencyTotal,
@@ -41,15 +42,19 @@ export function summarize(rows: readonly UsageEventRecord[]): UsageTotals {
     promptTokens += row.usage.promptTokens;
     completionTokens += row.usage.completionTokens;
     totalTokens += row.usage.totalTokens;
-    if (row.costMicros === null || row.currency === null) {
+    if ((row.costDecimal == null && row.costMicros === null) || row.currency === null) {
       unpricedRequests += 1;
     } else {
-      cost.set(row.currency, (cost.get(row.currency) ?? 0n) + row.costMicros);
+      cost.set(
+        row.currency,
+        (cost.get(row.currency) ?? 0n) +
+          (row.costDecimal != null ? decimalToPicos(row.costDecimal) : row.costMicros! * 1_000_000n)
+      );
     }
   }
   const costByCurrency: CurrencyTotal[] = [...cost.entries()]
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([currency, micros]) => ({ currency, micros: micros.toString() }));
+    .map(([currency, picos]) => ({ currency, micros: picosToMicros(picos).toString() }));
   return {
     requests: rows.length,
     byStatus,

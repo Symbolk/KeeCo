@@ -27,6 +27,7 @@ export interface NativeModelCallDeps {
     principal: ModelPrincipal,
     request: NativeModelRequest
   ) => Promise<{
+    beforeDispatch?(): Promise<void>;
     settle(receipt: NativeReceipt): Promise<void>;
   }>;
 }
@@ -54,7 +55,11 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
         );
       validateEmbeddingInput(input.request.body);
     }
-    const principal = { tenantId: input.tenantId, userId: input.userId };
+    const principal = {
+      tenantId: input.tenantId,
+      userId: input.userId,
+      ...(input.accountAuthentication ? { accountAuthentication: input.accountAuthentication } : {})
+    };
     const binding = await resolveAuthorizedModel(
       deps.store,
       deps.policy,
@@ -63,7 +68,7 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
       input.request.protocol
     );
     const provider = await currentProviderOrFail(
-      (id) => deps.store.getProvider(principal.tenantId, id),
+      (id) => deps.store.getProvider(binding.provider.tenantId, id),
       binding
     );
     const apiKey = deps.credentials.resolve(provider);
@@ -80,13 +85,14 @@ export function createNativeModelCall(deps: NativeModelCallDeps): NativeModelCal
       beforeDispatch: async () => {
         await validateAuthorizedModelBinding(deps.store, deps.policy, principal, binding);
         const current = await currentProviderOrFail(
-          (id) => deps.store.getProvider(principal.tenantId, id),
+          (id) => deps.store.getProvider(binding.provider.tenantId, id),
           binding
         );
         // Refuse rotation between decryption and dispatch; the caller may start a fresh call.
         if (current.credentialRef !== provider.credentialRef)
           throw new Error('provider_credential_changed');
         await input.request.validateInput?.(input.request.signal);
+        await lifecycle?.beforeDispatch?.();
       },
       onSettled: (settled) => {
         if (embedding && settled.status === 'succeeded') {

@@ -2,20 +2,28 @@ import { useEffect, useRef, useState } from 'react';
 import { A2uiSurface as A2uiElement, basicCatalog, type LitComponentApi } from '@a2ui/lit/v0_9';
 import { A2uiMessageSchema, MessageProcessor } from '@a2ui/web_core/v0_9';
 import { sessionA2uiCatalog } from './A2uiChart';
+import companionPromptStyles from './companion-prompt.css?inline';
+import controlsStyles from './a2ui-controls.css?inline';
 
 /** Render the submitted protocol stream with the upstream renderer, not a
  * parallel implementation. A component event can only use a server-admitted action. */
 export default function A2uiSurface({
   jsonl,
   storageKey,
+  disabled = false,
+  presentation,
   onAction
 }: {
   jsonl: string;
   storageKey?: string;
+  disabled?: boolean;
+  presentation?: string;
   onAction: (name: string, context: Record<string, unknown>) => void | Promise<void>;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const action = useRef(onAction);
+  const inactive = useRef(disabled);
+  inactive.current = disabled;
   action.current = onAction;
   const [error, setError] = useState<string>();
   useEffect(() => {
@@ -23,7 +31,9 @@ export default function A2uiSurface({
     if (!element) return;
     const processor = new MessageProcessor<LitComponentApi>(
       [basicCatalog, sessionA2uiCatalog],
-      (event) => action.current(event.name, event.context)
+      (event) => {
+        if (!inactive.current) return action.current(event.name, event.context);
+      }
     );
     setError(undefined);
     const subscriptions: { unsubscribe(): void }[] = [];
@@ -76,6 +86,31 @@ export default function A2uiSurface({
         const view = new A2uiElement();
         view.surface = surface;
         element.append(view);
+        void view.updateComplete.then(() => {
+          if (!view.isConnected || !view.shadowRoot) return;
+          const style = document.createElement('style');
+          style.textContent =
+            controlsStyles + (presentation === 'companion.prompt' ? companionPromptStyles : '');
+          view.shadowRoot.append(style);
+          // The upstream TextField currently renders an unassociated label.
+          // Keep its native input and data binding; expose that visible label
+          // to assistive technology without generating an entity or DOM ID.
+          const labelFields = () => {
+            for (const field of view.shadowRoot!.querySelectorAll('a2ui-basic-textfield')) {
+              const label = field.querySelector('label')?.textContent?.trim();
+              const input = field.querySelector('input, textarea');
+              if (label && input) input.setAttribute('aria-label', label);
+            }
+          };
+          labelFields();
+          const observer = new MutationObserver(labelFields);
+          observer.observe(view.shadowRoot, {
+            childList: true,
+            subtree: true,
+            characterData: true
+          });
+          subscriptions.push({ unsubscribe: () => observer.disconnect() });
+        });
       }
     } catch (cause) {
       console.warn('A2UI surface failed to render', cause);
@@ -86,10 +121,10 @@ export default function A2uiSurface({
       subscriptions.forEach((subscription) => subscription.unsubscribe());
       processor.dispose();
     };
-  }, [jsonl, storageKey]);
+  }, [jsonl, storageKey, presentation]);
   return (
     <div className="sess-a2ui" aria-label="A2UI 界面">
-      <div ref={host} />
+      <div ref={host} inert={disabled} aria-disabled={disabled || undefined} />
       {error ? <p role="alert">{error}</p> : null}
     </div>
   );

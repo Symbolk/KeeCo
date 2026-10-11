@@ -95,9 +95,9 @@ describe('desktop-style file browser', () => {
     await screen.findByRole('button', { name: /项目资料/ });
     const sidebar = screen.getByRole('complementary', { name: '工作空间位置' });
     const navigation = within(sidebar);
-    fireEvent.click(navigation.getByRole('button', { name: '团队空间' }));
+    fireEvent.click(navigation.getByRole('button', { name: '共享资料' }));
     expect(screen.getByRole('complementary', { name: '工作空间位置' })).toBe(sidebar);
-    expect(navigation.getByRole('button', { name: '团队空间' }).getAttribute('aria-current')).toBe(
+    expect(navigation.getByRole('button', { name: '共享资料' }).getAttribute('aria-current')).toBe(
       'page'
     );
     expect(screen.getByRole('button', { name: '团队资料库' })).toBeTruthy();
@@ -113,7 +113,7 @@ describe('desktop-style file browser', () => {
         finishLoading = resolve;
       })
     );
-    fireEvent.click(navigation.getByRole('button', { name: '个人空间' }));
+    fireEvent.click(navigation.getByRole('button', { name: '我的文件' }));
     expect(screen.getByText('正在加载文件…')).toBeTruthy();
     expect(screen.getByRole('complementary', { name: '工作空间位置' })).toBe(sidebar);
     finishLoading({
@@ -124,7 +124,7 @@ describe('desktop-style file browser', () => {
     });
     await screen.findByRole('button', { name: /项目资料/ });
     expect(screen.getByRole('complementary', { name: '工作空间位置' })).toBe(sidebar);
-    expect(navigation.getByRole('button', { name: '个人空间' }).getAttribute('aria-current')).toBe(
+    expect(navigation.getByRole('button', { name: '我的文件' }).getAttribute('aria-current')).toBe(
       'page'
     );
   });
@@ -208,7 +208,11 @@ describe('desktop-style file browser', () => {
     fireEvent.doubleClick(await screen.findByRole('button', { name: /项目资料/ }));
     await screen.findByRole('button', { name: /调研报告/ });
     expect(screen.queryByRole('button', { name: '上一级文件夹' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: '我的文件' }));
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: '文件夹路径' })).getByRole('button', {
+        name: '我的文件'
+      })
+    );
     await screen.findByRole('button', { name: /项目资料/ });
     await waitFor(() => expect(screen.queryByRole('button', { name: /调研报告/ })).toBeNull());
     expect(screen.getByLabelText('页面地址').textContent).toBe('/files');

@@ -1,4 +1,5 @@
 import { newEntityId } from '@keeco/ids';
+import { validateModelDispatch } from '@keeco/agent-protocol';
 import {
   isProviderHttpError,
   type ModelClient,
@@ -27,6 +28,57 @@ export function governedModelRequestId(request: ModelGenerateRequest): string {
 }
 
 const TPM_WINDOW_MS = 60_000;
+
+function withMonthlyAdmission(
+  inner: ModelClient,
+  meter: UsageMeter | null,
+  binding: AuthorizedModelBinding,
+  principal: ModelPrincipal,
+  requestId: string
+): ModelClient {
+  if (!meter) return inner;
+  return {
+    id: `monthly:${inner.id}`,
+    async generate(request) {
+      let reserved = false;
+      const original = request.beforeDispatch;
+      return inner.generate({
+        ...request,
+        beforeDispatch: async (current, signal) => {
+          const baseline = { ...current };
+          if (original) baseline.beforeDispatch = original;
+          else delete baseline.beforeDispatch;
+          await validateModelDispatch(baseline, signal);
+          signal?.throwIfAborted();
+          if (reserved) return;
+          await meter.reserve({
+            tenantId: binding.model.tenantId,
+            subjectUserId: binding.resourcePrincipal?.userId ?? principal.userId,
+            requestId,
+            modelCatalogId: binding.model.id,
+            pricing: binding.model.pricing
+              ? { ...binding.model.pricing, providerKey: binding.provider.providerKey }
+              : null,
+            estimatedTokens: Math.max(
+              1,
+              Math.ceil(
+                Buffer.byteLength(
+                  JSON.stringify({
+                    transcript: current.transcript,
+                    tools: current.tools,
+                    instructions: current.instructions
+                  }),
+                  'utf8'
+                ) / 4
+              )
+            )
+          });
+          reserved = true;
+        }
+      });
+    }
+  };
+}
 const tpmSubject = (providerId: string): string => `provider:${providerId}:tpm`;
 /** Mirrors the rpm rule: null or < 1 means "do not enforce". */
 const tpmLimitOf = (binding: AuthorizedModelBinding): number | null => {
@@ -244,7 +296,13 @@ export function createGovernedDispatchModelClient(
       request: ModelGenerateRequest
     ) => {
       const requestId = governedModelRequestId(request);
-      let client: ModelClient = inner;
+      let client: ModelClient = withMonthlyAdmission(
+        inner,
+        usageMeter,
+        binding,
+        principal,
+        requestId
+      );
       if (usageMeter) {
         client = createMeteredModelClient(
           client,
@@ -252,10 +310,10 @@ export function createGovernedDispatchModelClient(
           // 'recorded' outcome charges the cap (receipt idempotency).
           createSpendCappedRecorder(usageMeter, quotaGuard, binding, options.onError),
           {
-            tenantId: principal.tenantId,
-            // Metered as the run principal (the billable subject),
-            // never as the worker.
-            subjectUserId: principal.userId,
+            tenantId: binding.model.tenantId,
+            // Resource usage is charged to its authorized member. Conversation
+            // traces below stay with the caller; membership does not transfer them.
+            subjectUserId: binding.resourcePrincipal?.userId ?? principal.userId,
             requestId,
             modelCatalogId: binding.model.id,
             modelId: binding.model.modelId,
@@ -317,7 +375,13 @@ export function createGovernedAdHocModelCall(
     },
     wrap: (inner, binding, principal, request) => {
       const requestId = governedModelRequestId(request);
-      let client: ModelClient = inner;
+      let client: ModelClient = withMonthlyAdmission(
+        inner,
+        options.usageMeter,
+        binding,
+        principal,
+        requestId
+      );
       if (options.usageMeter)
         client = createMeteredModelClient(
           client,
@@ -329,8 +393,8 @@ export function createGovernedAdHocModelCall(
             options.onError
           ),
           {
-            tenantId: principal.tenantId,
-            subjectUserId: principal.userId,
+            tenantId: binding.model.tenantId,
+            subjectUserId: binding.resourcePrincipal?.userId ?? principal.userId,
             requestId,
             modelCatalogId: binding.model.id,
             modelId: binding.model.modelId,

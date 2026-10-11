@@ -1,0 +1,90 @@
+/* All standard GenUI controls, including those nested in cards, tabs and modals.
+ * Keep semantic variants and native interaction states; the host owns their appearance. */
+:host a2ui-basic-button {
+  min-width: 0;
+  max-width: 100%;
+}
+:host a2ui-basic-row:has(> a2ui-basic-button),
+:host .a2ui-tab-bar {
+  flex-wrap: wrap;
+  gap: 4px;
+}
+:host .a2ui-button,
+:host .a2ui-chip,
+:host .a2ui-tab-button,
+:host .a2ui-modal-close {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  margin: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  box-shadow: none;
+  color: var(--sess-text, #22252b);
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+  --_a2ui-text-color: var(--sess-text, #22252b);
+}
+:host .a2ui-button.primary {
+  background: transparent;
+  color: var(--sess-accent, #5e4bc8);
+  --_a2ui-text-color: var(--sess-accent, #5e4bc8);
+  font-weight: 500;
+}
+:host .a2ui-chip.active,
+:host .a2ui-chip.selected,
+:host .a2ui-tab-button.active {
+  background: transparent;
+  color: var(--sess-accent, #5e4bc8);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
+}
+:host .a2ui-button:hover:not(:disabled),
+:host .a2ui-chip:hover:not(:disabled),
+:host .a2ui-tab-button:hover:not(:disabled),
+:host .a2ui-modal-close:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sess-muted, #737981) 8%, transparent);
+}
+:host .a2ui-button:disabled {
+  background: transparent;
+  opacity: 0.5;
+  cursor: default;
+}
+:host .a2ui-button:focus-visible,
+:host .a2ui-chip:focus-visible,
+:host .a2ui-tab-button:focus-visible,
+:host .a2ui-modal-close:focus-visible {
+  outline: 2px solid var(--sess-accent, #5e4bc8);
+  outline-offset: 2px;
+}
+:host .a2ui-modal-close {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  font-size: 24px;
+}
+:host .a2ui-modal-content {
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: calc(100vw - 32px);
+  padding-top: 60px;
+}
+:host .a2ui-tab-bar {
+  border-bottom: 1px solid var(--sess-border, #e5e7eb);
+}
+:host .a2ui-tab-button.active {
+  border: 0;
+}

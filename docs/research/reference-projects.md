@@ -53,6 +53,13 @@
 
 详细源码证据、六个必交付工作包及架构决策见 [Coding Agent 差距评估](2026-10-09-coding-agent-gap-analysis.md)。本轮建议首版由 KeeCo 内置领域模块接入既有原生工具桥接，独立分发有实际收益的扩展再插件化；此为设计结论，不表示 Coding 已实施，也不声称本地参考提交是上游最新版本。
 
+## Browser-use / Computer-use 对照（2026-10-11）
+
+- 按用户意见，DeepSeek Harness 为主要实现参考，PilotDeck 为宿主、授权和驱动交付的补充参考；ZCode、Codex 作为对照。
+- 本轮固定参考：DeepSeek Harness `d7432673`、PilotDeck `6afe9c6d`、ZCode `aac47556`、Codex `8c0f7011`。DeepSeek Harness、ZCode、Codex 仅 fetch 并读取远端提交，没有切换本地工作区；PilotDeck 已在前一轮快进更新。
+- [Cordis 接入评估与建议架构](2026-10-11-browser-computer-use-cordis.md)：DSH 已有 Browser-use/Cua 的 Cordis provider；优先参考其 Session 资源所有权与结果适配。PilotDeck 补充原生 Driver 生命周期和权限身份。ZCode 的公开 CUA 底层是不可用占位包；Codex 的公开策略/工具接入契约不代表桌面控制引擎完整开源。
+- KeeCo 需要先补齐有状态 MCP 生命周期、动态 MCP 图片到附件的投影、设备桌面租约和原生权限宿主。本轮仅研究与设计，不表示两项能力已接入。
+
 ## 使用方式
 
 ### AKO4ALL：Agentic Agent / Skill Optimization（已排入当前目标）

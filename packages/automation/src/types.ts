@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import { runBudgetSchema } from '@keeco/contracts';
+import { runBudgetSchema, agentResearchSchema } from '@keeco/contracts';
 import { normalizeSchedule, scheduleSchema } from './schedule.js';
 
 export class AutomationError extends Error {
@@ -23,11 +23,12 @@ export const definitionSchema = z.strictObject({
   agentId: z.string().trim().max(256).default(''),
   modelId: z.string().trim().max(256).default(''),
   permission: z
-    .enum(['request_approval', 'auto_approve', 'full_access'])
+    .enum(['request_approval', 'auto_approve', 'full_access', 'scoped_research'])
     .default('request_approval'),
   schedule: scheduleSchema,
   enabled: z.boolean().default(false),
   source: z.enum(['manual', 'conversation', 'agent_authored']).default('manual'),
+  researchConsent: agentResearchSchema.optional(),
   /**
    * B08: optional per-task execution budget forwarded into the native Run
    * submission (partial fields merge over the ledger default). Absent keeps
@@ -46,7 +47,8 @@ const fields = [
   'schedule',
   'enabled',
   'source',
-  'budget'
+  'budget',
+  'researchConsent'
 ] as const;
 export const commandSchema = definitionSchema.partial().extend({
   idempotencyKey: z.string().trim().min(1).max(256).optional(),
@@ -101,6 +103,12 @@ export function digest(value: unknown): string {
 }
 export function normalizeDefinition(input: unknown): TaskDefinition {
   const value = definitionSchema.parse(input);
+  if (value.permission === 'scoped_research' && !value.researchConsent)
+    throw new AutomationError(
+      'automation_research_consent_required',
+      422,
+      '请先确认具体研究来源与站内报告权限。'
+    );
   if (value.enabled && !value.agentId)
     throw new AutomationError(
       'automation_agent_required',

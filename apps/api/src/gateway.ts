@@ -5,6 +5,7 @@ import {
 } from './gateway-native.js';
 import { securityPolicyRefusal, type GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import { TLSSocket } from 'node:tls';
+import { assertGatewayKeyScope, gatewayKeyScopeAllows } from './gateway-key-policy.js';
 import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { GatewayKeyService } from '@keeco/model-gateway';
@@ -48,6 +49,8 @@ export interface GatewayRouteOptions extends NativeGatewayOptions {
 interface GatewayActor {
   tenantId: string;
   userId: string;
+  keyScopes: Record<string, unknown>;
+  authorizeModel: (model: string, protocol: string) => Promise<void>;
 }
 
 export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRouteOptions): void {
@@ -84,7 +87,22 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
         });
         return null;
       }
-      return { tenantId: key.tenantId, userId };
+      return {
+        tenantId: key.tenantId,
+        userId,
+        keyScopes: key.scopes ?? {},
+        authorizeModel: async (model, protocol) => {
+          // Re-read revocation, expiry and scopes immediately before dispatch.
+          const current = await keys.verify(token).catch(() => {
+            throw Object.assign(new Error('Gateway key rejected'), { httpStatus: 401, code: 'invalid_api_key' });
+          });
+          if (current.id !== key.id || current.tenantId !== key.tenantId ||
+              (current.serviceAccountId ?? current.userId ?? '') !== userId) {
+            throw Object.assign(new Error('Gateway key principal changed'), { httpStatus: 401, code: 'invalid_api_key' });
+          }
+          assertGatewayKeyScope(current.scopes ?? {}, protocol, model);
+        }
+      };
     } catch {
       reply.code(401).send({
         error: { code: 'invalid_api_key', message: 'A valid gateway API key is required.' }
@@ -100,7 +118,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     const models = await listAuthorizedModels(actor.tenantId, actor.userId);
     return reply.send({
       object: 'list',
-      data: models.map((m) => ({
+      data: models.filter((m) => gatewayKeyScopeAllows(actor.keyScopes, 'models', [m.id])).map((m) => ({
         id: m.id,
         object: 'model',
         owned_by: 'keeco',
@@ -181,6 +199,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
           content: [{ type: 'text', text: policy.systemPrompt }]
         });
       try {
+        await actor.authorizeModel(model, 'openai.chat');
         const response = await modelCall({
           tenantId: actor.tenantId,
           userId: actor.userId,
@@ -220,6 +239,11 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
           }
         });
       } catch (error) {
+        const refusal = error as { httpStatus?: number; code?: string };
+        if (refusal.httpStatus === 401 || refusal.httpStatus === 403)
+          return reply.code(refusal.httpStatus).send({ error: {
+            code: refusal.code, message: 'Gateway API key denied the request.'
+          } });
         return reply.code(502).send({
           error: {
             code: 'model_dispatch_failed',

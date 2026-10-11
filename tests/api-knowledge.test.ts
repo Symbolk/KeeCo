@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
@@ -314,12 +315,19 @@ describePg('knowledge wiring (PostgreSQL + session identity)', () => {
   it('serves the surface behind the session guard', async () => {
     const fileConfig = await loadConfig(databaseConfig);
     if (!fileConfig.database) throw new Error('Integration database is not configured');
-    const setup = createPool(fileConfig.database, () => {});
-    try {
-      await migrate(setup, resolve('migrations'), fileConfig.database.schema);
-    } finally {
-      await setup.end();
-    }
+    const schema = `knowledge_api_${randomBytes(8).toString('hex')}`;
+    const directory = mkdtempSync(resolve(tmpdir(), 'keeco-knowledge-api-'));
+    const database = { ...fileConfig.database, schema };
+    const setup = createPool(database, () => {});
+    cleanup.push(async () => {
+      try {
+        await setup.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await setup.end();
+        rmSync(directory, { recursive: true, force: true });
+      }
+    });
+    await migrate(setup, resolve('migrations'), schema);
     const runId = randomBytes(4).toString('hex');
     const identityStore = new InMemoryIdentityStore();
     const identity = new IdentityService({
@@ -336,10 +344,12 @@ describePg('knowledge wiring (PostgreSQL + session identity)', () => {
     });
     // Round 23: mirror the injected subject into the PG directory the
     // authorization plane inside buildApp reads.
-    await mirrorDirectorySubjects(fileConfig.database, identityStore, 'local');
+    await mirrorDirectorySubjects(database, identityStore, 'local');
     const config = configSchema.parse({
       logging: { level: 'silent' },
-      database: fileConfig.database,
+      database,
+      artifacts: { directory },
+      identity: { cookieName: 'keeco_' + schema },
       knowledge: { engine: 'fake' }
     });
     const built = await buildApp(config, { identity });

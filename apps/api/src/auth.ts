@@ -38,6 +38,7 @@ export interface AuthRouteOptions {
   cleanup?: import('./personal-space-cleanup.js').PersonalSpaceCleanup;
   accounts?: AccountIdentityService;
   resolveSession?: SessionGuard['resolve'];
+  publicLoginConfig?: (request: FastifyRequest) => Promise<PublicLoginConfig>;
 }
 
 /**
@@ -130,7 +131,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     };
   }
 
-  app.post('/api/v1/account/personal-space', async (request, reply) => {
+  const enrollCredentials = async (request: FastifyRequest, reply: FastifyReply) => {
     if (request.accountPrincipal && options.accounts) {
       if (!recreatePersonalSpaceSchema.safeParse(request.body ?? {}).success)
         return flatError(
@@ -199,7 +200,10 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         error.message
       );
     }
-  });
+  };
+  app.post('/api/v1/account/credentials', enrollCredentials);
+  // Compatibility entry for older clients; no workspace navigation is implied.
+  app.post('/api/v1/account/personal-space', enrollCredentials);
 
   function setAccountCookie(reply: FastifyReply, login: AccountLogin): void {
     // Fastify accumulates Set-Cookie headers; retire the just-minted legacy
@@ -217,9 +221,9 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
   }
 
   // A managed organization's credential never grants access to personal data.
-  app.post('/api/v1/account/personal-space/enter', async (request, reply) => {
+  const authenticateAccount = async (request: FastifyRequest, reply: FastifyReply) => {
     if (!identity || !options.accounts)
-      return flatError(reply, 503, 'personal_provision_unavailable', '个人空间服务暂不可用');
+      return flatError(reply, 503, 'personal_provision_unavailable', '账号服务暂不可用');
     const parsed = enterPersonalSpaceSchema.safeParse(request.body ?? {});
     if (!parsed.success) return flatError(reply, 400, 'invalid_request', '请输入个人账号密码');
     let login: AccountLogin | null = null;
@@ -247,10 +251,10 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         }
         account = login.principal;
       }
-      const contextId = await options.accounts.personalContext(account.authentication);
+      const contextId = await options.accounts.ensureOwnerContext(account.authentication);
       const user = contextId ? await identity.userById(contextId) : null;
       if (!user || user.status !== 'active')
-        return flatError(reply, 409, 'personal_space_required', '请先创建个人空间');
+        return flatError(reply, 409, 'account_unavailable', '账号暂时不可用，请重新登录');
       if (login) setAccountCookie(reply, login);
       accepted = true;
       return { contextId: user.id, tenantId: user.tenantId };
@@ -265,7 +269,9 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     } finally {
       if (login && !accepted) await options.accounts.logout(login.token);
     }
-  });
+  };
+  app.post('/api/v1/account/credentials/authenticate', authenticateAccount);
+  app.post('/api/v1/account/personal-space/enter', authenticateAccount);
 
   app.get('/api/v1/account/profile', async (request, reply) => {
     const account = request.accountPrincipal;
@@ -308,19 +314,23 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     }
   });
 
-  app.get('/api/public/v1/login-config', async (): Promise<PublicLoginConfig> => ({
-    hostId: 'local',
-    hostname: options.hostname,
-    displayName: 'KeeCo',
-    passwordEnabled: identity !== null,
-    emailOtpEnabled: false,
-    feishuEnabled: false,
-    feishuReady: false,
-    dingtalkEnabled: false,
-    dingtalkReady: false,
-    wecomEnabled: false,
-    wecomReady: false
-  }));
+  app.get('/api/public/v1/login-config', async (request): Promise<PublicLoginConfig> =>
+    options.publicLoginConfig
+      ? options.publicLoginConfig(request)
+      : {
+          hostId: 'local',
+          hostname: options.hostname,
+          displayName: 'KeeCo',
+          passwordEnabled: identity !== null,
+          emailOtpEnabled: false,
+          feishuEnabled: false,
+          feishuReady: false,
+          dingtalkEnabled: false,
+          dingtalkReady: false,
+          wecomEnabled: false,
+          wecomReady: false
+        }
+  );
 
   /**
    * D8 self-service registration (default ToC posture, no prerequisites):
@@ -422,7 +432,9 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       });
       if (account) {
         setAccountCookie(reply, account);
-        const contextId = await options.accounts!.personalContext(account.principal.authentication);
+        const contextId = await options.accounts!.ensureOwnerContext(
+          account.principal.authentication
+        );
         const user = contextId ? await identity.userById(contextId) : null;
         return {
           ...(user ? { tenantId: user.tenantId } : {}),

@@ -50,8 +50,8 @@ export const applicationCatalog = {
     href: '/memory/personal'
   },
   highlights: {
-    name: '拾萃',
-    description: '汇总你标记的和系统发现的拾萃',
+    name: '收藏夹',
+    description: '汇总你标记的和系统发现的收藏内容',
     icon: Star,
     href: '/highlights'
   },

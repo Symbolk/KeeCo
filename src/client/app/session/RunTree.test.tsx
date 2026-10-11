@@ -37,6 +37,15 @@ const pendingPayload = {
 };
 
 describe('RunTree approval affordance', () => {
+  it('opens only a report confirmed by a succeeded report tool receipt', () => {
+    const id = '01a12aeb-24bb-714e-bd14-44d8b520e74a';
+    const item = callItem({ tool: 'report.html', status: 'succeeded', receipt: { output: { saved: true, artifactId: id, title: '行业报告' } } });
+    const { rerender } = render(<RunTree item={item} />);
+    expect(screen.getByRole('link', { name: '行业报告' }).getAttribute('href')).toBe(`/api/v1/reports/${id}/preview`);
+    expect(screen.getByRole('link', { name: '下载 HTML' }).getAttribute('href')).toBe(`/api/v1/reports/${id}/download`);
+    rerender(<RunTree item={callItem({ ...item.payload as object, status: 'failed' })} />);
+    expect(screen.queryByRole('link', { name: '行业报告' })).toBeNull();
+  });
   it('names the exact Office approval target using a successful receipt from the same session', () => {
     const item = callItem({
       ...pendingPayload,
@@ -106,10 +115,16 @@ describe('RunTree approval affordance', () => {
         })}
       />
     );
-    expect(screen.getByText('已加载技能：代码审查；相关流程：检查实际源码')).toBeTruthy();
+    expect(screen.getByText('已加载技能：代码审查')).toBeTruthy();
+    expect(screen.queryByText('相关流程：检查实际源码')).toBeNull();
     expect(screen.queryByText('技能说明')).toBeNull();
-    expect(screen.getByLabelText('本轮技能').tagName).toBe('P');
-    expect(screen.queryByRole('button')).toBeNull();
+    const toggle = screen.getByRole('button', { name: '已加载技能：代码审查' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByText('相关流程：检查实际源码')).toBeTruthy();
+    fireEvent.keyDown(toggle, { key: 'Enter' });
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByLabelText('结果')).toBeNull();
     expect(screen.queryByText(/private-skill|private-revision|已完成/)).toBeNull();
   });

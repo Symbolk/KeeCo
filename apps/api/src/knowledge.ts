@@ -201,8 +201,18 @@ export function registerKnowledgeRoutes(
       const limit = parseLimit((request.query as { limit?: string }).limit);
       const raw = ((request.query as { scope?: string }).scope ?? 'tenant').trim();
       const scope = raw === 'self' ? 'self' : 'tenant';
-      const items = await requireService().list(actor, scope, limit);
-      return reply.send({ data: items.map(toBaseWire) });
+      const actors = request.resourceActors ?? [actor];
+      const pages = await Promise.all(
+        actors
+          .filter((subject) => subject.tenantId)
+          .map((subject) => requireService().list({ ...subject, permissions: [] }, scope, limit))
+      );
+      const items = pages
+        .flat()
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime() || a.id.localeCompare(b.id));
+      return reply.send({
+        data: items.slice(0, limit > 0 ? Math.min(limit, 200) : 50).map(toBaseWire)
+      });
     } catch (error) {
       return sendError(error, request, reply);
     }

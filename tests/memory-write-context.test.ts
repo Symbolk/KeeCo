@@ -15,16 +15,16 @@ const request = {
   scope: { tenantId: 'personal-space', workspaceId: 'default' }
 };
 
-it('refreshes pending input when automatic writing is disabled after assembly', async () => {
+it('refreshes pending input when write access changes after assembly', async () => {
   const writePolicy = vi.fn<MemoryWritePolicySource['writePolicy']>().mockResolvedValue({
-    scopes: [{ kind: 'personal', id: 'account', enabled: true, automatic: true }]
+    scopes: [{ kind: 'personal', id: 'account', enabled: true }]
   });
   const contributor = memoryWriteContributor({ writePolicy });
   const content = await contributor.contribute(request);
   expect(content).toBeTruthy();
   await expect(contributor.validate!(request, content!)).resolves.toBeUndefined();
   writePolicy.mockResolvedValue({
-    scopes: [{ kind: 'personal', id: 'account', enabled: true, automatic: false }]
+    scopes: [{ kind: 'personal', id: 'account', enabled: false }]
   });
   await expect(contributor.validate!(request, content!)).rejects.toThrow(
     'memory_write_policy_changed'

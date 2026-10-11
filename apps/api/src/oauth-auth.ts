@@ -244,9 +244,8 @@ export function registerOAuthAuthRoutes(
     };
 
   // Literal paths for the coverage ledger's static discovery.
-  app.get('/api/center/v1/auth/feishu/authorize', authorizeHandler('feishu'));
-  app.get('/api/center/v1/auth/feishu/config', configHandler('feishu'));
-  app.post('/api/center/v1/auth/feishu/callback', callbackHandler('feishu'));
+  // Feishu is registered by feishu-oauth.ts with browser-bound state and
+  // credential exchange. Other providers retain their separate adapters.
   app.get('/api/center/v1/auth/dingtalk/authorize', authorizeHandler('dingtalk'));
   app.get('/api/center/v1/auth/dingtalk/config', configHandler('dingtalk'));
   app.post('/api/center/v1/auth/dingtalk/callback', callbackHandler('dingtalk'));

@@ -268,7 +268,7 @@ export class EnterpriseCodeService {
               rows: independent ? [independent] : []
             }
           : await client.query<QueryResultRow>(
-              `SELECT u.id, u.email, u.display_name, m.account_id, t.kind FROM identity_users u
+              `SELECT u.id, u.email, u.display_name, m.account_id, (a.owner_user_id=u.id AND a.authentication_mode='account') AS account_owner FROM identity_users u
          JOIN identity_account_memberships m ON m.user_id=u.id AND m.status='linked'
          JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
          JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active'
@@ -277,7 +277,7 @@ export class EnterpriseCodeService {
             );
       const actor = actorRow.rows[0];
       if (!actor) throw new EnterpriseCodeError('code_not_found', 'Unknown actor');
-      if (typeof input.actorUserId === 'string' && (actor as QueryResultRow)['kind'] !== 'personal')
+      if (typeof input.actorUserId === 'string' && (actor as QueryResultRow)['account_owner'] !== true)
         throw new EnterpriseCodeError(
           'account_authentication_required',
           'Authenticate with personal credentials before joining another organization'

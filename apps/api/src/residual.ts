@@ -2,6 +2,7 @@ import { OrgSyncError, type OrgSyncService, type OrgSyncInput } from '@keeco/ide
 import { SkillError, type SkillImportService, type SkillImportRequest } from '@keeco/skills';
 import { GatewaySecurityPolicyService } from '@keeco/model-gateway';
 import { newEntityId } from '@keeco/ids';
+import { MonthlyBudgetService, MonthlyBudgetError } from '@keeco/usage';
 import { z } from 'zod';
 import { REPLY_FEEDBACK_SOURCE } from './session-feedback.js';
 import { feedbackTable } from './feedback-store.js';
@@ -382,9 +383,28 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
 
   // misc
   app.get('/api/self/v1/quota', async (request, reply) => {
-    await auth(request, reply);
-    if (reply.sent) return reply;
-    return reply.send({ data: [] });
+    const actor = await auth(request, reply);
+    if (!actor) return reply;
+    const query = request.query as { month?: unknown; period?: unknown };
+    if (query.month !== undefined && typeof query.month !== 'string')
+      return reply
+        .code(400)
+        .send({ error: { code: 'invalid_billing_month', message: 'Invalid month' } });
+    try {
+      return reply.send(
+        await new MonthlyBudgetService(pool).userView(
+          actor.tenantId,
+          actor.userId,
+          query.period === 'billing' ? undefined : (query.month as string | undefined)
+        )
+      );
+    } catch (error) {
+      if (error instanceof MonthlyBudgetError)
+        return reply
+          .code(error.httpStatus)
+          .send({ error: { code: error.code, message: 'Quota is unavailable' } });
+      throw error;
+    }
   });
 
   app.get('/api/self/v1/workflows', async (request, reply) => {

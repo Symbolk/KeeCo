@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { ArtifactError, type ArtifactRecord, type ArtifactService } from '@keeco/artifacts';
+import { REPORT_MEDIA_TYPE } from '@keeco/execution-plane';
 
 /**
  * Artifact REST surface (P13 batch 2). Session-guarded, tenant-scoped: any
@@ -121,14 +122,16 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
       limit,
       ...(status !== undefined ? { status } : {})
     });
-    return { data: rows.map(toPublic) };
+    return { data: rows.filter((record)=>record.mediaType!==REPORT_MEDIA_TYPE || record.createdBy===who.userId).map(toPublic) };
   });
 
   app.get('/api/v1/artifacts/:artifactId', async (request, reply) => {
     const who = await resolveActor(request);
     const { artifactId } = request.params as { artifactId: string };
     try {
-      return toPublic(await service.get(who.tenantId, artifactId));
+      const record=await service.get(who.tenantId, artifactId);
+      if(record.mediaType===REPORT_MEDIA_TYPE && record.createdBy!==who.userId)throw new ArtifactError('artifact_not_found','Artifact not found');
+      return toPublic(record);
     } catch (error) {
       if (sendArtifactError(error, request, reply)) return reply;
       throw error;
@@ -139,7 +142,9 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
     const who = await resolveActor(request);
     const { artifactId } = request.params as { artifactId: string };
     try {
-      const { record, stream } = await service.open(who.tenantId, artifactId);
+      const record=await service.get(who.tenantId,artifactId);
+      if(record.mediaType===REPORT_MEDIA_TYPE && record.createdBy!==who.userId)throw new ArtifactError('artifact_not_found','Artifact not found');
+      const { stream } = await service.open(who.tenantId, artifactId);
       reply.hijack();
       reply.raw.writeHead(200, {
         'content-type': record.mediaType,
@@ -164,6 +169,8 @@ export function registerArtifactRoutes(app: FastifyInstance, options: ArtifactRo
     const who = await resolveActor(request);
     const { artifactId } = request.params as { artifactId: string };
     try {
+      const record=await service.get(who.tenantId,artifactId);
+      if(record.mediaType===REPORT_MEDIA_TYPE && record.createdBy!==who.userId)throw new ArtifactError('artifact_not_found','Artifact not found');
       return toPublic(await service.remove(who.tenantId, artifactId));
     } catch (error) {
       if (sendArtifactError(error, request, reply)) return reply;

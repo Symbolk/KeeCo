@@ -1,4 +1,3 @@
-import { PersonalSpaceEntry } from './PersonalSpaceEntry';
 import { useQuery } from '@tanstack/react-query';
 import { authApi } from '../api/endpoints';
 import { useAuth } from './useCurrentUser';
@@ -16,40 +15,38 @@ export function AccountWorkContexts() {
     retry: false
   });
   return (
-    <section className="settings-detail-section" aria-label="工作身份">
+    <section className="settings-detail-section" aria-label="企业与团队">
       <div className="settings-detail-heading">
-        <h3>工作身份</h3>
+        <h3>企业与团队</h3>
       </div>
-      <p className="settings-detail-help">查看当前账号关联的个人空间及组织身份。</p>
-      {user &&
-      contexts.data &&
-      !contexts.data.contexts.some(
-        (context) => context.id === user.id && context.kind === 'personal'
-      ) ? (
-        <PersonalSpaceEntry />
-      ) : null}
+      <p className="settings-detail-help">已加入的企业与团队为你提供更多资源与权限。</p>
       {contexts.isLoading ? (
         <p className="settings-detail-help" role="status">
-          正在读取工作身份…
+          正在读取企业与团队…
         </p>
       ) : null}
       {contexts.isError ? (
         <p className="settings-detail-help" role="alert">
-          工作身份读取失败，请稍后重试。
+          企业与团队读取失败，请稍后重试。
         </p>
       ) : null}
-      {contexts.data?.contexts.map((context) => (
-        <div className="app-settings-row" key={context.id}>
-          <div className="app-settings-row-title">
-            <strong>{context.name}</strong>
-            <small>{kindLabels[context.kind]}</small>
+      {contexts.data?.contexts
+        .filter((context) => context.kind === 'organization' || context.kind === 'team')
+        .map((context) => (
+          <div className="app-settings-row" key={context.id}>
+            <div className="app-settings-row-title">
+              <strong>{context.name}</strong>
+              <small>{kindLabels[context.kind]}</small>
+            </div>
+            <span className="settings-status">{stateLabels[context.state]}</span>
           </div>
-          <span className="settings-status">
-            {context.id === user?.id ? '当前身份' : stateLabels[context.state]}
-          </span>
-        </div>
-      ))}
-      {contexts.data?.contexts.length === 0 ? <p>当前账号没有已关联的工作身份。</p> : null}
+        ))}
+      {contexts.data &&
+      !contexts.data.contexts.some(
+        (context) => context.kind === 'organization' || context.kind === 'team'
+      ) ? (
+        <p>尚未加入企业或团队。</p>
+      ) : null}
     </section>
   );
 }

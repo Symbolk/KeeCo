@@ -88,7 +88,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       ).toBe(false);
       const commands = await app.inject({
         url: '/api/v1/session-commands',
-        headers: { cookie: owner.cookie, 'x-keeco-context': owner.userId }
+        headers: { cookie: owner.cookie }
       });
       expect(commands.statusCode, commands.body).toBe(200);
       expect(

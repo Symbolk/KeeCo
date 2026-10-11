@@ -311,9 +311,34 @@ export class IdentityService {
           : false
       }))
     );
-    const match =
+    let match =
       matches.find((item) => item.verification && item.loginActive) ??
       matches.find((item) => item.verification);
+    // Production migration preserves each tenant's credential and identity.
+    // The runtime's tenant is not necessarily that user's original tenant.
+    // Only explicit migration mappings participate in this compatibility
+    // path; possession of the password must identify exactly one live user.
+    if (!match?.loginActive && this.store.findMigratedUsersByEmail) {
+      const migrated = await this.store.findMigratedUsersByEmail(input.email);
+      const migratedMatches = await Promise.all(
+        migrated
+          .filter((candidate) => !candidates.some((existing) => existing?.id === candidate.id))
+          .map(async (user) => ({
+            user,
+            loginActive:
+              user.status === 'active' && (await this.store.isLoginSubjectActive(user.id)),
+            verification: await verifyPasswordDetailed(
+              input.password,
+              user.passwordHash,
+              this.legacyPasswordPepper
+            )
+          }))
+      );
+      const live = migratedMatches.filter((item) => item.loginActive && item.verification);
+      if (live.length === 1) match = live[0];
+      else if (live.length > 1) match = undefined;
+      else match ??= migratedMatches.find((item) => item.verification);
+    }
     const user = match?.user;
     const verification = match?.verification ?? false;
     if (!user || verification === false) {

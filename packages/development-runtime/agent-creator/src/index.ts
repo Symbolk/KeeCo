@@ -61,6 +61,7 @@ export function agentCreatorContribution(): CreatorContribution {
             key: 'agent',
             dependencies: keys,
             content: {
+              ...(data.target ? { target: data.target } : {}),
               name: data.name,
               description: data.description,
               instruction: data.instruction,
@@ -68,6 +69,7 @@ export function agentCreatorContribution(): CreatorContribution {
               existingSkillIds: data.existingSkillIds,
               pluginSelections: data.pluginSelections,
               sandbox: data.sandbox,
+              ...(data.research ? { research: data.research } : {}),
               ...(data.workflowId ? { workflowId: data.workflowId } : {})
             },
             examples: data.examples

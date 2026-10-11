@@ -275,3 +275,28 @@ it('retains the user draft across a remount without replaying its action or shar
     ).toBe('初始内容')
   );
 });
+
+it('submits discovery choices and free text, blocks blanks and spent cards', async () => {
+  const { companionPromptJsonl } = await import('../../../../packages/execution-plane/src/companion-prompt');
+  const onAction = vi.fn();
+  const jsonl = companionPromptJsonl('最近想腾时间做什么？', ['学摄影', '多运动']);
+  const { container, rerender } = render(<A2uiSurface jsonl={jsonl} onAction={onAction} />);
+  const button = (text: string) => shadowElements(container).find(el => el.tagName === 'BUTTON' && el.textContent?.trim() === text) as HTMLButtonElement;
+  await waitFor(() => expect(button('告诉你')).toBeTruthy());
+  expect(button('告诉你').disabled).toBe(true);
+  fireEvent.click(button('学摄影'));
+  await waitFor(() => expect(onAction).toHaveBeenCalledWith('session.input', {text: '关于“最近想腾时间做什么？”，我的回答是：学摄影'}));
+  const input = shadowElements(container).find(el => el.tagName === 'INPUT') as HTMLInputElement;
+  fireEvent.input(input, {target: {value: '  '}});
+  await waitFor(() => expect(button('告诉你').disabled).toBe(true));
+  fireEvent.input(input, {target: {value: '我想学陶艺'}});
+  await waitFor(() => expect(button('告诉你').disabled).toBe(false));
+  fireEvent.click(button('告诉你'));
+  await waitFor(() => expect(onAction).toHaveBeenLastCalledWith('session.input', {text: '关于“最近想腾时间做什么？”，我的回答是：我想学陶艺'}));
+  fireEvent.click(button('先跳过'));
+  await waitFor(() => expect(onAction).toHaveBeenLastCalledWith('session.input', expect.objectContaining({text: expect.stringContaining('不用把跳过当成我的长期偏好')})));
+  onAction.mockClear();
+  rerender(<A2uiSurface jsonl={jsonl} disabled onAction={onAction} />);
+  fireEvent.click(button('学摄影'));
+  expect(onAction).not.toHaveBeenCalled();
+});

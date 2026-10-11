@@ -23,8 +23,17 @@ import {
   graphPrincipal
 } from './helpers/graph-bound-fixture.js';
 
-function fixture(parameters?: ModelParameters) {
-  const plan = twoModelPlan(parameters);
+function fixture(parameters?: ModelParameters, research = false) {
+  const base = twoModelPlan(parameters);
+  const plan = research
+    ? compileGraphPlan({
+        ...base.definition,
+        research: {
+          sources: [{ url: 'https://example.org/research/', scope: 'prefix' }],
+          htmlReports: true
+        }
+      } as typeof base.definition)
+    : base;
   const models: ResolvedModelView[] = ['first', 'second'].map((id) => ({
     modelCatalogId: `catalog-${id}`,
     routeId: `route-${id}`,
@@ -35,7 +44,22 @@ function fixture(parameters?: ModelParameters) {
   }));
   const state = { release: graphReleaseFixture(plan, models), models, active: true, blocked: '' };
   const store = new InMemoryRunStore();
-  const targets = [new LocalTrustedTarget(new EchoModelAdapter(), [])];
+  const targets = [
+    new LocalTrustedTarget(
+      new EchoModelAdapter(),
+      research
+        ? ['research.fetch', 'report.html'].map((id) => ({
+            id,
+            version: '1',
+            sideEffect: 'none' as const,
+            inputSchema: { type: 'object' },
+            async run() {
+              return {};
+            }
+          }))
+        : []
+    )
+  ];
   const authority = new ExecutionBindingAuthority({
     scope: graphPrincipal,
     targets,
@@ -91,6 +115,30 @@ function fixture(parameters?: ModelParameters) {
 }
 
 describe('graph execution binding authority', () => {
+  it('seals only explicitly published research capabilities and rejects a changed source view', async () => {
+    const f = fixture(undefined, true);
+    const result = await f.resolve();
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) throw Error('research admission failed');
+    expect(result.binding.tools.map((t) => t.capability)).toEqual([
+      'research.fetch',
+      'report.html'
+    ]);
+    f.state.release = {
+      ...f.state.release,
+      spec: {
+        ...f.state.release.spec,
+        research: {
+          sources: [{ url: 'https://other.example/', scope: 'prefix' }],
+          htmlReports: true
+        }
+      }
+    };
+    expect(await f.resolve()).toMatchObject({ ok: false });
+    const ordinary = await fixture().resolve();
+    if (!ordinary.ok) throw Error('ordinary admission failed');
+    expect(ordinary.binding.tools).toHaveLength(0);
+  });
   it('pins node parameters and ignores forged selections in tool input', async () => {
     const parameters = { temperatureMilli: 0, maxOutputTokens: 128, frequencyPenaltyMilli: -250 };
     const f = fixture(parameters);

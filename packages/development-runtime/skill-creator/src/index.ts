@@ -8,6 +8,13 @@ import {
 import { z } from 'zod';
 
 export const skillCreatorInput = z.strictObject({
+  target: z
+    .strictObject({
+      skillId: z.string().uuid(),
+      revisionId: z.string().uuid(),
+      draftContentDigest: z.string().nullable()
+    })
+    .optional(),
   key: z
     .string()
     .regex(/^[a-z][a-z0-9._-]{0,63}$/)
@@ -68,6 +75,7 @@ export function skillCreatorContribution(): CreatorContribution {
             kind: 'skill',
             key: data.key,
             content: {
+              ...(data.target ? { target: data.target } : {}),
               name: data.name,
               description: data.description,
               instruction: data.instruction,

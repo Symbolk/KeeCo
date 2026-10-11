@@ -732,3 +732,13 @@ it('follows a live rename without a detail reload and ignores an older one', () 
   expect(state.needsResync).toBe(false);
   expect(state.eventHead).toBe(6);
 });
+
+// Host-generated greeting triggers stay in the ledger, never as fabricated user messages.
+it('hides a companion trigger while preserving the real assistant reply', () => {
+  const state = reduce([{ type: 'detailLoaded', detail: detail([]), items: [
+    item('input:trigger', 'user_message', { origin: 'companion-greeting', inputId: 'trigger' }),
+    item('reply', 'agent_message', { text: '最近有什么想聊的吗？' })
+  ] }]);
+  expect(orderedItems(state).map((entry) => entry.itemId)).toEqual(['reply']);
+  expect(state.items['input:trigger']).toBeTruthy();
+});

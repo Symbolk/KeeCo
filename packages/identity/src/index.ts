@@ -234,3 +234,4 @@ export {
   type AccountAuthentication,
   type IdentityAuthentication
 } from './account-authentication.js';
+export { readResourceIdentity, type ResourceIdentitySource, type ResourceIdentity, type ResourceIdentityMember } from './resource-identity.js';

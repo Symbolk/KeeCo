@@ -85,12 +85,16 @@ export function createMeteredModelClient(
     async generate(request: ModelGenerateRequest) {
       try {
         const response = await inner.generate(request);
-        await record('succeeded', null, response.usage ?? ZERO_USAGE);
+        await record(
+          'succeeded',
+          response.usage ? null : 'usage_unavailable',
+          response.usage ?? ZERO_USAGE
+        );
         return response;
       } catch (error) {
         const { status, errorCode } = statusOfError(error);
-        const usage = isProviderHttpError(error) ? (error.usage ?? ZERO_USAGE) : ZERO_USAGE;
-        await record(status, errorCode, usage);
+        const usage = isProviderHttpError(error) ? error.usage : undefined;
+        await record(status, usage ? errorCode : 'usage_unavailable', usage ?? ZERO_USAGE);
         throw error;
       }
     }

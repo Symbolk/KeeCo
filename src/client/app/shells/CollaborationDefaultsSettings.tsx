@@ -23,6 +23,7 @@ import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
 import { AccountWorkContexts } from '../../shared/auth/AccountWorkContexts';
+import { AccountCredentialSetup } from '../../shared/auth/AccountCredentialSetup';
 import { languageOptions, type LanguageCode } from '@tlaic/shared/domain/i18n';
 import {
   useCollaborationDefaultsQuery,
@@ -647,6 +648,7 @@ function AccountSettingsPanel({ onLogout }: { onLogout: () => void }) {
           </Form>
         ) : null}
       </section>
+      <AccountCredentialSetup />
       <AccountWorkContexts />
       <footer className="settings-account-signout">
         <p className="settings-detail-help">退出此设备上的当前账号。</p>

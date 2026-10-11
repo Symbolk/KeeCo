@@ -1323,8 +1323,8 @@
 .sess-dock-pager button {
   display: grid;
   place-items: center;
-  width: 26px;
-  height: 26px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border: 0;
   border-radius: 8px;
@@ -1440,46 +1440,55 @@
 }
 .sess-dock-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 12px;
 }
+.sess-surface-action,
 .sess-dock-button,
 .sess-dock-option {
-  border: 1px solid var(--sess-border);
-  background: var(--tlaic-color-bg-container, #fff);
-  color: #3d424a;
-  font-size: 13px;
-  line-height: 1.5;
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    border-color 0.15s ease,
-    color 0.15s ease,
-    transform 0.15s ease;
-}
-.sess-dock-button {
-  border-radius: 9px;
-  padding: 5px 14px;
-}
-.sess-dock-button:hover:not(:disabled) {
-  background: var(--sess-subtle);
+  box-sizing: border-box;
+  min-height: 44px;
+  max-width: 100%;
+  border: 0;
+  border-radius: 4px;
+  padding: 8px 10px;
+  background: transparent;
   color: var(--sess-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
+.sess-surface-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.sess-surface-action,
 .sess-dock-button[data-variant='primary'] {
-  border-color: var(--sess-text);
-  background: var(--sess-text);
-  color: #fff;
+  color: var(--sess-accent);
+  font-weight: 500;
 }
-.sess-dock-button[data-variant='primary']:hover:not(:disabled) {
-  border-color: #000;
-  background: #000;
-  color: #fff;
+.sess-surface-action:hover:not(:disabled),
+.sess-dock-button:hover:not(:disabled),
+.sess-dock-option:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sess-muted) 8%, transparent);
 }
-.sess-dock-button:active:not(:disabled),
-.sess-dock-option:active:not(:disabled) {
-  transform: translateY(1px);
+.sess-surface-action:focus-visible,
+.sess-dock-button:focus-visible,
+.sess-dock-option:focus-visible,
+.sess-dock-pager button:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 2px;
 }
+.sess-surface-action:disabled,
 .sess-dock-button:disabled,
 .sess-dock-option:disabled {
   opacity: 0.5;
@@ -1488,40 +1497,22 @@
 .sess-dock-options {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px;
 }
 .sess-dock-option {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  border-radius: 999px;
-  padding: 4px 12px 4px 5px;
 }
 .sess-dock-option-index {
-  display: grid;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: var(--sess-subtle);
+  flex: none;
   color: var(--sess-muted);
   font-size: 11px;
   font-variant-numeric: tabular-nums;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
-.sess-dock-option:hover:not(:disabled) .sess-dock-option-index {
-  background: #ebe6fa;
-  color: var(--sess-accent);
-}
-.sess-dock-option:hover:not(:disabled) {
-  border-color: #cfc6ef;
-  background: #f7f5fd;
-  color: var(--sess-accent);
 }
 .sess-dock-reply {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 }
 .sess-dock-reply input {
@@ -2478,6 +2469,7 @@ button.sess-file-card:hover .sess-file-chevron {
   text-decoration: underline;
 }
 .sess-surface {
+  --a2ui-color-primary: var(--sess-accent);
   border: 1px solid var(--sess-border);
   border-radius: 10px;
   padding: 16px;
@@ -2654,8 +2646,11 @@ button.sess-file-card:hover .sess-file-chevron {
 }
 
 .sess-dock-option[aria-pressed='true'] {
-  border-color: var(--sess-accent);
-  background: color-mix(in srgb, var(--sess-accent) 10%, transparent);
+  color: var(--sess-accent);
+  font-weight: 500;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 6px;
 }
 
 /* Embedded authoring uses the same Session surface and spacing. T8 调试历史:
@@ -2802,4 +2797,25 @@ button.sess-history-entry {
 .sess-changes-working-file button:focus-visible {
   outline: 2px solid var(--sess-accent);
   outline-offset: 2px;
+}
+
+/* One conversational question, rendered by the standard A2UI catalog. */
+.sess-surface[data-renderer='companion.prompt'] {
+  max-width: 620px;
+  padding: 16px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--sess-muted) 4%, var(--sess-bg, #fff));
+  --a2ui-color-primary: var(--sess-accent);
+  --a2ui-row-gap: 4px;
+  --a2ui-column-gap: 12px;
+  --a2ui-textfield-padding: 10px;
+  --a2ui-textfield-border: 1px solid var(--sess-border);
+  --a2ui-textfield-border-radius: 6px;
+  --a2ui-textfield-label-font-weight: 400;
+  --a2ui-textfield-label-font-size: 12px;
+}
+.sess-surface[data-renderer='companion.prompt'] [inert] { opacity: .62; }
+@media (max-width: 600px) {
+  .sess-surface[data-renderer='companion.prompt'] { padding: 14px 12px; }
 }

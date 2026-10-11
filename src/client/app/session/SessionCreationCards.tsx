@@ -106,6 +106,47 @@ export function SessionCreationCards({
                   </summary>
                   <div className="sess-creation-content">
                     <p className="sess-creation-description">{artifact.summary}</p>
+                    {artifact.updatesExisting ? (
+                      <p>
+                        更新已有{artifact.kind === 'agent' ? '智能体' : '技能'}
+                        ，确认发布后新版本生效。
+                      </p>
+                    ) : null}
+                    {artifact.research ? (
+                      <div>
+                        <p className="sess-creation-caption">研究来源范围</p>
+                        <ul>
+                          {artifact.research.sources.map((source) => (
+                            <li key={source.url}>
+                              <a href={source.url} target="_blank" rel="noopener noreferrer">
+                                {source.url}
+                              </a>{' '}
+                              · {source.scope === 'page' ? '仅此页面' : '此目录及下属页面'}
+                            </li>
+                          ))}
+                        </ul>
+                        <p>
+                          HTML 报告：
+                          {artifact.research.htmlReports ? '生成可预览、下载的站内文件' : '未启用'}
+                          。来源配置不代表订阅任务。
+                        </p>
+                      </div>
+                    ) : null}
+                    {artifact.skillBindings?.length ? (
+                      <div>
+                        <p className="sess-creation-caption">关联技能 · 固定发布修订</p>
+                        <ul>
+                          {artifact.skillBindings.map((skill) => (
+                            <li key={skill.id}>
+                              {creations
+                                .flatMap((job) => job.artifacts)
+                                .find((item) => item.entityId === skill.id)?.name ?? skill.id}
+                              <small> · {skill.revisionId}</small>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ) : null}
                     <p className="sess-creation-caption">指令</p>
                     <pre>{artifact.instruction}</pre>
                     {creation.repairs

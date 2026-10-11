@@ -1024,6 +1024,25 @@ describe('SessionTimeline rounds and branching', () => {
     expect(onBranch).toHaveBeenCalledTimes(1);
   });
 
+  it('places the favorite action with reply tools instead of a separate message row', () => {
+    const onMark = vi.fn();
+    render(
+      <SessionTimeline
+        state={settledRound()}
+        draft={false}
+        onSurfaceApplied={vi.fn()}
+        onMarkHighlight={onMark}
+      />
+    );
+    const toolbar = screen.getByRole('group', { name: '回复操作' });
+    expect(within(toolbar).getByRole('button', { name: '复制回复' })).toBeTruthy();
+    fireEvent.click(within(toolbar).getByRole('button', { name: '添加到收藏夹' }));
+    expect(onMark).toHaveBeenCalledWith(expect.objectContaining({ kind: 'agent_message' }));
+    expect(
+      document.querySelector('.sess-message[data-role="agent"] .sess-message-actions')
+    ).toBeNull();
+  });
+
   it('moves model usage from the live row to the persistent reply toolbar after settlement', () => {
     const messages = [
       item('input:i5', 'user_message', { text: '写一份季度复盘', inputSeq: 5 }),

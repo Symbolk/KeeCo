@@ -22,7 +22,7 @@ export function SystemAppearancePreview() {
           defaultValue="work"
           options={[
             { value: 'work', label: '工作空间' },
-            { value: 'personal', label: '个人空间' }
+            { value: 'personal', label: '我的文件' }
           ]}
         />
         <Button type="primary" onClick={() => setOpen(true)}>

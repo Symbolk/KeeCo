@@ -269,7 +269,19 @@ function SurfaceContents({
               <A2uiSurface
                 key={index}
                 jsonl={component.jsonl}
+                presentation={view.rendererKey}
                 storageKey={`${storageKey}.a2ui.${index}`}
+                disabled={
+                  view.rendererKey === 'companion.prompt' &&
+                  (Boolean(applying) ||
+                    view.actions.every(
+                      (action) =>
+                        action.state === 'accepted' ||
+                        action.state === 'rejected' ||
+                        action.state === 'pending' ||
+                        expired(action.expiresAt)
+                    ))
+                }
                 onAction={async (name, context) => {
                   const action = view.actions.find((candidate) => candidate.actionKey === name);
                   if (action?.state === 'accepted') {
@@ -402,7 +414,7 @@ function SurfaceContents({
               <button
                 key={action.actionToken}
                 type="button"
-                className="sess-chip-button"
+                className="sess-surface-action"
                 disabled={Boolean(applying) || settled || (stale && !pending)}
                 title={
                   pending
@@ -438,6 +450,14 @@ function SurfaceContents({
         >
           {notice}
         </p>
+      ) : view.rendererKey === 'companion.prompt' &&
+        view.actions.every((action) => action.state === 'accepted') ? (
+        <p className="sess-surface-status" role="status">
+          已回应
+        </p>
+      ) : view.rendererKey === 'companion.prompt' &&
+        view.actions.every((action) => expired(action.expiresAt)) ? (
+        <p className="sess-surface-status">这张卡片已结束，直接在下面聊也可以。</p>
       ) : null}
     </section>
   );

@@ -271,8 +271,8 @@ export class TeamSpaceService {
           : await client.query<AccountSubject>(
               `SELECT u.id,u.email,u.display_name,m.account_id
         FROM identity_users u JOIN identity_account_memberships m ON m.user_id=u.id AND m.status='linked'
-        JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
-        JOIN identity_tenants t ON t.id=u.tenant_id AND t.kind='personal' AND t.status='active'
+        JOIN identity_accounts a ON a.id=m.account_id AND a.owner_user_id=u.id AND a.authentication_mode='account' AND a.status='active'
+        JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active' AND NOT t.sso_required
         WHERE u.id=$1 AND u.status='active' FOR UPDATE OF a`,
               [sourceUserId]
             );

@@ -71,7 +71,7 @@ async function world() {
   const enroll = (password = 'personal-password-456', currentPassword = 'managed-password-123') =>
     app.inject({
       method: 'POST',
-      url: '/api/v1/account/personal-space',
+      url: '/api/v1/account/credentials',
       headers: { cookie: managed },
       payload: { password, currentPassword }
     });
@@ -101,7 +101,7 @@ describePg('personal enrollment from an enterprise login', () => {
     const enter = (password?: string, cookie = managed) =>
       app.inject({
         method: 'POST',
-        url: '/api/v1/account/personal-space/enter',
+        url: '/api/v1/account/credentials/authenticate',
         headers: { cookie },
         payload: password ? { password } : {}
       });
@@ -193,7 +193,7 @@ describePg('personal enrollment from an enterprise login', () => {
           headers: { cookie, 'x-keeco-context': context }
         });
         expect(denied.statusCode).toBe(403);
-        expect(denied.json().error.code).toBe('account_authentication_required');
+        expect(denied.json().error.code).toBe('context_switching_removed');
       }
       expect(
         (

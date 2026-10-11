@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -183,16 +184,24 @@ outboxContract('in-memory', async () => ({
 
 const databaseConfig = resolve('.local/test-database.yaml');
 if (existsSync(databaseConfig)) {
-  let pool: Pool | null = null;
-  const reset = async (): Promise<void> => {
+  const allocated = new Map<Pool, string>();
+  afterEach(async () => {
+    for (const [pool, schema] of allocated) {
+      try {
+        await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+      } finally {
+        await pool.end();
+        allocated.delete(pool);
+      }
+    }
+  });
+  outboxContract('PostgreSQL', async () => {
     const config = await loadConfig(databaseConfig);
     if (!config.database) throw new Error('Integration database is not configured');
-    pool ??= createPool(config.database, () => {});
-    await migrate(pool, resolve('migrations'), config.database.schema);
-    await pool.query('TRUNCATE usage_outbox, usage_events');
-  };
-  outboxContract('PostgreSQL', async () => {
-    await reset();
-    return { ledger: new PgUsageStore(pool!), outbox: new PgUsageOutboxStore(pool!) };
+    const schema = `usage_outbox_${randomBytes(8).toString('hex')}`;
+    const pool = createPool({ ...config.database, schema }, () => {});
+    allocated.set(pool, schema);
+    await migrate(pool, resolve('migrations'), schema);
+    return { ledger: new PgUsageStore(pool), outbox: new PgUsageOutboxStore(pool) };
   });
 }

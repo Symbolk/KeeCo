@@ -143,6 +143,51 @@ export function describeApproval(
   )
     return null;
   const view = presentCall(item.payload);
+  const task = payload.tool === 'automation.create' ? record(record(view.input)?.task) : null;
+  if (task) {
+    const schedule = record(task.schedule);
+    const days = Array.isArray(schedule?.weekdays)
+      ? schedule.weekdays
+          .map((day) => ['日', '一', '二', '三', '四', '五', '六'][Number(day)] ?? '?')
+          .join('、')
+      : '';
+    const frequency =
+      schedule?.kind === 'weekly'
+        ? `每周${days}`
+        : schedule?.kind === 'daily'
+          ? '每天'
+          : schedule?.kind === 'monthly'
+            ? `每月 ${textOf(schedule.dayOfMonth)} 日`
+            : '一次性';
+    const consent = record(task.researchConsent);
+    const sources = Array.isArray(consent?.sources)
+      ? consent.sources
+          .map((source) => {
+            const value = record(source);
+            return `${textOf(value?.url)}（${value?.scope === 'prefix' ? '目录及下属页面' : '仅此页面'}）`;
+          })
+          .join('；')
+      : '';
+    return {
+      itemId: item.itemId,
+      runId: payload.runId,
+      callId: payload.callId,
+      requestDigest: approval.requestDigest,
+      action: '创建定时任务',
+      target: textOf(task.name),
+      category: 'tool',
+      reason: '批准后将启用以下计划。结果保存在产品内，不开启外部发送；未来运行尚未发生。',
+      changes: [
+        `时间：${frequency} ${textOf(schedule?.time ?? schedule?.runAt)} · ${textOf(schedule?.timezone)}`,
+        `本期范围与要求：${textOf(task.prompt)}`,
+        `允许读取：${sources || '按智能体配置，执行中按需请求批准'}`,
+        task.unattendedResearch === true
+          ? `权限：仅以上明确来源${consent?.htmlReports === true ? '与站内 HTML 保存' : ''}可无人值守执行；范围变化须重新确认。`
+          : '权限：工具执行仍按请求批准规则处理。'
+      ],
+      more: 0
+    };
+  }
   const office = OFFICE_TOOLS.includes(String(payload.tool));
   const target =
     view.subject ??

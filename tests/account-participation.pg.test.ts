@@ -121,11 +121,10 @@ describePg('account participation with real authentication and PostgreSQL', () =
         (item: { tenantId: string }) => item.tenantId === 'enterprise'
       );
       expect(joined).toMatchObject({ state: 'invited', kind: 'organization' });
-      const enterprise = { ...person, 'x-keeco-context': joined.id as string };
+      const enterprise = person; // Membership adds resources to the same account.
       expect(
-        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).json().error
-          .code
-      ).toBe('context_pending');
+        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).json().data
+      ).toEqual([]);
       const activated = await app.inject({
         method: 'POST',
         url: `/api/v1/users/restore?id=${joined.id}`,
@@ -166,7 +165,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       expect(enterpriseRead.json().data).toMatchObject([{ modelId: 'enterprise-model' }]);
       // The personal administrator role cannot become an enterprise administrator.
       expect(
-        (await app.inject({ url: '/api/v1/model-providers', headers: enterprise })).statusCode
+        (await app.inject({ url: '/api/v1/model-providers?resourceTenantId=enterprise', headers: enterprise })).statusCode
       ).toBe(403);
       expect(
         (
@@ -179,7 +178,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
       expect(
         (
           await app.inject({
-            url: `/api/v1/models/available?workContextId=${joined.id}`,
+            url: '/api/v1/models/available',
             headers: person
           })
         ).statusCode
@@ -188,7 +187,7 @@ describePg('account participation with real authentication and PostgreSQL', () =
         (
           await app.inject({
             url: `/api/v1/models/available?workContextId=${personalId}`,
-            headers: enterprise
+            headers: { ...person, 'x-keeco-context': joined.id }
           })
         ).statusCode
       ).toBe(403);
@@ -198,15 +197,15 @@ describePg('account participation with real authentication and PostgreSQL', () =
           (
             await app.inject({
               url: `/api/v1/models/available?workContextId=${query}`,
-              headers: enterprise
+              headers: { ...person, 'x-keeco-context': joined.id }
             })
           ).statusCode
         ).toBe(403);
       }
       await pool.query("UPDATE identity_tenants SET status='suspended' WHERE id='enterprise'");
       expect(
-        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).statusCode
-      ).toBe(403);
+        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).json().data
+      ).toEqual([]);
       expect(
         (await app.inject({ url: '/api/v1/models/available', headers: person })).statusCode
       ).toBe(200);
@@ -224,9 +223,8 @@ describePg('account participation with real authentication and PostgreSQL', () =
       ]);
       await pool.query("UPDATE identity_tenants SET sso_required=true WHERE id='enterprise'");
       expect(
-        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).json().error
-          .code
-      ).toBe('enterprise_authentication_required');
+        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).json().data
+      ).toEqual([]);
       expect(
         (await app.inject({ url: '/api/v1/model-providers?scope=own', headers: person })).statusCode
       ).toBe(200);
@@ -258,15 +256,15 @@ describePg('account participation with real authentication and PostgreSQL', () =
         ])
       );
       expect(
-        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).statusCode
-      ).toBe(403);
+        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).json().data
+      ).toEqual([]);
       // Restoring the historical tenant row cannot silently rejoin an account
       // or resurrect worker liveness after the membership was explicitly left.
       await pool.query("UPDATE identity_users SET status='active' WHERE id=$1", [joined.id]);
       expect(await identities.isAccountSubjectActive(joined.id)).toBe(false);
       expect(
-        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).statusCode
-      ).toBe(403);
+        (await app.inject({ url: '/api/v1/models/available', headers: enterprise })).json().data
+      ).toEqual([]);
       const final = await app.inject({ url: '/api/v1/model-providers?scope=own', headers: person });
       expect(final.statusCode).toBe(200);
       expect(final.json().data).toMatchObject([{ id: provider.json().data.id }]);

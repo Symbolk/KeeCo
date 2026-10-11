@@ -69,14 +69,19 @@ export function createSessionSurfaceHandlers(options: {
       Object.keys(action.params).some((key) => key !== 'text')
     )
       return { error: 'invalid_input' };
+    const { accountAuthentication } = (action.actor.authorityCeiling ?? {}) as { accountAuthentication?: unknown };
     const accepted = await options.sessions.submit(
       { tenantId: action.tenantId, workspaceId: options.workspaceId },
       {
         type: 'service',
         id: `surface:${action.surfaceId}`,
         authorityCeiling: {
+          ...(accountAuthentication ? { accountAuthentication } : {}),
           tenantId: action.tenantId,
-          onBehalfOf: { userId: action.actor.id, source: 'automation' }
+          // This is an admitted human response, not a scheduled automation.
+          // Keep the surface as event attribution and its token as the replay key.
+          trigger: 'surface-response',
+          onBehalfOf: { userId: action.actor.id, source: 'http-session' }
         }
       },
       { submissionToken: action.idempotencyKey, sessionId: action.sessionId, kind: 'advance', text }

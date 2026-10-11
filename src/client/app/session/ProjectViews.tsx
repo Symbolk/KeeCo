@@ -385,7 +385,7 @@ export function ProjectOverview({
                 ['overview', '概览'],
                 ['sessions', '会话'],
                 ['memory', '记忆'],
-                ['highlights', '拾萃'],
+                ['highlights', '收藏夹'],
                 ['materials', '资料'],
                 ['files', '文件'],
                 ['settings', '设置']

@@ -85,7 +85,9 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     return {
       type: 'human',
       id: principal.userId,
-      authorityCeiling: { tenantId: principal.tenantId, workspaceId }
+      authorityCeiling: { tenantId: principal.tenantId, workspaceId,
+        ...(request.sessionPrincipal?.accountAuthentication ? { accountAuthentication: request.sessionPrincipal.accountAuthentication } : {})
+      }
     };
   };
 
@@ -427,15 +429,15 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
     if ('status' in actor) return reply;
     const query = request.query as Record<string, string | undefined>;
     const limit = Number(query['limit']);
+    const subjects = request.resourceActors ?? [{ tenantId: tenantOf(actor), userId: actor.id }];
     const page = await store.listSessions({ tenantId: tenantOf(actor), workspaceId }, actor.id, {
+      subjects,
       ...(query['cursor'] ? { cursor: query['cursor'] } : {}),
       ...(Number.isInteger(limit) && limit > 0 ? { limit } : {})
     });
-    const projectIds =
-      (await options.projects?.sessionProjects(
-        { tenantId: tenantOf(actor), userId: actor.id },
-        page.sessions.map((session) => session.id)
-      )) ?? {};
+    const projectIds = Object.assign({}, ...await Promise.all(subjects.map((subject) =>
+      options.projects?.sessionProjects(subject, page.sessions.filter((session) => session.tenantId === subject.tenantId).map((session) => session.id)) ?? {}
+    )));
     const companion = await options.personalCompanion?.read({ tenantId: tenantOf(actor), userId: actor.id });
     return reply.send({
       sessions: page.sessions.map((session) => ({

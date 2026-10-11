@@ -15,7 +15,7 @@ export type SessionPrincipal = NonNullable<
   Awaited<ReturnType<IdentityService['resolveSession']>>
 > & {
   accountId?: string;
-  /** Login subject is preserved while user is the selected work identity. */
+  /** Login subject is preserved while a resource operation uses its authorized membership. */
   authenticatedUserId?: string;
   accountAuthentication?: AccountAuthentication;
 };
@@ -90,8 +90,9 @@ export function createSessionGuard(options: {
     const account = await accounts?.resolve(token);
     if (account) {
       if (!participation) return null;
-      const context = contextId ?? (await accounts!.personalContext(account.authentication));
-      if (!context) throw new ParticipationError('context_selection_required');
+      const context = await accounts!.ensureOwnerContext(account.authentication);
+      if (!context) throw new ParticipationError('context_unavailable');
+      if (contextId && contextId !== context) throw new ParticipationError('context_switching_removed');
       const selected = await participation.resolve(account.authentication, context);
       const user = await identity.userById(selected.userId);
       if (!user || user.status !== 'active' || user.tenantId !== selected.tenantId) return null;
@@ -110,8 +111,9 @@ export function createSessionGuard(options: {
     }
     const original = await identity.resolveSession(token);
     if (!original) return null;
+    if (contextId && contextId !== original.user.id) throw new ParticipationError('context_switching_removed');
     if (!participation) return !contextId || contextId === original.user.id ? original : null;
-    const selected = await participation.resolve(original.user.id, contextId ?? original.user.id);
+    const selected = await participation.resolve(original.user.id, original.user.id);
     const user =
       selected.userId === original.user.id
         ? original.user
@@ -143,6 +145,7 @@ export function createSessionGuard(options: {
             request.accountPrincipal &&
             (accountOperation ||
               path.startsWith('/api/v1/team-spaces') ||
+              path.startsWith('/api/v1/memory/') ||
               path === '/api/v1/enterprise-codes/redeem')
           )
             return null;
@@ -157,7 +160,7 @@ export function createSessionGuard(options: {
         await reply.code(error.code === 'context_selection_required' ? 409 : 403).send({
           error: {
             code: error.code,
-            message: 'Work context is not available.',
+            message: 'Account or resource authorization is not available.',
             requestId: request.id
           }
         });

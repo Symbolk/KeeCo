@@ -72,7 +72,18 @@ export function registerAutomationRoutes(
     '/api/v1/automation-tasks',
     route(async (request, actor, service) => {
       const query = listQuery.parse(request.query);
-      return { data: await service.list(actor, query.limit, query.includePaused !== 'false') };
+      const actors = request.resourceActors ?? [actor];
+      const pages = await Promise.all(
+        actors
+          .filter((subject) => subject.tenantId)
+          .map((subject) => service.list(subject, query.limit, query.includePaused !== 'false'))
+      );
+      return {
+        data: pages
+          .flat()
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+          .slice(0, query.limit ?? 50)
+      };
     })
   );
   app.get(
@@ -91,7 +102,18 @@ export function registerAutomationRoutes(
     '/api/v1/automation-runs',
     route(async (request, actor, service) => {
       const query = runsQuery.parse(request.query);
-      return { data: await service.listRuns(actor, query.taskId, query.limit) };
+      if (query.taskId) return { data: await service.listRuns(actor, query.taskId, query.limit) };
+      const pages = await Promise.all(
+        (request.resourceActors ?? [actor])
+          .filter((subject) => subject.tenantId)
+          .map((subject) => service.listRuns(subject, undefined, query.limit))
+      );
+      return {
+        data: pages
+          .flat()
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+          .slice(0, query.limit ?? 50)
+      };
     })
   );
   app.post(

@@ -11,10 +11,10 @@ export function SessionHighlightsCard({
   onOpenSource: (view: HighlightView) => void;
 }) {
   return (
-    <section id="session-highlights" className="sess-hl-card" aria-label="会话拾萃">
+    <section id="session-highlights" className="sess-hl-card" aria-label="会话收藏夹">
       <header>
-        <h2>拾萃</h2>
-        <button className="sess-icon-button" aria-label="收起拾萃" onClick={onClose}>
+        <h2>收藏夹</h2>
+        <button className="sess-icon-button" aria-label="收起收藏夹" onClick={onClose}>
           <X size={16} />
         </button>
       </header>

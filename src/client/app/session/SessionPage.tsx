@@ -1,3 +1,4 @@
+import { readContinuationSummary } from './sessionContinuation';
 import { highlightSourcePath } from './HighlightsList';
 import { useSessionOptimizations } from './useSessionOptimizations';
 import { SessionOptimizationCards } from './SessionOptimizationCards';
@@ -17,7 +18,7 @@ import {
   Archive,
   Files,
   GitBranch,
-  Highlighter,
+  Bookmark,
   MoreHorizontal,
   PanelLeft,
   ListFilter,
@@ -172,7 +173,9 @@ function SessionPageContent() {
       ? (location.state as { launchPrompt?: unknown })
       : {};
   const launchPrompt =
-    typeof launchState.launchPrompt === 'string' ? launchState.launchPrompt : undefined;
+    typeof launchState.launchPrompt === 'string'
+      ? launchState.launchPrompt
+      : readContinuationSummary(location.hash);
   const launchAgent = readAgentMentionNavigationState(location.state);
   const launchSkill = readSkillLaunchNavigationState(location.state);
   const [agentSelection, setAgentSelection] = useState<{
@@ -423,7 +426,7 @@ function SessionPageContent() {
     if (value === 'artifacts') setArtifactFocus(undefined);
     setPanel((current) => (current === value ? null : value));
   };
-  // ---- highlights (拾萃) -------------------------------------------------------------------
+  // ---- highlights (收藏夹) -------------------------------------------------------------------
   const highlightsCount = useSessionHighlightsCount(sessionId ?? null);
   const canMarkHighlights = Boolean(sessionId) && Boolean(user) && state.connection !== 'revoked';
   useEffect(() => {
@@ -438,7 +441,7 @@ function SessionPageContent() {
         const view = await markSessionItemHighlight({ sessionId, itemId, quote });
         if (activeSession.current !== sessionId) return;
         setHighlightNotice({
-          text: '已加入拾萃',
+          text: '已添加到收藏夹',
           undoId: view.id,
           key: ++highlightNoticeSeq.current
         });
@@ -449,7 +452,7 @@ function SessionPageContent() {
             cause instanceof ApiError && cause.status === 400
               ? quote
                 ? '无法精确标记所选文本，请重新选择。'
-                : '这条消息暂时无法加入拾萃。'
+                : '这条消息暂时无法添加到收藏夹。'
               : '标记没有完成，请稍后重试。',
           key: ++highlightNoticeSeq.current
         });
@@ -591,8 +594,8 @@ function SessionPageContent() {
           <button
             type="button"
             className="sess-icon-button sess-hl-toggle"
-            aria-label={highlightsOpen ? '收起拾萃' : '查看拾萃'}
-            title="拾萃"
+            aria-label={highlightsOpen ? '收起收藏夹' : '查看收藏夹'}
+            title="收藏夹"
             aria-expanded={highlightsOpen}
             aria-controls="session-highlights"
             onClick={() => {
@@ -603,7 +606,7 @@ function SessionPageContent() {
               });
             }}
           >
-            <Highlighter size={18} />
+            <Bookmark size={18} />
             {highlightsCount ? <span className="sess-hl-badge">{highlightsCount}</span> : null}
           </button>
         ) : null}
@@ -865,7 +868,7 @@ function SessionPageContent() {
                 onOpenSession={(id) => navigate(`/session/${id}`)}
                 onMarkHighlight={
                   canMarkHighlights && state.session?.lifecycle !== 'archived'
-                    ? (item) => void markHighlight(item.itemId)
+                    ? (item) => markHighlight(item.itemId)
                     : undefined
                 }
               >

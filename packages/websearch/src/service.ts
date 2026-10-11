@@ -1,4 +1,5 @@
 import { newEntityId } from '@keeco/ids';
+import { pageMetadata } from './page-metadata.js';
 import { performance } from 'node:perf_hooks';
 import { z } from 'zod';
 import type {
@@ -444,7 +445,8 @@ export class WebSearchService {
   fetch(
     actor: WebSearchActor,
     input: { url: string; maxBytes?: number },
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    constraints?: { authorizeUrl(url: string): void }
   ): Promise<FetchResponse> {
     const parsed = fetchInputSchema.safeParse(input);
     if (!parsed.success) return Promise.reject(new WebSearchError('invalid_request'));
@@ -465,7 +467,8 @@ export class WebSearchService {
           observation,
           limit,
           allowTruncation: true,
-          redirects: true
+          redirects: true,
+          ...(constraints ? { authorizeUrl: constraints.authorizeUrl } : {})
         });
         const text = new TextDecoder('utf-8').decode(response.body, { stream: response.truncated });
         const cleaned = cleanBody(text, response.contentType);
@@ -478,7 +481,10 @@ export class WebSearchService {
               statusCode: response.statusCode,
               contentType: cleaned.contentType,
               body: cleaned.body,
-              truncated: response.truncated || cleaned.truncated
+              truncated: response.truncated || cleaned.truncated,
+              ...(/html/i.test(response.contentType)
+                ? { metadata: pageMetadata(text, response.finalUrl) }
+                : {})
             }
           },
           truncated: response.truncated || cleaned.truncated,

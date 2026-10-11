@@ -44,6 +44,37 @@ const uploaded = item('call:upload', {
 });
 
 describe('describeApproval', () => {
+  it('shows the exact schedule, scope and unattended permission being approved', () => {
+    const request = describeApproval(
+      item('schedule', {
+        tool: 'automation.create',
+        status: 'intended',
+        runId: 'run-1',
+        callId: 'schedule',
+        approval: { status: 'pending', requestDigest: digest },
+        receipt: {
+          parameters: {
+            task: {
+              name: 'Agent 周报',
+              prompt: '过去七天，无更新不填旧内容',
+              schedule: { kind: 'weekly', weekdays: [1], time: '09:00', timezone: 'Asia/Shanghai' },
+              unattendedResearch: true,
+              researchConsent: {
+                sources: [{ url: 'https://example.org/paper', scope: 'page' }],
+                htmlReports: true
+              }
+            }
+          }
+        }
+      }),
+      []
+    );
+    expect(request?.action).toBe('创建定时任务');
+    expect(request?.changes.join('\n')).toContain('每周一 09:00 · Asia/Shanghai');
+    expect(request?.changes.join('\n')).toContain('https://example.org/paper（仅此页面）');
+    expect(request?.changes.join('\n')).toContain('范围变化须重新确认');
+    expect(request?.more).toBe(0);
+  });
   it('describes an Office edit by file, concrete change and the on-demand reason', () => {
     const edit = officeEdit([{ type: 'replaceAllText', find: '旧标题', replacement: '新标题' }]);
     const request = describeApproval(edit, [uploaded, edit]);

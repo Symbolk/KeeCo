@@ -115,6 +115,7 @@ export interface ModelPreferenceRecord {
 
 /** Authenticated subject and the explicit target of this catalog operation. */
 export interface CatalogActor {
+  readonly accountAuthentication?: import('@keeco/agent-protocol').ExecutionPrincipal['accountAuthentication'];
   readonly tenantId: string;
   readonly userId: string | null;
   /** Capability to manage shared catalog rows; never determines ownership. */

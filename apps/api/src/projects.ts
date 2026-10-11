@@ -81,7 +81,11 @@ export function registerProjectRoutes(
     projectIdSchema.parse((request.params as { projectId: string }).projectId);
   app.get(
     '/api/v1/projects',
-    use((actor) => projects.list(actor))
+    use(async (actor, request) => {
+      const pages = await Promise.all((request.resourceActors ?? [actor]).map((subject) => projects.list(subject)));
+      return { available: pages.some((page) => page.available), projects: pages.flatMap((page) => page.projects)
+        .sort((a,b) => b.updatedAt.localeCompare(a.updatedAt)) };
+    })
   );
   app.post(
     '/api/v1/projects',

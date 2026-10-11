@@ -1,3 +1,5 @@
+import { resolveRequestResourceActor } from './resource-actor.js';
+import { readResourceIdentity } from '@keeco/identity';
 import { retainBuiltinOptimizationCode } from '@keeco/execution-plane';
 import { OptimizationRegistry, createOptimizationRegistryPlugin } from '@keeco/optimization-runtime';
 import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
@@ -63,7 +65,7 @@ import {
   createCredentialBackedChannelPlugin,
   type ChannelProvider
 } from '@keeco/channels';
-import { type AutomationHost } from '@keeco/automation';
+import { createAutomationCreatorPlugin, type AutomationHost } from '@keeco/automation';
 import { AkoError, PgAkoStore, SkillsAdmin, type SkillsHost } from '@keeco/skills';
 import {
   SESSION_OFFICE_CAPABILITY,
@@ -191,6 +193,9 @@ import {
   projectWorkspaceContributor,
   ProjectWorkspaceManager,
   createProjectToolsAccess,
+  createSessionContinuationTools,
+  createSessionAutomationTools,
+  automationCreatorNativeTools,
   createProjectFileToolsAccess,
   createProjectProcessToolsAccess,
   PgSessionArtifacts,
@@ -343,6 +348,8 @@ import { registerKnowledgeRoutes } from './knowledge.js';
 import { registerEnterpriseAuthRoutes } from './enterprise-auth.js';
 import { registerLoginHostRoutes } from './login-hosts.js';
 import { registerOAuthAuthRoutes } from './oauth-auth.js';
+import { registerFeishuOAuthRoutes, readFeishuLoginConfig } from './feishu-oauth.js';
+import type { FastifyRequest } from 'fastify';
 import { registerTenantRoutes } from './tenants.js';
 import { registerSelfGatewayRoutes } from './self-gateway.js';
 import { registerGatewayRoutes } from './gateway.js';
@@ -509,6 +516,8 @@ import {
 import { registerGatewayAdminRoutes } from './gateway-admin.js';
 import { registerPluginPlatformRoutes } from './plugin-platform.js';
 import { registerArtifactRoutes } from './artifacts.js';
+import { registerReportRoutes } from './reports.js';
+import { ResearchTools, researchNativeTools } from '@keeco/execution-plane';
 import { PgFileCatalog, registerFileRoutes } from './files.js';
 import { registerAgentPlatformRoutes } from './agent-platform.js';
 import { registerAgentLifecycleRoutes } from './agent-lifecycle.js';
@@ -1040,6 +1049,7 @@ async function buildAppCore(
     '/api/v1/plugin-installations',
     '/api/v1/plugins',
     '/api/v1/artifacts',
+    '/api/v1/reports',
     '/api/v1/files',
     '/api/v1/agents',
     '/api/v1/workflows',
@@ -1085,7 +1095,7 @@ async function buildAppCore(
   ): Promise<boolean> => {
     if (
       (permission === 'workspace.access' || permission === 'workspace.content.manage') &&
-      (await accountParticipation?.ownsPersonalSpace(actor))
+      (await accountParticipation?.ownsResourceCatalog(actor))
     )
       return true;
     return hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, permission);
@@ -1102,7 +1112,10 @@ async function buildAppCore(
     : null;
   const catalogStore = pool && secretsBox ? new PgModelCatalogStore(pool) : null;
   const catalogCredentials = secretsBox ? new ProviderCredentialResolver(secretsBox) : null;
-  const modelPolicy = catalogStore ? new TenantScopeModelAccessPolicy(catalogStore) : null;
+  const modelPolicy = catalogStore ? new TenantScopeModelAccessPolicy(catalogStore, async (principal) => {
+    const identity = await readResourceIdentity(pool!, { ...(principal.accountAuthentication ? { account: principal.accountAuthentication } : {}), user: { id: principal.userId, tenantId: principal.tenantId } });
+    return identity?.members.map((member) => ({ userId: member.id, tenantId: member.tenant_id })) ?? [];
+  }) : null;
   // Four-module separation D-1/C-1: one advisory capacity resolver shared by
   // the assembly port and both native history bridges of this process.
   const assemblyModelCapacity =
@@ -1170,7 +1183,13 @@ async function buildAppCore(
   // The key store is hoisted (round 22): the execution-binding service-account
   // liveness port below reads key facts through the SAME store instance.
   const gatewayKeyStore = pool ? new PgGatewayApiKeyStore(pool) : null;
-  const gatewayKeys = gatewayKeyStore ? new GatewayKeyService(gatewayKeyStore) : null;
+  const gatewayKeys = gatewayKeyStore
+    ? new GatewayKeyService(gatewayKeyStore, {
+        legacyPepper: config.gateway.legacyKeyPepper === undefined
+          ? null
+          : Buffer.from(config.gateway.legacyKeyPepper, 'utf8')
+      })
+    : null;
   let officeRuntime: OfficeExecutorBinding | null = null;
   let officeFiber: Fiber | null = null;
   let officeHost: OfficeHost | null = null;
@@ -2139,7 +2158,6 @@ async function buildAppCore(
     if (!user || user.tenantId !== actor.tenantId || user.status !== 'active') return false;
     if ((await roleDirectory?.getTenantStatus(actor.tenantId)) !== 'active') return false;
     return (
-      (await accountParticipation?.ownsPersonalSpace(actor)) === true ||
       agent.createdBy === actor.userId ||
       hasTenantPermission({ id: actor.userId, tenantId: actor.tenantId }, 'agent.manage')
     );
@@ -2814,10 +2832,12 @@ async function buildAppCore(
   // unpriced model meters with a null cost, never a zero.
   const usagePricing: UsagePricingResolver | null = catalogStore
     ? {
-        pricingFor: async ({ tenantId, modelCatalogId }) => {
+        pricingFor: async ({ tenantId, modelCatalogId, providerId }) => {
           if (!modelCatalogId) return null;
           const model = await catalogStore.getModel(tenantId, modelCatalogId);
-          return model?.pricing ?? null;
+          if (!model?.pricing) return null;
+          const provider = providerId ? await catalogStore.getProvider(tenantId, providerId) : null;
+          return { ...model.pricing, ...(provider ? { providerKey: provider.providerKey } : {}) };
         }
       }
     : null;
@@ -3332,6 +3352,15 @@ async function buildAppCore(
   let workflowRunsHost: WorkflowRunHost | null = null;
   let nativeSessionCapabilities: import('@keeco/execution-plane').NativeSessionCapabilities | null =
     null;
+  if (pool) await composition.mount({
+    name: '@keeco/automation/creator',
+    plugin: createAutomationCreatorPlugin({ port: () => nativeSessionCapabilities?.automations ?? null })
+  });
+  const automationContributions = pool
+    ? automationCreatorNativeTools(() => runtime.context.automationCreator ?? null)
+    : [];
+  const researchTools = new ResearchTools({ web: () => websearch, artifacts, workspaceId: config.runtime.workspaceId });
+  const researchContributions = researchNativeTools({ service: researchTools, pins: () => workflowAgentPins, debug: () => agentSessionDebug, store: runStore });
   const optimizationRegistry = new OptimizationRegistry();
   let optimizationServices: ReturnType<typeof createPersonalOptimizationServices> | null = null;
   const creatorRegistry = new CreatorRegistry();
@@ -3344,7 +3373,7 @@ async function buildAppCore(
     await composition.mount({ name: '@keeco/creator-runtime', plugin: createCreatorRegistryPlugin(creatorRegistry) });
     await composition.mount({ name: '@keeco/skill-creator', plugin: createSkillCreatorPlugin(retained?.skill) });
     await composition.mount({ name: '@keeco/agent-creator', plugin: createAgentCreatorPlugin(retained?.agent) });
-    creatorServices = createPersonalCreatorServices({ pool, registry: creatorRegistry, optimizers: optimizationRegistry, models: catalogStore, modelPolicy, modelCall: sessionModelCall, skills, ...(retained ? { code: retained.code } : {}) });
+    creatorServices = createPersonalCreatorServices({ pool, registry: creatorRegistry, optimizers: optimizationRegistry, models: catalogStore, modelPolicy, modelCall: sessionModelCall, skills, research: researchTools, ...(retained ? { code: retained.code } : {}) });
     const retainedOptimizers = artifacts && config.artifacts?.directory ? await retainBuiltinOptimizationCode({pool,artifacts,tenantId:config.runtime.tenantId,createdBy:config.runtime.workerId,directory:join(config.artifacts.directory,'optimization-code')}) : null;
     if (retainedOptimizers) {
       optimizationRegistry.setRecovery(
@@ -3376,7 +3405,7 @@ async function buildAppCore(
   await composition.mount({
     name: '@keeco/execution-plane/native-tools',
     plugin: createNativeAgentToolsPlugin({
-      contributions: [...(creatorServices ? creatorNativeTools({ registry: creatorRegistry, service: () => creatorServices!.service, catalog: (actor) => creatorServices!.catalog(actor) }) : []), ...(optimizationServices ? optimizationNativeTools(optimizationServices) : [])],
+      contributions: [...researchContributions, ...automationContributions, ...(creatorServices ? creatorNativeTools({ registry: creatorRegistry, service: () => creatorServices!.service, catalog: (actor) => creatorServices!.catalog(actor) }) : []), ...(optimizationServices ? optimizationNativeTools(optimizationServices) : [])],
       session: () => nativeSessionCapabilities,
       store: runStore,
       ...(pool ? { memory: () => coreMemory, memoryCommands: () => coreMemory } : {}),
@@ -4393,6 +4422,7 @@ async function buildAppCore(
           pool,
           ledger: runStore,
           runs: service,
+          graphRuns: workflowRunsHost?.runs ?? null,
           resolver: executionBinding,
           lifecycle: agentLifecycle,
           workspaceId: scope.workspaceId,
@@ -4402,7 +4432,7 @@ async function buildAppCore(
           // the same sealed-composition authority as every other entry.
           ...(apiRouteRun ? { routeRun: apiRouteRun } : {})
         }),
-        onError: () => app.log.error('Automation pass failed; durable work remains recoverable')
+        onError: (error) => app.log.error({ err: error }, 'Automation pass failed; durable work remains recoverable')
       })
     );
     automation = runtime.context.automation;
@@ -4528,6 +4558,12 @@ async function buildAppCore(
     });
   app.decorateRequest('sessionPrincipal', null);
   app.decorateRequest('accountPrincipal', null);
+  app.decorateRequest('resourceActors', null);
+  app.addHook('preHandler', async (request, reply) => {
+    if (pool && identity && request.sessionPrincipal &&
+        !(await resolveRequestResourceActor(pool, identity, request)))
+      return reply.code(403).send({ error: { code: 'resource_denied', message: '当前账号没有此资源的权限。' } });
+  });
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
     if (request.url.startsWith('/api/')) reply.header('cache-control', 'no-store');
@@ -5352,7 +5388,7 @@ async function buildAppCore(
           : {}),
         nativeTools: [
           ...(collaborationOfficeTarget ? [SESSION_OFFICE_CAPABILITY] : []),
-          ...(identity ? nativeAgentTools.capabilities : [])
+          ...(identity ? nativeAgentTools.capabilities.filter(id=>!['research.fetch','report.html'].includes(id)) : [])
         ]
       });
       // G1: late-bound fan-out — SessionDelegation is composed below (it
@@ -5799,6 +5835,11 @@ async function buildAppCore(
       });
       sessionSurfaceRecovery = sessionSurfaceService;
       nativeSessionCapabilities = {
+        automations: createSessionAutomationTools({
+          service: () => automation, lifecycle: agentLifecycle, resolver: executionBinding,
+          workspaceId: config.runtime.workspaceId
+        }),
+        continuation: createSessionContinuationTools(pool),
         ...(nativeModelCall && documentAttachments
           ? { media: createSessionMediaOperations(nativeModelCall, documentAttachments) }
           : {}),
@@ -5914,6 +5955,9 @@ async function buildAppCore(
     }
 
     registerOAuthAuthRoutes(app, { pool: pool!, identity });
+    registerFeishuOAuthRoutes(app, {pool:pool!,identity,secrets:secretsBox,
+      cookie:{name:config.identity.cookieName,secure:config.identity.cookieSecure},
+      sessionTtlMs:config.identity.sessionTtlMs,rememberMeTtlMs:config.identity.rememberMeTtlMs});
     // Tenant management — the center surface for tenant lifecycle,
     // governance configuration, and per-tenant quotas.
     if (pool) {
@@ -6188,6 +6232,13 @@ async function buildAppCore(
       }
     }
     registerAuthRoutes(app, {
+      ...(pool ? {publicLoginConfig:async(request:FastifyRequest)=> {
+        const host=await readFeishuLoginConfig(pool,request);
+        return {hostId:host?.host_id ?? 'local',hostname:host?.hostname ?? config.server.host,
+          displayName:host?.display_name ?? 'KeeCo',passwordEnabled:host ? host.password_enabled : identity!==null,
+          emailOtpEnabled:false,feishuEnabled:Boolean(host?.feishu_enabled),feishuReady:Boolean(host?.ready && secretsBox && identity),
+          dingtalkEnabled:false,dingtalkReady:false,wecomEnabled:false,wecomReady:false};
+      }} : {}),
       ...(accountIdentity ? { accounts: accountIdentity } : {}),
       ...(sessionGuard ? { resolveSession: sessionGuard.resolve } : {}),
       ...(personalSpaceCleanup ? { cleanup: personalSpaceCleanup } : {}),
@@ -6227,6 +6278,7 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
+            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -6823,7 +6875,7 @@ async function buildAppCore(
           : null
     });
     if (pool) {
-      registerUsageStatisticsRoutes(app, pool);
+      registerUsageStatisticsRoutes(app, pool, hasTenantPermission);
       registerTraceRoutes(app, {
         pool,
         store: traceObjectStore,
@@ -6843,6 +6895,7 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
+            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -6898,6 +6951,7 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
+            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -6951,6 +7005,11 @@ async function buildAppCore(
     // Artifact storage (P13): any authenticated principal uploads/reads within
     // their own tenant — the tenant boundary is the isolation, no admin role.
     if (artifacts) {
+      registerReportRoutes(app, {service:artifacts,resolveActor:(request)=>{
+        const principal=request.sessionPrincipal;
+        if(!principal)throw new Error('report_session_required');
+        return {tenantId:principal.user.tenantId,userId:principal.user.id};
+      }});
       registerArtifactRoutes(app, {
         service: artifacts,
         resolveActor: (request) => {
@@ -7047,6 +7106,7 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
+            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7180,6 +7240,7 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
+            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7196,6 +7257,7 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
+            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7213,6 +7275,7 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
+            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7239,6 +7302,7 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
+            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7256,6 +7320,7 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
+            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7273,6 +7338,7 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
+            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7300,6 +7366,7 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
+            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }

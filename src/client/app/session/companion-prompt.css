@@ -1,0 +1,11 @@
+/* Discovery cards only specialize layout and heading; controls use the shared policy. */
+:host a2ui-basic-row {
+  flex-wrap: wrap;
+  align-items: center;
+}
+:host .a2ui-text h3 {
+  font-size: 15px;
+  line-height: 1.6;
+  margin: 0;
+  font-weight: 600;
+}

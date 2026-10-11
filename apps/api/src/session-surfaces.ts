@@ -64,7 +64,11 @@ export function registerSessionSurfaceRoutes(
     return {
       type: 'human',
       id: principal.userId,
-      authorityCeiling: { tenantId: principal.tenantId, workspaceId }
+      authorityCeiling: {
+        tenantId: principal.tenantId,
+        workspaceId,
+        ...(request.sessionPrincipal?.accountAuthentication ? { accountAuthentication: request.sessionPrincipal.accountAuthentication } : {})
+      }
     };
   };
 

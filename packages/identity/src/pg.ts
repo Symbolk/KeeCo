@@ -413,6 +413,11 @@ export class PgIdentityStore implements IdentityStore {
          VALUES ($1, $2, $3, $4, 'active', '[]'::jsonb, $5, false, $6, $6)`,
         [input.userId, input.tenantId, email, input.displayName, input.passwordHash, now]
       );
+      await client.query(
+        `UPDATE identity_accounts a SET owner_user_id=$1
+         FROM identity_account_memberships m WHERE m.user_id=$1 AND m.account_id=a.id`,
+        [input.userId]
+      );
       const bound = await client.query(
         `INSERT INTO identity_user_roles (user_id, role_id)
          SELECT $1, r.id FROM identity_roles r
@@ -469,7 +474,8 @@ export class PgIdentityStore implements IdentityStore {
       `SELECT 1 FROM identity_account_memberships m
       JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
       LEFT JOIN identity_tenants t ON t.id=m.tenant_id
-      WHERE m.user_id=$1 AND m.status='linked' AND (t.kind IS DISTINCT FROM 'personal' OR a.authentication_mode='legacy')`,
+      WHERE m.user_id=$1 AND m.status='linked' AND (m.tenant_id='' OR t.status='active')
+        AND (a.owner_user_id IS DISTINCT FROM m.user_id OR a.authentication_mode='legacy')`,
       [id]
     );
     return result.rowCount === 1;
@@ -490,6 +496,17 @@ export class PgIdentityStore implements IdentityStore {
       id
     ]);
     return result.rows[0] ? toUser(result.rows[0]) : null;
+  }
+
+  async findMigratedUsersByEmail(email: string): Promise<readonly UserRecord[]> {
+    const result = await this.pool.query<UserRow>(
+      `SELECT u.* FROM identity_users u LEFT JOIN identity_tenants t ON t.id=u.tenant_id
+       WHERE u.email=$1 AND (u.tenant_id='' OR t.status='active') AND EXISTS (
+         SELECT 1 FROM identity_migration_map m WHERE m.identity_user_id=u.id
+       ) ORDER BY u.id`,
+      [normalizeEmail(email)]
+    );
+    return result.rows.map(toUser);
   }
 
   async updatePassword(userId: string, passwordHash: string, updatedAt: string): Promise<void> {

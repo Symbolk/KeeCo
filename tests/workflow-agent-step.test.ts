@@ -34,7 +34,7 @@ function fixture(dropSkillInstructions = false) {
     tenantId: 'tenant',
     workspaceId: 'workspace',
     idempotencyKey: 'workflow:fixture',
-    binding: { graph: {}, tools: [tool], skills: [] },
+    binding: { graph: {}, tools: [tool], skills: [], targetRequirements: { deploymentTarget: 'platform', networkPolicy: 'isolated', sandboxProvider: null } },
     input: {
       tools: [],
       sessionContext: { sections: [{ role: 'agent', text: 'previous real answer' }] }
@@ -132,6 +132,28 @@ function fixture(dropSkillInstructions = false) {
 }
 
 describe('production graph AgentStep port', () => {
+  it('adapts scheduled natural language to the published input schema without relaxing structured callers', async () => {
+    const plan = {
+      digest: 'sealed-plan', definition: {
+        interface: { inputSchemaRef: '#/schemas/request' },
+        graph: { schemas: [{ name: 'request', schema: { type: 'object', properties: [{ name: 'question', schema: { type: 'string' } }] } }] }
+      }
+    };
+    const port = new WorkflowGraphExecutionPort({
+      pool: {} as Pool,
+      agentPins: { resolveInstalledRelease: async () => ({ graph: { plan } }) } as never
+    });
+    const run = {
+      idempotencyKey: 'automation:occurrence', tenantId: 'tenant',
+      binding: { agent: { agentId: 'installed' }, graph: { planDigest: 'sealed-plan' }, tools: [], principal: { source: 'automation' } },
+      input: { prompt: '请整理过去七天的 Agent 进展' }
+    } as unknown as RunRecord;
+    expect((await port.load(run))?.input).toEqual(parseGraphValue(JSON.stringify({ question: run.input.prompt })));
+    const structured = { ...run, binding: { ...run.binding!, principal: { ...run.binding!.principal, source: 'http-session' as const } } };
+    await expect(port.load(structured)).rejects.toThrow('not a valid graph input');
+    structured.input = { ...run.input, prompt: '{"question":"structured request"}' };
+    expect((await port.load(structured))?.input).toEqual(parseGraphValue(structured.input.prompt));
+  });
   it('does not prepare a model command when recovery is canceled', async () => {
     const f = fixture();
     const controller = new AbortController();
@@ -221,11 +243,11 @@ describe('production graph AgentStep port', () => {
             { role: 'assistant', content: 'previous real answer' },
             { role: 'user', content: 'Read the document' }
           ],
-          instructions: [
+          instructions: expect.arrayContaining([
             'Published instructions',
             'Node instructions',
             'Verified fixture skill bytes'
-          ],
+          ]),
           tools: [
             {
               id: 'fixture.office',

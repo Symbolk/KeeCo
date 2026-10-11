@@ -55,6 +55,26 @@ export default function RunTree({
         : view.status === 'running'
           ? '正在读取技能'
           : `读取技能：${view.statusLabel}`;
+    if (view.role === 'skill-context' && view.activity?.description)
+      return (
+        <div className="sess-zcode-call" aria-label="本轮技能">
+          <ToolSummaryRow
+            label={`${status}${typeof name === 'string' ? `：${name}` : ''}`}
+            category="read"
+            running={false}
+            open={expanded}
+            onToggle={() => setExpanded(!expanded)}
+          >
+            {status}
+            {typeof name === 'string' ? `：${name}` : ''}
+          </ToolSummaryRow>
+          {expanded ? (
+            <div className="sess-zcode-content">
+              <p className="sess-notice-item">相关流程：{view.activity.description}</p>
+            </div>
+          ) : null}
+        </div>
+      );
     return (
       <p className="sess-notice-item" aria-label="本轮技能">
         {status}

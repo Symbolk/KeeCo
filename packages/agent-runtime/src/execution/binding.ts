@@ -532,6 +532,14 @@ export function buildExecutionBinding(
       200
     );
   }
+  if (principal.accountAuthentication) {
+    if (principal.subject.kind !== 'user' || principal.machine || principal.delegatedBy ||
+        !['http-session', 'ws-session', 'automation'].includes(principal.source) ||
+        principal.accountAuthentication.kind !== 'account-session')
+      throw new Error('execution binding: invalid account authentication provenance');
+    assertOpaqueString(principal.accountAuthentication.accountId, 'account.accountId', 1, 200);
+    assertOpaqueString(principal.accountAuthentication.sessionId, 'account.sessionId', 1, 200);
+  }
   // Machine provenance consistency (C3): a machine-channel principal MUST
   // carry its non-secret authorization facts (source alone would dodge
   // credential/scope revalidation), they must name the SAME channel, and
@@ -802,6 +810,7 @@ export function invocationOf(
     generation: attempt.generation,
     bindingDigest: binding?.closureDigest ?? null,
     principal: {
+      ...(binding?.principal.accountAuthentication ? { accountAuthentication: binding.principal.accountAuthentication } : {}),
       tenantId: binding?.principal.tenantId ?? claim.run.tenantId,
       workspaceId: binding?.principal.workspaceId ?? claim.run.workspaceId,
       subjectId: binding?.principal.subject.id ?? 'unbound',

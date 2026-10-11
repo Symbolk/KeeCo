@@ -620,16 +620,16 @@ export class InMemorySessionStore
   async listSessions(
     scope: SessionScope,
     principalId: string,
-    options?: { limit?: number; cursor?: string }
+    options?: { limit?: number; cursor?: string; subjects?: readonly { tenantId: string; userId: string }[] }
   ): Promise<{ sessions: SessionRecord[]; nextCursor: string | null }> {
     const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
+    const subjects = options?.subjects ?? [{ tenantId: scope.tenantId, userId: principalId }];
     const principalIds = new Set(
       [...this.core.memberships.values()]
         .filter(
           (m) =>
-            m.tenantId === scope.tenantId &&
+            subjects.some((subject) => subject.tenantId === m.tenantId && subject.userId === m.principalId) &&
             m.principalType === 'human' &&
-            m.principalId === principalId &&
             m.status === 'active'
         )
         .map((m) => m.sessionId)
@@ -637,7 +637,6 @@ export class InMemorySessionStore
     const all = [...this.core.sessions.values()]
       .filter(
         (s) =>
-          s.tenantId === scope.tenantId &&
           s.workspaceId === scope.workspaceId &&
           s.lifecycle !== 'tombstoned' &&
           !this.core.debugSessions.has(s.id) &&

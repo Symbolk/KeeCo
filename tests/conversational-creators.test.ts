@@ -175,6 +175,19 @@ function fixture() {
 }
 
 describe('conversational Creator plugins', () => {
+  it('replays simultaneous UI/model preparation without replacing the human confirmation', async () => {
+    const f = fixture();
+    const draft = await f.create();
+    const tested = await f.service.test(f.actor, draft.id, draft.version);
+    const [human, model] = await Promise.all([
+      f.service.prepare(f.actor, tested.id, tested.version),
+      f.service.prepare(f.actor, tested.id, tested.version, undefined, 'model')
+    ]);
+    expect(model.version).toBe(human.version);
+    expect(model.confirmation).toEqual(human.confirmation);
+    await expect(f.service.prepare(f.actor, tested.id, tested.version, [tested.artifacts[0]!.key])).rejects.toThrow('creator_version_conflict');
+    await expect(f.service.prepare(f.actor, tested.id, tested.version - 1)).rejects.toThrow('creator_version_conflict');
+  });
   it('accepts a real leading command before generation and fills that same durable task', async () => {
     const f = fixture();
     const source = { inputId: newEntityId(), inputSeq: 1, text: '/agent-creator 创建销售助手' };

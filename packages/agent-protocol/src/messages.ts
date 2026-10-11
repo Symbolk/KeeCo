@@ -66,6 +66,8 @@ export interface ModelResponse {
     /** Absent when the provider did not report cache usage. */
     cacheReadTokens?: number;
     cacheWriteTokens?: number;
+    reasoningTokens?: number;
+    outputImageTokens?: number;
   };
 }
 

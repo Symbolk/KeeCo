@@ -304,14 +304,18 @@ export function modelAuthorityOf(
     },
     async defaultIdentifier(principal) {
       const preference =
-        (await store.getPreference(principal.tenantId, principal.userId, 'tenant')) ??
-        (await store.getPreference(principal.tenantId, principal.userId, 'personal'));
+        (await store.getPreference(principal.tenantId, principal.userId, 'personal')) ??
+        (await store.getPreference(principal.tenantId, principal.userId, 'tenant'));
       if (preference) return preference.defaultModelId;
-      const models = await store.listModels(principal.tenantId, {
-        ownerUserId: null,
-        status: 'enabled'
-      });
-      return models[0]?.modelId ?? null;
+      const subjects = await policy.subjects?.(principal) ?? [principal];
+      for (const subject of subjects) {
+        const models = await store.listModels(subject.tenantId, { status: 'enabled' });
+        for (const model of models) {
+          try { await resolveAuthorizedModelById(store, policy, principal, model.id); return model.id; }
+          catch (error) { if (!(error instanceof CatalogError)) throw error; }
+        }
+      }
+      return null;
     }
   };
 }

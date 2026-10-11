@@ -29,12 +29,12 @@ export function registerPersonalCompanionRoutes(
             .code(400)
             .send({ error: { code: 'invalid_request', message: '请检查输入内容。' } });
         if (!(error instanceof CompanionError)) throw error;
-        return reply.code(error.code === 'personal_space_required' ? 403 : 409).send({
+        return reply.code(error.code === 'companion_denied' ? 403 : 409).send({
           error: {
             code: error.code,
             message:
-              error.code === 'personal_space_required'
-                ? '交心属于你的独立个人空间，请先进入个人空间。'
+              error.code === 'companion_denied'
+                ? '当前账号无法访问此交心会话。'
                 : '交心状态已变化，请刷新后重试。'
           }
         });
@@ -54,8 +54,9 @@ export function registerPersonalCompanionRoutes(
   app.post(
     '/api/v1/personal-companion/visit',
     use(async (actor, request) => {
-      const { timeZone } = z
+      const { timeZone, retry } = z
         .strictObject({
+          retry: z.boolean().optional(),
           timeZone: z
             .string()
             .max(100)
@@ -69,22 +70,42 @@ export function registerPersonalCompanionRoutes(
             })
         })
         .parse(request.body);
-      return { greeting: await service.visit(actor, timeZone) };
+      const greeting = await service.visit(actor, timeZone, new Date(), retry);
+      if (!greeting) return { status: 'skipped' };
+      const result = await sessions.submit(
+        { tenantId: actor.tenantId, workspaceId },
+        {
+          type: 'service',
+          id: greeting.sessionId,
+          authorityCeiling: {
+            tenantId: actor.tenantId,
+            workspaceId,
+            trigger: 'companion-greeting',
+            greetingAfterInputSeq: greeting.afterInputSeq,
+            onBehalfOf: { userId: actor.userId, source: 'http-session' },
+            ...(request.sessionPrincipal?.accountAuthentication
+              ? { accountAuthentication: request.sessionPrincipal.accountAuthentication }
+              : {})
+          }
+        },
+        {
+          sessionId: greeting.sessionId,
+          submissionToken: greeting.token,
+          kind: 'advance',
+          content: { text: greeting.text }
+        }
+      );
+      if (!result.ok) throw new CompanionError('companion_unavailable');
+      const failed = (
+        await pool.query(
+          `SELECT 1 FROM session_inputs i LEFT JOIN agent_runs r
+          ON r.session_id=i.session_id AND r.idempotency_key='session-input:' || i.id
+          WHERE i.id=$1 AND (i.status IN ('rejected','withdrawn') OR r.status IN ('failed','canceled'))`,
+          [result.inputId]
+        )
+      ).rowCount;
+      return { status: failed ? 'failed' : 'started', inputId: result.inputId };
     })
-  );
-  app.post(
-    '/api/v1/personal-companion/settings',
-    use(async (actor, request) => ({
-      companion: await service.configure(
-        actor,
-        z
-          .strictObject({
-            autoRemember: z.boolean(),
-            expectedRevision: z.number().int().positive()
-          })
-          .parse(request.body)
-      )
-    }))
   );
   app.post(
     '/api/v1/personal-companion/handoffs',
@@ -96,13 +117,19 @@ export function registerPersonalCompanionRoutes(
         })
         .parse(request.body);
       const source = await service.read(actor);
-      if (!source) throw new CompanionError('personal_space_required');
+      if (!source) throw new CompanionError('companion_denied');
       const result = await sessions.submit(
         { tenantId: actor.tenantId, workspaceId },
         {
           type: 'human',
           id: actor.userId,
-          authorityCeiling: { tenantId: actor.tenantId, workspaceId }
+          authorityCeiling: {
+            tenantId: actor.tenantId,
+            workspaceId,
+            ...(request.sessionPrincipal?.accountAuthentication
+              ? { accountAuthentication: request.sessionPrincipal.accountAuthentication }
+              : {})
+          }
         },
         { ...body, kind: 'context', content: { text: body.text } }
       );

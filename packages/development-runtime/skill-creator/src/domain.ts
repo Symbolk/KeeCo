@@ -19,6 +19,13 @@ import {
 import { z } from 'zod';
 
 const contentSchema = z.strictObject({
+  target: z
+    .strictObject({
+      skillId: z.string().uuid(),
+      revisionId: z.string().uuid(),
+      draftContentDigest: z.string().nullable()
+    })
+    .optional(),
   name: z.string().trim().min(1).max(200),
   description: z.string().trim().min(1).max(2000),
   instruction: z.string().trim().min(1).max(60000),
@@ -131,9 +138,11 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
       try {
         skill = input.previous
           ? await owned(input.actor, input.previous.entityId)
-          : await options.skills.getSkill(input.actor.tenantId, {
-              key: `creator.${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`
-            });
+          : content.target
+            ? await owned(input.actor, content.target.skillId)
+            : await options.skills.getSkill(input.actor.tenantId, {
+                key: `creator.${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`
+              });
       } catch (error) {
         if (error instanceof Error && 'code' in error && error.code === 'skill_not_found')
           return undefined;
@@ -177,6 +186,7 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
       });
       let skill: SkillRecord;
       if (input.previous) skill = await owned(input.actor, input.previous.entityId);
+      else if (content.target) skill = await owned(input.actor, content.target.skillId);
       else {
         // Business alias, not an entity ID. Stable across lost-response retries.
         const key = `creator.${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`;
@@ -204,6 +214,14 @@ export function createCreatorSkillDomain(options: CreatorSkillDomainOptions): Cr
         old?.sourceRef === `session:${input.actor.sessionId}` &&
         old.sourceDigest === sourceDigest &&
         old.content === instruction(content);
+      if (
+        content.target &&
+        !input.previous &&
+        !exactRetry &&
+        (skill.latestRevisionId !== content.target.revisionId ||
+          (old?.contentDigest ?? null) !== content.target.draftContentDigest)
+      )
+        throw new CreatorError('creator_draft_changed');
       if (input.previous && old && draftDigest(skill, old) !== input.previous.digest && !exactRetry)
         throw new CreatorError('creator_draft_changed');
       if (input.previous && !old) throw new CreatorError('creator_draft_changed');

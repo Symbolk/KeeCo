@@ -63,6 +63,8 @@ export interface NetworkObservation {
   sentBytes: number;
 }
 export interface NetworkRequest {
+  /** Trusted host restriction, checked before every redirect hop and socket. */
+  authorizeUrl?: (url: string) => void;
   tenantId: string;
   url: string;
   policy(): Promise<ACLPolicy>;
@@ -125,6 +127,7 @@ export class SafeWebTransport {
     const checks: Array<() => Promise<void>> = [];
     for (let hop = 0; hop <= 5; hop += 1) {
       input.signal.throwIfAborted();
+      input.authorizeUrl?.(url.href);
       const host = normalizeHost(url.hostname);
       if (blockedMetadata(host)) throw new WebSearchError('policy_denied', 'ssrf_blocked');
       const port = Number(url.port || (url.protocol === 'https:' ? '443' : '80'));
@@ -164,8 +167,10 @@ export class SafeWebTransport {
         /(?:^localhost$|\.(?:localhost|local|internal|intranet|corp)$)/i.test(host);
       // Retain the exact observed destinations, not a second DNS answer.
       const observedOrigin = url.origin;
+      const observedUrl = url.href;
       const validateCurrent = async (): Promise<void> => {
         input.signal.throwIfAborted();
+        input.authorizeUrl?.(observedUrl);
         if (
           ![80, 443].includes(port) &&
           !(await this.options.exceptions?.allow({
@@ -219,7 +224,12 @@ export class SafeWebTransport {
     proxyUrl?: string
   ): Promise<Omit<NetworkResponse, 'revalidate'> & { location: string | null }> {
     // Standard proxy-agent adapter, as used by ZCode's proxy-fetch.ts.
-    const proxyAgent = proxyUrl ? new ProxyAgent({ getProxyForUrl: () => proxyUrl }) : undefined;
+    // Keep the CONNECT tunnel alive until its response is fully consumed. Some
+    // proxies close a `Connection: close` tunnel before forwarding its last chunks.
+    // This agent is still destroyed below and never reused across requests.
+    const proxyAgent = proxyUrl
+      ? new ProxyAgent({ getProxyForUrl: () => proxyUrl, keepAlive: true })
+      : undefined;
     let request: ClientRequest | undefined;
     let response: IncomingMessage | undefined;
     let decoder: Transform | undefined;
@@ -245,7 +255,7 @@ export class SafeWebTransport {
             'User-Agent': 'KeeCo-WebSearch-Gateway/0.1',
             Accept: 'text/html,application/xhtml+xml,text/plain,application/json,*/*',
             'Accept-Encoding': 'identity',
-            Connection: 'close',
+            Connection: proxyAgent ? 'keep-alive' : 'close',
             ...(input.body === undefined
               ? {}
               : {

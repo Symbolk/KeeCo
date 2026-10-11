@@ -1,4 +1,5 @@
 import type { TokenUsage } from './types.js';
+import { decimalToPicos, picosToMicros } from './money.js';
 
 /**
  * Exact price arithmetic. Prices arrive as strings or numbers in the catalog
@@ -8,8 +9,6 @@ import type { TokenUsage } from './types.js';
  */
 
 const NANO = 1_000_000_000n;
-const MICRO_PER_NANO_PER_1K = 1_000_000n; // tokens * nanos / 1e6 = micros (per-1k price)
-const HALF = 500_000n;
 
 /**
  * Parse a price (string or number) into nano-units. Returns null for absent
@@ -21,32 +20,44 @@ export function parsePriceToNanos(value: unknown): bigint | null {
   if (value === null || value === undefined) return null;
   const text =
     typeof value === 'number' ? String(value) : typeof value === 'string' ? value.trim() : '';
-  const match = /^([0-9]+)(?:\.([0-9]+))?$/.exec(text);
+  const match = /^([0-9]+)(?:\.([0-9]{1,9}))?$/.exec(text);
   if (!match) return null;
   const whole = BigInt(match[1]!);
   const frac = (match[2] ?? '').padEnd(9, '0').slice(0, 9);
   return whole * NANO + BigInt(frac === '' ? '0' : frac);
 }
 
-/** price(nanos per 1k) * tokens → currency micro-units, rounded half-up. */
-function charge(nanos: bigint, tokens: number): bigint {
-  return (nanos * BigInt(tokens) + HALF) / MICRO_PER_NANO_PER_1K;
+export function parsePriceToPicos(value: unknown): bigint | null {
+  if (value == null) return null;
+  if (typeof value !== 'string' && typeof value !== 'number')
+    throw new Error('Invalid price for settlement');
+  const price = decimalToPicos(String(value).trim());
+  if (price < 0n) throw new Error('Invalid price for settlement');
+  return price;
 }
 
 /**
  * Cost of one call from the folded pricing jsonb (P03 foldPricing shape).
- * Only input/output token prices participate; cache/reasoning/image price
- * fields are preserved in the catalog but not settled here yet (recorded as
- * a documented gap, not silently zeroed — see verification P09). Returns null
+ * Mirrors legacy cache, creation, reasoning and image settlement. Returns null
  * when no usable price or currency exists: the call is still metered.
  */
 export function computeCostMicros(
   pricing: Record<string, unknown> | null | undefined,
   usage: TokenUsage
 ): { currency: string; micros: bigint } | null {
+  const cost = computeCostPicos(pricing, usage);
+  return cost ? { currency: cost.currency, micros: picosToMicros(cost.picos) } : null;
+}
+
+/** Twelve-place prices, rounded once after summing all token classes. */
+export function computeCostPicos(
+  pricing: Record<string, unknown> | null | undefined,
+  usage: TokenUsage,
+  context: { protocol?: string; providerKey?: string } = {}
+): { currency: string; picos: bigint } | null {
   if (!pricing) return null;
-  const input = parsePriceToNanos(pricing['inputPer1k']);
-  const output = parsePriceToNanos(pricing['outputPer1k']);
+  const input = parsePriceToPicos(pricing['inputPer1k']);
+  const output = parsePriceToPicos(pricing['outputPer1k']);
   if (input === null && output === null) return null;
   const currency =
     typeof pricing['currency'] === 'string' && pricing['currency']
@@ -55,9 +66,72 @@ export function computeCostMicros(
         ? pricing['inputCurrency']
         : null;
   if (!currency) return null;
-  const micros =
-    charge(input ?? 0n, usage.promptTokens) + charge(output ?? 0n, usage.completionTokens);
-  return { currency, micros };
+  if (
+    ['inputCurrency', 'outputCurrency', 'cacheCurrency'].some(
+      (field) =>
+        typeof pricing[field] === 'string' && pricing[field] !== '' && pricing[field] !== currency
+    )
+  )
+    throw new Error('Mixed currencies require explicit model pricing conversion');
+  const optionalCounts = [
+    usage.cacheReadTokens,
+    usage.cacheWriteTokens,
+    usage.implicitCacheHitTokens,
+    usage.explicitCacheReadTokens,
+    usage.reasoningTokens,
+    usage.outputImageTokens
+  ];
+  if (
+    ![
+      usage.promptTokens,
+      usage.completionTokens,
+      usage.totalTokens,
+      ...optionalCounts.filter((n) => n !== undefined)
+    ].every((n) => Number.isSafeInteger(n) && n! >= 0)
+  ) {
+    throw new Error('Invalid token counts for settlement');
+  }
+  const price = (field: string, fallback = 0n): bigint => {
+    const raw = pricing[field];
+    if (raw == null) return fallback;
+    const parsed = parsePriceToPicos(raw);
+    if (parsed === null) throw new Error('Invalid price for settlement');
+    return parsed === 0n ? fallback : parsed;
+  };
+  const inputRate = input ?? 0n;
+  const implicitRate = price('implicitCacheHitPer1k', inputRate);
+  const explicitRate = price('explicitCacheReadPer1k', implicitRate);
+  const creationRate = price('cacheCreationPer1k', inputRate);
+  const genericRead = usage.cacheReadTokens ?? 0;
+  let implicit = BigInt(
+    usage.implicitCacheHitTokens ?? (context.protocol?.startsWith('anthropic.') ? 0 : genericRead)
+  );
+  let explicit = BigInt(
+    usage.explicitCacheReadTokens ?? (context.protocol?.startsWith('anthropic.') ? genericRead : 0)
+  );
+  const creation = BigInt(usage.cacheWriteTokens ?? 0);
+  const prompt = BigInt(usage.promptTokens);
+  if (creation === 0n && implicit + explicit > prompt) {
+    explicit = (explicit * prompt) / (implicit + explicit);
+    implicit = prompt - explicit;
+  }
+  const uncached =
+    prompt > implicit + explicit + creation ? prompt - implicit - explicit - creation : 0n;
+  const reasoningRate = price('reasoningOutputPer1k');
+  const outputRate =
+    context.providerKey?.startsWith('bailian') &&
+    (usage.reasoningTokens ?? 0) > 0 &&
+    reasoningRate > 0n
+      ? reasoningRate
+      : (output ?? 0n);
+  const picos =
+    inputRate * uncached +
+    implicitRate * implicit +
+    explicitRate * explicit +
+    creationRate * creation +
+    outputRate * BigInt(usage.completionTokens) +
+    price('imageOutputPer1k') * BigInt(usage.outputImageTokens ?? 0);
+  return { currency, picos: (picos + 500n) / 1000n };
 }
 
 /** Format micro-units as a plain decimal string (e.g. 1234567n → "1.234567"). */

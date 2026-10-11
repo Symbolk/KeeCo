@@ -9,6 +9,11 @@
   flex-direction: column;
   width: 100%;
 }
+.sess-tool-report-links {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 .sess-zcode-summary {
   position: relative;
   display: inline-flex;

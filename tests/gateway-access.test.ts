@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import type { Pool } from 'pg';
 import { loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
@@ -126,12 +127,22 @@ accessContract('in-memory', async () => new InMemoryGatewayApiKeyStore());
 const databaseConfig = resolve('.local/test-database.yaml');
 if (existsSync(databaseConfig)) {
   let pool: Pool | null = null;
+  let schema = '';
+  afterEach(async () => {
+    if (!pool) return;
+    try {
+      await pool.query(`DROP SCHEMA IF EXISTS "${schema}" CASCADE`);
+    } finally {
+      await pool.end();
+      pool = null;
+    }
+  });
   const reset = async (): Promise<void> => {
     const config = await loadConfig(databaseConfig);
     if (!config.database) throw new Error('Integration database is not configured');
-    pool ??= createPool(config.database, () => {});
-    await migrate(pool, resolve('migrations'), config.database.schema);
-    await pool.query('TRUNCATE gateway_api_keys');
+    schema = `gateway_access_${randomBytes(8).toString('hex')}`;
+    pool = createPool({ ...config.database, schema }, () => {});
+    await migrate(pool, resolve('migrations'), schema);
   };
   accessContract('PostgreSQL', async () => {
     await reset();

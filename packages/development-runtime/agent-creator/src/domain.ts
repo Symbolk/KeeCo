@@ -161,9 +161,14 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
     if (input.dependencies.some((entry) => entry.draft.kind !== 'skill'))
       throw new CreatorError('creator_dependency_kind_invalid');
     const resources = await options.resources.resolve(input.actor, content);
+    const target = content.target ? await owned(input.actor, content.target.agentId) : undefined;
+    if (target && !input.previous && target.version !== content.target!.expectedDraftVersion)
+      throw new CreatorError('creator_draft_changed');
     const key = input.previous
       ? context(input.previous).key
-      : `creator-${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`;
+      : target
+        ? target.spec.metadata.key
+        : `creator-${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`;
     const authoring: Authoring = {
       key,
       content,
@@ -190,7 +195,9 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
       authoring.key !==
         (input.previous
           ? context(input.previous).key
-          : `creator-${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`)
+          : authoring.content.target
+            ? authoring.key
+            : `creator-${creatorDigest({ actor: input.actor, operationKey: input.operationKey }).slice(7, 47)}`)
     )
       throw new CreatorError('creator_authoring_context_changed');
     return authoring;
@@ -232,10 +239,12 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
       const authoring = preparedAuthoring(input);
       const agent = input.previous
         ? await options.agents.getAgent(input.actor.tenantId, input.previous.entityId)
-        : await options.agents.findAgentByCreationKey(
-            input.actor.tenantId,
-            `creator:${creatorDigest({ actor: input.actor, operationKey: input.operationKey })}`
-          );
+        : authoring.content.target
+          ? await options.agents.getAgent(input.actor.tenantId, authoring.content.target.agentId)
+          : await options.agents.findAgentByCreationKey(
+              input.actor.tenantId,
+              `creator:${creatorDigest({ actor: input.actor, operationKey: input.operationKey })}`
+            );
       if (!agent) return undefined;
       const draft = await owned(input.actor, agent.id);
       const spec = creatorAgentSpec(authoring);
@@ -247,6 +256,22 @@ export function createCreatorAgentDomain(options: CreatorAgentDomainOptions): Cr
       const authoring = input.prepared ? preparedAuthoring(input) : await prepareDraft(input);
       await options.resources.validate(input.actor, authoring.resources, authoring.content);
       const spec = creatorAgentSpec(authoring);
+      if (!input.previous && authoring.content.target) {
+        const target = authoring.content.target;
+        const current = await owned(input.actor, target.agentId);
+        if (current.version !== target.expectedDraftVersion)
+          throw new CreatorError('creator_draft_changed');
+        if (current.spec.metadata.key !== authoring.key)
+          throw new CreatorError('creator_authoring_context_changed');
+        const saved = await options.agents.updateDraft({
+          tenantId: input.actor.tenantId,
+          agentId: target.agentId,
+          expectedVersion: target.expectedDraftVersion,
+          spec,
+          actor: input.actor.userId
+        });
+        return reference(spec, saved.agentId, saved.version, authoring);
+      }
       if (!input.previous) {
         const { agent } = await options.agents.createAgent({
           tenantId: input.actor.tenantId,

@@ -807,3 +807,30 @@ describe('US06 context snapshots (authorized facts, budgets, compaction)', () =>
     ).rejects.toThrow('outside the event log');
   });
 });
+
+it('admits a greeting only while idle, deduplicates it, and excludes its trigger from user history', async () => {
+  const c = ctx();
+  const first = await submit(c, '最近在读一本书。');
+  if (!first.ok) throw new Error('setup failed');
+  const greeting = (afterInputSeq: number, token: string) => c.service.submit(
+    { tenantId: TENANT, workspaceId: WORKSPACE },
+    { type: 'service', id: first.sessionId, authorityCeiling: {
+      tenantId: TENANT, workspaceId: WORKSPACE, trigger: 'companion-greeting',
+      greetingAfterInputSeq: afterInputSeq, onBehalfOf: { userId: actor.id, source: 'http-session' }
+    } },
+    { sessionId: first.sessionId, submissionToken: token, kind: 'advance', text: '内部问候触发事实' }
+  );
+  expect(await greeting(1, 'greeting-busy')).toMatchObject({ ok: false });
+  await settleRun(c, first.sessionId, 'run-1', '这本书怎么样？');
+  expect(await greeting(0, 'greeting-stale')).toMatchObject({ ok: false });
+  const accepted = await greeting(1, 'greeting-daily');
+  if (!accepted.ok) throw new Error('greeting not accepted');
+  expect(await greeting(1, 'greeting-daily')).toMatchObject({ inputId: accepted.inputId });
+  await settleRun(c, first.sessionId, 'run-2', '后来读到哪里了？');
+  await c.projection.advance(scope, first.sessionId);
+  expect((await itemsOf(c, first.sessionId)).find((item) => item.itemId === 'input:' + accepted.inputId)?.payload)
+    .toMatchObject({ origin: 'companion-greeting' });
+  const history = await c.context.buildSnapshot(scope, first.sessionId);
+  expect(history.sections.map((section) => section.text).join('\n')).toContain('后来读到哪里了？');
+  expect(history.sections.map((section) => section.text).join('\n')).not.toContain('内部问候触发事实');
+});

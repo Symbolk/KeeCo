@@ -320,15 +320,38 @@ export class AccountIdentityService {
     });
   }
   personalContext(source: AccountAuthentication): Promise<string | null> {
+    return this.ownerContext(source);
+  }
+  /** Stable account subject; joining a company never selects a new identity. */
+  ownerContext(source: AccountAuthentication): Promise<string | null> {
     return this.run(async () => {
       if (!(await readAuthenticatedAccount(this.pool, source)))
         throw new AccountIdentityError('account_unavailable');
       const rows = await this.pool.query<{ id: string }>(
-        `SELECT u.id FROM identity_account_memberships m JOIN identity_users u ON u.id=m.user_id AND u.status='active' JOIN identity_tenants t ON t.id=m.tenant_id AND t.kind='personal' AND t.status='active' WHERE m.account_id=$1 AND m.status='linked' ORDER BY m.linked_at,u.id LIMIT 1`,
+        `SELECT u.id FROM identity_accounts a
+         JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
+         JOIN identity_account_memberships m ON m.account_id=a.id AND m.user_id=u.id AND m.status='linked'
+         LEFT JOIN identity_tenants t ON t.id=u.tenant_id
+         WHERE a.id=$1 AND (u.tenant_id='' OR t.status='active')`,
         [source.accountId]
       );
       return rows.rows[0]?.id ?? null;
     });
+  }
+
+  /** Provision the internal storage subject lazily for older accounts. This
+   * is account initialization, never an interactive space choice. */
+  async ensureOwnerContext(source: AccountAuthentication): Promise<string> {
+    const existing = await this.ownerContext(source);
+    if (existing) return existing;
+    try {
+      return (await this.createPersonalSpace(source)).contextId;
+    } catch (error) {
+      // Concurrent first requests converge on the account-locked provision.
+      const owner = await this.ownerContext(source);
+      if (owner) return owner;
+      throw error;
+    }
   }
 
   /** Revalidate independent account proof without requiring a current enterprise or personal space. */

@@ -2,6 +2,7 @@ import { newEntityId } from '@keeco/ids';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Pool, QueryResultRow } from 'pg';
 import type { IdentityService } from '@keeco/identity';
+import { registerMonthlyQuotaAdmin } from './monthly-quota-admin.js';
 
 /**
  * Admin surfaces: users CRUD (list/create/delete/suspend/restore/reset/
@@ -320,65 +321,8 @@ export function registerAdminRoutes(app: FastifyInstance, options: AdminRouteOpt
     return reply.send({ teamId: body['teamId'], userId: body['userId'], status: 'removed' });
   });
 
-  // ==================== quota ====================
-  app.get('/api/v1/quota', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
-    if (reply.sent) return reply;
-    return reply.send({ data: [] });
-  });
-  app.post('/api/v1/quota/update', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
-    if (reply.sent) return reply;
-    return reply.code(501).send({
-      error: {
-        code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
-      }
-    });
-  });
-  app.post('/api/v1/quota/actions', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
-    if (reply.sent) return reply;
-    return reply.code(501).send({
-      error: {
-        code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
-      }
-    });
-  });
-  app.post('/api/v1/quota/policies/upsert', async (request, reply) => {
-    const actor = await requirePermission(request, 'workspace.access', reply);
-    if (!actor) return reply;
-    const body = (request.body ?? {}) as { subject?: string; limit?: number };
-    await pool.query(
-      `INSERT INTO quota_policies (tenant_id, subject, limit_count) VALUES ($1, $2, $3)
-       ON CONFLICT (tenant_id, subject) DO UPDATE SET limit_count = EXCLUDED.limit_count, updated_at = now()`,
-      [actor.tenantId, String(body['subject'] ?? ''), Number(body['limit'] ?? 0)]
-    );
-    return reply.send({ status: 'accepted' });
-  });
-  app.get('/api/v1/quota/risks', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
-    if (reply.sent) return reply;
-    return reply.send({ data: [] });
-  });
-  app.post('/api/v1/quota/usage/reset', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
-    if (reply.sent) return reply;
-    return reply.code(501).send({
-      error: {
-        code: 'business_operation_not_implemented',
-        message: 'This business operation is not implemented.'
-      }
-    });
-  });
+  registerMonthlyQuotaAdmin(app, options);
 
-  // ==================== billing ====================
-  app.get('/api/v1/billing/exchange-rates', async (request, reply) => {
-    await requirePermission(request, 'workspace.access', reply);
-    if (reply.sent) return reply;
-    return reply.send({ data: [] });
-  });
   app.post('/api/v1/billing/exchange-rates/sync', async (request, reply) => {
     await requirePermission(request, 'workspace.access', reply);
     if (reply.sent) return reply;

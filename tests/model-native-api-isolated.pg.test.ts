@@ -6,7 +6,7 @@ import { createServer } from 'node:http';
 import { describe, expect, it } from 'vitest';
 import { loadConfig, configSchema } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
-import { isEntityId } from '@keeco/ids';
+import { isEntityId, newEntityId } from '@keeco/ids';
 import { buildApp } from '../apps/api/src/app.js';
 
 const describePg = existsSync('.local/test-database.yaml') ? describe : describe.skip;
@@ -188,6 +188,77 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
           })
         ])
       );
+      const subject = (await pool.query('SELECT id,tenant_id FROM identity_users')).rows[0];
+      await pool.query(
+        `INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit)
+        VALUES ($1,1000,1,1000,1)`,
+        [subject.tenant_id]
+      );
+      await pool.query(`UPDATE models SET pricing=$1 WHERE model_id='embedding'`, [
+        JSON.stringify({ currency: 'CNY', inputPer1k: '10', outputPer1k: '0' })
+      ]);
+      const billable = await api.app.inject({
+        method: 'POST',
+        url: '/api/self/v1/gateway/embeddings',
+        headers,
+        payload: { model: 'embedding', input: 'charge', dimensions: 2 }
+      });
+      expect(billable.statusCode, billable.body).toBe(200);
+      expect(received).toHaveLength(3);
+      const quota = await api.app.inject({ url: '/api/self/v1/quota?period=billing', headers });
+      expect(quota.statusCode, quota.body).toBe(200);
+      expect(quota.json()).toMatchObject({
+        subjectId: subject.id,
+        usedTokens: 2,
+        usedCostCents: 2,
+        usedCost: '0.020000000000'
+      });
+      const statistics = await api.app.inject({
+        url: '/api/self/v1/usage/statistics?period=billing&sections=totals,trend_basic,by_model',
+        headers
+      });
+      expect(statistics.statusCode, statistics.body).toBe(200);
+      expect(statistics.json().totals.costCents).toBe(2);
+      expect(statistics.json().billingPeriod.cycleDay).toBe(1);
+      await pool.query(
+        "INSERT INTO billing_currency_rates VALUES ('USD','CNY','2000-01-01',7.1,'isolated')"
+      );
+      await pool.query(
+        `INSERT INTO usage_events(id,tenant_id,subject_user_id,request_id,model_id,protocol,status,cost_decimal,cost_micros,currency)
+        VALUES ($1,$2,$3,'historical-usd','historical-model','legacy','succeeded',1,1000000,'USD')`,
+        [newEntityId(), subject.tenant_id, subject.id]
+      );
+      const converted = await api.app.inject({
+        url: '/api/self/v1/usage/statistics?period=billing',
+        headers
+      });
+      expect(converted.statusCode, converted.body).toBe(200);
+      expect(converted.json().totals.costCents).toBe(712);
+      expect(converted.json().totals.costByCurrency).toEqual(
+        expect.arrayContaining([
+          { currency: 'CNY', cost: 0.02, costCents: 2 },
+          { currency: 'USD', cost: 1, costCents: 100 }
+        ])
+      );
+      expect(
+        (await pool.query('SELECT state,actual_tokens,actual_cost FROM monthly_quota_reservations'))
+          .rows
+      ).toEqual([{ state: 'settled', actual_tokens: '2', actual_cost: '0.020000000000' }]);
+      await pool.query("UPDATE monthly_quotas SET token_limit=1 WHERE subject_type='user'");
+      const refused = await api.app.inject({
+        method: 'POST',
+        url: '/api/self/v1/gateway/embeddings',
+        headers,
+        payload: { model: 'embedding', input: 'refuse', dimensions: 2 }
+      });
+      expect(refused.statusCode, refused.body).toBe(429);
+      expect(received).toHaveLength(3);
+      expect(
+        (await pool.query('SELECT used_tokens,reserved_tokens FROM monthly_quotas')).rows
+      ).toEqual([
+        { used_tokens: '2', reserved_tokens: '0' },
+        { used_tokens: '2', reserved_tokens: '0' }
+      ]);
     } finally {
       try {
         await api?.app.close();

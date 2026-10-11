@@ -3,7 +3,7 @@ import { newEntityId } from '@keeco/ids';
 import type { ProviderProbe, DiscoveredModel } from '../discovery.js';
 import type { ProviderCredentialResolver, CredentialStatus } from '../credentials.js';
 import type { ModelAccessPolicy, ModelPrincipal } from '../resolver.js';
-import { resolveAuthorizedModel } from '../resolver.js';
+import { resolveAuthorizedModel, modelCandidates } from '../resolver.js';
 import type {
   CatalogActor,
   GrantRecord,
@@ -379,8 +379,8 @@ export class ModelCatalogService {
   /** Reading a usable model never grants management access to its credentials. */
   async getAvailableModel(actor: CatalogActor, id: string): Promise<ModelView> {
     const userId = requireUserId(actor);
-    const row = await this.store.getModel(actor.tenantId, id);
-    if (!row || !(await this.policy.canUse({ tenantId: actor.tenantId, userId }, row))) {
+    const row = (await modelCandidates(this.store, this.policy, { tenantId: actor.tenantId, userId, ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {}) }, id, true))[0];
+    if (!row || !(await this.policy.canUse({ tenantId: actor.tenantId, userId, ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {}) }, row))) {
       throw new CatalogError('modelhub_not_found', 404, `model ${id} not found`);
     }
     return this.modelView(row);
@@ -389,14 +389,16 @@ export class ModelCatalogService {
   /** Separate configured routes, model declarations, and implemented gateway transport. */
   async operationCapabilities(actor: CatalogActor, id: string) {
     const model = await this.getAvailableModel(actor, id);
+    const record = (await modelCandidates(this.store, this.policy, { tenantId: actor.tenantId, userId: requireUserId(actor), ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {}) }, id, true))[0];
+    if (!record) throw new CatalogError('modelhub_not_found', 404, 'Model not found');
     const declared =
       model.protocolCapabilities && typeof model.protocolCapabilities === 'object'
         ? (model.protocolCapabilities as Record<string, unknown>)
         : {};
     const operations = [];
-    for (const route of await this.store.listRoutes(actor.tenantId, id)) {
+    for (const route of await this.store.listRoutes(record.tenantId, id)) {
       const descriptor = lookupProtocol(route.protocol);
-      const provider = await this.store.getProvider(actor.tenantId, route.providerId);
+      const provider = await this.store.getProvider(record.tenantId, route.providerId);
       const configured =
         model.status === 'enabled' &&
         route.status === 'enabled' &&
@@ -438,14 +440,16 @@ export class ModelCatalogService {
     operation: 'language' | 'embedding' | 'all' = 'language'
   ): Promise<ModelView[]> {
     const userId = requireUserId(actor);
-    const principal: ModelPrincipal = { tenantId: actor.tenantId, userId };
-    const rows = await this.store.listModels(actor.tenantId, {});
+    const principal: ModelPrincipal = { tenantId: actor.tenantId, userId, ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {}) };
+    const subjects = await this.policy.subjects?.(principal) ?? [principal];
+    const tenants = [...new Set(subjects.map((subject) => subject.tenantId))];
+    const rows = (await Promise.all(tenants.map((tenantId) => this.store.listModels(tenantId, {})))).flat();
     const keep = async (row: ModelRecord): Promise<boolean> => {
-      if (view === 'authoring') return row.ownerUserId === userId;
-      if (view === 'full') return row.ownerUserId === userId || this.policy.canUse(principal, row);
+      if (view === 'authoring') return subjects.some((subject) => subject.tenantId === row.tenantId && subject.userId === row.ownerUserId);
+      if (view === 'full') return this.policy.canUse(principal, row);
       if (row.status !== 'enabled') return false;
       if (operation !== 'all') {
-        const routes = await this.store.listRoutes(actor.tenantId, row.id);
+        const routes = await this.store.listRoutes(row.tenantId, row.id);
         if (
           !routes.some(
             (route) =>
@@ -462,7 +466,7 @@ export class ModelCatalogService {
     const visible: ModelView[] = [];
     for (const row of rows) {
       if (await keep(row)) {
-        const routes = await this.store.listRoutes(actor.tenantId, row.id);
+        const routes = await this.store.listRoutes(row.tenantId, row.id);
         const nativeProtocols = [
           ...new Set(
             routes
@@ -633,7 +637,7 @@ export class ModelCatalogService {
   ): Promise<ModelPreferenceRecord> {
     const userId = requireUserId(actor);
     // The preferred model must actually resolve for this user — no dead defaults.
-    const principal: ModelPrincipal = { tenantId: actor.tenantId, userId };
+    const principal: ModelPrincipal = { tenantId: actor.tenantId, userId, ...(actor.accountAuthentication ? { accountAuthentication: actor.accountAuthentication } : {}) };
     await resolveAuthorizedModel(this.store, this.policy, principal, input.defaultModelId);
     return this.store.savePreference({
       tenantId: actor.tenantId,

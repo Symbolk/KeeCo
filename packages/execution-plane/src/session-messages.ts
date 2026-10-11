@@ -2,6 +2,7 @@ import type { CallCorrelationRecord } from '@keeco/harness';
 import type { SessionStore } from '@keeco/session';
 import type { Pool } from 'pg';
 import type { CallRecord } from '@keeco/agent-runtime';
+import { creatorModelReceipt } from './creator-tools.js';
 
 /** Shared read/recovery adapter for HTTP and worker composition. */
 export class PgSessionModelMessages {
@@ -169,7 +170,7 @@ export class PgSessionModelMessages {
             runId,
             tool: call.providerOrTool,
             outcome: call.receipt.outcome,
-            result: call.receipt.result,
+            result: creatorModelReceipt(call.providerOrTool, call.receipt.result),
             reason: call.receipt.reason ?? null,
             receiptRecordedAt: call.receiptRecordedAt,
             ...(call.intent
@@ -195,7 +196,7 @@ export class PgSessionModelMessages {
           runId,
           tool: legacy.capabilityId,
           outcome: legacy.status === 'canceled' ? 'cancelled' : legacy.status,
-          result: legacy.result,
+          result: creatorModelReceipt(legacy.capabilityId, legacy.result),
           reason: legacy.error?.message ?? null,
           receiptRecordedAt: legacy.updatedAt.toISOString(),
           ...(typeof legacy.input.toolCallId === 'string' &&

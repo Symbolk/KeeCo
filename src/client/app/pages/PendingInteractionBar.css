@@ -28,17 +28,17 @@
   align-items: center;
   gap: 3px;
   margin-left: auto;
-  min-height: 28px;
+  min-height: 44px;
   padding: 0 10px;
   color: var(--app-text);
   font: inherit;
   font-size: 12px;
   background: transparent;
-  border: 1px solid var(--app-border);
-  border-radius: 6px;
+  border: 0;
+  border-radius: 4px;
   cursor: pointer;
 }
-.agent-pending-interaction-bar > button:hover {
+.agent-pending-interaction-bar > button:hover:not(:disabled) {
   background: var(--app-surface-soft);
 }
 .agent-pending-interaction-bar > button:focus-visible {

@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { isAbsolute, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
@@ -145,14 +145,26 @@ export const configSchema = z.strictObject({
        * the safe default of one debug slot; full debug slots make the
        * dispatcher skip queued debug runs without failing them.
        */
-      maxConcurrentDebugAttempts: z.number().int().min(1).max(256).nullish().transform((value) => value ?? 1),
+      maxConcurrentDebugAttempts: z
+        .number()
+        .int()
+        .min(1)
+        .max(256)
+        .nullish()
+        .transform((value) => value ?? 1),
       /**
        * T8 调试配额: live session-debug runs ONE USER may hold per scope.
        * A fresh debug admission past the cap is refused with a friendly
        * 调试并发已达上限 message; settled turns free their slot immediately.
        * null uses the safe default of two concurrent debug runs.
        */
-      maxConcurrentDebugRuns: z.number().int().min(1).max(64).nullish().transform((value) => value ?? 2),
+      maxConcurrentDebugRuns: z
+        .number()
+        .int()
+        .min(1)
+        .max(64)
+        .nullish()
+        .transform((value) => value ?? 2),
       /**
        * O05 lease renewal cadence for in-flight attempts; null derives
        * leaseTtlMs/3 (floor 500ms) so two renewals always land before expiry.
@@ -632,10 +644,22 @@ export const configSchema = z.strictObject({
         .prefault({})
     })
     .prefault({}),
+  /** Compatibility verifier for existing application/Coding keys. Never exported to clients. */
+  gateway: z
+    .strictObject({
+      legacyKeyPepper: z
+        .string()
+        .refine((value) => Buffer.byteLength(value, 'utf8') >= 32, {
+          message: 'Legacy gateway key pepper must contain at least 32 bytes'
+        })
+        .optional()
+    })
+    .prefault({}),
   /** Provider-credential sealing for the database model catalog (P03).
    *  null disables the catalog surface and database model resolution.
    *  The master key seals provider credentials at rest (AES-256-GCM, legacy
-   *  Go format compatible); it belongs in gitignored local YAML only. */
+   *  Go format compatible). Production obtains keys from an OS-managed
+   *  credential through the startup-only credentialsFile reference. */
   secrets: z
     .strictObject({
       /** Standard base64 of exactly 32 bytes (generateMasterKey()). Required
@@ -769,6 +793,52 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
     data = parse(content, { maxAliasCount: 20 });
   } catch {
     throw new Error('Invalid YAML configuration. Check syntax; values are not logged.');
+  }
+  // Only the trusted operator's config can name this file. Production uses
+  // systemd LoadCredentialEncrypted and a read-only credential mount; key
+  // bytes never belong to the release YAML or source snapshot.
+  if (data && typeof data === 'object' && !Array.isArray(data) && 'credentialsFile' in data) {
+    const raw = data as Record<string, unknown>;
+    const filename = raw.credentialsFile;
+    if (typeof filename !== 'string' || !isAbsolute(filename))
+      throw new Error('Invalid configuration fields: credentialsFile');
+    try {
+      const info = await stat(filename);
+      if (!info.isFile() || info.size > 16384 || (info.mode & 0o077) !== 0)
+        throw new Error('permissions');
+      const credentials = z
+        .strictObject({
+          masterKey: z.base64().length(44),
+          previousMasterKeys: z.array(z.base64().length(44)).default([]),
+          legacyKeyPepper: z.string().min(32).optional(),
+          legacyPasswordPepper: z.string().min(1).optional()
+        })
+        .parse(JSON.parse(await readFile(filename, 'utf8')));
+      const existing = raw.secrets as Record<string, unknown> | null | undefined;
+      const gateway = raw.gateway as Record<string, unknown> | undefined;
+      const identity = raw.identity as Record<string, unknown> | undefined;
+      if (existing?.masterKey || gateway?.legacyKeyPepper || identity?.legacyPasswordPepper)
+        throw new Error('ambiguous key sources');
+      raw.secrets = {
+        ...existing,
+        masterKey: credentials.masterKey,
+        previousMasterKeys: credentials.previousMasterKeys,
+        allowDevFallback: false
+      };
+      raw.gateway = {
+        ...gateway,
+        ...(credentials.legacyKeyPepper ? { legacyKeyPepper: credentials.legacyKeyPepper } : {})
+      };
+      raw.identity = {
+        ...identity,
+        ...(credentials.legacyPasswordPepper
+          ? { legacyPasswordPepper: credentials.legacyPasswordPepper }
+          : {})
+      };
+      delete raw.credentialsFile;
+    } catch {
+      throw new Error('Runtime credentials unavailable or invalid; values are not logged.');
+    }
   }
   const result = configSchema.safeParse(data);
   if (!result.success) {

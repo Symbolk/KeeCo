@@ -313,6 +313,7 @@ export interface FeishuAuthConfigResponse {
 
 export interface FeishuCallbackRequest {
   authCode: string;
+  state?: string;
   rememberMe?: boolean;
 }
 
@@ -5056,6 +5057,7 @@ export interface AgentWorkflowExecutionObservationView {
 export interface AgentExecutionResultView {
   executionId: string;
   payload: PlatformJsonValue;
+  reports?: { artifactId: string; title: string; previewUrl: string; downloadUrl: string }[];
 }
 
 export interface WorkflowExecutionResultOutputView {

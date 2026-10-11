@@ -727,28 +727,30 @@ export class PgSessionStore
   async listSessions(
     scope: SessionScope,
     principalId: string,
-    options?: { limit?: number; cursor?: string }
+    options?: { limit?: number; cursor?: string; subjects?: readonly { tenantId: string; userId: string }[] }
   ): Promise<{ sessions: SessionRecord[]; nextCursor: string | null }> {
     const limit = Math.min(Math.max(options?.limit ?? 50, 1), 200);
     const cursor = options?.cursor;
-    const params: unknown[] = [scope.tenantId, scope.workspaceId, principalId, limit + 1];
+    const subjects = options?.subjects ?? [{ tenantId: scope.tenantId, userId: principalId }];
+    const params: unknown[] = [JSON.stringify(subjects), scope.workspaceId, limit + 1];
     let cursorFilter = '';
     if (cursor) {
       const [at, id] = decodeCursor(cursor);
       params.push(new Date(at), id);
-      cursorFilter = ' AND (s.updated_at, s.id) < ($5, $6)';
+      cursorFilter = ' AND (s.updated_at, s.id) < ($4, $5)';
     }
     const result = await this.pool.query<SessionRow>(
       `SELECT s.* FROM sessions s
-       JOIN session_memberships m
-         ON m.session_id = s.id AND m.tenant_id = s.tenant_id
-        AND m.principal_type = 'human' AND m.principal_id = $3 AND m.status = 'active'
-       WHERE s.tenant_id = $1 AND s.workspace_id = $2 AND s.lifecycle <> 'tombstoned'
+       WHERE s.workspace_id = $2 AND s.lifecycle <> 'tombstoned'
+         AND EXISTS (SELECT 1 FROM session_memberships m
+           JOIN jsonb_to_recordset($1::jsonb) AS subject("tenantId" text,"userId" text)
+             ON subject."tenantId"=m.tenant_id AND subject."userId"=m.principal_id
+           WHERE m.session_id=s.id AND m.tenant_id=s.tenant_id AND m.principal_type='human' AND m.status='active')
          AND NOT EXISTS (SELECT 1 FROM session_inputs i WHERE i.session_id=s.id AND i.tenant_id=s.tenant_id
            AND i.input_seq=1 AND i.authority_ceiling#>>'{executionBinding,agentDebug,agentId}' IS NOT NULL)
          ${cursorFilter}
        ORDER BY s.updated_at DESC, s.id DESC
-       LIMIT $4`,
+       LIMIT $3`,
       params
     );
     const rows = result.rows.slice(0, limit);

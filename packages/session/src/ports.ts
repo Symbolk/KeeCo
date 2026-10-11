@@ -157,7 +157,7 @@ export interface SessionStore {
   listSessions(
     scope: SessionScope,
     principalId: string,
-    options?: { limit?: number; cursor?: string }
+    options?: { limit?: number; cursor?: string; subjects?: readonly { tenantId: string; userId: string }[] }
   ): Promise<{ sessions: SessionRecord[]; nextCursor: string | null }>;
 
   /**

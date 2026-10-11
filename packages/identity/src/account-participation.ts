@@ -21,6 +21,7 @@ export type ParticipationFailure =
   | 'enterprise_authentication_required'
   | 'account_authentication_required'
   | 'context_selection_required'
+  | 'context_switching_removed'
   | 'personal_context_requires_deletion'
   | 'last_administrator';
 export class ParticipationError extends Error {
@@ -66,17 +67,17 @@ function context(row: ContextRow): AccountWorkContext {
 export class AccountParticipationService {
   constructor(private readonly pool: Pool) {}
 
-  /** Ownership fact for a personal resource boundary, not a directory role.
-   * Provisioned personal spaces have one user. Ambiguous historical scopes
-   * must not infer an owner from email, roles or row order. */
-  async ownsPersonalSpace(actor: { tenantId: string; userId: string }): Promise<boolean> {
+
+  /** Compatibility catalog containers are private only when the account owns
+   * their sole subject. No tenant kind or selected UI context grants access. */
+  async ownsResourceCatalog(actor: { tenantId: string; userId: string }): Promise<boolean> {
     const result = await this.pool.query(
-      `SELECT 1 FROM identity_tenants t
-       JOIN identity_users u ON u.tenant_id=t.id AND u.id=$2 AND u.status='active'
-       JOIN identity_account_memberships m ON m.user_id=u.id AND m.tenant_id=t.id AND m.status='linked'
-       JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
-       WHERE t.id=$1 AND t.kind='personal' AND t.status='active'
-       AND NOT EXISTS (SELECT 1 FROM identity_users other WHERE other.tenant_id=t.id AND other.id<>u.id)`,
+      `SELECT 1 FROM identity_accounts a
+       JOIN identity_users u ON u.id=a.owner_user_id AND u.status='active'
+       JOIN identity_account_memberships m ON m.account_id=a.id AND m.user_id=u.id AND m.status='linked'
+       JOIN identity_tenants t ON t.id=u.tenant_id AND t.status='active' AND NOT t.sso_required
+       WHERE a.status='active' AND u.id=$2 AND u.tenant_id=$1
+       AND NOT EXISTS (SELECT 1 FROM identity_users other WHERE other.tenant_id=u.tenant_id AND other.id<>u.id)`,
       [actor.tenantId, actor.userId]
     );
     return result.rowCount === 1;
@@ -205,7 +206,7 @@ export class AccountParticipationService {
       return { accountId: account.account_id, independent: true };
     }
     const result = await connection.query<{ account_id: string; independent: boolean }>(
-      `SELECT m.account_id, COALESCE(t.kind='personal',false) AS independent FROM identity_account_memberships m
+      `SELECT m.account_id, (a.owner_user_id=m.user_id AND a.authentication_mode='account') AS independent FROM identity_account_memberships m
        JOIN identity_accounts a ON a.id=m.account_id AND a.status='active'
        JOIN identity_users u ON u.id=m.user_id AND u.status='active'
        LEFT JOIN identity_tenants t ON t.id=m.tenant_id

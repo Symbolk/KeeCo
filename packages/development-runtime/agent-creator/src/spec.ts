@@ -22,6 +22,8 @@ export interface CreatorAgentResources {
 }
 
 export interface CreatorAgentContent {
+  target?: { agentId: string; expectedDraftVersion: number } | undefined;
+  research?: import('@keeco/contracts').AgentResearch | undefined;
   name: string;
   description: string;
   instruction: string;
@@ -83,6 +85,7 @@ export function creatorAgentSpec(input: {
   const result = parseAgentSpec({
     apiVersion: 'agent.tlaic.io/v1alpha1',
     kind: 'Agent',
+    ...(content.research ? { research: content.research } : {}),
     metadata: { key: input.key, name: content.name, description: content.description, tags: [] },
     interface: { inputSchemaRef: '#/schemas/Request', outputSchemaRef: '#/schemas/Response' },
     graph: {
@@ -205,7 +208,7 @@ export function creatorAgentSpec(input: {
     executionRequirements: {
       maxWallTimeSeconds: 300,
       maxNodeRuns: 0,
-      networkPolicy: 'denied',
+      networkPolicy: content.research?.sources.length ? 'declared' : 'denied',
       sandbox: content.sandbox
     },
     experience: { surfaces: [{ id: 'chat', kind: 'chat', title: content.name }] },

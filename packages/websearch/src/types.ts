@@ -55,6 +55,7 @@ export interface SearchResponse {
 export interface FetchResponse {
   action: 'fetch';
   result: {
+    metadata?: {title:string|null;authors:string[];publishedAt:string|null;links:{url:string;title:string}[]};
     url: string;
     finalUrl: string;
     statusCode: number;

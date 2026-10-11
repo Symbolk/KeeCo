@@ -1,3 +1,4 @@
+import { isCompanionGreetingActor } from './companion-greeting.js';
 import { debugAgentOf } from './admission.js';
 import type {
   SessionPluginSelection,
@@ -549,7 +550,7 @@ export class SessionService {
     });
     const mapped = this.mapAccept(accepted);
     if (!mapped.ok || accepted.outcome === 'replay') return mapped;
-    if (!debugAgentOf(acceptedActor.authorityCeiling))
+    if (!debugAgentOf(acceptedActor.authorityCeiling) && !isCompanionGreetingActor(acceptedActor))
       this.onInputAccepted?.(scope, mapped.sessionId, {
         inputId: mapped.inputId,
         inputSeq: mapped.inputSeq,

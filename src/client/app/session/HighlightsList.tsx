@@ -157,7 +157,7 @@ export function HighlightsList({
           />
         )}
         {!fixedOrigin && (
-          <div role="group" aria-label="拾萃来源筛选">
+          <div role="group" aria-label="收藏夹来源筛选">
             {(
               [
                 ['all', '全部'],
@@ -183,15 +183,15 @@ export function HighlightsList({
         <Input
           allowClear
           prefix={<Search size={14} />}
-          aria-label="搜索拾萃"
-          placeholder="搜索拾萃或原文"
+          aria-label="搜索收藏夹"
+          placeholder="搜索收藏内容或原文"
           value={search}
           onChange={(e) => setSearch(e.target.value)}
         />
         <Select
           variant="filled"
           classNames={{ popup: { root: 'sess-hl-select-popup' } }}
-          aria-label="拾萃类型"
+          aria-label="收藏类型"
           value={type ?? 'all'}
           onChange={(v) => setType(v === 'all' ? undefined : (v as HighlightView['type']))}
           options={[
@@ -202,11 +202,11 @@ export function HighlightsList({
         <Select
           variant="filled"
           classNames={{ popup: { root: 'sess-hl-select-popup' } }}
-          aria-label="拾萃状态"
+          aria-label="收藏状态"
           value={visibility}
           onChange={setVisibility}
           options={[
-            { value: 'visible', label: '当前拾萃' },
+            { value: 'visible', label: '当前收藏' },
             { value: 'hidden', label: '我隐藏的' },
             { value: 'cancelled', label: '已取消' }
           ]}
@@ -254,12 +254,12 @@ export function HighlightsList({
       )}
       {list.isPending && (
         <p className="sess-hl-empty" role="status">
-          正在读取拾萃…
+          正在读取收藏夹…
         </p>
       )}
       {list.isError && (
         <p role="alert">
-          拾萃加载失败。
+          收藏夹加载失败。
           <button className="sess-hl-link" onClick={() => void list.refetch()}>
             重试
           </button>
@@ -268,10 +268,10 @@ export function HighlightsList({
       {!list.isPending && !list.isError && !rows.length && (
         <p className="sess-hl-empty">
           {visibility === 'visible'
-            ? '暂无匹配的拾萃。系统会记录重要变化，你也可以从消息或文件标记。'
+            ? '暂无匹配的收藏。系统会记录重要变化，你也可以从消息或文件标记。'
             : visibility === 'hidden'
-              ? '没有被你隐藏的拾萃。'
-              : '没有已取消的拾萃。'}
+              ? '没有被你隐藏的收藏。'
+              : '没有已取消的收藏。'}
         </p>
       )}
       {rows.map((view) => (
@@ -376,7 +376,7 @@ export function HighlightsList({
                     ? [
                         {
                           key: 'dismiss',
-                          label: view.status === 'dismissed' ? '恢复拾萃' : '取消拾萃',
+                          label: view.status === 'dismissed' ? '恢复收藏' : '取消收藏',
                           onClick: () =>
                             void run(() =>
                               view.status === 'dismissed'
@@ -392,7 +392,7 @@ export function HighlightsList({
               <button
                 className="sess-hl-more"
                 disabled={busy}
-                aria-label={`拾萃操作：${view.title}`}
+                aria-label={`收藏操作：${view.title}`}
               >
                 <MoreHorizontal size={17} />
               </button>
@@ -416,7 +416,7 @@ export function HighlightsList({
       )}
       <Modal
         open={!!selected}
-        title={editing ? '编辑拾萃' : '拾萃详情'}
+        title={editing ? '编辑收藏' : '收藏详情'}
         onCancel={() => setSelected(null)}
         footer={null}
       >
@@ -433,7 +433,7 @@ export function HighlightsList({
               <label>
                 标题
                 <Input
-                  aria-label="拾萃标题"
+                  aria-label="收藏标题"
                   value={title}
                   maxLength={120}
                   onChange={(e) => setTitle(e.target.value)}
@@ -442,7 +442,7 @@ export function HighlightsList({
               <label>
                 备注
                 <Input.TextArea
-                  aria-label="拾萃备注"
+                  aria-label="收藏备注"
                   value={note}
                   maxLength={2000}
                   onChange={(e) => setNote(e.target.value)}

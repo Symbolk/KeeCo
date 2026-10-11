@@ -70,7 +70,7 @@ async function world() {
 }
 
 describePg('account credentials independent of personal spaces', () => {
-  it('deletes and recreates personal space while preserving account login, team authority and shared models', async () => {
+  it('initializes its own subject automatically while preserving account login and explicit team resource authority', async () => {
     const { pool, app, register, login } = await world();
     const cookie = await register();
     const profile = (
@@ -101,8 +101,8 @@ describePg('account credentials independent of personal spaces', () => {
     const team = teamResponse.json();
     const shared = await app.inject({
       method: 'POST',
-      url: '/api/v1/model-providers?scope=platform',
-      headers: { cookie, 'x-keeco-context': team.contextId },
+      url: `/api/v1/model-providers?scope=platform&resourceTenantId=${team.id}`,
+      headers: { cookie },
       payload: { providerKey: 'shared', name: 'Shared', baseUrl: 'https://example.invalid/v1' }
     });
     expect(shared.statusCode).toBe(201);
@@ -121,7 +121,7 @@ describePg('account credentials independent of personal spaces', () => {
     ).toEqual(profile);
     expect(
       (await app.inject({ url: '/api/v1/models/available', headers: { cookie } })).statusCode
-    ).toBe(409);
+    ).toBe(200);
     expect(
       (
         await app.inject({
@@ -132,11 +132,11 @@ describePg('account credentials independent of personal spaces', () => {
     ).toBe(403);
     const resumed = await login();
     expect(resumed.statusCode, resumed.body).toBe(200);
-    expect(resumed.json()).toMatchObject({ requiresSelection: true, candidates: [] });
+    expect(resumed.json().requiresSelection).not.toBe(true);
     const second = cookieOf(resumed);
     const providers = await app.inject({
-      url: '/api/v1/model-providers?scope=platform',
-      headers: { cookie: second, 'x-keeco-context': team.contextId }
+      url: `/api/v1/model-providers?scope=platform&resourceTenantId=${team.id}`,
+      headers: { cookie: second }
     });
     expect(providers.statusCode, providers.body).toBe(200);
     expect(providers.json().data).toEqual(
@@ -170,24 +170,13 @@ describePg('account credentials independent of personal spaces', () => {
     ).toBe(401);
     expect((await login()).statusCode).toBe(401);
     expect((await login('changed-password-456')).statusCode).toBe(200);
-    const recreated = await app.inject({
-      method: 'POST',
-      url: '/api/v1/account/personal-space',
-      headers: { cookie },
-      payload: {}
-    });
-    expect(recreated.statusCode, recreated.body).toBe(201);
-    expect(recreated.json().contextId).not.toBe(oldPersonal.id);
-    expect(recreated.json().tenantId).not.toBe(oldPersonal.tenantId);
-    expect(
-      (await app.inject({ url: '/api/v1/account/contexts', headers: { cookie } })).json()
-    ).toMatchObject({
-      accountId: profile.accountId,
-      contexts: expect.arrayContaining([
-        expect.objectContaining({ id: team.contextId }),
-        expect.objectContaining({ id: recreated.json().contextId })
-      ])
-    });
+    const rebuilt = (
+      await pool.query<{ id: string }>(
+        'SELECT owner_user_id AS id FROM identity_accounts WHERE id=$1',
+        [profile.accountId]
+      )
+    ).rows[0]!;
+    expect(rebuilt.id).not.toBe(oldPersonal.id);
     expect(
       (await app.inject({ url: '/api/v1/models/available', headers: { cookie } })).statusCode
     ).toBe(200);
@@ -227,24 +216,25 @@ describePg('account credentials independent of personal spaces', () => {
       headers: { cookie: `${cookieName}=${token}` }
     });
     expect(before.statusCode).toBe(200);
+    const response = await login();
+    expect(response.statusCode, response.body).toBe(200);
+    const cookie = cookieOf(response);
     const shared = await app.inject({
       method: 'POST',
       url: '/api/v1/team-spaces',
-      headers: { cookie: `${cookieName}=${token}` },
+      headers: { cookie: cookie },
       payload: { name: 'Historical team' }
     });
     expect(shared.statusCode).toBe(201);
     const prematureClosure = await app.inject({
       method: 'POST',
       url: '/api/v1/account/purge',
-      headers: { cookie: `${cookieName}=${token}` }
+      headers: { cookie: cookie }
     });
-    expect(prematureClosure.statusCode).toBe(409);
-    expect(prematureClosure.json().code).toBe('account_closure_pending');
+    expect(prematureClosure.statusCode).toBe(400);
+    expect(prematureClosure.json().code).toBe('invalid_account_closure');
     expect(await store.getUser(user.id)).not.toBeNull();
-    const response = await login();
-    expect(response.statusCode, response.body).toBe(200);
-    const cookie = cookieOf(response);
+
     expect((await store.getUser(user.id))!.id).toBe(user.id);
     expect((await store.getUser(user.id))!.passwordHash).toBe(user.passwordHash);
     expect((await app.inject({ url: '/api/v1/me', headers: { cookie } })).json().id).toBe(user.id);

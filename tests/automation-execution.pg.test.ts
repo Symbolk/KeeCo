@@ -1,3 +1,4 @@
+import { cordisOfficeMount } from './helpers/cordis-office-mount.js';
 import { recordApprovalFixture } from './helpers/approved-agent-fixture.js';
 import {
   AutomationDispatcher,
@@ -6,9 +7,10 @@ import {
   type AutomationExecutionPort
 } from '@keeco/automation';
 import { PgRunStore } from '@keeco/agent-runtime';
-import { NativeAutomationExecution } from '@keeco/execution-plane';
+import { NativeAutomationExecution, createSessionAutomationTools } from '@keeco/execution-plane';
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { createServer, type Server } from 'node:http';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -61,17 +63,33 @@ describePg('published automation through API and independent worker', () => {
   let tenantId: string;
   let userId: string;
   let agentId: string;
+  let directory: string;
+  let conversationStep: number | null;
   beforeEach(async () => {
     const loaded = await loadConfig('.local/test-database.yaml');
     if (!loaded.database) throw new Error('Test database required');
     schema = `autoexec_${randomBytes(8).toString('hex')}`;
-    pool = createPool({ ...loaded.database, schema }, () => {});
+    directory = mkdtempSync(resolve(tmpdir(), 'keeco-autoexec-'));
+    conversationStep = null;
+    pool = createPool({ ...loaded.database, schema }, () => {}, configSchema.parse({}).runtime.authority);
     await migrate(pool, resolve('migrations'), schema);
     requests = [];
     provider = createServer(async (req, res) => {
       let body = '';
       for await (const chunk of req) body += String(chunk);
       requests.push(body);
+      const requestBody = JSON.parse(body);
+      let toolCalls;
+      const functions = requestBody.tools?.map((entry: { function: { name: string; description: string } }) => entry.function) ?? [];
+      if (conversationStep !== null && functions.some((entry: { description: string }) => entry.description.includes('Create and enable a real schedule'))) {
+        const descriptions = ['Read authorized installed agents', 'Read the current user’s saved schedules', 'Create and enable a real schedule', 'Finish'];
+        const step = conversationStep++;
+        const selected = functions.find((entry: { name: string; description: string }) => step === 3 ? entry.name.includes('finish') : entry.description.startsWith(descriptions[step]!));
+        if (!selected || step > 3) throw new Error('Unexpected conversation tool sequence');
+        toolCalls = [{ id: `fixture-call-${step}`, type: 'function', function: { name: selected.name, arguments: JSON.stringify(step < 2 ? {} : step === 2 ? {
+          task: { name: '审批后的周报', agentId, prompt: 'AUTOMATION_PROMPT', schedule: { kind: 'weekly', weekdays: [1], time: '09:00', timezone: 'Asia/Shanghai' } }
+        } : { status: 'completed', summary: '已创建，可以在定时任务中查看下一次执行时间。' }) } }];
+      }
       res.setHeader('content-type', 'application/json');
       res.end(
         JSON.stringify({
@@ -81,8 +99,8 @@ describePg('published automation through API and independent worker', () => {
           choices: [
             {
               index: 0,
-              message: { role: 'assistant', content: 'AUTOMATION_RESULT' },
-              finish_reason: 'stop'
+              message: { role: 'assistant', content: toolCalls ? null : 'AUTOMATION_RESULT', ...(toolCalls ? { tool_calls: toolCalls } : {}) },
+              finish_reason: toolCalls ? 'tool_calls' : 'stop'
             }
           ],
           usage: { prompt_tokens: 10, completion_tokens: 2, total_tokens: 12 }
@@ -94,6 +112,8 @@ describePg('published automation through API and independent worker', () => {
     if (!address || typeof address === 'string') throw new Error('Provider socket missing');
     config = configSchema.parse({
       database: { ...loaded.database, schema },
+      artifacts: { directory },
+      identity: { cookieName: `keeco_${schema}` },
       logging: { level: 'silent' },
       secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
     });
@@ -229,6 +249,7 @@ describePg('published automation through API and independent worker', () => {
         await pool.end();
       }
     }
+    if (directory) rmSync(directory, { recursive: true, force: true });
   });
   const create = async (extra: Record<string, unknown> = {}) => {
     const response = await built!.app.inject({
@@ -347,6 +368,56 @@ describePg('published automation through API and independent worker', () => {
     ).toHaveLength(1);
   });
 
+  it('persists a conversational creation once and actually executes its occurrence', async () => {
+    const host = built!.runtime.context.automation;
+    const tools = createSessionAutomationTools({
+      service: () => host,
+      lifecycle: new AgentLifecycleService(new PgAgentPlatformStore(pool)),
+      resolver: built!.runtime.context.executionBinding,
+      workspaceId: 'default'
+    });
+    const input = { task: { name: '对话创建周报', agentId, prompt: 'AUTOMATION_PROMPT', schedule: {
+      kind: 'once', runAt: new Date(Date.now() + 1500).toISOString(), timezone: 'Asia/Shanghai'
+    } } };
+    const actor = { tenantId, userId };
+    const [first, replay] = await Promise.all([
+      tools.create(actor, input, 'conversation-run:call'), tools.create(actor, input, 'conversation-run:call')
+    ]);
+    expect(first.task.id).toBe(replay.task.id);
+    expect(first.task).toMatchObject({ source: 'conversation', enabled: true, permission: 'request_approval' });
+    expect(first.task.nextDueAt).toBe(input.task.schedule.runAt);
+    const read = await built!.app.inject({ url: '/api/v1/automation-tasks', headers });
+    expect(read.json().data).toEqual(expect.arrayContaining([expect.objectContaining({ id: first.task.id })]));
+    await until(async () => (await pool.query("SELECT 1 FROM automation_runs WHERE task_id=$1 AND status='succeeded'", [first.task.id])).rowCount === 1);
+    expect((await pool.query('SELECT trigger_kind FROM agent_executions')).rows).toEqual([{ trigger_kind: 'conversation_schedule' }]);
+    expect(requests).toHaveLength(1);
+  });
+
+  it('offers native schedule tools in a real session and saves only after tool approval', async () => {
+    conversationStep = 0;
+    const draft = await built!.app.inject({ method: 'POST', url: '/api/v1/session-drafts', headers, payload: {} });
+    const response = await built!.app.inject({ method: 'POST', url: '/api/v1/session-inputs', headers, payload: {
+      submissionToken: draft.json().submissionToken, kind: 'advance', text: '请用报告助手每周一北京时间九点生成过去七天的报告，保存在产品内。',
+      modelId: 'automation-model'
+    } });
+    expect(response.statusCode, response.body).toBeLessThan(300);
+    const sessionId = response.json().sessionId;
+    let pending: { id: string; run_id: string; approval: { requestDigest: string } } | undefined;
+    await until(async () => {
+      pending = (await pool.query("SELECT c.id,c.run_id,c.approval FROM agent_calls c JOIN agent_runs r ON r.id=c.run_id WHERE r.session_id=$1 AND c.capability_id='automation.create' AND c.approval->>'status'='pending'", [sessionId])).rows[0];
+      return Boolean(pending);
+    });
+    expect((await pool.query('SELECT id FROM automation_tasks')).rowCount).toBe(0);
+    const approved = await built!.app.inject({ method: 'POST', url: `/api/v1/runs/${pending!.run_id}/approvals/${pending!.id}`, headers,
+      payload: { requestDigest: pending!.approval.requestDigest, decision: 'approved' } });
+    expect(approved.statusCode, approved.body).toBeLessThan(300);
+    await until(async () => (await pool.query('SELECT id FROM automation_tasks')).rowCount === 1);
+    const tasks = (await built!.app.inject({ url: '/api/v1/automation-tasks', headers })).json().data;
+    expect(tasks).toHaveLength(1);
+    expect(tasks[0]).toMatchObject({ name: '审批后的周报', source: 'conversation', enabled: true, schedule: { timezone: 'Asia/Shanghai', time: '09:00', weekdays: [1] } });
+    expect(tasks[0].nextDueAt).toBeTruthy();
+  });
+
   it('recovers native admission after the mapping write fails and API closes, with one Run and one model call', async () => {
     await pool.query(
       "CREATE FUNCTION fail_execution_link() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test mapping failure'; END $$"
@@ -370,7 +441,7 @@ describePg('published automation through API and independent worker', () => {
       "UPDATE automation_runs SET available_at=now()-interval '1 second',lease_until=NULL WHERE task_id=$1",
       [task.id]
     );
-    worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation });
+    worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation, mountOffice: cordisOfficeMount() });
     expect(worker.automation).toBeTruthy();
     await worker.runOnce();
     await pool.query(
@@ -408,7 +479,7 @@ describePg('published automation through API and independent worker', () => {
       const task = await create();
       await built!.app.close();
       built = undefined;
-      worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation });
+      worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation, mountOffice: cordisOfficeMount() });
       const store = new PgAutomationStore(pool, () => new Date(Date.now() + 2000));
       const unsupported = new NativeAutomationExecution({
         pool,
@@ -486,7 +557,7 @@ describePg('published automation through API and independent worker', () => {
     built = undefined;
     await pool.query("UPDATE identity_users SET status='disabled' WHERE id=$1", [userId]);
     await until(async () => Date.now() > due.getTime());
-    worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation });
+    worker = await composeExecutionWorker({ context: new Context(), config, mountAutomation, mountOffice: cordisOfficeMount() });
     expect(worker.automation).toBeTruthy();
     await worker.runOnce();
     expect(
@@ -519,7 +590,7 @@ describePg('published automation through API and independent worker', () => {
           headers: otherHeaders
         })
       ).statusCode
-    ).toBe(404);
+    ).toBe(403);
     expect(
       (
         await built!.app.inject({
@@ -529,7 +600,7 @@ describePg('published automation through API and independent worker', () => {
           payload: { id: task.id, enabled: true }
         })
       ).statusCode
-    ).toBe(404);
+    ).toBe(403);
     expect(
       (
         await built!.app.inject({

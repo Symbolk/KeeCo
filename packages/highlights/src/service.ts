@@ -914,9 +914,9 @@ export class PgHighlights {
       WHEN 'memory_record' THEN EXISTS(SELECT 1 FROM memory_records r WHERE r.id=h.source_id AND
         CASE WHEN ${memoryScopes}::jsonb IS NOT NULL THEN EXISTS(SELECT 1 FROM jsonb_to_recordset(${memoryScopes}::jsonb) AS access(kind text,id text) WHERE access.kind=r.scope_kind AND access.id=r.scope_id)
         ELSE ((r.scope_kind='personal' AND EXISTS(SELECT 1 FROM identity_account_memberships am
-          JOIN identity_accounts aa ON aa.id=am.account_id AND aa.status='active' AND aa.authentication_mode='account'
+          JOIN identity_accounts aa ON aa.id=am.account_id AND aa.status='active' AND aa.owner_user_id=am.user_id
           JOIN identity_users mu ON mu.id=am.user_id AND mu.status='active'
-          JOIN identity_tenants mt ON mt.id=mu.tenant_id AND mt.kind='personal' AND mt.status='active'
+          JOIN identity_tenants mt ON mt.id=mu.tenant_id AND mt.status='active' AND NOT mt.sso_required
           WHERE am.account_id=r.scope_id AND am.user_id=${user} AND am.status='linked'))
         OR (r.scope_kind='project' AND EXISTS(SELECT 1 FROM projects p JOIN identity_account_memberships pm ON pm.user_id=p.owner_user_id AND pm.account_id=p.owner_account_id AND pm.status='linked' JOIN identity_accounts pa ON pa.id=pm.account_id AND pa.status='active' WHERE p.id=r.scope_id AND p.owner_user_id=${user}))) END)
       WHEN 'tool_approval' THEN EXISTS(SELECT 1 FROM agent_run_tool_approvals a JOIN agent_runs ar ON ar.id=a.run_id

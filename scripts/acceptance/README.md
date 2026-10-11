@@ -1,5 +1,11 @@
 # 验收数据隔离
 
+Agent 网页研究与 HTML 交付：`node scripts/acceptance/conversational-creators.mjs --research --real-model sophnet/GLM-5.2`。真实模型逐轮创建项目、Agent、四个研究 Skill、HTML Skill；正式发布后执行网页读取、HTML 保存/打开、反馈修订、记忆写入与新会话验证、临时简讯、定时任务及一次性到点验证。仅在独立 TEST 临时 schema、附件目录、cookie 中写入，来源是脚本中明确列出的五个具体页面；不把模型知识当成已读取资料。共享模型目录只读，调用可能计费，每个进程最多 180 次请求，每次最多 8192 输出 tokens / 180 秒。
+
+添加 `--research-browser` 在 4323 保留浏览器验收环境。失败时关闭服务并将隔离环境的恢复信息保存在权限为 0600 的 `.local/research-isolated-checkpoint.json`；修复代码、重新编译后用同一命令加 `--research-resume` 恢复，不在共享库重建实体。成功后浏览器验收完成发送 SIGINT/SIGTERM，清理 schema、附件、恢复文件与服务。恢复文件只含合成测试环境凭据，不得加入发布包。报告 `.local/agent-research-acceptance.json` 仅在所有断言完成后标记 passed；失败和模型实际输出会保留用于复审。
+
+对话定时任务：编译当前工作区后运行 `node scripts/acceptance/conversational-creators.mjs --schedules`。在独立 TEST 临时 schema、附件目录、cookie 中，经真实 Agent/Skill Creator 发布图式 Agent，再通过 Automation Creator Cordis 工具收集目录、提交配置、模拟用户批准确切的创建调用；断言批准前没有任务、批准后持久化及真实到点执行结果。模型是明确标注的确定性协议替身，不评价研究质量。结果 `.local/conversational-schedules-acceptance.json`，结束自动清理。`--schedule-browser` 在完成上述验证后保留 4323 环境供浏览器核验，退出 SIGINT/SIGTERM 清理；这一模式不执行无关的组织资源场景。
+
 验收数据不得写入日常使用的 KeeCo 数据库。测试租户、唯一名称、禁用资源或测试完成后恢复部分字段，都不构成数据库隔离。
 
 历史 `p19-live-batch*.mjs` 与 `standard-mcp-live.mjs` 曾直接连接共享 API，残留账号、智能体、插件、模型及配置；现在由导入守卫在任何网络/数据库操作前拒绝执行，源码仅保留为历史断言参考。不要移除守卫后继续在共享环境运行。
@@ -7,6 +13,9 @@
 可用隔离入口：
 
 - `node scripts/acceptance/personal-companion.mjs`：交心与当前记忆的四轮完整链路（读取、保存、覆盖、遗忘、继续），使用确定性模型协议模拟器和实际 API/工具/数据库；不会调用真实供应商。默认结束清理。`--browser` 在 4324 保留独立浏览器环境，完成后发送 SIGINT/SIGTERM 清理 schema、附件、cookie 对应数据和模拟服务。
+
+- `node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2`：真实模型九轮交心验收，包含首次问候、长期偏好、临时要求、不记住、闲聊、更正、次日问候、回忆和删除。只读解析日常目录中已授权且无供应商预算上限的共享模型，实际调用可能产生费用；业务数据全部使用独立 TEST schema、附件和 cookie。最多 36 次供应商请求，每次 2048 输出 token、90 秒超时，供应商失败停止验收；不注入模型回复或工具选择。只自动批准合成测试用户的 memory.write，不绕过产品审批。次日通过回拨隔离数据时间验证，模型现场生成回复。结果在 `.local/personal-companion-real-model.json`，`passed` 仅代表列出的数据断言，自然度必须人工阅读原话。
+- 加 `--continuation` 单独验收真实模型推荐新会话、检索并推荐已有会话，以及前后两次问候；结果 `.local/personal-companion-continuation-real.json`。工具只返回草稿链接，测试核对未擅自向目标会话发言。已有会话仅检索当前授权可编辑会话标题，不读取历史正文；共享目标不携带摘要。
 
 - `node scripts/acceptance/conversational-creators.mjs`：两个会话命令的完整个人库闭环；独立 Skill 创建，以及 Agent 自动创建缺失 Skill，候选执行、真人确认发布、原会话使用已发布版本。使用确定性模型协议模拟器（最多 60 次调用），实际模型网关、GraphDriver、领域发布及数据库；不能视为真实供应商生成质量验收。默认完成后自动清理独立 schema/附件/cookie/模拟服务。`--browser` 在 4323 端口保留一个待确认的 Agent 与 Skill 组合供浏览器验收，结束发送 SIGINT/SIGTERM 清理；此模式报告标注 `preparedForBrowser`，不宣称发布验证完成。
   `--collaboration` 覆盖任务需求记录、Skill 保留草稿、Agent 继续优化、重复选择幂等、旧确认失效、真人重新准备确认以及同一实体发布；23 次确定性请求，报告 `.local/conversational-authoring-collaboration.json`。可与 `--browser` 组合查看带需求摘要的评审卡。
@@ -91,3 +100,25 @@ node scripts/acceptance/ocr-local.mjs --execute --report .local/ocr-local.json
 
 - `node scripts/acceptance/highlights-browser.mjs`：构建服务端后，在 4325 启动 Highlights 浏览器验收环境，代理工作区的 5173。仅使用 `.local/test-database.yaml` 的临时 schema、临时附件和专用 cookie；打印临时账号与会话/项目/个人入口。使用确定性分析器，SIGINT/SIGTERM 清理。
 - `node scripts/acceptance/highlights-browser.mjs --real-model deepseek/deepseek-flash`：在相同隔离环境中使用正式 Highlights 分析器和真实模型。只读解析日常模型目录中的已授权、无供应商额度上限的共享模型，最多 4 次调用、每次 4096 输出 token、60 秒超时，可能产生供应商费用；不写日常数据或用量账本。断言决策、观点及持久任务完成，结果存于 `.local/highlights-real-model.json`，自动清理。该合成样例验证调用链，不代表发现质量评估集。
+
+交心目的性开场与 GenUI 闭环：
+
+```sh
+node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --discovery
+```
+
+此模式用真实模型生成首次与隔天问候，通过 surface action 提交回答，并检查现有 Markdown 写入、闲聊/跳过不写入和同日去重。测试仅操作独立临时 schema。样式验收可用 `--discovery-browser` 回放该次报告的问题与选项；此浏览器模式不属于真实模型验证，退出时同样清理隔离数据。
+
+交心工作场景多轮与跨会话闭环：
+
+```sh
+node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --work
+```
+
+真实模型生成工作选项，经 surface action 选择后继续谈具体事项、卡点与时间约束，再实际生成新建/已有会话推荐，将返回的摘要提交到普通会话继续执行。另开无摘要会话验证模型实际选择保存的长期背景被最新 Markdown 注入并用于建议。临时任务细节通过会话摘要传递，不要求全部写入个人记忆。检查推荐不会自动发消息、不会连续生成问卷。最多 60 次供应商调用，每次 8192 输出 token、240 秒上限；更高输出预算供推理与编码后的会话链接使用。供应商失败即停止，不伪造成功。报告为 `.local/personal-companion-work-real.json`，所有业务写入在独立临时 schema，结束清理。
+
+若已经完成已有会话推荐但后续因传输中断，可追加 `--resume-work` 分段复测最后两步：从上述真实报告读取原始工具摘要和模型写出的 Markdown，在新隔离环境通过正常记忆 API 恢复该合成样本，再真实生成普通会话续接与无摘要新会话回复。结果单独保存为 `.local/personal-companion-work-resume-real.json`，不将分段复测冒充为单次不中断的全程成功。下游主动取消连接不判作代理全局失败，仍由运行终态与预算判定。
+
+### GenUI 共享控件样式
+
+`node scripts/acceptance/genui-controls-browser.mjs` 在专用测试库临时 schema 中创建通用 A2UI（普通/主要/文字按钮、多选、标签、嵌套卡片、弹窗）、传统表单及问答/审批样例。使用脚本打印的地址与临时账号，分别验收电脑、390px 与 320px 手机布局，检查选中、禁用、焦点与长文案换行。原生媒体播放器保留浏览器控件。此脚本不配置真实模型，动作执行依赖对应服务，不用于验证模型或业务执行结果；浏览器只操作本地选项、切换、弹窗和草稿。SIGINT/SIGTERM 结束时清理 schema 与附件目录。

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useMatches, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@tlaic/shared/auth';
-import { authApi, selfModelsApi } from '@tlaic/shared/api';
+import { selfModelsApi } from '@tlaic/shared/api';
 import { setupStorageKey } from './modelSetup';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 export { ModelSetupWizard } from './ModelConnectionForm';
@@ -50,7 +50,6 @@ export default function ModelSetupGuide() {
 
 export function SetupGate({
   storageKey,
-  tenantId,
   explicit,
   onCloseExplicit
 }: {
@@ -69,19 +68,9 @@ export function SetupGate({
     enabled,
     retry: false
   });
-  const contexts = useQuery({
-    queryKey: ['modelSetup', storageKey, 'contexts'],
-    queryFn: authApi.workContexts,
-    enabled,
-    retry: false
-  });
-  const personal = contexts.data?.contexts.some(
-    (context) =>
-      context.tenantId === tenantId && context.kind === 'personal' && context.state === 'active'
-  );
   useEffect(() => {
-    if (enabled && personal && models.isSuccess && models.data.data.length === 0) setStarted(true);
-  }, [enabled, personal, models.isSuccess, models.data]);
+    if (enabled && models.isSuccess && models.data.data.length === 0) setStarted(true);
+  }, [enabled, models.isSuccess, models.data]);
   const close = () => {
     try {
       localStorage.setItem(storageKey, 'dismissed');

@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { z } from 'zod';
 import { newEntityId } from '@keeco/ids';
 import { runSubmitSchema, type ToolApprovalMode } from '@keeco/contracts';
-import { AgentPlatformError, type AgentLifecycleService } from '@keeco/agent-platform';
+import { AgentPlatformError, isGraphAgentSpec, type AgentLifecycleService } from '@keeco/agent-platform';
 import {
   AgentRunService,
   isBindingIntact,
@@ -24,7 +24,7 @@ import {
 export const automationApprovalMode = (
   permission: TaskDefinition['permission']
 ): ToolApprovalMode =>
-  ({ request_approval: 'always_ask', auto_approve: 'on_demand', full_access: 'full_access' })[
+  ({ request_approval: 'always_ask', auto_approve: 'on_demand', full_access: 'full_access', scoped_research: 'full_access' })[
     permission
   ] as ToolApprovalMode;
 
@@ -72,6 +72,7 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       pool: Pool;
       ledger: RunStore;
       runs: AgentRunService;
+      graphRuns?: AgentRunService | null;
       resolver: SubmissionResolver;
       lifecycle: AgentLifecycleService;
       workspaceId: string;
@@ -111,7 +112,8 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     try {
       installed = await this.options.lifecycle.resolveInstalledConfig({
         tenantId: principal.tenantId,
-        agentId: work.input.agentId
+        agentId: work.input.agentId,
+        allowGraph: true
       });
     } catch (error) {
       if (error instanceof AgentPlatformError) throw new AutomationAdmissionRefused(error.code);
@@ -120,7 +122,8 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     const system = installed.canonicalSpec.instructions.system.trim();
     const parsed = runSubmitSchema.safeParse({
       idempotencyKey: keyOf(work),
-      prompt: system ? `${system}\n\n${work.input.prompt}` : work.input.prompt,
+      // Graph nodes already receive their published system instructions.
+      prompt: system && !isGraphAgentSpec(installed.canonicalSpec) ? `${system}\n\n${work.input.prompt}` : work.input.prompt,
       approvalMode: automationApprovalMode(work.input.permission),
       // B08: a task-declared budget rides the submission itself — the ledger
       // merges it over its default and the idempotency digest freezes it.
@@ -143,6 +146,14 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
       throw new AutomationAdmissionRefused(result.reason);
     }
     const { binding } = result;
+    if (work.input.permission === 'scoped_research') {
+      const spec = installed.canonicalSpec;
+      if (!work.input.researchConsent || !isGraphAgentSpec(spec) ||
+          digest(spec.research) !== digest(work.input.researchConsent) ||
+          spec.executionRequirements.sandbox || spec.pluginBindings.length || spec.workflowId ||
+          binding.tools.some(tool => !['research.fetch', 'report.html'].includes(tool.capability)))
+        throw new AutomationAdmissionRefused('automation_research_scope_changed');
+    }
     // The instruction read and authority resolution must refer to one publication.
     if (
       binding.agent?.revisionDigest !== installed.revision.revisionDigest ||
@@ -266,7 +277,9 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     const durableWork = { ...work, prepared: value };
     const existing = await this.find(durableWork);
     if (existing) return existing;
-    const result = await this.options.runs.submit(prepared.submission, {
+    const executor = prepared.binding.graph ? this.options.graphRuns : this.options.runs;
+    if (!executor) throw new Error('Automation graph executor unavailable; leave work recoverable');
+    const result = await executor.submit(prepared.submission, {
       principal: prepared.binding.principal,
       approvalMode: prepared.submission.approvalMode!,
       agent: prepared.binding.agent!,
@@ -329,7 +342,10 @@ export class NativeAutomationExecution implements AutomationExecutionPort {
     );
     const nativeRunId = execution.rows[0]?.native_run_id ?? null;
     if (execution.rowCount !== 1 || !nativeRunId) return 'missing';
-    const result = await this.options.runs.cancel(nativeRunId);
+    const native = await this.options.ledger.getRun(nativeRunId);
+    const executor = native?.binding?.graph ? this.options.graphRuns : this.options.runs;
+    if (!executor) throw new Error('Automation graph executor unavailable');
+    const result = await executor.cancel(nativeRunId);
     if (result.outcome === 'rejected') {
       // run-missing → nothing to cancel; terminal → already finished. A
       // version conflict cannot occur without expectedVersion; if one ever

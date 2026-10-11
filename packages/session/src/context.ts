@@ -1,3 +1,4 @@
+import { isCompanionGreetingActor } from './companion-greeting.js';
 /**
  * US06 context snapshots: what one Run's model request is ALLOWED to see and
  * actually PAID for, derived from authorized Product Session facts (contract
@@ -267,6 +268,7 @@ export class SessionContextService {
     // only when a run demonstrably adopted them — claim evidence, not intent.
     const visibleInputs = inputs.filter(
       (input) =>
+        !isCompanionGreetingActor({ type: input.actorType, authorityCeiling: input.authorityCeiling }) &&
         input.inputSeq >= position.historyFromInputSeq &&
         (options.throughEventSeq === undefined || itemSeq.has(`input:${input.id}`)) &&
         (options.beforeInputSeq === undefined ||

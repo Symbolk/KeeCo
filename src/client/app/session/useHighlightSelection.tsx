@@ -1,11 +1,11 @@
 /**
  * Text-selection marking (design §6): selecting text inside one message
- * shows a floating 加入拾萃 action; nothing is written until the user
+ * shows a floating 添加到收藏夹 action; nothing is written until the user
  * clicks it. A selection spanning messages is not offered — the server
  * would refuse the quote anyway.
  */
 import { type JSX, useCallback, useEffect, useState } from 'react';
-import { Highlighter } from 'lucide-react';
+import { Bookmark } from 'lucide-react';
 
 interface SelectionTarget {
   itemId: string;
@@ -86,7 +86,7 @@ export function useHighlightSelection(
       className="sess-hl-selection"
       style={{ left: target.x, top: target.y, transform: 'translateX(-50%)' }}
       role="toolbar"
-      aria-label="加入拾萃"
+      aria-label="添加到收藏夹"
     >
       <button
         type="button"
@@ -96,8 +96,8 @@ export function useHighlightSelection(
           setTarget(null);
         }}
       >
-        <Highlighter size={13} aria-hidden />
-        加入拾萃
+        <Bookmark size={13} aria-hidden />
+        添加到收藏夹
       </button>
     </div>
   );

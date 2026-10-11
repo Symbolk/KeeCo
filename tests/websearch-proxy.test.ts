@@ -61,6 +61,22 @@ it('lets the configured proxy resolve public hostnames instead of rejecting loca
   await response.revalidate();
 });
 
+it('consumes the complete proxy response before closing its one-use connection', async () => {
+  const { transport, proxy } = await fixture();
+  proxy.removeAllListeners('request');
+  proxy.on('request', (req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' });
+    res.write('first chunk;');
+    setTimeout(() => {
+      if (req.headers.connection === 'close') res.destroy();
+      else res.end('last chunk');
+    }, 10);
+  });
+  const response = await transport.request(request('http://public.example/stream'));
+  expect(response.body.toString()).toBe('first chunk;last chunk');
+  expect(response.truncated).toBe(false);
+});
+
 it('keeps private literals, metadata and public deny rules blocked before the proxy', async () => {
   const { transport, seen } = await fixture();
   for (const url of ['http://127.0.0.1/', 'http://169.254.169.254/', 'http://198.18.1.5/'])

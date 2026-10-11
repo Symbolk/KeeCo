@@ -10,6 +10,8 @@ export type {
 export type { UsageStore } from './port.js';
 export { InMemoryUsageStore, summarize } from './memory.js';
 export { PgUsageStore } from './pg.js';
+export { MonthlyBudgetService, MonthlyBudgetError, billingPeriod } from './monthly-budget.js';
+export { decimalToPicos, formatPicos, picosToMicros } from './money.js';
 export { computeCostMicros, formatMicros, parsePriceToNanos } from './pricing.js';
 export { UsageMeter } from './service.js';
 export type { UsagePricingResolver, UsageRecordOutcome, UsageRecorder } from './service.js';

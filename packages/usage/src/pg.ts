@@ -3,6 +3,8 @@ import { PgNonModelUsageLedger } from './nonmodel-pg.js';
 import type { UsageStore } from './port.js';
 import { summarize } from './memory.js';
 import type { UsageEventInput, UsageEventRecord, UsageRange, UsageTotals } from './types.js';
+import { decimalToPicos, formatPicos } from './money.js';
+import { MonthlyBudgetService, MonthlyBudgetError } from './monthly-budget.js';
 
 interface Row {
   id: string;
@@ -20,6 +22,8 @@ interface Row {
   completion_tokens: number;
   total_tokens: number;
   cost_micros: string | null;
+  cost_decimal: string | null;
+  usage_detail: Record<string, number>;
   currency: string | null;
   created_at: Date;
 }
@@ -38,11 +42,13 @@ function toRecord(row: Row): UsageEventRecord {
     status: row.status,
     errorCode: row.error_code,
     usage: {
+      ...row.usage_detail,
       promptTokens: row.prompt_tokens,
       completionTokens: row.completion_tokens,
       totalTokens: row.total_tokens
     },
     costMicros: row.cost_micros === null ? null : BigInt(row.cost_micros),
+    costDecimal: row.cost_decimal,
     currency: row.currency,
     createdAt: row.created_at.toISOString()
   };
@@ -69,40 +75,114 @@ function rangeClause(range?: UsageRange): { sql: string; params: string[] } {
  * NOTHING — the first committed write wins under any concurrency.
  */
 export class PgUsageStore extends PgNonModelUsageLedger implements UsageStore {
+  readonly monthlyBudget: MonthlyBudgetService;
   constructor(private readonly pool: Pool) {
     super(pool);
+    this.monthlyBudget = new MonthlyBudgetService(pool);
   }
 
   async record(input: UsageEventInput): Promise<{ outcome: 'recorded' | 'duplicate' }> {
-    const result = await this.pool.query(
-      `INSERT INTO usage_events (id, tenant_id, request_id, subject_user_id,
+    const amount =
+      input.costDecimal != null
+        ? decimalToPicos(input.costDecimal)
+        : input.costMicros != null
+          ? input.costMicros * 1_000_000n
+          : null;
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('monthly-budget'),hashtext($1))", [
+        input.tenantId
+      ]);
+      const reservation = (
+        await client.query(
+          'SELECT id FROM monthly_quota_reservations WHERE tenant_id=$1 AND request_id=$2',
+          [input.tenantId, input.requestId]
+        )
+      ).rows[0];
+      if (reservation) {
+        const previous = (
+          await client.query<Row>(
+            'SELECT * FROM usage_events WHERE tenant_id=$1 AND request_id=$2 FOR UPDATE',
+            [input.tenantId, input.requestId]
+          )
+        ).rows[0];
+        if (previous) {
+          const sameIdentity =
+            previous.subject_user_id === (input.subjectUserId ?? null) &&
+            previous.model_catalog_id === (input.modelCatalogId ?? null) &&
+            previous.model_id === input.modelId &&
+            previous.route_id === (input.routeId ?? null) &&
+            previous.provider_id === (input.providerId ?? null) &&
+            previous.protocol === input.protocol;
+          if (!sameIdentity) throw new MonthlyBudgetError('billing_receipt_identity_conflict', 409);
+          if (previous.cost_decimal !== null) {
+            if (
+              amount !== null &&
+              (decimalToPicos(previous.cost_decimal) !== amount ||
+                previous.currency !== input.currency ||
+                previous.total_tokens !== input.usage.totalTokens ||
+                previous.prompt_tokens !== input.usage.promptTokens ||
+                previous.completion_tokens !== input.usage.completionTokens)
+            )
+              throw new MonthlyBudgetError('billing_receipt_conflict', 409);
+            await client.query('COMMIT');
+            return { outcome: 'duplicate' };
+          }
+        }
+      }
+      const result = await client.query(
+        `INSERT INTO usage_events (id, tenant_id, request_id, subject_user_id,
          model_catalog_id, model_id, route_id, provider_id, protocol, status,
          error_code, prompt_tokens, completion_tokens, total_tokens,
-         cost_micros, currency)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
-       ON CONFLICT (tenant_id, request_id) DO NOTHING`,
-      [
-        input.id,
-        input.tenantId,
-        input.requestId,
-        input.subjectUserId ?? null,
-        input.modelCatalogId ?? null,
-        input.modelId,
-        input.routeId ?? null,
-        input.providerId ?? null,
-        input.protocol,
-        input.status,
-        input.errorCode ?? null,
-        input.usage.promptTokens,
-        input.usage.completionTokens,
-        input.usage.totalTokens,
-        input.costMicros === null || input.costMicros === undefined
-          ? null
-          : input.costMicros.toString(),
-        input.currency ?? null
-      ]
-    );
-    return { outcome: result.rowCount === 1 ? 'recorded' : 'duplicate' };
+         cost_micros, currency, cost_decimal, usage_detail)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+       ON CONFLICT (tenant_id, request_id) DO UPDATE SET
+         status=EXCLUDED.status,error_code=EXCLUDED.error_code,prompt_tokens=EXCLUDED.prompt_tokens,
+         completion_tokens=EXCLUDED.completion_tokens,total_tokens=EXCLUDED.total_tokens,
+         cost_micros=EXCLUDED.cost_micros,currency=EXCLUDED.currency,
+         cost_decimal=EXCLUDED.cost_decimal,usage_detail=EXCLUDED.usage_detail
+       WHERE $19::boolean AND usage_events.cost_decimal IS NULL AND EXCLUDED.cost_decimal IS NOT NULL`,
+        [
+          input.id,
+          input.tenantId,
+          input.requestId,
+          input.subjectUserId ?? null,
+          input.modelCatalogId ?? null,
+          input.modelId,
+          input.routeId ?? null,
+          input.providerId ?? null,
+          input.protocol,
+          input.status,
+          input.errorCode ?? null,
+          input.usage.promptTokens,
+          input.usage.completionTokens,
+          input.usage.totalTokens,
+          input.costMicros === null || input.costMicros === undefined
+            ? null
+            : input.costMicros.toString(),
+          input.currency ?? null,
+          amount === null ? null : formatPicos(amount),
+          JSON.stringify(input.usage),
+          Boolean(reservation)
+        ]
+      );
+      await this.monthlyBudget.settleReceiptInTransaction(client, {
+        tenantId: input.tenantId,
+        requestId: input.requestId,
+        userId: input.subjectUserId ?? null,
+        currency: input.currency ?? null,
+        tokens: BigInt(input.usage.totalTokens),
+        cost: amount === null ? null : formatPicos(amount)
+      });
+      await client.query('COMMIT');
+      return { outcome: result.rowCount === 1 ? 'recorded' : 'duplicate' };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => {});
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async list(tenantId: string, range?: UsageRange): Promise<UsageEventRecord[]> {

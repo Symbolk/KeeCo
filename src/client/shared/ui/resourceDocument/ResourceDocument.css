@@ -1,8 +1,36 @@
 /* Integration only. Typography and code-block presentation are upstream.generated.css. */
 .resource-document {
   min-width: 0;
+  container: resource-document / inline-size;
   --ifm-background-color: transparent;
   overflow-wrap: anywhere;
+}
+.resource-document-layout {
+  min-width: 0;
+}
+.resource-document-toc-desktop {
+  display: none;
+}
+.resource-document .resource-document-toc-nested {
+  padding-left: 16px;
+}
+@container resource-document (min-width: 800px) {
+  .resource-document-layout.has-toc {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 200px;
+    gap: 32px;
+    align-items: start;
+  }
+  .resource-document-toc-mobile {
+    display: none;
+  }
+  .resource-document-toc-desktop {
+    display: block;
+    position: sticky;
+    top: 24px;
+    max-height: calc(100vh - 80px);
+    overflow: auto;
+  }
 }
 .resource-document .markdown {
   min-width: 0;

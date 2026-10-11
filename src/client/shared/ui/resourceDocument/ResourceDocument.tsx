@@ -71,7 +71,7 @@ export const ResourceDocument = memo(function ResourceDocument({
   // React's instance id is only a DOM anchor namespace, never a persisted entity id.
   const instance = useId().replace(/:/g, '');
   const article = useRef<HTMLDivElement>(null);
-  const [toc, setToc] = useState<Array<{ id: string; text: string }>>([]);
+  const [toc, setToc] = useState<Array<{ id: string; text: string; depth: number }>>([]);
   const plugins = useMemo(
     () => [remarkGfm, headingPlugin(instance, documentTitle)],
     [instance, documentTitle]
@@ -130,10 +130,31 @@ export const ResourceDocument = memo(function ResourceDocument({
           '.markdown h1, .markdown h2, .markdown h3'
         ) ?? []
       )
-        .map((heading) => ({ id: heading.id, text: heading.textContent ?? '' }))
+        .map((heading, index) => {
+          if (!heading.id) {
+            heading.id = `${instance}-section-${index}`;
+            heading.dataset.documentAnchor = `section-${index}`;
+          }
+          return {
+            id: heading.id,
+            text: heading.textContent ?? '',
+            depth: Number(heading.tagName.slice(1))
+          };
+        })
         .filter((item) => item.id)
     );
-  }, [markdown, documentTitle]);
+  }, [markdown, documentTitle, children, instance]);
+  const contents = (
+    <ul className="table-of-contents table-of-contents__left-border">
+      {toc.map(({ id, text, depth }) => (
+        <li key={id} className={depth === 3 ? 'resource-document-toc-nested' : undefined}>
+          <a className="table-of-contents__link" href={`#${id}`}>
+            {text}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <div
       className={`resource-document ${className}`}
@@ -159,25 +180,22 @@ export const ResourceDocument = memo(function ResourceDocument({
         }
       }}
     >
-      {toc.length >= 3 && (
-        <details className="resource-document-toc">
-          <summary>本页内容</summary>
-          <nav aria-label="本页内容">
-            <ul className="table-of-contents table-of-contents__left-border">
-              {toc.map(({ id, text }) => (
-                <li key={id}>
-                  <a className="table-of-contents__link" href={`#${id}`}>
-                    {text}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </nav>
-        </details>
-      )}
-      <div className="markdown">
-        {body}
-        {children}
+      <div className={`resource-document-layout${toc.length >= 2 ? ' has-toc' : ''}`}>
+        {toc.length >= 2 && (
+          <details className="resource-document-toc resource-document-toc-mobile">
+            <summary>本页内容</summary>
+            <nav aria-label="本页内容">{contents}</nav>
+          </details>
+        )}
+        <div className="markdown">
+          {body}
+          {children}
+        </div>
+        {toc.length >= 2 && (
+          <aside className="resource-document-toc-desktop">
+            <nav aria-label="本页内容">{contents}</nav>
+          </aside>
+        )}
       </div>
     </div>
   );

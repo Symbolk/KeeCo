@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
-import { Button, Tag } from 'antd';
+import { Button, Tag, Tabs, type TabsProps } from 'antd';
 import { ArrowLeft } from 'lucide-react';
-import { MarketDetailMetadata } from './MarketDetailMetadata';
 import './MarketSkillDetailPage.css';
 
 export function MarketDetailLayout({
@@ -14,6 +13,7 @@ export function MarketDetailLayout({
   backLabel = '返回目录',
   actions,
   facts,
+  tabs,
   children
 }: {
   name: string;
@@ -25,7 +25,8 @@ export function MarketDetailLayout({
   backLabel?: string;
   actions?: ReactNode;
   facts: Array<{ label: string; value: ReactNode }>;
-  children: ReactNode;
+  tabs: TabsProps;
+  children?: ReactNode;
 }) {
   return (
     <div className="market-skill-detail">
@@ -66,27 +67,32 @@ export function MarketDetailLayout({
           </Button>
         )}
       </section>
+      {actions && <div className="market-detail-actions">{actions}</div>}
       <div className="market-skill-detail-layout">
         <section className="market-skill-product-content is-skill" aria-label={`${name}详情`}>
           {children}
+          <Tabs
+            {...tabs}
+            className="market-skill-product-tabs"
+            items={[
+              ...(tabs.items ?? []),
+              {
+                key: 'information',
+                label: '信息',
+                children: (
+                  <dl className="market-detail-facts" aria-label="资源信息">
+                    {facts.map(({ label, value }) => (
+                      <div key={label}>
+                        <dt>{label}</dt>
+                        <dd>{value ?? '未提供'}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                )
+              }
+            ]}
+          />
         </section>
-        <aside className="market-skill-sidebar" aria-label="使用与来源">
-          {actions && (
-            <section className="market-skill-acquire">
-              <div className="market-skill-hero-actions">{actions}</div>
-            </section>
-          )}
-          <MarketDetailMetadata>
-            <dl className="market-skill-sidebar-facts">
-              {facts.map(({ label, value }) => (
-                <div key={label}>
-                  <dt>{label}</dt>
-                  <dd>{value ?? '未提供'}</dd>
-                </div>
-              ))}
-            </dl>
-          </MarketDetailMetadata>
-        </aside>
       </div>
     </div>
   );

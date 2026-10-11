@@ -28,10 +28,7 @@
 }
 
 .market-skill-detail-layout {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 288px;
-  gap: 40px;
-  align-items: start;
+  min-width: 0;
   padding-top: 8px;
 }
 
@@ -50,13 +47,6 @@
   border-radius: 5px;
   color: var(--app-muted, #64748b);
   font-size: 12px;
-}
-
-.market-skill-sidebar {
-  position: sticky;
-  top: 20px;
-  min-width: 0;
-  margin-top: 20px;
 }
 
 .market-skill-acquire {
@@ -82,35 +72,43 @@
   font-size: 12px;
 }
 
-.market-skill-sidebar-facts {
-  display: grid;
-  gap: 15px;
-  padding-top: 22px;
-  margin: 24px 0 0;
-  border-top: 1px solid var(--app-border, #e2e8f0);
-  font-size: 12px;
+.market-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 16px;
 }
-
-.market-skill-sidebar-facts:first-child {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
+.market-detail-actions .market-skill-acquire {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
 }
-
-.market-skill-sidebar-facts > div {
+.market-detail-facts {
+  max-width: 760px;
   display: grid;
-  grid-template-columns: 65px minmax(0, 1fr);
-  gap: 10px;
+  margin: 0;
+  font-size: 14px;
+}
+.market-detail-facts > div {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr);
+  gap: 20px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
   line-height: 1.65;
 }
-
-.market-skill-sidebar-facts dt {
+.market-detail-facts dt {
   color: var(--app-muted, #64748b);
 }
-.market-skill-sidebar-facts dd {
+.market-detail-facts dd {
   margin: 0;
   overflow-wrap: anywhere;
   color: var(--app-text, #334155);
+}
+.market-detail-information {
+  max-width: 760px;
 }
 
 .market-skill-source-link {
@@ -184,31 +182,6 @@
 .market-skill-usage li {
   padding-left: 5px;
   margin: 12px 0;
-}
-
-@media (max-width: 1050px) {
-  .market-skill-detail-layout {
-    gap: 24px;
-    grid-template-columns: minmax(0, 1fr) 256px;
-  }
-}
-
-@media (max-width: 800px) {
-  .market-skill-detail-layout {
-    display: flex;
-    flex-direction: column;
-  }
-  .market-skill-detail-layout > * {
-    width: 100%;
-  }
-  .market-skill-sidebar {
-    position: static;
-    order: -1;
-    margin: 16px 0 0;
-  }
-  .market-skill-sidebar-facts {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
 }
 
 .market-skill-hero {
@@ -691,62 +664,10 @@
   }
 }
 
-.market-detail-metadata {
-  margin-top: 24px;
-  padding-top: 22px;
-  border-top: 1px solid var(--app-border, #e2e8f0);
-}
-.market-detail-metadata:first-child {
-  margin-top: 0;
-  padding-top: 0;
-  border-top: 0;
-}
-.market-detail-metadata-toggle {
-  display: none;
-}
 @media (max-width: 560px) {
-  .market-skill-detail-layout {
+  .market-detail-facts > div {
+    grid-template-columns: 90px minmax(0, 1fr);
     gap: 12px;
-  }
-  .market-skill-sidebar {
-    margin-top: 0;
-  }
-  .market-detail-metadata {
-    margin-top: 8px;
-    padding-top: 0;
-    border-top: 0;
-  }
-  .market-detail-metadata-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    width: 100%;
-    min-height: 44px;
-    padding: 8px 0;
-    border: 0;
-    background: transparent;
-    color: var(--app-muted, #64748b);
-    font: inherit;
-    font-size: 13px;
-    cursor: pointer;
-  }
-  .market-detail-metadata-toggle:focus-visible {
-    outline: 2px solid var(--app-primary, #7c3aed);
-    outline-offset: 2px;
-  }
-  .market-detail-metadata.is-expanded .market-detail-metadata-toggle svg {
-    transform: rotate(180deg);
-  }
-  .market-detail-metadata-content {
-    display: none;
-  }
-  .market-detail-metadata.is-expanded .market-detail-metadata-content {
-    display: block;
-    padding: 8px 0 16px;
-  }
-  .market-skill-sidebar-facts {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 10px;
   }
   .market-skill-file-markdown {
     padding: 20px 12px 32px;
@@ -755,6 +676,7 @@
     padding: 16px 12px 32px;
   }
   .market-skill-hero-back.ant-btn,
+  .market-detail-actions .ant-btn,
   .market-skill-acquire .ant-btn {
     min-height: 44px;
   }

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Button, Tabs } from 'antd';
+import { Button } from 'antd';
 import { BookOpen } from 'lucide-react';
 import { MarketDetailLayout } from '../../../src/client/app/pages/MarketDetailLayout';
 import { PluginDocumentation } from '../../../src/client/app/pages/PluginDocumentation';
@@ -70,10 +70,8 @@ function Fixture() {
             { label: '版本', value: '2026.10.11-long-version-description' },
             { label: '更新时间', value: '2026-10-11 12:00:00' }
           ]}
-        >
-          <Tabs
-            className="market-skill-product-tabs"
-            items={[
+          tabs={{
+            items: [
               {
                 key: 'overview',
                 label: '介绍',
@@ -100,9 +98,9 @@ function Fixture() {
                   </ResourceFileBrowser>
                 )
               }
-            ]}
-          />
-        </MarketDetailLayout>
+            ]
+          }}
+        />
       </main>
     </>
   );

@@ -1,4 +1,4 @@
-import { Button, Tabs } from 'antd';
+import { Button } from 'antd';
 import { Bot } from 'lucide-react';
 import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -88,10 +88,8 @@ export default function MarketAgentDetailPage() {
                     )}
                   </>
                 }
-              >
-                <Tabs
-                  className="market-skill-product-tabs"
-                  items={[
+                tabs={{
+                  items: [
                     {
                       key: 'overview',
                       label: '介绍',
@@ -134,9 +132,9 @@ export default function MarketAgentDetailPage() {
                         </ResourceDocument>
                       )
                     }
-                  ]}
-                />
-              </MarketDetailLayout>
+                  ]
+                }}
+              />
             );
           }}
         </QueryState>

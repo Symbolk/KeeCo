@@ -19,7 +19,6 @@ import {
   Space,
   Spin,
   Tag,
-  Tabs,
   Tooltip,
   Typography,
   type FormInstance
@@ -926,10 +925,8 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
                     模型文档
                   </Button>
                 }
-              >
-                <Tabs
-                  className="market-skill-product-tabs"
-                  items={[
+                tabs={{
+                  items: [
                     {
                       key: 'overview',
                       label: '介绍',
@@ -986,9 +983,9 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
                         </div>
                       )
                     }
-                  ]}
-                />
-              </MarketDetailLayout>
+                  ]
+                }}
+              />
             )}
           </QueryState>
         </div>

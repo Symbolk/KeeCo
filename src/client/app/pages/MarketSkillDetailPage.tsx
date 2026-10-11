@@ -22,7 +22,6 @@ import { marketPathForTab } from './marketRoutes';
 import { parseSkillCatalog, type SkillCatalogDetail } from './skillCatalog';
 import './MarketSkillDetailPage.css';
 import { skillLaunchNavigationState } from '../skillLaunchNavigation';
-import { MarketDetailMetadata } from './MarketDetailMetadata';
 
 export default function MarketSkillDetailPage() {
   const navigate = useNavigate();
@@ -105,6 +104,7 @@ export default function MarketSkillDetailPage() {
                   onBack={() => navigate(marketPathForTab('skills'), { replace: true })}
                 />
 
+                <SkillAcquire skill={item} />
                 <div className="market-skill-detail-layout">
                   <section
                     className="market-skill-product-content is-skill"
@@ -169,11 +169,21 @@ export default function MarketSkillDetailPage() {
                               }}
                             />
                           )
+                        },
+                        {
+                          key: 'information',
+                          label: '信息',
+                          children: (
+                            <SkillInformation
+                              skill={item}
+                              catalog={catalog}
+                              fileCount={files.length}
+                            />
+                          )
                         }
                       ]}
                     />
                   </section>
-                  <SkillSidebar skill={item} catalog={catalog} fileCount={files.length} />
                 </div>
               </div>
             )}
@@ -239,29 +249,19 @@ function SkillHero({
   );
 }
 
-function SkillSidebar({
-  skill,
-  catalog,
-  fileCount
-}: {
-  skill: TenantSkillView;
-  catalog: SkillCatalogDetail | null;
-  fileCount: number;
-}) {
+function SkillAcquire({ skill }: { skill: TenantSkillView }) {
   const navigate = useNavigate();
   const recordDiscovery = useRecordSkillDiscovery();
   const status = marketProductStatus(skill);
-  const version = skill.latestRevisionNumber > 0 ? `v${skill.latestRevisionNumber}` : '尚未发布';
   const canUse =
     status.tone === 'ready' &&
     skill.latestRevisionStatus === 'ready' &&
     Boolean(skill.latestRevisionId);
   return (
-    <aside className="market-skill-sidebar" aria-label="技能使用与来源">
+    <div className="market-detail-actions" aria-label="技能操作">
       <section className="market-skill-acquire">
         <Button
           type="primary"
-          block
           disabled={!canUse}
           onClick={() => {
             if (!canUse || !skill.latestRevisionId) return;
@@ -284,52 +284,66 @@ function SkillSidebar({
         {status.tone !== 'ready' ? (
           <p role="status">当前技能{status.label}，可以先查看说明与文件。</p>
         ) : null}
-        <MarketDetailMetadata>
-          <dl className="market-skill-sidebar-facts" aria-label="产品信息">
-            {catalog?.author ? (
-              <div>
-                <dt>作者</dt>
-                <dd>{catalog.author}</dd>
-              </div>
-            ) : null}
-            <div>
-              <dt>平台版本</dt>
-              <dd>{version}</dd>
-            </div>
-            {catalog?.version ? (
-              <div>
-                <dt>来源版本</dt>
-                <dd>v{catalog.version}</dd>
-              </div>
-            ) : null}
-            <div>
-              <dt>技能文件</dt>
-              <dd>{fileCount} 份</dd>
-            </div>
-            <div>
-              <dt>更新时间</dt>
-              <dd>{formatFullDateTime(skill.updatedAt)}</dd>
-            </div>
-            {catalog?.checkedAt ? (
-              <div>
-                <dt>来源核对</dt>
-                <dd>{catalog.checkedAt}</dd>
-              </div>
-            ) : null}
-          </dl>
-          {catalog?.sourceUrl ? (
-            <a
-              className="market-skill-source-link"
-              href={catalog.sourceUrl}
-              target="_blank"
-              rel="noreferrer"
-            >
-              查看 {catalog.sourceName || '原始来源'} <ArrowUpRight size={14} aria-hidden />
-            </a>
-          ) : null}
-        </MarketDetailMetadata>
       </section>
-    </aside>
+    </div>
+  );
+}
+
+function SkillInformation({
+  skill,
+  catalog,
+  fileCount
+}: {
+  skill: TenantSkillView;
+  catalog: SkillCatalogDetail | null;
+  fileCount: number;
+}) {
+  const version = skill.latestRevisionNumber > 0 ? `v${skill.latestRevisionNumber}` : '尚未发布';
+  return (
+    <section className="market-detail-information">
+      <dl className="market-detail-facts" aria-label="产品信息">
+        {catalog?.author ? (
+          <div>
+            <dt>作者</dt>
+            <dd>{catalog.author}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>平台版本</dt>
+          <dd>{version}</dd>
+        </div>
+        {catalog?.version ? (
+          <div>
+            <dt>来源版本</dt>
+            <dd>v{catalog.version}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt>技能文件</dt>
+          <dd>{fileCount} 份</dd>
+        </div>
+        <div>
+          <dt>更新时间</dt>
+          <dd>{formatFullDateTime(skill.updatedAt)}</dd>
+        </div>
+        {catalog?.checkedAt ? (
+          <div>
+            <dt>来源核对</dt>
+            <dd>{catalog.checkedAt}</dd>
+          </div>
+        ) : null}
+      </dl>
+      {catalog?.sourceUrl ? (
+        <a
+          className="market-skill-source-link"
+          href={catalog.sourceUrl}
+          target="_blank"
+          rel="noreferrer"
+        >
+          查看 {catalog.sourceName || '原始来源'} <ArrowUpRight size={14} aria-hidden />
+        </a>
+      ) : null}
+    </section>
   );
 }
 

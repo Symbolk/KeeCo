@@ -1,6 +1,6 @@
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { CopyOutlined } from '@ant-design/icons';
-import { App, Button, Tabs } from 'antd';
+import { App, Button } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { offerDetailToDisplay } from '@tlaic/shared/pluginMarket';
 import type { PluginDisplayDocument } from '@tlaic/shared/pluginMarket';
@@ -189,6 +189,38 @@ function MarketPluginDetailContent() {
                         }
                       : undefined
                   }
+                  tabs={{
+                    activeKey: tab,
+                    onChange: setTab,
+                    items: [
+                      {
+                        key: 'overview',
+                        label: '介绍',
+                        children: <OverviewPane detail={detail} />
+                      },
+                      {
+                        key: 'dependencies',
+                        label: (
+                          <span className="market-plugin-tab-label">
+                            依赖
+                            <span aria-hidden>{detail.offer.dependencies.length}</span>
+                          </span>
+                        ),
+                        children: (
+                          <DependenciesPane
+                            dependencies={detail.offer.dependencies}
+                            names={Object.fromEntries(
+                              (catalogQuery.data?.items ?? []).map((item) => [
+                                item.latestKnown.offerId,
+                                item.display.name
+                              ])
+                            )}
+                            onOpen={(reference) => navigate(marketPluginHref(reference.offerId))}
+                          />
+                        )
+                      }
+                    ]
+                  }}
                 >
                   {acceptance ? (
                     <RemoteBindForm
@@ -197,44 +229,6 @@ function MarketPluginDetailContent() {
                     />
                   ) : null}
                   <PluginActions detail={detail} />
-                  <section
-                    className="market-plugin-product-content is-plugin"
-                    aria-label="插件产品详情"
-                  >
-                    <Tabs
-                      className="market-skill-product-tabs"
-                      activeKey={tab}
-                      onChange={setTab}
-                      items={[
-                        {
-                          key: 'overview',
-                          label: '介绍',
-                          children: <OverviewPane detail={detail} />
-                        },
-                        {
-                          key: 'dependencies',
-                          label: (
-                            <span className="market-plugin-tab-label">
-                              依赖
-                              <span aria-hidden>{detail.offer.dependencies.length}</span>
-                            </span>
-                          ),
-                          children: (
-                            <DependenciesPane
-                              dependencies={detail.offer.dependencies}
-                              names={Object.fromEntries(
-                                (catalogQuery.data?.items ?? []).map((item) => [
-                                  item.latestKnown.offerId,
-                                  item.display.name
-                                ])
-                              )}
-                              onOpen={(reference) => navigate(marketPluginHref(reference.offerId))}
-                            />
-                          )
-                        }
-                      ]}
-                    />
-                  </section>
                 </MarketPluginDocument>
               </div>
             )}

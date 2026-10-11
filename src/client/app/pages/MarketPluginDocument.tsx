@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Button, Tabs } from 'antd';
+import { Button, type TabsProps } from 'antd';
 import { Plug } from 'lucide-react';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { PluginDocumentation } from './PluginDocumentation';
@@ -49,9 +49,11 @@ export function MarketPluginDocument({
   backLabel,
   onAction,
   children,
-  installationContent
+  installationContent,
+  tabs
 }: ProductDetailProps & {
   installationContent?: ReactNode;
+  tabs?: TabsProps;
   documentationFiles?: PluginDocumentationFile[];
 }) {
   const { product, release, context } = document;
@@ -116,12 +118,9 @@ export function MarketPluginDocument({
             ))
           : undefined
       }
-    >
-      {installationContent}
-      {children || (
-        <Tabs
-          className="market-skill-product-tabs"
-          items={[
+      tabs={
+        tabs ?? {
+          items: [
             {
               key: 'overview',
               label: '介绍',
@@ -141,7 +140,7 @@ export function MarketPluginDocument({
                       <h2>使用方式</h2>
                       <p>
                         {product.distributionSource === 'bundled'
-                          ? '此插件由平台统一提供，无需单独安装。在对应功能中使用，运行状态可在右侧查看。'
+                          ? '此插件由平台统一提供，无需单独安装。在对应功能中使用，运行状态可在“信息”中查看。'
                           : product.delivery === 'remote'
                             ? '安装后配置远程服务地址，并在需要的智能体中启用。'
                             : '安装后在智能体配置中选择此插件。'}
@@ -191,9 +190,12 @@ export function MarketPluginDocument({
                 </ResourceDocument>
               )
             }
-          ]}
-        />
-      )}
+          ]
+        }
+      }
+    >
+      {installationContent}
+      {children}
     </MarketDetailLayout>
   );
 }

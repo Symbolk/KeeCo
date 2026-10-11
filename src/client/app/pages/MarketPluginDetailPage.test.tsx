@@ -212,9 +212,12 @@ describe('MarketPluginDetailPage', () => {
     expect(screen.getByRole('heading', { name: '客户查询' })).toBeTruthy();
     expect(screen.getByRole('region', { name: '客户查询' })).toBeTruthy();
     expect(screen.getByText('协作中查找客户资料。')).toBeTruthy();
-    expect(screen.getByRole('complementary', { name: '使用与来源' })).toBeTruthy();
+    expect(screen.queryByRole('complementary', { name: '使用与来源' })).toBeNull();
+    expect(screen.queryByText('远程服务')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: '信息' }));
     expect(screen.getByText(/Enterprise data/)).toBeTruthy();
     expect(screen.getByText('远程服务')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '介绍' }));
     expect(screen.getByRole('tab', { name: '介绍' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: /依赖/ })).toBeTruthy();
     expect(screen.getByLabelText('插件契约')).toBeTruthy();

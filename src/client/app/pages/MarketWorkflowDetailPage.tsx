@@ -1,4 +1,4 @@
-import { Button, Tabs } from 'antd';
+import { Button } from 'antd';
 import { Workflow as WorkflowIcon } from 'lucide-react';
 import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -55,10 +55,8 @@ export default function MarketWorkflowDetailPage() {
                   value: item.updatedAt ? formatFullDateTime(item.updatedAt) : '未提供'
                 }
               ]}
-            >
-              <Tabs
-                className="market-skill-product-tabs"
-                items={[
+              tabs={{
+                items: [
                   {
                     key: 'overview',
                     label: '介绍',
@@ -95,9 +93,9 @@ export default function MarketWorkflowDetailPage() {
                       </ResourceDocument>
                     )
                   }
-                ]}
-              />
-            </MarketDetailLayout>
+                ]
+              }}
+            />
           )}
         </QueryState>
       </div>

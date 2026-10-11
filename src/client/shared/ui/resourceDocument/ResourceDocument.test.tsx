@@ -67,4 +67,22 @@ describe('resource document', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toContain('复制失败'));
     expect(screen.getByText('新的内容')).toBeTruthy();
   });
+  it('provides matching desktop and mobile chapter links, including appended content', () => {
+    Element.prototype.scrollIntoView = vi.fn();
+    const { container } = render(
+      <ResourceDocument markdown={'## 起步\n\n### 配置'}>
+        <h2>使用方式</h2>
+      </ResourceDocument>
+    );
+    const desktop = container.querySelector('.resource-document-toc-desktop')!;
+    const mobile = container.querySelector('.resource-document-toc-mobile')!;
+    const links = Array.from(desktop.querySelectorAll('a'));
+    expect(links.map((link) => link.textContent)).toEqual(['起步', '配置', '使用方式']);
+    expect(Array.from(mobile.querySelectorAll('a')).map((link) => link.hash)).toEqual(
+      links.map((link) => link.hash)
+    );
+    expect(desktop.querySelector('.resource-document-toc-nested')?.textContent).toBe('配置');
+    fireEvent.click(links[2]!);
+    expect(document.activeElement).toBe(screen.getByRole('heading', { name: '使用方式' }));
+  });
 });

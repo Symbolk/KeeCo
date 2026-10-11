@@ -153,7 +153,11 @@ describe('MarketSkillDetailPage', () => {
     expect(screen.getByRole('region', { name: '费用报销材料初审' })).toBeTruthy();
     expect(screen.queryByRole('tab', { name: '技能' })).toBeNull();
     expect(screen.getByText('审核报销材料是否齐全。')).toBeTruthy();
+    expect(screen.queryByText('2 份')).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: '信息' }));
     expect(screen.getByText('2 份')).toBeTruthy();
+    expect(screen.getByText('平台版本')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '介绍' }));
     expect(screen.getByRole('tab', { name: '介绍' })).toBeTruthy();
     expect(screen.getByRole('tab', { name: '文件' })).toBeTruthy();
     expect(screen.queryByText('可复用的专业能力')).toBeNull();
@@ -267,6 +271,7 @@ describe('MarketSkillDetailPage', () => {
     }));
     renderDetail('/market/skill?id=skill-1');
     expect(screen.getByRole('heading', { name: '怎么用在工作中' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '信息' }));
     expect(screen.getByText('原作者')).toBeTruthy();
     expect(screen.getByText('上传原稿。')).toBeTruthy();
     expect(screen.getByRole('link', { name: '查看 SkillHub' }).getAttribute('href')).toBe(

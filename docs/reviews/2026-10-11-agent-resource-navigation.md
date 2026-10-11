@@ -16,3 +16,11 @@
 ![桌面详情](assets/2026-10-11-agent-resources-desktop.png)
 
 ![手机详情](assets/2026-10-11-agent-resources-mobile.png)
+
+## 测试环境发布回执
+
+提交 `db102abe` 已推送并从独立源码归档构建，发布到 https://testplatform.tlaic.ac.cn 。镜像 `keeco:test-db102abe`，镜像 ID `sha256:013279f490d55617a8b287f5370c31572cd70363162bab12daa7d227ef1d83f3`，发布标识 `independent-execution-bb568998bc41`。服务器前后端构建及源码清单校验通过，容器 healthy，公网 live/ready 正常，74 个入口及详情静态资源的 SHA-256 与镜像清单一致，未登录业务接口仍为 401。备份位于服务器 `backups/test-db102abe`，数据库归档完成读取校验，保留上一镜像供回退。
+
+浏览器验收临时 schema `market_browser_1fe4c2336eb3989a` 已删除；临时账号已退出，浏览器视口已恢复，验收页面、进程及附件目录已清理。
+
+本地最终核验存在独立限制：8080 和 API 返回 502。现有 scripts/dev.ts、API watcher 和 Vite 均仍在当前工作区运行，Vite 5173 正常监听。日志显示其他未提交的 highlights 后端开发缺少 `@keeco/highlights` 链接；已补齐 node_modules 内的工作区链接，未改其源码或发布本地快照。该后端开发仍有类型错误和启动失败，未将本地标记为验收通过。此限制不影响上述独立提交的测试环境发布结果。

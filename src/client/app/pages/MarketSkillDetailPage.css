@@ -22,11 +22,6 @@
   scrollbar-gutter: stable;
 }
 
-.market-skill-file-row:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
-  outline-offset: 2px;
-}
-
 .market-skill-detail {
   --skill-accent: var(--app-primary, #7c3aed);
   min-width: 0;
@@ -429,98 +424,6 @@
   min-width: 0;
 }
 
-.market-skill-file-browser {
-  display: grid;
-  grid-template-columns: minmax(220px, 248px) minmax(0, 1fr);
-  align-items: start;
-}
-
-.market-skill-file-rail {
-  align-self: start;
-  min-width: 0;
-  padding: 8px 6px 12px;
-  background: color-mix(in srgb, var(--app-surface-soft, #f8fafc) 82%, var(--app-surface, #ffffff));
-  border-right: 1px solid var(--app-border-soft, #e2e8f0);
-}
-
-.market-skill-file-tree,
-.market-skill-file-tree ul {
-  display: grid;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.market-skill-file-rail > .market-skill-file-tree {
-  padding: 0;
-}
-
-.market-skill-file-folder {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 8px 4px;
-  color: var(--app-muted, #64748b);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.market-skill-file-tree ul {
-  padding-left: 8px;
-}
-
-.market-skill-file-row {
-  display: grid;
-  grid-template-columns: 16px minmax(0, 1fr) auto;
-  gap: 7px;
-  align-items: center;
-  width: 100%;
-  min-height: 34px;
-  padding: 5px 8px;
-  color: var(--app-muted, #64748b);
-  text-align: left;
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-  cursor: pointer;
-  transition:
-    color 140ms ease,
-    background 140ms ease;
-}
-
-.market-skill-file-row:hover {
-  color: var(--app-heading, #0f172a);
-  background: color-mix(in srgb, var(--app-surface, #ffffff) 86%, transparent);
-}
-
-.market-skill-file-row.is-selected {
-  color: var(--skill-accent);
-  background: color-mix(in srgb, var(--skill-accent) 9%, var(--app-surface, #ffffff));
-}
-
-.market-skill-file-row strong,
-.market-skill-file-row small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.market-skill-file-row strong {
-  color: var(--app-heading, #0f172a);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.market-skill-file-row.is-selected strong {
-  color: inherit;
-}
-
-.market-skill-file-row small {
-  color: var(--app-muted, #64748b);
-  font-size: 10px;
-}
-
 .market-skill-file-content {
   display: grid;
   grid-template-rows: auto auto;
@@ -729,15 +632,6 @@
     border-top: 1px solid var(--app-border-soft, #e2e8f0);
   }
 
-  .market-skill-file-browser {
-    grid-template-columns: 1fr;
-  }
-
-  .market-skill-file-rail {
-    border-right: 0;
-    border-bottom: 1px solid var(--app-border-soft, #e2e8f0);
-  }
-
   .market-skill-operation-grid,
   .market-skill-spec {
     grid-template-columns: 1fr;
@@ -860,22 +754,11 @@
   .market-skill-file-plain {
     padding: 16px 12px 32px;
   }
-  .market-skill-file-rail {
-    max-height: 220px;
-    overflow-y: auto;
-  }
-  .market-skill-file-row,
   .market-skill-hero-back.ant-btn,
   .market-skill-acquire .ant-btn {
     min-height: 44px;
   }
   .market-skill-product-tabs > .ant-tabs-body-holder {
     padding-top: 20px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .market-skill-file-row {
-    transition: none;
   }
 }

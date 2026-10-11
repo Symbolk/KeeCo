@@ -167,6 +167,7 @@ describe('MarketSkillDetailPage', () => {
     expect(screen.queryByText('资源管理器')).toBeNull();
     expect(screen.getByRole('article', { name: 'SKILL.md 文件内容' })).toBeTruthy();
     expect(screen.getAllByText('SKILL.md').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText('references'));
     expect(screen.getByText('expense-review-checklist.md')).toBeTruthy();
     const fileDirectory = screen.getByRole('complementary', { name: '文件目录' });
     expect(within(fileDirectory).queryByText('指令')).toBeNull();

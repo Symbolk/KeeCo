@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ResourceFileBrowser } from '../../shared/ui/resourceDocument/ResourceFileBrowser';
 import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import './PluginDocumentation.css';
@@ -42,35 +43,8 @@ export function PluginDocumentation({
   const content = current?.content ?? markdown ?? '';
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
   const markdownBody = frontmatter ? content.slice(frontmatter[0].length) : content;
-  return (
-    <section className="plugin-documentation" aria-label="插件文档">
-      {files.length > 0 && (
-        <label className="plugin-documentation-select">
-          <span>文档文件</span>
-          <select value={current?.path} onChange={(event) => setSelected(event.target.value)}>
-            {files.map((file) => (
-              <option key={file.path} value={file.path}>
-                {file.title} · {file.path}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
-      {files.length > 0 && (
-        <nav aria-label="文档文件" className="plugin-documentation-files">
-          {files.map((file) => (
-            <button
-              key={file.path}
-              type="button"
-              aria-current={current?.path === file.path ? 'page' : undefined}
-              onClick={() => setSelected(file.path)}
-            >
-              <span>{file.title}</span>
-              <small>{file.path}</small>
-            </button>
-          ))}
-        </nav>
-      )}
+  const body = (
+    <>
       <article className="plugin-documentation-content" aria-label={current?.title ?? '插件说明'}>
         {frontmatter && (
           <details>
@@ -122,6 +96,17 @@ export function PluginDocumentation({
         <p className="plugin-documentation-source">
           文档来自当前平台随包提供的 {current.path}，历史任务仍使用各自固定的插件版本。
         </p>
+      )}
+    </>
+  );
+  return (
+    <section className="plugin-documentation" aria-label="插件文档">
+      {files.length ? (
+        <ResourceFileBrowser files={files} selectedPath={current?.path} onSelect={setSelected}>
+          {body}
+        </ResourceFileBrowser>
+      ) : (
+        body
       )}
     </section>
   );

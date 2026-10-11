@@ -1,7 +1,8 @@
 import { CopyOutlined } from '@ant-design/icons';
 import { App, Button, Tabs, Tag } from 'antd';
-import { ArrowLeft, ArrowUpRight, BookOpen, FileCode2, FileText, Folder, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, BookOpen, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { ResourceFileBrowser } from '../../shared/ui/resourceDocument/ResourceFileBrowser';
 import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { formatFullDateTime } from '@tlaic/shared/domain';
@@ -468,54 +469,17 @@ function SkillFilesPane({
   onOpenFile: (path: string) => void;
   onRetryPreview: () => void;
 }) {
-  const groups = groupSkillFiles(files);
   return (
     <section className="market-skill-files" aria-label="技能文件">
-      <div className="market-skill-file-browser">
-        <aside className="market-skill-file-rail" aria-label="文件目录">
-          {loading ? (
-            <p className="market-skill-file-empty">正在读取文件…</p>
-          ) : files.length === 0 ? (
-            <p className="market-skill-file-empty">暂无文件</p>
-          ) : (
-            <ul className="market-skill-file-tree">
-              {groups.map((group) => (
-                <li key={group.folder ?? group.files[0]?.path}>
-                  {group.folder ? (
-                    <div className="market-skill-file-folder">
-                      <Folder size={16} aria-hidden />
-                      <span>{group.folder}</span>
-                    </div>
-                  ) : null}
-                  <ul>
-                    {group.files.map((file) => {
-                      const selected = file.path === activeFile?.path;
-                      return (
-                        <li key={file.path}>
-                          <button
-                            type="button"
-                            className={`market-skill-file-row${selected ? ' is-selected' : ''}`}
-                            onClick={() => onOpenFile(file.path)}
-                            aria-current={selected}
-                          >
-                            {file.kind === 'code' ? (
-                              <FileCode2 size={16} aria-hidden />
-                            ) : (
-                              <FileText size={16} aria-hidden />
-                            )}
-                            <strong>{file.name}</strong>
-                            <small>{file.sizeBytes ? formatBytes(file.sizeBytes) : ''}</small>
-                          </button>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          )}
-        </aside>
-
+      <ResourceFileBrowser
+        files={files.map((file) => ({
+          path: file.path,
+          detail: file.sizeBytes ? formatBytes(file.sizeBytes) : undefined
+        }))}
+        selectedPath={activeFile?.path}
+        onSelect={onOpenFile}
+        loading={loading}
+      >
         <article
           className="market-skill-file-content"
           aria-label={activeFile ? `${activeFile.name} 文件内容` : '文件内容'}
@@ -543,7 +507,7 @@ function SkillFilesPane({
             )}
           </div>
         </article>
-      </div>
+      </ResourceFileBrowser>
     </section>
   );
 }
@@ -682,24 +646,6 @@ function normalizedProductText(value: string): string {
     .trim()
     .toLocaleLowerCase()
     .replace(/[\s_-]+/g, '');
-}
-
-function groupSkillFiles(files: SkillFile[]): { folder: string | null; files: SkillFile[] }[] {
-  const folders = new Map<string, SkillFile[]>();
-  const roots: SkillFile[] = [];
-  for (const file of files) {
-    const slash = file.path.lastIndexOf('/');
-    if (slash === -1) {
-      roots.push(file);
-      continue;
-    }
-    const folder = file.path.slice(0, slash);
-    folders.set(folder, [...(folders.get(folder) ?? []), file]);
-  }
-  return [
-    ...(roots.length ? [{ folder: null, files: roots }] : []),
-    ...[...folders.entries()].map(([folder, grouped]) => ({ folder, files: grouped }))
-  ];
 }
 
 function formatBytes(size: number): string {

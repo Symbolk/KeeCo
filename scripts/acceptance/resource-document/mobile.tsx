@@ -5,6 +5,7 @@ import { BookOpen } from 'lucide-react';
 import { MarketDetailLayout } from '../../../src/client/app/pages/MarketDetailLayout';
 import { PluginDocumentation } from '../../../src/client/app/pages/PluginDocumentation';
 import { ResourceDocument } from '../../../src/client/shared/ui/resourceDocument/ResourceDocument';
+import { ResourceFileBrowser } from '../../../src/client/shared/ui/resourceDocument/ResourceFileBrowser';
 
 const markdown = `## 使用说明
 
@@ -33,6 +34,12 @@ const markdown = `## 使用说明
 const files = [
   { path: 'README.md', title: '插件说明', digest: 'synthetic-readme', content: markdown },
   {
+    path: 'skills/research/references/checklist.md',
+    title: '核查清单',
+    digest: 'synthetic-checklist',
+    content: '# 核查清单\n\n这是多级目录中的文件。'
+  },
+  {
     path: `references/${'long-file-name-'.repeat(9)}.md`,
     title: '长路径参考文档',
     digest: 'synthetic-reference',
@@ -41,6 +48,7 @@ const files = [
 ];
 function Fixture() {
   const [kind, setKind] = useState('插件');
+  const [selectedPath, setSelectedPath] = useState('README.md');
   return (
     <>
       <nav id="controls" aria-label="样例类型">
@@ -80,7 +88,16 @@ function Fixture() {
                 key: 'files',
                 label: '文件',
                 children: (
-                  <ResourceDocument className="market-skill-file-markdown" markdown={markdown} />
+                  <ResourceFileBrowser
+                    files={files}
+                    selectedPath={selectedPath}
+                    onSelect={setSelectedPath}
+                  >
+                    <ResourceDocument
+                      className="market-skill-file-markdown"
+                      markdown={files.find((file) => file.path === selectedPath)?.content ?? ''}
+                    />
+                  </ResourceFileBrowser>
                 )
               }
             ]}

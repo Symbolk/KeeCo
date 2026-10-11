@@ -1,0 +1,127 @@
+.resource-file-browser {
+  min-width: 0;
+  container: resource-files / inline-size;
+}
+.resource-file-browser-layout {
+  display: grid;
+  grid-template-columns: 240px minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}
+.resource-file-rail {
+  min-width: 0;
+  max-height: 65vh;
+  overflow: auto;
+  padding-right: 12px;
+  border-right: 1px solid var(--app-border-soft, #e2e8f0);
+}
+.resource-file-rail h3 {
+  margin: 0 0 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--app-muted, #64748b);
+}
+.resource-file-main {
+  min-width: 0;
+}
+.resource-file-open.ant-btn {
+  display: none;
+}
+:is(.resource-file-browser, .resource-file-drawer) .ant-tree {
+  background: transparent;
+  font-size: 13px;
+}
+:is(.resource-file-browser, .resource-file-drawer) .ant-tree-treenode {
+  align-items: flex-start;
+  min-width: 0;
+  padding-block: 3px;
+}
+:is(.resource-file-browser, .resource-file-drawer) .ant-tree-node-content-wrapper {
+  display: flex;
+  align-items: flex-start;
+  gap: 4px;
+  flex: 1;
+  min-width: 0;
+}
+:is(.resource-file-browser, .resource-file-drawer) .ant-tree-indent-unit {
+  width: 14px;
+}
+:is(.resource-file-browser, .resource-file-drawer) .ant-tree-switcher {
+  width: 20px;
+  flex: 0 0 20px;
+}
+:is(.resource-file-browser, .resource-file-drawer) .ant-tree-iconEle {
+  display: flex;
+  align-items: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 24px;
+  line-height: 24px;
+}
+:is(.resource-file-browser, .resource-file-drawer) .ant-tree-title {
+  flex: 1;
+  min-width: 0;
+  line-height: 24px;
+}
+:is(.resource-file-browser, .resource-file-drawer) .ant-tree-title > span[title] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resource-file-title {
+  display: block;
+  min-width: 0;
+}
+.resource-file-title > span,
+.resource-file-title small {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resource-file-title small {
+  color: var(--app-muted, #64748b);
+  font-size: 11px;
+  line-height: 1.5;
+}
+.ant-tree-node-selected .resource-file-title small {
+  color: inherit;
+}
+.resource-file-current {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--app-muted, #64748b);
+  margin-left: auto;
+}
+@container resource-files (max-width: 680px) {
+  .resource-file-browser-layout {
+    display: block;
+  }
+  .resource-file-rail {
+    display: none;
+  }
+  .resource-file-open.ant-btn {
+    display: flex;
+    width: 100%;
+    height: auto;
+    min-height: 44px;
+    padding: 8px 0;
+    margin-bottom: 16px;
+    text-align: left;
+  }
+}
+.resource-file-drawer .ant-tree-treenode {
+  min-height: 44px;
+}
+.resource-file-drawer .ant-tree-node-content-wrapper,
+.resource-file-drawer .ant-tree-switcher {
+  min-height: 44px;
+  padding-top: 8px;
+}
+.resource-file-drawer .ant-drawer-close {
+  min-width: 44px;
+  min-height: 44px;
+}

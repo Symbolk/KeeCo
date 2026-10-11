@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { PluginDocumentation, resolvePluginDocument } from './PluginDocumentation';
 const files = [
   {
@@ -17,18 +17,32 @@ const files = [
   }
 ];
 afterEach(cleanup);
-it('keeps the phone file selector synchronized with document links and desktop navigation', () => {
+it('keeps the folder selection synchronized with relative document links', () => {
   render(<PluginDocumentation files={files} />);
-  const selector = screen.getByRole('combobox', { name: '文档文件' }) as HTMLSelectElement;
-  fireEvent.change(selector, { target: { value: 'references/workflow.md' } });
+  fireEvent.click(screen.getByText('references'));
+  fireEvent.click(within(screen.getByRole('tree')).getByText('workflow.md'));
   expect(screen.getByRole('heading', { name: '工作流程' })).toBeTruthy();
   expect(
-    screen.getByRole('button', { name: /工作流程.*references/ }).getAttribute('aria-current')
-  ).toBe('page');
+    within(screen.getByRole('tree'))
+      .getByText('workflow.md')
+      .closest('[role="treeitem"]')
+      ?.getAttribute('aria-selected')
+  ).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: '返回说明' }));
-  expect(selector.value).toBe('README.md');
-  fireEvent.click(screen.getByRole('button', { name: /工作流程.*references/ }));
-  expect(selector.value).toBe('references/workflow.md');
+  expect(
+    within(screen.getByRole('tree'))
+      .getByText('README.md')
+      .closest('[role="treeitem"]')
+      ?.getAttribute('aria-selected')
+  ).toBe('true');
+  fireEvent.click(screen.getByText('references'));
+  fireEvent.click(screen.getByRole('button', { name: '查看流程' }));
+  expect(
+    within(screen.getByRole('tree'))
+      .getByText('workflow.md')
+      .closest('[role="treeitem"]')
+      ?.getAttribute('aria-selected')
+  ).toBe('true');
 });
 it('reads README and relative reference files in place without navigation', () => {
   render(<PluginDocumentation files={files} />);
@@ -40,9 +54,12 @@ it('reads README and relative reference files in place without navigation', () =
   expect(screen.getByRole('heading', { name: 'Skill Creator' })).toBeTruthy();
   expect(screen.queryByRole('link', { name: '不允许的文件' })).toBeNull();
   expect(document.querySelector('script')).toBeNull();
-  expect(screen.getByRole('button', { name: /插件说明/ }).getAttribute('aria-current')).toBe(
-    'page'
-  );
+  expect(
+    within(screen.getByRole('tree'))
+      .getByText('README.md')
+      .closest('[role="treeitem"]')
+      ?.getAttribute('aria-selected')
+  ).toBe('true');
 });
 it('resolves only explicitly shipped documents and preserves older Markdown-only products', () => {
   expect(resolvePluginDocument('references/workflow.md', '../README.md', files)?.path).toBe(

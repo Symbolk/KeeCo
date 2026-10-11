@@ -20,3 +20,12 @@
 手机：
 
 ![手机目录](assets/2026-10-11-resource-folders-mobile.png)
+
+## 测试环境部署
+
+- 功能提交 `1a30087d667f97c2a95e2d47c558a6c409ca65c7` 已推送 `origin/test`，从该提交的干净 archive 构建，没有包含工作区其他未提交改动。
+- 地址：<https://testplatform.tlaic.ac.cn>；镜像 `keeco:test-1a30087d`，release `independent-execution-789f33fb67b2`，镜像 ID `sha256:96f35fe71f95281786c9860a3026974ce5b8f6ca46f8d1f52d211996b6704221`。
+- 服务器服务端与前端构建通过，源码摘要在构建和依赖裁剪后保持一致，记录 4,209 项构建产物。迁移及项目沙箱输入与前版一致，无需迁移；切换前测试 authority 无执行中的任务。
+- 旧镜像 `keeco:test-3c5ee6a0` 保留。配置、元数据、数据库归档与附件备份在服务器 `backups/test-1a30087d`；数据库归档目录及完整读取校验通过，未执行还原演练。
+- 公网 live/ready 返回新 release，插件详情 SPA 可访问，69 项入口和相关详情 JS/CSS 的 SHA-256 与镜像清单一致，未登录 sessions/projects API 均返回 401。部署后只做只读检查，没有向共享库写测试实体。
+- 本地 8080 继续返回工作区 Vite 页面及正常 API；4310 API、5173 Vite 进程工作目录分别为当前仓库及其 `src/client`。

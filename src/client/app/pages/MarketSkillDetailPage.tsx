@@ -486,10 +486,7 @@ function SkillFilesPane({
   return (
     <section className="market-skill-files" aria-label="技能文件">
       <ResourceFileBrowser
-        files={files.map((file) => ({
-          path: file.path,
-          detail: file.sizeBytes ? formatBytes(file.sizeBytes) : undefined
-        }))}
+        files={files}
         selectedPath={activeFile?.path}
         onSelect={onOpenFile}
         loading={loading}

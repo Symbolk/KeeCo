@@ -4,7 +4,7 @@ import { ResourceFileBrowser } from './ResourceFileBrowser';
 
 afterEach(cleanup);
 const files = [
-  { path: 'README.md' },
+  { path: 'README.md', title: '插件说明' },
   { path: 'skills/research/references/README.md' },
   { path: 'skills/writing/README.md' }
 ];
@@ -19,6 +19,7 @@ it('opens selected ancestors and keeps files with the same basename distinct', (
       正文
     </ResourceFileBrowser>
   );
+  expect(screen.queryByText('插件说明')).toBeNull();
   expect(screen.getByText('research')).toBeTruthy();
   expect(screen.getByText('references')).toBeTruthy();
   const selected = screen

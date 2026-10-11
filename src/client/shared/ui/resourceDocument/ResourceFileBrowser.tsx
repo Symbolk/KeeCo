@@ -1,14 +1,24 @@
 import { useEffect, useMemo, useState, type Key, type ReactNode } from 'react';
-import { Button, Drawer, Tree, type TreeDataNode } from 'antd';
-import { FileText, Folder, FolderTree } from 'lucide-react';
+import { Button, ConfigProvider, Drawer, Tree, type TreeDataNode, type ThemeConfig } from 'antd';
+import { ChevronDown, FileText, Folder, FolderTree } from 'lucide-react';
 import { useResponsiveDrawerWidth } from '../responsiveOverlay';
 import './ResourceFileBrowser.css';
 
 export interface ResourceFileEntry {
   path: string;
-  title?: string;
-  detail?: string;
 }
+
+const treeTheme: ThemeConfig = {
+  components: {
+    Tree: {
+      titleHeight: 32,
+      indentSize: 16,
+      directoryNodeSelectedBg: 'var(--resource-tree-selected-bg)',
+      directoryNodeSelectedColor: 'var(--app-primary, #7c3aed)',
+      borderRadius: 5
+    }
+  }
+};
 
 function parentKeys(path?: string): string[] {
   const parts = path?.split('/') ?? [];
@@ -28,7 +38,7 @@ function fileTree(files: ResourceFileEntry[]): TreeDataNode[] {
         folder = {
           key: `folder:${path}`,
           title: <span title={path}>{parts[index]}</span>,
-          icon: <Folder size={16} aria-hidden />,
+          icon: <Folder size={15} strokeWidth={1.6} aria-hidden />,
           selectable: false,
           children: []
         };
@@ -40,12 +50,10 @@ function fileTree(files: ResourceFileEntry[]): TreeDataNode[] {
     siblings.push({
       key: `file:${file.path}`,
       isLeaf: true,
-      icon: <FileText size={16} aria-hidden />,
+      icon: <FileText size={15} strokeWidth={1.6} aria-hidden />,
       title: (
         <span className="resource-file-title" title={file.path}>
           <span>{parts.at(-1)}</span>
-          {file.title && file.title !== parts.at(-1) && <small>{file.title}</small>}
-          {file.detail && <small>{file.detail}</small>}
         </span>
       )
     });
@@ -75,29 +83,36 @@ export function ResourceFileBrowser({
     setExpanded((keys) => [...new Set([...keys, ...parentKeys(selectedPath)])]);
   }, [selectedPath]);
   const navigation = (
-    <nav aria-label="文档文件">
-      {loading ? (
-        <p role="status">正在读取文件…</p>
-      ) : files.length === 0 ? (
-        <p>暂无文件</p>
-      ) : (
-        <Tree.DirectoryTree
-          blockNode
-          showIcon
-          expandAction="click"
-          treeData={tree}
-          selectedKeys={selectedPath ? [`file:${selectedPath}`] : []}
-          expandedKeys={expanded}
-          onExpand={(keys) => setExpanded(keys)}
-          onSelect={(_, info) => {
-            const file = files.find((entry) => `file:${entry.path}` === info.node.key);
-            if (!file) return;
-            onSelect(file.path);
-            setOpen(false);
-          }}
-        />
-      )}
-    </nav>
+    <ConfigProvider theme={treeTheme}>
+      <nav aria-label="文档文件">
+        {loading ? (
+          <p role="status">正在读取文件…</p>
+        ) : files.length === 0 ? (
+          <p>暂无文件</p>
+        ) : (
+          <Tree.DirectoryTree
+            blockNode
+            showIcon
+            switcherIcon={
+              <span>
+                <ChevronDown size={12} strokeWidth={1.6} aria-hidden />
+              </span>
+            }
+            expandAction="click"
+            treeData={tree}
+            selectedKeys={selectedPath ? [`file:${selectedPath}`] : []}
+            expandedKeys={expanded}
+            onExpand={(keys) => setExpanded(keys)}
+            onSelect={(_, info) => {
+              const file = files.find((entry) => `file:${entry.path}` === info.node.key);
+              if (!file) return;
+              onSelect(file.path);
+              setOpen(false);
+            }}
+          />
+        )}
+      </nav>
+    </ConfigProvider>
   );
   return (
     <div className="resource-file-browser">

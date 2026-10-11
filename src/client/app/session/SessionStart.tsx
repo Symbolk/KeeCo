@@ -1,40 +1,35 @@
-import { officeScenarios, type OfficeScenario } from './officeScenarios';
+import { Link } from 'react-router-dom';
+import { SessionRecommendations } from './SessionRecommendations';
 
 export default function SessionStart({
   onSelect,
-  disabled
+  disabled,
+  projectId,
+  sessionId,
+  identityKey
 }: {
-  onSelect?: (scenario: OfficeScenario) => void;
+  onSelect?: (text: string) => void;
   disabled?: boolean;
+  identityKey?: string | undefined;
+  projectId?: string | undefined;
+  sessionId?: string | undefined;
 }) {
   return (
     <section className="sess-start" aria-label="开始新会话">
       <header className="sess-start-greeting">
         <h2>今天有什么可以帮你？</h2>
+        <Link className="sess-text-button" to="/session/heart-to-heart">
+          交心
+        </Link>
       </header>
       {onSelect ? (
-        <div className="sess-start-scenarios" role="group" aria-label="办公场景">
-          {officeScenarios.map((scenario) => {
-            const Icon = scenario.icon;
-            return (
-              <button
-                key={scenario.id}
-                type="button"
-                className="sess-start-scenario"
-                disabled={disabled}
-                onClick={() => onSelect(scenario)}
-              >
-                <span className="sess-start-icon">
-                  <Icon size={19} aria-hidden />
-                </span>
-                <span>
-                  <strong>{scenario.title}</strong>
-                  <small>{scenario.description}</small>
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        <SessionRecommendations
+          onSelect={onSelect}
+          disabled={disabled}
+          projectId={projectId}
+          sessionId={sessionId}
+          identityKey={identityKey}
+        />
       ) : null}
     </section>
   );

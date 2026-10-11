@@ -75,6 +75,22 @@ async function fixture(encoding: 'text' | 'stored-json' = 'stored-json') {
 }
 
 describe('current Run core memory receipt authorization', () => {
+  it('keeps authorized conversation receipts after an update without serving them as current memory', async () => {
+    const f = await fixture();
+    const memory = {
+      readMaterials: f.memory.readMaterials,
+      authorizeHistory: vi.fn(async () => true)
+    };
+    memory.readMaterials.mockResolvedValue({ ...f.materials, materials: [] });
+    const history = coreMemoryRunEvidenceAuthorizer(memory, f.runs, undefined, true);
+    await expect(history.authorize(f.run, f.evidence)).resolves.toBeUndefined();
+    expect(memory.authorizeHistory).toHaveBeenCalledTimes(2);
+    await expect(
+      coreMemoryRunEvidenceAuthorizer(memory, f.runs).authorize(f.run, f.evidence)
+    ).rejects.toThrow('source_changed_or_denied');
+    memory.authorizeHistory.mockResolvedValue(false);
+    await expect(history.authorize(f.run, f.evidence)).rejects.toThrow('source_denied');
+  });
   it('supports standalone memory with the current principal and no fabricated Session', async () => {
     const f = await fixture('text');
     delete f.run.input.sessionContext;

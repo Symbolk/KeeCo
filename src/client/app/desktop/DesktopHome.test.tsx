@@ -7,6 +7,7 @@ import { desktopPreferencesKey } from '../../shared/systemAppearance/preferences
 
 const mocks = vi.hoisted(() => ({
   handoff: vi.fn(),
+  recommendations: vi.fn(),
   auth: vi.fn(),
   files: vi.fn(),
   login: vi.fn(),
@@ -38,6 +39,7 @@ vi.mock('@tanstack/react-query', async (importOriginal) => ({
 vi.mock('../session/handoff', () => ({ submitSessionOneShot: mocks.handoff }));
 vi.mock('@tlaic/shared/api', async (importOriginal) => ({
   ...(await importOriginal<object>()),
+  apiGet: mocks.recommendations,
   apiQuery: mocks.files
 }));
 vi.mock('@tlaic/shared/auth', () => ({
@@ -118,6 +120,7 @@ const query = (data: unknown) => ({
   refetch: vi.fn()
 });
 beforeEach(() => {
+  mocks.recommendations.mockResolvedValue({ recommendations: [] });
   mocks.handoff.mockResolvedValue({ ok: true, sessionId: 'accepted-unified-session' });
   localStorage.clear();
   mocks.files.mockResolvedValue({
@@ -189,17 +192,18 @@ describe('application desktop', () => {
   it('lists the four recent sessions below the composer and resumes the selected session', () => {
     mocks.recent.mockReturnValue(
       query({
-        sessions: Array.from({ length: 5 }, (_, index) => ({
+        sessions: [{ id: 'companion', title: '交心', personalCompanion: true }, ...Array.from({ length: 5 }, (_, index) => ({
           id: `session-${index}`,
           title: index === 1 ? '' : `最近工作 ${index}`,
           updatedAt: '2026-10-09T01:00:00.000Z'
-        }))
+        }))]
       })
     );
     const { container } = setup();
     const recent = screen.getByRole('region', { name: '最近会话' });
     expect(container.querySelector('.os-session-compose')?.nextElementSibling).toBe(recent);
     expect(within(recent).getAllByRole('link')).toHaveLength(4);
+    expect(within(recent).queryByText('交心')).toBeNull();
     expect(within(recent).getByText('未命名会话')).toBeTruthy();
     expect(within(recent).queryByText('最近工作 4')).toBeNull();
     fireEvent.click(within(recent).getByRole('link', { name: /最近工作 0/ }));
@@ -207,7 +211,8 @@ describe('application desktop', () => {
       pathname: '/session/session-0'
     });
   });
-  it('does not show an empty recent-session list', () => {
+  it('does not show a recent-session list when only the companion exists', () => {
+    mocks.recent.mockReturnValue(query({ sessions: [{ id: 'companion', title: '交心', personalCompanion: true }] }));
     setup();
     expect(screen.queryByRole('region', { name: '最近会话' })).toBeNull();
   });
@@ -472,12 +477,16 @@ describe('application desktop', () => {
       })
     );
   });
-  it('prepares suggestion text without immediately starting work', () => {
+  it('prepares a grounded recommendation without immediately starting work', async () => {
+    mocks.recommendations.mockResolvedValue({ recommendations: [
+      { id: 'highlight', title: '发布验收', source: '重点', prompt: '一起核对发布验收的进展' }
+    ] });
     setup();
-    fireEvent.click(screen.getByRole('button', { name: '生成一份研究报告' }));
+    await waitFor(() => expect(mocks.recommendations).toHaveBeenCalled());
+    fireEvent.click(await screen.findByRole('button', { name: /发布验收/ }));
     expect(
       (screen.getByRole('textbox', { name: '桌面消息输入' }) as HTMLTextAreaElement).value
-    ).toBe('生成一份研究报告');
+    ).toBe('一起核对发布验收的进展');
     expect(screen.queryByLabelText('会话交接')).toBeNull();
   });
   it('requires login before submitting and keeps the typed draft', () => {

@@ -1,6 +1,6 @@
 .scoped-memory {
   padding: 0;
-  max-width: 1280px;
+  max-width: 960px;
   margin: 0;
   container-type: inline-size;
   container-name: memory-content;
@@ -8,7 +8,7 @@
 .scoped-memory-heading {
   margin-bottom: 24px;
 }
-.scoped-memory-heading h1 {
+.scoped-memory h1 {
   font-size: var(--tlaic-page-title-size, 24px);
   margin: 0 0 8px;
   font-weight: 600;
@@ -21,77 +21,22 @@
 .scoped-memory-heading .ant-select {
   width: min(100%, 360px);
 }
-.scoped-memory-layout {
-  display: grid;
-  grid-template-columns: 260px minmax(0, 1fr);
-  gap: 28px;
-}
-.scoped-memory-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.scoped-memory-list > button {
-  padding: 14px;
-  border: 0;
-  border-radius: 10px;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  color: inherit;
-}
-.scoped-memory-list > button.selected {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-}
-.scoped-memory-list > button:hover {
-  background: var(--app-surface-soft);
-}
-.scoped-memory-list > button.selected:hover {
-  background: var(--app-primary-soft);
-}
-.scoped-memory-list > button:focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 2px;
-}
-.scoped-memory-list strong,
-.scoped-memory-list span {
-  display: block;
-  overflow-wrap: anywhere;
-}
-.scoped-memory-list span {
-  margin-top: 6px;
-  color: var(--app-muted);
-  font-size: 12px;
-}
-.scoped-memory-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.scoped-memory-editor > .ant-input {
-  font-size: 20px;
-  font-weight: 600;
-}
-.scoped-memory-settings,
-.scoped-memory-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-@container memory-content (max-width: 760px) {
-  .scoped-memory-layout {
-    grid-template-columns: 1fr;
-  }
-}
-
-.scoped-memory-layout.is-empty {
-  grid-template-columns: minmax(0, 1fr);
-}
-.scoped-memory-layout.is-empty .ant-input-search {
-  max-width: 360px;
-}
 .scoped-memory .content-state {
   padding-inline: 0;
+}
+
+.scoped-memory-heading:empty {
+  display: none;
+}
+.scoped-memory .sess-project-home-section {
+  padding: 0;
+  border: 0;
+}
+.scoped-memory .sess-project-section-heading {
+  margin-bottom: 24px;
+}
+.scoped-memory h1 .sess-muted {
+  font-size: 12px;
+  font-weight: 400;
+  letter-spacing: normal;
 }

@@ -25,7 +25,8 @@ export type MemoryScopeView = z.infer<typeof memoryScopeViewSchema>;
 export const saveScopedMemorySchema = z.strictObject({
   commandId: z.string().min(1).max(256),
   id: z.string().min(1).max(256).optional(),
-  expectedRevision: z.number().int().nonnegative(),
+  /** Compatibility with older callers; current-content writes need no revision. */
+  expectedRevision: z.number().int().nonnegative().optional(),
   scope: memoryScopeRefSchema,
   title: z.string().trim().min(1).max(200),
   body: z.string().max(1_000_000),
@@ -35,13 +36,13 @@ export const saveScopedMemorySchema = z.strictObject({
 export type SaveScopedMemory = z.infer<typeof saveScopedMemorySchema>;
 export const deleteScopedMemorySchema = z.strictObject({
   commandId: z.string().min(1).max(256),
-  id: z.string().min(1).max(256),
-  expectedRevision: z.number().int().positive(),
+  id: z.string().min(1).max(256).optional(),
+  expectedRevision: z.number().int().positive().optional(),
   scope: memoryScopeRefSchema
 });
 export type DeleteScopedMemory = z.infer<typeof deleteScopedMemorySchema>;
 
-/** Memory content is one Markdown document; lifecycle/version are separate metadata. */
+/** Memory content is one current Markdown document. */
 export const memoryTextSchema = z.strictObject({ text: z.string().max(1_000_000) });
 export const projectMemoryViewSchema = z.object({
   memory: memoryTextSchema,
@@ -52,8 +53,30 @@ export const projectMemoryViewSchema = z.object({
 export type ProjectMemoryView = z.infer<typeof projectMemoryViewSchema>;
 export const saveProjectMemorySchema = z.strictObject({
   commandId: z.string().min(1).max(256),
-  expectedRevision: z.number().int().nonnegative(),
+  /** Compatibility with older callers; current-content writes need no revision. */
+  expectedRevision: z.number().int().nonnegative().optional(),
   memory: memoryTextSchema,
   enabled: z.boolean().default(true)
 });
 export type SaveProjectMemory = z.infer<typeof saveProjectMemorySchema>;
+
+/** The same Markdown document contract for all five memory scopes. */
+export const memoryDocumentViewSchema = projectMemoryViewSchema.extend({
+  private: z.boolean().default(false)
+});
+export type MemoryDocumentView = z.infer<typeof memoryDocumentViewSchema>;
+export const saveMemoryDocumentSchema = saveProjectMemorySchema
+  .omit({ expectedRevision: true })
+  .extend({
+    scope: memoryScopeRefSchema,
+    private: z.boolean().optional()
+  });
+export type SaveMemoryDocument = z.infer<typeof saveMemoryDocumentSchema>;
+export const memoryDocumentHistorySchema = z.object({
+  revision: z.number().int().positive(),
+  memory: memoryTextSchema,
+  enabled: z.boolean(),
+  updatedAt: z.string(),
+  commandId: z.string().nullable(),
+  erased: z.boolean()
+});

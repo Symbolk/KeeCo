@@ -170,13 +170,14 @@ const sources: SearchSource[] = [
     category: 'memory',
     sql: `
       WITH entries AS (
-        SELECT r.id, 'memory'::text AS kind, r.title, left(coalesce(r.body,''),180) AS excerpt, '个人记忆'::text AS location, r.updated_at,
-          CASE WHEN strpos(lower(r.title),$3)>0 THEN 'title' ELSE 'content' END AS matched_field
+        SELECT DISTINCT ON (r.scope_id) r.id, 'memory'::text AS kind, '个人记忆'::text AS title, left(coalesce(r.body,''),180) AS excerpt, '个人记忆'::text AS location, r.updated_at,
+          CASE WHEN strpos('个人记忆',$3)>0 THEN 'title' ELSE 'content' END AS matched_field
         FROM memory_records r JOIN identity_account_memberships m ON m.account_id=r.owner_account_id AND m.status='linked'
         JOIN identity_accounts a ON a.id=m.account_id AND a.authentication_mode='account' AND a.status='active'
         JOIN identity_tenants t ON t.id=m.tenant_id AND t.kind='personal'
         WHERE m.tenant_id=$1 AND m.user_id=$2 AND r.scope_kind='personal' AND NOT r.deleted
-          AND ($3='' OR strpos(lower(r.title||' '||coalesce(r.body,'')),$3)>0)
+          AND ($3='' OR strpos(lower('个人记忆 '||coalesce(r.body,'')),$3)>0)
+        ORDER BY r.scope_id,r.created_at,r.id
       ) SELECT * FROM entries ORDER BY updated_at DESC LIMIT $4 OFFSET $5`
   },
   {
@@ -293,7 +294,7 @@ function href(row: SearchRow): string {
     case 'matter':
       return `/matter?matterId=${id}`;
     case 'memory':
-      return `/memory/personal?itemId=${id}`;
+      return '/memory/personal';
     case 'agent':
       return `/market/agent?id=${id}`;
     case 'skill':

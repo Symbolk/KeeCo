@@ -241,7 +241,7 @@ export class GovernedLlmAdapter extends LlmAdapter {
       options.contextEvidence?.filter((entry) => entry.kind === 'keeco.references') ?? [];
     if (receipts.length > 1) throw new Error('native_context_adoption_ambiguous');
     const references = receipts[0]?.value as AgentReferenceAssembly | undefined;
-    if (references?.references.some((entry) => entry.content) && !options.beforeDispatch)
+    if (references?.references.length && !options.beforeDispatch)
       throw new Error('native_context_adoption_validator_unavailable');
     const historyReceipts =
       options.contextEvidence?.filter((entry) => entry.kind === 'keeco.history') ?? [];

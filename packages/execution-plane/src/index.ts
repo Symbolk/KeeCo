@@ -90,3 +90,6 @@ export * from './creator-code.js';
 export * from './optimization-platform.js';
 export * from './optimization-tools.js';
 export * from './optimization-code.js';
+export * from './personal-companion-context.js';
+
+export { memoryWriteContributor } from './memory-write-context.js';

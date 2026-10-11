@@ -82,24 +82,24 @@ export function agentMemoryContributor(
     contribute: (request) => readAgentMemory(memory, request, contexts),
     async validate(request, content) {
       const current = await readAgentMemory(memory, request, contexts);
-      if (current === null && content === '') return;
-      if (!current || !content) throw new Error('core_memory_changed_during_assembly');
-      const previous = parseResourceMemoryMaterials(JSON.parse(content));
-      const next = parseResourceMemoryMaterials(JSON.parse(current));
-      if (isDeepStrictEqual(previous, next)) return;
-      const identities = (value: typeof previous) =>
-        value.materials.map(({ source, visibility }) => ({
-          provider: source.provider,
-          resourceType: source.resourceType,
-          id: source.id,
-          part: source.part,
-          visibility
-        }));
-      if (
-        !isDeepStrictEqual(previous.scope, next.scope) ||
-        !isDeepStrictEqual(identities(previous), identities(next))
-      )
+      const previous = content ? parseResourceMemoryMaterials(JSON.parse(content)) : null;
+      const next = current ? parseResourceMemoryMaterials(JSON.parse(current)) : null;
+      if (previous && next && !isDeepStrictEqual(previous.scope, next.scope))
         throw new Error('core_memory_changed_during_assembly');
+      // Revision is provenance, not a conversation precondition. Only changed
+      // content/visibility needs a refreshed model input; permission checks above
+      // always run, even for identical text.
+      const contentOnly = (value: typeof previous) =>
+        value && {
+          ...value,
+          materials: value.materials.map((item) => ({
+            ...item,
+            source: { ...item.source, revision: undefined }
+          }))
+        };
+      if (isDeepStrictEqual(contentOnly(previous), contentOnly(next))) return;
+      // Authorization failures above remain fatal. An authorized content update,
+      // including adding/removing a memory, simply asks for the current content.
       throw new ReferenceMaterialChangedError(
         'keeco.core-memory',
         'core_memory_changed_during_assembly'

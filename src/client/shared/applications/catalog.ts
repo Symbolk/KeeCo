@@ -13,6 +13,7 @@ import {
   Search,
   Settings2,
   Sparkles,
+  Star,
   Store,
   UserRound,
   Workflow,
@@ -47,6 +48,12 @@ export const applicationCatalog = {
     description: '管理个人偏好与长期记忆',
     icon: Brain,
     href: '/memory/personal'
+  },
+  highlights: {
+    name: '拾萃',
+    description: '汇总你标记的和系统发现的拾萃',
+    icon: Star,
+    href: '/highlights'
   },
   agents: {
     name: '智能体中心',

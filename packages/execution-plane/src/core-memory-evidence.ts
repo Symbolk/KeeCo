@@ -12,7 +12,8 @@ import type { RunEvidenceAuthorizer } from './run-evidence.js';
 export function coreMemoryRunEvidenceAuthorizer(
   memory: AgentMemorySource,
   runs: Pick<RunStore, 'getRun' | 'readToolEvidence' | 'revalidateSessionRun'>,
-  contexts?: AgentMemoryContexts
+  contexts?: AgentMemoryContexts,
+  historical = false
 ): RunEvidenceAuthorizer {
   const authority = (run: RunRecord) => ({
     id: run.id,
@@ -84,6 +85,21 @@ export function coreMemoryRunEvidenceAuthorizer(
           },
           contexts
         );
+        if (historical && memory.authorizeHistory) {
+          const permitted = await memory.authorizeHistory(
+            {
+              runId: run.id,
+              tenantId: run.tenantId,
+              userId: principal.subject.id,
+              sessionId: run.input.sessionContext?.sessionId ?? recorded?.scope.sessionId ?? null,
+              ...(principal.delegatedBy ? { delegated: true } : {}),
+              ...(signal ? { signal } : {})
+            },
+            recorded
+          );
+          if (!permitted) throw new Error('core_memory_evidence_source_denied');
+          return;
+        }
         if (!isDeepStrictEqual(recorded, current === null ? null : JSON.parse(current)))
           throw new Error('core_memory_evidence_source_changed_or_denied');
       };

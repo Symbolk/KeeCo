@@ -38,6 +38,7 @@ import { uxReviewBasename } from './ux/reviewRouting';
 const AppLayout = lazy(() => import('./shells/AppLayout'));
 const SessionLayout = lazy(() => import('./session/SessionLayout'));
 const SessionPage = lazy(() => import('./session/SessionPage'));
+const PersonalCompanionEntry = lazy(() => import('./session/PersonalCompanionEntry'));
 const ProfileLayout = lazy(() => import('./shells/ProfileLayout'));
 const LoginPage = lazy(() => import('./pages/login/LoginPage'));
 const LoginTransitionPage = lazy(() => import('./pages/login/LoginTransitionPage'));
@@ -56,6 +57,7 @@ const MarketAuthoringPage = lazy(() => import('./pages/MarketAuthoringPage'));
 const AgentWorkspacePage = lazy(() => import('./pages/AgentWorkspacePage'));
 const AssetConversionPage = lazy(() => import('./pages/AssetConversionPage'));
 const MemoryPage = lazy(() => import('./pages/memory/MemoryPage'));
+const HighlightsPage = lazy(() => import('./pages/highlights/HighlightsPage'));
 const KnowledgeHubPage = lazy(() => import('./pages/knowledge/KnowledgeHubPage'));
 const FilesPage = lazy(() => import('./pages/FilesPage'));
 const CodingAgentPage = lazy(() => import('./pages/CodingAgentPage'));
@@ -77,6 +79,7 @@ export const applicationRoutes: RouteObject[] = [
     element: <SessionLayout />,
     children: [
       { index: true, element: <SessionPage /> },
+      { path: 'heart-to-heart', element: <PersonalCompanionEntry /> },
       { path: ':sessionId', element: <SessionPage /> }
     ]
   },
@@ -138,6 +141,7 @@ export const applicationRoutes: RouteObject[] = [
     path: '/memory/global',
     element: <Navigate to="/memory/personal?section=global" replace />
   },
+  { path: '/highlights', element: <HighlightsPage /> },
   { path: '/asset-conversion', element: <AssetConversionPage /> },
   { path: '/asset-conversion/create', element: <AssetConversionPage /> },
   { path: '/notifications', element: <NotificationsPage /> },

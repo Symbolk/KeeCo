@@ -319,6 +319,26 @@ for (const backend of ['memory', 'pg'])
         }
       });
 
+      it('refreshes memory added after an empty context was saved', async () => {
+        const f = fixture();
+        try {
+          f.clear();
+          const id = await f.submit();
+          f.change();
+          await f.service.dispatchAll();
+          expect((await f.store.getRun(id))?.status).toBe('succeeded');
+          expect(
+            f.generate.mock.calls[0]![0].transcript.some((entry) =>
+              entry.content.includes('revision-1')
+            )
+          ).toBe(true);
+          expect(f.effect).toHaveBeenCalledOnce();
+        } finally {
+          await f.service.quiesce();
+          f.composer.release();
+        }
+      });
+
       it('refuses a versioned input when a replacement store lacks the dispatch protocol', async () => {
         const f = fixture();
         try {

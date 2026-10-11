@@ -39,7 +39,7 @@ function dispatchProof(input: Record<string, unknown>): ModelDispatchProof | nul
 /** Written with a new intent only by hosts that implement the executor-entry fence. */
 export function initializeModelInput(input: Record<string, unknown>): Record<string, unknown> {
   const pack = (input.context as { pack?: ContextPackManifest } | undefined)?.pack;
-  return pack?.references?.references.some((entry) => entry.content)
+  return pack?.references?.references.length
     ? { ...input, modelDispatch: { version: 'model-dispatch-v1', started: false, revisions: 0 } }
     : input;
 }
@@ -154,7 +154,7 @@ export function modelInputTransition(
     !pack ||
     !oldPack ||
     !isDeepStrictEqual(pack.references?.request, oldPack.references?.request) ||
-    !oldPack.references?.references.some((r) => r.id === action.sourceId && r.content) ||
+    !oldPack.references?.references.some((r) => r.id === action.sourceId) ||
     !isDeepStrictEqual(next.tools, call.input.tools) ||
     next.round !== call.input.round ||
     next.modelDispatch !== undefined ||

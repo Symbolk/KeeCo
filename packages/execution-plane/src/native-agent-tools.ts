@@ -52,6 +52,7 @@ import {
 } from '@keeco/agent-runtime';
 import { WebSearchError, type WebSearchService } from '@keeco/websearch';
 import { coreMemoryRunEvidenceAuthorizer } from './core-memory-evidence.js';
+import { memoryWriteGuidance } from './memory-write-context.js';
 import { suiteInputSchema, type SkillsAdmin, type SkillsAdminInvocation } from '@keeco/skills';
 import {
   readAgentMemory,
@@ -100,12 +101,10 @@ const empty = z.strictObject({});
  * port type is built field by field, never asserted from a raw record.
  */
 const memoryWriteToolSchema = z.strictObject({
-  scope: z.enum(['global', 'team', 'personal', 'agent']).default('personal'),
+  intent: z.enum(['explicit', 'preference']).default('explicit'),
+  scope: z.enum(['global', 'team', 'personal', 'project', 'agent']).default('personal'),
   scopeId: z.string().optional(),
-  id: z.string().optional(),
-  expectedRevision: z.number().int().nonnegative().default(0),
-  title: z.string().max(200).optional(),
-  body: z.string().max(1_000_000).optional(),
+  text: z.string().max(1_000_000).optional(),
   forget: z.boolean().default(false)
 });
 
@@ -970,7 +969,7 @@ export class NativeAgentTools implements ExecutionTarget {
       {
         id: 'agent.result',
         description:
-          'Read a complete successful tool result or its recorded arguments in this run. callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match currently authorized materials and revisions on every read. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. Optional offset and maxCharacters select UTF-16 code-unit ranges; stored-json denotes serialized ledger JSON, not original provider bytes.',
+          'Read a complete successful tool result or its recorded arguments in this run. callId may be the ledger ID or a unique provider call ID. Read the original source call directly, not a receipt from agent.result or session.evidence.read. Office sources require current resource access and a supported committed revision. Memory sources must still match current authorized content; read memory.read for the current content instead of restoring an old receipt. part defaults to result. Pass the returned contentDigest as expectedDigest to verify subsequent reads. Optional offset and maxCharacters select UTF-16 code-unit ranges; stored-json denotes serialized ledger JSON, not original provider bytes.',
         schema: z.strictObject({
           callId: z.string().min(1),
           part: z.enum(['result', 'arguments']).default('result'),
@@ -1055,7 +1054,7 @@ export class NativeAgentTools implements ExecutionTarget {
             {
               id: 'memory.read',
               description:
-                'Read authorized core memory for the current task. Identity and collaboration are derived from the run.',
+                'Read authorized current memory for the current task. Identity and collaboration are derived from the run. Each model request supplies the latest available memory. Earlier messages and tool receipts are conversation history, never a fallback for changed, disabled or forgotten memory.',
               schema: empty,
               async run(_input: Record<string, unknown>, run: RunRecord, signal?: AbortSignal) {
                 const memory = options.memory?.();
@@ -1087,7 +1086,8 @@ export class NativeAgentTools implements ExecutionTarget {
             {
               id: 'memory.write',
               description:
-                'Remember, correct or forget a titled memory only when the user explicitly asks. Uses the same records as the Memory application. Never extract or publish memories automatically. Read memory.read for current record IDs and revisions before correcting or forgetting. Personal writes require the user’s private task; team/agent writes are limited to this task’s resource.',
+                'Update the existing Markdown memory for an authorized scope. Current host write destinations are supplied in keeco.memory-write-policy. Project writes are restricted to the attached project. Supply scopeId from the current policy when needed.\n' +
+                memoryWriteGuidance,
               sideEffect: 'idempotent' as const,
               schema: memoryWriteToolSchema,
               async run(
@@ -1110,12 +1110,10 @@ export class NativeAgentTools implements ExecutionTarget {
                 // tool surface as casts.
                 const parsed = memoryWriteToolSchema.parse(input);
                 const target: MemoryWriteTarget = {
+                  ...(parsed.intent === 'preference' ? { intent: parsed.intent } : {}),
                   scope: parsed.scope,
                   ...(parsed.scopeId ? { scopeId: parsed.scopeId } : {}),
-                  ...(parsed.id ? { id: parsed.id } : {}),
-                  expectedRevision: parsed.expectedRevision,
-                  ...(parsed.title ? { title: parsed.title } : {}),
-                  ...(parsed.body ? { body: parsed.body } : {}),
+                  ...(parsed.text !== undefined ? { text: parsed.text } : {}),
                   forget: parsed.forget
                 };
                 const receipt = await commands.command(
@@ -1131,7 +1129,7 @@ export class NativeAgentTools implements ExecutionTarget {
                 );
                 return {
                   id: receipt.id,
-                  revision: receipt.revision,
+                  saved: true,
                   replayed: receipt.replayed
                 };
               }

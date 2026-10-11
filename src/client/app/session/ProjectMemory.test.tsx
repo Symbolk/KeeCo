@@ -36,7 +36,6 @@ it('renders Markdown and saves one text document without a title or frontend ID'
     'project-a',
     {
       commandId: expect.any(String),
-      expectedRevision: 2,
       memory: { text: '# 设计决定\n\n次要操作使用无边框按钮。' },
       enabled: true
     }
@@ -68,13 +67,13 @@ it('disables the document without dropping its Markdown, and allows explicitly c
   await waitFor(() =>
     expect(api.save).toHaveBeenCalledWith(
       'project-a',
-      expect.objectContaining({ memory: document.memory, enabled: false, expectedRevision: 2 })
+      expect.objectContaining({ memory: document.memory, enabled: false })
     )
   );
 });
 it('allows explicitly clearing the Markdown document', async () => {
   render(<ProjectMemory projectId="project-a" active />);
-  await screen.findByRole('heading', {name:'发布约定'});
+  await screen.findByRole('heading', { name: '发布约定' });
   fireEvent.click(screen.getByRole('button', { name: '编辑记忆' }));
   fireEvent.change(screen.getByLabelText('记忆正文'), { target: { value: '' } });
   await clickSave();

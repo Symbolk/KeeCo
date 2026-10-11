@@ -26,7 +26,7 @@ export type SealedExecutionStrategy = 'agent' | 'graph';
  * session, never a title-similarity merge).
  */
 export type SessionAliasSourceKind =
-  'assistant' | 'collaboration' | 'channel' | 'agent-execution' | 'a2a' | 'acp' | 'workflow';
+  'assistant' | 'collaboration' | 'channel' | 'agent-execution' | 'a2a' | 'acp' | 'workflow' | 'personal-companion';
 
 /** Old product aliases can only be resolved; current writers cannot mint them. */
 export type CurrentSessionAliasSourceKind = Exclude<SessionAliasSourceKind, 'assistant'>;

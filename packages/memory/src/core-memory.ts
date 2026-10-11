@@ -9,6 +9,8 @@ import {
   type DeleteScopedMemory,
   type ScopedMemoryRecord,
   type MemoryScopeRef,
+  type MemoryDocumentView,
+  type SaveMemoryDocument,
   type MemoryScopeView
 } from '@keeco/contracts';
 
@@ -54,7 +56,7 @@ const wire = (row: Row): ScopedMemoryRecord => ({
 });
 const sameScope = (a: MemoryScopeRef, b: MemoryScopeRef) => a.kind === b.kind && a.id === b.id;
 
-/** One record/version/command transaction, regardless of content or scope. */
+/** One current Markdown per scope; whole-document versions and command receipts commit together. */
 export class CoreMemory<Actor> {
   private readonly gate = new CallGate();
   close() {
@@ -115,24 +117,108 @@ export class CoreMemory<Actor> {
         throw new CoreMemoryError('memory_denied');
       const rows = await db.query<Row>(
         `SELECT * FROM memory_records WHERE scope_kind=$1 AND scope_id=$2 AND NOT deleted
-         AND ($3='' OR strpos(lower(title||E'\n'||coalesce(body,'')),lower($3))>0) ORDER BY updated_at DESC,id`,
+         AND ($3='' OR strpos(lower(title||E'\n'||coalesce(body,'')),lower($3))>0) ORDER BY created_at,id`,
         [scope.kind, scope.id, query]
       );
       return rows.rows.map(wire);
     });
   }
-  async save(actor: Actor, input: SaveScopedMemory) {
-    const parsed = saveScopedMemorySchema.safeParse(input);
+  async current(actor: Actor, scope: MemoryScopeRef): Promise<ScopedMemoryRecord | null> {
+    const records = await this.list(actor, scope);
+    if (!records.length)
+      return this.within(actor, false, async (db, scopes) => {
+        if (!scopes.some((item) => sameScope(item, scope)))
+          throw new CoreMemoryError('memory_denied');
+        const row = (
+          await db.query<Row>(
+            `SELECT * FROM memory_records WHERE scope_kind=$1 AND scope_id=$2
+        ORDER BY deleted,updated_at DESC,id LIMIT 1`,
+            [scope.kind, scope.id]
+          )
+        ).rows[0];
+        return row ? wire(row) : null;
+      });
+    return {
+      ...records[0]!,
+      updatedAt: records
+        .map((record) => record.updatedAt)
+        .sort()
+        .at(-1)!,
+      body:
+        records.length > 1
+          ? records.map((record) => `# ${record.title}\n\n${record.body ?? ''}`).join('\n\n')
+          : records[0]!.body,
+      revision: records.reduce((sum, record) => sum + record.revision, 0),
+      enabled: records.every((record) => record.enabled),
+      private: records.some((record) => record.private)
+    };
+  }
+  async document(actor: Actor, scope: MemoryScopeRef): Promise<MemoryDocumentView> {
+    const current = await this.current(actor, scope);
+    return {
+      memory: { text: current?.body ?? '' },
+      revision: current?.revision ?? 0,
+      enabled: current?.deleted ? true : (current?.enabled ?? true),
+      private: current?.private ?? false,
+      updatedAt: current?.updatedAt ?? null
+    };
+  }
+  saveDocument(actor: Actor, input: SaveMemoryDocument, source?: { sessionId?: string }) {
+    return this.save(actor, {
+      commandId: input.commandId,
+      scope: input.scope,
+      body: input.memory.text,
+      title: '',
+      enabled: input.enabled,
+      private: input.private ?? false
+    }, source);
+  }
+  history(actor: Actor, scope: MemoryScopeRef) {
+    return this.within(actor, false, async (db, scopes) => {
+      if (!scopes.some((item) => sameScope(item, scope)))
+        throw new CoreMemoryError('memory_denied');
+      const result = await db.query<{
+        revision: number;
+        data: ScopedMemoryRecord & { erased?: boolean };
+        command_id: string | null;
+      }>(
+        `SELECT v.revision,v.data,c.command_id FROM memory_versions v
+         JOIN memory_records r ON r.id=v.record_id
+         LEFT JOIN memory_commands c ON c.record_id=v.record_id AND c.revision=v.revision
+         WHERE r.id=(SELECT id FROM memory_records WHERE scope_kind=$1 AND scope_id=$2
+           ORDER BY deleted,updated_at DESC,id LIMIT 1)
+         ORDER BY v.revision DESC LIMIT 50`,
+        [scope.kind, scope.id]
+      );
+      return result.rows.map((row) => ({
+        revision: row.revision,
+        memory: { text: row.data.body ?? '' },
+        enabled: row.data.enabled,
+        updatedAt: row.data.updatedAt,
+        commandId: row.command_id,
+        erased: row.data.erased ?? row.data.deleted
+      }));
+    });
+  }
+  async save(actor: Actor, input: SaveScopedMemory, source?: { sessionId?: string }) {
+    const labels = {
+      global: '全局记忆',
+      personal: '个人记忆',
+      team: '团队记忆',
+      project: '项目记忆',
+      agent: '智能体记忆'
+    };
+    const parsed = saveScopedMemorySchema.safeParse({ ...input, title: labels[input.scope.kind] });
     if (!parsed.success || (parsed.data.private && parsed.data.scope.kind !== 'personal'))
       throw new CoreMemoryError('memory_invalid');
-    return this.write(actor, parsed.data, false);
+    return this.write(actor, parsed.data, false, source);
   }
-  async forget(actor: Actor, input: DeleteScopedMemory) {
+  async forget(actor: Actor, input: DeleteScopedMemory, source?: { sessionId?: string }) {
     const parsed = deleteScopedMemorySchema.safeParse(input);
     if (!parsed.success) throw new CoreMemoryError('memory_invalid');
-    return this.write(actor, parsed.data, true);
+    return this.write(actor, parsed.data, true, source);
   }
-  private write(actor: Actor, input: SaveScopedMemory | DeleteScopedMemory, forgotten: boolean) {
+  private write(actor: Actor, input: SaveScopedMemory | DeleteScopedMemory, forgotten: boolean, source?: { sessionId?: string }) {
     return this.within(actor, true, async (db, scopes) => {
       const access = scopes.find((item) => sameScope(item, input.scope) && item.writable);
       if (!access) throw new CoreMemoryError('memory_denied');
@@ -155,18 +241,22 @@ export class CoreMemory<Actor> {
       }
       // Resolve the singleton only after the scope lock and command replay check.
       // Retrying a document create must not acquire a different semantic digest.
-      const projectDocument =
-        input.scope.kind === 'project'
-          ? (
-              await db.query<{ id: string }>(
-                "SELECT id FROM memory_records WHERE scope_kind='project' AND scope_id=$1 AND NOT deleted FOR UPDATE",
-                [input.scope.id]
-              )
-            ).rows[0]
-          : undefined;
-      if (projectDocument && input.id && input.id !== projectDocument.id)
-        throw new CoreMemoryError('memory_conflict');
-      const id = input.id ?? projectDocument?.id ?? newEntityId();
+      const documents = (
+        await db.query<Row>(
+          'SELECT * FROM memory_records WHERE scope_kind=$1 AND scope_id=$2 AND NOT deleted ORDER BY created_at,id FOR UPDATE',
+          [input.scope.kind, input.scope.id]
+        )
+      ).rows;
+      const previousDocument =
+        documents[0] ??
+        (
+          await db.query<Row>(
+            `SELECT * FROM memory_records WHERE scope_kind=$1 AND scope_id=$2
+         ORDER BY updated_at DESC,id LIMIT 1 FOR UPDATE`,
+            [input.scope.kind, input.scope.id]
+          )
+        ).rows[0];
+      const id = input.id ?? previousDocument?.id ?? newEntityId();
       const current = (
         await db.query<Row>('SELECT * FROM memory_records WHERE id=$1 FOR UPDATE', [id])
       ).rows[0];
@@ -175,15 +265,33 @@ export class CoreMemory<Actor> {
         (current.scope_kind !== input.scope.kind || current.scope_id !== input.scope.id)
       )
         throw new CoreMemoryError('memory_denied');
-      if (current?.deleted) throw new CoreMemoryError('memory_deleted');
+      if (current?.deleted && input.id) throw new CoreMemoryError('memory_deleted');
       if (
-        (current?.revision ?? 0) !== input.expectedRevision ||
+        (input.expectedRevision !== undefined &&
+          (current?.revision ?? 0) !== input.expectedRevision) ||
         (input.id !== undefined && !current)
       )
         throw new CoreMemoryError('memory_conflict');
+      if (documents.length > 1 && current && !forgotten) {
+        const combined = {
+          ...wire(current),
+          body: documents.map((row) => `# ${row.title}\n\n${row.body ?? ''}`).join('\n\n'),
+          revision: documents.reduce((sum, row) => sum + row.revision, 0),
+          enabled: documents.every((row) => row.enabled),
+          private: documents.some((row) => row.private)
+        };
+        await db.query(
+          `INSERT INTO memory_versions(record_id,revision,data) VALUES($1,$2,$3)
+          ON CONFLICT(record_id,revision) DO NOTHING`,
+          [id, combined.revision, combined]
+        );
+      }
       const save = forgotten ? null : (input as SaveScopedMemory);
-      if (!current && forgotten) throw new CoreMemoryError('memory_conflict');
-      const revision = (current?.revision ?? 0) + 1;
+      const revision =
+        Math.max(
+          current?.revision ?? 0,
+          documents.reduce((sum, row) => sum + row.revision, 0)
+        ) + 1;
       const row = (
         await db.query<Row>(
           `INSERT INTO memory_records(id,scope_kind,scope_id,owner_account_id,tenant_id,title,body,revision,enabled,private,deleted)
@@ -206,7 +314,22 @@ export class CoreMemory<Actor> {
           ]
         )
       ).rows[0]!;
-      if (forgotten) await db.query('DELETE FROM memory_versions WHERE record_id=$1', [id]);
+      // A scope has one Markdown document. Retire legacy split rows only after the
+      // caller has explicitly saved the complete text; keep their audit snapshots.
+      for (const previous of documents.filter((item) => item.id !== id)) {
+        await db.query(
+          'UPDATE memory_records SET deleted=true,body=NULL,enabled=false,updated_at=now() WHERE id=$1',
+          [previous.id]
+        );
+      }
+      if (forgotten)
+        await db.query(
+          `UPDATE memory_versions SET data=jsonb_set(jsonb_set(jsonb_set(data,'{body}','null'::jsonb),'{title}','""'::jsonb),'{erased}','true'::jsonb) WHERE record_id IN
+        (SELECT id FROM memory_records WHERE scope_kind=$1 AND scope_id=$2)`,
+          [input.scope.kind, input.scope.id]
+        );
+      await db.query("SELECT set_config('keeco.memory_source_session',$1,true)",[source?.sessionId ?? '']);
+      // Whole-document version snapshot. Conversation reads only the current Markdown.
       await db.query('INSERT INTO memory_versions(record_id,revision,data) VALUES($1,$2,$3)', [
         id,
         revision,

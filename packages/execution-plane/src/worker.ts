@@ -46,6 +46,8 @@ import {
   type NativeSessionHistoryContext
 } from './harness/context.js';
 import { agentMemoryContributor } from './agent-memory-context.js';
+import { personalCompanionContributor } from './personal-companion-context.js';
+import { memoryWriteContributor } from './memory-write-context.js';
 import { coreMemoryInputGuard, withCoreMemoryEvidence } from './core-memory-input.js';
 import { createPgOfficeWorkingResourceContributor } from './office-working-context.js';
 import { taskWorkingStateContributor } from './task-working-context.js';
@@ -1282,6 +1284,10 @@ async function composeExecutionWorkerWithPool(
   }
   if (!options.trustedLocal && !consumeAgentContext) {
     contextFiber!.ctx.effect(
+      () => agentContextService.addContributor(personalCompanionContributor(pool)),
+      'worker-personal-companion'
+    );
+    contextFiber!.ctx.effect(
       () =>
         agentContextService.addContributor(
           taskWorkingStateContributor(runStore, new PgWorkingCheckpointStore(pool))
@@ -1329,6 +1335,10 @@ async function composeExecutionWorkerWithPool(
       'worker-memory-context'
     );
     effectOwner.effect(
+      () => agentContextService.addContributor(memoryWriteContributor(memory)),
+      'worker-memory-write-context'
+    );
+    effectOwner.effect(
       () => async () => {
         memory.close();
         await memory.drain();
@@ -1354,7 +1364,7 @@ async function composeExecutionWorkerWithPool(
               composer: agentContextService,
               requestFor: nativeReferenceRequest(createLedgerNativeRunResolver(pool, runStore)),
               timeoutMs: 5_000,
-              required: false
+              required: true
             }
           ]
         : [])
@@ -1415,16 +1425,37 @@ async function composeExecutionWorkerWithPool(
   if (creatorServices && creatorSkills && catalogStore && modelPolicy && sessionModelCall) {
     const retainedOptimizers = artifacts && config.artifacts?.directory ? await retainBuiltinOptimizationCode({pool,artifacts,tenantId:config.runtime.tenantId,createdBy:config.runtime.workerId,directory:join(config.artifacts.directory,'optimization-code')}) : null;
     if (retainedOptimizers) {
-    optimizationRegistry.setRecovery(async pin => (await retainedOptimizers.code.load(pin)).contribution);
-    for (const registration of [
-      {name:'@keeco/optimization-runtime',plugin:createOptimizationRegistryPlugin(optimizationRegistry)},
-      {name:'@keeco/skill-optimizer',plugin:createSkillOptimizerPlugin(retainedOptimizers?.skill)},
-      {name:'@keeco/agent-optimizer',plugin:createAgentOptimizerPlugin(retainedOptimizers?.agent)}
-    ]) {
-      const fiber=options.mountCapability ? await options.mountCapability(contextScope,registration) : contextScope.plugin(registration.plugin);
-      await fiber;preparationReleases.push({name:registration.name,close:()=>fiber.dispose()});
-    }
-    optimizationServices = createPersonalOptimizationServices({pool,registry:optimizationRegistry,models:catalogStore,modelPolicy,modelCall:sessionModelCall,skills:creatorSkills});
+      optimizationRegistry.setRecovery(
+        async (pin) => (await retainedOptimizers.code.load(pin)).contribution
+      );
+      for (const registration of [
+        {
+          name: '@keeco/optimization-runtime',
+          plugin: createOptimizationRegistryPlugin(optimizationRegistry)
+        },
+        {
+          name: '@keeco/skill-optimizer',
+          plugin: createSkillOptimizerPlugin(retainedOptimizers?.skill)
+        },
+        {
+          name: '@keeco/agent-optimizer',
+          plugin: createAgentOptimizerPlugin(retainedOptimizers?.agent)
+        }
+      ]) {
+        const fiber = options.mountCapability
+          ? await options.mountCapability(contextScope, registration)
+          : contextScope.plugin(registration.plugin);
+        await fiber;
+        preparationReleases.push({ name: registration.name, close: () => fiber.dispose() });
+      }
+      optimizationServices = createPersonalOptimizationServices({
+        pool,
+        registry: optimizationRegistry,
+        models: catalogStore,
+        modelPolicy,
+        modelCall: sessionModelCall,
+        skills: creatorSkills
+      });
     }
   }
   const creatorContributions = creatorServices
@@ -1713,7 +1744,14 @@ async function composeExecutionWorkerWithPool(
     runStore,
     workspaceId: scope.workspaceId,
     nativeTools: nativeToolIds,
-    ...(creatorServices ? (optimizationServices ? (() => { const combined = combineDevelopmentServices(creatorServices, optimizationServices); return {sessionNotices:combined.contextNotices,commands:combined.commands}; })() : { sessionNotices: creatorServices.contextNotices, commands: creatorServices.commands }) : {}),
+    ...(creatorServices
+      ? optimizationServices
+        ? (() => {
+            const combined = combineDevelopmentServices(creatorServices, optimizationServices);
+            return { sessionNotices: combined.contextNotices, commands: combined.commands };
+          })()
+        : { sessionNotices: creatorServices.contextNotices, commands: creatorServices.commands }
+      : {}),
     session: {
       store: nativeSessionStore,
       admission: nativeSessionAdmission,

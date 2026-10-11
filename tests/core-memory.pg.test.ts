@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { newEntityId } from '@keeco/ids';
 import { resolve } from 'node:path';
 import { expect, it } from 'vitest';
 import { configSchema, loadConfig } from '@keeco/config';
@@ -15,8 +17,9 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
   async () => {
     const config = await loadConfig('.local/test-database.yaml');
     const schema = `scoped_memory_${randomBytes(8).toString('hex')}`;
+    const directory = mkdtempSync(resolve(tmpdir(), 'keeco-current-memory-'));
     const database = { ...config.database!, schema };
-    const pool = createPool(database, () => {});
+    const pool = createPool(database, () => {}, 'keeco-local');
     let app: Awaited<ReturnType<typeof buildApp>>['app'] | undefined;
     try {
       await migrate(pool, resolve('migrations'), schema);
@@ -24,6 +27,8 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         await buildApp(
           configSchema.parse({
             database,
+            artifacts: { directory },
+            identity: { cookieName: 'keeco_' + schema },
             logging: { level: 'silent' },
             secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
           })
@@ -96,7 +101,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           [scope.id]
         )
       ).rows[0]!;
-      const sessionId = 'private-memory-task';
+      const sessionId = newEntityId();
       await new PgSessionStore(pool).createSession({
         sessionId,
         tenantId: own.tenant_id,
@@ -116,7 +121,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           })
         ])
       );
-      // Real ordinary/native ledger adoptions cannot replay forgotten content.
+      // Ordinary/native conversation logs remain readable; only current memory is adopted.
       const principal = {
         tenantId: own.tenant_id,
         workspaceId: 'default',
@@ -128,7 +133,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       const guard = scopedMemoryLineageGuard(pool, runs, provider);
       const dispatches = [];
       for (const execution of ['legacy', 'harness'] as const) {
-        const runId = `memory-${execution}`;
+        const runId = newEntityId();
         await pool.query(
           `INSERT INTO agent_runs(id,tenant_id,workspace_id,authority,idempotency_key,idempotency_digest,status,input,binding,budget,usage,lease_generation,barrier,driver_state,created_at,updated_at,run_role,execution_kind)
         VALUES($1,$2,'default','test',$1,$1,'running',$3,$4,'{}','{}',1,'null','null',now(),now(),'root',$5)`,
@@ -172,25 +177,45 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         method: 'POST',
         url: root,
         headers: alice,
-        payload: { ...save, commandId: 'private-tool', private: true, enabled: false }
+        payload: {
+          ...save,
+          expectedRevision: undefined,
+          commandId: 'private-tool',
+          private: true,
+          enabled: false
+        }
       });
       expect(privateRecord.statusCode, privateRecord.body).toBe(200);
       const toolInput = {
         scope: 'personal' as const,
-        id: privateRecord.json().id,
-        expectedRevision: 1,
-        title: '私密约定',
-        body: '工具纠正',
+        text: '工具纠正',
         forget: false
       };
-      const toolRequest = { ...request, sessionId: null, runId: 'memory-legacy' };
+      const toolRequest = { ...request, sessionId: null, runId: dispatches[0]!.runId };
+      await expect(provider.command(toolRequest, toolInput, 'disabled-tool')).rejects.toThrow(
+        'memory_document_disabled'
+      );
+      // Disabled memory is absent from model context and must be enabled by the human editor.
+      const enabled = await app.inject({
+        method: 'POST',
+        url: root,
+        headers: alice,
+        payload: {
+          ...save,
+          expectedRevision: undefined,
+          commandId: 'enable-private-tool',
+          private: true,
+          enabled: true
+        }
+      });
+      expect(enabled.statusCode, enabled.body).toBe(200);
       const written = await provider.command(toolRequest, toolInput, 'tool-retry');
       expect((await provider.command(toolRequest, toolInput, 'tool-retry')).replayed).toBe(true);
       expect(
         (await app.inject({ url: listUrl, headers: alice }))
           .json()
           .records.find((r: { id: string }) => r.id === written.id)
-      ).toMatchObject({ private: true, enabled: false, body: '工具纠正' });
+      ).toMatchObject({ private: true, enabled: true, body: '工具纠正' });
       await expect(
         provider.command({ ...toolRequest, delegated: true }, toolInput, 'delegated')
       ).rejects.toThrow('memory_write_destination_denied');
@@ -207,7 +232,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           expect.objectContaining({
             id: written.id,
             kind: 'memory',
-            href: `/memory/personal?itemId=${written.id}`
+            href: '/memory/personal'
           })
         ])
       );
@@ -230,12 +255,12 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
         method: 'POST',
         url: `${root}/forget`,
         headers: alice,
-        payload: { commandId: 'forget', id: record.id, expectedRevision: 2, scope: save.scope }
+        payload: { commandId: 'forget', id: record.id, scope: save.scope }
       });
       expect(deleted.statusCode, deleted.body).toBe(200);
       expect((await provider.readMaterials(request)).materials).toHaveLength(0);
       for (const dispatch of dispatches)
-        await expect(guard.validate(dispatch)).rejects.toThrow('memory_history_changed');
+        await expect(guard.validate(dispatch)).resolves.toBeUndefined();
       expect(
         (
           await pool.query('SELECT data FROM memory_versions WHERE record_id=$1', [record.id])
@@ -336,13 +361,14 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
           })
         ).statusCode
       ).toBe(403);
+      const agentId = newEntityId();
       // Agent memory has no separate lifecycle and cannot be written by another account.
       await pool.query(
         'INSERT INTO agents(id,tenant_id,name,created_by,updated_by) VALUES($1,$2,$3,$4,$4)',
-        ['memory-agent', own.tenant_id, '助手', own.user_id]
+        [agentId, own.tenant_id, '助手', own.user_id]
       );
       const agentScope = (await getScopes(alice)).find((s) => s.kind === 'agent')!;
-      expect(agentScope.id).toBe('memory-agent');
+      expect(agentScope.id).toBe(agentId);
       expect(
         (
           await app.inject({
@@ -361,6 +387,7 @@ it.skipIf(!existsSync('.local/test-database.yaml'))(
       await app?.close();
       await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
       await pool.end();
+      rmSync(directory, { recursive: true, force: true });
     }
   },
   30000

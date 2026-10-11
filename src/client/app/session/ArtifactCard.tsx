@@ -1,3 +1,6 @@
+import { useState } from 'react';
+import { createHighlight } from '../../shared/api/highlights';
+import { notifyHighlightsChanged } from './highlightsShared';
 /**
  * 统一 Session — a file produced in the conversation, as it appears in the
  * timeline. The card shows the revision delivered in its turn; images and SVG
@@ -20,6 +23,7 @@ export function ArtifactCard({
   item: SessionItemView;
   onOpen?: (resourceId: string, versionRef: string) => void;
 }) {
+  const [markState, setMarkState] = useState('');
   const payload = (item.payload && typeof item.payload === 'object' ? item.payload : {}) as {
     resourceId?: string;
     versionRef?: string;
@@ -71,14 +75,36 @@ export function ArtifactCard({
       </div>
     );
   return (
-    <button
-      type="button"
-      className="sess-file-card"
-      data-visual={url ? true : undefined}
-      title="打开文件内容"
-      onClick={() => onOpen(resourceId, versionRef)}
-    >
-      {content}
-    </button>
+    <div data-item-id={item.itemId}>
+      <button
+        type="button"
+        className="sess-file-card"
+        data-visual={url ? true : undefined}
+        title="打开文件内容"
+        onClick={() => onOpen(resourceId, versionRef)}
+      >
+        {content}
+      </button>
+      <button
+        className="sess-hl-link"
+        disabled={markState === '正在标记'}
+        onClick={() => {
+          setMarkState('正在标记');
+          void createHighlight({
+            scope: { kind: 'session', sessionId: item.sessionId },
+            type: 'file',
+            source: { kind: 'artifact_version', sessionId: item.sessionId, resourceId, versionRef },
+            title: name
+          })
+            .then(() => {
+              setMarkState('已加入拾萃');
+              notifyHighlightsChanged();
+            })
+            .catch(() => setMarkState('标记失败，请重试'));
+        }}
+      >
+        {markState || '加入拾萃'}
+      </button>
+    </div>
   );
 }

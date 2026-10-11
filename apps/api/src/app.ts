@@ -331,6 +331,12 @@ import { createHarnessTextToolInvoker } from './harness-text-invoker.js';
 import { registerNotificationRoutes } from './notifications.js';
 import { ASR_STREAM_PROTOCOL, registerAsrRoutes, registerAsrStreamRoute } from './asr.js';
 import { registerCoreMemoryRoutes } from './core-memory.js';
+import { registerPersonalCompanionRoutes } from './personal-companion.js';
+import { registerSessionRecommendationRoutes } from './session-recommendations.js';
+import { registerHighlightsRoutes } from './highlights.js';
+import { createSessionHighlightsAnalyzer } from './highlights-analyzer.js';
+import { HighlightsDiscovery, PgHighlights } from '@keeco/highlights';
+import { personalCompanionContributor, memoryWriteContributor } from '@keeco/execution-plane';
 import { registerSessionMemoryRoutes } from './session-memory.js';
 import { registerMatterRoutes } from './matter.js';
 import { registerKnowledgeRoutes } from './knowledge.js';
@@ -884,6 +890,7 @@ async function buildAppCore(
    */
   const PROTECTED_API_PREFIXES = [
     '/api/v1/projects',
+    '/api/v1/personal-companion',
     '/api/v1/team-spaces',
     '/api/v1/sessions',
     '/api/v1/surfaces',
@@ -893,12 +900,14 @@ async function buildAppCore(
     '/api/v1/session-submissions',
     '/api/v1/session-inputs',
     '/api/v1/documents',
+    '/api/v1/highlights',
     '/api/v1/collaborations',
     '/api/v1/collaboration-plugins',
     '/api/v1/session-plugins',
     '/api/v1/connectors',
     '/api/v1/connector-authorizations',
     '/api/v1/session-scenarios',
+    '/api/v1/session-recommendations',
     '/api/v1/collaboration-runs',
     '/api/v1/collaboration-defaults',
     '/api/v1/entry',
@@ -3338,11 +3347,30 @@ async function buildAppCore(
     creatorServices = createPersonalCreatorServices({ pool, registry: creatorRegistry, optimizers: optimizationRegistry, models: catalogStore, modelPolicy, modelCall: sessionModelCall, skills, ...(retained ? { code: retained.code } : {}) });
     const retainedOptimizers = artifacts && config.artifacts?.directory ? await retainBuiltinOptimizationCode({pool,artifacts,tenantId:config.runtime.tenantId,createdBy:config.runtime.workerId,directory:join(config.artifacts.directory,'optimization-code')}) : null;
     if (retainedOptimizers) {
-    optimizationRegistry.setRecovery(async pin => (await retainedOptimizers.code.load(pin)).contribution);
-    await composition.mount({name:'@keeco/optimization-runtime',plugin:createOptimizationRegistryPlugin(optimizationRegistry)});
-    await composition.mount({name:'@keeco/skill-optimizer',plugin:createSkillOptimizerPlugin(retainedOptimizers?.skill)});
-    await composition.mount({name:'@keeco/agent-optimizer',plugin:createAgentOptimizerPlugin(retainedOptimizers?.agent)});
-    optimizationServices = createPersonalOptimizationServices({pool,registry:optimizationRegistry,models:catalogStore,modelPolicy,modelCall:sessionModelCall,skills,...(skillsHost?{ako:skillsHost.service}:{})});
+      optimizationRegistry.setRecovery(
+        async (pin) => (await retainedOptimizers.code.load(pin)).contribution
+      );
+      await composition.mount({
+        name: '@keeco/optimization-runtime',
+        plugin: createOptimizationRegistryPlugin(optimizationRegistry)
+      });
+      await composition.mount({
+        name: '@keeco/skill-optimizer',
+        plugin: createSkillOptimizerPlugin(retainedOptimizers?.skill)
+      });
+      await composition.mount({
+        name: '@keeco/agent-optimizer',
+        plugin: createAgentOptimizerPlugin(retainedOptimizers?.agent)
+      });
+      optimizationServices = createPersonalOptimizationServices({
+        pool,
+        registry: optimizationRegistry,
+        models: catalogStore,
+        modelPolicy,
+        modelCall: sessionModelCall,
+        skills,
+        ...(skillsHost ? { ako: skillsHost.service } : {})
+      });
     }
   }
   await composition.mount({
@@ -4055,6 +4083,10 @@ async function buildAppCore(
   }
   if (pool) {
     // Compatibility names map to the same Session membership and memory authority.
+    runtime.context.effect(
+      () => runtime.agentContext.addContributor(personalCompanionContributor(pool)),
+      'personal-companion-context'
+    );
     memoryFiber = await composition.mount(
       memoryRegistration({
         core: coreMemory!.core
@@ -4064,10 +4096,14 @@ async function buildAppCore(
       () => runtime.agentContext.addContributor(agentMemoryContributor(coreMemory!)),
       'agent-memory-context'
     );
+    memoryFiber.ctx.effect(
+      () => runtime.agentContext.addContributor(memoryWriteContributor(coreMemory!)),
+      'memory-write-context'
+    );
     // One reference port serves ordinary execution and native generations.
     // Providers register once on agentContext; native generation disposal
     // retracts its adapter without releasing the borrowed composer.
-    // Native optional-failure policy and trusted skill/section boundaries stay intact.
+    // Current memory and its authorization must not be skipped on retrieval failure.
     runtime.harness.registerContextEntries([
       {
         kind: 'trusted-section',
@@ -4081,7 +4117,7 @@ async function buildAppCore(
         composer: runtime.agentContext,
         requestFor: nativeReferenceRequest(createLedgerNativeRunResolver(pool, runStore)),
         timeoutMs: 5_000,
-        required: false
+        required: true
       }
     ]);
   }
@@ -5306,7 +5342,14 @@ async function buildAppCore(
         graphRuns: () => workflowRunsHost?.runs ?? null,
         runStore: runStore!,
         workspaceId: scope.workspaceId,
-        ...(creatorServices ? (optimizationServices ? (() => { const combined = combineDevelopmentServices(creatorServices, optimizationServices); return {sessionNotices:combined.contextNotices,commands:combined.commands}; })() : { sessionNotices: creatorServices.contextNotices, commands: creatorServices.commands }) : {}),
+        ...(creatorServices
+          ? optimizationServices
+            ? (() => {
+                const combined = combineDevelopmentServices(creatorServices, optimizationServices);
+                return { sessionNotices: combined.contextNotices, commands: combined.commands };
+              })()
+            : { sessionNotices: creatorServices.contextNotices, commands: creatorServices.commands }
+          : {}),
         nativeTools: [
           ...(collaborationOfficeTarget ? [SESSION_OFFICE_CAPABILITY] : []),
           ...(identity ? nativeAgentTools.capabilities : [])
@@ -5481,7 +5524,14 @@ async function buildAppCore(
               commandOutputBytes: config.projects.commandOutputBytes
             })
           : null;
+      const personalCompanion = registerPersonalCompanionRoutes(
+        app,
+        pool,
+        scope.workspaceId,
+        unifiedSessions
+      );
       registerSessionRoutes(app, {
+        personalCompanion,
         // Material pinning resolves documents through the mounted document
         // authority; without it the material routes honestly report 503.
         projects: registerProjectRoutes(
@@ -5642,10 +5692,55 @@ async function buildAppCore(
         const principal = request.sessionPrincipal;
         return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
       };
+      // Highlights (重点): one marking domain, event-driven + semantic
+      // discovery, human-only cancellation. The discovery loop is background
+      // only — it never blocks a reply and stops with the app.
+      const highlightsService = pool ? new PgHighlights(pool) : null;
+      const highlightsDiscovery =
+        highlightsService && pool
+          ? new HighlightsDiscovery(pool, highlightsService, {
+              analyzer: sessionModelCall
+                ? createSessionHighlightsAnalyzer(sessionModelCall)
+                : null,
+              logger: {
+                warn: (message, detail) =>
+                  app.log.warn(detail as Record<string, unknown>, message)
+              }
+            })
+          : null;
+      if (highlightsDiscovery) {
+        highlightsDiscovery.start();
+        app.addHook('onClose', () => highlightsDiscovery.stop());
+      }
+      if (highlightsService && pool) {
+        registerSessionRecommendationRoutes(app, pool, highlightsService);
+        registerHighlightsRoutes(app, {
+          memoryScopes:async request=>{const account=request.accountPrincipal?.authentication??request.sessionPrincipal?.accountAuthentication;return coreMemory?coreMemory.core.scopes(account?{account}:{user:{id:request.sessionPrincipal!.user.id,tenantId:request.sessionPrincipal!.user.tenantId}}):[];},
+          service: highlightsService,
+          discovery: highlightsDiscovery,
+          resolveActor: sessionResolveActor
+        });
+        // Operability handle (tests, diagnostics): the wired instances, not a
+        // second authority.
+        app.decorate('highlights', {
+          service: highlightsService,
+          discovery: highlightsDiscovery
+        });
+      }
       if (creatorServices)
         registerSessionCreatorRoutes(app, {
           registry: creatorRegistry,
-          additionalCommands: () => optimizationRegistry.list().map(s => ({id:s.command,command:`/${s.command}`,name:s.title,nameZh:s.title,nameEn:s.titleEn ?? s.command,description:s.description})),
+          additionalCommands: () =>
+            optimizationRegistry
+              .list()
+              .map((s) => ({
+                id: s.command,
+                command: `/${s.command}`,
+                name: s.title,
+                nameZh: s.title,
+                nameEn: s.titleEn ?? s.command,
+                description: s.description
+              })),
           service: creatorServices.service,
           authorizeCommands: creatorServices.authorizeActor,
           hasOtherInteraction: creatorServices.hasOtherInteraction,

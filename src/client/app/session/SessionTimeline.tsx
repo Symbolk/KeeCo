@@ -16,6 +16,7 @@ import {
   Check,
   Copy,
   GitBranch,
+  Highlighter,
   Lightbulb,
   ListChecks,
   Loader2,
@@ -79,6 +80,9 @@ interface SessionTimelineProps {
   /** The branch being created, as `${placement}:${inputSeq}`. */
   branching?: string;
   onOpenSession?: (sessionId: string) => void;
+  /** Marks one message as a highlight (whole message; selections are handled
+   * separately). Only offered on settled, non-draft views. */
+  onMarkHighlight?: (item: SessionItemView) => void;
 }
 
 interface ItemPayload {
@@ -198,6 +202,39 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
   );
 }
 
+/** Whole-message marking (design §6 message menu). Re-clicking is harmless:
+ * the server dedupes the same source event and returns the existing row. */
+function MarkHighlightButton({
+  item,
+  onMark
+}: {
+  item: SessionItemView;
+  onMark: (item: SessionItemView) => void;
+}): JSX.Element {
+  const [marked, setMarked] = useState(false);
+  useEffect(() => {
+    if (!marked) return;
+    const timer = setTimeout(() => setMarked(false), 1600);
+    return () => clearTimeout(timer);
+  }, [marked]);
+  const name = marked ? '已标记' : '加入拾萃';
+  return (
+    <button
+      type="button"
+      className="sess-message-action"
+      aria-label={name}
+      title={name}
+      data-state={marked ? 'marked' : undefined}
+      onClick={() => {
+        setMarked(true);
+        onMark(item);
+      }}
+    >
+      {marked ? <Check size={14} aria-hidden /> : <Highlighter size={14} aria-hidden />}
+    </button>
+  );
+}
+
 function UserMessageItem({
   item,
   text,
@@ -209,7 +246,7 @@ function UserMessageItem({
 }): JSX.Element {
   const payload = item ? payloadOf(item) : {};
   return (
-    <div className="sess-message" data-role="user">
+    <div className="sess-message" data-role="user" data-item-id={item ? item.itemId : undefined}>
       <span className="sess-message-role">
         <User size={12} aria-hidden /> 我
       </span>
@@ -361,20 +398,26 @@ function AgentMessageItem({
   text: savedText,
   preview,
   previewReasoning,
-  phase
+  phase,
+  actions
 }: {
   item?: SessionItemView;
   text?: string;
   preview?: string;
   previewReasoning?: string;
   phase?: ReturnType<typeof previewPhase>;
+  actions?: ReactNode;
 }): JSX.Element {
   const payload = item ? payloadOf(item) : {};
   const text = savedText ?? preview ?? payload.text ?? payload.summary;
   const reasoning = previewReasoning ?? payload.reasoning;
   const streaming = preview !== undefined && phase === 'streaming';
   return (
-    <div className="sess-message" data-role="agent">
+    <div
+      className="sess-message"
+      data-role="agent"
+      data-item-id={item ? item.itemId : undefined}
+    >
       {reasoning ? (
         <details className="sess-reasoning" open={streaming && !text ? true : undefined}>
           <summary>
@@ -417,6 +460,7 @@ function AgentMessageItem({
             : '回复中断，以上为部分内容。'}
         </span>
       ) : null}
+      {actions}
     </div>
   );
 }
@@ -561,6 +605,7 @@ export default function SessionTimeline({
   restoring,
   restoreDisabled,
   onOpenSession,
+  onMarkHighlight,
   children
 }: SessionTimelineProps): JSX.Element {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -891,6 +936,9 @@ export default function SessionTimeline({
     return (
       <div className="sess-message-actions" role="group" aria-label="消息操作">
         <CopyButton text={text} label="复制消息" />
+        {!draft && onMarkHighlight ? (
+          <MarkHighlightButton item={item} onMark={onMarkHighlight} />
+        ) : null}
         {restoreButton(item)}
       </div>
     );
@@ -975,8 +1023,17 @@ export default function SessionTimeline({
     switch (item.kind) {
       case 'user_message':
         return <UserMessageItem key={item.itemId} item={item} actions={userActions(item)} />;
-      case 'agent_message':
-        return <AgentMessageItem key={item.itemId} item={item} />;
+      case 'agent_message': {
+        // Covers standalone agent messages and turn answers alike (turns
+        // render their answer through renderEntry).
+        const markActions =
+          !draft && onMarkHighlight && messageTextOf(item) ? (
+            <div className="sess-message-actions" role="group" aria-label="消息操作">
+              <MarkHighlightButton item={item} onMark={onMarkHighlight} />
+            </div>
+          ) : undefined;
+        return <AgentMessageItem key={item.itemId} item={item} actions={markActions} />;
+      }
       case 'call':
         return (
           <RunTree
@@ -1224,6 +1281,7 @@ export default function SessionTimeline({
         }}
       >
         {(draft || (state.status === 'ready' && !state.session?.forkOrigin)) &&
+        !state.session?.personalCompanion &&
         items.length === 0 &&
         !streamingItemIds.length ? (
           <div className="sess-empty">

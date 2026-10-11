@@ -2168,7 +2168,7 @@ export class AgentRunService {
     const savedPack = (claim.call.input.context as { pack?: ContextPackManifest } | undefined)
       ?.pack;
     if (
-      !savedPack?.references?.references.some((entry) => entry.content) &&
+      !savedPack?.references?.references.length &&
       claim.call.input.modelDispatch === undefined
     )
       return null;
@@ -2220,7 +2220,7 @@ export class AgentRunService {
             !(error instanceof ReferenceMaterialChangedError) ||
             !canReassembleModelInput(claim.call) ||
             !pack?.references?.references.some(
-              (entry) => entry.id === error.sourceId && entry.content
+              (entry) => entry.id === error.sourceId
             )
           )
             throw error;
@@ -2323,7 +2323,7 @@ export class AgentRunService {
           assertHistoryAdoption(expected, pack.historyAdoption, request.transcript, request.tools);
           await this.context.validateHistory(expected, structuredClone(pack.historyAdoption));
         }
-        if (pack.references?.references.some((entry) => Boolean(entry.content))) {
+        if (pack.references?.references.length) {
           if (!this.context.validateReferences)
             throw new Error('context_adoption_validator_unavailable');
           const references = pack.references;

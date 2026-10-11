@@ -8,8 +8,9 @@ import {
   type ResourceMemoryProvider
 } from '@keeco/memory';
 
-/** A reply can depend on any adopted memory. Recheck recorded identities, never
- * guess independence from the reply's wording. Execution receipts stay intact.
+/** Conversation history is a record of what happened, not a pinned memory.
+ * Recheck resource access; changing current content does not invalidate a conversation.
+ * Execution receipts stay intact.
  * The current-source reader is injected by the composition layer — the same
  * logical source owner the run adopted from, never a self-made provider. */
 export function scopedMemoryLineageGuard(
@@ -76,14 +77,31 @@ export function scopedMemoryLineageGuard(
       for (const exposure of prior.rows) {
         if (memoryMaterialDigest(exposure.content) !== exposure.digest)
           throw new Error('memory_lineage_integrity_invalid');
-        const memory = parseResourceMemoryMaterials(JSON.parse(exposure.content));
+        const recorded = parseResourceMemoryMaterials(JSON.parse(exposure.content));
         if (
-          memory.scope.tenantId !== run.tenantId ||
-          memory.scope.userId !== request.principal.subject.id ||
-          memory.scope.sessionId !== (request.sessionId ?? null)
+          recorded.scope.tenantId !== run.tenantId ||
+          recorded.scope.userId !== request.principal.subject.id ||
+          recorded.scope.sessionId !== (request.sessionId ?? null)
         )
           throw new Error('memory_lineage_origin_denied');
-        for (const item of memory.materials) {
+        if (memory.authorizeHistory) {
+          if (
+            !(await memory.authorizeHistory(
+              {
+                tenantId: run.tenantId,
+                userId: request.principal.subject.id,
+                sessionId: request.sessionId ?? null,
+                runId: run.id,
+                ...(request.principal.delegatedBy ? { delegated: true } : {}),
+                ...(request.signal ? { signal: request.signal } : {})
+              },
+              recorded
+            ))
+          )
+            throw new Error('memory_lineage_source_denied');
+          continue;
+        }
+        for (const item of recorded.materials) {
           const source = item.source;
           // Review 2026-10-09 #3: match by the neutral identity the materials
           // contract defines — the full provider/resourceType/id/part

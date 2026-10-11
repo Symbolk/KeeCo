@@ -1,3 +1,4 @@
+import { HighlightsList } from './HighlightsList';
 import { SessionProjectMenu, SessionProjectDialog } from './SessionProjectMenu';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
@@ -29,6 +30,7 @@ import {
   announceProjectsChanged
 } from './projectApi';
 import './projects.css';
+import './SessionHighlightsCard.css';
 import { useProjectsCatalog } from './ProjectControls';
 import { ProjectMemory } from './ProjectMemory';
 import { ProjectHomeMaterials } from './ProjectHomeMaterials';
@@ -254,7 +256,9 @@ export function ProjectOverview({
   const [search, setSearch] = useState('');
   useEffect(() => {
     setTab(
-      ['sessions', 'settings', 'materials', 'files', 'memory'].includes(requestedTab ?? '')
+      ['sessions', 'settings', 'materials', 'files', 'memory', 'highlights'].includes(
+        requestedTab ?? ''
+      )
         ? requestedTab!
         : 'overview'
     );
@@ -381,6 +385,7 @@ export function ProjectOverview({
                 ['overview', '概览'],
                 ['sessions', '会话'],
                 ['memory', '记忆'],
+                ['highlights', '拾萃'],
                 ['materials', '资料'],
                 ['files', '文件'],
                 ['settings', '设置']
@@ -425,6 +430,7 @@ export function ProjectOverview({
               active={project.lifecycle === 'active'}
             />
           ) : null}
+          {tab === 'highlights' ? <ProjectHighlights projectId={project.id} /> : null}
           {tab === 'materials' ? (
             <ProjectMaterials projectId={project.id} active={project.lifecycle === 'active'} />
           ) : null}
@@ -741,7 +747,16 @@ export function ProjectFiles({ projectId }: { projectId: string }) {
   );
 }
 
-/** Phase 3 workspace panel: recorded branch/dirty/last-command facts plus live diff and history readback. */
+/**
+ * Project Highlights (design §3): the project-level projection of the same
+ * rows — session highlights of the project's sessions plus project-scope
+ * marks. Featured (精选) entries pin to the top; organizers curate here.
+ */
+export function ProjectHighlights({ projectId }: { projectId: string }) {
+  return <HighlightsList scope={{ kind: 'project', id: projectId }} />;
+}
+
+/** Recorded branch/dirty/last-command facts plus live diff and history readback. */
 export function ProjectWorkspacePanel({ projectId }: { projectId: string }) {
   const [state, setState] = useState<ProjectWorkspaceStateView | null>(null);
   const [branch, setBranch] = useState<string | null>(null);

@@ -49,6 +49,7 @@ const sessionPatchRequestSchema = z.strictObject({
 });
 
 export interface SessionRouteOptions {
+  personalCompanion?: import('@keeco/session').PgPersonalCompanion;
   projects?: import('@keeco/session').PgProjects;
   scenarioSkills?: SkillService;
   context?: SessionContextService;
@@ -435,8 +436,10 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
         { tenantId: tenantOf(actor), userId: actor.id },
         page.sessions.map((session) => session.id)
       )) ?? {};
+    const companion = await options.personalCompanion?.read({ tenantId: tenantOf(actor), userId: actor.id });
     return reply.send({
       sessions: page.sessions.map((session) => ({
+        personalCompanion: companion?.sessionId === session.id,
         id: session.id,
         projectId: projectIds[session.id] ?? null,
         title: session.title,
@@ -489,6 +492,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
       ])) ?? {};
     return reply.send({
       session: {
+        personalCompanion: !!(await options.personalCompanion?.read({ tenantId: tenantOf(actor), userId: actor.id }, session.id)),
         id: session.id,
         projectId: projectIds[session.id] ?? null,
         title: session.title,

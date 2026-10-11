@@ -17,13 +17,11 @@ import {
   Bell,
   BookOpen,
   ChevronRight,
-  FileText,
-  LayoutGrid,
+  Heart,
   MessageSquare,
   Plug,
   Search,
   Settings2,
-  Sparkles,
   type LucideIcon
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
@@ -44,54 +42,17 @@ import { ApplicationIcon } from '../workspace/applications';
 import './DesktopHome.css';
 import { SystemOverview } from './SystemOverview';
 import { WorkspaceSearch } from './WorkspaceSearch';
+import '../session/personalCompanion.css';
+import { SessionRecommendations } from '../session/SessionRecommendations';
 
-const apps = (['files', 'knowledge', 'memory', 'agents', 'automation', 'market'] as const).map(
-  (id) => ({
-    ...applicationCatalog[id],
-    short: applicationCatalog[id].name,
-    to: applicationCatalog[id].href,
-    tone: 'neutral'
-  })
-);
-const suggestions = [
-  '帮我分析这个行业的最新趋势',
-  '制定一个产品上线计划',
-  '整理最近的会议纪要',
-  '生成一份研究报告',
-  '对比几个竞品的优缺点',
-  '帮我安排下周的任务'
-];
-const capabilities = [
-  {
-    title: '深度研究',
-    description: '从问题出发，探索新的可能',
-    icon: Search,
-    tone: 'blue',
-    prompt: '我想开展一项深度研究，请先帮我明确研究目标与范围。'
-  },
-  {
-    title: '创建文档',
-    description: '把想法整理为清晰的表达',
-    icon: FileText,
-    tone: 'violet',
-    prompt: '我想创建一份文档，请先和我确认内容与格式。'
-  },
-  {
-    title: '分析数据',
-    description: '理解信息，发现关键洞察',
-    icon: LayoutGrid,
-    tone: 'green',
-    prompt: '我想分析一组数据，请先告诉我需要提供哪些材料。'
-  },
-  {
-    title: '生成方案',
-    description: '让每个想法，都更进一步',
-    icon: Sparkles,
-    tone: 'pink',
-    prompt: '帮我制定一份可执行的方案，请先了解我的目标和约束。'
-  }
-];
-
+const apps = (
+  ['files', 'knowledge', 'memory', 'highlights', 'agents', 'automation', 'market'] as const
+).map((id) => ({
+  ...applicationCatalog[id],
+  short: applicationCatalog[id].name,
+  to: applicationCatalog[id].href,
+  tone: 'neutral'
+}));
 function AppIcon({ icon, tone: _tone }: { icon: LucideIcon; tone?: string }) {
   return <ApplicationIcon index={0} icon={icon} className="os-app-icon" />;
 }
@@ -173,11 +134,11 @@ export default function DesktopHome({
   const centered = !background && minimizedApplicationIds.length === 0;
   const recent = useQuery({
     queryKey: ['sessions', user?.tenantId, user?.id, 'desktop-recent'],
-    queryFn: () => listSessions({ limit: 4 }),
+    queryFn: () => listSessions({ limit: 5 }),
     enabled: signedIn && centered,
     retry: false
   });
-  const recentSessions = recent.data?.sessions.slice(0, 4) ?? [];
+  const recentSessions = recent.data?.sessions.filter((session) => !session.personalCompanion).slice(0, 4) ?? [];
   useEffect(() => {
     if (mobile) {
       setDockHost(null);
@@ -593,27 +554,17 @@ export default function DesktopHome({
           onClose={() => setPluginsOpen(false)}
         />
       )}
-      <div className="os-capabilities">
-        {capabilities.map((item) => (
-          <button key={item.title} onClick={() => preparePrompt(item.prompt)}>
-            <item.icon size={15} />
-            {item.title}
-          </button>
-        ))}
-      </div>
-      <div className="os-suggestions">
-        <span>
-          <Sparkles size={13} />
-          你可以试试
-        </span>
-        <div>
-          {suggestions.map((text) => (
-            <button key={text} onClick={() => preparePrompt(text)}>
-              {text}
-            </button>
-          ))}
-        </div>
-      </div>
+      {signedIn ? (
+        <Link className="personal-companion-invite" to="/session/heart-to-heart">
+          <span className="personal-companion-invite-icon"><Heart size={21} aria-hidden /></span>
+          <span className="personal-companion-invite-copy">
+            <strong>交心</strong>
+            <small>说说近况，聊聊你的习惯和偏好</small>
+          </span>
+          <ChevronRight className="personal-companion-invite-arrow" size={17} aria-hidden />
+        </Link>
+      ) : null}
+      <SessionRecommendations onSelect={preparePrompt} disabled={!signedIn} identityKey={user?.id} />
     </section>
   );
 

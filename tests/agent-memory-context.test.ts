@@ -9,6 +9,7 @@ import {
   AgentRunService,
   InMemoryRunStore,
   LocalTrustedTarget,
+  buildExecutionBinding,
   type ExecutionPrincipal
 } from '@keeco/agent-runtime';
 import { memoryMaterialDigest, type ResourceMemoryMaterials } from '@keeco/memory';
@@ -70,7 +71,7 @@ const contexts: AgentMemoryContexts = {
 
 describe('native memory context authority', () => {
   it.each(['revision', 'removed', 'revoked'] as const)(
-    'only reassembles an authorized revision, not %s source loss',
+    'refreshes current content for %s while preserving authorization',
     async (change) => {
       const { source, state } = memory();
       const composer = new AgentContextService(new Context(), agentContextConfigSchema.parse({}));
@@ -98,8 +99,11 @@ describe('native memory context authority', () => {
         const work = composer.assembleReferences({ runId: 'run', principal, scope });
         if (change === 'revision') {
           expect(JSON.parse((await work).references[0]!.content).materials[0].source.revision).toBe(
-            '3'
+            '2'
           );
+          expect(reads).toBe(1);
+        } else if (change === 'removed') {
+          expect((await work).references[0]!.content).toBe('');
           expect(reads).toBe(2);
         } else {
           await expect(work).rejects.toThrow();
@@ -196,14 +200,14 @@ describe('native memory context authority', () => {
     );
   });
 
-  it('rejects same-text revision changes, changed audience, and forged stored material', async () => {
+  it('ignores same-text revisions while rejecting changed audience and forged stored material', async () => {
     const { source, state } = memory();
     const contributor = agentMemoryContributor(source);
     const request = { principal, scope, runId: 'run' };
     const original = (await contributor.contribute(request))!;
     await expect(contributor.validate!(request, original)).resolves.toBeUndefined();
     state.revision = '3';
-    await expect(contributor.validate!(request, original)).rejects.toThrow('core_memory_changed');
+    await expect(contributor.validate!(request, original)).resolves.toBeUndefined();
     state.revision = '2';
     await expect(
       contributor.validate!({ ...request, sessionId: 'another' }, original)
@@ -260,6 +264,32 @@ describe('native memory context authority', () => {
       const options = {
         store,
         authority: 'test',
+        resolver: {
+          async resolveForSubmission() {
+            return {
+              ok: true as const,
+              binding: buildExecutionBinding({
+                principal,
+                agent: null,
+                model: null,
+                tools: [],
+                skills: [],
+                budget: { maxCalls: null, maxAttemptsPerCall: null, runDeadlineMs: null },
+                targetRequirements: {
+                  networkPolicy: null,
+                  deploymentTarget: null,
+                  sandboxProvider: null
+                },
+                compilerVersion: 'memory-test'
+              })
+            };
+          }
+        },
+        revalidator: {
+          async revalidateForDispatch() {
+            return { ok: true as const };
+          }
+        },
         scope,
         context: ctx.agentContext,
         targets: [new LocalTrustedTarget({ id: 'test', generate }, [])]
@@ -277,8 +307,16 @@ describe('native memory context authority', () => {
         if (change === 'revision') state.revision = '3';
         else state.allowed = false;
         await new AgentRunService(options).dispatchAll();
-        expect(generate).not.toHaveBeenCalled();
-        expect((await store.listCalls(submitted.run.id))[0]?.status).toBe('failed');
+        if (change === 'revision') {
+          expect(
+            generate,
+            JSON.stringify((await store.listCalls(submitted.run.id))[0]?.error)
+          ).toHaveBeenCalled();
+          expect((await store.listCalls(submitted.run.id))[0]?.status).toBe('succeeded');
+        } else {
+          expect(generate).not.toHaveBeenCalled();
+          expect((await store.listCalls(submitted.run.id))[0]?.status).toBe('failed');
+        }
       } finally {
         await fiber.dispose();
       }

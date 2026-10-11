@@ -86,7 +86,7 @@ export async function validateModelDispatch(
     assertContextPackInvocation(request.contextPack, request.invocation);
   if (!request.beforeDispatch) {
     if (
-      request.contextPack?.references?.references.some((entry) => entry.content) ||
+      request.contextPack?.references?.references.length ||
       request.contextPack?.historyAdoption ||
       request.contextPack?.inputValidators?.length
     )

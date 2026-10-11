@@ -1,10 +1,9 @@
 import { z } from 'zod';
 import {
   memoryScopeViewSchema,
-  scopedMemoryRecordSchema,
+  memoryDocumentViewSchema,
   type MemoryScopeRef,
-  type SaveScopedMemory,
-  type DeleteScopedMemory
+  type SaveMemoryDocument
 } from '@keeco/contracts';
 import { apiCommand, apiQuery } from './client';
 
@@ -13,13 +12,10 @@ export const scopedMemoryApi = {
     z
       .object({ scopes: z.array(memoryScopeViewSchema) })
       .parse(await apiQuery('/api/v1/memory/scopes')).scopes,
-  list: async (scope: MemoryScopeRef, query = '') =>
+  read: async (scope: MemoryScopeRef) =>
+    memoryDocumentViewSchema.parse(await apiQuery('/api/v1/memory/document', { query: scope })),
+  save: async (input: SaveMemoryDocument) =>
     z
-      .object({ records: z.array(scopedMemoryRecordSchema) })
-      .parse(await apiQuery('/api/v1/memory/records', { query: { ...scope, query } })).records,
-  save: async (input: SaveScopedMemory) =>
-    z
-      .object({ id: z.string(), revision: z.number(), replayed: z.boolean() })
-      .parse(await apiCommand('/api/v1/memory/records', input)),
-  forget: async (input: DeleteScopedMemory) => apiCommand('/api/v1/memory/records/forget', input)
+      .object({ revision: z.number(), replayed: z.boolean() })
+      .parse(await apiCommand('/api/v1/memory/document', input))
 };

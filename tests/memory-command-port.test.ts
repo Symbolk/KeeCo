@@ -1,9 +1,49 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { Context } from '@keeco/cordis';
 import type { Pool, PoolClient } from 'pg';
 import type { MemoryCommands, MemoryScopeAuthority, ResourceMemoryProvider } from '@keeco/memory';
 import { CoreMemory, CoreMemoryHost, createMemoryPlugin } from '@keeco/memory';
-import { PgCoreMemoryProvider } from '@keeco/execution-plane';
+import { NativeAgentTools, PgCoreMemoryProvider } from '@keeco/execution-plane';
+import type { RunStore } from '@keeco/agent-runtime';
+import { newEntityId } from '@keeco/ids';
+import { evidenceFixture } from './fixtures/session-evidence.js';
+
+it('updates or clears current memory through the model tool without exposing a version', async () => {
+  const { run } = await evidenceFixture();
+  run.status = 'running';
+  run.binding = {
+    ...run.binding!,
+    tools: [
+      ...run.binding!.tools,
+      { capability: 'memory.write', capabilityVersion: '1.0.0', plugin: null, operations: [] }
+    ]
+  };
+  const id = newEntityId();
+  const command = vi.fn<MemoryCommands['command']>(async () => ({
+    id,
+    revision: 7,
+    replayed: false
+  }));
+  const store = {
+    getRun: async () => run,
+    revalidateSessionRun: async () => ({ ok: true })
+  } as unknown as RunStore;
+  const tools = new NativeAgentTools({ store, memoryCommands: () => ({ command }) });
+  try {
+    const result = await tools.invokeTool(
+      'memory.write',
+      { scope: 'personal', text: '' },
+      run,
+      undefined,
+      { callId: newEntityId() }
+    );
+    expect(result).toEqual({ id, saved: true, replayed: false });
+    expect(command.mock.calls[0]?.[1]).toMatchObject({ text: '', forget: false });
+    expect(command.mock.calls[0]?.[1]).not.toHaveProperty('expectedRevision');
+  } finally {
+    await tools.close();
+  }
+});
 
 /**
  * Port-boundary acceptance for the four-module separation (priority 2):
@@ -25,17 +65,46 @@ it('keeps the PG memory implementation behind the neutral read and write ports',
   expect(typeof PgCoreMemoryProvider.prototype.readMaterials).toBe('function');
 });
 
+it('does not overwrite disabled Markdown that was withheld from model context', async () => {
+  const provider = new PgCoreMemoryProvider({} as Pool);
+  vi.spyOn(provider, 'writePolicy').mockResolvedValue({
+    scopes: [{ kind: 'personal', id: 'account', enabled: false, automatic: false }]
+  });
+  vi.spyOn(provider.core, 'document').mockResolvedValue({
+    memory: { text: 'Existing text withheld from the model' },
+    revision: 1,
+    enabled: false,
+    private: false,
+    updatedAt: null
+  });
+  const save = vi.spyOn(provider.core, 'saveDocument');
+  await expect(
+    provider.command(
+      { tenantId: 'tenant', userId: 'owner', sessionId: 'session', runId: 'run' },
+      { scope: 'personal', intent: 'explicit', text: 'Incomplete replacement', forget: false },
+      'disabled-write'
+    )
+  ).rejects.toThrow('memory_document_disabled');
+  expect(save).not.toHaveBeenCalled();
+  provider.close();
+  await provider.drain();
+});
+
 it('accepts a replacement implementation of the narrow write port', async () => {
   const calls: string[] = [];
   const replacement: MemoryCommands = {
     async command(_request, input, commandId) {
       calls.push(`${commandId}:${input.forget ? 'forget' : 'save'}`);
-      return { id: input.id ?? 'created', revision: input.expectedRevision + 1, replayed: false };
+      return {
+        id: 'created',
+        revision: 1,
+        replayed: false
+      };
     }
   };
   const receipt = await replacement.command(
     { tenantId: 'tenant', userId: 'user', sessionId: null },
-    { scope: 'personal', expectedRevision: 0, forget: false },
+    { scope: 'personal', text: '正文', forget: false },
     'command-1'
   );
   expect(calls).toEqual(['command-1:save']);

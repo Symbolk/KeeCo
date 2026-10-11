@@ -153,3 +153,21 @@ export class SessionPolicy {
     return position === null ? null : { session, position };
   }
 }
+
+/** PostgreSQL counterpart of contentVisible/readingPositionOf for authorized
+ * projections that must filter BEFORE count and pagination. Arguments are
+ * trusted SQL expressions supplied by application code, never request input. */
+export function sessionItemVisibleSql(item: string, user: string): string {
+  const seq = `COALESCE(${item}.payload->'sourceInputSeq',${item}.payload->'inputSeq')`;
+  return `EXISTS(SELECT 1 FROM session_memberships hm
+    JOIN sessions hs ON hs.id=hm.session_id AND hs.tenant_id=hm.tenant_id
+    JOIN identity_users hu ON hu.id=hm.principal_id AND hu.tenant_id=hm.tenant_id AND hu.status='active'
+    JOIN identity_tenants ht ON ht.id=hu.tenant_id AND ht.status='active'
+    WHERE hm.session_id=${item}.session_id AND hm.principal_type='human'
+      AND hm.principal_id=${user} AND hm.status='active' AND hs.lifecycle<>'tombstoned'
+      AND (${item}.audience='members' OR (${item}.audience='editors' AND hm.role IN ('owner','editor'))
+        OR (${item}.audience='owner' AND hm.role='owner'))
+      AND (hm.history_grant OR CASE WHEN jsonb_typeof(${seq})='number'
+        THEN (${seq})::text::numeric >= COALESCE(hm.history_from_input_seq,hs.next_input_seq)
+        ELSE false END))`;
+}

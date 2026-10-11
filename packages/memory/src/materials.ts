@@ -43,6 +43,13 @@ export interface ResourceMemoryMaterials {
 /** Replacements must authorize each read and preserve source versions and original text. */
 export interface ResourceMemoryProvider {
   readMaterials(request: ResourceMemoryRequest): Promise<ResourceMemoryMaterials>;
+  /** Authorize an already-recorded conversation fact against current resource/audience
+   * permissions. Updates do not rewrite chat history or make it active memory.
+   * Providers without this port retain exact-source authorization. */
+  authorizeHistory?(
+    request: ResourceMemoryRequest,
+    recorded: ResourceMemoryMaterials | null
+  ): Promise<boolean>;
 }
 
 export function memoryMaterialDigest(text: string): string {

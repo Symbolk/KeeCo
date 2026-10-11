@@ -35,12 +35,11 @@ import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker'
 import SubmissionRecovery from './SubmissionRecovery';
 import SessionStart from './SessionStart';
 import SessionComposerInput from './SessionComposerInput';
-import { scenarioPluginSelections, type OfficeScenario } from './officeScenarios';
 import { SessionResourceName } from './SessionResourceName';
 import { SessionAttachmentPreview } from './SessionAttachment';
 import type { AgentAttachmentView } from '../../shared/api/types';
 import { useQuery } from '@tanstack/react-query';
-import { apiGet, apiCommand } from '@tlaic/shared/api/client';
+import { apiGet } from '@tlaic/shared/api/client';
 import { queryKeys } from '@tlaic/shared/hooks/queryKeys';
 import type {
   ExecutionPluginCatalogItemView,
@@ -333,14 +332,6 @@ export default function SessionComposerAdapter({
       composerInput.current?.focus();
     }
   }, [focusRequest, locked]);
-  const [scenarioApplying, setScenarioApplying] = useState(false);
-  const scenarioRequest = useRef(0);
-  useEffect(
-    () => () => {
-      scenarioRequest.current += 1;
-    },
-    []
-  );
   const models = useSelfExecutionModels({ enabled: signedIn, includePersonalProviders: true });
   const agents = useAgentCatalog(undefined, { enabled: signedIn });
   const userIdRef = useRef<string | undefined>(userId);
@@ -363,8 +354,6 @@ export default function SessionComposerAdapter({
     setKnowledgeBaseIds(restored.knowledgeBaseIds);
     setSelectedPlugins(restored.plugins);
     setRuntimeModeSelection(restored.runtimeMode);
-    scenarioRequest.current += 1;
-    setScenarioApplying(false);
     setExecutionOptions({
       approvalMode: restored.executionOptions.approvalMode ?? 'on_demand',
       thinkingEffort: restored.executionOptions.thinkingEffort ?? 'standard',
@@ -484,80 +473,6 @@ export default function SessionComposerAdapter({
   const skillsCatalog = useSelfSkills({
     enabled: signedIn && (catalogsWanted || selectedSkills.length > 0)
   });
-  const applyScenario = async (scenario: OfficeScenario) => {
-    const request = ++scenarioRequest.current;
-    const scopeAtStart = operationScope;
-    setScenarioApplying(true);
-    setNotice(undefined);
-    setCatalogsWanted(true);
-    try {
-      const prepared = await apiCommand<{ skills: SessionSkillSelection[] }>(
-        '/api/v1/session-scenarios/prepare',
-        { id: scenario.id, revision: 1 }
-      );
-      const [skillResult, pluginResult] = await Promise.all([
-        skillsCatalog.refetch(),
-        pluginCatalog.refetch()
-      ]);
-      if (request !== scenarioRequest.current || activeScope.current !== scopeAtStart) return;
-      if (skillResult.error || !skillResult.data || pluginResult.error || !pluginResult.data)
-        throw new Error('配置读取失败');
-      // Replace the scenario-recommended skills; keep unrelated manual
-      // selections. Every actual pin remains visible and removable in the
-      // ordinary composer. Scenarios only recommend catalog skills — the
-      // system-maintained prefixes are the reload-stable preset marker.
-      const previousPresetIds = new Set(
-        skillResult.data
-          .filter(
-            (skill) => skill.key?.startsWith('builtin.office.') || skill.key?.startsWith('library.')
-          )
-          .map((skill) => skill.id)
-      );
-      const manual = selectedSkills.filter((pin) => !previousPresetIds.has(pin.skillId));
-      if (manual.length + prepared.skills.length > 8) {
-        setNotice('已选技能较多，请移除不需要的技能后重试。');
-        return;
-      }
-      if (
-        prepared.skills.some(
-          (pin) =>
-            !skillResult.data.some(
-              (skill) =>
-                skill.id === pin.skillId &&
-                skill.status === 'active' &&
-                skill.latestRevisionId === pin.revisionId &&
-                !skill.latestRevisionRevoked &&
-                (skill.latestRevisionStatus ?? 'ready') === 'ready'
-            )
-        )
-      )
-        throw new Error('技能暂不可用');
-      setSelectedSkills([...manual, ...prepared.skills]);
-      setSelectedPlugins((current) =>
-        scenarioPluginSelections(scenario.id, pluginResult.data.items, current)
-      );
-      setExecutionOptions((current) => ({
-        ...current,
-        thinkingEffort: scenario.thinkingEffort,
-        speedPreference: 'balanced'
-      }));
-      // Keep an explicitly selected model and its parameters; the preset only
-      // sets supported reasoning controls, never invents a model identifier.
-      if (agentId) onAgentChange?.(undefined);
-      requestAnimationFrame(() => {
-        composerInput.current?.focus();
-        composerInput.current
-          ?.closest('.agent-home-composer')
-          ?.scrollIntoView({ block: 'nearest' });
-      });
-    } catch {
-      if (request === scenarioRequest.current && activeScope.current === scopeAtStart)
-        setNotice('配置加载失败，请重试。原有输入和配置已保留。');
-    } finally {
-      if (request === scenarioRequest.current && activeScope.current === scopeAtStart)
-        setScenarioApplying(false);
-    }
-  };
   // Only revisions admission can actually seal: active skill, ready
   // non-revoked revision. The server re-verifies regardless.
   const skillChoices = (skillsCatalog.data ?? []).filter(
@@ -776,14 +691,11 @@ export default function SessionComposerAdapter({
   }>();
   const projectSwitchBlocked =
     session.submitting ||
-    scenarioApplying ||
     !attachmentRestoreSettled ||
     attachments.some((item) => item.state === 'uploading' || !item.attachment);
   const projectSwitchReason = session.submitting
     ? '请等待发送结果后切换项目。'
-    : scenarioApplying
-      ? '正在应用场景，请稍后切换。'
-      : '请等待附件上传或恢复完成；失败的附件请先重试或移除。';
+    : '请等待附件上传或恢复完成；失败的附件请先重试或移除。';
   const currentSnapshot = () =>
     sessionDraftSnapshotFrom({
       text: value,
@@ -907,7 +819,7 @@ export default function SessionComposerAdapter({
     const text =
       value.trim() ||
       (selectedSkills.length && submitRefs.length ? '请根据所选技能处理这些材料。' : '');
-    if (!text || session.submitting || scenarioApplying || creatorDeciding) return;
+    if (!text || session.submitting || creatorDeciding) return;
     if (attachments.some((item) => item.state !== 'ready')) {
       setNotice('请先处理未就绪的附件。');
       return;
@@ -1083,8 +995,7 @@ export default function SessionComposerAdapter({
     userId,
     scope,
     runtimeModeSelection,
-    sendMode,
-    scenarioApplying
+    sendMode
   ]);
 
   const busy = session.state.liveRun != null;
@@ -1100,7 +1011,10 @@ export default function SessionComposerAdapter({
         {showStart ? (
           <SessionStart
             disabled={!signedIn || Boolean(locked) || session.submitting}
-            onSelect={(scenario) => void applyScenario(scenario)}
+            projectId={projectContext?.projectId ?? undefined}
+            sessionId={session.state.session?.id}
+            identityKey={userId}
+            onSelect={(text) => { setValue(text); composerInput.current?.focus(); }}
           />
         ) : null}
         {documentReferences.length ? (
@@ -1349,8 +1263,8 @@ export default function SessionComposerAdapter({
             ...command,
             placement: 'leading' as const
           }))}
-          submitPending={session.submitting || scenarioApplying || creatorDeciding}
-          submitDisabled={Boolean(locked) || scenarioApplying}
+          submitPending={session.submitting || creatorDeciding}
+          submitDisabled={Boolean(locked)}
           models={models.data ?? []}
           modelsLoading={models.isLoading}
           modelsError={models.error ? '模型目录读取失败' : undefined}

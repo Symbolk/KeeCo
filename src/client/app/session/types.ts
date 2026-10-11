@@ -14,6 +14,7 @@
 export type SessionLifecycle = 'open' | 'archived' | 'tombstoned';
 
 export interface SessionSummary {
+  personalCompanion?: boolean;
   projectId?: string | null;
   id: string;
   title: string;
@@ -46,6 +47,7 @@ export interface SessionRecoveryView {
 }
 
 export interface SessionView {
+  personalCompanion?: boolean;
   projectId?: string | null;
   recovery?: SessionRecoveryView;
   id: string;

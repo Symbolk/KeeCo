@@ -2,21 +2,31 @@ import type { MemoryScope } from '@keeco/contracts';
 import type { ResourceMemoryRequest } from './materials.js';
 
 /**
- * Scoped write target for one CoreMemory command. Mirrors
- * `SaveScopedMemory`/`DeleteScopedMemory` field semantics minus the command
- * id; the concrete target scope is resolved and authorized by the
+ * Scoped Markdown write target for one CoreMemory command; the concrete target scope is resolved and authorized by the
  * implementation, never trusted from the caller.
  */
 export interface MemoryWriteTarget {
+  /** Automatic preference writes require the current destination's policy. */
+  readonly intent?: 'explicit' | 'preference';
   readonly scope: MemoryScope;
   readonly scopeId?: string;
-  /** Existing record id for correction/forget; omit to create. */
-  readonly id?: string;
-  /** Optimistic-concurrency floor; 0 creates. */
-  readonly expectedRevision: number;
-  readonly title?: string;
-  readonly body?: string;
+  /** Complete current Markdown for this scope, including unchanged content. */
+  readonly text?: string;
   readonly forget: boolean;
+}
+
+/** Host-resolved write destinations, including empty Markdown documents. */
+export interface MemoryWritePolicy {
+  readonly scopes: readonly {
+    readonly kind: MemoryScope;
+    readonly id: string;
+    readonly enabled: boolean;
+    readonly automatic: boolean;
+  }[];
+}
+
+export interface MemoryWritePolicySource {
+  writePolicy(request: ResourceMemoryRequest): Promise<MemoryWritePolicy>;
 }
 
 export interface MemoryCommandReceipt {
@@ -28,8 +38,8 @@ export interface MemoryCommandReceipt {
 
 /**
  * Narrow write port for trusted callers (page actions, the memory.write
- * tool). Implementations own destination policy and one CoreMemory record/
- * version/command transaction; write authorization is checked at the owner
+ * tool). Implementations own destination policy and one CoreMemory current-content/
+ * update-log/command transaction; write authorization is checked at the owner
  * boundary separately from `ResourceMemoryProvider` reads, and consumers
  * never receive the engine, pool or scope authority.
  */

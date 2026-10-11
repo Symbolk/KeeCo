@@ -34,3 +34,4 @@ export * from './recovery/model.js';
 export * from './projects-pg.js';
 export * from './project-materials.js';
 export * from './project-files.js';
+export * from './personal-companion.js';

@@ -300,7 +300,7 @@ export class AgentContextService
           signal.throwIfAborted();
           if (!(error instanceof ReferenceMaterialChangedError)) throw error;
           const changed = assembled.references.find(
-            (entry) => entry.id === error.sourceId && entry.content
+            (entry) => entry.id === error.sourceId
           );
           if (!changed) throw new Error('context_reference_reassembly_invalid', { cause: error });
           const signature = historyContentDigest(

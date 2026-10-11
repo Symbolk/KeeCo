@@ -1,10 +1,12 @@
 import type { Pool } from 'pg';
+import { readPersonalCompanion } from '@keeco/session';
 import {
   CoreMemory,
   memoryMaterialDigest,
   type MemoryCommandReceipt,
   type MemoryCommands,
   type MemoryWriteTarget,
+  type MemoryWritePolicy,
   type ResourceMemoryProvider,
   type ResourceMemoryRequest,
   type ResourceMemoryMaterials
@@ -32,73 +34,71 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
     input: MemoryWriteTarget,
     commandId: string
   ): Promise<MemoryCommandReceipt> {
-    // Project memories are explicitly maintained by their owner in this phase.
-    // Do not allow a model to write arbitrary owned projects through scopeId.
-    if (!request.runId || request.delegated || input.scope === 'project')
-      throw new Error('memory_write_destination_denied');
-    await this.readMaterials(request);
-    const actor = { user: { id: request.userId, tenantId: request.tenantId } };
-    const scopes = (await this.core.scopes(actor)).filter(
-      (scope) =>
-        scope.kind === input.scope &&
-        scope.writable &&
-        (!input.scopeId || scope.id === input.scopeId)
+    const policy = await this.writePolicy(request);
+    const candidates = policy.scopes.filter(
+      (scope) => scope.kind === input.scope && (!input.scopeId || scope.id === input.scopeId)
     );
-    const scope = scopes.length === 1 ? scopes[0]! : null;
-    if (!scope) throw new Error('memory_write_scope_required');
-    if (scope.kind === 'personal') {
-      const own = request.sessionId
-        ? await this.pool.query(
-            `SELECT 1 FROM sessions s JOIN identity_tenants t ON t.id=s.tenant_id AND t.kind='personal'
-         WHERE s.id=$1 AND s.tenant_id=$2 AND s.owner_type='human' AND s.owner_id=$3 AND s.lifecycle='open'
-         AND NOT EXISTS(SELECT 1 FROM session_memberships m WHERE m.session_id=s.id AND m.status='active'
-           AND (m.principal_type<>'human' OR m.principal_id<>$3))`,
-            [request.sessionId, request.tenantId, request.userId]
-          )
-        : await this.pool.query(
-            `SELECT 1 FROM agent_runs r JOIN identity_tenants t ON t.id=r.tenant_id AND t.kind='personal' AND t.status='active'
-          WHERE r.id=$1 AND r.tenant_id=$2 AND r.status='running' AND r.session_id IS NULL
-          AND r.input#>>'{principal,subject,id}'=$3 AND r.input#>>'{principal,source}' IN ('http-session','ws-session')
-          AND r.input#>>'{principal,delegatedBy}' IS NULL AND r.input->>'context' IS NULL
-          AND NOT EXISTS(SELECT 1 FROM identity_users u WHERE u.tenant_id=t.id AND u.id<>$3)`,
-            [request.runId, request.tenantId, request.userId]
-          );
-      if (!own.rowCount) throw new Error('memory_write_destination_denied');
-    }
-    if (scope.kind === 'team' && scope.id !== request.tenantId)
-      throw new Error('memory_write_destination_denied');
-    if (scope.kind === 'agent') {
-      const selected = await this.pool.query(
-        "SELECT 1 FROM agent_runs WHERE id=$1 AND tenant_id=$2 AND binding#>>'{agent,agentId}'=$3",
-        [request.runId, request.tenantId, scope.id]
-      );
-      if (!selected.rowCount) throw new Error('memory_write_destination_denied');
-    }
+    const scope = candidates.length === 1 ? candidates[0]! : null;
+    if (!scope) throw new Error('memory_write_destination_denied');
+    if (input.intent === 'preference' && (!scope.automatic || input.forget))
+      throw new Error('automatic_preference_write_denied');
+    const actor = { user: { id: request.userId, tenantId: request.tenantId } };
     const target = { kind: scope.kind, id: scope.id };
     if (input.forget) {
-      if (!input.id) throw new Error('memory_record_required');
-      return this.core.forget(actor, {
-        id: input.id,
-        scope: target,
-        expectedRevision: input.expectedRevision,
-        commandId
+      return this.core.forget(actor, { scope: target, commandId }, request.sessionId ? { sessionId: request.sessionId } : {});
+    }
+    if (input.text === undefined) throw new Error('memory_text_required');
+    const existing = await this.core.document(actor, target);
+    // Disabled text is absent from model context; edit or enable it in the editor.
+    if (!existing.enabled) throw new Error('memory_document_disabled');
+    return this.core.saveDocument(actor, {
+      scope: target,
+      commandId,
+      memory: { text: input.text },
+      enabled: existing.enabled,
+      private: existing.private
+    }, request.sessionId ? { sessionId: request.sessionId } : {});
+  }
+
+  async writePolicy(request: ResourceMemoryRequest): Promise<MemoryWritePolicy> {
+    if (!request.runId || request.delegated) return { scopes: [] };
+    // Bind writes to the live, directly submitted run and its exact session.
+    const run = (
+      await this.pool.query<{ agent_id: string | null }>(
+        `SELECT binding#>>'{agent,agentId}' AS agent_id FROM agent_runs
+         WHERE id=$1 AND tenant_id=$2 AND status='running'
+         AND session_id IS NOT DISTINCT FROM $4::text
+         AND input#>>'{principal,subject,kind}'='user'
+         AND input#>>'{principal,subject,id}'=$3
+         AND input#>>'{principal,source}' IN ('http-session','ws-session')
+         AND input#>>'{principal,delegatedBy}' IS NULL AND input->>'context' IS NULL`,
+        [request.runId, request.tenantId, request.userId, request.sessionId]
+      )
+    ).rows[0];
+    if (!run) return { scopes: [] };
+    const { actor, scopes } = await this.destination(request);
+    const companion = request.sessionId
+      ? await readPersonalCompanion(this.pool, request, request.sessionId)
+      : null;
+    const result: MemoryWritePolicy['scopes'][number][] = [];
+    for (const scope of scopes) {
+      if (!scope.writable || (scope.kind === 'agent' && scope.id !== run.agent_id)) continue;
+      const document = await this.core.document(actor, scope);
+      result.push({
+        kind: scope.kind,
+        id: scope.id,
+        enabled: document.enabled,
+        automatic:
+          scope.kind === 'personal' &&
+          Boolean(request.sessionId) &&
+          document.enabled &&
+          (!companion || companion.autoRemember)
       });
     }
-    const existing = input.id
-      ? (await this.core.list(actor, target)).find((record) => record.id === input.id)
-      : undefined;
-    return this.core.save(actor, {
-      ...(input.id ? { id: input.id } : {}),
-      scope: target,
-      expectedRevision: input.expectedRevision,
-      commandId,
-      title: input.title ?? existing?.title ?? '',
-      body: input.body ?? existing?.body ?? '',
-      enabled: existing?.enabled ?? true,
-      private: existing?.private ?? false
-    });
+    return { scopes: result };
   }
-  async readMaterials(request: ResourceMemoryRequest): Promise<ResourceMemoryMaterials> {
+
+  private async destination(request: ResourceMemoryRequest) {
     request.signal?.throwIfAborted();
     const actor = { user: { id: request.userId, tenantId: request.tenantId } };
     const scopes = await this.core.scopes(actor);
@@ -168,14 +168,54 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
       if (!request.sessionId) privateTask = run.private_task;
       if (run.agent_id) agentIds.add(run.agent_id);
     }
+    const allowed = scopes.filter(
+      (scope) =>
+        !(scope.kind === 'personal' && (!privateTask || request.delegated)) &&
+        !(scope.kind === 'project' && scope.id !== projectId) &&
+        !(scope.kind === 'team' && (scope.id !== request.tenantId || !teamAudience)) &&
+        !(scope.kind === 'agent' && !agentIds.has(scope.id))
+    );
+    return { actor, scopes: allowed, privateTask };
+  }
+  async authorizeHistory(
+    request: ResourceMemoryRequest,
+    recorded: ResourceMemoryMaterials | null
+  ): Promise<boolean> {
+    const { scopes, privateTask } = await this.destination(request);
+    if (!recorded) return true;
+    if (
+      recorded.scope.tenantId !== request.tenantId ||
+      recorded.scope.userId !== request.userId ||
+      recorded.scope.sessionId !== request.sessionId
+    )
+      return false;
+    // Tombstones retain ownership, so forgetting a memory does not grant or revoke
+    // access to an existing conversation. Current membership and audience still do.
+    const rows = (
+      await this.pool.query<{ id: string; scope_kind: string; scope_id: string; private: boolean }>(
+        'SELECT id,scope_kind,scope_id,private FROM memory_records WHERE id=ANY($1::text[])',
+        [recorded.materials.map((item) => item.source.id)]
+      )
+    ).rows;
+    request.signal?.throwIfAborted();
+    return recorded.materials.every((item) => {
+      const row = rows.find((row) => row.id === item.source.id);
+      return (
+        item.source.provider === 'keeco.memory' &&
+        item.source.part === 'body' &&
+        row &&
+        row.scope_kind === item.source.resourceType &&
+        scopes.some((scope) => scope.kind === row.scope_kind && scope.id === row.scope_id) &&
+        (!(row.private || item.visibility === 'private') || privateTask)
+      );
+    });
+  }
+  async readMaterials(request: ResourceMemoryRequest): Promise<ResourceMemoryMaterials> {
+    const { actor, scopes, privateTask } = await this.destination(request);
     const materials: ResourceMemoryMaterials['materials'][number][] = [];
     for (const scope of scopes) {
-      // Personal data is not implicitly disclosed to a shared/enterprise destination.
-      if (scope.kind === 'personal' && (!privateTask || request.delegated)) continue;
-      if (scope.kind === 'project' && scope.id !== projectId) continue;
-      if (scope.kind === 'team' && (scope.id !== request.tenantId || !teamAudience)) continue;
-      if (scope.kind === 'agent' && !agentIds.has(scope.id)) continue;
-      for (const record of await this.core.list(actor, scope)) {
+      const current = await this.core.current(actor, scope);
+      for (const record of current ? [current] : []) {
         if (
           !record.enabled ||
           record.deleted ||
@@ -192,7 +232,13 @@ export class PgCoreMemoryProvider implements ResourceMemoryProvider, MemoryComma
             revision: String(record.revision),
             digest: memoryMaterialDigest(record.body)
           },
-          label: record.title,
+          label: {
+            global: '全局记忆',
+            personal: '个人记忆',
+            team: '团队记忆',
+            project: '项目记忆',
+            agent: '智能体记忆'
+          }[scope.kind],
           visibility: record.private ? 'private' : 'resource',
           form: 'original',
           mediaType: 'text/plain',

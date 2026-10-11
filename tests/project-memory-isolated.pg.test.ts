@@ -196,9 +196,7 @@ it.skipIf(!existsSync('.local/test-database.yaml')).each(['personal', 'organizat
           {
             scope: 'project',
             scopeId: b.id,
-            title: 'x',
-            body: 'x',
-            expectedRevision: 0,
+            text: 'x',
             forget: false
           },
           'tool'

@@ -93,7 +93,19 @@ export function withCoreMemoryEvidence(
         }
         const previous =
           value.text === '' ? null : parseResourceMemoryMaterials(JSON.parse(value.text));
-        results[index] = isDeepStrictEqual(previous, current === null ? null : JSON.parse(current));
+        results[index] = owner.authorizeHistory
+          ? await owner.authorizeHistory(
+              {
+                runId: run.id,
+                tenantId: run.tenantId,
+                userId: run.input.principal!.subject.id,
+                sessionId: run.input.sessionContext?.sessionId ?? null,
+                ...(run.input.principal?.delegatedBy ? { delegated: true } : {}),
+                ...(signal ? { signal } : {})
+              },
+              previous
+            )
+          : isDeepStrictEqual(previous, current === null ? null : JSON.parse(current));
       } catch {
         results[index] = 'unsupported';
       }
@@ -247,7 +259,7 @@ export function coreMemoryInputGuard(
       const authorizeCurrent = async (evidence: RunToolEvidence) => {
         const owner = memory();
         if (!owner) throw new Error('core_memory_evidence_unavailable');
-        await coreMemoryRunEvidenceAuthorizer(owner, runs, contexts).authorize(
+        await coreMemoryRunEvidenceAuthorizer(owner, runs, contexts, true).authorize(
           run,
           evidence,
           request.signal

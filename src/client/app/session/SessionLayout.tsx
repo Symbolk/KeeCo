@@ -7,7 +7,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { ChevronDown, ChevronRight, PanelLeft, Plus, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, Heart, PanelLeft, Plus, Search } from 'lucide-react';
 import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
 import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
@@ -141,7 +141,9 @@ export default function SessionLayout() {
   const visible = useMemo(
     () =>
       loadedIdentity === identity
-        ? sessions.filter((entry) => displayMode === 'recent' || !entry.projectId)
+        ? sessions.filter(
+            (entry) => !entry.personalCompanion && (displayMode === 'recent' || !entry.projectId)
+          )
         : [],
     [sessions, identity, loadedIdentity, displayMode]
   );
@@ -216,6 +218,22 @@ export default function SessionLayout() {
             <PanelLeft size={16} />
           </button>
         </div>
+        <Link
+          to="/session/heart-to-heart"
+          className="sess-new-session sess-companion-session"
+          aria-current={
+            activeId === 'heart-to-heart' ||
+            sessions.some((entry) => entry.personalCompanion && entry.id === activeId)
+              ? 'page'
+              : undefined
+          }
+          onClick={() => {
+            if (mobile) setHistoryOpen(false);
+          }}
+        >
+          <Heart size={15} aria-hidden />
+          交心
+        </Link>
         <div className="sess-history-scroll">
           {status === 'authenticated' ? (
             <PinnedSessions

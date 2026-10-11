@@ -6,6 +6,7 @@ import {
   memoryScopeRefSchema,
   saveScopedMemorySchema,
   deleteScopedMemorySchema,
+  saveMemoryDocumentSchema,
   saveProjectMemorySchema
 } from '@keeco/contracts';
 
@@ -35,7 +36,7 @@ export function registerCoreMemoryRoutes(
         if (error instanceof z.ZodError)
           return reply
             .code(400)
-            .send({ error: { code: 'memory_invalid', message: '请检查标题、正文和版本。' } });
+            .send({ error: { code: 'memory_invalid', message: '请检查记忆内容。' } });
         if (!(error instanceof CoreMemoryError)) throw error;
         const status =
           error.code === 'memory_denied' ? 403 : error.code === 'memory_invalid' ? 400 : 409;
@@ -51,6 +52,7 @@ export function registerCoreMemoryRoutes(
     '/api/v1/memory/scopes',
     use(async (source) => ({ scopes: await service.scopes(source) }))
   );
+  // Compatibility URLs for older clients; writes now replace the one scope document.
   app.get(
     '/api/v1/memory/records',
     use(async (source, request) => {
@@ -77,6 +79,23 @@ export function registerCoreMemoryRoutes(
       return service.forget(source, input);
     })
   );
+  app.get(
+    '/api/v1/memory/document',
+    use((source, request) => service.document(source, memoryScopeRefSchema.parse(request.query)))
+  );
+  app.post(
+    '/api/v1/memory/document',
+    { bodyLimit: 4_100_000 },
+    use((source, request) =>
+      service.saveDocument(source, saveMemoryDocumentSchema.parse(request.body))
+    )
+  );
+  app.get(
+    '/api/v1/memory/document/history',
+    use(async (source, request) => ({
+      history: await service.history(source, memoryScopeRefSchema.parse(request.query))
+    }))
+  );
   const projectScope = (request: FastifyRequest) => ({
     kind: 'project' as const,
     id: z.object({ projectId: z.string().min(1) }).parse(request.params).projectId
@@ -84,13 +103,11 @@ export function registerCoreMemoryRoutes(
   app.get(
     '/api/v1/projects/:projectId/memory',
     use(async (source, request) => {
-      const [record] = await service.list(source, projectScope(request));
-      return {
-        memory: { text: record?.body ?? '' },
-        revision: record?.revision ?? 0,
-        enabled: record?.enabled ?? true,
-        updatedAt: record?.updatedAt ?? null
-      };
+      const { private: _private, ...document } = await service.document(
+        source,
+        projectScope(request)
+      );
+      return document;
     })
   );
   app.post(

@@ -6,6 +6,8 @@
 
 可用隔离入口：
 
+- `node scripts/acceptance/personal-companion.mjs`：交心与当前记忆的四轮完整链路（读取、保存、覆盖、遗忘、继续），使用确定性模型协议模拟器和实际 API/工具/数据库；不会调用真实供应商。默认结束清理。`--browser` 在 4324 保留独立浏览器环境，完成后发送 SIGINT/SIGTERM 清理 schema、附件、cookie 对应数据和模拟服务。
+
 - `node scripts/acceptance/conversational-creators.mjs`：两个会话命令的完整个人库闭环；独立 Skill 创建，以及 Agent 自动创建缺失 Skill，候选执行、真人确认发布、原会话使用已发布版本。使用确定性模型协议模拟器（最多 60 次调用），实际模型网关、GraphDriver、领域发布及数据库；不能视为真实供应商生成质量验收。默认完成后自动清理独立 schema/附件/cookie/模拟服务。`--browser` 在 4323 端口保留一个待确认的 Agent 与 Skill 组合供浏览器验收，结束发送 SIGINT/SIGTERM 清理；此模式报告标注 `preparedForBrowser`，不宣称发布验证完成。
   `--collaboration` 覆盖任务需求记录、Skill 保留草稿、Agent 继续优化、重复选择幂等、旧确认失效、真人重新准备确认以及同一实体发布；23 次确定性请求，报告 `.local/conversational-authoring-collaboration.json`。可与 `--browser` 组合查看带需求摘要的评审卡。
   `--split-publication` 额外覆盖仅发布配套 Skill、重复确认幂等、原会话使用该 Skill、再确认发布保留的 Agent，验证最终复用同一 Skill 修订。确定性模式还在原会话发送修改要求，实际调用 revise → test → prepare，核对 Agent 身份不变、技能不重发、正式修订包含修改后的指令；结果保存至 `.local/conversational-creators-split-publication.json`。
@@ -80,3 +82,12 @@ node scripts/acceptance/ocr-local.mjs --execute --report .local/ocr-local.json
 - `--organization` 可与 `--creator-auto-optimize` 或 `--optimizers` 组合，在隔离数据库内将创建者空间设为组织类型，验证四个指令的闭环不依赖空间类型。组织目录读取保留原目录角色；`tests/session-authoring-access-isolated.pg.test.ts` 独立验证无目录角色的组织成员仍可使用全部指令，以及停用账号身份、退出成员关系和停用空间的拒绝。
 
 - `node scripts/acceptance/creator-repair-real-model.mjs --execute --tenant <tenant> --user <user> --model <model>`：显式付费的真实 Creator 故障修复诊断。只读解析已授权共享模型，草稿和回执只在内存，不写共享库、不发布。使用真实 CreatorService、优化插件、GraphDriver 和模型执行与评价；最多 12 次调用，联合容量预留总预算 1.1M，每次请求输出 8,192、65 秒超时。仅支持无 spend cap 的源供应商。验证修复、复测、实体身份保持与待确认状态；配套 Skill 修复后若 Agent 已通过，不要求再次修复。不能替代独立 TEST schema 正式发布验收或隐藏集增益证据。
+
+- `node scripts/acceptance/personal-companion.mjs --memory-following`：在独立 TEST schema 中直接检查模拟供应商收到的当前记忆引用。覆盖交心与普通会话共用全局/个人 Markdown、运行中更新后下一轮刷新、停用和清空后恢复，共 2 个会话、8 个已验证模型轮次。测试结束清理，结果 `.local/memory-following-acceptance.json`。
+
+- `node scripts/acceptance/personal-companion.mjs --ordinary-memory`：普通会话写入闭环，独立 TEST schema、附件和 cookie。通过真实工具调度及模拟供应商请求验证首次自动写入、跨普通会话更正、临时要求不写入、交心共享读取、当前项目写入、部分遗忘、整层遗忘和继续会话；页面接口回读同一 Markdown。确定性协议替身不评估真实模型识别偏好的概率；测试模拟批准五次确切的 memory.write，不绕过产品审批，结束清理。
+
+- `node scripts/acceptance/personal-companion.mjs --personalized-browser`：4324 端口的交心回访问候与推荐卡片验收；独立 TEST schema、附件目录和 cookie，预置三天前的交心输入和真实 Highlight。检查有聊天内容时仍问候、当天重复进入、桌面及新会话卡片只填入草稿；SIGINT/SIGTERM 清理，不调用真实模型。
+
+- `node scripts/acceptance/highlights-browser.mjs`：构建服务端后，在 4325 启动 Highlights 浏览器验收环境，代理工作区的 5173。仅使用 `.local/test-database.yaml` 的临时 schema、临时附件和专用 cookie；打印临时账号与会话/项目/个人入口。使用确定性分析器，SIGINT/SIGTERM 清理。
+- `node scripts/acceptance/highlights-browser.mjs --real-model deepseek/deepseek-flash`：在相同隔离环境中使用正式 Highlights 分析器和真实模型。只读解析日常模型目录中的已授权、无供应商额度上限的共享模型，最多 4 次调用、每次 4096 输出 token、60 秒超时，可能产生供应商费用；不写日常数据或用量账本。断言决策、观点及持久任务完成，结果存于 `.local/highlights-real-model.json`，自动清理。该合成样例验证调用链，不代表发现质量评估集。

@@ -1,5 +1,7 @@
+import { highlightSourcePath } from './HighlightsList';
 import { useSessionOptimizations } from './useSessionOptimizations';
 import { SessionOptimizationCards } from './SessionOptimizationCards';
+import { PersonalCompanionPanel } from './PersonalCompanionPanel';
 import { OfficePreviewProvider, useOfficePreview } from '../../shared/agent/OfficePreview';
 import { apiQuery } from '../../shared/api';
 import type { FileEntry } from '../workspace/FileEntries';
@@ -15,6 +17,7 @@ import {
   Archive,
   Files,
   GitBranch,
+  Highlighter,
   MoreHorizontal,
   PanelLeft,
   ListFilter,
@@ -46,6 +49,15 @@ import InteractionDock from './InteractionDock';
 import { pendingApprovals } from './approvalPresentation';
 import ArtifactPane from './ArtifactPane';
 import { SessionChangesCard } from './SessionChangesCard';
+import { SessionHighlightsCard } from './SessionHighlightsCard';
+import { useSessionHighlightsCount } from './useSessionHighlightsCount';
+import { useHighlightSelection } from './useHighlightSelection';
+import {
+  markSessionItemHighlight,
+  revealHighlightSource,
+  unmarkHighlight
+} from './highlightsShared';
+import type { HighlightView } from '@keeco/contracts';
 import ParticipantPane from './ParticipantPane';
 import GoalPane from './GoalPane';
 import ForkPane from './ForkPane';
@@ -173,6 +185,12 @@ function SessionPageContent() {
       : (launchAgent ?? loadSessionDraftAgent(user?.id, draftScope));
   const [panel, setPanel] = useState<Panel | null>(null);
   const [changesOpen, setChangesOpen] = useState(false);
+  // Highlights card (design §6): parallel to Changes, mutually exclusive.
+  const [highlightsOpen, setHighlightsOpen] = useState(false);
+  const [highlightNotice, setHighlightNotice] = useState<
+    { text: string; undoId?: string; key: number } | undefined
+  >();
+  const highlightNoticeSeq = useRef(0);
   const documentSplit = useDocumentSplit(
     office.officePreviewOpen || panel === 'artifacts',
     'right'
@@ -217,6 +235,8 @@ function SessionPageContent() {
     setPanel(null);
     setProjectAction(undefined);
     setChangesOpen(false);
+    setHighlightsOpen(false);
+    setHighlightNotice(undefined);
     setArtifactFocus(undefined);
     setArchiveError(undefined);
     setEditingTitle(false);
@@ -328,6 +348,7 @@ function SessionPageContent() {
       (previous.scope !== documentScope || [...keys].some((key) => !previous.keys.has(key)))
     ) {
       setChangesOpen(true);
+      setHighlightsOpen(false);
     }
     seenFiles.current = { scope: documentScope, keys };
   }, [documentScope, fileKeys]);
@@ -340,7 +361,8 @@ function SessionPageContent() {
       Boolean(user) && state.connection !== 'revoked' && (!sessionId || state.role === 'owner'),
     eventHead: state.eventHead,
     hasOtherInteraction: questions.length > 0 || approvals.length > 0
-  });  const optimizers = useSessionOptimizations({
+  });
+  const optimizers = useSessionOptimizations({
     identity: user ? `${user.tenantId}:${user.id}` : null,
     sessionId,
     enabled:
@@ -401,6 +423,122 @@ function SessionPageContent() {
     if (value === 'artifacts') setArtifactFocus(undefined);
     setPanel((current) => (current === value ? null : value));
   };
+  // ---- highlights (拾萃) -------------------------------------------------------------------
+  const highlightsCount = useSessionHighlightsCount(sessionId ?? null);
+  const canMarkHighlights = Boolean(sessionId) && Boolean(user) && state.connection !== 'revoked';
+  useEffect(() => {
+    if (!highlightNotice) return;
+    const timer = window.setTimeout(() => setHighlightNotice(undefined), 6000);
+    return () => window.clearTimeout(timer);
+  }, [highlightNotice]);
+  const markHighlight = useCallback(
+    async (itemId: string, quote?: string) => {
+      if (!sessionId) return;
+      try {
+        const view = await markSessionItemHighlight({ sessionId, itemId, quote });
+        if (activeSession.current !== sessionId) return;
+        setHighlightNotice({
+          text: '已加入拾萃',
+          undoId: view.id,
+          key: ++highlightNoticeSeq.current
+        });
+      } catch (cause) {
+        if (activeSession.current !== sessionId) return;
+        setHighlightNotice({
+          text:
+            cause instanceof ApiError && cause.status === 400
+              ? quote
+                ? '无法精确标记所选文本，请重新选择。'
+                : '这条消息暂时无法加入拾萃。'
+              : '标记没有完成，请稍后重试。',
+          key: ++highlightNoticeSeq.current
+        });
+      }
+    },
+    [sessionId]
+  );
+  const openHighlightSource = (view: HighlightView) => {
+    if (!view.source.available) {
+      setHighlightNotice({ text: '来源已不可用，无法打开。', key: ++highlightNoticeSeq.current });
+      return;
+    }
+    if (view.source.sessionId && view.source.sessionId !== sessionId) {
+      const path = highlightSourcePath(view);
+      if (path) navigate(path);
+      return;
+    }
+    if (view.source.kind === 'memory_record') {
+      const path = highlightSourcePath(view);
+      if (path) navigate(path);
+      return;
+    }
+    if (view.source.kind === 'tool_approval') {
+      setHighlightsOpen(false);
+      return;
+    }
+    if (view.source.kind === 'artifact_version') {
+      const resourceId = view.source.locator?.resourceId;
+      const versionRef = view.source.locator?.versionRef;
+      if (resourceId && versionRef) {
+        setArtifactFocus((prior) => ({ resourceId, versionRef, key: (prior?.key ?? 0) + 1 }));
+        setPanel('artifacts');
+        setHighlightsOpen(false);
+      }
+      return;
+    }
+    if (view.source.kind === 'session_item') {
+      setHighlightsOpen(false);
+      const path = highlightSourcePath(view);
+      if (path) navigate(path);
+      const itemId = view.source.locator?.itemId ?? view.source.id;
+      if (!revealHighlightSource(itemId)) {
+        setHighlightNotice({
+          text: '这条内容当前不在时间线中，可加载更早的消息后再试。',
+          key: ++highlightNoticeSeq.current
+        });
+      }
+    }
+  };
+  const sourceJumpDone = useRef('');
+  useEffect(() => {
+    const query = new URLSearchParams(location.search);
+    const itemId = query.get('highlightItem');
+    const resourceId = query.get('highlightResource'),
+      versionRef = query.get('highlightVersion');
+    const key = sessionId + location.search;
+    if (sourceJumpDone.current === key || !state.session) return;
+    if (resourceId && versionRef) {
+      setArtifactFocus((prior) => ({ resourceId, versionRef, key: (prior?.key ?? 0) + 1 }));
+      setPanel('artifacts');
+      sourceJumpDone.current = key;
+      return;
+    }
+    if (!itemId) return;
+    const timer = window.setTimeout(() => {
+      if (revealHighlightSource(itemId)) {
+        sourceJumpDone.current = key;
+        return;
+      }
+      if (session.hasOlder && !session.loadingOlder) void session.loadOlder();
+      else if (!session.hasOlder) {
+        sourceJumpDone.current = key;
+        setHighlightNotice({ text: '来源当前不可见或已删除。', key: ++highlightNoticeSeq.current });
+      }
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [
+    sessionId,
+    location.search,
+    state.items,
+    state.session,
+    session.hasOlder,
+    session.loadingOlder,
+    session.loadOlder
+  ]);
+  const selectionBar = useHighlightSelection(
+    canMarkHighlights && state.session?.lifecycle !== 'archived',
+    (itemId, quote) => void markHighlight(itemId, quote)
+  );
   const header = (
     <header className="sess-header">
       {layout && !layout.historyOpen ? (
@@ -449,6 +587,26 @@ function SessionPageContent() {
         ) : null}
       </div>
       <div className="sess-header-actions">
+        {sessionId ? (
+          <button
+            type="button"
+            className="sess-icon-button sess-hl-toggle"
+            aria-label={highlightsOpen ? '收起拾萃' : '查看拾萃'}
+            title="拾萃"
+            aria-expanded={highlightsOpen}
+            aria-controls="session-highlights"
+            onClick={() => {
+              setHighlightsOpen((open) => {
+                const next = !open;
+                if (next) setChangesOpen(false);
+                return next;
+              });
+            }}
+          >
+            <Highlighter size={18} />
+            {highlightsCount ? <span className="sess-hl-badge">{highlightsCount}</span> : null}
+          </button>
+        ) : null}
         {artifacts.length || office.officeFile ? (
           <button
             type="button"
@@ -457,7 +615,13 @@ function SessionPageContent() {
             title="文件变更"
             aria-expanded={changesOpen}
             aria-controls="session-file-changes"
-            onClick={() => setChangesOpen((open) => !open)}
+            onClick={() => {
+              setChangesOpen((open) => {
+                const next = !open;
+                if (next) setHighlightsOpen(false);
+                return next;
+              });
+            }}
           >
             <ListFilter size={18} />
           </button>
@@ -526,7 +690,17 @@ function SessionPageContent() {
                       }
                     ]
                   : [])
-              ],
+              ].filter(
+                (item) =>
+                  !state.session?.personalCompanion ||
+                  ![
+                    'archive',
+                    'rename',
+                    'participants',
+                    'choose-project',
+                    'remove-project'
+                  ].includes(item.key ?? '')
+              ),
               onClick: ({ key }) => {
                 if (key === 'archive') void changeLifecycle();
                 else if (key === 'choose-project') setProjectAction('choose');
@@ -591,6 +765,13 @@ function SessionPageContent() {
             }}
           />
         ) : null}
+        {highlightsOpen && sessionId ? (
+          <SessionHighlightsCard
+            sessionId={sessionId}
+            onClose={() => setHighlightsOpen(false)}
+            onOpenSource={openHighlightSource}
+          />
+        ) : null}
         <SessionDocumentPane
           resize={documentSplit.resize}
           editable={
@@ -604,6 +785,9 @@ function SessionPageContent() {
           data-panel-open={Boolean(panel)}
         >
           <div className="sess-conversation" data-start={showStart || undefined}>
+            {state.session?.personalCompanion && sessionId ? (
+              <PersonalCompanionPanel key={sessionId} sessionId={sessionId} />
+            ) : null}
             {!user ? (
               <div className="sess-load-state" role="status">
                 <p>{authStatus === 'loading' ? '正在验证登录状态…' : '登录后继续查看会话。'}</p>
@@ -679,6 +863,11 @@ function SessionPageContent() {
                 restoring={recovering ? recoveryRequest?.inputSeq : undefined}
                 restoreDisabled={!!state.liveRun || queuedInputs(state).length > 0}
                 onOpenSession={(id) => navigate(`/session/${id}`)}
+                onMarkHighlight={
+                  canMarkHighlights && state.session?.lifecycle !== 'archived'
+                    ? (item) => void markHighlight(item.itemId)
+                    : undefined
+                }
               >
                 <SessionOptimizationCards {...optimizers} />
                 <SessionCreationCards
@@ -761,7 +950,9 @@ function SessionPageContent() {
             </div>
             <SessionComposerAdapter
               commands={creators.commands}
-              onCreatorHumanInput={async (text) => (await optimizers.onHumanInput(text)) || creators.onHumanInput(text)}
+              onCreatorHumanInput={async (text) =>
+                (await optimizers.onHumanInput(text)) || creators.onHumanInput(text)
+              }
               key={`${sessionId ?? projectId ?? 'new'}:${state.session?.recovery?.id ?? 'current'}:${draftGeneration}`}
               scope={
                 sessionId ? `session:${sessionId}` : projectId ? `project:${projectId}` : 'new'
@@ -1005,6 +1196,31 @@ function SessionPageContent() {
         />
         {summaryError ? <p role="alert">{summaryError}</p> : null}
       </Modal>
+      {selectionBar}
+      {highlightNotice ? (
+        <div className="sess-hl-toast" role="status" key={highlightNotice.key}>
+          <span>{highlightNotice.text}</span>
+          {highlightNotice.undoId ? (
+            <button
+              type="button"
+              className="sess-hl-link"
+              onClick={() => {
+                const undoId = highlightNotice.undoId;
+                if (!undoId) return;
+                setHighlightNotice(undefined);
+                void unmarkHighlight(undoId).catch(() =>
+                  setHighlightNotice({
+                    text: '撤销没有完成，请稍后重试。',
+                    key: ++highlightNoticeSeq.current
+                  })
+                );
+              }}
+            >
+              撤销
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </DocumentCollaborationSync>
   );
 }

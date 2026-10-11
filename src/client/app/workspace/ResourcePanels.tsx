@@ -130,8 +130,8 @@ export function CompactMemoryPanel({
   });
   const scope = scopes.data?.find((item) => item.kind === section);
   const records = useQuery({
-    queryKey: ['memory-records', section, scope?.id],
-    queryFn: () => scopedMemoryApi.list(scope!),
+    queryKey: ['memory-document', section, scope?.id],
+    queryFn: () => scopedMemoryApi.read(scope!),
     enabled: signedIn && Boolean(scope)
   });
   const href = '/memory/personal?section=' + section;
@@ -153,16 +153,11 @@ export function CompactMemoryPanel({
           void scopes.refetch();
           void records.refetch();
         }}
-        count={records.data?.length ?? 0}
+        count={records.data?.memory.text ? 1 : 0}
         empty="值得记住的事，留在这里"
       >
         <div className="compact-memory-preview">
-          {records.data?.map((record) => (
-            <div key={record.id}>
-              <strong>{record.title}</strong>
-              <p>{record.body}</p>
-            </div>
-          ))}
+          <p style={{ whiteSpace: 'pre-wrap' }}>{records.data?.memory.text}</p>
         </div>
       </QueryMessage>
     </ResourceExplorer>

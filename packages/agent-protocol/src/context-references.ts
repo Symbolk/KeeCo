@@ -54,7 +54,7 @@ export async function validateReferenceAdoption(
   request.signal?.throwIfAborted();
   if (composer.validateReferences) {
     await composer.validateReferences(request, assembly);
-  } else if (assembly.references.some((entry) => entry.content)) {
+  } else if (assembly.references.length) {
     const current = await composer.assembleReferences({
       ...referenceRequestFacts(request),
       ...(request.signal ? { signal: request.signal } : {})

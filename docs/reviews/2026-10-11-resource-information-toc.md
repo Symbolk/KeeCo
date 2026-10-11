@@ -17,3 +17,11 @@ ResourceDocument 沿用已集成的官方 Infima/Docusaurus 目录样式，正�
 ![独立信息页签](assets/2026-10-11-resource-information-tab.png)
 
 ![手机章节目录](assets/2026-10-11-resource-info-toc-mobile.png)
+
+## 测试环境部署
+
+- 功能提交 `d3153e0a` 已推送 `origin/test`，从该提交干净 archive 构建，未包含其他未提交工作。
+- 地址：<https://testplatform.tlaic.ac.cn>。镜像 `keeco:test-d3153e0a`，release `independent-execution-450f96b71d0e`，镜像 ID `sha256:4810c333673e1de3503437593444c680075bad75674724ac0217fbe5ecc32542`。
+- 与前版比较，迁移及项目沙箱输入未变。切换前测试 authority 无执行中任务；配置、数据库和附件已备份至服务器 `backups/test-d3153e0a`，数据库归档全量读取校验通过，未做还原演练。旧镜像 `keeco:test-1a30087d` 保留。
+- 公网 live/ready、容器 healthy、详情 SPA 通过；68 项入口及详情 JS/CSS 的 SHA-256 与新镜像清单一致，未登录 sessions/projects API 均为 401。部署后只读核验，没有写入共享测试实体。
+- 本地 8080 仍提供当前工作区 Vite 页面与正常 API；API/Vite 进程工作目录分别为当前仓库及其 `src/client`。

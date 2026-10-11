@@ -72,3 +72,5 @@
 浏览器验证：实际插件页在独立 TEST schema 中验证；纯前端样例覆盖共用详情和技能文件正文。320/375/390/430/768/1280 px 下页面 scrollWidth 均等于视口宽度。320 px 样例中表格内容 561 px、代码内容 2,891 px，均限制在 292 px 阅读区域；已验证来源展开、文件选择与相对链接回跳、目录定位和复制反馈，以及桌面来源信息恢复常显。未做 iOS/Android 真机和移动浏览器引擎验收。
 
 客户端正式构建、ESLint、6 文件 49 项测试通过。截图：`assets/2026-10-11-resource-document-mobile.png`。窄屏复现入口见 `scripts/acceptance/resource-document/README.md`。
+
+手机修正提交 `3c5ee6a0` 已推送并部署到测试环境；镜像 `keeco:test-3c5ee6a0`，release `independent-execution-f73fabe89792`。公网 live/ready 与登录鉴权检查通过，59 项入口资源和另外 8 项详情/正文延迟加载资源均与新镜像清单 SHA-256 一致。旧版本、数据库/附件及配置备份保留在服务器 `backups/test-3c5ee6a0`；没有数据库迁移。临时测试账号已退出，测试服务停止后查询确认 `market_browser_1d60a35d858bb72c` schema 已清理，附件由验收入口同步清理，视口已重置。本地 8080 仍提供当前工作区 Vite 页面和正常 API。

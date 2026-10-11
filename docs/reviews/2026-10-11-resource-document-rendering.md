@@ -50,3 +50,15 @@
 - 实际插件详情在 `market-standard-browser.ts` 的独立 TEST 临时 schema、附件目录及独立 cookie 中验证。没有写入日常共享库。
 - 浏览器已退出测试账号；测试服务正常退出并执行 schema/附件清理，随后查询确认临时 schema 不存在。纯前端性能测试服务也已停止。
 - 工作区的 8080 页面仍加载 Vite；5173 和 4310 进程工作目录仍在当前工作区；`/health/live` 返回 alive。
+
+## 测试环境部署
+
+- 功能提交：`321ef88fa48ce9a697329873fd82be45d0e52d2d`，已推送 `origin/test`。
+- 测试地址：<https://testplatform.tlaic.ac.cn>。
+- 镜像：`keeco:test-321ef88f`，镜像 ID：`sha256:58dbf5192711617aee672c92d5d7d1d594edfb8fb6a7e83560384d9db56aa18f`。
+- Release：`independent-execution-dae9b9993d10`。服务器从该提交的 `git archive` 干净构建，服务端与前端均通过；构建及裁剪前后源码摘要一致，镜像包含 4,206 项构建产物记录。
+- 已与旧镜像 `keeco:test-d6ff987b` 比较，数据库迁移历史及项目沙箱镜像输入未变化，无需迁移。切换前测试执行 authority 没有 pending/running/canceling 任务。
+- 旧版本源码与镜像保留；部署元数据、私有配置、数据库归档及附件备份位于服务器 `backups/test-321ef88f`。数据库归档目录和全量读取验证通过，未做数据库还原演练。仅替换测试 API，现有 Caddy、OpenSandbox 及基础设施保持运行。
+- 公网 `/health/live`、`/health/ready` 通过，返回上述 release；以浏览器 HTML Accept 请求插件详情路由返回正式 SPA。页面引用的 59 项 JS/CSS 资源均可读取，SHA-256 与镜像清单一致。未登录的 sessions/projects API 均返回 401。
+- 业务交互沿用本轮独立 TEST 临时 schema 中的验收结果；部署后只做只读 HTTP/资源核验，没有向共享业务库写入测试实体。
+- 本次核验发现本地 API 此前因运行时数据库准入连接丢失而退出，已通过原有 `com.keeco.api` LaunchAgent 重启工作区 `scripts/dev.ts`。8080 的 Vite 页面、live/ready 均恢复正常，API/Vite 工作目录分别为当前仓库和 `src/client`。

@@ -9,3 +9,11 @@
 ![桌面技能信息](assets/2026-10-11-resource-frontmatter-desktop.png)
 
 ![手机技能信息](assets/2026-10-11-resource-frontmatter-mobile.png)
+
+## 测试环境发布回执
+
+功能提交 `1e25edca` 已推送并从该提交的独立源码归档构建、发布到 https://testplatform.tlaic.ac.cn 。镜像 `keeco:test-1e25edca`，镜像 ID `sha256:cea01da278d7f623c68a4fddde8c4f44ffe8e06869af980d2b2d4a4121821653`，发布标识 `independent-execution-42d9ff1d7d7c`。
+
+服务器正式构建通过，容器 healthy，公网 live/ready 正常；71 个入口及相关详情模块静态资源的 SHA-256 与镜像清单一致，未登录业务接口保持 401。本地 8080 仍连接当前工作区 Vite 和可用 API。发布前备份位于服务器 `backups/test-1e25edca`，数据库归档完成读取校验，旧镜像保留。
+
+浏览器验收临时 schema `market_browser_7eb7b894a6e872a2` 已删除，独立附件目录和验收进程已清理，临时账号已退出。

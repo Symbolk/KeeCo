@@ -34,7 +34,8 @@
 .plugin-documentation-content {
   overflow-wrap: anywhere;
 }
-.plugin-documentation-content pre {
+.plugin-documentation-content > pre,
+.plugin-documentation-content > details pre {
   overflow: auto;
   white-space: pre-wrap;
 }

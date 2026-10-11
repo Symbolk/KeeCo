@@ -11,8 +11,7 @@ import {
 } from 'antd';
 import { BookOpen, CloudDownload, FileText, LayoutGrid, Search, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { formatFullDateTime } from '@tlaic/shared/domain';
@@ -531,7 +530,7 @@ function SkillDetailDrawer({
                   onRetry={() => void instructionQuery.refetch()}
                   emptyDescription="该版本未提供使用说明"
                 >
-                  {(body) => <ReactMarkdown remarkPlugins={[remarkGfm]}>{body}</ReactMarkdown>}
+                  {(body) => <ResourceDocument markdown={body} />}
                 </QueryState>
                 {assets.length > 0 ? (
                   <div className="skills-hub-assets">

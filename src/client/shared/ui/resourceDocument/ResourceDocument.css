@@ -1,0 +1,71 @@
+/* Integration only. Typography and code-block presentation are upstream.generated.css. */
+.resource-document {
+  min-width: 0;
+  --ifm-background-color: transparent;
+  overflow-wrap: anywhere;
+}
+.resource-document .markdown {
+  min-width: 0;
+}
+.theme-dark .resource-document {
+  --ifm-background-color: transparent;
+}
+.resource-document .markdown > :first-child {
+  margin-top: 0;
+}
+.resource-document .markdown :is(h1, h2, h3, h4, h5, h6) {
+  scroll-margin-top: 24px;
+}
+.resource-document .codeBlock {
+  overflow: auto;
+}
+.resource-document .codeBlockLines {
+  display: block;
+  float: none;
+  width: max-content;
+}
+.resource-document .resource-document-copy {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: var(--prism-background-color);
+  color: var(--prism-color);
+  cursor: pointer;
+  opacity: 0;
+}
+.resource-document .codeBlockContent:hover .resource-document-copy,
+.resource-document .codeBlockContent:focus-within .resource-document-copy {
+  opacity: 1;
+}
+.resource-document .resource-document-copy:hover {
+  filter: brightness(1.2);
+}
+.resource-document :is(button, a, summary):focus-visible {
+  outline: 2px solid var(--ifm-color-primary);
+  outline-offset: 3px;
+}
+.resource-document .resource-document-toc {
+  margin: 0 0 24px;
+}
+.resource-document .resource-document-toc summary {
+  cursor: pointer;
+  min-height: 36px;
+}
+.resource-document .resource-document-toc ul {
+  margin: 8px 0 0;
+}
+.resource-document table {
+  max-width: 100%;
+}
+@media (hover: none) {
+  .resource-document .resource-document-copy {
+    opacity: 1;
+  }
+}

@@ -2,9 +2,8 @@ import { CopyOutlined } from '@ant-design/icons';
 import { App, Button, Tabs, Tag } from 'antd';
 import { ArrowLeft, ArrowUpRight, BookOpen, FileCode2, FileText, Folder, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import ReactMarkdown from 'react-markdown';
+import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import remarkGfm from 'remark-gfm';
 import { formatFullDateTime } from '@tlaic/shared/domain';
 import {
   useSelfSkillAsset,
@@ -440,11 +439,7 @@ function OverviewPane({
           onRetry={onRetry}
           emptyDescription="暂无说明"
         >
-          {(item) => (
-            <div className="resource-markdown">
-              <ReactMarkdown remarkPlugins={[remarkGfm]}>{item}</ReactMarkdown>
-            </div>
-          )}
+          {(item) => <ResourceDocument markdown={item} documentTitle={productName} />}
         </QueryState>
       </div>
     </article>
@@ -557,11 +552,7 @@ function ReadOnlyFileContent({ body, file }: { body: string; file: SkillFile }) 
 
   if (isMarkdown) {
     const markdown = markdownWithoutFrontMatter(normalizedBody) ?? '';
-    return (
-      <div className="resource-markdown market-skill-file-markdown">
-        <ReactMarkdown remarkPlugins={[remarkGfm]}>{markdown}</ReactMarkdown>
-      </div>
-    );
+    return <ResourceDocument className="market-skill-file-markdown" markdown={markdown} />;
   }
 
   return (

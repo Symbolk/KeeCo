@@ -6,6 +6,7 @@ import { PluginDocumentation } from './PluginDocumentation';
 import type { ProductDetailProps } from '@linkeedeck/plugin-ui';
 import { formatFullDateTime } from '@tlaic/shared/domain';
 import { MarketDetailLayout } from './MarketDetailLayout';
+import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
 
 const actionLabels: Record<string, string> = {
   install: '安装',
@@ -125,7 +126,7 @@ export function MarketPluginDocument({
               key: 'overview',
               label: '介绍',
               children: (
-                <div className="market-skill-overview resource-markdown">
+                <div className="market-skill-overview">
                   {documentationFiles?.length ||
                   (product.documentation?.trim() &&
                     product.documentation.trim() !== product.summary?.trim()) ? (
@@ -133,9 +134,10 @@ export function MarketPluginDocument({
                       key={`${product.sourceNamespace}:${product.packageKey}:${release?.releaseDigest ?? 'current'}`}
                       files={documentationFiles ?? []}
                       markdown={product.documentation}
+                      documentTitle={product.name}
                     />
                   ) : (
-                    <>
+                    <ResourceDocument markdown="">
                       <h2>使用方式</h2>
                       <p>
                         {product.distributionSource === 'bundled'
@@ -144,7 +146,7 @@ export function MarketPluginDocument({
                             ? '安装后配置远程服务地址，并在需要的智能体中启用。'
                             : '安装后在智能体配置中选择此插件。'}
                       </p>
-                    </>
+                    </ResourceDocument>
                   )}
                 </div>
               )
@@ -153,7 +155,7 @@ export function MarketPluginDocument({
               key: 'capabilities',
               label: '能力与权限',
               children: (
-                <div className="market-skill-overview resource-markdown">
+                <ResourceDocument className="market-skill-overview" markdown="">
                   <h2>提供的能力</h2>
                   {product.distributionSource === 'bundled' ? (
                     <p>{product.summary}</p>
@@ -186,7 +188,7 @@ export function MarketPluginDocument({
                       <p>{release.compatibility.platforms.join('、')}</p>
                     </>
                   ) : null}
-                </div>
+                </ResourceDocument>
               )
             }
           ]}

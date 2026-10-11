@@ -13,5 +13,7 @@ runtime/mobile-auth-build
 .codegraph
 docs/site/content
 .vitest
+# Scoped upstream stylesheet; regenerate instead of hand-formatting.
+src/client/shared/ui/resourceDocument/upstream.generated.css
 # Byte-pinned protocol fixtures: sha256-locked in sources.lock.json, never reformat
 tests/fixtures/protocols

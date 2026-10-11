@@ -32,6 +32,8 @@
     "uuid": "11.1.1"
   },
   "scripts": {
+    "preview:market-docs:build": "docusaurus build docs/market-detail-preview",
+    "preview:market-docs": "docusaurus serve docs/market-detail-preview --host 127.0.0.1 --port 5184 --no-open",
     "setup": "node scripts/setup.mjs",
     "dev": "npm run build:server && tsx scripts/dev.ts",
     "dev:client": "npm run dev -w @keeco/client",

@@ -1,7 +1,6 @@
 import { Button, Tabs } from 'antd';
 import { Bot } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAgentCatalog } from '@tlaic/shared/hooks';
 import { ProPageContainer, QueryState } from '@tlaic/shared/ui';
@@ -97,20 +96,21 @@ export default function MarketAgentDetailPage() {
                       key: 'overview',
                       label: '介绍',
                       children: (
-                        <div className="market-skill-overview resource-markdown">
-                          <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                            {profile.description || '发布者尚未提供详细介绍。'}
-                          </ReactMarkdown>
+                        <ResourceDocument
+                          className="market-skill-overview"
+                          markdown={profile.description || '发布者尚未提供详细介绍。'}
+                          documentTitle={profile.name}
+                        >
                           <h2>使用方式</h2>
                           <p>点击“使用智能体”后，在会话中描述任务并提供需要的资料。</p>
-                        </div>
+                        </ResourceDocument>
                       )
                     },
                     {
                       key: 'capabilities',
                       label: '能力与资源',
                       children: (
-                        <div className="market-skill-overview resource-markdown">
+                        <ResourceDocument className="market-skill-overview" markdown="">
                           <h2>插件</h2>
                           {plugins.length ? (
                             <ul>
@@ -131,7 +131,7 @@ export default function MarketAgentDetailPage() {
                           ) : (
                             <p>当前目录未提供技能清单。</p>
                           )}
-                        </div>
+                        </ResourceDocument>
                       )
                     }
                   ]}

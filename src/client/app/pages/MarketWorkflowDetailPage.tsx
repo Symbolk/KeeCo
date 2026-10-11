@@ -1,7 +1,6 @@
 import { Button, Tabs } from 'antd';
 import { Workflow as WorkflowIcon } from 'lucide-react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useSelfWorkflows } from '@tlaic/shared/hooks';
 import { ProPageContainer, QueryState } from '@tlaic/shared/ui';
@@ -64,20 +63,21 @@ export default function MarketWorkflowDetailPage() {
                     key: 'overview',
                     label: '介绍',
                     children: (
-                      <div className="market-skill-overview resource-markdown">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>
-                          {item.description || '作者尚未提供详细介绍。'}
-                        </ReactMarkdown>
+                      <ResourceDocument
+                        className="market-skill-overview"
+                        markdown={item.description || '作者尚未提供详细介绍。'}
+                        documentTitle={item.name}
+                      >
                         <h2>使用方式</h2>
                         <p>打开编排查看节点、输入输出与执行条件，再按任务需要运行。</p>
-                      </div>
+                      </ResourceDocument>
                     )
                   },
                   {
                     key: 'steps',
                     label: '流程构成',
                     children: (
-                      <div className="market-skill-overview resource-markdown">
+                      <ResourceDocument className="market-skill-overview" markdown="">
                         {item.graph?.kinds.length ? (
                           <ul>
                             {item.graph.kinds.map((node) => (
@@ -92,7 +92,7 @@ export default function MarketWorkflowDetailPage() {
                         {Boolean(item.issueCount) && (
                           <p>有 {item.issueCount} 项需要在编排中检查。</p>
                         )}
-                      </div>
+                      </ResourceDocument>
                     )
                   }
                 ]}

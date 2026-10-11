@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import ReactMarkdown from 'react-markdown';
-import remarkGfm from 'remark-gfm';
+import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import './PluginDocumentation.css';
 
@@ -31,10 +30,12 @@ export function resolvePluginDocument(
 
 export function PluginDocumentation({
   files,
-  markdown
+  markdown,
+  documentTitle
 }: {
   files: PluginDocumentationFile[];
   markdown?: string;
+  documentTitle?: string;
 }) {
   const [selected, setSelected] = useState('README.md');
   const current = files.find((file) => file.path === selected) ?? files[0];
@@ -58,10 +59,7 @@ export function PluginDocumentation({
           ))}
         </nav>
       )}
-      <article
-        className="resource-markdown plugin-documentation-content"
-        aria-label={current?.title ?? '插件说明'}
-      >
+      <article className="plugin-documentation-content" aria-label={current?.title ?? '插件说明'}>
         {frontmatter && (
           <details>
             <summary>技能元数据</summary>
@@ -75,9 +73,9 @@ export function PluginDocumentation({
             <code>{content}</code>
           </pre>
         ) : (
-          <ReactMarkdown
-            remarkPlugins={[remarkGfm]}
-            skipHtml
+          <ResourceDocument
+            markdown={markdownBody}
+            documentTitle={documentTitle}
             components={{
               a({ href, children }) {
                 const target =
@@ -105,9 +103,7 @@ export function PluginDocumentation({
                 return <span>{alt ?? '文档图片'}</span>;
               }
             }}
-          >
-            {markdownBody}
-          </ReactMarkdown>
+          />
         )}
       </article>
       {current && (

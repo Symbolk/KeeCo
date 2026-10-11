@@ -50,6 +50,7 @@ import { skillLaunchNavigationState } from '../skillLaunchNavigation';
 import { MarketProductCard, marketProductStatus } from './MarketProductCard';
 import ModuleFeedbackRail from './ModuleFeedbackRail';
 import { moduleConfigs } from './CoreModulePage';
+import { marketDetailOrigin } from './MarketDetailBack';
 import { marketPluginHref, marketSkillHref } from './marketRoutes';
 
 const ASSET_KIND_LABELS: Record<string, string> = {
@@ -198,7 +199,11 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
                 className={embedded ? 'market-plugin-card' : 'skills-hub-card'}
                 product={entry.item}
                 onOpen={() =>
-                  embedded ? navigate(marketSkillHref(entry.item.id)) : setSelected(entry.item)
+                  embedded
+                    ? navigate(marketSkillHref(entry.item.id), {
+                        state: marketDetailOrigin(location)
+                      })
+                    : setSelected(entry.item)
                 }
               />
             ) : (
@@ -210,21 +215,27 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
                   const id = entry.item.skillId;
                   if (entry.item.availability !== 'published' || !id) {
                     navigate(
-                      marketPluginHref(entry.item.packageKey, 'agent-plugins', entry.item.packageId)
+                      marketPluginHref(
+                        entry.item.packageKey,
+                        'agent-plugins',
+                        entry.item.packageId
+                      ),
+                      { state: marketDetailOrigin(location) }
                     );
                     return;
                   }
                   if (embedded) {
-                    navigate(marketSkillHref(id));
+                    navigate(marketSkillHref(id), { state: marketDetailOrigin(location) });
                     return;
                   }
                   const actual = (skillsQuery.data ?? []).find((skill) => skill.id === id);
                   if (actual) setSelected(actual);
-                  else navigate(marketSkillHref(id));
+                  else navigate(marketSkillHref(id), { state: marketDetailOrigin(location) });
                 }}
                 onOpenPackage={() =>
                   navigate(
-                    marketPluginHref(entry.item.packageKey, 'agent-plugins', entry.item.packageId)
+                    marketPluginHref(entry.item.packageKey, 'agent-plugins', entry.item.packageId),
+                    { state: marketDetailOrigin(location) }
                   )
                 }
               />

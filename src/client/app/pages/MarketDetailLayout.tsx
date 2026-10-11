@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
-import { Button, Tag, Tabs, type TabsProps } from 'antd';
-import { ArrowLeft } from 'lucide-react';
+import { Tag, Tabs, type TabsProps } from 'antd';
+import { MarketDetailBack } from './MarketDetailBack';
 import './MarketSkillDetailPage.css';
 
 export function MarketDetailLayout({
@@ -30,6 +30,7 @@ export function MarketDetailLayout({
 }) {
   return (
     <div className="market-skill-detail">
+      {onBack && <MarketDetailBack onBack={onBack} label={backLabel} />}
       <section className="market-skill-hero is-skill" aria-label={name}>
         <div className="market-skill-hero-identity">
           <div className="market-skill-hero-icon is-skill" aria-hidden>
@@ -54,20 +55,10 @@ export function MarketDetailLayout({
             </ul>
           )}
         </div>
-        {onBack && (
-          <Button
-            type="text"
-            size="small"
-            className="market-skill-hero-back"
-            icon={<ArrowLeft size={14} />}
-            aria-label={backLabel}
-            onClick={onBack}
-          >
-            返回
-          </Button>
+        {actions && (
+          <div className="market-detail-actions market-detail-hero-actions">{actions}</div>
         )}
       </section>
-      {actions && <div className="market-detail-actions">{actions}</div>}
       <div className="market-skill-detail-layout">
         <section className="market-skill-product-content is-skill" aria-label={`${name}详情`}>
           {children}

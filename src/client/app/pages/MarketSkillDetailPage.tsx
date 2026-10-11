@@ -1,6 +1,6 @@
 import { CopyOutlined } from '@ant-design/icons';
 import { App, Button, Tabs, Tag } from 'antd';
-import { ArrowLeft, ArrowUpRight, BookOpen, Zap } from 'lucide-react';
+import { ArrowUpRight, BookOpen, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { ResourceFileBrowser } from '../../shared/ui/resourceDocument/ResourceFileBrowser';
 import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
@@ -21,6 +21,7 @@ import { marketProductStatus } from './MarketProductCard';
 import { marketPathForTab } from './marketRoutes';
 import { parseSkillCatalog, type SkillCatalogDetail } from './skillCatalog';
 import './MarketSkillDetailPage.css';
+import { MarketDetailBack } from './MarketDetailBack';
 import { skillLaunchNavigationState } from '../skillLaunchNavigation';
 
 export default function MarketSkillDetailPage() {
@@ -98,13 +99,12 @@ export default function MarketSkillDetailPage() {
           >
             {(item) => (
               <div className="market-skill-detail">
-                <SkillHero
-                  skill={item}
-                  catalog={catalog}
+                <MarketDetailBack
                   onBack={() => navigate(marketPathForTab('skills'), { replace: true })}
+                  label="返回技能集市"
                 />
+                <SkillHero skill={item} catalog={catalog} />
 
-                <SkillAcquire skill={item} />
                 <div className="market-skill-detail-layout">
                   <section
                     className="market-skill-product-content is-skill"
@@ -198,12 +198,10 @@ export default function MarketSkillDetailPage() {
 
 function SkillHero({
   skill,
-  catalog,
-  onBack
+  catalog
 }: {
   skill: TenantSkillView;
   catalog: SkillCatalogDetail | null;
-  onBack: () => void;
 }) {
   const status = marketProductStatus(skill);
   return (
@@ -235,16 +233,9 @@ function SkillHero({
         ) : null}
       </div>
 
-      <Button
-        className="market-skill-hero-back"
-        type="text"
-        size="small"
-        aria-label="返回技能集市"
-        icon={<ArrowLeft size={14} aria-hidden />}
-        onClick={onBack}
-      >
-        返回
-      </Button>
+      <div className="market-detail-hero-actions">
+        <SkillAcquire skill={skill} />
+      </div>
     </section>
   );
 }

@@ -157,10 +157,86 @@ async function main(): Promise<void> {
       entry.document?.actions?.[0]?.executable !== true
     )
       throw new Error('Bound market release is not installable in the catalog.');
+    let agentId: string | undefined;
+    if (process.env['MARKET_AGENT_RESOURCES'] === '1') {
+      for (const [key, name, description] of [
+        ['research-sources', '资料搜集与来源核验', '整理研究资料，核对引用来源与证据的可靠性。'],
+        [
+          'research-analysis',
+          '研究问题拆解',
+          '将复杂问题拆成可验证的研究主题，明确范围与交付标准。'
+        ],
+        [
+          'research-report',
+          '研究报告撰写',
+          '汇总关键发现，组织论据与引用，生成结构清晰的研究报告。'
+        ]
+      ])
+        await call('POST', '/api/v1/skill', cookie, {
+          key,
+          name,
+          description,
+          instruction: `# ${name}\n\n${description}\n\n## 使用方式\n根据用户提供的资料完成任务，标注证据和不确定性。`
+        });
+      const skills = (await call('GET', '/api/self/v1/skill', cookie)).json().data;
+      const spec = {
+        apiVersion: 'agent.tlaic.io/v1alpha1',
+        kind: 'Agent',
+        metadata: {
+          key: 'research-browser',
+          name: 'DeepResearch 资料分析助手',
+          description: '围绕研究问题搜集资料、核验来源，并整理成可追溯的分析报告。'
+        },
+        instructions: { system: '帮助用户研究资料。' },
+        graph: { nodes: [], controlEdges: [] },
+        executionRequirements: {
+          deploymentTarget: 'platform',
+          sandboxProvider: '',
+          networkPolicy: 'isolated'
+        },
+        triggerContract: { triggers: [{ id: 'conversation', kind: 'conversation' }] },
+        dependencyRequirements: skills
+          .filter((skill: { key: string }) => skill.key.startsWith('research-'))
+          .map((skill: { id: string; latestPublicationDigest: string }) => ({
+            id: `skill-${skill.id}`,
+            kind: 'skill',
+            revisionDigest: skill.latestPublicationDigest
+          }))
+      };
+      agentId = (
+        await call('POST', '/api/v1/agents', cookie, { name: spec.metadata.name, spec })
+      ).json().id;
+      const candidateId = (
+        await call('POST', `/api/v1/agents/candidates/build?agentId=${agentId}`, cookie, {
+          expectedDraftVersion: 1
+        })
+      ).json().candidate.id;
+      const admission = (
+        await call(
+          'POST',
+          `/api/v1/agents/candidates/admission-decisions?agentId=${agentId}&candidateId=${candidateId}`,
+          cookie,
+          {}
+        )
+      ).json();
+      if (!admission.revision) throw new Error('Browser fixture agent admission was not approved.');
+      const releaseId = (
+        await call('POST', `/api/v1/agents/releases?agentId=${agentId}`, cookie, {
+          revisionId: admission.revision.id,
+          channel: 'stable',
+          releaseNotes: 'Isolated browser fixture',
+          rolloutConstraints: []
+        })
+      ).json().id;
+      await call('POST', '/api/v1/agent-installations', cookie, { agentId, releaseId });
+    }
     console.log(
       JSON.stringify({
         ready: true,
         url: `http://127.0.0.1:${port}/market/plugin?id=${packageKey}&sourceId=enterprise`,
+        agentUrl: agentId
+          ? `http://127.0.0.1:${port}/market/agents/detail?id=${agentId}&tab=capabilities`
+          : undefined,
         email,
         password,
         schema,

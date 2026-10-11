@@ -8,11 +8,12 @@ import { formatFullDateTime, resolveAgentEffectiveProfile } from '@tlaic/shared/
 import { useSignedIn, GuestAccessEmpty } from '../guestAccess';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
 import { marketAgentEditorHref } from './marketRoutes';
+import { MarketAgentResources } from './MarketAgentResources';
 import { MarketDetailLayout } from './MarketDetailLayout';
 
 export default function MarketAgentDetailPage() {
   const navigate = useNavigate();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const signedIn = useSignedIn();
   const query = useAgentCatalog(undefined, { enabled: signedIn });
   const agent = query.data?.find((item) => item.id === params.get('id'));
@@ -89,6 +90,12 @@ export default function MarketAgentDetailPage() {
                   </>
                 }
                 tabs={{
+                  activeKey: params.get('tab') || 'overview',
+                  onChange: (key) => {
+                    const next = new URLSearchParams(params);
+                    next.set('tab', key);
+                    setParams(next, { replace: true });
+                  },
                   items: [
                     {
                       key: 'overview',
@@ -107,30 +114,7 @@ export default function MarketAgentDetailPage() {
                     {
                       key: 'capabilities',
                       label: '能力与资源',
-                      children: (
-                        <ResourceDocument className="market-skill-overview" markdown="">
-                          <h2>插件</h2>
-                          {plugins.length ? (
-                            <ul>
-                              {plugins.map((value) => (
-                                <li key={value}>{value}</li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <p>当前目录未提供插件清单。</p>
-                          )}
-                          <h2>技能</h2>
-                          {skills.length ? (
-                            <ul>
-                              {skills.map((value) => (
-                                <li key={value}>{value}</li>
-                              ))}
-                            </ul>
-                          ) : (
-                            <p>当前目录未提供技能清单。</p>
-                          )}
-                        </ResourceDocument>
-                      )
+                      children: <MarketAgentResources plugins={plugins} skills={skills} />
                     }
                   ]
                 }}

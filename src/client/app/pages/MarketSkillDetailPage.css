@@ -684,3 +684,33 @@
     padding-top: 20px;
   }
 }
+
+.market-detail-hero-actions {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  max-width: 340px;
+  margin: 0;
+}
+.market-detail-hero-actions.market-detail-actions {
+  justify-content: flex-end;
+}
+.market-detail-hero-actions > .market-detail-actions {
+  margin: 0;
+  justify-content: flex-end;
+}
+.market-detail-hero-actions .market-skill-acquire {
+  justify-content: flex-end;
+}
+.market-detail-hero-actions .market-skill-hero-actions {
+  margin-top: 0;
+}
+@media (max-width: 560px) {
+  .market-detail-hero-actions {
+    align-self: center;
+    max-width: 250px;
+  }
+  .market-detail-hero-actions .ant-btn {
+    min-height: 44px;
+  }
+}

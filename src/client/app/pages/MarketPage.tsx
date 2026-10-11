@@ -1,3 +1,4 @@
+import { MarketDetailBack, marketDetailOrigin } from './MarketDetailBack';
 import { Button, Card, Col, Flex, Row, Skeleton, Spin } from 'antd';
 import {
   BadgeCheck,
@@ -153,10 +154,13 @@ function MarketPageContent() {
       className="market-page workspace-app-page workspace-market-page workspace-market-shell"
       aria-label="应用商店"
     >
+      {location.state?.marketReturnTo && (
+        <MarketDetailBack onBack={() => navigate('/market/agents')} />
+      )}
       <MarketPanel
         expanded
         section={activeTab}
-        onChange={(section) => navigate(marketPanelHref(section))}
+        onChange={(section) => navigate(marketPanelHref(section), { state: location.state })}
         actions={
           <CreateActionsDropdown actions={createActions} buttonClassName="market-create-button" />
         }
@@ -188,6 +192,7 @@ function MarketPageContent() {
 }
 
 function PluginLibraryPanel() {
+  const location = useLocation();
   const navigate = useNavigate();
   const signedIn = useSignedIn();
   const { user } = useAuth();
@@ -221,10 +226,13 @@ function PluginLibraryPanel() {
             if (value === fallback) next.delete(key);
             else next.set(key, value);
           }
-          setParams(next, { replace: true });
+          setParams(next, { replace: true, state: location.state });
         }}
         onOpen={(document) =>
-          navigate(marketPluginHref(document.product.packageKey, document.product.sourceNamespace))
+          navigate(
+            marketPluginHref(document.product.packageKey, document.product.sourceNamespace),
+            { state: marketDetailOrigin(location) }
+          )
         }
       />
     </section>

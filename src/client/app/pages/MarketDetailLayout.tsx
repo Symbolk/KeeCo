@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Button, Tag } from 'antd';
 import { ArrowLeft } from 'lucide-react';
+import { MarketDetailMetadata } from './MarketDetailMetadata';
 import './MarketSkillDetailPage.css';
 
 export function MarketDetailLayout({
@@ -75,14 +76,16 @@ export function MarketDetailLayout({
               <div className="market-skill-hero-actions">{actions}</div>
             </section>
           )}
-          <dl className="market-skill-sidebar-facts">
-            {facts.map(({ label, value }) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value ?? '未提供'}</dd>
-              </div>
-            ))}
-          </dl>
+          <MarketDetailMetadata>
+            <dl className="market-skill-sidebar-facts">
+              {facts.map(({ label, value }) => (
+                <div key={label}>
+                  <dt>{label}</dt>
+                  <dd>{value ?? '未提供'}</dd>
+                </div>
+              ))}
+            </dl>
+          </MarketDetailMetadata>
         </aside>
       </div>
     </div>

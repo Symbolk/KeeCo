@@ -258,6 +258,8 @@
 }
 
 .market-skill-hero-title h1 {
+  min-width: 0;
+  overflow-wrap: anywhere;
   margin: 0;
   color: var(--app-heading, #0f172a);
   font-size: var(--tlaic-page-title-size, 24px);
@@ -293,6 +295,7 @@
 }
 
 .market-skill-hero-description {
+  overflow-wrap: anywhere;
   display: -webkit-box;
   max-width: 92ch;
   margin: 0;
@@ -791,6 +794,83 @@
   .market-skill-spec > div {
     grid-template-columns: 1fr;
     gap: 6px;
+  }
+}
+
+.market-detail-metadata {
+  margin-top: 24px;
+  padding-top: 22px;
+  border-top: 1px solid var(--app-border, #e2e8f0);
+}
+.market-detail-metadata:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.market-detail-metadata-toggle {
+  display: none;
+}
+@media (max-width: 560px) {
+  .market-skill-detail-layout {
+    gap: 12px;
+  }
+  .market-skill-sidebar {
+    margin-top: 0;
+  }
+  .market-detail-metadata {
+    margin-top: 8px;
+    padding-top: 0;
+    border-top: 0;
+  }
+  .market-detail-metadata-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 0;
+    border: 0;
+    background: transparent;
+    color: var(--app-muted, #64748b);
+    font: inherit;
+    font-size: 13px;
+    cursor: pointer;
+  }
+  .market-detail-metadata-toggle:focus-visible {
+    outline: 2px solid var(--app-primary, #7c3aed);
+    outline-offset: 2px;
+  }
+  .market-detail-metadata.is-expanded .market-detail-metadata-toggle svg {
+    transform: rotate(180deg);
+  }
+  .market-detail-metadata-content {
+    display: none;
+  }
+  .market-detail-metadata.is-expanded .market-detail-metadata-content {
+    display: block;
+    padding: 8px 0 16px;
+  }
+  .market-skill-sidebar-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .market-skill-file-markdown {
+    padding: 20px 12px 32px;
+  }
+  .market-skill-file-plain {
+    padding: 16px 12px 32px;
+  }
+  .market-skill-file-rail {
+    max-height: 220px;
+    overflow-y: auto;
+  }
+  .market-skill-file-row,
+  .market-skill-hero-back.ant-btn,
+  .market-skill-acquire .ant-btn {
+    min-height: 44px;
+  }
+  .market-skill-product-tabs > .ant-tabs-body-holder {
+    padding-top: 20px;
   }
 }
 

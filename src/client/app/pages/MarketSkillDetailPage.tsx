@@ -21,6 +21,7 @@ import { marketPathForTab } from './marketRoutes';
 import { parseSkillCatalog, type SkillCatalogDetail } from './skillCatalog';
 import './MarketSkillDetailPage.css';
 import { skillLaunchNavigationState } from '../skillLaunchNavigation';
+import { MarketDetailMetadata } from './MarketDetailMetadata';
 
 export default function MarketSkillDetailPage() {
   const navigate = useNavigate();
@@ -282,48 +283,50 @@ function SkillSidebar({
         {status.tone !== 'ready' ? (
           <p role="status">当前技能{status.label}，可以先查看说明与文件。</p>
         ) : null}
-        <dl className="market-skill-sidebar-facts" aria-label="产品信息">
-          {catalog?.author ? (
+        <MarketDetailMetadata>
+          <dl className="market-skill-sidebar-facts" aria-label="产品信息">
+            {catalog?.author ? (
+              <div>
+                <dt>作者</dt>
+                <dd>{catalog.author}</dd>
+              </div>
+            ) : null}
             <div>
-              <dt>作者</dt>
-              <dd>{catalog.author}</dd>
+              <dt>平台版本</dt>
+              <dd>{version}</dd>
             </div>
-          ) : null}
-          <div>
-            <dt>平台版本</dt>
-            <dd>{version}</dd>
-          </div>
-          {catalog?.version ? (
+            {catalog?.version ? (
+              <div>
+                <dt>来源版本</dt>
+                <dd>v{catalog.version}</dd>
+              </div>
+            ) : null}
             <div>
-              <dt>来源版本</dt>
-              <dd>v{catalog.version}</dd>
+              <dt>技能文件</dt>
+              <dd>{fileCount} 份</dd>
             </div>
-          ) : null}
-          <div>
-            <dt>技能文件</dt>
-            <dd>{fileCount} 份</dd>
-          </div>
-          <div>
-            <dt>更新时间</dt>
-            <dd>{formatFullDateTime(skill.updatedAt)}</dd>
-          </div>
-          {catalog?.checkedAt ? (
             <div>
-              <dt>来源核对</dt>
-              <dd>{catalog.checkedAt}</dd>
+              <dt>更新时间</dt>
+              <dd>{formatFullDateTime(skill.updatedAt)}</dd>
             </div>
+            {catalog?.checkedAt ? (
+              <div>
+                <dt>来源核对</dt>
+                <dd>{catalog.checkedAt}</dd>
+              </div>
+            ) : null}
+          </dl>
+          {catalog?.sourceUrl ? (
+            <a
+              className="market-skill-source-link"
+              href={catalog.sourceUrl}
+              target="_blank"
+              rel="noreferrer"
+            >
+              查看 {catalog.sourceName || '原始来源'} <ArrowUpRight size={14} aria-hidden />
+            </a>
           ) : null}
-        </dl>
-        {catalog?.sourceUrl ? (
-          <a
-            className="market-skill-source-link"
-            href={catalog.sourceUrl}
-            target="_blank"
-            rel="noreferrer"
-          >
-            查看 {catalog.sourceName || '原始来源'} <ArrowUpRight size={14} aria-hidden />
-          </a>
-        ) : null}
+        </MarketDetailMetadata>
       </section>
     </aside>
   );

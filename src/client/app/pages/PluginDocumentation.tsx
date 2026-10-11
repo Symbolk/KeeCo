@@ -45,6 +45,18 @@ export function PluginDocumentation({
   return (
     <section className="plugin-documentation" aria-label="插件文档">
       {files.length > 0 && (
+        <label className="plugin-documentation-select">
+          <span>文档文件</span>
+          <select value={current?.path} onChange={(event) => setSelected(event.target.value)}>
+            {files.map((file) => (
+              <option key={file.path} value={file.path}>
+                {file.title} · {file.path}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {files.length > 0 && (
         <nav aria-label="文档文件" className="plugin-documentation-files">
           {files.map((file) => (
             <button

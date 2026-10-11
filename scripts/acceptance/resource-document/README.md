@@ -8,3 +8,11 @@ node node_modules/vite/bin/vite.js preview scripts/acceptance/resource-document 
 ```
 
 打开 `http://127.0.0.1:5185/`，点击“开始测试”。完成后停止进程。真实业务页面的浏览器验收仍使用 `scripts/acceptance/README.md` 中的独立测试数据库入口，不能用本页面替代权限或 API 验收。
+
+## 窄屏排版
+
+```sh
+node node_modules/vite/bin/vite.js scripts/acceptance/resource-document --config scripts/acceptance/resource-document/vite.config.mjs --host 127.0.0.1 --port 5185 --strictPort
+```
+
+打开 `http://127.0.0.1:5185/mobile.html`。它使用真实共用详情布局、插件文档和正文组件，提供合成长标题、文件路径、五列表格、长代码、链接及嵌套列表；不代表完整智能体/技能业务页的 API 验收。检查 320、375、390、430、768、1280 px：页面不横向溢出，表格/代码只在自身区域滚动；手机来源折叠、文档选择、目录定位、复制及文件页可用；桌面来源常显。结束时停止服务、重置浏览器视口。

@@ -64,6 +64,43 @@
 .resource-document table {
   max-width: 100%;
 }
+@media (max-width: 560px) {
+  .resource-document {
+    --ifm-h1-font-size: 1.75rem;
+    --ifm-h2-font-size: 1.5rem;
+    --ifm-h3-font-size: 1.25rem;
+    --ifm-pre-padding: 12px;
+    --ifm-list-left-padding: 1.5rem;
+  }
+  .resource-document .resource-document-toc {
+    margin-bottom: 16px;
+  }
+  .resource-document .resource-document-toc summary {
+    min-height: 44px;
+    padding-block: 10px;
+  }
+  .resource-document .table-of-contents__link {
+    display: block;
+    min-height: 44px;
+    padding-block: 10px;
+  }
+  .resource-document :is(th, td) {
+    min-width: 7rem;
+  }
+}
+/* Touch users need a visible target; reserve a row so it never covers code. */
+@media (max-width: 560px), (hover: none) {
+  .resource-document .codeBlockContent {
+    padding-top: 44px;
+  }
+  .resource-document .resource-document-copy {
+    top: 0;
+    right: 0;
+    width: 44px;
+    height: 44px;
+    opacity: 1;
+  }
+}
 @media (hover: none) {
   .resource-document .resource-document-copy {
     opacity: 1;

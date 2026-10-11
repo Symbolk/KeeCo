@@ -17,6 +17,19 @@ const files = [
   }
 ];
 afterEach(cleanup);
+it('keeps the phone file selector synchronized with document links and desktop navigation', () => {
+  render(<PluginDocumentation files={files} />);
+  const selector = screen.getByRole('combobox', { name: '文档文件' }) as HTMLSelectElement;
+  fireEvent.change(selector, { target: { value: 'references/workflow.md' } });
+  expect(screen.getByRole('heading', { name: '工作流程' })).toBeTruthy();
+  expect(
+    screen.getByRole('button', { name: /工作流程.*references/ }).getAttribute('aria-current')
+  ).toBe('page');
+  fireEvent.click(screen.getByRole('button', { name: '返回说明' }));
+  expect(selector.value).toBe('README.md');
+  fireEvent.click(screen.getByRole('button', { name: /工作流程.*references/ }));
+  expect(selector.value).toBe('references/workflow.md');
+});
 it('reads README and relative reference files in place without navigation', () => {
   render(<PluginDocumentation files={files} />);
   expect(screen.getByRole('heading', { name: 'Skill Creator' })).toBeTruthy();

@@ -7,6 +7,9 @@
   border-bottom: 1px solid var(--color-border, #e8e5ee);
 }
 .plugin-documentation-files button {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -60,4 +63,35 @@
   margin-top: 24px;
   font-size: 12px;
   color: var(--color-text-secondary, #788294);
+  overflow-wrap: anywhere;
+}
+.plugin-documentation-select {
+  display: none;
+}
+@media (max-width: 560px) {
+  .plugin-documentation-files {
+    display: none;
+  }
+  .plugin-documentation-select {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 20px;
+    font-size: 13px;
+  }
+  .plugin-documentation-select select {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px;
+    color: var(--app-text, #334155);
+    background: var(--app-surface, #fff);
+    border: 1px solid var(--app-border, #e2e8f0);
+    border-radius: 6px;
+    font: inherit;
+    font-size: 16px;
+  }
+  .plugin-documentation-select select:focus-visible {
+    outline: 2px solid var(--app-primary, #7c3aed);
+    outline-offset: 2px;
+  }
 }

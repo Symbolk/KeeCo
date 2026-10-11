@@ -9,3 +9,10 @@
 ![桌面文件目录](assets/2026-10-11-resource-tree-refined-desktop.png)
 
 ![手机文件目录](assets/2026-10-11-resource-tree-refined-mobile.png)
+
+## 发布与清理
+
+- 功能提交 `cd777906` 已推送并部署至 <https://testplatform.tlaic.ac.cn>。服务器干净源码的服务端、前端类型检查和正式构建均通过，构建后源码校验一致；没有包含其他未提交改动。
+- 镜像 `keeco:test-cd777906`，release `independent-execution-14377f16b14e`，镜像 ID `sha256:e24307bca6da67c6490592954d3d79a216b2c319ec9dee8f08d97e8c9bbfbddd`。迁移和项目沙箱输入无变化，切换前无测试 authority 执行中任务；前版与配置、数据库、附件备份保留于服务器 `backups/test-cd777906`，数据库归档读取验证通过。
+- 公网 live/ready、容器 healthy、详情 SPA 和未登录鉴权检查通过；68 项入口及详情资源 SHA-256 与镜像清单一致。本地 8080 仍提供工作区 Vite 页面和正常 API。
+- 已退出临时账号、停止隔离服务并重置视口。查询确认 `market_browser_e418f2fd4d7cfc9a` schema 已清理，附件由验收入口同步清理，未向日常共享库写测试实体。

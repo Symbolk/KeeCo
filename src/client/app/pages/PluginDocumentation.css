@@ -1,8 +1,7 @@
 .plugin-documentation-content {
   overflow-wrap: anywhere;
 }
-.plugin-documentation-content > pre,
-.plugin-documentation-content > details pre {
+.plugin-documentation-content > pre {
   overflow: auto;
   white-space: pre-wrap;
 }

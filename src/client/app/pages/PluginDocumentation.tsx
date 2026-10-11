@@ -1,8 +1,12 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { ResourceFileBrowser } from '../../shared/ui/resourceDocument/ResourceFileBrowser';
 import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import './PluginDocumentation.css';
+
+const ResourceFrontmatter = lazy(
+  () => import('../../shared/ui/resourceDocument/ResourceFrontmatter')
+);
 
 /** Resolve only declared Markdown files. An unknown relative path must never
  * become an app route or a request to the server's filesystem. */
@@ -47,12 +51,9 @@ export function PluginDocumentation({
     <>
       <article className="plugin-documentation-content" aria-label={current?.title ?? '插件说明'}>
         {frontmatter && (
-          <details>
-            <summary>技能元数据</summary>
-            <pre>
-              <code>{frontmatter[1]}</code>
-            </pre>
-          </details>
+          <Suspense fallback={<p className="plugin-documentation-source">正在读取技能信息…</p>}>
+            <ResourceFrontmatter key={current?.path ?? content} source={frontmatter[1] ?? ''} />
+          </Suspense>
         )}
         {current?.path.endsWith('.json') ? (
           <pre>

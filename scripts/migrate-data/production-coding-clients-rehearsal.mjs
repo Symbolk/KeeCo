@@ -73,7 +73,7 @@ await run(
     '-c',
     'model_providers.rehearsal.name="KeeCo rehearsal"',
     '-c',
-    'model_providers.rehearsal.base_url="http://127.0.0.1:14310/v1"',
+    'model_providers.rehearsal.base_url="http://127.0.0.1:14310/api/gateway/v1"',
     '-c',
     'model_providers.rehearsal.env_key="KEECO_REHEARSAL_KEY"',
     '-c',
@@ -101,7 +101,7 @@ await run(
   ],
   {
     ANTHROPIC_API_KEY: token,
-    ANTHROPIC_BASE_URL: 'http://127.0.0.1:14310',
+    ANTHROPIC_BASE_URL: 'http://127.0.0.1:14310/api/gateway/anthropic',
     CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1',
     NO_PROXY: '127.0.0.1,localhost',
     no_proxy: '127.0.0.1,localhost'

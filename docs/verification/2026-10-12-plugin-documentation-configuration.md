@@ -26,3 +26,15 @@
 - 测试部署新增加密配置持久卷与 systemd 加密凭据服务；主密钥和历史解密密钥原样保留，不重新生成。
 
 最新证据在 `.local/plugin-release-20261012/`。提交和远端镜像以最终部署回执为准；未备份数据库。
+
+## 测试环境部署回执
+
+- 已推送运行代码提交 `3a1aa17d` 到 `test`，镜像 `keeco:test-3a1aa17d`，发布标识 `independent-execution-96996a89cc8e`。镜像从该提交的归档独立安装依赖、构建；源码摘要一致，4722 个产物哈希全部核验。
+- 追加 GenUI、登录设备后端与前端回归后，相关测试合计 137 项通过。不是全仓库所有测试的通过声明。
+- 公网 `https://testplatform.tlaic.ac.cn/health/ready` 返回对应发布标识；主页及其引用的 33 个 JS/CSS 资源哈希与镜像一致；匿名访问在线配置返回 401。
+- 宿主持久目录 `/mnt/user/zhoupeng/keeco-test/shared/plugin-configuration`（0700，UID 1000），配置路径 `/var/lib/keeco/plugin-configuration/settings.plugins.enc`。以新镜像、实际挂载卷和运行凭据在独立临时目录完成加密写入、重新加载及清理；未改写实际平台或渠道配置作探测。
+- 原主密钥和 1 个历史解密密钥均保留，迁入 `/etc/credstore.encrypted/keeco-test-secrets`；`keeco-test-credentials.service` 已启用并 active。运行时只读挂载 `/run/keeco-credentials/secrets.json`（0600），活动 YAML 不再内嵌主密钥。新容器在线配置 `writable=true`，开发密钥回退关闭。
+- 旧镜像的兼容回滚配置已预先验证，旧镜像保留。迁移文件与前一运行版本相同；未执行数据库迁移，也未备份数据库。
+- 本地 8080 健康检查恢复为 200，仍经工作区 API 与 Vite 提供页面；开发进程工作目录为当前 KeeCo 检出，没有切换到发布快照。
+
+最终证据：`.local/plugin-release-20261012/deploy.log`、`deployment.txt`、`persistence-check.json`、`public-check.json` 和 `image-manifest.json`。远端同名镜像发布目录的 `deployment-evidence/` 保留原始回执。

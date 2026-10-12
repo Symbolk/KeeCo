@@ -28,7 +28,7 @@ export const automationCreatorTools = [
     sideEffect: 'none',
     schema: z.strictObject({}),
     description:
-      'Read authorized installed agents and actual scheduling capabilities before creating a recurring task. Never invent an agent ID, notification channel or save location.'
+      '创建定时任务前，读取已授权安装的智能体与实际调度能力。不得编造智能体 ID、通知渠道或保存位置。'
   },
   {
     operation: 'list',
@@ -37,7 +37,7 @@ export const automationCreatorTools = [
     sideEffect: 'none',
     schema: z.strictObject({}),
     description:
-      'Read the current user’s saved schedules, enabled states and actual nextDueAt. Check for an existing task before creating; a description is not a saved schedule.'
+      '读取当前用户已保存的定时任务、启用状态与真实 nextDueAt。创建前先检查是否已有任务；文字描述不代表任务已保存。'
   },
   {
     operation: 'create',
@@ -46,7 +46,7 @@ export const automationCreatorTools = [
     sideEffect: 'idempotent',
     schema: conversationAutomationSchema,
     description:
-      'Create and enable a real schedule after the user chooses its frequency, time, explicit IANA timezone, coverage window, sources/keywords and installed agent from automation.catalog. Show the concrete configuration first; use session.question for missing choices. For a research-only Agent, explain that unattendedResearch=true authorizes only reading its published sources and saving HTML inside the product. Copy the exact research object from automation.catalog into task.researchConsent so the human approves the actual page/directory scope, not only an Agent name. The host rejects a changed scope, freezes the approved scope and refuses future expanded tools/sources. Otherwise tools may wait for approval. Put confirmed recurring requirements in task.prompt. The current task coverage window overrides general Agent date defaults: never copy an unlimited-date instruction into a seven-day report. Older sources may be explicitly labeled background, never presented as updates within that window. No external sending. Weekdays: 0=Sunday, 1=Monday. Ordinary tool approval confirms this exact configuration before saving; no evaluation or optimization needed. Only the saved receipt proves enabled and nextDueAt; never claim a future run happened.'
+      '默认用简体中文沟通，并编写任务名称和 task.prompt；用户明确要求其他语言时遵循要求，代码、协议字段、URL 和必要的专有名词保持原样。用户选定频率、时间、明确的 IANA 时区、覆盖时段、来源或关键词，以及 automation.catalog 中已安装的智能体后，创建并启用真实定时任务。先展示具体配置，缺少关键选择时使用 session.question。对于仅做研究的智能体，说明 unattendedResearch=true 只授权读取已发布来源并在产品内保存 HTML。将 automation.catalog 返回的完整 research 原样复制到 task.researchConsent，让用户确认具体页面或目录范围，而非仅确认智能体名称。宿主拒绝已变化的范围，冻结批准的范围并拒绝后续扩大的工具或来源；其他工具仍可能等待审批。将确认过的周期要求写入 task.prompt。当前任务的覆盖时段优先于智能体的一般日期默认值，不能把不限日期的指令照搬到近七日报告中。旧资料可以明确标注为背景，不得作为覆盖时段内的更新。不得向外部发送。星期枚举：0 为周日，1 为周一。正常工具审批确认这份精确配置后才保存，不需要评测或优化。只有保存回执才能证明已启用及 nextDueAt，不得声称尚未到期的执行已经发生。'
   }
 ] as const;
 

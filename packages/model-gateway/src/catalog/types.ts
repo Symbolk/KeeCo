@@ -139,10 +139,17 @@ export type CatalogErrorCode =
 export class CatalogError extends Error {
   readonly code: CatalogErrorCode;
   readonly httpStatus: number;
-  constructor(code: CatalogErrorCode, httpStatus: number, message: string) {
+  readonly publicDetails?: Record<string, unknown>;
+  constructor(
+    code: CatalogErrorCode,
+    httpStatus: number,
+    message: string,
+    publicDetails?: Record<string, unknown>
+  ) {
     super(message);
     this.name = 'CatalogError';
     this.code = code;
     this.httpStatus = httpStatus;
+    if (publicDetails) this.publicDetails = publicDetails;
   }
 }

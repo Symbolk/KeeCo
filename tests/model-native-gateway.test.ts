@@ -243,6 +243,32 @@ describe('native gateway composition without shared database writes', () => {
     }
   );
 
+  it('returns route protocol diagnostics when a Coding Agent endpoint targets a chat-only model', async () => {
+    const f = await fixture('openai.chat');
+    const result = await f.app.inject({
+      method: 'POST',
+      url: '/api/gateway/v1/responses',
+      headers: { authorization: 'Bearer test-key' },
+      payload: {
+        model: 'model',
+        input: [{ role: 'user', content: 'hello' }]
+      }
+    });
+    expect(result.statusCode).toBe(503);
+    expect(result.json()).toEqual({
+      error: {
+        code: 'model_route_unavailable',
+        message: 'The model gateway could not complete this operation.',
+        details: {
+          reason: 'protocol_mismatch',
+          requiredProtocol: 'openai.responses',
+          configuredProtocols: ['openai.chat']
+        }
+      }
+    });
+    expect(f.captured).toHaveLength(0);
+  });
+
   it('validates float/base64 vectors, batching, dimensions, indexes and usage', () => {
     const bytes = Buffer.alloc(8);
     bytes.writeFloatLE(1, 0);

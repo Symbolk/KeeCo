@@ -12,6 +12,8 @@ import { encodeGraphValue, type GraphValue } from './value.js';
 import { graphSequenceCallKey } from './request-key.js';
 import { initializeModelInput } from '../model-input-recovery.js';
 import { graphModelFence, graphModelInputCurrent } from './model-input.js';
+import { graphApprovalWaitMs } from './deadline.js';
+import { runDeadlineAt } from '../domain/state.js';
 
 /** Trusted application composition. load must verify the run's sealed graph
  * artifact; null means a legacy loop run, never a missing graph dependency.
@@ -277,11 +279,13 @@ export class GraphRunDriver {
       const nodeTransitions: GraphNodeTransition[] = [];
       const calls = await store.listCalls(runId);
       const graphWallTime = loaded.plan.definition.graph.limits.maxWallTimeSeconds;
-      const deadline = Math.min(
-        run.budget.runDeadlineMs ?? Infinity,
-        graphWallTime > 0 ? graphWallTime * 1000 : Infinity
+      const deadlineAtMs = Math.min(
+        runDeadlineAt(run) ?? Infinity,
+        graphWallTime > 0
+          ? run.createdAt.getTime() + graphWallTime * 1000 + graphApprovalWaitMs(run, calls, now())
+          : Infinity
       );
-      if (now().getTime() - run.createdAt.getTime() >= deadline) {
+      if (now().getTime() >= deadlineAtMs) {
         // An in-flight effect still needs its receipt/lease recovery. Do not
         // label it failed or retry it merely because the graph deadline elapsed.
         if (
@@ -344,7 +348,7 @@ export class GraphRunDriver {
         );
         if (!call || call.status === 'unknown') {
           const result = await execution.poll?.(request, run, call, {
-            deadlineAt: new Date(run.createdAt.getTime() + deadline)
+            deadlineAt: new Date(deadlineAtMs)
           });
           if (result) polled.set(request.key, result);
         }
@@ -466,7 +470,7 @@ export class GraphRunDriver {
           polled.get(request.key) ??
           (await advance(request)) ??
           (await execution.poll?.(request, run, undefined, {
-            deadlineAt: new Date(run.createdAt.getTime() + deadline)
+            deadlineAt: new Date(deadlineAtMs)
           }));
         if (poll && poll.kind !== 'call') {
           if (poll.kind === 'ready') {
@@ -501,7 +505,7 @@ export class GraphRunDriver {
           nodeTimeout && nodeTimeout > 0 ? new Date(now().getTime() + nodeTimeout * 1000) : null;
         const deadlineAt = new Date(
           Math.min(
-            run.createdAt.getTime() + deadline,
+            deadlineAtMs,
             prepared.deadlineAt?.getTime() ?? Infinity,
             timeoutAt?.getTime() ?? Infinity
           )
@@ -525,6 +529,8 @@ export class GraphRunDriver {
               attempt: request.attempt,
               planDigest: request.planDigest,
               nodeId: request.node.id,
+              // Adapter-owned absolute expiry must survive approval suspension.
+              absoluteDeadlineAt: prepared.deadlineAt?.getTime() ?? null,
               maxAttempts: Math.max(
                 1,
                 Math.min(

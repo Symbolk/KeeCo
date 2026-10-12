@@ -5,7 +5,8 @@ import { pluginMarketApi } from '../api/pluginMarket';
 import type { PluginDisplayDocument } from './display';
 import { EnterpriseCatalogSurface } from './EnterpriseCatalogSurface';
 
-vi.mock('antd', () => ({
+vi.mock('antd', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('antd')>()),
   Modal: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
     open ? <div role="dialog">{children}</div> : null
 }));
@@ -69,6 +70,42 @@ afterEach(() => {
 });
 
 describe('enterprise and community catalog boundaries', () => {
+  it('opens the complete shared detail inside the management catalog', async () => {
+    const plugin = document('社区检索');
+    vi.mocked(pluginMarketApi.listEnterpriseCatalog).mockResolvedValue({ items: [plugin] });
+    vi.mocked(pluginMarketApi.findEnterpriseCatalogEntry).mockResolvedValue({
+      found: true,
+      document: plugin,
+      documentationFiles: [
+        {
+          path: 'README.md',
+          title: '使用说明',
+          digest,
+          content: '# 配置检索源\n\n选择会话使用的资料范围。'
+        }
+      ]
+    });
+    const { container } = render(
+      <EnterpriseCatalogSurface tenantId="tenant-a" mode="browse" canManage />,
+      { wrapper: wrapper() }
+    );
+    fireEvent.click(await screen.findByRole('button', { name: '社区检索 企业' }));
+    expect(await screen.findByRole('heading', { name: '配置检索源' })).toBeTruthy();
+    expect(container.querySelector('.market-skill-detail')).toBeTruthy();
+    expect(screen.getByRole('tab', { name: '能力与权限' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '信息' }));
+    expect(screen.getByLabelText('资源信息').textContent).toContain('publisher');
+    expect(screen.queryByRole('region', { name: '上传企业插件' })).toBeNull();
+    expect(pluginMarketApi.searchCommunity).not.toHaveBeenCalled();
+  });
+
+  it('keeps source management separate from the browsing list', async () => {
+    render(<EnterpriseCatalogSurface tenantId="tenant-a" mode="sources" />, { wrapper: wrapper() });
+    expect(await screen.findByRole('region', { name: '搜索社区' })).toBeTruthy();
+    expect(screen.queryByRole('searchbox', { name: '搜索企业插件' })).toBeNull();
+    expect(pluginMarketApi.listEnterpriseCatalog).not.toHaveBeenCalled();
+  });
+
   it('keeps the consumer catalog free of upload and community governance forms', async () => {
     vi.mocked(pluginMarketApi.listEnterpriseCatalog).mockResolvedValue({
       items: [document('Office')],
@@ -147,9 +184,9 @@ describe('enterprise and community catalog boundaries', () => {
       'same-key',
       expect.any(AbortSignal)
     );
-    expect(
-      (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
-    ).toBe(true);
+    expect((screen.getByRole('button', { name: '引入目录' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
     fireEvent.click(screen.getByRole('button', { name: '查看企业条目' }));
     expect(onOpen).toHaveBeenCalledWith(local);
   });
@@ -275,11 +312,11 @@ describe('enterprise and community catalog boundaries', () => {
     expect(screen.getAllByText(/haitang1/).length).toBeGreaterThan(0);
     expect(imported).not.toHaveBeenCalled();
     await waitFor(() =>
-      expect(
-        (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
-      ).toBe(false)
+      expect((screen.getByRole('button', { name: '引入目录' }) as HTMLButtonElement).disabled).toBe(
+        false
+      )
     );
-    fireEvent.click(screen.getByRole('button', { name: '引入企业市场' }));
+    fireEvent.click(screen.getByRole('button', { name: '引入目录' }));
     await screen.findByText(/已引入企业目录，可从企业插件详情/);
     expect(imported).toHaveBeenCalledWith(
       {
@@ -291,18 +328,18 @@ describe('enterprise and community catalog boundaries', () => {
       expect.any(String),
       expect.any(AbortSignal)
     );
-    expect(
-      (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
-    ).toBe(true);
+    expect((screen.getByRole('button', { name: '引入目录' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
     expect(imported).toHaveBeenCalledTimes(1);
     cleanup();
     render(<EnterpriseCatalogSurface tenantId="tenant-a" />, { wrapper: wrapper() });
     await screen.findByRole('button', { name: /Community interop fixture 企业/ });
     fireEvent.click(screen.getByRole('button', { name: /Community interop fixture 社区/ }));
     expect(await screen.findByText('已引入企业目录。')).toBeTruthy();
-    expect(
-      (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
-    ).toBe(true);
+    expect((screen.getByRole('button', { name: '引入目录' }) as HTMLButtonElement).disabled).toBe(
+      true
+    );
     expect(imported).toHaveBeenCalledTimes(1);
   });
 
@@ -326,20 +363,20 @@ describe('enterprise and community catalog boundaries', () => {
     });
     fireEvent.click(await screen.findByText('可下载插件'));
     await waitFor(() =>
-      expect(
-        (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
-      ).toBe(false)
+      expect((screen.getByRole('button', { name: '引入目录' }) as HTMLButtonElement).disabled).toBe(
+        false
+      )
     );
-    fireEvent.click(screen.getByRole('button', { name: '引入企业市场' }));
+    fireEvent.click(screen.getByRole('button', { name: '引入目录' }));
     await screen.findByText(/正在下载并校验社区签名包/);
     fireEvent.click(screen.getByRole('button', { name: '取消请求' }));
     await waitFor(() => expect(imported.mock.calls[0][2]?.aborted).toBe(true));
     await waitFor(() =>
-      expect(
-        (screen.getByRole('button', { name: '引入企业市场' }) as HTMLButtonElement).disabled
-      ).toBe(false)
+      expect((screen.getByRole('button', { name: '引入目录' }) as HTMLButtonElement).disabled).toBe(
+        false
+      )
     );
-    fireEvent.click(screen.getByRole('button', { name: '引入企业市场' }));
+    fireEvent.click(screen.getByRole('button', { name: '引入目录' }));
     await waitFor(() => expect(imported).toHaveBeenCalledTimes(2));
     expect(imported.mock.calls[1][1]).toBe(imported.mock.calls[0][1]);
     expect(imported.mock.calls[1][2]?.aborted).toBe(false);

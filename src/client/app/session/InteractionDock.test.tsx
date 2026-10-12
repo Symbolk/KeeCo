@@ -45,6 +45,20 @@ const question = (payload: unknown): SessionItemView => ({
 });
 
 describe('InteractionDock', () => {
+  it('explains stale approval decisions in the user language', async () => {
+    render(
+      <InteractionDock
+        questions={[]}
+        approvals={[request]}
+        onAnswer={vi.fn()}
+        onDecideApproval={async () => {
+          throw new Error('stale');
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '批准' }));
+    expect((await screen.findByRole('alert')).textContent).toContain('这项确认已失效');
+  });
   it('renders nothing when nothing waits on the user', () => {
     const { container } = render(
       <InteractionDock

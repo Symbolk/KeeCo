@@ -3,7 +3,11 @@ import {
   registerNativeMediaRoutes,
   type NativeGatewayOptions
 } from './gateway-native.js';
-import { securityPolicyRefusal, type GatewaySecurityPolicyService } from '@keeco/model-gateway';
+import {
+  DEFAULT_GATEWAY_MAX_BODY_BYTES,
+  securityPolicyRefusal,
+  type GatewaySecurityPolicyService
+} from '@keeco/model-gateway';
 import { TLSSocket } from 'node:tls';
 import { assertGatewayKeyScope, gatewayKeyScopeAllows } from './gateway-key-policy.js';
 import { newEntityId } from '@keeco/ids';
@@ -94,11 +98,20 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
         authorizeModel: async (model, protocol) => {
           // Re-read revocation, expiry and scopes immediately before dispatch.
           const current = await keys.verify(token).catch(() => {
-            throw Object.assign(new Error('Gateway key rejected'), { httpStatus: 401, code: 'invalid_api_key' });
+            throw Object.assign(new Error('Gateway key rejected'), {
+              httpStatus: 401,
+              code: 'invalid_api_key'
+            });
           });
-          if (current.id !== key.id || current.tenantId !== key.tenantId ||
-              (current.serviceAccountId ?? current.userId ?? '') !== userId) {
-            throw Object.assign(new Error('Gateway key principal changed'), { httpStatus: 401, code: 'invalid_api_key' });
+          if (
+            current.id !== key.id ||
+            current.tenantId !== key.tenantId ||
+            (current.serviceAccountId ?? current.userId ?? '') !== userId
+          ) {
+            throw Object.assign(new Error('Gateway key principal changed'), {
+              httpStatus: 401,
+              code: 'invalid_api_key'
+            });
           }
           assertGatewayKeyScope(current.scopes ?? {}, protocol, model);
         }
@@ -118,19 +131,21 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
     const models = await listAuthorizedModels(actor.tenantId, actor.userId);
     return reply.send({
       object: 'list',
-      data: models.filter((m) => gatewayKeyScopeAllows(actor.keyScopes, 'models', [m.id])).map((m) => ({
-        id: m.id,
-        object: 'model',
-        owned_by: 'keeco',
-        created: 0
-      }))
+      data: models
+        .filter((m) => gatewayKeyScopeAllows(actor.keyScopes, 'models', [m.id]))
+        .map((m) => ({
+          id: m.id,
+          object: 'model',
+          owned_by: 'keeco',
+          created: 0
+        }))
     });
   });
 
   // ---- inference: chat/completions ----
   app.post(
     '/api/gateway/v1/chat/completions',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
       if (!actor) return reply;
@@ -241,9 +256,12 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
       } catch (error) {
         const refusal = error as { httpStatus?: number; code?: string };
         if (refusal.httpStatus === 401 || refusal.httpStatus === 403)
-          return reply.code(refusal.httpStatus).send({ error: {
-            code: refusal.code, message: 'Gateway API key denied the request.'
-          } });
+          return reply.code(refusal.httpStatus).send({
+            error: {
+              code: refusal.code,
+              message: 'Gateway API key denied the request.'
+            }
+          });
         return reply.code(502).send({
           error: {
             code: 'model_dispatch_failed',
@@ -274,11 +292,15 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
       }
     });
   });
-  app.post('/api/gateway/v1/responses', { bodyLimit: 64 * 1024 * 1024 }, async (request, reply) => {
-    const actor = await requireKey(request, reply);
-    if (!actor) return reply;
-    return nativeGatewayInference(request, reply, actor, options, 'openai.responses');
-  });
+  app.post(
+    '/api/gateway/v1/responses',
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
+    async (request, reply) => {
+      const actor = await requireKey(request, reply);
+      if (!actor) return reply;
+      return nativeGatewayInference(request, reply, actor, options, 'openai.responses');
+    }
+  );
   app.get('/api/gateway/v1/embeddings', async (_request, reply) => {
     return reply.code(405).send({
       error: {
@@ -289,7 +311,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
   });
   app.post(
     '/api/gateway/v1/embeddings',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
       if (!actor) return reply;
@@ -307,7 +329,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
   });
   app.post(
     '/api/gateway/v1/models/:model',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
       if (!actor) return reply;
@@ -339,7 +361,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
   });
   app.post(
     '/api/gateway/anthropic/v1/messages',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
       if (!actor) return reply;
@@ -361,7 +383,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
   registerNativeMediaRoutes(app, '/api/gateway/v1', requireKey, options);
   app.post(
     '/api/gateway/v1/responses/input_tokens',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
       return actor
@@ -371,7 +393,7 @@ export function registerGatewayRoutes(app: FastifyInstance, options: GatewayRout
   );
   app.post(
     '/api/gateway/anthropic/v1/messages/count_tokens',
-    { bodyLimit: 64 * 1024 * 1024 },
+    { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
     async (request, reply) => {
       const actor = await requireKey(request, reply);
       return actor

@@ -14,6 +14,7 @@ import { nativeWorkingInputAdoption } from '../task-working-state.js';
 import { legacyToolEvidence, nativeToolEvidence, type RunToolEvidence } from '../tool-evidence.js';
 import { runHistorySource, type RunHistorySource } from '../context-evidence.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
+import { graphDeadlineAfterApproval } from '../graph/deadline.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
 import { newEntityId } from '@keeco/ids';
 import { revalidateSessionRun } from './session-authorization.js';
@@ -918,6 +919,16 @@ export class PgRunStore implements RunStore {
         return { outcome: 'rejected', reason: 'budget' };
       const { patch, now } = input;
       const nextState = patch.driverState !== undefined ? patch.driverState : current.driverState;
+      if (patch.status && isTerminalRun(patch.status)) {
+        await client.query(
+          "UPDATE agent_calls SET status='canceled', updated_at=$2 WHERE run_id=$1 AND status='intended'",
+          [current.id, now]
+        );
+        await client.query(
+          "UPDATE agent_outbox SET claimed=true, claimed_by='run-settled', claimed_at=$2 WHERE run_id=$1 AND claimed=false",
+          [current.id, now]
+        );
+      }
       const calls: CallRecord[] = [];
       for (const intent of input.calls)
         calls.push(await this.insertCall(client, current, { ...intent, runId: current.id, now }));
@@ -1326,9 +1337,22 @@ export class PgRunStore implements RunStore {
         input
       );
       if (result.outcome === 'decided') {
+        const calls = await client.query<CallRow>('SELECT * FROM agent_calls WHERE run_id=$1', [
+          input.runId
+        ]);
         await client.query(
-          'UPDATE agent_calls SET approval = $2::jsonb, updated_at = $3 WHERE id = $1',
-          [input.callId, JSON.stringify(result.approval), input.now]
+          'UPDATE agent_calls SET approval = $2::jsonb, updated_at = $3, deadline_at = $4 WHERE id = $1',
+          [
+            input.callId,
+            JSON.stringify(result.approval),
+            input.now,
+            graphDeadlineAfterApproval(
+              toRun(row!),
+              toCall(callRow!),
+              input.now,
+              calls.rows.map(toCall)
+            )
+          ]
         );
         await this.emit(
           client,

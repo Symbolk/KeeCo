@@ -298,11 +298,7 @@ export interface SessionAttachmentRef {
   sizeBytes: number;
 }
 
-export interface SessionPluginSelection {
-  installationId: string;
-  controlVersion: number;
-  operations: string[];
-}
+export type { SessionPluginSelection } from '@keeco/contracts';
 
 // ---- Members (US11 target write path) -----------------------------------------------
 

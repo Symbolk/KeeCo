@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CommunityProductDetail, CommunityProductList } from './CommunityVisual';
 import { catalogItemToDisplay } from './display';
@@ -56,10 +56,14 @@ describe('Community visual baselines', () => {
       </div>
     );
     expect(container.querySelector('.lk-list')?.getAttribute('data-viewport')).toBe('desktop');
-    expect(container.querySelector('.lk-detail')?.getAttribute('data-viewport')).toBe('desktop');
+    expect(container.querySelector('.plugin-product-detail')?.getAttribute('data-viewport')).toBe(
+      'desktop'
+    );
+    expect(container.querySelector('.market-skill-detail')).toBeTruthy();
     expect(screen.getAllByText('DSH 持久记忆').length).toBeGreaterThan(0);
-    expect(screen.getByLabelText('获取与状态')).toBeTruthy();
-    expect(screen.getByText('已安装')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '信息' }));
+    expect(screen.getByLabelText('资源信息')).toBeTruthy();
+    expect(screen.getAllByText('已安装').length).toBeGreaterThan(0);
     expect(screen.getByText('可用')).toBeTruthy();
   });
 
@@ -72,7 +76,9 @@ describe('Community visual baselines', () => {
       </div>
     );
     expect(container.querySelector('.lk-list')?.getAttribute('data-viewport')).toBe('narrow');
-    expect(container.querySelector('.lk-detail')?.getAttribute('data-viewport')).toBe('narrow');
+    expect(container.querySelector('.plugin-product-detail')?.getAttribute('data-viewport')).toBe(
+      'narrow'
+    );
     expect(container.querySelector('.lk-card-button')).toBeTruthy();
   });
 });

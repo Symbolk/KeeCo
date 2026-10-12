@@ -1,16 +1,30 @@
+import { sessionPluginComposition, GraphSessionCompositions } from '@keeco/execution-plane';
 import { resolveRequestResourceActor } from './resource-actor.js';
 import { readResourceIdentity } from '@keeco/identity';
 import { retainBuiltinOptimizationCode } from '@keeco/execution-plane';
-import { OptimizationRegistry, createOptimizationRegistryPlugin } from '@keeco/optimization-runtime';
+import {
+  OptimizationRegistry,
+  createOptimizationRegistryPlugin
+} from '@keeco/optimization-runtime';
 import { createSkillOptimizerPlugin } from '@keeco/skill-optimizer';
 import { createAgentOptimizerPlugin } from '@keeco/agent-optimizer';
-import { createPersonalOptimizationServices, combineDevelopmentServices, optimizationNativeTools, optimizationSessionOwnedTools } from '@keeco/execution-plane';
+import {
+  createPersonalOptimizationServices,
+  combineDevelopmentServices,
+  optimizationNativeTools,
+  optimizationSessionOwnedTools
+} from '@keeco/execution-plane';
 import { registerSessionOptimizationRoutes } from './session-optimizations.js';
 import { AgentSessionDebugAuthority, createDebugRunQuota } from '@keeco/execution-plane';
 import { CreatorRegistry, createCreatorRegistryPlugin } from '@keeco/creator-runtime';
 import { createAgentCreatorPlugin } from '@keeco/agent-creator';
 import { createSkillCreatorPlugin } from '@keeco/skill-creator';
-import { createPersonalCreatorServices, creatorNativeTools, creatorSessionOwnedTools, retainBuiltinCreatorCode } from '@keeco/execution-plane';
+import {
+  createPersonalCreatorServices,
+  creatorNativeTools,
+  creatorSessionOwnedTools,
+  retainBuiltinCreatorCode
+} from '@keeco/execution-plane';
 import { registerSessionCreatorRoutes } from './session-creators.js';
 import { registerAgentSessionDebugRoutes } from './agent-session-debug.js';
 import { createEmbeddingClient } from '@keeco/model-gateway';
@@ -26,7 +40,7 @@ import {
 } from './document-collaboration.js';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import { publishNativeRunObservation } from './cordis-native-events.js';
-import { resolveSessionPlugins } from './cordis-session-binding.js';
+import { resolveSessionPlugins, resolveSessionPluginComposition, resolveSealedSessionModule } from './cordis-session-binding.js';
 import { nativeHostServices } from './cordis-native-services.js';
 import { registerProjectRoutes } from './projects.js';
 import { registerConnectorRoutes } from './connectors.js';
@@ -77,6 +91,7 @@ import {
   nativeReferenceRequest,
   nativeSessionHistoryContext,
   nativeCurrentRunContext,
+  createSessionAutoCompaction,
   createLedgerNativeRunResolver,
   createAgentDriverPlugin,
   createNativeAgentToolsPlugin,
@@ -381,6 +396,7 @@ import { StandardSkillOwner } from './standard-skill-owner.js';
 import { FirstPartyOfficeCatalog } from './first-party-office-catalog.js';
 import { bundledPluginCatalog } from './bundled-plugin-catalog.js';
 import { cordisPluginCatalog } from './cordis-plugin-catalog.js';
+import { withSessionExecutions } from './cordis-plugin-views.js';
 import {
   CordisNativeCatalog,
   nativeTextExecutor,
@@ -419,6 +435,7 @@ import {
   WorkflowLifecycleService
 } from '@keeco/agent-platform';
 import { acceptsHtml, isServicePath } from './ui.js';
+import { registerDocumentation } from './documentation.js';
 import { createUpgradeBridge, registerDevUiProxy } from './devUi.js';
 import { archiveDueTraces, createGatewayTraceSink } from '@keeco/traces';
 import { CORDIS_VERSION, createPlatformRuntime } from './runtime.js';
@@ -727,6 +744,7 @@ type BuildAppOptions = {
   /** Host-owned capacity policy shared by catalog Run, native, ad-hoc and consolidation calls. */
   contextBudget?: import('@keeco/model-gateway').ContextBudgetPolicy;
   uiDirectory?: string;
+  documentationDirectory?: string;
   /** Explicit deployment generation; the API proves its real mounted Loader before readiness. */
   publishedCompositionId?: string;
   identity?: IdentityService;
@@ -1112,10 +1130,18 @@ async function buildAppCore(
     : null;
   const catalogStore = pool && secretsBox ? new PgModelCatalogStore(pool) : null;
   const catalogCredentials = secretsBox ? new ProviderCredentialResolver(secretsBox) : null;
-  const modelPolicy = catalogStore ? new TenantScopeModelAccessPolicy(catalogStore, async (principal) => {
-    const identity = await readResourceIdentity(pool!, { ...(principal.accountAuthentication ? { account: principal.accountAuthentication } : {}), user: { id: principal.userId, tenantId: principal.tenantId } });
-    return identity?.members.map((member) => ({ userId: member.id, tenantId: member.tenant_id })) ?? [];
-  }) : null;
+  const modelPolicy = catalogStore
+    ? new TenantScopeModelAccessPolicy(catalogStore, async (principal) => {
+        const identity = await readResourceIdentity(pool!, {
+          ...(principal.accountAuthentication ? { account: principal.accountAuthentication } : {}),
+          user: { id: principal.userId, tenantId: principal.tenantId }
+        });
+        return (
+          identity?.members.map((member) => ({ userId: member.id, tenantId: member.tenant_id })) ??
+          []
+        );
+      })
+    : null;
   // Four-module separation D-1/C-1: one advisory capacity resolver shared by
   // the assembly port and both native history bridges of this process.
   const assemblyModelCapacity =
@@ -1185,9 +1211,10 @@ async function buildAppCore(
   const gatewayKeyStore = pool ? new PgGatewayApiKeyStore(pool) : null;
   const gatewayKeys = gatewayKeyStore
     ? new GatewayKeyService(gatewayKeyStore, {
-        legacyPepper: config.gateway.legacyKeyPepper === undefined
-          ? null
-          : Buffer.from(config.gateway.legacyKeyPepper, 'utf8')
+        legacyPepper:
+          config.gateway.legacyKeyPepper === undefined
+            ? null
+            : Buffer.from(config.gateway.legacyKeyPepper, 'utf8')
       })
     : null;
   let officeRuntime: OfficeExecutorBinding | null = null;
@@ -1391,11 +1418,28 @@ async function buildAppCore(
         }
       }
     : null;
+  const loadSessionComposition = (binding: import('@keeco/agent-runtime').ExecutionBinding) => sessionPluginComposition(binding, targets, nativeRunResolver, async entry => {
+            const registration = await resolveSealedSessionModule(entry, composition, nativeTextOptions);
+            const documents = await readCordisCatalog({ tenantId: binding.principal.tenantId, userId: binding.principal.subject.id });
+            const current = documents.find(row => row.sessionModule?.entryId === entry.entry.id);
+            if (!registration || (!entry.native && current?.sessionExecution?.version !== entry.version))
+              throw new Error('Sealed Cordis module is unavailable');
+            return registration;
+          });
+  const graphSessionCompositions = new GraphSessionCompositions({
+    plugins: loadSessionComposition,
+    active: async runId => {
+      const run = await runStore.getRun(runId);
+      return Boolean(run && !['succeeded', 'failed', 'canceled'].includes(run.status));
+    }
+  });
+  startupCleanup.borrow('graph-session-compositions', () => graphSessionCompositions.close());
   const apiRunOrchestrator =
     installationLifecycle && apiRunLedger
       ? new AgentRunOrchestrator({
           bootstrap: runtime.harness,
           ledger: apiRunLedger,
+          sessionPlugins: loadSessionComposition,
           // P11/V94: the bridge mounts the approval service on the generation
           // (ask decisions persist as agent_run_tool_approvals rows and replay
           // across holder restarts); settlement/cancel converge pending asks.
@@ -2475,7 +2519,7 @@ async function buildAppCore(
         ready: head.publicationId === release.profile.publicationId && !!owner
       });
     }
-    return cordisPluginCatalog({
+    const documents = await cordisPluginCatalog({
       tenantId: actor.tenantId,
       processTenantId: config.runtime.tenantId,
       platform,
@@ -2484,6 +2528,22 @@ async function buildAppCore(
       pool: pool!,
       configurationRequired: unavailable
     });
+    const views = agentPluginCatalog
+      ? await agentPluginCatalog.listPlugins(
+          {
+            tenantId: actor.tenantId,
+            userId: actor.userId,
+            workspaceIds: [config.runtime.workspaceId],
+            includeAllScopes: false
+          },
+          200
+        )
+      : [];
+    const capabilities = documents.flatMap(document => document.sessionModule?.capabilities ?? []).flatMap(id => {
+      const capability = targets.map(target => target.describeCapability?.(id)).find(Boolean);
+      return capability ? [capability] : [];
+    });
+    return withSessionExecutions(documents, views, capabilities);
   };
   const officePluginCatalog =
     pluginPlatform && officeRuntime
@@ -3352,29 +3412,75 @@ async function buildAppCore(
   let workflowRunsHost: WorkflowRunHost | null = null;
   let nativeSessionCapabilities: import('@keeco/execution-plane').NativeSessionCapabilities | null =
     null;
-  if (pool) await composition.mount({
-    name: '@keeco/automation/creator',
-    plugin: createAutomationCreatorPlugin({ port: () => nativeSessionCapabilities?.automations ?? null })
-  });
+  if (pool)
+    await composition.mount({
+      name: '@keeco/automation/creator',
+      plugin: createAutomationCreatorPlugin({
+        port: () => nativeSessionCapabilities?.automations ?? null
+      })
+    });
   const automationContributions = pool
     ? automationCreatorNativeTools(() => runtime.context.automationCreator ?? null)
     : [];
-  const researchTools = new ResearchTools({ web: () => websearch, artifacts, workspaceId: config.runtime.workspaceId });
-  const researchContributions = researchNativeTools({ service: researchTools, pins: () => workflowAgentPins, debug: () => agentSessionDebug, store: runStore });
+  const researchTools = new ResearchTools({
+    web: () => websearch,
+    artifacts,
+    workspaceId: config.runtime.workspaceId
+  });
+  const researchContributions = researchNativeTools({
+    service: researchTools,
+    pins: () => workflowAgentPins,
+    debug: () => agentSessionDebug,
+    store: runStore
+  });
   const optimizationRegistry = new OptimizationRegistry();
   let optimizationServices: ReturnType<typeof createPersonalOptimizationServices> | null = null;
   const creatorRegistry = new CreatorRegistry();
   let creatorServices: ReturnType<typeof createPersonalCreatorServices> | null = null;
   if (pool && skills && catalogStore && modelPolicy && sessionModelCall) {
-    const retained = artifacts && config.artifacts?.directory ? await retainBuiltinCreatorCode({
-      pool, artifacts, tenantId: config.runtime.tenantId, createdBy: config.runtime.workerId,
-      directory: join(config.artifacts.directory, 'creator-code')
-    }) : null;
-    await composition.mount({ name: '@keeco/creator-runtime', plugin: createCreatorRegistryPlugin(creatorRegistry) });
-    await composition.mount({ name: '@keeco/skill-creator', plugin: createSkillCreatorPlugin(retained?.skill) });
-    await composition.mount({ name: '@keeco/agent-creator', plugin: createAgentCreatorPlugin(retained?.agent) });
-    creatorServices = createPersonalCreatorServices({ pool, registry: creatorRegistry, optimizers: optimizationRegistry, models: catalogStore, modelPolicy, modelCall: sessionModelCall, skills, research: researchTools, ...(retained ? { code: retained.code } : {}) });
-    const retainedOptimizers = artifacts && config.artifacts?.directory ? await retainBuiltinOptimizationCode({pool,artifacts,tenantId:config.runtime.tenantId,createdBy:config.runtime.workerId,directory:join(config.artifacts.directory,'optimization-code')}) : null;
+    const retained =
+      artifacts && config.artifacts?.directory
+        ? await retainBuiltinCreatorCode({
+            pool,
+            artifacts,
+            tenantId: config.runtime.tenantId,
+            createdBy: config.runtime.workerId,
+            directory: join(config.artifacts.directory, 'creator-code')
+          })
+        : null;
+    await composition.mount({
+      name: '@keeco/creator-runtime',
+      plugin: createCreatorRegistryPlugin(creatorRegistry)
+    });
+    await composition.mount({
+      name: '@keeco/skill-creator',
+      plugin: createSkillCreatorPlugin(retained?.skill)
+    });
+    await composition.mount({
+      name: '@keeco/agent-creator',
+      plugin: createAgentCreatorPlugin(retained?.agent)
+    });
+    creatorServices = createPersonalCreatorServices({
+      pool,
+      registry: creatorRegistry,
+      optimizers: optimizationRegistry,
+      models: catalogStore,
+      modelPolicy,
+      modelCall: sessionModelCall,
+      skills,
+      research: researchTools,
+      ...(retained ? { code: retained.code } : {})
+    });
+    const retainedOptimizers =
+      artifacts && config.artifacts?.directory
+        ? await retainBuiltinOptimizationCode({
+            pool,
+            artifacts,
+            tenantId: config.runtime.tenantId,
+            createdBy: config.runtime.workerId,
+            directory: join(config.artifacts.directory, 'optimization-code')
+          })
+        : null;
     if (retainedOptimizers) {
       optimizationRegistry.setRecovery(
         async (pin) => (await retainedOptimizers.code.load(pin)).contribution
@@ -3405,7 +3511,18 @@ async function buildAppCore(
   await composition.mount({
     name: '@keeco/execution-plane/native-tools',
     plugin: createNativeAgentToolsPlugin({
-      contributions: [...researchContributions, ...automationContributions, ...(creatorServices ? creatorNativeTools({ registry: creatorRegistry, service: () => creatorServices!.service, catalog: (actor) => creatorServices!.catalog(actor) }) : []), ...(optimizationServices ? optimizationNativeTools(optimizationServices) : [])],
+      contributions: [
+        ...researchContributions,
+        ...automationContributions,
+        ...(creatorServices
+          ? creatorNativeTools({
+              registry: creatorRegistry,
+              service: () => creatorServices!.service,
+              catalog: (actor) => creatorServices!.catalog(actor)
+            })
+          : []),
+        ...(optimizationServices ? optimizationNativeTools(optimizationServices) : [])
+      ],
       session: () => nativeSessionCapabilities,
       store: runStore,
       ...(pool ? { memory: () => coreMemory, memoryCommands: () => coreMemory } : {}),
@@ -3617,10 +3734,21 @@ async function buildAppCore(
     const bindingDeps = {
       ...(nativeTextOptions
         ? {
+            sessionComposition: (
+              principal: import('@keeco/agent-runtime').ExecutionPrincipal,
+              selections: readonly import('@keeco/contracts').SessionPluginSelection[]
+            ) => resolveSessionPluginComposition(nativeTextOptions, targets, principal, selections, readCordisCatalog, composition),
             sessionPlugins: (
               principal: import('@keeco/agent-runtime').ExecutionPrincipal,
               selections: readonly import('@keeco/contracts').SessionPluginSelection[]
-            ) => resolveSessionPlugins(nativeTextOptions, targets, principal, selections)
+            ) =>
+              resolveSessionPlugins(
+                nativeTextOptions,
+                targets,
+                principal,
+                selections,
+                readCordisCatalog
+              )
           }
         : {}),
       // T6: connector selections resolve through the credential seam's live
@@ -3632,7 +3760,12 @@ async function buildAppCore(
       ) => resolveSessionConnectors(() => connectorAuthorizations, principal, selections),
       account: accountAuthorityOf(identity),
       agents: agentLifecycle
-        ? agentPinAuthorityOf(agentLifecycle, candidateConfigurations, sandboxLane, () => workflowRuntimeRef.current)
+        ? agentPinAuthorityOf(
+            agentLifecycle,
+            candidateConfigurations,
+            sandboxLane,
+            () => workflowRuntimeRef.current
+          )
         : null,
       ...(agentSessionDebug ? { agentDebug: agentSessionDebug } : {}),
       model:
@@ -3780,7 +3913,14 @@ async function buildAppCore(
             })
           }
         : {}),
-      ...(pool ? { approvalPolicy: createPgSessionApprovalPolicy(pool, () => [...creatorSessionOwnedTools(creatorRegistry), ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])]) } : {}),
+      ...(pool
+        ? {
+            approvalPolicy: createPgSessionApprovalPolicy(pool, () => [
+              ...creatorSessionOwnedTools(creatorRegistry),
+              ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
+            ])
+          }
+        : {}),
       onSessionModelDelta: publishSessionModelDelta,
       authority: config.runtime.authority,
       scope,
@@ -3865,6 +4005,7 @@ async function buildAppCore(
     await composition.mount({
       name: '@keeco/execution-plane/workflow-runs',
       plugin: createWorkflowRunsPlugin({
+        sessionComposition: graphSessionCompositions,
         onSessionModelDelta: publishSessionModelDelta,
         canServeRun: (run: import('@keeco/agent-runtime').RunRecord) =>
           runMatchesComposition(run, null) && !!run.binding?.graph,
@@ -3901,7 +4042,10 @@ async function buildAppCore(
         defaultExecutionKind: () => 'legacy',
         onObservation: recordRunObservation,
         onDispatchSettled: () => kickSessionLane(),
-        approvalPolicy: createPgSessionApprovalPolicy(pool!, () => [...creatorSessionOwnedTools(creatorRegistry), ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])]),
+        approvalPolicy: createPgSessionApprovalPolicy(pool!, () => [
+          ...creatorSessionOwnedTools(creatorRegistry),
+          ...(optimizationServices ? optimizationSessionOwnedTools(optimizationServices) : [])
+        ]),
         pool: pool!,
         models: catalogStore!,
         workspaceId: scope.workspaceId,
@@ -4199,6 +4343,8 @@ async function buildAppCore(
   // US04: the unified-session convergence lane, built later (pool-gated) and
   // drained by every pump pass after the agent-runtime loop.
   let sessionScheduler: SessionScheduler | null = null;
+  let sessionActivityRefresh:
+    ((scope: { tenantId: string }, sessionId: string) => Promise<void>) | null = null;
   // US06: the goal-continuation lane — due goals become controlled inputs
   // through the SAME admission (deterministic wake tokens), never a side loop.
   let sessionGoalContinuation: SessionGoalContinuation | null = null;
@@ -4432,7 +4578,8 @@ async function buildAppCore(
           // the same sealed-composition authority as every other entry.
           ...(apiRouteRun ? { routeRun: apiRouteRun } : {})
         }),
-        onError: (error) => app.log.error({ err: error }, 'Automation pass failed; durable work remains recoverable')
+        onError: (error) =>
+          app.log.error({ err: error }, 'Automation pass failed; durable work remains recoverable')
       })
     );
     automation = runtime.context.automation;
@@ -4560,9 +4707,15 @@ async function buildAppCore(
   app.decorateRequest('accountPrincipal', null);
   app.decorateRequest('resourceActors', null);
   app.addHook('preHandler', async (request, reply) => {
-    if (pool && identity && request.sessionPrincipal &&
-        !(await resolveRequestResourceActor(pool, identity, request)))
-      return reply.code(403).send({ error: { code: 'resource_denied', message: '当前账号没有此资源的权限。' } });
+    if (
+      pool &&
+      identity &&
+      request.sessionPrincipal &&
+      !(await resolveRequestResourceActor(pool, identity, request))
+    )
+      return reply
+        .code(403)
+        .send({ error: { code: 'resource_denied', message: '当前账号没有此资源的权限。' } });
   });
   app.addHook('onRequest', async (request, reply) => {
     reply.header('x-request-id', request.id);
@@ -4707,6 +4860,10 @@ async function buildAppCore(
     // (runtime.close()). A graceful dispose releases the writer claims; durable
     // unfinished runs recover with the next holder.
     await settlePhase('run-orchestrator', () => apiRunOrchestrator?.dispose());
+    await settlePhase('graph-session-compositions', async () => {
+      await workflowRunsHost?.runs.quiesce();
+      await graphSessionCompositions.close();
+    });
     await settlePhase('agent-plugin', async () => {
       await agentRunFiber.dispose();
       if (!agentRunHost.released) throw new Error('Agent run cleanup was not acknowledged');
@@ -5097,6 +5254,11 @@ async function buildAppCore(
             cancelBridgedRun: (runId: string) => apiRunOrchestrator.cancelBridgedRun(runId)
           }
         : {}),
+      onApprovalDecided: async (run) => {
+        const sessionId = run.input.sessionContext?.sessionId;
+        if (!sessionId || !sessionActivityRefresh) return;
+        await sessionActivityRefresh({ tenantId: run.tenantId }, sessionId);
+      },
 
       service,
       store: runStore,
@@ -5138,6 +5300,14 @@ async function buildAppCore(
       catalog: agentPluginCatalog,
       cordis: readCordisCatalog,
       workspaceId: scope.workspaceId,
+      compose: async (actor, plugins) => {
+        if (!nativeTextOptions) throw new Error('会话插件装配服务不可用。');
+        const resolved = await resolveSessionPluginComposition(nativeTextOptions, targets, {
+          tenantId: actor.tenantId, workspaceId: scope.workspaceId,
+          subject: { kind: 'user', id: actor.userId }, source: 'http-session', delegatedBy: null
+        }, plugins, readCordisCatalog, composition);
+        return { entries: resolved.composition.map(row => ({ ...row.entry, inject: row.inject, provide: row.provide })) };
+      },
       resolveActor: (request) => {
         const principal = request.sessionPrincipal;
         return principal ? { tenantId: principal.user.tenantId, userId: principal.user.id } : null;
@@ -5345,6 +5515,15 @@ async function buildAppCore(
             }
           };
       const sessionExecutionPort = createAgentRunSessionExecutionPort({
+        ...(sessionModelCall && assemblyModelCapacity
+          ? {
+              autoCompaction: createSessionAutoCompaction(
+                sessionModelCall,
+                assemblyModelCapacity,
+                pool
+              )
+            }
+          : {}),
         steer: steerPort,
         messages: sessionMessages,
         // T8 调试配额: live debug runs per user, enforced at fresh admission.
@@ -5388,7 +5567,11 @@ async function buildAppCore(
           : {}),
         nativeTools: [
           ...(collaborationOfficeTarget ? [SESSION_OFFICE_CAPABILITY] : []),
-          ...(identity ? nativeAgentTools.capabilities.filter(id=>!['research.fetch','report.html'].includes(id)) : [])
+          ...(identity
+            ? nativeAgentTools.capabilities.filter(
+                (id) => !['research.fetch', 'report.html'].includes(id)
+              )
+            : [])
         ]
       });
       // G1: late-bound fan-out — SessionDelegation is composed below (it
@@ -5439,6 +5622,9 @@ async function buildAppCore(
             skills: await describeSessionSkills(pool, tenantId, run.binding?.skills ?? []),
             calls,
             nativeCalls: await apiRunLedger!.loadCorrelations(runId),
+            ...(apiToolApprovals
+              ? { nativeApprovals: await apiToolApprovals.listApprovals(runId) }
+              : {}),
             ...(run.input.sessionContext
               ? {
                   sourceInputSeq: run.input.sessionContext.sourceInputSeq,
@@ -5518,6 +5704,8 @@ async function buildAppCore(
             : Promise.resolve(),
         ...(sessionTitleGeneration ? { titles: sessionTitleGeneration } : {})
       });
+      sessionActivityRefresh = (tenantScope, sessionId) =>
+        sessionAdvance.refreshActivity(tenantScope, sessionId);
       sessionScheduler = new SessionScheduler({
         admission: unifiedSessionAdmission,
         advance: sessionAdvance,
@@ -5735,12 +5923,9 @@ async function buildAppCore(
       const highlightsDiscovery =
         highlightsService && pool
           ? new HighlightsDiscovery(pool, highlightsService, {
-              analyzer: sessionModelCall
-                ? createSessionHighlightsAnalyzer(sessionModelCall)
-                : null,
+              analyzer: sessionModelCall ? createSessionHighlightsAnalyzer(sessionModelCall) : null,
               logger: {
-                warn: (message, detail) =>
-                  app.log.warn(detail as Record<string, unknown>, message)
+                warn: (message, detail) => app.log.warn(detail as Record<string, unknown>, message)
               }
             })
           : null;
@@ -5751,7 +5936,23 @@ async function buildAppCore(
       if (highlightsService && pool) {
         registerSessionRecommendationRoutes(app, pool, highlightsService);
         registerHighlightsRoutes(app, {
-          memoryScopes:async request=>{const account=request.accountPrincipal?.authentication??request.sessionPrincipal?.accountAuthentication;return coreMemory?coreMemory.core.scopes(account?{account}:{user:{id:request.sessionPrincipal!.user.id,tenantId:request.sessionPrincipal!.user.tenantId}}):[];},
+          memoryScopes: async (request) => {
+            const account =
+              request.accountPrincipal?.authentication ??
+              request.sessionPrincipal?.accountAuthentication;
+            return coreMemory
+              ? coreMemory.core.scopes(
+                  account
+                    ? { account }
+                    : {
+                        user: {
+                          id: request.sessionPrincipal!.user.id,
+                          tenantId: request.sessionPrincipal!.user.tenantId
+                        }
+                      }
+                )
+              : [];
+          },
           service: highlightsService,
           discovery: highlightsDiscovery,
           resolveActor: sessionResolveActor
@@ -5767,22 +5968,25 @@ async function buildAppCore(
         registerSessionCreatorRoutes(app, {
           registry: creatorRegistry,
           additionalCommands: () =>
-            optimizationRegistry
-              .list()
-              .map((s) => ({
-                id: s.command,
-                command: `/${s.command}`,
-                name: s.title,
-                nameZh: s.title,
-                nameEn: s.titleEn ?? s.command,
-                description: s.description
-              })),
+            optimizationRegistry.list().map((s) => ({
+              id: s.command,
+              command: `/${s.command}`,
+              name: s.title,
+              nameZh: s.title,
+              nameEn: s.titleEn ?? s.command,
+              description: s.description
+            })),
           service: creatorServices.service,
           authorizeCommands: creatorServices.authorizeActor,
           hasOtherInteraction: creatorServices.hasOtherInteraction,
           resolveActor: sessionResolveActor
         });
-      if (optimizationServices && creatorServices) registerSessionOptimizationRoutes(app, {host:optimizationServices,resolveActor:sessionResolveActor,hasOtherInteraction:creatorServices.hasOtherInteraction});
+      if (optimizationServices && creatorServices)
+        registerSessionOptimizationRoutes(app, {
+          host: optimizationServices,
+          resolveActor: sessionResolveActor,
+          hasOtherInteraction: creatorServices.hasOtherInteraction
+        });
       registerSessionGoalRoutes(app, {
         goals: sessionGoalContinuation,
         admission: unifiedSessionAdmission,
@@ -5836,7 +6040,9 @@ async function buildAppCore(
       sessionSurfaceRecovery = sessionSurfaceService;
       nativeSessionCapabilities = {
         automations: createSessionAutomationTools({
-          service: () => automation, lifecycle: agentLifecycle, resolver: executionBinding,
+          service: () => automation,
+          lifecycle: agentLifecycle,
+          resolver: executionBinding,
           workspaceId: config.runtime.workspaceId
         }),
         continuation: createSessionContinuationTools(pool),
@@ -5955,9 +6161,14 @@ async function buildAppCore(
     }
 
     registerOAuthAuthRoutes(app, { pool: pool!, identity });
-    registerFeishuOAuthRoutes(app, {pool:pool!,identity,secrets:secretsBox,
-      cookie:{name:config.identity.cookieName,secure:config.identity.cookieSecure},
-      sessionTtlMs:config.identity.sessionTtlMs,rememberMeTtlMs:config.identity.rememberMeTtlMs});
+    registerFeishuOAuthRoutes(app, {
+      pool: pool!,
+      identity,
+      secrets: secretsBox,
+      cookie: { name: config.identity.cookieName, secure: config.identity.cookieSecure },
+      sessionTtlMs: config.identity.sessionTtlMs,
+      rememberMeTtlMs: config.identity.rememberMeTtlMs
+    });
     // Tenant management — the center surface for tenant lifecycle,
     // governance configuration, and per-tenant quotas.
     if (pool) {
@@ -6232,13 +6443,26 @@ async function buildAppCore(
       }
     }
     registerAuthRoutes(app, {
-      ...(pool ? {publicLoginConfig:async(request:FastifyRequest)=> {
-        const host=await readFeishuLoginConfig(pool,request);
-        return {hostId:host?.host_id ?? 'local',hostname:host?.hostname ?? config.server.host,
-          displayName:host?.display_name ?? 'KeeCo',passwordEnabled:host ? host.password_enabled : identity!==null,
-          emailOtpEnabled:false,feishuEnabled:Boolean(host?.feishu_enabled),feishuReady:Boolean(host?.ready && secretsBox && identity),
-          dingtalkEnabled:false,dingtalkReady:false,wecomEnabled:false,wecomReady:false};
-      }} : {}),
+      ...(pool
+        ? {
+            publicLoginConfig: async (request: FastifyRequest) => {
+              const host = await readFeishuLoginConfig(pool, request);
+              return {
+                hostId: host?.host_id ?? 'local',
+                hostname: host?.hostname ?? config.server.host,
+                displayName: host?.display_name ?? 'KeeCo',
+                passwordEnabled: host ? host.password_enabled : identity !== null,
+                emailOtpEnabled: false,
+                feishuEnabled: Boolean(host?.feishu_enabled),
+                feishuReady: Boolean(host?.ready && secretsBox && identity),
+                dingtalkEnabled: false,
+                dingtalkReady: false,
+                wecomEnabled: false,
+                wecomReady: false
+              };
+            }
+          }
+        : {}),
       ...(accountIdentity ? { accounts: accountIdentity } : {}),
       ...(sessionGuard ? { resolveSession: sessionGuard.resolve } : {}),
       ...(personalSpaceCleanup ? { cleanup: personalSpaceCleanup } : {}),
@@ -6278,7 +6502,9 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
-            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
+            ...(principal.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -6365,7 +6591,7 @@ async function buildAppCore(
           proxyUrl: config.websearch.proxyUrl,
           proxyMode: config.websearch.proxyMode,
           noProxy: config.websearch.noProxy,
-          store: new PgPolicyStore(pool, dbSchema),
+          store: new PgPolicyStore(pool, dbSchema, config.websearch.defaultProvider),
           audit: new PgWebSearchAudit(pool, dbSchema),
           credentials: new BoundCredentialCodec(secretsBox),
           usage: createWebSearchUsageAdapter(nonModelUsage.meter),
@@ -6718,6 +6944,7 @@ async function buildAppCore(
       };
       registerPluginMarketCatalog(app, {
         ...marketOptions,
+        cordis: readCordisCatalog,
         standard: standardPlugins,
         bundled: async (actor) =>
           bundledPluginCatalog(
@@ -6730,6 +6957,7 @@ async function buildAppCore(
       registerPluginMarketOffers(app, marketOptions);
       registerPluginMarketLifecycle(app, {
         ...marketOptions,
+        cordis: readCordisCatalog,
         standard: standardPlugins,
         isOwnedReady: (resourceId) => installedMcp?.isOwnedReady(resourceId) ?? false,
         // Cordis-native install/configure/uninstall through the existing
@@ -6895,7 +7123,9 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
-            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
+            ...(principal.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -6951,7 +7181,9 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
-            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
+            ...(principal.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7005,11 +7237,14 @@ async function buildAppCore(
     // Artifact storage (P13): any authenticated principal uploads/reads within
     // their own tenant — the tenant boundary is the isolation, no admin role.
     if (artifacts) {
-      registerReportRoutes(app, {service:artifacts,resolveActor:(request)=>{
-        const principal=request.sessionPrincipal;
-        if(!principal)throw new Error('report_session_required');
-        return {tenantId:principal.user.tenantId,userId:principal.user.id};
-      }});
+      registerReportRoutes(app, {
+        service: artifacts,
+        resolveActor: (request) => {
+          const principal = request.sessionPrincipal;
+          if (!principal) throw new Error('report_session_required');
+          return { tenantId: principal.user.tenantId, userId: principal.user.id };
+        }
+      });
       registerArtifactRoutes(app, {
         service: artifacts,
         resolveActor: (request) => {
@@ -7106,7 +7341,9 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
-            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
+            ...(principal.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7240,7 +7477,9 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
-            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
+            ...(principal.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7257,7 +7496,9 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
-            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
+            ...(principal.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7275,7 +7516,9 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
-            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
+            ...(principal.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7302,7 +7545,9 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
-            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
+            ...(principal.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7320,7 +7565,9 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
-            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
+            ...(principal.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7338,7 +7585,9 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
-            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
+            ...(principal.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7366,7 +7615,9 @@ async function buildAppCore(
           return {
             tenantId: principal.user.tenantId,
             userId: principal.user.id,
-            ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}),
+            ...(principal.accountAuthentication
+              ? { accountAuthentication: principal.accountAuthentication }
+              : {}),
             admin: await isCatalogAdmin(principal.user)
           };
         }
@@ -7590,6 +7841,11 @@ async function buildAppCore(
         heartbeat.unref();
       }
     });
+    await registerDocumentation(
+      app,
+      resolve(options.documentationDirectory ?? 'dist/documentation'),
+      sessionGuard
+    );
     if (devUi) {
       registerDevUiProxy(app, devUi);
       monitor.record({

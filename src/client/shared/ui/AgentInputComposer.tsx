@@ -296,6 +296,8 @@ export type AgentInputComposerPluginControl = {
   label?: string;
   detail?: string;
   disabled?: boolean;
+  /** Shared session composition surface owned by the plugin controller. */
+  panel?: ReactNode;
 } & (
   { onOpen: () => void; capabilityGroupId?: never } | { capabilityGroupId: string; onOpen?: never }
 );
@@ -905,6 +907,46 @@ export function AgentInputComposer({
         matchesComposerQuery(normalizedTriggerQuery, agent.name, agent.description)
       )
     : [];
+  // Restored/pasted leading mentions must carry a real catalog identity too.
+  // Prefer the longest complete name; duplicate names require an explicit pick.
+  const leadingMentionAgents = enabled.agents
+    ? agents
+        .filter(
+          (agent) => composerTokenIndex(value.trimStart(), composerAgentToken(agent.name)) === 0
+        )
+        .sort((a, b) => b.name.trim().length - a.name.trim().length)
+        .filter(
+          (agent, _index, matches) => agent.name.trim().length === matches[0]?.name.trim().length
+        )
+    : [];
+  const unresolvedAgentMention = Boolean(
+    onSelectedParticipantsChange &&
+    leadingMentionAgents.length &&
+    !leadingMentionAgents.some((agent) =>
+      selectedParticipants.some((item) => item.kind === 'agent' && item.id === agent.id)
+    )
+  );
+  const loadingAgentMention = Boolean(
+    enabled.agents &&
+    agentsLoading &&
+    onSelectedParticipantsChange &&
+    !selectedParticipants.length &&
+    /^@\S/u.test(value.trimStart())
+  );
+  useEffect(() => {
+    if (!unresolvedAgentMention || leadingMentionAgents.length !== 1 || selectedParticipants.length)
+      return;
+    const agent = leadingMentionAgents[0]!;
+    onSelectedParticipantsChange?.([
+      ...selectedParticipants,
+      { id: agent.id, kind: 'agent', name: agent.name, description: agent.description }
+    ]);
+  }, [
+    unresolvedAgentMention,
+    leadingMentionAgents,
+    onSelectedParticipantsChange,
+    selectedParticipants
+  ]);
   const fileOptionVisible =
     enabled.files &&
     Boolean(onFilesSelected) &&
@@ -1358,6 +1400,8 @@ export function AgentInputComposer({
   // retained content must not hide cancellation while the request is pending.
   const interruptAction = Boolean(execution?.busy && (submitPending || !hasComposerContent));
   const normalSubmitDisabled = Boolean(
+    loadingAgentMention ||
+    unresolvedAgentMention ||
     submitDisabled ||
     (enabled.model && modelsError && !allowSubmitWithModelError) ||
     submitPending ||
@@ -1371,6 +1415,8 @@ export function AgentInputComposer({
       Boolean(execution.stop.disabled || execution.stop.pending)
     : normalSubmitDisabled;
   const appendDisabled =
+    loadingAgentMention ||
+    unresolvedAgentMention ||
     Boolean(execution?.append?.disabled) ||
     inputDisabled ||
     !value.trim() ||
@@ -1443,6 +1489,7 @@ export function AgentInputComposer({
       onDragLeave={handleComposerDragLeave}
       onDrop={handleComposerDrop}
     >
+      {pluginControl?.panel}
       {enabled.suggestions && suggestions.length > 0 ? (
         <div className="agent-input-composer-suggestions" aria-label="建议提示词">
           {suggestions.map((suggestion, index) => (
@@ -2067,6 +2114,33 @@ export function AgentInputComposer({
                   )}
                 </div>
               </ComposerPalettePortal>
+            ) : null}
+            {loadingAgentMention ? (
+              <div className="agent-home-model-error" role="status">
+                正在加载智能体，请稍候…
+              </div>
+            ) : unresolvedAgentMention ? (
+              <div className="agent-home-model-error" role="alert">
+                {leadingMentionAgents.length > 1
+                  ? '存在同名智能体，请从 @ 列表中选择具体的执行者后发送。'
+                  : '请确认这次请求的执行智能体。'}
+                {leadingMentionAgents.length === 1 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onSelectedParticipantsChange?.([
+                        {
+                          id: leadingMentionAgents[0]!.id,
+                          kind: 'agent',
+                          name: leadingMentionAgents[0]!.name
+                        }
+                      ])
+                    }
+                  >
+                    使用 {leadingMentionAgents[0]!.name}
+                  </button>
+                ) : null}
+              </div>
             ) : null}
             {enabled.model && modelsError ? (
               <div className="agent-home-model-error" role="alert">

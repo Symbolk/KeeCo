@@ -237,6 +237,56 @@ describe('Creator automatically invokes registered optimization plugins', () => 
     expect(f.propose).toHaveBeenCalledTimes(1);
     expect(result.state).toBe('test_failed');
   });
+  it.each(['proposal', 'retest'] as const)(
+    'reports the repair-wide deadline during %s instead of a provider timeout',
+    async (phase) => {
+      const f = fixture();
+      const draft = await f.create();
+      const deadline = new AbortController();
+      const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+      const expire = () => {
+        deadline.abort(new DOMException('repair deadline', 'TimeoutError'));
+        // The provider adapter may translate the caller deadline into its own
+        // timeout. The owner of the budget must retain the correct attribution.
+        throw Error('model provider timed out after 120000ms');
+      };
+      if (phase === 'proposal') f.propose.mockImplementation(async () => expire());
+      else {
+        const test = f.domains.skill.test;
+        f.domains.skill.test = async (input) => {
+          if (input.automaticRepair) expire();
+          return test(input);
+        };
+      }
+      try {
+        const result = await f.service.test(f.actor, draft.id, draft.version);
+        expect(result.state).toBe('test_failed');
+        expect(result.repairs?.[0]?.status).toBe('stopped');
+        expect(result.repairs?.[0]?.detail).toContain('自动优化达到 120 秒总时限');
+        expect(result.repairs?.[0]?.detail).toContain(
+          phase === 'proposal' ? '生成修改方案' : '验证修改效果'
+        );
+        expect(result.repairs?.[0]?.detail).not.toContain('model provider timed out');
+        expect(result.artifacts[0]!.content?.instruction).toBe(
+          phase === 'proposal' ? 'broken' : 'fixed'
+        );
+        expect(result.repairs?.[0]?.baseline.passed).toBe(false);
+        expect(f.domains.skill.publish).not.toHaveBeenCalled();
+      } finally {
+        timeout.mockRestore();
+      }
+    }
+  );
+
+  it('retains an actual provider timeout when the repair budget has not expired', async () => {
+    const f = fixture();
+    const draft = await f.create();
+    f.propose.mockRejectedValue(Error('model provider timed out after 120000ms'));
+    const result = await f.service.test(f.actor, draft.id, draft.version);
+    expect(result.repairs?.[0]?.detail).toBe('model provider timed out after 120000ms');
+    expect(result.repairs?.[0]?.status).toBe('stopped');
+  });
+
   it('cancellation during proposal prevents draft writes and publication', async () => {
     const f = fixture();
     const draft = await f.create();

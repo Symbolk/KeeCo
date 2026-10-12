@@ -694,6 +694,7 @@ export const configSchema = z.strictObject({
   /** Web-tool transport: standard proxy routing; DNS overrides apply only to direct requests. */
   websearch: z
     .strictObject({
+      defaultProvider: z.enum(['duckduckgo', 'bing']).default('duckduckgo'),
       proxyMode: z.enum(['auto', 'direct', 'proxy']).default('auto'),
       proxyUrl: z
         .string()

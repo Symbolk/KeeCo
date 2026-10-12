@@ -11,7 +11,12 @@
  * only the Session namespace; removing an obsolete product does not lose text.
  */
 
-import { sessionDocumentReferenceSchema, type SessionDocumentReference } from '@keeco/contracts';
+import {
+  sessionDocumentReferenceSchema,
+  sessionPluginSelectionSchema,
+  type SessionPluginSelection,
+  type SessionDocumentReference
+} from '@keeco/contracts';
 
 const KEY_PREFIX = 'keeco.session.draft';
 const LEGACY_KEY_PREFIX = 'keeco.assistant.draft';
@@ -428,7 +433,7 @@ export type SessionRuntimeModeSelection = { id: string; revision: string };
 export interface SessionCapabilityDraft {
   modelId: string;
   knowledgeBaseIds: string[];
-  plugins: { installationId: string; controlVersion: number; operations: string[] }[];
+  plugins: SessionPluginSelection[];
   executionOptions: {
     approvalMode?: 'always_ask' | 'on_demand' | 'full_access';
     thinkingEffort?: 'low' | 'standard' | 'high';
@@ -491,27 +496,18 @@ function loadCapabilitiesObject(value: unknown): SessionCapabilityDraft | null {
       : 'auto';
   const knowledgeBaseIds = boundedStringArray(record['knowledgeBaseIds'], 8);
   if (knowledgeBaseIds === null) return null;
-  if (!Array.isArray(record['plugins']) || record['plugins'].length > 8) return null;
+  if (!Array.isArray(record['plugins']) || record['plugins'].length > 32) return null;
   const plugins: SessionCapabilityDraft['plugins'] = [];
   for (const entry of record['plugins']) {
     if (!entry || typeof entry !== 'object') return null;
-    const plugin = entry as Record<string, unknown>;
-    const operations = boundedStringArray(plugin['operations'], 16);
+    const parsed = sessionPluginSelectionSchema.safeParse(entry);
     if (
-      operations === null ||
-      typeof plugin['installationId'] !== 'string' ||
-      !plugin['installationId'].length ||
-      plugin['installationId'].length > 200 ||
-      typeof plugin['controlVersion'] !== 'number' ||
-      !Number.isInteger(plugin['controlVersion']) ||
-      plugin['controlVersion'] < 1
+      !parsed.success ||
+      parsed.data.operations.length > 128 ||
+      ('installationId' in parsed.data && parsed.data.installationId.length > 200)
     )
       return null;
-    plugins.push({
-      installationId: plugin['installationId'],
-      controlVersion: plugin['controlVersion'],
-      operations
-    });
+    plugins.push(parsed.data);
   }
   const options = record['executionOptions'];
   if (!options || typeof options !== 'object' || Array.isArray(options)) return null;

@@ -100,9 +100,9 @@ export default function GatewaySecurityPolicyPage() {
               <Form.Item
                 label="最大请求体（字节）"
                 name="maxBodyBytes"
-                extra="0 表示使用平台默认上限。"
+                extra="0 表示使用平台默认上限 128 MiB（134,217,728 字节）；此处限制请求体大小，模型上下文仍受 Token 上限约束。"
               >
-                <InputNumber min={0} step={1024} style={{ width: 240 }} />
+                <InputNumber min={0} max={134217728} step={1024} style={{ width: 240 }} />
               </Form.Item>
               <Form.Item
                 label="要求客户端 mTLS"

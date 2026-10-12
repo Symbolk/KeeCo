@@ -101,6 +101,7 @@ export class MonitorService extends Service {
 
 export const monitorPlugin: Plugin.Object<MonitorConfig> = {
   name: 'keeco-monitor',
+  provide: 'monitor',
   Config: monitorConfigSchema,
   apply(ctx, config) {
     const service = new MonitorService(ctx, config);
@@ -128,3 +129,6 @@ export const monitorPlugin: Plugin.Object<MonitorConfig> = {
     }, 'keeco-monitor-observers');
   }
 };
+
+// The same Cordis implementation is safe to instantiate in an isolated session.
+monitorPlugin.session = { plugin: { ...monitorPlugin }, config: { capacity: 300 } };

@@ -1331,9 +1331,7 @@
   background: transparent;
   color: inherit;
   cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
+  transition: background-color 0.15s ease, color 0.15s ease;
 }
 .sess-dock-pager button:hover:not(:disabled) {
   background: var(--sess-subtle);
@@ -1464,7 +1462,9 @@
   white-space: normal;
   overflow-wrap: anywhere;
   cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
 }
 .sess-surface-action {
   display: inline-flex;
@@ -2737,7 +2737,7 @@ button.sess-history-entry {
   box-shadow: 0 6px 24px #22252b12;
 }
 .sess-changes-card > header,
-.sess-changes-card h2 {
+.sess-changes-card > header h2 {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -2745,7 +2745,7 @@ button.sess-history-entry {
 .sess-changes-card > header {
   justify-content: space-between;
 }
-.sess-changes-card h2 {
+.sess-changes-card > header h2 {
   margin: 0;
   font-size: 15px;
   font-weight: 600;
@@ -2756,7 +2756,9 @@ button.sess-history-entry {
   padding-top: 12px;
   border-top: 1px solid var(--sess-border);
 }
-.sess-changes-card p {
+.sess-changes-working-file > p,
+.sess-changes-files > p,
+.sess-changes-card > .sess-muted {
   margin: 0 0 8px;
   font-size: 12px;
   color: var(--sess-muted);
@@ -2818,4 +2820,53 @@ button.sess-history-entry {
 .sess-surface[data-renderer='companion.prompt'] [inert] { opacity: .62; }
 @media (max-width: 600px) {
   .sess-surface[data-renderer='companion.prompt'] { padding: 14px 12px; }
+}
+
+.sess-content {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  container: session-content / inline-size;
+}
+.sess-content-layout {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+}
+/* Reserve a real column for cards so both the timeline and composer recenter.
+   Keep the document split inside the remaining space so its resize measurements
+   continue to describe the space available to the conversation and document. */
+.sess-content-layout > :is(.sess-changes-card, .sess-hl-card) {
+  position: relative;
+  inset: auto;
+  order: 1;
+  flex: 0 0 auto;
+  align-self: flex-start;
+  width: clamp(300px, 32cqi, 400px);
+  margin: 12px 16px 12px 0;
+  min-height: 0;
+  max-height: calc(100% - 24px);
+}
+@container session-content (max-width: 760px) {
+  .sess-content-layout {
+    flex-direction: column;
+  }
+  .sess-content-layout > :is(.sess-changes-card, .sess-hl-card) {
+    order: -1;
+    flex: 0 1 auto;
+    width: calc(100% - 32px);
+    max-height: 45%;
+    margin: 12px 16px 0;
+  }
+}
+.sess-changes-authoring {
+  min-width: 0;
+}
+.sess-changes-authoring .sess-creations,
+.sess-changes-authoring .sess-optimizations {
+  margin: 12px 0 0;
+}
+.sess-changes-authoring .sess-creation,
+.sess-changes-authoring .sess-optimization {
+  padding: 12px;
 }

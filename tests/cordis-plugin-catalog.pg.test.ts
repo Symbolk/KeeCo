@@ -18,7 +18,8 @@ import {
   cordisPluginAuthority
 } from '../apps/api/src/cordis-native-text.js';
 import { registerCollaborationPluginRoutes } from '../apps/api/src/collaboration-plugins.js';
-import { resolveSessionPlugins } from '../apps/api/src/cordis-session-binding.js';
+import { resolveSessionPlugins, resolveSessionPluginComposition, resolveSealedSessionModule } from '../apps/api/src/cordis-session-binding.js';
+import { withSessionExecutions } from '../apps/api/src/cordis-plugin-views.js';
 import { nativeExecutorResolver } from '../apps/api/src/cordis-native-executor.js';
 import { registerPluginMarketLifecycle } from '../apps/api/src/plugin-market-lifecycle.js';
 import { registerAgentPluginRoutes } from '../apps/api/src/agent-plugins.js';
@@ -135,6 +136,16 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     const s = await setup();
     const options = { pool: s.pool, lifecycle: s.lifecycle, bootstrap: s.runtime.harness };
     const targets = [createPluginTarget([], undefined, [nativeExecutorResolver(options)])];
+    const catalog = new CordisNativeCatalog(options, null);
+    const readCatalog = async (actor: { tenantId: string; userId: string }) =>
+      withSessionExecutions(
+        await s.catalog(actor.tenantId),
+        await catalog.listPlugins(
+          { ...actor, workspaceIds: ['default'], includeAllScopes: false },
+          200
+        ),
+        []
+      );
     const principal = {
       tenantId: 'local',
       workspaceId: 'default',
@@ -148,7 +159,22 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
       controlVersion: before.effectiveVersion ?? before.controlVersion,
       operations: ['text.normalize']
     };
-    const original = await resolveSessionPlugins(options, targets, principal, [selection]);
+    const assembly = await resolveSessionPluginComposition(options, targets, principal, [selection], readCatalog, s.runtime.composition);
+    expect(assembly.composition).toHaveLength(1);
+    const sealed = assembly.composition[0]!;
+    expect(sealed.native?.installationId).toBe(before.id);
+    expect(sealed.entry).not.toHaveProperty('config');
+    const registered = await resolveSealedSessionModule(sealed, s.runtime.composition, options);
+    expect(registered.plugin.name).toBe('keeco-text-tools');
+    expect(registered.id).toBe(sealed.entry.id);
+    expect(registered.plugin.inject).toEqual(['tools']);
+    const original = await resolveSessionPlugins(
+      options,
+      targets,
+      principal,
+      [selection],
+      readCatalog
+    );
     await s.lifecycle.service.configure({
       tenantId: 'local',
       installationId: before.id,
@@ -157,7 +183,13 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
       configurationAsset: '- id: keeco-text-tools\n  config:\n    casing: upper\n'
     });
     const current = (await s.lifecycle.store.findInstallation('local', before.id))!;
-    const updated = await resolveSessionPlugins(options, targets, principal, [selection]);
+    const updated = await resolveSessionPlugins(
+      options,
+      targets,
+      principal,
+      [selection],
+      readCatalog
+    );
     expect(updated[0]?.plugin?.installationControlVersion).toBe(current.effectiveVersion);
     expect(updated[0]?.publicationId).not.toBe(original[0]?.publicationId);
     expect(updated[0]?.operations).toEqual(['text.normalize']);
@@ -292,6 +324,7 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     const { app } = await buildApp(
       configSchema.parse({
         database: s.database,
+        identity: { cookieName: s.database.schema },
         artifacts: { directory: s.root },
         logging: { level: 'silent' },
         secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
@@ -346,7 +379,7 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
         sessionCatalog
           .json()
           .items.find((item: { packageKey: string }) => item.packageKey === 'memory')
-      ).toMatchObject({ selectable: false });
+      ).toMatchObject({ selectable: true, selection: { cordis: { sourceNamespace: 'bundled', packageKey: 'memory' } } });
     }
     const memory = await app.inject({
       method: 'POST',

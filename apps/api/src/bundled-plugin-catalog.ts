@@ -5,6 +5,8 @@ import type { LockedProfile } from '@keeco/plugins';
  * informational: installation and rollback remain owned by application
  * composition, so a tenant cannot unload identity, budgets or the run loop. */
 export interface BundledPluginDocument {
+  /** Runtime adapter metadata from the mounted plugin, not marketplace state. */
+  sessionModule?: import('@keeco/plugins').SessionPluginDescription;
   schemaVersion: 'tlaic.plugin.display/v1';
   product: {
     sourceNamespace: 'bundled';
@@ -127,7 +129,12 @@ const keyByEntryId: Readonly<Record<string, string>> = {
 
 /** Every row comes from the running Loader profile; metadata cannot invent installation state. */
 export function bundledPluginCatalog(
-  rows: readonly { id: string; name: string; active: boolean }[],
+  rows: readonly {
+    id: string;
+    name: string;
+    active: boolean;
+    session?: import('@keeco/plugins').SessionPluginDescription | undefined;
+  }[],
   unavailableKeys: ReadonlySet<string> = new Set(),
   published: { profile: LockedProfile; createdAt: string; ready: boolean } | null = null
 ): BundledPluginDocument[] {
@@ -149,6 +156,7 @@ export function bundledPluginCatalog(
     const pin = row.active && apiEntries.has(row.id) ? pins.get(row.name) : undefined;
     const readme = bundledPluginDocumentation(key)[0];
     return {
+      ...(row.session ? { sessionModule: row.session } : {}),
       schemaVersion: 'tlaic.plugin.display/v1',
       product: {
         sourceNamespace: 'bundled',

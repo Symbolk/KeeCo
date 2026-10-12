@@ -326,6 +326,32 @@ const activityLabels: Record<SessionActivity['action'], [string, string]> = {
   command: ['运行命令', 'command'],
   tool: ['使用工具', 'tool']
 };
+// Localize known authoring display metadata, including persisted older events.
+// Protocol identities and raw receipts remain unchanged.
+function toolDisplayLabel(display: { provider: string; operation: string }): string {
+  const providers: Record<string, string> = {
+    'Agent Creator': '创建智能体',
+    'Skill Creator': '创建技能',
+    'Agent Optimizer': '优化智能体',
+    'Skill Optimizer': '优化技能',
+    'Automation Creator': '创建定时任务'
+  };
+  const provider = providers[display.provider] ?? display.provider;
+  if (Object.values(providers).includes(provider)) {
+    const operations: Record<string, string> = {
+      catalog: '查看可用资源',
+      create: '保存草稿',
+      read: '读取进度',
+      'record requirements': '记录需求',
+      revise: '修订草稿',
+      test: '测试草稿',
+      prepare_publication: '准备发布确认',
+      configure: '配置优化'
+    };
+    return `${provider} · ${operations[display.operation] ?? display.operation}`;
+  }
+  return `${display.provider} 调用 ${display.operation} 工具`;
+}
 export function presentCall(value: unknown) {
   const payload = record(value) ?? {};
   const receiptValue = decode(payload.receipt ?? payload.detail);
@@ -357,7 +383,7 @@ export function presentCall(value: unknown) {
       : activity
         ? activity.action === 'tool'
           ? toolDisplay
-            ? `${toolDisplay.provider} 调用 ${toolDisplay.operation} 工具`
+            ? toolDisplayLabel(toolDisplay)
             : (readableToolName(activity.name) ?? humanTitle ?? '使用工具')
           : activityLabels[activity.action][0]
         : preparingPlugin
@@ -365,7 +391,7 @@ export function presentCall(value: unknown) {
           : preparingSkill
             ? '准备操作指南'
             : toolDisplay
-              ? `${toolDisplay.provider} 调用 ${toolDisplay.operation} 工具`
+              ? toolDisplayLabel(toolDisplay)
               : (names[identity] ?? humanTitle ?? '使用工具'));
   const category = skillRevisionRead
     ? 'read'

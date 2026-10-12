@@ -144,7 +144,6 @@ export const sessionSubmissionRequestSchema = z
         !body.agents?.length &&
         !body.modelId &&
         !body.projectId &&
-        !body.plugins.length &&
         !body.connectors.length &&
         !body.skills?.length &&
         !body.runtimeMode &&

@@ -453,6 +453,10 @@ export class IdentityService {
     const user = await this.store.getUser(userId);
     if (!user || user.status !== 'active' || !(await this.store.isLoginSubjectActive(user.id)))
       return null;
+    if (user.passwordChangeRequired) {
+      await this.store.clearPasswordChangeRequired(user.id, this.now().toISOString());
+      user.passwordChangeRequired = false;
+    }
     const ttl = rememberMe ? this.rememberMeTtlMs : this.sessionTtlMs;
     const sessionToken = newSessionToken();
     await this.store.createSession({

@@ -195,7 +195,16 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
         [subject.tenant_id]
       );
       await pool.query(`UPDATE models SET pricing=$1 WHERE model_id='embedding'`, [
-        JSON.stringify({ currency: 'CNY', inputPer1k: '10', outputPer1k: '0' })
+        JSON.stringify({
+          currency: 'CNY',
+          inputPer1k: '1',
+          outputPer1k: '0',
+          timeOfDayPricing: {
+            version: 1,
+            timeZone: 'Asia/Shanghai',
+            bands: [{ start: '00:00', end: '24:00', prices: { inputPer1k: '10' } }]
+          }
+        })
       ]);
       const billable = await api.app.inject({
         method: 'POST',
@@ -205,6 +214,12 @@ describePg('native gateway in the actual API assembly (isolated DB/files/cookie)
       });
       expect(billable.statusCode, billable.body).toBe(200);
       expect(received).toHaveLength(3);
+      const pinnedPrice = (
+        await pool.query('SELECT pricing_snapshot FROM monthly_quota_reservations')
+      ).rows[0].pricing_snapshot;
+      expect(pinnedPrice.inputPer1k).toBe('10');
+      expect(pinnedPrice.timeOfDayPricing).toBeUndefined();
+      expect(pinnedPrice.pricingTimeZone).toBe('Asia/Shanghai');
       const quota = await api.app.inject({ url: '/api/self/v1/quota?period=billing', headers });
       expect(quota.statusCode, quota.body).toBe(200);
       expect(quota.json()).toMatchObject({

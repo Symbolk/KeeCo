@@ -1,5 +1,5 @@
 import { Loader, type EntryOptions } from '@keeco/cordis-plugin-loader';
-import { type Context, type Fiber, type Plugin } from '@keeco/cordis';
+import { Inject, type Context, type Fiber, type Plugin } from '@keeco/cordis';
 import { composeProfile } from './compose.js';
 import type { CompositionEntry } from './profile.js';
 
@@ -18,12 +18,30 @@ export interface PluginRegistration {
   readonly config?: unknown;
 }
 
+/** Serializable description of a real scoped Cordis module. */
+export interface SessionPluginDescription {
+  readonly entryId: string;
+  readonly name: string;
+  readonly capabilities: readonly string[];
+  readonly inject: readonly string[];
+  readonly provide: readonly string[];
+  readonly configurable: boolean;
+  readonly config?: unknown;
+}
+
 export interface Composition {
   mount(registration: PluginRegistration): Promise<Fiber>;
   /** Creates the batch before awaiting readiness, so Cordis resolves declared dependencies. */
   mountAll(registrations: readonly PluginRegistration[]): Promise<ReadonlyMap<string, Fiber>>;
   /** The live official Fiber state for each configured row; market is a projection. */
-  snapshot(): readonly { id: string; name: string; active: boolean }[];
+  snapshot(): readonly {
+    id: string;
+    name: string;
+    active: boolean;
+    session?: SessionPluginDescription;
+  }[];
+  /** The original registered entrypoint, never reconstructed from tool pins. */
+  sessionRegistration(id: string): PluginRegistration | undefined;
   /** Closes admission, waits for accepted mounts, then disposes the official Loader. */
   dispose(): Promise<void>;
 }
@@ -156,12 +174,37 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
     }
   };
   return {
-    snapshot() {
-      return profile.map((entry) => ({
+    sessionRegistration(id) {
+      if (closed || fibers.get(id)?.state !== 2) return undefined;
+      const entry = profile.find((row) => row.id === id);
+      const session = entry && modules.get(entry.name)?.session;
+      return entry && session ? {
         id: entry.id,
         name: entry.name,
-        active: !entry.disabled && fibers.get(entry.id)?.state === 2
-      }));
+        plugin: session.plugin,
+        ...(session.config !== undefined ? { config: structuredClone(session.config) } : {})
+      } : undefined;
+    },
+    snapshot() {
+      return profile.map((entry) => {
+        const session = modules.get(entry.name)?.session;
+        return ({
+        id: entry.id,
+        name: entry.name,
+        active: !entry.disabled && fibers.get(entry.id)?.state === 2,
+        ...(session
+          ? { session: {
+              entryId: entry.id,
+              name: entry.name,
+              capabilities: [...(session.capabilities ?? [])],
+              inject: Object.keys(Inject.resolve(session.plugin.inject)),
+              provide: typeof session.plugin.provide === 'string'
+                ? [session.plugin.provide] : [...(session.plugin.provide ?? [])],
+              configurable: Boolean(session.plugin.Config),
+              ...(session.config !== undefined ? { config: structuredClone(session.config) } : {})
+            } }
+          : {})
+      }); });
     },
     mount(registration) {
       return enqueue(async () => {

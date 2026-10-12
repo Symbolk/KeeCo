@@ -80,7 +80,8 @@ function discoveryPayload(models: readonly DiscoveredModel[]): {
     id: model.upstreamModelId,
     displayName: null,
     ownedBy: model.ownedBy,
-    contextLength: null,
+    contextLength: model.contextLength ?? null,
+    ...(model.maxOutputTokens !== undefined ? { maxOutputTokens: model.maxOutputTokens } : {}),
     createdAt: null
   }));
   return {

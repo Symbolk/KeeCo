@@ -30,6 +30,8 @@
 #    trees, build output, keys, uploads and test artifacts never enter.
 **/node_modules
 **/dist
+**/.docusaurus
+**/._*
 **/*.tsbuildinfo
 **/.env
 **/.env.*

@@ -385,6 +385,7 @@ export class SessionContextService {
     // already first-class sections above).
     const noticeItems = items
       .filter((item) => item.kind === 'notice' && this.payloadOf(item).compacted !== true)
+      .filter((item) => this.seqOfItem(item) > compactedThroughSeq)
       .sort((a, b) => this.throughOf(b) - this.throughOf(a));
     const noticeSections: ContextSection[] = noticeItems.map((item) => ({
       role: 'notice' as const,
@@ -669,6 +670,37 @@ export class SessionContextService {
     sessionId: string,
     input: CompactContextInput
   ): Promise<{ eventId: string }> {
+    return this.recordCompaction(scope, sessionId, input);
+  }
+
+  /** Host-only automatic summary of a freshly revalidated members-visible snapshot. */
+  async compactAutomatically(
+    scope: SessionTenantScope,
+    sessionId: string,
+    input: CompactContextInput & { sourceDigest: string; beforeInputSeq: number; modelId: string; planRunIds?: readonly string[] }
+  ): Promise<{ eventId: string }> {
+    const session = await this.store.getSession(scope, sessionId);
+    const members = await this.store.listMemberships(scope, sessionId);
+    const position = session && readingPositionOf(session, members, input.actor.type, input.actor.id);
+    if (!position || position.historyFromInputSeq > 1)
+      throw new SessionError('permission_denied', '自动压缩需要完整历史访问权限。');
+    const snapshot = await this.buildSnapshot(scope, sessionId, {
+      position: { ...position, audience: 'members' }, beforeInputSeq: input.beforeInputSeq,
+      ...(input.planRunIds ? { planRunIds: input.planRunIds } : {})
+    });
+    if (snapshot.digest !== input.sourceDigest)
+      throw new SessionError('invalid_request', '压缩期间会话上下文已改变，请重试。');
+    return this.recordCompaction(scope, sessionId, input, {
+      sourceDigest: input.sourceDigest, modelId: input.modelId, beforeInputSeq: input.beforeInputSeq
+    });
+  }
+
+  private async recordCompaction(
+    scope: SessionTenantScope,
+    sessionId: string,
+    input: CompactContextInput,
+    automatic?: { sourceDigest: string; modelId: string; beforeInputSeq: number }
+  ): Promise<{ eventId: string }> {
     const session = await this.store.getSession(scope, sessionId);
     const members = await this.store.listMemberships(scope, sessionId);
     if (!session || session.lifecycle !== 'open')
@@ -708,7 +740,7 @@ export class SessionContextService {
         break;
       after = page.lastSeq;
     }
-    const audience = inheritAudience(audiences);
+    const audience = automatic ? 'members' : inheritAudience(audiences);
     const digest = createHash('sha256').update(summaryText).digest('hex').slice(0, 16);
     const eventId = `context:compaction:${input.throughSeq}:${digest}`;
     await this.store.appendEvents(scope, sessionId, [
@@ -717,14 +749,16 @@ export class SessionContextService {
         type: 'context.compacted',
         audience,
         source: { kind: 'session', id: sessionId, eventId },
-        actor: input.actor,
+        actor: automatic ? CONTEXT_ACTOR : input.actor,
         itemId: `compaction:${input.throughSeq}`,
         payload: {
           summary: summaryText,
           throughSeq: input.throughSeq,
           compacted: true,
           sourceInputSeq: 1,
-          createdAtInputSeq: Math.max(1, session.nextInputSeq - 1)
+          createdAtInputSeq: automatic ? automatic.beforeInputSeq - 1 : Math.max(1, session.nextInputSeq - 1),
+          ...(automatic ? { automatic: true, sourceDigest: automatic.sourceDigest, modelId: automatic.modelId,
+            text: '已自动压缩较早的会话历史，保留最近对话；原始记录仍可查看。' } : {})
         },
         occurredAt: input.now
       }

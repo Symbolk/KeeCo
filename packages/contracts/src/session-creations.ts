@@ -41,6 +41,15 @@ export interface SessionCreationView {
     skillBindings?: { id: string; revisionId: string }[];
     references?: { title: string; content: string }[];
     dependencies: string[];
+    testProgress?: {
+      exampleIndex: number;
+      total: number;
+      completed: number;
+      phase: 'executing' | 'evaluating' | 'completed';
+      detail?: string;
+      startedAt: string;
+      updatedAt: string;
+    };
     tests: {
       input: string;
       expectation: string;

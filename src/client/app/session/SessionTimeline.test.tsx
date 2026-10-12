@@ -86,6 +86,30 @@ function mockQuestionRects(entries: unknown[]) {
 }
 
 describe('SessionTimeline', () => {
+  it('shows the bound agent for its processing and reply without relabelling default-assistant history', () => {
+    const state = stateWith([
+      item('old', 'agent_message', {
+        runId: 'old-run',
+        answeringInputSeq: 1,
+        text: '默认助手回复'
+      }),
+      item('new', 'agent_message', {
+        runId: 'new-run',
+        answeringInputSeq: 2,
+        text: '报告智能体回复',
+        agentProfile: { agentId: 'report-agent', name: 'Agent 行业发展报告' }
+      })
+    ]);
+    render(<SessionTimeline state={state} draft={false} onSurfaceApplied={vi.fn()} />);
+    expect(
+      within(screen.getByRole('article', { name: 'KeeCo 的回复' })).getByText('默认助手回复')
+    ).toBeTruthy();
+    expect(
+      within(screen.getByRole('article', { name: 'Agent 行业发展报告 的回复' })).getByText(
+        '报告智能体回复'
+      )
+    ).toBeTruthy();
+  });
   it('returns to the bottom after sending or switching sessions, then follows the reply', () => {
     const current = item('current', 'agent_message', { text: '当前内容' });
     const state = stateWith([current]);
@@ -370,6 +394,23 @@ describe('SessionTimeline', () => {
       />
     );
     expect(screen.getByRole('button', { name: '有新内容' })).toBeTruthy();
+  });
+
+  it('renders the confirmed reply outside the collapsed process after a duplicate finish summary', () => {
+    const text = '你想先推进哪个具体任务？';
+    const items = [
+      item('message:r1:c1', 'agent_message', { runId: 'r1', callId: 'c1', text }),
+      item('finish', 'call', { runId: 'r1', tool: 'agent.finish', status: 'succeeded' }),
+      item('run:r1', 'agent_message', {
+        runId: 'r1',
+        status: 'succeeded',
+        lastEventType: 'run.settled',
+        text
+      })
+    ];
+    render(<SessionTimeline state={stateWith(items)} draft={false} onSurfaceApplied={vi.fn()} />);
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getAllByText(text)).toHaveLength(1);
   });
 
   it('keeps an actual timeout visible after a partial model reply without altering the reply', () => {

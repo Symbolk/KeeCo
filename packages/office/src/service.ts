@@ -764,8 +764,9 @@ export class OfficeService {
       // stale scope never reads a newer document. listproposals filters per
       // proposal instead; propose/transact pin their covered scopes below.
       const primary = reviews.find((scope) => scope.documentId === documentId);
-      if (!primary || primary.format !== format || !scopeMatchesRevision(primary, document))
-        throw reviewScope();
+      if (!primary || primary.format !== format) throw reviewScope();
+      if (!scopeMatchesRevision(primary, document))
+        throw reviewScope('office: selected revision is stale');
     }
     // Legacy base CAS: theme/replaceAll command batches compare the provided
     // base against the current revision; other mutations never guess a rule.
@@ -1457,7 +1458,9 @@ export class OfficeService {
           .filter((id): id is string => typeof id === 'string')
       );
       for (const scope of covered) {
-        if (scope.format !== format || !scopeMatchesRevision(scope, document)) throw reviewScope();
+        if (scope.format !== format) throw reviewScope();
+        if (!scopeMatchesRevision(scope, document))
+          throw reviewScope('office: selected revision is stale');
         if (scope.blockId && !ids.has(scope.blockId)) throw reviewScope();
       }
       return covered;

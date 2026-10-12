@@ -40,13 +40,17 @@ export const authoringSkills = {
   )
 } as const;
 export type AuthoringSkill = keyof typeof authoringSkills;
+/** Shared by creation, optimization proposals and automatic draft repair. */
+export const authoringLanguageGuidance =
+  '默认使用简体中文：沟通、进度、需求摘要、名称与描述、生成的智能体和技能指令、测试输入与预期、优化理由及评价说明均使用中文。用户明确要求其他语言，或任务本身需要外语材料、翻译、原文引用时，按该要求处理相关内容，其余说明仍用中文。优化已有指令时保留其明确的语言要求，不因示例、旧指令或工具回执是英文就改用英文。代码、工具与协议标识、JSON 字段名和枚举值、URL、路径及必要的专有名词保持原样，不翻译或改写机器契约。';
 export function authoringGuidance(...names: AuthoringSkill[]): string {
-  return names
-    .map((name) => {
+  return [
+    authoringLanguageGuidance,
+    ...names.map((name) => {
       const skill = authoringSkills[name];
       return `[${skill.name}@${skill.version}]\n${skill.instruction}`;
     })
-    .join('\n\n');
+  ].join('\n\n');
 }
 const items = z.array(z.string().trim().min(1).max(1000)).max(12);
 export const authoringRequirementsSchema = z.strictObject({

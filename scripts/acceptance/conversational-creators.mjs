@@ -14,6 +14,7 @@ import { resolve } from 'node:path';
 import { configSchema, loadConfig } from '@keeco/config';
 import { createPool, migrate } from '@keeco/storage';
 import { newEntityId } from '@keeco/ids';
+import { SessionService } from '@keeco/session';
 import { SecretsBox } from '@keeco/secrets';
 import {
   PgModelCatalogStore,
@@ -24,6 +25,18 @@ import {
 } from '@keeco/model-gateway';
 import { buildApp } from '../../apps/api/dist/app.js';
 const autoOptimize = process.argv.includes('--creator-auto-optimize');
+const questionContinuation = process.argv.includes('--question-continuation');
+const sessionAutoCompaction = process.argv.includes('--session-auto-compaction');
+let automaticSummaryCalls = 0;
+let automaticSummaryConsumed = false;
+if (sessionAutoCompaction) {
+  const originalSubmit = SessionService.prototype.submit;
+  SessionService.prototype.submit = async function (...args) {
+    try { return await originalSubmit.apply(this, args); }
+    catch (error) { console.error('Isolated session submission failure:', error.stack); throw error; }
+  };
+}
+const questionMarker = 'QUESTION_CONTINUATION_FIXTURE';
 const research = process.argv.includes('--research');
 const researchBrowser = research && process.argv.includes('--research-browser');
 const checkpointFile = '.local/research-isolated-checkpoint.json';
@@ -76,7 +89,8 @@ if (
 )
   throw Error('--optimizers requires the deterministic automatic-cleanup harness');
 const splitPublication = process.argv.includes('--split-publication');
-const cancelDuringTest = process.argv.includes('--cancel-during-test');
+const pauseDuringTest = process.argv.includes('--pause-during-test');
+const cancelDuringTest = process.argv.includes('--cancel-during-test') || pauseDuringTest;
 const resumeAfterCancel = process.argv.includes('--resume-after-cancel');
 if (resumeAfterCancel && !cancelDuringTest)
   throw Error('--resume-after-cancel requires --cancel-during-test');
@@ -193,7 +207,7 @@ async function respond(request, response) {
     .filter((entry) => ['system', 'developer'].includes(entry.role))
     .map((entry) => entry.content)
     .join('\n');
-  if (cancelDuringTest && !heldTest && instructions.includes('Evaluate the actual output')) {
+  if (cancelDuringTest && !heldTest && /Evaluate the actual output|根据提供的输入和预期评价实际输出/.test(instructions)) {
     heldTest = true;
     await new Promise((done) =>
       response.once('close', () => {
@@ -203,10 +217,10 @@ async function respond(request, response) {
     );
     return;
   }
-  let content = instructions.includes('Evaluate the actual output')
+  let content = /Evaluate the actual output|根据提供的输入和预期评价实际输出/.test(instructions)
     ? JSON.stringify({ passed: true, detail: '合成输入的计算结果符合预期：100%。' })
     : '100%';
-  if (optimizers && /Improve this (Agent|Skill) instruction/.test(instructions))
+  if (optimizers && /Improve this (Agent|Skill) instruction|仅依据提供的开发样例与已观察到的失败改进/.test(instructions))
     content = JSON.stringify({
       instruction: 'OPTIMIZED-FIXTURE: 对 OPTIMIZER-FIXTURE 输入输出 OK。其他输入仍计算增长率。',
       hypothesis: '确定性验收替身：证明候选经过执行、判分与采用，不证明真实优化收益。'
@@ -214,12 +228,12 @@ async function respond(request, response) {
   else if (optimizers && String(user).includes('OPTIMIZER-FIXTURE'))
     content = instructions.includes('OPTIMIZED-FIXTURE') ? 'OK' : 'BAD';
   if (autoOptimize && !tools.length) {
-    if (/Improve this (Agent|Skill) instruction/.test(instructions)) {
+    if (/Improve this (Agent|Skill) instruction|仅依据提供的开发样例与已观察到的失败改进/.test(instructions)) {
       content = JSON.stringify({
         instruction: 'CREATOR-REPAIRED: 计算增长率，保留用途、边界与引用材料。',
         hypothesis: '确定性验收修复，不代表真实质量提升。'
       });
-    } else if (instructions.includes('Evaluate the actual output')) {
+    } else if (/Evaluate the actual output|根据提供的输入和预期评价实际输出/.test(instructions)) {
       content = JSON.stringify({
         passed: JSON.parse(String(user)).actualOutput === '100%',
         detail: 'fixture verdict'
@@ -231,6 +245,12 @@ async function respond(request, response) {
     }
   }
   let toolCall;
+  if (sessionAutoCompaction && instructions.includes('你是会话历史压缩器')) {
+    automaticSummaryCalls++;
+    content = '自动压缩验收摘要：原始目标是保留草稿 artifact-context-fixture，尚未发布。';
+  } else if (sessionAutoCompaction && tools.length && JSON.stringify(body.messages).includes('自动压缩验收摘要')) {
+    automaticSummaryConsumed = true;
+  }
   const revising = Boolean(retainedRevision && String(user).includes(reviseRetainedText));
   const resuming = Boolean(resumedCreation && String(user).includes(resumeText));
   const prefix =
@@ -239,12 +259,29 @@ async function respond(request, response) {
       : String(user).includes('/skill-creator')
         ? 'skill-creator'
         : null;
-  if (scheduleAgentId && String(user).includes('请创建定时验收任务') && tools.length) {
+  if (
+    questionContinuation &&
+    user === questionMarker &&
+    tools.length &&
+    !(body.messages ?? []).some((entry) => entry.role === 'tool')
+  ) {
+    const tool = tools.find((entry) => entry.description?.startsWith('Ask a durable question'));
+    if (!tool) throw Error('Question tool unavailable');
+    toolCall = {
+      index: 0,
+      id: 'fixture-call-' + calls,
+      type: 'function',
+      function: {
+        name: tool.name,
+        arguments: JSON.stringify({ question: '是否继续隔离验收？', options: ['继续'] })
+      }
+    };
+  } else if (scheduleAgentId && String(user).includes('请创建定时验收任务') && tools.length) {
     const step = scheduleStep++;
     const descriptions = [
-      'Read authorized installed agents',
-      'Read the current user’s saved schedules',
-      'Create and enable a real schedule',
+      '创建定时任务前，读取已授权安装的智能体',
+      '读取当前用户已保存的定时任务',
+      '默认用简体中文沟通',
       'Finalize this request'
     ];
     const tool = tools.find((entry) => entry.description?.startsWith(descriptions[step]));
@@ -280,23 +317,23 @@ async function respond(request, response) {
       .find(Boolean);
     let description, args;
     if (resuming && (!job || job.version <= resumedCreation.version)) {
-      description = 'Execute the frozen draft examples';
+      description = '通过已授权运行环境执行冻结的草稿样例';
       args = { jobId: resumedCreation.id, expectedVersion: resumedCreation.version };
     } else if (
       revising &&
       (!job || job.id !== retainedRevision.id || job.version <= retainedRevision.version)
     ) {
-      description = 'Revise existing private creation drafts';
+      description = '按命令输入结构修订已有私有草稿';
       args = {
         jobId: retainedRevision.id,
         expectedVersion: retainedRevision.version,
         input: retainedRevision.input
       };
     } else if (!receipts.length) {
-      description = `Read the authorized creation resources and instructions for /${prefix}`;
+      description = `读取 /${prefix} 已授权的创建资源与操作指令`;
       args = {};
     } else if (!job) {
-      description = `Create private drafts through /${prefix}`;
+      description = `通过 /${prefix} 创建私有草稿`;
       args = {
         requestKey: prefix + '-acceptance',
         input:
@@ -312,7 +349,7 @@ async function respond(request, response) {
               }
       };
     } else if (collaboration && job.state === 'draft' && !job.requirements) {
-      description = 'Save concise task requirements';
+      description = '保存本会话简短的任务需求';
       args = {
         jobId: job.id,
         expectedVersion: job.version,
@@ -325,10 +362,10 @@ async function respond(request, response) {
         }
       };
     } else if (job.state === 'draft') {
-      description = 'Execute the frozen draft examples';
+      description = '通过已授权运行环境执行冻结的草稿样例';
       args = { jobId: job.id, expectedVersion: job.version };
     } else if (job.state === 'tested') {
-      description = 'Prepare a reviewable personal-library publication';
+      description = '准备可供用户审阅的个人库发布';
       args = { jobId: job.id, expectedVersion: job.version };
     } else if (job.state === 'awaiting_confirmation') {
       description = 'Finalize this request';
@@ -341,8 +378,8 @@ async function respond(request, response) {
       (entry) =>
         entry.description?.startsWith(description) &&
         (description.startsWith('Finalize') ||
-          description.startsWith('Read') ||
-          description.startsWith('Create') ||
+          description.startsWith('读取') ||
+          description.startsWith('通过 /') ||
           entry.name.includes(prefix.replaceAll('-', '_')))
     );
     if (!tool)
@@ -609,6 +646,19 @@ try {
         })
       ).data;
   catalogId = catalog.id;
+  if (!checkpoint && (optimizers || autoOptimize)) {
+    const update = (patch) => request('POST', `/api/v1/models/update?scope=own&id=${catalogId}`, patch);
+    const clearedOutput = (await update({ maxOutputTokens: null })).data;
+    if (clearedOutput.maxOutputTokens !== null || clearedOutput.contextLength !== 131072)
+      throw Error('Explicit output capacity clearing failed');
+    const clearedContext = (await update({ contextLength: null })).data;
+    if (clearedContext.contextLength !== null || clearedContext.maxOutputTokens !== null)
+      throw Error('Explicit context capacity clearing failed');
+    const restored = (await update({ contextLength: 131072, maxOutputTokens: 4096 })).data;
+    if (restored.contextLength !== 131072 || restored.maxOutputTokens !== 4096)
+      throw Error('Capacity restore failed');
+    console.log('Nullable model capacity API regression passed');
+  }
   if (research)
     writeFileSync(
       checkpointFile,
@@ -698,6 +748,73 @@ try {
     else await close();
   } else {
     const scenarios = [];
+    let automaticContextResult;
+    if (sessionAutoCompaction) {
+      if (realModel || !autoOptimize) throw Error('Automatic context scenario requires the isolated automatic-repair fixture');
+      const first = await submit('保留草稿 artifact-context-fixture，尚未发布。\n' + '历史资料。'.repeat(3000));
+      await wait(first.sessionId);
+      await submit('最近一轮：继续保留原始目标。' + '补充资料。'.repeat(3000), { sessionId: first.sessionId });
+      await wait(first.sessionId);
+      const original = await pool.query('SELECT id, content FROM session_inputs WHERE session_id=$1 ORDER BY input_seq', [first.sessionId]);
+      await submit('再次继续，检查自动摘要。', { sessionId: first.sessionId });
+      await wait(first.sessionId);
+      const events = await pool.query("SELECT actor_type,payload FROM session_events WHERE session_id=$1 AND type='context.compacted'", [first.sessionId]);
+      if (!automaticSummaryCalls || !automaticSummaryConsumed || !events.rows.some(row => row.payload.automatic === true && row.actor_type === 'service'))
+        throw Error('Automatic session compaction was not persisted and consumed');
+      const retained = await pool.query('SELECT id, content FROM session_inputs WHERE id::text=ANY($1::text[]) ORDER BY input_seq', [original.rows.map(row => row.id)]);
+      if (JSON.stringify(retained.rows) !== JSON.stringify(original.rows)) throw Error('Automatic compaction modified original inputs');
+      automaticContextResult = { verified: true, calls: automaticSummaryCalls, persisted: true, consumed: true, originalInputsRetained: true };
+    }
+    let questionResult;
+    if (questionContinuation) {
+      if (realModel) throw Error('Question continuation requires the deterministic fixture');
+      const submitted = await submit(questionMarker);
+      await wait(submitted.sessionId);
+      const base = `/api/v1/sessions/${submitted.sessionId}`;
+      const questions = (await request('GET', `${base}/questions`)).questions;
+      if (questions.length !== 1) throw Error('Expected one durable question');
+      const answer = await request(
+        'POST',
+        `${base}/questions/${encodeURIComponent(questions[0].questionId)}/answers`,
+        {
+          answer: '继续',
+          followUp: true
+        }
+      );
+      if (!answer.followUpInputId) {
+        const events = (
+          await pool.query(
+            "SELECT type, payload FROM session_events WHERE session_id=$1 AND type='question.follow_up_refused' ORDER BY seq",
+            [submitted.sessionId]
+          )
+        ).rows;
+        throw Error('Answer did not submit continuation: ' + JSON.stringify({ answer, events }));
+      }
+      await wait(submitted.sessionId);
+      const runs = (
+        await pool.query(
+          'SELECT status, input, binding FROM agent_runs WHERE session_id=$1 ORDER BY created_at',
+          [submitted.sessionId]
+        )
+      ).rows;
+      if (runs.length !== 2 || runs.some((run) => run.status !== 'succeeded'))
+        throw Error('Question continuation did not finish both runs');
+      const original = runs[0].binding;
+      const continued = runs[1].binding;
+      if (
+        runs[1].input.principal.source !== 'automation' ||
+        JSON.stringify(runs[1].input.principal) !== JSON.stringify(continued.principal) ||
+        original.bindingId === continued.bindingId ||
+        JSON.stringify(original.model) !== JSON.stringify(continued.model)
+      )
+        throw Error('Continuation principal or sealed model binding was not retained correctly');
+      questionResult = {
+        sessionId: submitted.sessionId,
+        runStatuses: runs.map((run) => run.status),
+        principalResealed: true,
+        modelPinned: true
+      };
+    }
     for (const command of cancelDuringTest
       ? ['agent-creator']
       : realModel
@@ -723,6 +840,60 @@ try {
         }
         if (!heldTest || current?.state !== 'testing')
           throw Error('Did not reach a live candidate test');
+        if (pauseDuringTest) {
+          const view = await request('GET', `/api/v1/sessions/${submitted.sessionId}`);
+          await request('POST', `/api/v1/sessions/${submitted.sessionId}/controls`, {
+            action: 'stop',
+            controlToken: `creator-pause-${schema}`,
+            expectedControlRevision: view.session.controlRevision
+          });
+          let stopped, session, runs;
+          for (let attempt = 0; attempt < 200; attempt++) {
+            stopped = (
+              await pool.query('SELECT body FROM session_creations WHERE id=$1', [current.id])
+            ).rows[0].body;
+            session = (
+              await pool.query('SELECT dispatch_paused FROM sessions WHERE id=$1', [
+                submitted.sessionId
+              ])
+            ).rows[0];
+            runs = (
+              await pool.query('SELECT status FROM agent_runs WHERE session_id=$1', [
+                submitted.sessionId
+              ])
+            ).rows;
+            if (
+              stopped.state === 'test_interrupted' &&
+              runs.every((run) => run.status === 'canceled')
+            )
+              break;
+            await new Promise((done) => setTimeout(done, 100));
+          }
+          if (
+            !abortedTest ||
+            !session.dispatch_paused ||
+            stopped.state !== 'test_interrupted' ||
+            !runs.length ||
+            !runs.every((run) => run.status === 'canceled') ||
+            stopped.activeStep ||
+            stopped.artifacts.some((artifact) => artifact.publication) ||
+            JSON.stringify(stopped.artifacts.map((artifact) => artifact.draft.entityId)) !==
+              JSON.stringify(current.artifacts.map((artifact) => artifact.entityId))
+          )
+            throw Error('Session pause did not interrupt testing and preserve exact drafts');
+          scenarios.push({
+            command,
+            sessionId: submitted.sessionId,
+            jobId: current.id,
+            state: stopped.state,
+            paused: session.dispatch_paused,
+            runStatuses: runs.map((run) => run.status),
+            abortedUpstream: abortedTest,
+            preservedDrafts: stopped.artifacts.map((artifact) => artifact.draft.entityId),
+            publications: 0
+          });
+          continue;
+        }
         const requested = (await request('POST', `${base}/${current.id}/cancel`, { text: '取消' }))
           .creation;
         if (!['cancelling', 'cancelled'].includes(requested.state))
@@ -1134,7 +1305,7 @@ try {
     }
     let teamBoundary;
     const completed = scenarios.findLast((entry) => entry.artifacts?.length);
-    if (privateChecks && completed && !schedules) {
+    if (privateChecks && completed && !schedules && !process.argv.includes('--personal-only')) {
       const asPeer = async (url, payload, contextId) => {
         const response = await app.inject({
           method: 'POST',
@@ -1284,6 +1455,8 @@ try {
       };
     }
     const report = {
+      ...(automaticContextResult ? { automaticContext: automaticContextResult } : {}),
+      ...(questionResult ? { questionContinuation: questionResult } : {}),
       ...(scheduleResult ? { scheduleResult } : {}),
       ...(optimizationResults ? { optimizationResults } : {}),
       verified: !keep && !optimizerBrowser,
@@ -1292,8 +1465,10 @@ try {
       model: realModel ?? 'deterministic-protocol-fixture',
       splitPublication,
       cancelDuringTest,
+      pauseDuringTest,
       resumeAfterCancel,
       privateChecks,
+      teamBoundaryRequested: !process.argv.includes('--personal-only'),
       ...(teamBoundary ? { teamBoundary } : {}),
       scenarios,
       modelRequests: calls
@@ -1313,11 +1488,13 @@ try {
                   ? '.local/conversational-creators-real-model.json'
                   : keep
                     ? '.local/conversational-creators-browser.json'
-                    : cancelDuringTest
-                      ? '.local/conversational-creators-cancellation.json'
-                      : splitPublication
-                        ? '.local/conversational-creators-split-publication.json'
-                        : '.local/conversational-creators-acceptance.json',
+                    : pauseDuringTest
+                      ? '.local/conversational-creators-pause.json'
+                      : cancelDuringTest
+                        ? '.local/conversational-creators-cancellation.json'
+                        : splitPublication
+                          ? '.local/conversational-creators-split-publication.json'
+                          : '.local/conversational-creators-acceptance.json',
       JSON.stringify(report, null, 2)
     );
     console.log(JSON.stringify(report));

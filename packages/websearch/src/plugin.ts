@@ -15,6 +15,19 @@ export class WebSearchHost extends Service {
 export function createWebSearchPlugin(options: WebSearchOptions): Plugin.Object {
   return {
     name: 'keeco-websearch',
+    session: {
+      capabilities: ["web.search","web.fetch"],
+      plugin: {
+        name: 'websearch-session',
+        inject: ['sessionCapabilities'],
+        apply(ctx) {
+          const host = ctx.get('sessionCapabilities') as {
+            register(context: import('@keeco/cordis').Context, capabilities: readonly string[]): void;
+          };
+          host.register(ctx, ["web.search","web.fetch"]);
+        }
+      }
+    },
     apply(ctx) {
       const host = new WebSearchHost(ctx, options);
       ctx.effect(() => {

@@ -14,6 +14,7 @@ import type {
   RouteRecord
 } from './types.js';
 import { CatalogError } from './types.js';
+import { modelPricingView } from './pricing-view.js';
 import type { ListPage, ModelCatalogStore, RoutePatch } from './port.js';
 
 /** List scoping: platform rows are admin-managed, own rows are the self/MaaS scope. */
@@ -697,6 +698,7 @@ export class ModelCatalogService {
       maxOutputTokens: model.maxOutputTokens,
       modelSource: model.modelSource,
       pricing: model.pricing,
+      ...modelPricingView(model.pricing),
       status: model.status,
       createdAt: model.createdAt.toISOString(),
       updatedAt: model.updatedAt.toISOString()

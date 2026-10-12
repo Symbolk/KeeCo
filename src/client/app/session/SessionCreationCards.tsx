@@ -10,6 +10,7 @@ const labels: Record<string, string> = {
   draft: '草稿已保存',
   testing: '正在测试',
   test_failed: '需要修复测试',
+  test_interrupted: '测试已中断',
   tested: '测试已通过',
   awaiting_confirmation: '等待你确认发布',
   publishing: '正在发布',
@@ -227,6 +228,16 @@ export function SessionCreationCards({
                     ))}
                   </div>
                 </details>
+                {artifact.testProgress ? (
+                  <p className="sess-creation-test-detail" aria-label={`${artifact.name} 测试进度`}>
+                    已完成 {artifact.testProgress.completed}/{artifact.testProgress.total}{' '}
+                    个测试样例
+                    {creation.state === 'testing' && artifact.testProgress.phase !== 'completed'
+                      ? ` · 正在${artifact.testProgress.phase === 'evaluating' ? '评估' : '执行'}第 ${artifact.testProgress.exampleIndex + 1} 个`
+                      : null}
+                    {artifact.testProgress.detail ? ` · ${artifact.testProgress.detail}` : null}
+                  </p>
+                ) : null}
                 {artifact.publication?.activated && onUse ? (
                   <button
                     className="sess-creation-use"

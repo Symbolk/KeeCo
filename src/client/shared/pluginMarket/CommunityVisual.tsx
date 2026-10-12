@@ -1,49 +1,17 @@
 import { Plug } from 'lucide-react';
-import {
-  ProductDetail,
-  type ProductCardProps,
-  type ProductDetailProps,
-  type ProductListProps
-} from '@linkeedeck/plugin-ui';
+import type { ProductCardProps, ProductDetailProps, ProductListProps } from '@linkeedeck/plugin-ui';
 import { CatalogItem } from '../ui/CatalogItem';
 import './plugin-ui.css';
+import { sessionAvailabilityLabel } from './sessionAvailability';
+import { PluginProductDetail } from './PluginProductDetail';
 
-const statusLabels: Record<string, string> = {
-  active: '已启用',
-  activating: '启用中',
-  available: '可用',
-  bound: '已连接',
-  degraded: '状态异常',
-  disabled: '已停用',
-  failed: '失败',
-  healthy: '健康',
-  installed: '已安装',
-  installing: '安装中',
-  pending: '等待中',
-  released: '已释放',
-  releasing: '释放中',
-  unavailable: '不可用',
-  unhealthy: '不健康',
-  unknown: '待确认'
-};
+import { pluginStatusLabels as statusLabels } from './statusLabels';
 
-export function CommunityProductDetail({ document, ...props }: ProductDetailProps) {
+export function CommunityProductDetail({ viewport = 'desktop', ...props }: ProductDetailProps) {
   return (
-    <ProductDetail
-      {...props}
-      document={{
-        ...document,
-        context: {
-          ...document.context,
-          installation: document.context.installation
-            ? (statusLabels[document.context.installation] ?? document.context.installation)
-            : undefined,
-          health: document.context.health
-            ? (statusLabels[document.context.health] ?? document.context.health)
-            : undefined
-        }
-      }}
-    />
+    <div className="plugin-product-detail" data-viewport={viewport}>
+      <PluginProductDetail {...props} />
+    </div>
   );
 }
 
@@ -70,11 +38,12 @@ export function CommunityProductCard({
         source: sourceLabels[product.distributionSource],
         tags: product.sceneTags,
         status:
-          product.distributionSource === 'bundled'
+          sessionAvailabilityLabel(document) ??
+          (product.distributionSource === 'bundled'
             ? document.context.health === 'available'
               ? '已装载'
               : '未装载'
-            : undefined,
+            : statusLabels[document.context.installation ?? '']),
         meta: [
           product.publisher,
           document.release && !document.release.catalogOnly ? `v${document.release.version}` : ''

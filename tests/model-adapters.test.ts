@@ -121,6 +121,46 @@ const ANTHROPIC_BODY = {
   usage: { input_tokens: 8, output_tokens: 3 }
 };
 
+it('uses catalog-advertised Anthropic capacity without requiring a models endpoint', async () => {
+  const mock = await mockServer((_request, response) => respondJson(response, ANTHROPIC_BODY), {});
+  const adapter = createProviderModelClient({
+    protocol: 'anthropic.messages',
+    baseUrl: mock.baseUrl,
+    model: 'catalog-model',
+    apiKey: 'fixture-key',
+    modelOutputCapacity: 64000
+  });
+  await adapter.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] });
+  expect(mock.modelRequests).toHaveLength(0);
+  expect(mock.requests[0]?.body?.['max_tokens']).toBe(64000);
+  await adapter.generate({
+    transcript: [{ role: 'user', content: 'hello' }],
+    tools: [],
+    callBudget: {
+      maxOutputTokens: 1000,
+      maxInputTokens: 1000,
+      inputAccounting: 'capacity-reservation'
+    }
+  });
+  expect(mock.requests[1]?.body?.['max_tokens']).toBe(1000);
+});
+
+it('does not invent output capacity for invalid catalog metadata', async () => {
+  const mock = await mockServer((_request, response) => respondJson(response, ANTHROPIC_BODY));
+  const adapter = createProviderModelClient({
+    protocol: 'anthropic.messages',
+    baseUrl: mock.baseUrl,
+    model: 'invalid-capacity',
+    apiKey: 'fixture-key',
+    modelOutputCapacity: 0
+  });
+  await expect(
+    adapter.generate({ transcript: [{ role: 'user', content: 'hello' }], tools: [] })
+  ).rejects.toThrow('invalid output capacity');
+  expect(mock.requests).toHaveLength(0);
+  expect(mock.modelRequests).toHaveLength(0);
+});
+
 const V1_TRANSCRIPT: DriverTranscriptEntry[] = [
   { role: 'user', content: 'use the tool' },
   { role: 'assistant', content: '', toolName: 'test.echo' },
@@ -529,6 +569,42 @@ describe('gemini generateContent adapter', () => {
 });
 
 describe('provider failure behavior', () => {
+  it.each([
+    { code: 'context_length_exceeded', message: 'private prompt sk-private' },
+    {
+      code: 'InvalidParameter',
+      message:
+        'Input length 1056215 exceeds the maximum length 1048566. Request id: private-request'
+    },
+    {
+      code: 'InvalidParameter',
+      message:
+        'Input exceeds the context limit (1048568 tokens). Please shorten the input. Request id: private-request'
+    }
+  ])('reports context overflow safely without retrying the same input', async (errorBody) => {
+    const mock = await mockServer((_request, response) =>
+      respondJson(response, { error: errorBody }, 400)
+    );
+    const adapter = new OpenAIChatModelAdapter({
+      baseUrl: mock.baseUrl,
+      model: 'm',
+      apiKey: 'sk-private'
+    });
+    await adapter.generate({ transcript: [{ role: 'user', content: 'x' }], tools: [] }).then(
+      () => {
+        throw new Error('expected failure');
+      },
+      (error: unknown) => {
+        expectPublicFailure(error, 'provider_context_exceeded', [
+          'private-request',
+          'sk-private',
+          'private prompt'
+        ]);
+        expect((error as Error).message).toContain('上下文容量');
+      }
+    );
+    expect(mock.requests).toHaveLength(1);
+  });
   it('reports an explicit invalid subscription without copying upstream account details or retrying', async () => {
     const mock = await mockServer((_request, response) =>
       respondJson(

@@ -77,16 +77,23 @@ export class ResearchTools {
           workspaceId: this.options.workspaceId,
           subject: { kind: 'user', id: actor.userId }
         },
-        { url, maxBytes: 180000 },
+        // Raw HTML includes navigation, styles and application data. Bound
+        // transport separately from the extracted evidence sent to the model.
+        { url, maxBytes: 2 * 1024 * 1024 },
         signal,
         { authorizeUrl }
       );
       const result = response.result;
       const textual = /text\/|json|xml/i.test(result.contentType);
+      const successful = result.statusCode >= 200 && result.statusCode < 300;
+      const hasText = textual && result.body.trim().length > 0;
+      const body = textual ? result.body.slice(0, 80_000) : '';
+      const truncated = result.truncated || (textual && result.body.length > body.length);
       return {
         ...result,
-        ok: result.statusCode >= 200 && result.statusCode < 300 && textual,
-        body: textual ? result.body : '',
+        ok: successful && hasText,
+        body,
+        truncated,
         metadata: result.metadata
           ? {
               ...result.metadata,
@@ -96,16 +103,24 @@ export class ResearchTools {
             }
           : null,
         retrievedAt: new Date().toISOString(),
-        coverage: textual
-          ? result.truncated
-            ? 'partial'
-            : 'retrieved_text'
-          : 'unsupported_format',
-        limitation: textual
-          ? result.truncated
-            ? '正文已截断，不能声称已阅读全文'
-            : ''
-          : '此格式尚不能提取正文，请提供可读 HTML 或正文；未完成全文阅读。'
+        coverage: !successful
+          ? 'http_error'
+          : !textual
+            ? 'unsupported_format'
+            : !hasText
+              ? 'empty_body'
+              : truncated
+                ? 'partial'
+                : 'retrieved_text',
+        limitation: !successful
+          ? `网页返回 HTTP ${result.statusCode}，未完成正文读取。`
+          : !textual
+            ? '此格式尚不能提取正文，请提供可读 HTML 或正文；未完成全文阅读。'
+            : !hasText
+              ? '网页请求成功，但返回的正文为空，不能据此生成内容结论。'
+              : truncated
+                ? '正文已截断，不能声称已阅读全文'
+                : ''
       };
     }
     const report = researchReportSchema.parse(input);
@@ -139,6 +154,7 @@ export class ResearchTools {
       saved: true,
       replayed,
       artifactId: record.id,
+      name: record.name,
       digest: record.digest,
       previewUrl: `/api/v1/reports/${record.id}/preview`,
       downloadUrl: `/api/v1/reports/${record.id}/download`,

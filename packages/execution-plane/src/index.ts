@@ -64,6 +64,7 @@ export * from './session-artifacts.js';
 export * from './session-scheduler.js';
 export * from './session-resource-authority.js';
 export * from './session-run-port.js';
+export * from './session-auto-compaction.js';
 
 // Unified DSH harness bridges (C04-C10): governed LLM adapter, native tool
 // definitions, trusted invocation binding, prompt contributors, agent loop.

@@ -58,6 +58,78 @@ function ComposerHarness({
 describe('AgentInputComposer', () => {
   afterEach(cleanup);
 
+  it('restores a pasted leading agent mention with spaces as a real selection before sending', async () => {
+    const submitted = vi.fn();
+    const name = 'Agent 行业发展报告';
+    function Harness() {
+      const [value, setValue] = useState(`@${name} 请生成 HTML`);
+      const [participants, setParticipants] = useState<AgentInputComposerParticipant[]>([]);
+      return (
+        <AntdApp>
+          <AgentInputComposer
+            value={value}
+            onValueChange={setValue}
+            agents={[{ id: 'report-agent', name }]}
+            selectedParticipants={participants}
+            onSelectedParticipantsChange={setParticipants}
+            onSubmit={() => submitted(participants)}
+          />
+        </AntdApp>
+      );
+    }
+    render(<Harness />);
+    await waitFor(() =>
+      expect(document.querySelector('.agent-composer__tag-mirror mark')?.textContent).toBe(
+        `@${name}`
+      )
+    );
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    expect(submitted).toHaveBeenCalledWith([expect.objectContaining({ id: 'report-agent', name })]);
+  });
+
+  it('does not guess between duplicate agent names or send to the default assistant', () => {
+    const submitted = vi.fn();
+    const selection = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="@报告助手 研究 openJiuwen"
+          onValueChange={vi.fn()}
+          agents={[
+            { id: 'first', name: '报告助手' },
+            { id: 'second', name: '报告助手' }
+          ]}
+          onSelectedParticipantsChange={selection}
+          onSubmit={submitted}
+        />
+      </AntdApp>
+    );
+    expect(screen.getByRole('alert').textContent).toContain('同名智能体');
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+    expect(submitted).not.toHaveBeenCalled();
+    expect(selection).not.toHaveBeenCalled();
+  });
+
+  it('waits for the agent catalog before sending a restored leading mention', () => {
+    const submitted = vi.fn();
+    render(
+      <AntdApp>
+        <AgentInputComposer
+          value="@报告助手 分析"
+          onValueChange={vi.fn()}
+          agentsLoading
+          onSelectedParticipantsChange={vi.fn()}
+          onSubmit={submitted}
+        />
+      </AntdApp>
+    );
+    fireEvent.click(screen.getByRole('button', { name: '发送消息' }));
+    fireEvent.keyDown(screen.getByRole('textbox', { name: '消息输入' }), { key: 'Enter' });
+    expect(submitted).not.toHaveBeenCalled();
+    expect(screen.getByRole('status').textContent).toContain('正在加载智能体');
+  });
+
   it.each(['iPhone', 'Android'])('portals mobile menus outside clipping cards on %s', (device) => {
     const userAgent = vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(device);
     try {

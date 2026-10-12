@@ -27,6 +27,8 @@ export interface ToolCapability {
   /** Optional metadata offered to the model so it can call the tool correctly. */
   readonly description?: string;
   readonly inputSchema?: Record<string, unknown>;
+  /** Trusted host execution budget; never accepted from model arguments. */
+  readonly executionTimeoutMs?: number;
   run(input: Record<string, unknown>): Promise<Record<string, unknown>>;
 }
 

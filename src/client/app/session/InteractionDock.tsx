@@ -44,7 +44,14 @@ function useOnce() {
     } catch (error) {
       setErrors((current) => ({
         ...current,
-        [key]: error instanceof Error ? error.message : fallback
+        [key]:
+          error instanceof Error
+            ? error.message === 'stale'
+              ? '这项确认已失效，任务可能已经结束。请刷新会话后继续。'
+              : error.message === 'conflict'
+                ? '这项确认的状态已变更，请刷新后查看最新结果。'
+                : error.message
+            : fallback
       }));
     } finally {
       inFlight.current.delete(key);

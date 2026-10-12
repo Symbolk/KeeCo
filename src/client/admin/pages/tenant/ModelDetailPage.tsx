@@ -937,8 +937,8 @@ function resolvePriceTiers(record: CatalogView): ModelPriceTier[] {
         record.explicitCacheReadPricePer1k ?? record.explicitCacheReadPriceCentsPer1k / 100,
       cacheCreationPricePer1k:
         record.cacheCreationPricePer1k ?? record.explicitCacheCreate5mPriceCentsPer1k / 100,
-      reasoningOutputPricePer1k: record.reasoningOutputPricePer1k ?? 0,
-      imageOutputPricePer1k: record.imageOutputPricePer1k ?? 0,
+      reasoningOutputPricePer1k: record.reasoningOutputPricePer1k,
+      imageOutputPricePer1k: record.imageOutputPricePer1k,
       inputPriceCentsPer1k: record.inputPriceCentsPer1k,
       outputPriceCentsPer1k: record.outputPriceCentsPer1k,
       implicitCacheHitPriceCentsPer1k: record.implicitCacheHitPriceCentsPer1k,
@@ -963,7 +963,7 @@ function formatTierPrice(
 ) {
   const minorPer1k =
     per1k === undefined || per1k === null
-      ? Number(legacyMinorPer1k ?? 0) || 0
+      ? legacyMinorPer1k
       : Number(per1k) * 100;
   return formatModelTokenPrice(minorPer1k, currency, unit);
 }

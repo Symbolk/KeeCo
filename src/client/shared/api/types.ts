@@ -2050,6 +2050,7 @@ export interface DiscoveredProviderModel {
   displayName?: string;
   ownedBy?: string;
   contextLength?: number;
+  maxOutputTokens?: number;
   createdAt?: string;
 }
 
@@ -4885,6 +4886,15 @@ export interface ExecutionPluginAbilityView {
 }
 
 export interface ExecutionPluginCatalogItemView {
+  composition?: {
+    entryId: string;
+    name: string;
+    inject: readonly string[];
+    provide: readonly string[];
+    configurable: boolean;
+    config?: unknown;
+  };
+  selection?: import('@keeco/contracts').SessionPluginSelection;
   installationControlVersion?: number;
   configurationScope?: 'tenant';
   cordisIdentity?: string;

@@ -39,6 +39,19 @@ test('DTD and entity XML is rejected', () => {
   expect((error as OfficeError).code).toBe('packageRejected');
 });
 
+test('XML header inspection preserves multibyte characters at its byte boundary', () => {
+  for (const character of ['é', '中', '😀']) {
+    for (let partial = 1; partial < utf8Encode(character).length; partial += 1) {
+      const text = 'a'.repeat(400 - 3 - partial) + character + '尾';
+      const root = parseXml(utf8Encode(`<a>${text}</a>`));
+      expect(root.children[0]).toMatchObject({ kind: 'text', text });
+    }
+  }
+  const malformed = utf8Encode(`<a>${'a'.repeat(396)}中</a>`);
+  malformed[400] = 255;
+  expect(() => parseXml(malformed)).toThrow();
+});
+
 test('duplicate part names are rejected', () => {
   const zip = zipFromParts({ 'ppt/a.xml': utf8Encode('<a/>'), 'ppt/b.xml': utf8Encode('<b/>') });
   const parsed = parseZip(zip);

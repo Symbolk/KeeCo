@@ -33,6 +33,9 @@ run('Feishu authorization bound to a browser and original subject', () => {
         displayName: 'OAuth',
         password: 'Isolated-OAuth-123'
       });
+      await pool.query('UPDATE identity_users SET password_change_required=true WHERE id=$1', [
+        user.id
+      ]);
       const hostId = newEntityId();
       await pool.query(
         "INSERT INTO platform_login_hosts(id,hostname,feishu_enabled) VALUES ($1,'login.example.test',true)",
@@ -116,7 +119,16 @@ run('Feishu authorization bound to a browser and original subject', () => {
       expect(sessionCookie).toContain('Secure');
       expect(sessionCookie).toContain('Max-Age=120');
       const token = sessionCookie.split(';')[0]!.slice(cookieName.length + 1);
-      expect((await identity.resolveSession(token))?.user.id).toBe(user.id);
+      const principal = await identity.resolveSession(token);
+      expect(principal?.user.id).toBe(user.id);
+      expect(principal?.user.passwordChangeRequired).toBe(false);
+      expect(
+        (
+          await pool.query('SELECT password_change_required FROM identity_users WHERE id=$1', [
+            user.id
+          ])
+        ).rows[0].password_change_required
+      ).toBe(false);
       expect((await callback(first)).statusCode).toBe(400);
       expect(network).toBe(2);
       const changed = await start();

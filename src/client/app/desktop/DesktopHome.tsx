@@ -1,10 +1,9 @@
+import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
+import type { SessionPluginSelection } from '@keeco/contracts';
 import {
   type ModelParameterValue,
-  type PluginCombinationView,
   type RuntimeModeView
 } from '@tlaic/shared/api';
-import { apiGet } from '@tlaic/shared/api/client';
-import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api/types';
 import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
 import { useAgentCatalog, useRuntimeModes, useSelfExecutionModels } from '@tlaic/shared/hooks';
 import { useQuery } from '@tanstack/react-query';
@@ -19,7 +18,6 @@ import {
   ChevronRight,
   Heart,
   MessageSquare,
-  Plug,
   Search,
   Settings2,
   type LucideIcon
@@ -34,7 +32,6 @@ import { ApplicationGlyph as SharedApplicationGlyph } from '../../shared/ui/Appl
 import { useCollaborationDefaults } from '../pages/collaborationDefaults';
 import type { ComposerLaunchOptions } from '../pages/composerLaunchOptions';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
-import { PluginCombinationModal } from '../pages/PluginCombinationModal';
 import { submitSessionOneShot } from '../session/handoff';
 import { listSessions } from '../session/sessionApi';
 import SubmissionRecovery from '../session/SubmissionRecovery';
@@ -104,15 +101,8 @@ export default function DesktopHome({
   const [runtimeMode, setRuntimeMode] = useState<RuntimeModeView>();
   const [knowledgeIds, setKnowledgeIds] = useState<string[]>([]);
   const [knowledgeOpen, setKnowledgeOpen] = useState(false);
-  const [pluginsOpen, setPluginsOpen] = useState(false);
-  const [pluginSelection, setPluginSelection] = useState<PluginCombinationView>();
-  const pluginCombination = pluginSelection ?? {
-    // Legacy collaboration defaults contain catalog IDs, not installed
-    // capabilities. Direct sessions discover their tools through the runtime.
-    collaborationPluginIds: [],
-    agentOverrides: []
-  };
-  const [capabilityMode, setCapabilityMode] = useState<'auto' | 'manual'>('auto');
+  const [selectedPlugins, setSelectedPlugins] = useState<SessionPluginSelection[]>([]);
+  const sessionPlugins = useSessionPlugins(selectedPlugins, setSelectedPlugins);
   const navigate = useNavigate();
   const [now, setNow] = useState(() => new Date());
   const [prompt, setPrompt] = useState('');
@@ -215,34 +205,12 @@ export default function DesktopHome({
       return;
     }
     if (sendingRef.current) return;
-    if (participants.length && pluginCombination.agentOverrides.length) {
-      // Structural, not pending work: an installed agent's publication owns
-      // its plugin set, so per-agent plugin overrides cannot apply — the
-      // server refuses them for agent-bound runs by design. Session-level
-      // plugins still ride the mainline. Never silently dropped.
-      setSendError(
-        '所选智能体的插件集由其发布自带，暂不支持逐智能体插件调整；会话级插件仍会生效。草稿和选项会保留。'
-      );
-      return;
-    }
+    if (sessionPlugins.drift) { setSendError('所选插件已不可用，请检查配置或移除。'); return; }
     sendingRef.current = true;
     setSending(true);
     setSendError(undefined);
     try {
-      const selected = participants.length ? pluginCombination.collaborationPluginIds : [];
-      const catalog = selected.length
-        ? await apiGet<{ items: ExecutionPluginCatalogItemView[] }>('/api/v1/session-plugins')
-        : { items: [] };
-      const plugins = selected.map((id) => {
-        const item = catalog.items.find((entry) => entry.id === id);
-        if (!item?.selectable || !item.installationHandle || !item.installationControlVersion)
-          throw new Error(`${item?.name ?? '所选插件'}当前不可用，请检查是否已启用。`);
-        return {
-          installationId: item.installationHandle,
-          controlVersion: item.installationControlVersion,
-          operations: item.abilities.map((ability) => ability.id)
-        };
-      });
+      const plugins = sessionPlugins.current;
       const selectedModel = models.data?.find(
         (model) => (model.modelCatalogId || model.modelId) === modelId
       );
@@ -256,7 +224,10 @@ export default function DesktopHome({
       // Automatic selection leaves provider-specific parameters to the server.
       const handoff = await submitSessionOneShot(trimmed, {
         ...(user?.id ? { userId: user.id } : {}),
-        ...(modelId !== 'auto' ? { modelId } : {}),
+        // A single installed agent owns its published model selection, just
+        // as it does in SessionComposerAdapter. Defaults apply to the main
+        // assistant only (including the coordinator for several agents).
+        ...(participants.length !== 1 && modelId !== 'auto' ? { modelId } : {}),
         files: files.map((item) => item.file),
         plugins,
         // G1: one agent = the direct mainline binding; several = one
@@ -291,7 +262,7 @@ export default function DesktopHome({
       setPrompt((current) => (current.trim() === trimmed ? '' : current));
       const sent = new Set(files.map((item) => item.file));
       setFiles((current) => current.filter((item) => !sent.has(item.file)));
-      setPluginSelection(undefined);
+      setSelectedPlugins([]);
       setParticipants([]);
       setKnowledgeIds([]);
       setRuntimeMode(undefined);
@@ -490,17 +461,6 @@ export default function DesktopHome({
           ) : undefined
         }
         extensionActions={[
-          ...(mobile
-            ? [
-                {
-                  id: 'plugins',
-                  label: '工具',
-                  description: '选择本次会话使用的插件',
-                  icon: Plug,
-                  onSelect: () => (signedIn ? setPluginsOpen(true) : requestLogin('manual'))
-                }
-              ]
-            : []),
           {
             id: 'knowledge',
             label: '知识库',
@@ -509,16 +469,8 @@ export default function DesktopHome({
             onSelect: () => (signedIn ? setKnowledgeOpen(true) : requestLogin('manual'))
           }
         ]}
-        pluginControl={
-          mobile
-            ? undefined
-            : {
-                count: pluginCombination.collaborationPluginIds.length,
-                label: capabilityMode === 'auto' ? '按需调用' : '插件',
-                detail: '选择本次会话使用的插件',
-                onOpen: () => (signedIn ? setPluginsOpen(true) : requestLogin('manual'))
-              }
-        }
+
+        pluginControl={sessionPlugins.control}
         agentsLoading={agents.isLoading}
         agents={agentItems}
         selectedParticipants={participants}
@@ -541,19 +493,6 @@ export default function DesktopHome({
         submitPending={sending}
         submitDisabled={!prompt.trim() || sending}
       />
-      {pluginsOpen && (
-        <PluginCombinationModal
-          title="本次会话的插件"
-          open
-          directCollaboration={!participants.length}
-          capabilityMode={capabilityMode}
-          onCapabilityModeChange={setCapabilityMode}
-          combination={pluginCombination}
-          agents={participants.map(({ id, name }) => ({ id, name }))}
-          onChange={setPluginSelection}
-          onClose={() => setPluginsOpen(false)}
-        />
-      )}
       {signedIn ? (
         <Link className="personal-companion-invite" to="/session/heart-to-heart">
           <span className="personal-companion-invite-icon"><Heart size={21} aria-hidden /></span>

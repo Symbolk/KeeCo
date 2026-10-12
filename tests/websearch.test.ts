@@ -17,6 +17,7 @@ import {
   type WebSearchActor,
   type WebSearchOptions
 } from '@keeco/websearch';
+import { cleanBody } from '../packages/websearch/src/security.js';
 import { fixture, eventually } from './fixtures/websearch/server.js';
 const actor: WebSearchActor = {
   tenantId: 'tenant-a',
@@ -84,6 +85,21 @@ async function ready(overrides: Partial<WebSearchOptions> = {}) {
 }
 
 describe('P21b native service and original contracts', () => {
+  it('extracts release evidence beyond large page chrome and retains server-rendered dates', async () => {
+    const net = await fixture((_request, response) => {
+      response.setHeader('content-type', 'text/html');
+      response.end(
+        `<html><head><script>${'x'.repeat(200_000)}</script></head><body><header>Global navigation</header><main><nav>Repository navigation</nav><article><h2>v1.2.3</h2><relative-time datetime="2026-10-12T06:00:00Z"></relative-time><p>Fix execution recovery</p></article></main><footer>Sign in</footer></body></html>`
+      );
+      return true;
+    });
+    cleanup.push(() => net.close());
+    const { service } = stack(net.origin);
+    await service.putACL(actor, { internalWhitelist: ['fixture.test'] });
+    const { result } = await service.fetch(actor, { url: net.origin, maxBytes: 2 * 1024 * 1024 });
+    expect(result.truncated).toBe(false);
+    expect(result.body).toBe('v1.2.3 2026-10-12T06:00:00Z Fix execution recovery');
+  });
   it('uses actual DDG and Serp provider responses; protects scoped credential, output and audit', async () => {
     const { service, store, net, audit, usage, rateCalls } = await ready();
     const search = await service.search(actor, { query: 'hello' });
@@ -507,7 +523,8 @@ describe('P21b DNS/connect, redirect and resource boundaries', () => {
   it('enforces deadline and pre-aborted cancellation with no leaked sockets', async () => {
     const { net, service } = await ready({ timeoutMs: 80 });
     await expect(service.fetch(actor, { url: `${net.origin}/hang` })).rejects.toMatchObject({
-      code: 'deadline_exceeded'
+      code: 'deadline_exceeded',
+      message: expect.stringContaining('搜索服务或目标网页未在执行时限内完成响应')
     });
     await expect(
       service.fetch(actor, { url: net.origin }, AbortSignal.abort())
@@ -1271,4 +1288,14 @@ describe('Bing RSS provider', () => {
     expect(net.seen[0]?.path).toContain('q=test+query');
     expect(usage).toHaveLength(1);
   });
+});
+
+it('retains article header evidence and content after self-closing SVG icons', () => {
+  const result = cleanBody(
+    '<main><svg/><article><header><h1>Release v2.0</h1><time datetime="2026-10-12"></time></header><p>Actual release body</p></article></main>',
+    'text/html'
+  );
+  expect(result.body).toContain('Release v2.0');
+  expect(result.body).toContain('2026-10-12');
+  expect(result.body).toContain('Actual release body');
 });

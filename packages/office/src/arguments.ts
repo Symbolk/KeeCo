@@ -135,6 +135,13 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
           : `office: ${typedOperation} arguments accept only these fields: ${allowed || '(none)'}. Remove other fields.`
       );
   }
+  if (
+    allowed.split(' ').includes('documentId') &&
+    (typeof parsed['documentId'] !== 'string' || parsed['documentId'].trim() === '')
+  )
+    throw new OfficeArgumentError(
+      `office: ${typedOperation} requires arguments.documentId from the document receipt or selection.`
+    );
   const args: OfficeArguments = {};
   // DisallowUnknownFields on the Arguments struct: every field must be one of
   // the declared controls even when the operation lists it.
@@ -218,6 +225,10 @@ export function parseInvocation(operation: string, body: string): ParsedInvocati
       'office: commands must be a JSON array of command objects. Pass the array directly to avoid double escaping; a legacy string must decode to a valid JSON array.'
     );
   if (rawCommands !== null) {
+    if (rawCommands.length < 1 || rawCommands.length > 100)
+      throw new OfficeArgumentError(
+        'office: commands must contain 1–100 edits. Split larger edits into batches and use the current authorized document revision.'
+      );
     for (const item of rawCommands) {
       if (!isPlainObject(item) || typeof item['type'] !== 'string') throw invalidRequest();
       commandTypes.add(item['type']);

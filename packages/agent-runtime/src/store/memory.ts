@@ -11,6 +11,7 @@ import {
   type RunWorkingSnapshot
 } from '../task-working-state.js';
 import { GRAPH_DRIVER_VERSION } from '../graph/driver-state.js';
+import { graphDeadlineAfterApproval } from '../graph/deadline.js';
 import { legacyToolEvidence } from '../tool-evidence.js';
 import { runHistorySource } from '../context-evidence.js';
 import type { ExecutionCommand, ExecutionReceipt } from '@keeco/contracts';
@@ -436,6 +437,21 @@ export class InMemoryRunStore implements RunStore {
         checkpoint: clone(checkpoint)
       };
       this.runs.set(run.id, run);
+      if (['succeeded', 'failed', 'canceled'].includes(run.status)) {
+        for (const waiting of this.calls.values()) {
+          if (waiting.runId === run.id && waiting.status === 'intended') {
+            waiting.status = 'canceled';
+            waiting.updatedAt = now;
+          }
+        }
+        for (const entry of this.outbox) {
+          if (entry.runId === run.id && !entry.claimed) {
+            entry.claimed = true;
+            entry.claimedBy = 'run-settled';
+            entry.claimedAt = now;
+          }
+        }
+      }
       if (checkpoint) this.checkpoints.set(checkpoint.id, checkpoint);
       for (const call of calls) {
         this.calls.set(call.id, call);
@@ -582,6 +598,9 @@ export class InMemoryRunStore implements RunStore {
       const call = this.calls.get(input.callId) ?? null;
       const result = decideCallApproval(run, call, input);
       if (result.outcome === 'decided' && call) {
+        call.deadlineAt = graphDeadlineAfterApproval(run!, call, input.now, [
+          ...this.calls.values()
+        ]);
         call.approval = clone(result.approval);
         call.updatedAt = input.now;
         this.emit(

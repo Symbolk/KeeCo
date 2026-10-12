@@ -1,3 +1,5 @@
+import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
+import type { SessionPluginSelection } from '@keeco/contracts';
 import { useRef, useState, type JSX } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, History, MessageSquare } from 'lucide-react';
@@ -80,6 +82,8 @@ export default function SessionAgentDebugConversation({
   const scope = `agent-debug:${agentId ?? 'unsaved'}:${generation}`;
   const session = useSessionView(sessionId, { scope, onCreated: setSessionId });
   const [value, setValue] = useState('');
+  const [plugins, setPlugins] = useState<SessionPluginSelection[]>([]);
+  const sessionPlugins = useSessionPlugins(plugins, setPlugins);
   const [preparing, setPreparing] = useState(false);
   const [error, setError] = useState<string>();
   const [bottomRequest, setBottomRequest] = useState(0);
@@ -138,6 +142,7 @@ export default function SessionAgentDebugConversation({
       const result = await session.submit({
         text,
         attachments: submitRefs,
+        plugins: sessionPlugins.current,
         agentDebug: intent.current.reference
       });
       if (!result.ok) {
@@ -314,6 +319,7 @@ export default function SessionAgentDebugConversation({
               <SessionComposerInput
                 value={value}
                 onValueChange={setValue}
+                pluginControl={sessionPlugins.control}
                 onSubmit={submit}
                 submitPending={busy}
                 placeholder="输入消息，调试当前草稿…"

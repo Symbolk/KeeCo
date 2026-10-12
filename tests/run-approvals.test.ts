@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import Fastify from 'fastify';
 import { Context } from '@keeco/cordis';
 import type { Pool } from 'pg';
@@ -552,6 +552,70 @@ for (const backend of ['memory', 'pg'] as const) {
         ).toBe(200);
         await service().drain();
         expect(effects).toBe(1);
+      } finally {
+        await app.close();
+      }
+    });
+
+    it('refreshes session activity after deciding a bridged approval at the HTTP edge', async () => {
+      const api = service();
+      const submitted = await api.submit(
+        { idempotencyKey: 'bridged-http-approval', prompt: 'plain answer' },
+        { principal }
+      );
+      if (submitted.outcome !== 'created') throw new Error('Missing run');
+      const app = Fastify();
+      const onApprovalDecided = vi.fn(async () => {});
+      const requestedAt = new Date().toISOString();
+      const expiresAt = new Date(Date.now() + 60_000).toISOString();
+      registerRunRoutes(app, {
+        service: api,
+        store,
+        scope: principal,
+        monitor: new MonitorService(new Context(), { capacity: 32 }),
+        kickExecution: vi.fn(),
+        principalOf: () => principal,
+        onApprovalDecided,
+        bridgedApprovals: {
+          listApprovals: async () => [
+            {
+              callId: 'bridge-call',
+              toolName: 'workspace.write',
+              argumentsDigest: 'b'.repeat(64),
+              argumentsJson: JSON.stringify({ path: 'notes.md' }),
+              status: 'pending',
+              requestedAt,
+              expiresAt,
+              decidedAt: null,
+              decidedBy: null
+            }
+          ],
+          decideApproval: async () => ({
+            outcome: 'decided',
+            record: {
+              callId: 'bridge-call',
+              toolName: 'workspace.write',
+              argumentsDigest: 'b'.repeat(64),
+              argumentsJson: JSON.stringify({ path: 'notes.md' }),
+              status: 'approved',
+              requestedAt,
+              expiresAt,
+              decidedAt: new Date().toISOString(),
+              decidedBy: 'owner'
+            }
+          })
+        }
+      });
+      try {
+        const response = await app.inject({
+          method: 'POST',
+          url: `/api/v1/runs/${submitted.run.id}/approvals/bridge-call`,
+          payload: { requestDigest: 'b'.repeat(64), decision: 'approved' }
+        });
+        expect(response.statusCode).toBe(200);
+        expect(onApprovalDecided).toHaveBeenCalledWith(
+          expect.objectContaining({ id: submitted.run.id })
+        );
       } finally {
         await app.close();
       }

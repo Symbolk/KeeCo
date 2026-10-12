@@ -1,3 +1,4 @@
+import { ConfigProvider } from 'antd';
 import { prepareWorkContextChange } from '../../shared/auth/workContextNavigation';
 /**
  * 统一 Session — SessionComposerAdapter 迁入 test (US10).
@@ -126,6 +127,7 @@ vi.mock('@tlaic/shared/ui', () => ({
     attachedTop,
     extensionActions,
     capabilities = [],
+    pluginControl,
     runtimeModes: runtimeModeControl,
     attachments,
     onFilesSelected,
@@ -139,6 +141,7 @@ vi.mock('@tlaic/shared/ui', () => ({
     leadingChrome?: import('react').ReactNode;
     attachedTop?: import('react').ReactNode;
     extensionActions?: readonly { id: string; label: string; onSelect: () => void }[];
+    pluginControl?: { onOpen?: () => void; panel?: import('react').ReactNode; count: number };
     capabilities?: readonly {
       id: string;
       label: string;
@@ -160,6 +163,9 @@ vi.mock('@tlaic/shared/ui', () => ({
     onSelectedParticipantsChange?: (agents: { id: string; name: string; kind: 'agent' }[]) => void;
   }) => (
     <>
+      {pluginControl?.panel}
+      <button onClick={pluginControl?.onOpen}>edit-plugins</button>
+      <output data-testid="plugin-count">{pluginControl?.count}</output>
       {leadingChrome}
       {attachedTop}
       <textarea
@@ -282,9 +288,9 @@ it('submits the catalog-selected agent and removes its binding after deselection
   }
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <MemoryRouter>
+      <ConfigProvider theme={{ token: { motion: false } }}><MemoryRouter>
         <Composer />
-      </MemoryRouter>
+      </MemoryRouter></ConfigProvider>
     </QueryClientProvider>
   );
   fireEvent.click(screen.getByRole('button', { name: '已发布智能体' }));
@@ -304,9 +310,9 @@ function renderComposer(session: UseSessionViewResult): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <ConfigProvider theme={{ token: { motion: false } }}><MemoryRouter>
         <SessionComposerAdapter scope="new" session={session} />
-      </MemoryRouter>
+      </MemoryRouter></ConfigProvider>
     </QueryClientProvider>
   );
   return client;
@@ -338,7 +344,7 @@ function renderWithProps(
   const scope = props.scope ?? 'new';
   const result = render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <ConfigProvider theme={{ token: { motion: false } }}><MemoryRouter>
         <SessionComposerAdapter
           showStart={props.showStart}
           scope={scope}
@@ -349,7 +355,7 @@ function renderWithProps(
           {...(props.commands ? { commands: props.commands } : {})}
           {...(props.prefill ? { prefill: props.prefill } : {})}
         />
-      </MemoryRouter>
+      </MemoryRouter></ConfigProvider>
     </QueryClientProvider>
   );
   return {
@@ -357,7 +363,7 @@ function renderWithProps(
     rerenderWith: (next: typeof props) => {
       void result.rerender(
         <QueryClientProvider client={client}>
-          <MemoryRouter>
+          <ConfigProvider theme={{ token: { motion: false } }}><MemoryRouter>
             <SessionComposerAdapter
               showStart={next.showStart}
               scope={next.scope ?? scope}
@@ -368,7 +374,7 @@ function renderWithProps(
               {...(next.commands ? { commands: next.commands } : {})}
               {...(next.prefill ? { prefill: next.prefill } : {})}
             />
-          </MemoryRouter>
+          </MemoryRouter></ConfigProvider>
         </QueryClientProvider>
       );
     }
@@ -562,6 +568,47 @@ function runtimeModeCatalog(items: unknown[]) {
 }
 
 describe('unified session composer', () => {
+  it('selects a Cordis plugin for default and published Agents through the same session grant', async () => {
+    command.mockReset().mockResolvedValue({ entries: [] });
+    get.mockResolvedValue({
+      items: [
+        {
+          id: 'office',
+          name: 'Office',
+          selectable: true,
+          selection: { cordis: { sourceNamespace: 'bundled', packageKey: 'office' }, operations: ['create', 'inspect'] },
+          abilities: [
+            { id: 'create', pendingTitle: '创建文档' },
+            { id: 'inspect', pendingTitle: '检查文档' }
+          ]
+        }
+      ]
+    });
+    const submit = okSubmit();
+    const view = renderWithProps(hookWith(submit), {});
+    fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
+    fireEvent.click(await screen.findByRole('button', { name: '加入组合 Office' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+    await waitFor(() => expect(command).toHaveBeenCalledWith('/api/v1/session-plugins/compose', expect.anything()));
+    await waitFor(() => expect(screen.getByTestId('plugin-count').textContent).toBe('1'));
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '创建 Word 文档' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() =>
+      expect(submit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          plugins: [{ cordis: { sourceNamespace: 'bundled', packageKey: 'office' }, operations: ['create', 'inspect'] }]
+        })
+      )
+    );
+    view.rerenderWith({ agentId: 'published-agent' });
+    fireEvent.change(screen.getByLabelText('message'), { target: { value: '使用已发布智能体' } });
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
+    expect(submit).toHaveBeenLastCalledWith(expect.objectContaining({ agentId: 'published-agent', plugins: [{ cordis: { sourceNamespace: 'bundled', packageKey: 'office' }, operations: ['create', 'inspect'] }] }));
+    fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
+    fireEvent.click(await screen.findByRole('button', { name: '移除 Office' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+  });
   it('sends once through the one-shot admission and clears only on acceptance', async () => {
     get.mockResolvedValue({ items: [] });
     const submit = vi.fn().mockResolvedValue({ ok: true, sessionId: 's1' });
@@ -614,6 +661,7 @@ describe('unified session composer', () => {
   });
 
   it('refreshes the mounted session catalog after shared plugin configuration invalidation', async () => {
+    command.mockReset().mockResolvedValue({ entries: [] });
     const plugin = {
       id: 'cordis-native-test',
       name: 'Text tools',
@@ -627,11 +675,14 @@ describe('unified session composer', () => {
     const client = renderComposer(hookWith(submit));
     // The catalog is fetched on demand: browsing `+` or `/` starts it.
     expect(get).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'browse-capabilities' }));
+    fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
     await waitFor(() => expect(get).toHaveBeenCalledTimes(1));
-    fireEvent.click(await screen.findByRole('option', { name: '转换为大写' }));
+    fireEvent.click(await screen.findByRole('button', { name: '加入组合 Text tools' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+    await waitFor(() => expect(command).toHaveBeenCalledWith('/api/v1/session-plugins/compose', expect.anything()));
+    await waitFor(() => expect(screen.getByTestId('plugin-count').textContent).toBe('1'));
     expect(screen.queryByRole('option', { name: 'uppercase' })).toBeNull();
-    expect(screen.getByRole('button', { name: '移除工具 转换为大写' })).toBeTruthy();
+
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '转换内容' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() =>
@@ -647,7 +698,7 @@ describe('unified session composer', () => {
     await client.invalidateQueries({ queryKey: queryKeys.sessionPluginCatalog.current });
     await waitFor(() => expect(get).toHaveBeenCalledTimes(2));
     expect(screen.queryByText('所选工具已变更，请重新选择')).toBeNull();
-    expect(screen.getByRole('button', { name: '移除工具 转换为大写' }).title).toBe('');
+
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '下一次转换' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() =>
@@ -664,7 +715,11 @@ describe('unified session composer', () => {
     expect(await screen.findByText('所选工具或操作当前不可用，请检查是否已启用')).toBeTruthy();
     // A removed operation stays visible and removable instead of disappearing
     // from the UI while its stale authorization remains in the draft.
-    fireEvent.click(screen.getByRole('button', { name: '移除工具 uppercase' }));
+    fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
+    fireEvent.click(await screen.findByRole('button', { name: '移除 Text tools' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+    await waitFor(() => expect(command).toHaveBeenCalledWith('/api/v1/session-plugins/compose', expect.anything()));
+    await waitFor(() => expect(screen.getByTestId('plugin-count').textContent).toBe('0'));
     expect(screen.queryByText('所选工具或操作当前不可用，请检查是否已启用')).toBeNull();
     client.clear();
   });
@@ -937,6 +992,7 @@ describe('unified session composer', () => {
   });
 
   it('does not attach next-turn model, tool, knowledge, mode or agent preferences to a steer', async () => {
+    command.mockReset().mockResolvedValue({ entries: [] });
     const preferences = {
       modelId: 'model-x',
       knowledgeBaseIds: ['knowledge-next'],
@@ -967,9 +1023,21 @@ describe('unified session composer', () => {
     act(() => setMessageAppendMode('queue', 'user'));
     fireEvent.change(screen.getByLabelText('message'), { target: { value: '下一轮任务' } });
     fireEvent.click(screen.getByRole('button', { name: 'send' }));
+    expect(
+      await screen.findByText(
+        '所选工具或操作当前不可用，请检查是否已启用'
+      )
+    ).toBeTruthy();
+    expect(submit).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole('button', { name: 'edit-plugins' }));
+    fireEvent.click(await screen.findByRole('button', { name: '移除 不可用插件' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+    await waitFor(() => expect(command).toHaveBeenCalledWith('/api/v1/session-plugins/compose', expect.anything()));
+    await waitFor(() => expect(screen.getByTestId('plugin-count').textContent).toBe('0'));
+    fireEvent.click(screen.getByRole('button', { name: 'send' }));
     await waitFor(() => expect(submit).toHaveBeenCalledTimes(2));
     expect(submit.mock.calls[1]![0]).toMatchObject({
-      plugins: preferences.plugins,
+      plugins: [],
       knowledgeBaseIds: preferences.knowledgeBaseIds,
       runtimeMode: preferences.runtimeMode,
       executionOptions: { approvalMode: 'on_demand' },
@@ -1075,7 +1143,7 @@ describe('unified session composer', () => {
       })
     );
     runtimeModes.current = runtimeModeCatalog([runtimeModeItem()]);
-    get.mockResolvedValue({ items: [] });
+    get.mockResolvedValue({ items: [{ id: 'installed-text-tools', name: 'Text tools', selectable: true, installationHandle: 'installed-text-tools', installationControlVersion: 1, abilities: [{ id: 'uppercase' }] }] });
     const submit = okSubmit();
     renderComposer(hookWith(submit));
     await waitFor(() =>
@@ -1193,13 +1261,13 @@ function renderDocumentComposer(session: UseSessionViewResult) {
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <MemoryRouter>
+      <ConfigProvider theme={{ token: { motion: false } }}><MemoryRouter>
         <OfficePreviewProvider>
           <DocumentLauncher />
           <OfficePreviewDock />
           <SessionComposerAdapter scope="new" session={session} />
         </OfficePreviewProvider>
-      </MemoryRouter>
+      </MemoryRouter></ConfigProvider>
     </QueryClientProvider>
   );
 }

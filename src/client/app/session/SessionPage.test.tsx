@@ -6,6 +6,7 @@ import {
   screen,
   waitFor
 } from '@testing-library/react';
+import type { SessionCreationView, SessionOptimizationView } from '@keeco/contracts';
 import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -15,11 +16,28 @@ import type { UseSessionViewResult } from './useSessionView';
 
 const mocks = vi.hoisted(() => ({
   view: {} as UseSessionViewResult,
+  creations: [] as SessionCreationView[],
+  optimizations: [] as SessionOptimizationView[],
+  decideCreation: vi.fn(),
   restore: vi.fn(),
   recover: vi.fn(),
   fork: vi.fn(),
   archive: vi.fn(),
   refreshHistory: vi.fn()
+}));
+vi.mock('./useSessionCreators', () => ({
+  useSessionCreators: () => ({
+    creations: mocks.creations,
+    commands: [],
+    onDecision: mocks.decideCreation
+  })
+}));
+vi.mock('./useSessionOptimizations', () => ({
+  useSessionOptimizations: () => ({
+    jobs: mocks.optimizations,
+    action: vi.fn(),
+    decide: vi.fn()
+  })
 }));
 vi.mock('./useSessionView', () => ({ useSessionView: () => mocks.view }));
 vi.mock('@tlaic/shared/auth', () => ({
@@ -96,6 +114,8 @@ function render(ui: ReactNode) {
 }
 
 beforeEach(() => {
+  mocks.creations = [];
+  mocks.optimizations = [];
   mocks.view = {
     inheritedMessages: [],
     showForkOrigin: false,
@@ -185,15 +205,22 @@ it('keeps existing conversations on their timeline without homepage scenarios', 
   expect(screen.queryByText('新会话欢迎区')).toBeNull();
 });
 
-it.each(['/session', '/session/current'])('opens a recommendation as an editable draft at %s', (path) => {
-  if (path === '/session') mocks.view.state.session = null;
-  render(
-    <MemoryRouter initialEntries={[path + '#continue=' + encodeURIComponent('整理下周安排')]}>
-      <Routes><Route path={path} element={<SessionPage />} /></Routes>
-    </MemoryRouter>
-  );
-  expect(JSON.parse(screen.getByLabelText('会话带入内容').textContent!)).toMatchObject({ text: '整理下周安排' });
-});
+it.each(['/session', '/session/current'])(
+  'opens a recommendation as an editable draft at %s',
+  (path) => {
+    if (path === '/session') mocks.view.state.session = null;
+    render(
+      <MemoryRouter initialEntries={[path + '#continue=' + encodeURIComponent('整理下周安排')]}>
+        <Routes>
+          <Route path={path} element={<SessionPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+    expect(JSON.parse(screen.getByLabelText('会话带入内容').textContent!)).toMatchObject({
+      text: '整理下周安排'
+    });
+  }
+);
 
 it('carries a pinned skill into a new session when no artifact reference exists', () => {
   mocks.view.state.session = null;
@@ -394,14 +421,112 @@ it('automatically shows existing and newly produced files, while keeping ordinar
   );
   putFile('file-one', 'v1');
   const view = render(page());
-  expect(await screen.findByRole('region', { name: '文件变更' })).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: '收起文件变更' }));
-  expect(screen.queryByRole('region', { name: '文件变更' })).toBeNull();
+  expect(await screen.findByRole('region', { name: '产物与变更' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
+  expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
   putFile('file-one', 'v2');
   view.rerender(page());
-  expect(screen.queryByRole('region', { name: '文件变更' })).toBeNull();
+  expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
   putFile('file-two', 'v1');
   view.rerender(page());
-  expect(await screen.findByRole('region', { name: '文件变更' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: '切换文件变更' }).textContent).toBe('');
+  expect(await screen.findByRole('region', { name: '产物与变更' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: '切换产物与变更' }).textContent).toBe('');
+});
+
+const authoringPage = () => (
+  <MemoryRouter initialEntries={['/session/session-one']}>
+    <Routes>
+      <Route path="/session/:sessionId" element={<SessionPage />} />
+    </Routes>
+  </MemoryRouter>
+);
+it('places creation results in the shared right panel even without files', async () => {
+  const job: SessionCreationView = {
+    id: 'creation-one',
+    command: 'skill-creator',
+    state: 'awaiting_confirmation',
+    version: 1,
+    artifacts: [
+      {
+        key: 'skill',
+        kind: 'skill',
+        entityId: 'skill-one',
+        name: '中文摘要',
+        summary: '整理摘要',
+        instruction: '中文总结',
+        dependencies: [],
+        tests: []
+      }
+    ],
+    confirmation: {
+      id: 'confirmation-one',
+      digest: 'digest',
+      expiresAt: '2099-01-01T00:00:00Z',
+      accepted: false
+    }
+  };
+  mocks.creations = [job];
+  const view = render(authoringPage());
+  const panel = await screen.findByRole('region', { name: '产物与变更' });
+  expect(panel.contains(screen.getByRole('region', { name: '本次对话的创建结果' }))).toBe(true);
+  expect(document.querySelector('.sess-conversation .sess-creations')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '确认发布' }));
+  expect(mocks.decideCreation).toHaveBeenCalledWith(job, 'publish');
+  fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
+  mocks.creations = [{ ...job, version: 2 }];
+  view.rerender(authoringPage());
+  expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
+  mocks.creations = [{ ...job, confirmation: { ...job.confirmation!, id: 'confirmation-two' } }];
+  view.rerender(authoringPage());
+  expect(await screen.findByRole('region', { name: '产物与变更' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
+  mocks.creations = [{ ...job, confirmation: undefined, state: 'draft' }];
+  view.rerender(authoringPage());
+  expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
+});
+it('does not expose cached authoring results after access is revoked', () => {
+  mocks.creations = [
+    { id: 'creation-one', command: 'skill-creator', state: 'draft', version: 1, artifacts: [] }
+  ];
+  mocks.view.state.connection = 'revoked';
+  render(authoringPage());
+  expect(screen.queryByRole('region', { name: '本次对话的创建结果', hidden: true })).toBeNull();
+  expect(screen.queryByRole('button', { name: '切换产物与变更' })).toBeNull();
+});
+
+it('keeps optimizer configuration in the shared panel across collapse and reopens for a new review', async () => {
+  const job: SessionOptimizationView = {
+    id: 'optimization-one',
+    kind: 'skill',
+    version: 1,
+    state: 'collecting',
+    origin: { requirement: '优化中文摘要' },
+    budget: { maxIterations: 2, maxModelCalls: 50, maxTokens: 500000, maxWallTimeMs: 120000 },
+    usage: { calls: 0, tokens: 0, reservedTokens: 0, unknownCalls: 0 },
+    candidates: [],
+    cancelRequested: false
+  };
+  mocks.optimizations = [job];
+  const view = render(authoringPage());
+  const panel = await screen.findByRole('region', { name: '产物与变更' });
+  expect(panel.contains(screen.getByRole('region', { name: '会话优化任务' }))).toBe(true);
+  expect(document.querySelector('.sess-conversation .sess-optimizations')).toBeNull();
+  const budget = screen.getByLabelText('候选数');
+  fireEvent.change(budget, { target: { value: '3' } });
+  fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
+  mocks.optimizations = [{ ...job, version: 2 }];
+  view.rerender(authoringPage());
+  expect(screen.queryByRole('region', { name: '产物与变更' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: '切换产物与变更' }));
+  expect(screen.getByLabelText('候选数')).toHaveProperty('value', '3');
+  fireEvent.click(screen.getByRole('button', { name: '收起产物与变更' }));
+  mocks.optimizations = [
+    {
+      ...job,
+      state: 'reviewing',
+      review: { id: 'review-one', digest: 'digest', expiresAt: '2099-01-01T00:00:00Z' }
+    }
+  ];
+  view.rerender(authoringPage());
+  expect(await screen.findByRole('region', { name: '产物与变更' })).toBeTruthy();
 });

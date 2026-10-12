@@ -143,6 +143,25 @@ export function describeApproval(
   )
     return null;
   const view = presentCall(item.payload);
+  if (payload.tool === 'report.html') {
+    const report = record(view.input);
+    return {
+      itemId: item.itemId,
+      runId: payload.runId,
+      callId: payload.callId,
+      requestDigest: approval.requestDigest,
+      action: '保存研究报告',
+      target: textOf(report?.title) || 'HTML 报告',
+      category: 'tool',
+      reason: '批准后将在你的账号下保存一份新的 HTML 报告，并在本会话提供预览和下载链接。',
+      changes: [
+        report?.date ? `报告日期：${textOf(report.date)}` : '',
+        report?.scope ? `研究范围：${clip(textOf(report.scope), 160)}` : '',
+        report?.summary ? `摘要：${clip(textOf(report.summary), 200)}` : ''
+      ].filter(Boolean),
+      more: 0
+    };
+  }
   const task = payload.tool === 'automation.create' ? record(record(view.input)?.task) : null;
   if (task) {
     const schedule = record(task.schedule);

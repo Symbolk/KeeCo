@@ -2,6 +2,7 @@ import { Readable } from 'node:stream';
 import { TLSSocket } from 'node:tls';
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import {
+  DEFAULT_GATEWAY_MAX_BODY_BYTES,
   securityPolicyRefusal,
   type GatewaySecurityPolicyService,
   type NativeModelCall
@@ -44,11 +45,9 @@ export async function nativeGatewayInference(
       body = { ...(request.body as Record<string, unknown>) };
     else throw new Error('invalid body');
   } catch {
-    return reply
-      .code(400)
-      .send({
-        error: { code: 'invalid_request', message: 'A JSON object or multipart body is required.' }
-      });
+    return reply.code(400).send({
+      error: { code: 'invalid_request', message: 'A JSON object or multipart body is required.' }
+    });
   }
   const model = modelIdentifier ?? (body instanceof FormData ? body.get('model') : body['model']);
   if (typeof model !== 'string' || !model.trim())
@@ -76,7 +75,8 @@ export async function nativeGatewayInference(
       mtls: request.raw.socket instanceof TLSSocket && request.raw.socket.authorized
     });
     const tooLarge =
-      Buffer.isBuffer(request.body) && request.body.byteLength > (policy.maxBodyBytes || 1048576);
+      Buffer.isBuffer(request.body) &&
+      request.body.byteLength > (policy.maxBodyBytes || DEFAULT_GATEWAY_MAX_BODY_BYTES);
     if (refusal || tooLarge)
       return reply.code(tooLarge || refusal === 'body_too_large' ? 413 : 403).send({
         error: {
@@ -93,14 +93,12 @@ export async function nativeGatewayInference(
         protocol.startsWith('openai.audio.') ||
         protocol.startsWith('openai.images.'))
     )
-      return reply
-        .code(403)
-        .send({
-          error: {
-            code: 'output_policy_unsupported_transport',
-            message: 'The configured text output policy requires a non-streaming JSON response.'
-          }
-        });
+      return reply.code(403).send({
+        error: {
+          code: 'output_policy_unsupported_transport',
+          message: 'The configured text output policy requires a non-streaming JSON response.'
+        }
+      });
     if (policy.systemPrompt && !(body instanceof FormData)) {
       if (protocol === 'openai.chat' && Array.isArray(body['messages']))
         body['messages'] = [{ role: 'system', content: policy.systemPrompt }, ...body['messages']];
@@ -150,23 +148,29 @@ export async function nativeGatewayInference(
     const result = await options.nativeCall({
       ...actor,
       modelIdentifier: model.trim(),
-      request: { protocol, operation, body, headers, signal: cancellation.signal,
-        ...(actor.authorizeModel ? {
-          validateInput: async () => actor.authorizeModel!(model.trim(), protocol)
-        } : {}) }
+      request: {
+        protocol,
+        operation,
+        body,
+        headers,
+        signal: cancellation.signal,
+        ...(actor.authorizeModel
+          ? {
+              validateInput: async () => actor.authorizeModel!(model.trim(), protocol)
+            }
+          : {})
+      }
     });
     if (policy?.dlpEnabled) {
       const output = await new Response(result.body).text();
       if (securityPolicyRefusal(policy, { body: policyBody, mtls: false, output })) {
         clear();
-        return reply
-          .code(403)
-          .send({
-            error: {
-              code: 'security_rule_denied',
-              message: 'Gateway security policy denied the response.'
-            }
-          });
+        return reply.code(403).send({
+          error: {
+            code: 'security_rule_denied',
+            message: 'Gateway security policy denied the response.'
+          }
+        });
       }
       clear();
       return reply.code(result.status).headers(result.headers).send(output);
@@ -199,10 +203,20 @@ export async function nativeGatewayInference(
       typeof safe.code === 'string' && /^[a-z_]+$/.test(safe.code)
         ? safe.code
         : 'model_dispatch_failed';
+    const publicDetails =
+      safe &&
+      typeof safe === 'object' &&
+      'publicDetails' in safe &&
+      safe.publicDetails &&
+      typeof safe.publicDetails === 'object' &&
+      !Array.isArray(safe.publicDetails)
+        ? (safe.publicDetails as Record<string, unknown>)
+        : undefined;
     return reply.code(status >= 400 && status <= 599 ? status : 502).send({
       error: {
         code,
-        message: 'The model gateway could not complete this operation.'
+        message: 'The model gateway could not complete this operation.',
+        ...(publicDetails ? { details: publicDetails } : {})
       }
     });
   }
@@ -221,7 +235,7 @@ export function registerNativeMediaRoutes(
   if (!app.hasContentTypeParser('multipart/form-data'))
     app.addContentTypeParser(
       'multipart/form-data',
-      { parseAs: 'buffer', bodyLimit: 64 * 1024 * 1024 },
+      { parseAs: 'buffer', bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
       (_request, body, done) => done(null, body)
     );
   for (const [path, protocol] of [
@@ -233,8 +247,12 @@ export function registerNativeMediaRoutes(
     ['/audio/translations', 'openai.audio.translations'],
     ['/rerank', 'cohere.rerank']
   ])
-    app.post(`${prefix}${path}`, { bodyLimit: 64 * 1024 * 1024 }, async (request, reply) => {
-      const actor = await requireActor(request, reply);
-      return actor ? nativeGatewayInference(request, reply, actor, options, protocol!) : reply;
-    });
+    app.post(
+      `${prefix}${path}`,
+      { bodyLimit: DEFAULT_GATEWAY_MAX_BODY_BYTES },
+      async (request, reply) => {
+        const actor = await requireActor(request, reply);
+        return actor ? nativeGatewayInference(request, reply, actor, options, protocol!) : reply;
+      }
+    );
 }

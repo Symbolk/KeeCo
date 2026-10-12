@@ -1,3 +1,4 @@
+import { loadSessionCapabilities, saveSessionCapabilities } from './sessionDraft';
 /** Desktop uses the same one-shot admission as the Session composer. */
 import { uploadAgentAttachment, getAgentAttachment } from '@tlaic/shared/api';
 import {
@@ -62,6 +63,13 @@ export async function submitSessionOneShot(
       ...(options.runtimeMode ? { runtimeMode: options.runtimeMode } : {}),
       ...(options.executionOptions ? { executionOptions: options.executionOptions } : {})
     });
+    if (options.plugins?.length) {
+      const scope = `session:${result.sessionId}` as const;
+      saveSessionCapabilities(options.userId, scope, {
+        ...loadSessionCapabilities(options.userId, scope),
+        plugins: options.plugins
+      });
+    }
     return { ok: true, sessionId: result.sessionId };
   } catch (error) {
     return {

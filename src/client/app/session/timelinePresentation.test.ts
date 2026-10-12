@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { initialSessionViewState, type SessionViewState } from './sessionReducer';
 import {
   presentationEntries,
+  turnAgentProfile,
   durationLabel,
   type PresentationEntry,
   type TimelineEntry,
@@ -57,6 +58,52 @@ const onlyTurn = (entries: PresentationEntry[]): TurnEntry => {
 };
 
 describe('turn grouping', () => {
+  it('attributes replies and live processing to their own bound agent, never a different turn or @ text', () => {
+    const reply = message('reply', 'report-run');
+    const activity = item('fetch', 'call', {
+      runId: 'report-run',
+      tool: 'research.fetch',
+      status: 'running',
+      agentProfile: { agentId: 'agent', name: '行业报告' }
+    });
+    const turn = onlyTurn(presentationEntries(state([activity, reply])));
+    expect(turnAgentProfile(turn, [activity, reply])).toEqual({ name: '行业报告' });
+    const ordinary = message('@行业报告', 'ordinary-run');
+    const ordinaryTurn = onlyTurn(presentationEntries(state([ordinary])));
+    expect(turnAgentProfile(ordinaryTurn, [activity, ordinary])).toBeUndefined();
+  });
+  it.each([false, true])(
+    'keeps a deduplicated final reply visible after agent.finish (envelope=%s)',
+    (envelope) => {
+      const reply = message('Which task should we start with?');
+      const finish = item('finish', 'call', {
+        runId: 'r1',
+        tool: 'agent.finish',
+        status: 'succeeded'
+      });
+      const settlement = item('run:r1', 'agent_message', {
+        runId: 'r1',
+        status: 'succeeded',
+        lastEventType: 'run.settled',
+        text: envelope
+          ? JSON.stringify({ answer: 'Which task should we start with?' })
+          : 'Which task should we start with?'
+      });
+      const turn = onlyTurn(presentationEntries(state([reply, finish, settlement])));
+      expect(turn.answer && idOf(turn.answer)).toBe(reply.itemId);
+      expect(ids(turn.process?.entries)).toEqual(['finish']);
+      expect(turn.running).toBe(false);
+    }
+  );
+
+  it('does not promote earlier prose while later work is still running', () => {
+    const reply = message('Earlier progress');
+    const work = item('work', 'call', { runId: 'r1', tool: 'web.search', status: 'running' });
+    const turn = onlyTurn(presentationEntries(state([reply, work])));
+    expect(turn.answer).toBeUndefined();
+    expect(ids(turn.process?.entries)).toContain(reply.itemId);
+  });
+
   it('does not promote a previous run plan into a running continuation of the same input', () => {
     const oldPlan = item('old-plan', 'plan', {
       runId: 'r1',

@@ -1,0 +1,47 @@
+import { useState } from 'react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { SessionPluginSelection } from '@keeco/contracts';
+import { useSessionPlugins } from '../hooks/useSessionPlugins';
+import { AgentInputComposer } from './AgentInputComposer';
+
+const api = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
+vi.mock('../api/client', () => ({ apiGet: api.get, apiCommand: api.command }));
+vi.mock('../auth', () => ({ useAuth: () => ({ status: 'authenticated', user: { id: 'user', tenantId: 'tenant' } }) }));
+const row = (name: string, inject: string[], provide: string[], configurable = false) => ({
+  id: name, name, summary: `${name} Cordis 插件`, selectable: true, abilities: [],
+  selection: { cordis: { sourceNamespace: 'test', packageKey: name }, operations: [] },
+  composition: { entryId: name, name, inject, provide, configurable, config: {} }
+});
+function Entry({ home, onSubmit }: { home: boolean; onSubmit: (plugins: SessionPluginSelection[]) => void }) {
+  const [selected, setSelected] = useState<SessionPluginSelection[]>([]);
+  const plugins = useSessionPlugins(selected, setSelected);
+  return <AgentInputComposer value="开始" onValueChange={() => {}} onSubmit={() => onSubmit(plugins.current)}
+    actionLayout={home ? 'single' : undefined} features={{ voice: false }} pluginControl={plugins.control} />;
+}
+afterEach(() => { cleanup(); vi.clearAllMocks(); });
+describe('shared Cordis composition entry', () => {
+  for (const home of [true, false]) it(`${home ? 'home' : 'session'} combines dependency plugins, retains local config and submits the same plan`, async () => {
+    api.get.mockResolvedValue({ items: [row('格式', [], ['format'], true), row('报告', ['format'], [])] });
+    api.command.mockResolvedValue({ entries: [] });
+    const submit = vi.fn();
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Entry home={home} onSubmit={submit} /></QueryClientProvider>);
+    fireEvent.click(screen.getByRole('button', { name: '插件，当前 0 项' }));
+    expect(await screen.findByText('会话插件组合')).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: '加入组合 报告' }));
+    expect(screen.getByRole('heading', { name: '当前组合 · 2' })).toBeTruthy();
+    fireEvent.click(screen.getByText('会话配置'));
+    fireEvent.change(screen.getByRole('textbox', { name: '格式 会话配置' }), { target: { value: '{"language":"中文"}' } });
+    fireEvent.click(screen.getByRole('button', { name: '保存组合' }));
+    await waitFor(() => expect(api.command).toHaveBeenCalledWith('/api/v1/session-plugins/compose', {
+      plugins: [
+        { cordis: { sourceNamespace: 'test', packageKey: '格式' }, operations: [], config: { language: '中文' } },
+        { cordis: { sourceNamespace: 'test', packageKey: '报告' }, operations: [] }
+      ]
+    }));
+    await waitFor(() => expect(screen.getByRole('button', { name: '插件，当前 2 项' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: /发送/ }));
+    expect(submit.mock.calls[0]?.[0][0].config).toEqual({ language: '中文' });
+  });
+});

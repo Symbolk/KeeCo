@@ -1,5 +1,7 @@
+import type { SessionPluginSelection } from '@keeco/contracts';
 import type { RunSubmit } from '@keeco/contracts';
 import { createHash } from 'node:crypto';
+import { newEntityId } from '@keeco/ids';
 import { runBudgetSchema, researchCapabilities, type AgentResearch } from '@keeco/contracts';
 import { verifyGraphPlan } from '../graph/plan.js';
 import type { GraphPlan } from '../graph/plan-types.js';
@@ -320,13 +322,21 @@ export interface ResolvedModelView {
 export interface ModelAuthority {
   /** Resolves and authorizes one identifier for a principal. */
   resolveAuthorized(
-    principal: { tenantId: string; userId: string; accountAuthentication?: ExecutionPrincipal['accountAuthentication'] },
+    principal: {
+      tenantId: string;
+      userId: string;
+      accountAuthentication?: ExecutionPrincipal['accountAuthentication'];
+    },
     identifier: string,
     /** When sealed, select this exact catalog row; never retry by name. */
     catalogId?: string
   ): Promise<ResolvedModelView>;
   /** The principal's default model identifier, or null when none resolves. */
-  defaultIdentifier(principal: { tenantId: string; userId: string; accountAuthentication?: ExecutionPrincipal['accountAuthentication'] }): Promise<string | null>;
+  defaultIdentifier(principal: {
+    tenantId: string;
+    userId: string;
+    accountAuthentication?: ExecutionPrincipal['accountAuthentication'];
+  }): Promise<string | null>;
 }
 
 /**
@@ -484,6 +494,14 @@ export interface ExecutionBindingAuthorityDeps {
     principal: ExecutionPrincipal,
     selections: readonly import('@keeco/contracts').SessionPluginSelection[]
   ) => Promise<readonly BoundTool[]>;
+  /** Resolves real Cordis entries, including plugins without tools. */
+  readonly sessionComposition?: (
+    principal: ExecutionPrincipal,
+    selections: readonly import('@keeco/contracts').SessionPluginSelection[]
+  ) => Promise<{
+    tools: readonly BoundTool[];
+    composition: NonNullable<ExecutionBinding['pluginComposition']>;
+  }>;
   /**
    * T6: server-owned connector authorization resolver (structural — the
    * composition adapts the credential seam's ConnectorAuthorizationService
@@ -624,7 +642,30 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         if (!refreshed.ok) return refreshed;
       }
       const verified = await this.verifyBindingFacts(existing, null);
-      return verified.ok ? { ok: true, binding: existing } : verified;
+      if (!verified.ok) return verified;
+      if (stableJSON(existing.principal) === stableJSON(principal))
+        return { ok: true, binding: existing };
+      // A question answer resumes the same user's authority through the
+      // automation lane. Preserve every resource pin, but seal that run's
+      // actual provenance instead of pairing an automation input with an
+      // http-session binding. Never repair a corrupt binding or discard
+      // authentication/delegation fields to make identities compare equal.
+      const lanes = ['http-session', 'ws-session', 'automation'];
+      if (
+        principal.subject.kind !== 'user' ||
+        !lanes.includes(principal.source) ||
+        !lanes.includes(existing.principal.source) ||
+        stableJSON({ ...existing.principal, source: principal.source }) !== stableJSON(principal)
+      )
+        return refuse('principal_missing', 'the continuation changed its sealed authentication');
+      const continued = buildExecutionBinding({
+        ...existing,
+        principal,
+        bindingId: newEntityId(),
+        createdAt: new Date().toISOString()
+      });
+      const continuedFacts = await this.verifyBindingFacts(continued, null);
+      return continuedFacts.ok ? { ok: true, binding: continued } : continuedFacts;
     }
 
     if (!this.deps.model)
@@ -639,7 +680,6 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
     if (input.agentDebug) {
       if (
         agent ||
-        input.plugins?.length ||
         input.connectors?.length ||
         input.skills?.length ||
         selected ||
@@ -676,7 +716,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         if (!tools.ok) return tools;
         const connectors = await this.agentConnectorTools(view.spec, principal);
         if (!connectors.ok) return connectors;
-        const research = this.toolFacts(researchCapabilities(view.spec.research), view.graph!.runtimeRequirements);
+        const research = this.toolFacts(
+          researchCapabilities(view.spec.research),
+          view.graph!.runtimeRequirements
+        );
         if (!research.ok) return research;
         // T4: the snapshot's sealed workflow pin becomes the invocable
         // workflow.task tool (§6.3 “Agent 可调用的具名任务”). Fail closed when
@@ -707,6 +750,14 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
               )
             : { ok: true as const, tools: [] as BoundTool[] };
         if (!sandboxTools.ok) return sandboxTools;
+        const sessionTools = await this.sessionToolFacts(principal, input.plugins ?? [], [
+          ...tools.tools,
+          ...connectors.tools,
+          ...research.tools,
+          ...sandboxTools.tools,
+          ...(workflowTool.tool ? [workflowTool.tool] : [])
+        ]);
+        if (!sessionTools.ok) return sessionTools;
         return {
           ok: true,
           binding: buildExecutionBinding({
@@ -715,13 +766,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             agentDebug: input.agentDebug,
             model: null,
             graph: graph.graph,
-            tools: [
-              ...tools.tools,
-              ...connectors.tools,
-              ...research.tools,
-              ...sandboxTools.tools,
-              ...(workflowTool.tool ? [workflowTool.tool] : [])
-            ],
+            tools: sessionTools.tools,
+            ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),
             skills: skills.skills,
             budget: runBudgetSchema.parse({ ...DEFAULT_RUN_BUDGET, ...(submission.budget ?? {}) }),
             targetRequirements: view.graph!.runtimeRequirements,
@@ -798,18 +844,6 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       const tools = this.toolFacts(submission.tools ?? [], targetRequirements);
       if (!tools.ok) return tools;
       sealedTools = tools.tools;
-      if (input.plugins?.length) {
-        if (!this.deps.sessionPlugins)
-          return refuse('missing_service', 'Native session plugin resolver unavailable');
-        try {
-          const selected = await this.deps.sessionPlugins(principal, input.plugins);
-          if (new Set(selected.map((t) => t.capability)).size !== selected.length)
-            return refuse('unknown_capability', 'Duplicate plugin selections');
-          sealedTools = [...sealedTools, ...selected];
-        } catch {
-          return refuse('plugin_operation_revoked', 'Selected plugin changed or is unavailable');
-        }
-      }
       // T6: selected external-account authorizations become sealed connector
       // tool pins. The resolver re-validates every authorization live (owner or
       // organization visibility, active, granted operations) — a revoked,
@@ -831,6 +865,10 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         }
       }
     }
+
+    const sessionTools = await this.sessionToolFacts(principal, input.plugins ?? [], sealedTools);
+    if (!sessionTools.ok) return sessionTools;
+    sealedTools = sessionTools.tools;
 
     if (await this.hasHubSkills(principal.tenantId, releaseSkills))
       sealedTools = this.hubTools(sealedTools);
@@ -856,6 +894,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
             model: null,
             graph: graph.graph,
             tools: sealedTools,
+            ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),
             skills: releaseSkills,
             budget: runBudgetSchema.parse({ ...DEFAULT_RUN_BUDGET, ...(submission.budget ?? {}) }),
             targetRequirements,
@@ -930,6 +969,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         agent: boundAgent,
         model: model.model,
         tools: sealedTools,
+        ...(sessionTools.composition ? { pluginComposition: sessionTools.composition } : {}),
         skills: sealedSkills,
         // Same merge the run ledger will enforce (DEFAULT_RUN_BUDGET is the
         // shared constant) so the sealed budget equals the accepted budget.
@@ -1383,7 +1423,8 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       stableJSON(plan.definition.executionRequirements) !==
         stableJSON(release.spec.executionRequirements) ||
       stableJSON(plan.definition.pluginBindings) !== stableJSON(release.spec.pluginBindings) ||
-      stableJSON('research' in plan.definition ? plan.definition.research ?? null : null) !== stableJSON(release.spec.research ?? null)
+      stableJSON('research' in plan.definition ? (plan.definition.research ?? null) : null) !==
+        stableJSON(release.spec.research ?? null)
     )
       throw new Error('Graph plan does not match its publication');
     const dependencies = plan.definition.dependencyRequirements.filter(
@@ -2032,7 +2073,13 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
         'missing_service',
         'model authority unavailable; authenticated runs are refused rather than executing unbound'
       );
-    const subject = { tenantId: principal.tenantId, userId: principal.subject.id, ...(principal.accountAuthentication ? { accountAuthentication: principal.accountAuthentication } : {}) };
+    const subject = {
+      tenantId: principal.tenantId,
+      userId: principal.subject.id,
+      ...(principal.accountAuthentication
+        ? { accountAuthentication: principal.accountAuthentication }
+        : {})
+    };
     let identifier: string | null = releaseModelIdentifier;
     if (identifier === null) {
       try {
@@ -2072,7 +2119,9 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
           'model authority unavailable; a pinned model run cannot be verified and is refused'
         );
       const subject = {
-        ...(binding.principal.accountAuthentication ? { accountAuthentication: binding.principal.accountAuthentication } : {}),
+        ...(binding.principal.accountAuthentication
+          ? { accountAuthentication: binding.principal.accountAuthentication }
+          : {}),
         tenantId: binding.principal.tenantId,
         userId: binding.principal.subject.id
       };
@@ -2099,7 +2148,11 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
 
   private async resolveModelFact(
     authority: ModelAuthority,
-    subject: { tenantId: string; userId: string; accountAuthentication?: ExecutionPrincipal['accountAuthentication'] },
+    subject: {
+      tenantId: string;
+      userId: string;
+      accountAuthentication?: ExecutionPrincipal['accountAuthentication'];
+    },
     identifier: string,
     catalogId?: string,
     parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,
@@ -2254,13 +2307,88 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
    * installed-release view (null only for free-run bindings, which can never
    * carry plugin pins).
    */
+  private async sessionToolFacts(
+    principal: ExecutionPrincipal,
+    selections: readonly SessionPluginSelection[],
+    defaults: readonly BoundTool[]
+  ) {
+    if (!selections.length) return { ok: true as const, tools: [...defaults], composition: undefined };
+    if (!this.deps.sessionPlugins && !this.deps.sessionComposition)
+      return refuse('missing_service', 'Cordis session plugin resolver unavailable');
+    try {
+      const resolved = this.deps.sessionComposition
+        ? await this.deps.sessionComposition(principal, selections)
+        : { tools: await this.deps.sessionPlugins!(principal, selections), composition: undefined };
+      const tools = resolved.tools;
+      const capabilities = new Set(tools.map((tool) => tool.capability));
+      if (capabilities.size !== tools.length)
+        return refuse('unknown_capability', 'Duplicate plugin selections');
+      return {
+        ok: true as const,
+        composition: resolved.composition,
+        tools: [...defaults.filter((tool) => !capabilities.has(tool.capability)), ...tools]
+      };
+    } catch {
+      return refuse('plugin_operation_revoked', 'Selected plugin is unavailable');
+    }
+  }
+
   private async pluginsRefusal(
     binding: ExecutionBinding,
     release: InstalledReleaseView | null,
     debugConfiguration?: ReleaseConfigurationView | null
   ): Promise<FactRefusal | null> {
+    if (binding.pluginComposition?.length) {
+      try {
+        if (!this.deps.sessionComposition) throw new Error('missing Cordis composition authority');
+        const current = await this.deps.sessionComposition(
+          binding.principal, [...new Map(binding.pluginComposition.map(entry =>
+            [JSON.stringify(entry.selection), entry.selection])).values()]
+        );
+        if (!current.composition.length) throw new Error('Cordis composition is no longer available');
+      } catch {
+        return refuse('plugin_operation_revoked', 'Cordis session composition unavailable');
+      }
+    }
+    const sessionTools = binding.tools.filter((tool) => tool.sessionPlugin || tool.cordis);
+    if (sessionTools.length) {
+      try {
+        if (!this.deps.sessionPlugins) throw new Error('missing session plugin authority');
+        const selected = new Map(
+          sessionTools.map((tool) => {
+            const selection = tool.sessionPlugin ?? {
+              cordis: {
+                sourceNamespace: tool.cordis!.sourceNamespace,
+                packageKey: tool.cordis!.packageKey
+              },
+              operations: [...tool.cordis!.selectionOperations]
+            };
+            return [JSON.stringify(selection), selection];
+          })
+        );
+        const current = await this.deps.sessionPlugins(binding.principal, [...selected.values()]);
+        // Recheck current permission while retaining the run's original version
+        // and executor pin. A new catalog version never rewrites a running task.
+        if (
+          current.length !== sessionTools.length ||
+          sessionTools.some(
+            (tool) =>
+              !current.some(
+                (live) =>
+                  live.capability === tool.capability &&
+                  tool.operations.every((op) => live.operations.includes(op))
+              )
+          )
+        )
+          return refuse('plugin_operation_revoked', 'Cordis session operations revoked');
+      } catch {
+        return refuse('plugin_operation_revoked', 'Cordis session plugin unavailable');
+      }
+    }
     const pinned = binding.tools.filter(
-      (tool) => tool.plugin !== null || tool.capability.startsWith(PLUGIN_CAPABILITY_PREFIX)
+      (tool) =>
+        !tool.sessionPlugin &&
+        (tool.plugin !== null || tool.capability.startsWith(PLUGIN_CAPABILITY_PREFIX))
     );
     if (pinned.length === 0) return null;
     if (!this.deps.plugins)

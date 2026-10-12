@@ -89,6 +89,8 @@ await run(
   '/usr/local/bin/claude',
   [
     '--bare',
+    '--setting-sources',
+    '',
     '--print',
     '--no-session-persistence',
     '--tools',

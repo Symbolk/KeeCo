@@ -238,6 +238,7 @@ import {
 } from '@keeco/session';
 import { PgSessionResourceAuthority } from './session-resource-authority.js';
 import { createAgentRunSessionExecutionPort } from './session-run-port.js';
+import { createSessionAutoCompaction } from './session-auto-compaction.js';
 import { assembleModelClient } from './model-governance.js';
 
 /**
@@ -1390,7 +1391,7 @@ async function composeExecutionWorkerWithPool(
       proxyUrl: options.config.websearch.proxyUrl,
       proxyMode: options.config.websearch.proxyMode,
       noProxy: options.config.websearch.noProxy,
-      store: new PgPolicyStore(pool, databaseConfig.schema),
+      store: new PgPolicyStore(pool, databaseConfig.schema, options.config.websearch.defaultProvider),
       audit: new PgWebSearchAudit(pool, databaseConfig.schema),
       credentials: new BoundCredentialCodec(secretsBox),
       usage: createWebSearchUsageAdapter(nonModelUsage.meter),
@@ -1739,6 +1740,10 @@ async function composeExecutionWorkerWithPool(
     authority: new PgSessionResourceAuthority(pool, artifacts)
   });
   const nativeSessionExecution = createAgentRunSessionExecutionPort({
+    ...(sessionModelCall && catalogStore && modelPolicy ? {
+      autoCompaction: createSessionAutoCompaction(sessionModelCall,
+        createAssemblyModelCapacity({ store: catalogStore, policy: modelPolicy }), pool)
+    } : {}),
     runs: service,
     graphRuns: () => workflowRunsHost?.runs ?? null,
     ...(workflowAgentPins

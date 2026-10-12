@@ -15,8 +15,8 @@
     "test": "vitest run --environment jsdom",
     "test:node": "node --test ./*.test.mjs",
     "lint": "eslint .",
-    "docs:verify": "node ../../docs/site/scripts/verify-docs-map.mjs",
-    "docs:build": "npm run docs:verify && docusaurus build ../../docs/site"
+    "docs:verify": "node ../documentation/scripts/verify-docs-map.mjs",
+    "docs:build": "npm run docs:verify && docusaurus build ../documentation --out-dir ../../dist/documentation"
   },
   "dependencies": {
     "@a2ui/lit": "0.12.0",

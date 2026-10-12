@@ -11,7 +11,7 @@ export function automationCreatorNativeTools(
     description: tool.description,
     schema: tool.schema,
     sideEffect: tool.sideEffect,
-    display: { provider: 'Automation Creator', operation: tool.title },
+    display: { provider: '创建定时任务', operation: tool.title },
     async run(input, run, signal, dispatch) {
       signal?.throwIfAborted();
       const principal = run.input.principal;

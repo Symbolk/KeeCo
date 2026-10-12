@@ -26,6 +26,7 @@ export const skillCreatorInput = z.strictObject({
   examples: z
     .array(
       z.strictObject({
+        kind: z.enum(['normal', 'boundary']).optional(),
         input: z.string().trim().min(1).max(8000),
         expectation: z.string().trim().min(1).max(4000)
       })

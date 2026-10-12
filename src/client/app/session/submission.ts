@@ -125,6 +125,10 @@ function refusalCode(error: ApiError): string | undefined {
   if (!body || typeof body !== 'object' || !('error' in body)) return undefined;
   const detail = body.error;
   if (!detail || typeof detail !== 'object' || !('code' in detail)) return undefined;
+  // Session preflight wraps the execution authority's refusal. Only use its
+  // reason to select known public copy; never display arbitrary diagnostics.
+  if (detail.code === 'model_admission_refused' && 'message' in detail)
+    return typeof detail.message === 'string' ? detail.message : undefined;
   return typeof detail.code === 'string' ? detail.code : undefined;
 }
 

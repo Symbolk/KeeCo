@@ -1,5 +1,13 @@
 # 验收数据隔离
 
+- `node scripts/acceptance/model-pricing.mjs`：先构建 API，在独立 TEST 临时 schema、附件目录和 cookie 中核验个人与共享模型的管理、用户、文档接口价格一致，确认读取不改变原始十进制定价。`--browser` 在 4326 保留环境，4327 为本轮浏览器设置测试 cookie；前端使用工作区 5173，文档需先构建。结束发送 SIGINT/SIGTERM 清理，不调用真实供应商。
+
+- `node scripts/acceptance/gateway-body-limit.mjs`：先构建 API，在独立 TEST 临时 schema、附件目录和 cookie 中验证约 80 MB 的 Bearer/个人网关请求到达本地模拟上游，显式 1 MiB 策略仍拒绝、0 回退到 128 MiB、超过 128 MiB 被拒绝；结束清理，结果写入 `.local/image-validation.json`。不调用真实供应商。镜像验收设置 `GATEWAY_ACCEPTANCE_PROXY` 指向同一隔离网络的 Caddy，可验证代理及实际 HTTP 链路；此模式 API 在容器内监听 4310。
+
+- `node scripts/acceptance/documentation.mjs`：在独立测试 PostgreSQL 中创建临时数据库、个人账号、附件目录和 cookie，遍历文档页面与引用资源，校验匿名/无效/退出会话及缺失路径；成功和失败均清理。先构建 API 和 `npm run build:docs`。加 `--browser` 在 4326 提供真实隔离 API，4325 仅为本轮测试浏览器设置临时 cookie；SIGINT/SIGTERM 后清理。加 `--bridge` 将同一套验收通过独立文档服务执行，验证向主 API 实时转发会话校验的部署方式。
+
+- `node scripts/acceptance/unified-plugin-catalog.mjs`：独立测试 PostgreSQL 临时数据库、附件和 cookie；验证商店与会话目录一致，以及 Office＋foundation＋monitor(capacity=17) 在默认会话、调试 Agent、已发布 Agent 中通过真实 Cordis Loader 装配并持久化 DOCX；断言缺少依赖和错误配置被拒绝。模型为本地确定性协议模拟，结束清理。先编译当前 API。`--browser` 在 4328 留存隔离环境，4329 为本轮浏览器设置临时 cookie；需从当前工作区 `src/client` 启动独立 Vite（`npx vite --host 127.0.0.1 --port 5189 --strictPort`），退出 SIGINT/SIGTERM 清理。不得将浏览器验收指向日常共享库。
+
 Agent 网页研究与 HTML 交付：`node scripts/acceptance/conversational-creators.mjs --research --real-model sophnet/GLM-5.2`。真实模型逐轮创建项目、Agent、四个研究 Skill、HTML Skill；正式发布后执行网页读取、HTML 保存/打开、反馈修订、记忆写入与新会话验证、临时简讯、定时任务及一次性到点验证。仅在独立 TEST 临时 schema、附件目录、cookie 中写入，来源是脚本中明确列出的五个具体页面；不把模型知识当成已读取资料。共享模型目录只读，调用可能计费，每个进程最多 180 次请求，每次最多 8192 输出 tokens / 180 秒。
 
 添加 `--research-browser` 在 4323 保留浏览器验收环境。失败时关闭服务并将隔离环境的恢复信息保存在权限为 0600 的 `.local/research-isolated-checkpoint.json`；修复代码、重新编译后用同一命令加 `--research-resume` 恢复，不在共享库重建实体。成功后浏览器验收完成发送 SIGINT/SIGTERM，清理 schema、附件、恢复文件与服务。恢复文件只含合成测试环境凭据，不得加入发布包。报告 `.local/agent-research-acceptance.json` 仅在所有断言完成后标记 passed；失败和模型实际输出会保留用于复审。
@@ -12,6 +20,10 @@ Agent 网页研究与 HTML 交付：`node scripts/acceptance/conversational-crea
 
 可用隔离入口：
 
+- `node scripts/acceptance/conversational-creators.mjs --creator-auto-optimize --personal-only --question-continuation --session-auto-compaction`：验证会话跨轮自动摘要的生成、持久化和后续消费，核对原始输入不变，再走创建、自动修复、发布与同会话使用。使用确定性模型协议替身及独立 TEST 数据库、临时 schema、附件和 cookie，结束清理；不评价真实模型摘要质量。报告中的 `automaticContext.verified` 必须为 `true`。
+
+- `node scripts/acceptance/document-operations.mjs`：用实际 HTTP API、会话工具调度和确定性模型协议替身，验证中文 DOCX 创建/修改、缺少 documentId、111 条命令、提案确认、旧选区拒绝、重新选择后的继续编辑。需要已编译的服务、发布清单，以及 `.local/test-database.yaml` 指向名称匹配 `keeco_document_test_*` 的独立数据库；每次另建临时 schema、附件目录和 cookie。仅通过正常审批接口确认精确匹配的合成调用，不绕过产品授权。报告 `.local/document-operations-acceptance.json`（可用 `DOCUMENT_REPORT` 指定路径），结束清理 schema、附件和模拟服务；不调用真实供应商，不评价模型生成质量。
+
 - `node scripts/acceptance/personal-companion.mjs`：交心与当前记忆的四轮完整链路（读取、保存、覆盖、遗忘、继续），使用确定性模型协议模拟器和实际 API/工具/数据库；不会调用真实供应商。默认结束清理。`--browser` 在 4324 保留独立浏览器环境，完成后发送 SIGINT/SIGTERM 清理 schema、附件、cookie 对应数据和模拟服务。
 
 - `node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2`：真实模型九轮交心验收，包含首次问候、长期偏好、临时要求、不记住、闲聊、更正、次日问候、回忆和删除。只读解析日常目录中已授权且无供应商预算上限的共享模型，实际调用可能产生费用；业务数据全部使用独立 TEST schema、附件和 cookie。最多 36 次供应商请求，每次 2048 输出 token、90 秒超时，供应商失败停止验收；不注入模型回复或工具选择。只自动批准合成测试用户的 memory.write，不绕过产品审批。次日通过回拨隔离数据时间验证，模型现场生成回复。结果在 `.local/personal-companion-real-model.json`，`passed` 仅代表列出的数据断言，自然度必须人工阅读原话。
@@ -21,6 +33,7 @@ Agent 网页研究与 HTML 交付：`node scripts/acceptance/conversational-crea
   `--collaboration` 覆盖任务需求记录、Skill 保留草稿、Agent 继续优化、重复选择幂等、旧确认失效、真人重新准备确认以及同一实体发布；23 次确定性请求，报告 `.local/conversational-authoring-collaboration.json`。可与 `--browser` 组合查看带需求摘要的评审卡。
   `--split-publication` 额外覆盖仅发布配套 Skill、重复确认幂等、原会话使用该 Skill、再确认发布保留的 Agent，验证最终复用同一 Skill 修订。确定性模式还在原会话发送修改要求，实际调用 revise → test → prepare，核对 Agent 身份不变、技能不重发、正式修订包含修改后的指令；结果保存至 `.local/conversational-creators-split-publication.json`。
   `--cancel-during-test` 单独运行取消验收：暂停确定性上游的一次候选评测，通过真实会话 API 发送“取消”，验证上游连接中止、后续 Agent 测试不启动、两份草稿保留且没有发布；报告为 `.local/conversational-creators-cancellation.json`。不能与真实模型、浏览器保留或分步发布模式组合。
+  `--pause-during-test --personal-only` 通过会话停止 API 验证父运行取消、上游连接中止、Creator 显示 `test_interrupted`、两份草稿保留且没有发布；报告为 `.local/conversational-creators-pause.json`。自动优化验收还覆盖模型容量经实际 API 显式清空为 null、恢复及 PostgreSQL 持久化。
   加上 `--resume-after-cancel` 继续覆盖真人恢复、原草稿 ID、取消/恢复来源审计、重新测试、全新确认、发布及同会话使用。默认确定性自动清理模式还去除创建者目录角色，验证其他账号不能发现、读取或确认其资源；完成发布后加入/退出独立测试团队，验证团队上下文也能使用四个会话指令、个人上下文不能读取团队技能、退出后团队权限失效但个人资源仍可运行。所有数据仍仅位于临时 TEST schema。
   添加 `--real-model deepseek/deepseek-flash` 使用已授权共享模型进行实际生成与执行，可能产生供应商费用。来源目录为单连接只读事务；仅支持无 spend cap 的共享模型，最多 36 次调用、每次 2048 输出 tokens、60 秒超时，输入只包含合成销售数据。检查后续运行 `succeeded`、预期输出和正式修订绑定，不只检查会话是否结束。此模式不能与 `--browser` 合用，结束自动清理。
 
@@ -87,6 +100,8 @@ node scripts/acceptance/ocr-local.mjs --execute --report .local/ocr-local.json
 - `--optimizer-browser`：同样隔离，在 4323 留下待采用的 Agent 优化卡片供 UI 验收；报告不声称自动采用已经完成，结束 SIGINT/SIGTERM 会清理 schema、附件、cookie 所属测试环境及模拟服务。
 
 - `node scripts/acceptance/conversational-creators.mjs --creator-auto-optimize`：独立 TEST 临时 schema 内验收创建测试失败自动触发优化插件、原实体修复、技能依赖刷新、复测、真人确认发布与原会话试用。使用显式测试计数器和确定性模型替身，共 30 次调用；结束自动清理，不可与其他 Creator 模式混用。报告 `.local/conversational-creators-auto-optimization.json`。
+  `--personal-only` 可用于只验收个人创建闭环和跨账号隔离，不运行额外的团队资源场景；报告中 `teamBoundaryRequested: false` 明确记录此范围，不代表团队能力通过。
+  `--question-continuation` 在确定性模式下追加真实提问、回答及自动续行，核验原账号认证信息、模型版本绑定和两次运行的成功终态，可与 `--creator-auto-optimize --personal-only` 组合。报告中的 `questionContinuation` 单独记录结果，仍使用临时 TEST schema 并自动清理。
 
 - `--organization` 可与 `--creator-auto-optimize` 或 `--optimizers` 组合，在隔离数据库内将创建者空间设为组织类型，验证四个指令的闭环不依赖空间类型。组织目录读取保留原目录角色；`tests/session-authoring-access-isolated.pg.test.ts` 独立验证无目录角色的组织成员仍可使用全部指令，以及停用账号身份、退出成员关系和停用空间的拒绝。
 

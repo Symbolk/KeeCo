@@ -13,6 +13,8 @@ export default tseslint.config(
       // The client workspace and docs site lint with their own pinned toolchain.
       'src/client/**',
       'docs/site/**',
+      // Restored Docusaurus sources retain their JSX/CommonJS build toolchain.
+      'src/documentation/**',
       // Hand-written browser UX prototypes: no build step, browser globals.
       'docs/ux/**',
       // Same prototype category (desktop-layout design proof): a standalone
@@ -42,6 +44,10 @@ export default tseslint.config(
         }
       ]
     }
+  },
+  {
+    files: ['scripts/maintenance/documentation-host.mjs'],
+    languageOptions: { globals: { fetch: 'readonly', AbortSignal: 'readonly' } }
   },
   {
     // US14 operator scripts (scripts/us14): plain Node 24 scripts driving the

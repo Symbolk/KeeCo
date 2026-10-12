@@ -2021,6 +2021,21 @@ export class AgentRunService {
       return;
     }
     if (claim.call.kind === 'tool') await this.adoptToolBoundaryInputs(claim.run.id, claim.call);
+    const declaredTimeout = declared?.executionTimeoutMs;
+    const boundedTool =
+      claim.call.kind === 'tool' &&
+      declaredTimeout !== undefined &&
+      Number.isSafeInteger(declaredTimeout) &&
+      declaredTimeout > 0 &&
+      declaredTimeout <= 60 * 60_000;
+    if (boundedTool) {
+      // Use the same host-owned budget for execution and lease renewal. An
+      // explicit graph/call deadline remains an upper bound, including time
+      // spent waiting for admission. Model payloads cannot widen this window.
+      claim.command.deadlineMs = claim.call.deadlineAt
+        ? Math.min(declaredTimeout, claim.call.deadlineAt.getTime() - this.now().getTime())
+        : declaredTimeout;
+    }
     this.observe({
       layer: 'L3',
       level: 'info',
@@ -2037,6 +2052,14 @@ export class AgentRunService {
     // so the executor — model wire call or plugin operation — can stop.
     const controller = new AbortController();
     if (this.shutdownAbort) controller.abort(PROCESS_SHUTDOWN_ABORT);
+    const executionTimer = boundedTool
+      ? setTimeout(
+          () =>
+            controller.abort(new DOMException('Tool execution deadline exceeded', 'TimeoutError')),
+          Math.max(1, claim.command.deadlineMs)
+        )
+      : undefined;
+    executionTimer?.unref();
     const runControllers = this.inflight.get(claim.run.id) ?? new Set<AbortController>();
     this.inflight.set(claim.run.id, runControllers);
     runControllers.add(controller);
@@ -2112,6 +2135,7 @@ export class AgentRunService {
       throw error;
     } finally {
       clearInterval(heartbeat);
+      if (executionTimer) clearTimeout(executionTimer);
       if (this.shutdownAbort || controller.signal.reason === PROCESS_SHUTDOWN_ABORT) {
         // The executor has stopped. Join outstanding renewals before releasing
         // its durable lease, otherwise a late heartbeat could extend it again.
@@ -2167,10 +2191,7 @@ export class AgentRunService {
           };
     const savedPack = (claim.call.input.context as { pack?: ContextPackManifest } | undefined)
       ?.pack;
-    if (
-      !savedPack?.references?.references.length &&
-      claim.call.input.modelDispatch === undefined
-    )
+    if (!savedPack?.references?.references.length && claim.call.input.modelDispatch === undefined)
       return null;
     signal = AbortSignal.any([
       signal,
@@ -2219,9 +2240,7 @@ export class AgentRunService {
           if (
             !(error instanceof ReferenceMaterialChangedError) ||
             !canReassembleModelInput(claim.call) ||
-            !pack?.references?.references.some(
-              (entry) => entry.id === error.sourceId
-            )
+            !pack?.references?.references.some((entry) => entry.id === error.sourceId)
           )
             throw error;
           let freshInput: Record<string, unknown>;

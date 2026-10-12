@@ -357,7 +357,10 @@ export class AgentRunBridge {
     private readonly generation: HarnessGeneration,
     private readonly ledger: RunLedgerPort,
     approvals?: BridgeApprovals,
-    preview?: SessionPreviewPort
+    preview?: SessionPreviewPort,
+    private readonly sessionPlugins?: (
+      binding: import('@keeco/agent-runtime').ExecutionBinding
+    ) => readonly import('@keeco/cordis').Plugin[] | Promise<readonly import('@keeco/cordis').Plugin[]>
   ) {
     this.detachDispatch = attachDurableDispatch(
       generation.internalContext(),
@@ -484,6 +487,12 @@ export class AgentRunBridge {
       // unpublished setup — everything exists before either creation
       // announcement; a failed load rolls the scope back without publishing.
       const setup = async (agentCtx: Context): Promise<void> => {
+        if (input.executionBinding) {
+          const adapters = await this.sessionPlugins?.(input.executionBinding) ?? [];
+          if ((input.executionBinding.pluginComposition?.length || input.executionBinding.tools.some((tool) => tool.cordis)) && !adapters.length)
+            throw new Error('session_plugin_loader_unavailable');
+          for (const adapter of adapters) await agentCtx.plugin(adapter);
+        }
         // Shared by history composition and final prompt assembly: ContextPack
         // accounting must describe the same tool definitions the model receives.
         const projectTools = (schemas: ToolSchema[]): ToolSchema[] => {

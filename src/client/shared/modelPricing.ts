@@ -98,6 +98,7 @@ export function formatModelTokenPrice(
   currency: PriceCurrency | undefined,
   displayUnit: ModelPriceDisplayUnit = DEFAULT_MODEL_PRICE_DISPLAY_UNIT
 ) {
+  if (minorPer1k == null || !Number.isFinite(minorPer1k) || minorPer1k < 0) return '未配置';
   const symbol = currency === 'USD' ? '$' : '￥';
   const amount = modelPriceFromMinorPer1k(minorPer1k, displayUnit);
   return `${symbol}${amount.toLocaleString('zh-CN', {

@@ -280,8 +280,12 @@ export class PgModelCatalogStore implements ModelCatalogStore {
       set('protocol_capabilities', JSON.stringify(patch.protocolCapabilities), '::jsonb');
     if (patch.webSearchEnabled !== undefined)
       set('web_search_enabled', patch.webSearchEnabled, '::boolean');
-    if (patch.contextLength !== undefined) set('context_length', patch.contextLength, '::bigint');
-    if (patch.maxOutputTokens !== undefined) set('max_output_tokens', patch.maxOutputTokens);
+    // Omitted capacity preserves the value; explicit null restores "unknown".
+    // COALESCE would silently retain an incorrect previously configured limit.
+    if (patch.contextLength !== undefined)
+      sets.add('context_length=$?', patch.contextLength, '::bigint');
+    if (patch.maxOutputTokens !== undefined)
+      sets.add('max_output_tokens=$?', patch.maxOutputTokens, '::integer');
     if (patch.modelSource !== undefined) set('model_source', patch.modelSource);
     if (patch.pricing !== undefined) set('pricing', JSON.stringify(patch.pricing), '::jsonb');
     if (patch.status !== undefined) set('status', patch.status);

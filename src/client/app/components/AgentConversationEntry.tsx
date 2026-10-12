@@ -1,3 +1,5 @@
+import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
+import type { SessionPluginSelection } from '@keeco/contracts';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import type { CollaborationRuntimeStatus } from '@tlaic/shared/api';
@@ -50,6 +52,8 @@ export function AgentConversationEntry({
   const runtimeStatus = useCollaborationRuntimeStatus(signedIn);
   const [defaults, updateDefaults] = useCollaborationDefaults();
   const [value, setValue] = useState('');
+  const [plugins, setPlugins] = useState<SessionPluginSelection[]>([]);
+  const sessionPlugins = useSessionPlugins(plugins, setPlugins);
   const [selectedParticipants, setSelectedParticipants] = useState<ComposerParticipant[]>([]);
   const [entryMode, setEntryMode] = useState<EntryMode>('smart');
   const [entryContext, setEntryContext] = useState<EntryContextOption[]>([]);
@@ -100,10 +104,7 @@ export function AgentConversationEntry({
           files,
           participants: selectedParticipants,
           entryContext: entryMode === 'explicit' ? entryContext : [],
-          pluginCombination: {
-            collaborationPluginIds: defaults.pluginIds,
-            agentOverrides: []
-          },
+          sessionPlugins: sessionPlugins.current,
           sendOnArrival: true
         }
       }
@@ -116,6 +117,7 @@ export function AgentConversationEntry({
         className={className}
         value={value}
         onValueChange={setValue}
+        pluginControl={sessionPlugins.control}
         onSubmit={submit}
         headerActionsAlign="start"
         headerActions={

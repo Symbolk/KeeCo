@@ -1,3 +1,4 @@
+import { sessionPluginSelectionSchema } from '@keeco/contracts';
 import { readContinuationSummary } from './sessionContinuation';
 import { highlightSourcePath } from './HighlightsList';
 import { useSessionOptimizations } from './useSessionOptimizations';
@@ -176,6 +177,8 @@ function SessionPageContent() {
     typeof launchState.launchPrompt === 'string'
       ? launchState.launchPrompt
       : readContinuationSummary(location.hash);
+  const launchPluginParse = sessionPluginSelectionSchema.array().safeParse((location.state as { sessionPlugins?: unknown } | null)?.sessionPlugins);
+  const launchPlugins = launchPluginParse.success ? launchPluginParse.data : undefined;
   const launchAgent = readAgentMentionNavigationState(location.state);
   const launchSkill = readSkillLaunchNavigationState(location.state);
   const [agentSelection, setAgentSelection] = useState<{
@@ -332,29 +335,6 @@ function SessionPageContent() {
   const workflowExecutionId = workflowExecutionOf(state);
   const queue = useMemo(() => queuedInputs(state), [state]);
   const artifacts = useMemo(() => artifactItems(state), [state]);
-  const fileKeys = JSON.stringify([
-    ...new Set(
-      artifacts.map(
-        (item) => (item.payload as { resourceId?: string } | null)?.resourceId ?? item.itemId
-      )
-    ),
-    ...(office.officeFile
-      ? [`working:${office.officeFile.documentId ?? office.officeFile.attachmentId}`]
-      : [])
-  ]);
-  const seenFiles = useRef<{ scope: string; keys: Set<string> }>({ scope: '', keys: new Set() });
-  useEffect(() => {
-    const keys = new Set<string>(JSON.parse(fileKeys));
-    const previous = seenFiles.current;
-    if (
-      keys.size &&
-      (previous.scope !== documentScope || [...keys].some((key) => !previous.keys.has(key)))
-    ) {
-      setChangesOpen(true);
-      setHighlightsOpen(false);
-    }
-    seenFiles.current = { scope: documentScope, keys };
-  }, [documentScope, fileKeys]);
   const questions = useMemo(() => openQuestions(state), [state]);
   const approvals = useMemo(() => pendingApprovals(orderedItems(state)), [state]);
   const creators = useSessionCreators({
@@ -373,6 +353,46 @@ function SessionPageContent() {
     eventHead: state.eventHead,
     hasOtherInteraction: questions.length > 0 || approvals.length > 0
   });
+
+  const canViewAuthoring =
+    Boolean(user) && state.connection !== 'revoked' && state.role === 'owner';
+  const hasAuthoring =
+    canViewAuthoring && (creators.creations.length > 0 || optimizers.jobs.length > 0);
+  const outputKeys = JSON.stringify([
+    ...new Set(
+      artifacts.map(
+        (item) => (item.payload as { resourceId?: string } | null)?.resourceId ?? item.itemId
+      )
+    ),
+    ...(canViewAuthoring
+      ? creators.creations.flatMap((job) => [
+          `creation:${job.id}`,
+          ...(job.confirmation ? [`creation-confirmation:${job.confirmation.id}`] : [])
+        ])
+      : []),
+    ...(canViewAuthoring
+      ? optimizers.jobs.flatMap((job) => [
+          `optimization:${job.id}`,
+          ...(job.review ? [`optimization-review:${job.review.id}`] : [])
+        ])
+      : []),
+    ...(office.officeFile
+      ? [`working:${office.officeFile.documentId ?? office.officeFile.attachmentId}`]
+      : [])
+  ]);
+  const seenOutputs = useRef<{ scope: string; keys: Set<string> }>({ scope: '', keys: new Set() });
+  useEffect(() => {
+    const keys = new Set<string>(JSON.parse(outputKeys));
+    const previous = seenOutputs.current;
+    if (
+      keys.size &&
+      (previous.scope !== documentScope || [...keys].some((key) => !previous.keys.has(key)))
+    ) {
+      setChangesOpen(true);
+      setHighlightsOpen(false);
+    }
+    seenOutputs.current = { scope: documentScope, keys };
+  }, [documentScope, outputKeys]);
 
   const waiting = questions.some(
     (item) => (item.payload as { blocking?: string } | null)?.blocking === 'run'
@@ -610,12 +630,12 @@ function SessionPageContent() {
             {highlightsCount ? <span className="sess-hl-badge">{highlightsCount}</span> : null}
           </button>
         ) : null}
-        {artifacts.length || office.officeFile ? (
+        {artifacts.length || office.officeFile || hasAuthoring ? (
           <button
             type="button"
             className="sess-icon-button"
-            aria-label="切换文件变更"
-            title="文件变更"
+            aria-label="切换产物与变更"
+            title="产物与变更"
             aria-expanded={changesOpen}
             aria-controls="session-file-changes"
             onClick={() => {
@@ -747,343 +767,371 @@ function SessionPageContent() {
             : '连接中断，正在恢复显示；执行状态以服务端记录为准'}
         </div>
       ) : null}
-      <section
-        ref={documentSplit.ref}
-        className="agent-document-workspace sess-document-workspace"
-        style={documentSplit.style}
-        data-document-layout={documentSplit.mode}
-        data-document-side="right"
-        data-file-panel={panel === 'artifacts' || undefined}
-        aria-label="文档与会话"
-      >
-        {changesOpen ? (
-          <SessionChangesCard
-            artifacts={artifacts}
-            onOpenWorkingFile={() => setPanel(null)}
-            onClose={() => setChangesOpen(false)}
-            onOpen={(resourceId, versionRef) => {
-              setArtifactFocus((prior) => ({ resourceId, versionRef, key: (prior?.key ?? 0) + 1 }));
-              setPanel('artifacts');
-              setChangesOpen(false);
-            }}
-          />
-        ) : null}
-        {highlightsOpen && sessionId ? (
-          <SessionHighlightsCard
-            sessionId={sessionId}
-            onClose={() => setHighlightsOpen(false)}
-            onOpenSource={openHighlightSource}
-          />
-        ) : null}
-        <SessionDocumentPane
-          resize={documentSplit.resize}
-          editable={
-            state.session?.lifecycle !== 'archived' &&
-            state.connection !== 'revoked' &&
-            (!sessionId || ['owner', 'editor'].includes(state.role ?? ''))
-          }
-        />
-        <div
-          className="sess-workspace agent-document-conversation"
-          data-panel-open={Boolean(panel)}
-        >
-          <div className="sess-conversation" data-start={showStart || undefined}>
-            {state.session?.personalCompanion && sessionId ? (
-              <PersonalCompanionPanel key={sessionId} sessionId={sessionId} />
-            ) : null}
-            {!user ? (
-              <div className="sess-load-state" role="status">
-                <p>{authStatus === 'loading' ? '正在验证登录状态…' : '登录后继续查看会话。'}</p>
-                {authStatus !== 'loading' ? (
-                  <button
-                    type="button"
-                    className="sess-chip-button"
-                    onClick={() => requestLogin('manual')}
-                  >
-                    登录 KeeCo
-                  </button>
-                ) : null}
-              </div>
-            ) : state.status === 'error' ? (
-              <div className="sess-load-state" role="alert">
-                <p>{state.error ?? '会话读取失败'}</p>
-                <button
-                  type="button"
-                  className="sess-chip-button"
-                  onClick={() => void session.refresh()}
-                >
-                  重新加载
-                </button>
-              </div>
-            ) : projectId ? (
-              <ProjectOverview
-                key={projectId}
-                projectId={projectId}
-                onAvailability={projectAvailable}
-              />
-            ) : showStart ? null : (
-              <SessionTimeline
-                sessionKey={sessionId ?? 'new'}
-                bottomRequest={bottomRequest}
-                state={state}
-                draft={!sessionId}
-                inheritedMessages={session.inheritedMessages}
-                showForkOrigin={session.showForkOrigin}
-                hasOlder={session.hasOlder}
-                loadingOlder={session.loadingOlder}
-                onLoadOlder={session.loadOlder}
-                onSurfaceApplied={() => void session.refresh()}
-                onOpenArtifact={(resourceId, versionRef) => {
-                  setArtifactFocus((prior) => ({
-                    resourceId,
-                    versionRef,
-                    key: (prior?.key ?? 0) + 1
-                  }));
-                  setPanel('artifacts');
-                }}
-                onBranch={
-                  user && state.connection !== 'revoked' ? (from) => void branch(from) : undefined
-                }
-                branching={branching}
-                onRestore={
-                  user &&
-                  state.role === 'owner' &&
-                  state.session?.lifecycle === 'open' &&
-                  state.connection !== 'revoked'
-                    ? (inputSeq) => {
-                        if (!state.session) return;
-                        setRecoveryError(undefined);
-                        setRecoveryRequest({
-                          inputSeq,
-                          expectedRevision: state.session.revision,
-                          expectedControlRevision: state.session.controlRevision,
-                          expectedPolicyRevision: state.session.policyRevision,
-                          expectedEventHead: state.eventHead
-                        });
-                      }
-                    : undefined
-                }
-                restoring={recovering ? recoveryRequest?.inputSeq : undefined}
-                restoreDisabled={!!state.liveRun || queuedInputs(state).length > 0}
-                onOpenSession={(id) => navigate(`/session/${id}`)}
-                onMarkHighlight={
-                  canMarkHighlights && state.session?.lifecycle !== 'archived'
-                    ? (item) => markHighlight(item.itemId)
-                    : undefined
-                }
-              >
-                <SessionOptimizationCards {...optimizers} />
-                <SessionCreationCards
-                  creations={creators.creations}
-                  busyId={creators.busyId}
-                  error={creators.error}
-                  readOnly={state.session?.lifecycle !== 'open' || state.role !== 'owner'}
-                  onDecision={creators.onDecision}
-                  onPrepare={creators.onPrepare}
-                  onCancel={creators.onCancel}
-                  onResume={creators.onResume}
-                  cancelBusyId={creators.cancelBusyId}
-                  onUse={(artifact) => {
-                    if (!sessionId || !artifact.publication) return;
-                    const agent =
-                      artifact.kind === 'agent'
-                        ? { id: artifact.entityId, name: artifact.name, subtitle: artifact.summary }
-                        : undefined;
-                    saveSessionDraftAgent(user?.id, draftScope, agent);
-                    setAgentSelection({ locationKey: location.key, agent });
-                    void queryClient.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
-                    setArtifactPrefill(undefined);
-                    setCreatorPrefill({
-                      sessionId,
-                      text: '',
-                      key: `creator-use-${++creatorUseSequence.current}`,
-                      clearSkillSelections: artifact.kind === 'agent',
-                      ...(artifact.kind === 'skill'
-                        ? {
-                            skillReference: {
-                              skillId: artifact.entityId,
-                              revisionId: artifact.publication.revisionId,
-                              name: artifact.name
-                            }
-                          }
-                        : {})
-                    });
-                  }}
-                />
-                {user && sessionId && workflowExecutionId && state.connection !== 'revoked' ? (
-                  <WorkflowSessionActions
-                    key={`${sessionId}:${workflowExecutionId}`}
-                    sessionId={sessionId}
-                    executionId={workflowExecutionId}
-                    readOnly={
-                      state.session?.lifecycle !== 'open' ||
-                      !['owner', 'editor'].includes(state.role ?? '')
-                    }
-                    onSettled={session.refresh}
-                  />
-                ) : null}
-              </SessionTimeline>
-            )}
-            <div className="sess-composer-context">
-              {projectAction &&
-              state.session &&
-              state.role === 'owner' &&
-              state.connection !== 'revoked' ? (
-                <SessionProjectDialog
-                  key={state.session.id}
-                  session={state.session}
-                  remove={projectAction === 'remove'}
-                  onClose={() => setProjectAction(undefined)}
-                  onChanged={() => {
-                    void session.refresh();
-                    layout?.refreshHistory();
-                  }}
-                />
-              ) : null}
-              <InputQueue
-                queued={queue}
-                onWithdraw={session.withdraw}
-                onEdit={session.editQueued}
-              />
-              {session.controlError || archiveError || branchError ? (
-                <p className="sess-notice" role="alert">
-                  {session.controlError ?? archiveError ?? branchError}
-                </p>
-              ) : null}
-            </div>
-            <SessionComposerAdapter
-              commands={creators.commands}
-              onCreatorHumanInput={async (text) =>
-                (await optimizers.onHumanInput(text)) || creators.onHumanInput(text)
-              }
-              key={`${sessionId ?? projectId ?? 'new'}:${state.session?.recovery?.id ?? 'current'}:${draftGeneration}`}
-              scope={
-                sessionId ? `session:${sessionId}` : projectId ? `project:${projectId}` : 'new'
-              }
-              session={session}
-              onNavigationGuard={layout?.setDraftNavigationGuard}
-              onSubmitted={() => setBottomRequest((request) => request + 1)}
-              showStart={showStart}
-              focusRequest={
-                projectId && new URLSearchParams(location.search).get('compose') === '1'
-                  ? location.key
-                  : undefined
-              }
-              agentId={selectedAgent?.id}
-              agentName={selectedAgent?.name}
-              projectContext={
-                !sessionId
-                  ? {
-                      projectId,
-                      onChange: (next) =>
-                        navigate(
-                          next ? '/session?project=' + encodeURIComponent(next) : '/session'
-                        ),
-                      onRestore: () => {
-                        setAgentSelection(undefined);
-                        setDraftGeneration((value) => value + 1);
-                      }
-                    }
-                  : undefined
-              }
-              onAgentChange={(agent) => {
-                saveSessionDraftAgent(user?.id, draftScope, agent);
-                setAgentSelection({ locationKey: location.key, agent });
+      <div className="sess-content">
+        <div className="sess-content-layout">
+          {artifacts.length || office.officeFile || hasAuthoring ? (
+            <SessionChangesCard
+              hidden={!changesOpen}
+              artifacts={artifacts}
+              onOpenWorkingFile={() => setPanel(null)}
+              onClose={() => setChangesOpen(false)}
+              onOpen={(resourceId, versionRef) => {
+                setArtifactFocus((prior) => ({
+                  resourceId,
+                  versionRef,
+                  key: (prior?.key ?? 0) + 1
+                }));
+                setPanel('artifacts');
+                setChangesOpen(false);
               }}
-              prefill={
-                creatorPrefill && creatorPrefill.sessionId === sessionId
-                  ? creatorPrefill
-                  : artifactPrefill && artifactPrefill.sessionId === sessionId
-                    ? artifactPrefill
-                    : launchSkill
-                      ? { text: '', key: location.key, skillReference: launchSkill }
-                      : launchPrompt
-                        ? { text: launchPrompt, key: location.key }
-                        : undefined
-              }
-              locked={
-                (!!projectId && readyProject !== projectId) ||
-                recovering ||
-                state.session?.lifecycle === 'archived' ||
-                state.connection === 'revoked'
-              }
-              attachedTop={
-                user && state.connection !== 'revoked' && (questions.length || approvals.length) ? (
-                  <InteractionDock
-                    questions={questions}
-                    approvals={approvals}
-                    onAnswer={answer}
-                    onDecideApproval={(request, decision) =>
-                      decideApproval(request.runId, request.callId, request.requestDigest, decision)
-                    }
+            >
+              {hasAuthoring ? (
+                <div className="sess-changes-authoring">
+                  <SessionOptimizationCards {...optimizers} />
+                  <SessionCreationCards
+                    creations={creators.creations}
+                    busyId={creators.busyId}
+                    error={creators.error}
+                    readOnly={state.session?.lifecycle !== 'open' || state.role !== 'owner'}
+                    onDecision={creators.onDecision}
+                    onPrepare={creators.onPrepare}
+                    onCancel={creators.onCancel}
+                    onResume={creators.onResume}
+                    cancelBusyId={creators.cancelBusyId}
+                    onUse={(artifact) => {
+                      if (!sessionId || !artifact.publication) return;
+                      const agent =
+                        artifact.kind === 'agent'
+                          ? {
+                              id: artifact.entityId,
+                              name: artifact.name,
+                              subtitle: artifact.summary
+                            }
+                          : undefined;
+                      saveSessionDraftAgent(user?.id, draftScope, agent);
+                      setAgentSelection({ locationKey: location.key, agent });
+                      void queryClient.invalidateQueries({ queryKey: queryKeys.selfSkills.skills });
+                      setChangesOpen(false);
+                      setArtifactPrefill(undefined);
+                      setCreatorPrefill({
+                        sessionId,
+                        text: '',
+                        key: `creator-use-${++creatorUseSequence.current}`,
+                        clearSkillSelections: artifact.kind === 'agent',
+                        ...(artifact.kind === 'skill'
+                          ? {
+                              skillReference: {
+                                skillId: artifact.entityId,
+                                revisionId: artifact.publication.revisionId,
+                                name: artifact.name
+                              }
+                            }
+                          : {})
+                      });
+                    }}
                   />
-                ) : null
+                </div>
+              ) : null}
+            </SessionChangesCard>
+          ) : null}
+          {highlightsOpen && sessionId ? (
+            <SessionHighlightsCard
+              sessionId={sessionId}
+              onClose={() => setHighlightsOpen(false)}
+              onOpenSource={openHighlightSource}
+            />
+          ) : null}
+          <section
+            ref={documentSplit.ref}
+            className="agent-document-workspace sess-document-workspace"
+            style={documentSplit.style}
+            data-document-layout={documentSplit.mode}
+            data-document-side="right"
+            data-file-panel={panel === 'artifacts' || undefined}
+            aria-label="文档与会话"
+          >
+            <SessionDocumentPane
+              resize={documentSplit.resize}
+              editable={
+                state.session?.lifecycle !== 'archived' &&
+                state.connection !== 'revoked' &&
+                (!sessionId || ['owner', 'editor'].includes(state.role ?? ''))
               }
             />
-          </div>
-        </div>
-        {panel ? (
-          <aside className="sess-side" data-panel={panel} aria-label={panelNames[panel]}>
-            {panel !== 'artifacts' ? (
-              <div className="sess-side-head">
-                <h2>{panelNames[panel]}</h2>
-                <button
-                  type="button"
-                  className="sess-icon-button"
-                  aria-label="关闭面板"
-                  onClick={() => setPanel(null)}
-                >
-                  <X size={17} />
-                </button>
-              </div>
-            ) : null}
-            <div className="sess-side-content">
-              {panel === 'artifacts' ? (
-                <ArtifactPane
-                  artifacts={artifacts}
-                  focus={artifactFocus}
-                  onClose={() => setPanel(null)}
-                  onReference={(resourceReference) => {
-                    if (!sessionId) return;
-                    setCreatorPrefill(undefined);
-                    setArtifactPrefill((prior) => ({
-                      text: '继续修改这份文件：',
-                      key: (prior?.key ?? 0) + 1,
-                      sessionId,
-                      resourceReference
-                    }));
+            <div
+              className="sess-workspace agent-document-conversation"
+              data-panel-open={Boolean(panel)}
+            >
+              <div className="sess-conversation" data-start={showStart || undefined}>
+                {state.session?.personalCompanion && sessionId ? (
+                  <PersonalCompanionPanel key={sessionId} sessionId={sessionId} />
+                ) : null}
+                {!user ? (
+                  <div className="sess-load-state" role="status">
+                    <p>{authStatus === 'loading' ? '正在验证登录状态…' : '登录后继续查看会话。'}</p>
+                    {authStatus !== 'loading' ? (
+                      <button
+                        type="button"
+                        className="sess-chip-button"
+                        onClick={() => requestLogin('manual')}
+                      >
+                        登录 KeeCo
+                      </button>
+                    ) : null}
+                  </div>
+                ) : state.status === 'error' ? (
+                  <div className="sess-load-state" role="alert">
+                    <p>{state.error ?? '会话读取失败'}</p>
+                    <button
+                      type="button"
+                      className="sess-chip-button"
+                      onClick={() => void session.refresh()}
+                    >
+                      重新加载
+                    </button>
+                  </div>
+                ) : projectId ? (
+                  <ProjectOverview
+                    key={projectId}
+                    projectId={projectId}
+                    onAvailability={projectAvailable}
+                  />
+                ) : showStart ? null : (
+                  <SessionTimeline
+                    sessionKey={sessionId ?? 'new'}
+                    bottomRequest={bottomRequest}
+                    state={state}
+                    draft={!sessionId}
+                    inheritedMessages={session.inheritedMessages}
+                    showForkOrigin={session.showForkOrigin}
+                    hasOlder={session.hasOlder}
+                    loadingOlder={session.loadingOlder}
+                    onLoadOlder={session.loadOlder}
+                    onSurfaceApplied={() => void session.refresh()}
+                    onOpenArtifact={(resourceId, versionRef) => {
+                      setArtifactFocus((prior) => ({
+                        resourceId,
+                        versionRef,
+                        key: (prior?.key ?? 0) + 1
+                      }));
+                      setPanel('artifacts');
+                    }}
+                    onBranch={
+                      user && state.connection !== 'revoked'
+                        ? (from) => void branch(from)
+                        : undefined
+                    }
+                    branching={branching}
+                    onRestore={
+                      user &&
+                      state.role === 'owner' &&
+                      state.session?.lifecycle === 'open' &&
+                      state.connection !== 'revoked'
+                        ? (inputSeq) => {
+                            if (!state.session) return;
+                            setRecoveryError(undefined);
+                            setRecoveryRequest({
+                              inputSeq,
+                              expectedRevision: state.session.revision,
+                              expectedControlRevision: state.session.controlRevision,
+                              expectedPolicyRevision: state.session.policyRevision,
+                              expectedEventHead: state.eventHead
+                            });
+                          }
+                        : undefined
+                    }
+                    restoring={recovering ? recoveryRequest?.inputSeq : undefined}
+                    restoreDisabled={!!state.liveRun || queuedInputs(state).length > 0}
+                    onOpenSession={(id) => navigate(`/session/${id}`)}
+                    onMarkHighlight={
+                      canMarkHighlights && state.session?.lifecycle !== 'archived'
+                        ? (item) => markHighlight(item.itemId)
+                        : undefined
+                    }
+                  >
+                    {user && sessionId && workflowExecutionId && state.connection !== 'revoked' ? (
+                      <WorkflowSessionActions
+                        key={`${sessionId}:${workflowExecutionId}`}
+                        sessionId={sessionId}
+                        executionId={workflowExecutionId}
+                        readOnly={
+                          state.session?.lifecycle !== 'open' ||
+                          !['owner', 'editor'].includes(state.role ?? '')
+                        }
+                        onSettled={session.refresh}
+                      />
+                    ) : null}
+                  </SessionTimeline>
+                )}
+                <div className="sess-composer-context">
+                  {projectAction &&
+                  state.session &&
+                  state.role === 'owner' &&
+                  state.connection !== 'revoked' ? (
+                    <SessionProjectDialog
+                      key={state.session.id}
+                      session={state.session}
+                      remove={projectAction === 'remove'}
+                      onClose={() => setProjectAction(undefined)}
+                      onChanged={() => {
+                        void session.refresh();
+                        layout?.refreshHistory();
+                      }}
+                    />
+                  ) : null}
+                  <InputQueue
+                    queued={queue}
+                    onWithdraw={session.withdraw}
+                    onEdit={session.editQueued}
+                  />
+                  {session.controlError || archiveError || branchError ? (
+                    <p className="sess-notice" role="alert">
+                      {session.controlError ?? archiveError ?? branchError}
+                    </p>
+                  ) : null}
+                </div>
+                <SessionComposerAdapter
+                  commands={creators.commands}
+                  onCreatorHumanInput={async (text) =>
+                    (await optimizers.onHumanInput(text)) || creators.onHumanInput(text)
+                  }
+                  key={`${sessionId ?? projectId ?? 'new'}:${state.session?.recovery?.id ?? 'current'}:${draftGeneration}`}
+                  scope={
+                    sessionId ? `session:${sessionId}` : projectId ? `project:${projectId}` : 'new'
+                  }
+                  session={session}
+                  onNavigationGuard={layout?.setDraftNavigationGuard}
+                  onSubmitted={() => setBottomRequest((request) => request + 1)}
+                  showStart={showStart}
+                  focusRequest={
+                    projectId && new URLSearchParams(location.search).get('compose') === '1'
+                      ? location.key
+                      : undefined
+                  }
+                  agentId={selectedAgent?.id}
+                  agentName={selectedAgent?.name}
+                  projectContext={
+                    !sessionId
+                      ? {
+                          projectId,
+                          onChange: (next) =>
+                            navigate(
+                              next ? '/session?project=' + encodeURIComponent(next) : '/session'
+                            ),
+                          onRestore: () => {
+                            setAgentSelection(undefined);
+                            setDraftGeneration((value) => value + 1);
+                          }
+                        }
+                      : undefined
+                  }
+                  onAgentChange={(agent) => {
+                    saveSessionDraftAgent(user?.id, draftScope, agent);
+                    setAgentSelection({ locationKey: location.key, agent });
                   }}
+                  prefill={
+                    creatorPrefill && creatorPrefill.sessionId === sessionId
+                      ? creatorPrefill
+                      : artifactPrefill && artifactPrefill.sessionId === sessionId
+                        ? artifactPrefill
+                        : launchSkill
+                          ? { text: '', key: location.key, skillReference: launchSkill }
+                          : launchPrompt
+                            ? { text: launchPrompt, key: location.key, plugins: launchPlugins }
+                            : undefined
+                  }
+                  locked={
+                    (!!projectId && readyProject !== projectId) ||
+                    recovering ||
+                    state.session?.lifecycle === 'archived' ||
+                    state.connection === 'revoked'
+                  }
+                  attachedTop={
+                    user &&
+                    state.connection !== 'revoked' &&
+                    (questions.length || approvals.length) ? (
+                      <InteractionDock
+                        questions={questions}
+                        approvals={approvals}
+                        onAnswer={answer}
+                        onDecideApproval={(request, decision) =>
+                          decideApproval(
+                            request.runId,
+                            request.callId,
+                            request.requestDigest,
+                            decision
+                          )
+                        }
+                      />
+                    ) : null
+                  }
                 />
-              ) : null}
-              {panel === 'fork' && sessionId ? (
-                <ForkPane
-                  sessionId={sessionId}
-                  throughSeq={state.eventHead}
-                  onCreated={(id) => navigate(`/session/${id}`)}
-                  onOpen={(id) => navigate(`/session/${id}`)}
-                  role={state.role}
-                />
-              ) : null}
-              {panel === 'goals' && sessionId ? (
-                <GoalPane
-                  key={sessionId}
-                  sessionId={sessionId}
-                  role={state.role}
-                  revision={state.eventHead}
-                  paused={state.session?.dispatchPaused ?? false}
-                />
-              ) : null}
-              {panel === 'participants' ? (
-                <ParticipantPane
-                  sessionId={sessionId ?? null}
-                  role={state.role}
-                  policyRevision={state.policyRevision}
-                />
-              ) : null}
+              </div>
             </div>
-          </aside>
-        ) : null}
-      </section>
+            {panel ? (
+              <aside className="sess-side" data-panel={panel} aria-label={panelNames[panel]}>
+                {panel !== 'artifacts' ? (
+                  <div className="sess-side-head">
+                    <h2>{panelNames[panel]}</h2>
+                    <button
+                      type="button"
+                      className="sess-icon-button"
+                      aria-label="关闭面板"
+                      onClick={() => setPanel(null)}
+                    >
+                      <X size={17} />
+                    </button>
+                  </div>
+                ) : null}
+                <div className="sess-side-content">
+                  {panel === 'artifacts' ? (
+                    <ArtifactPane
+                      artifacts={artifacts}
+                      focus={artifactFocus}
+                      onClose={() => setPanel(null)}
+                      onReference={(resourceReference) => {
+                        if (!sessionId) return;
+                        setCreatorPrefill(undefined);
+                        setArtifactPrefill((prior) => ({
+                          text: '继续修改这份文件：',
+                          key: (prior?.key ?? 0) + 1,
+                          sessionId,
+                          resourceReference
+                        }));
+                      }}
+                    />
+                  ) : null}
+                  {panel === 'fork' && sessionId ? (
+                    <ForkPane
+                      sessionId={sessionId}
+                      throughSeq={state.eventHead}
+                      onCreated={(id) => navigate(`/session/${id}`)}
+                      onOpen={(id) => navigate(`/session/${id}`)}
+                      role={state.role}
+                    />
+                  ) : null}
+                  {panel === 'goals' && sessionId ? (
+                    <GoalPane
+                      key={sessionId}
+                      sessionId={sessionId}
+                      role={state.role}
+                      revision={state.eventHead}
+                      paused={state.session?.dispatchPaused ?? false}
+                    />
+                  ) : null}
+                  {panel === 'participants' ? (
+                    <ParticipantPane
+                      sessionId={sessionId ?? null}
+                      role={state.role}
+                      policyRevision={state.policyRevision}
+                    />
+                  ) : null}
+                </div>
+              </aside>
+            ) : null}
+          </section>
+        </div>
+      </div>
       <Modal
         title="回到此检查点？"
         open={!!recoveryRequest}

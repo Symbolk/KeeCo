@@ -64,14 +64,23 @@ export function publicCreation(job: CreatorJob): SessionCreationView {
         summary: entry.draft.summary,
         instruction: typeof generated?.['instruction'] === 'string' ? generated['instruction'] : '',
         ...(generated?.['target'] ? { updatesExisting: true } : {}),
-        ...(entry.draft.kind === 'agent' && generated?.['research'] ? { research: generated['research'] } : {}),
-        ...(entry.draft.kind === 'agent' && entry.draft.authoring?.['resources'] ? {
-          skillBindings: (entry.draft.authoring['resources'] as {skills:{id:string;revisionId:string}[]}).skills.map(({id,revisionId})=>({id,revisionId}))
-        } : {}),
+        ...(entry.draft.kind === 'agent' && generated?.['research']
+          ? { research: generated['research'] }
+          : {}),
+        ...(entry.draft.kind === 'agent' && entry.draft.authoring?.['resources']
+          ? {
+              skillBindings: (
+                entry.draft.authoring['resources'] as {
+                  skills: { id: string; revisionId: string }[];
+                }
+              ).skills.map(({ id, revisionId }) => ({ id, revisionId }))
+            }
+          : {}),
         ...(Array.isArray(generated?.['references'])
           ? { references: generated['references'] }
           : {}),
         dependencies: entry.dependencies,
+        ...(entry.testProgress ? { testProgress: entry.testProgress } : {}),
         tests: entry.examples.map((example, index) => ({
           ...example,
           ...entry.evidence?.results[index]

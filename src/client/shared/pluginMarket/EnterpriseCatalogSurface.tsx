@@ -7,13 +7,14 @@ import { queryKeys } from '../hooks/queryKeys';
 import { CatalogBrowseControls } from '../ui/CatalogBrowseControls';
 import { CatalogViewControls } from '../ui/CatalogViewControls';
 import { catalogItemToDisplay, type PluginDisplayDocument } from './display';
-import { CommunityProductDetail, CommunityProductList } from './CommunityVisual';
+import { CommunityProductList } from './CommunityVisual';
+import { PluginProductDetail } from './PluginProductDetail';
 import { BundleImportForm } from './BundleImportForm';
 
 type CatalogProps = {
   tenantId: string;
   canManage?: boolean;
-  mode?: 'browse' | 'governance';
+  mode?: 'browse' | 'governance' | 'sources';
   onOpen?: (document: PluginDisplayDocument) => void;
   browse?: {
     search: string;
@@ -36,7 +37,8 @@ function EnterpriseCatalog({
   browse,
   onBrowseChange
 }: CatalogProps) {
-  const showGovernance = mode === 'governance';
+  const showGovernance = mode !== 'browse';
+  const showCatalog = mode !== 'sources';
   const queryClient = useQueryClient();
   const [searchInput, setSearchInput] = useState('');
   const [localBrowse, setLocalBrowse] = useState<NonNullable<CatalogProps['browse']>>({
@@ -60,6 +62,7 @@ function EnterpriseCatalog({
   const [communityQuery, setCommunityQuery] = useState('');
   const [sourceId, setSourceId] = useState('all');
   const [selected, setSelected] = useState<PluginDisplayDocument | null>(null);
+  const [selectedFromCatalog, setSelectedFromCatalog] = useState(false);
   const [handoff, setHandoff] = useState(() => {
     const query = new URLSearchParams(window.location.search);
     return query.has('sourceId') && query.has('releaseId') && query.has('digest')
@@ -77,12 +80,12 @@ function EnterpriseCatalog({
     queryFn: ({ signal, pageParam }) =>
       pluginMarketApi.listEnterpriseCatalog({ cursor: pageParam || undefined }, signal),
     getNextPageParam: (page) => page.nextCursor || undefined,
-    enabled: Boolean(tenantId)
+    enabled: showCatalog && Boolean(tenantId)
   });
   const offersQuery = useQuery({
     queryKey: queryKeys.pluginMarket.offers(tenantId, { pageSize: 200 }, ''),
     queryFn: ({ signal }) => pluginMarketApi.listOffers({ pageSize: 200 }, signal),
-    enabled: Boolean(tenantId) && catalogQuery.isError
+    enabled: showCatalog && Boolean(tenantId) && catalogQuery.isError
   });
   const communitySearch = useInfiniteQuery({
     queryKey: [...queryKeys.pluginMarket.community(tenantId, communityQuery), 'pages', sourceId],
@@ -240,55 +243,67 @@ function EnterpriseCatalog({
           }}
         />
       )}
-      <CatalogBrowseControls
-        searchLabel="搜索企业插件"
-        searchPlaceholder="搜索插件名称、用途或来源"
-        searchValue={catalogSearch}
-        onSearchChange={(search) => updateBrowse({ search })}
-        filterLabel="插件来源"
-        options={[
-          { value: 'all', label: '全部' },
-          { value: 'bundled', label: '随平台' },
-          { value: 'enterprise', label: '企业' },
-          { value: 'community', label: '社区' }
-        ]}
-        value={catalogSource}
-        onFilterChange={(source) => updateBrowse({ source })}
-        searchActions={
-          <CatalogViewControls
-            label="插件目录"
-            sort={catalogSort}
-            sortOptions={[
-              { value: 'default', label: '默认排序' },
-              { value: 'recent', label: '最近更新' },
-              { value: 'name', label: '名称排序' }
+      {showCatalog && (
+        <>
+          <CatalogBrowseControls
+            searchLabel="搜索企业插件"
+            searchPlaceholder="搜索插件名称、用途或来源"
+            searchValue={catalogSearch}
+            onSearchChange={(search) => updateBrowse({ search })}
+            filterLabel="插件来源"
+            options={[
+              { value: 'all', label: '全部' },
+              { value: 'bundled', label: '随平台' },
+              { value: 'enterprise', label: '企业' },
+              { value: 'community', label: '社区' }
             ]}
-            onSortChange={(sort) => updateBrowse({ sort })}
-            layout={catalogLayout}
-            onLayoutChange={(layout) => updateBrowse({ layout })}
+            value={catalogSource}
+            onFilterChange={(source) => updateBrowse({ source })}
+            searchActions={
+              <CatalogViewControls
+                label="插件目录"
+                sort={catalogSort}
+                sortOptions={[
+                  { value: 'default', label: '默认排序' },
+                  { value: 'recent', label: '最近更新' },
+                  { value: 'name', label: '名称排序' }
+                ]}
+                onSortChange={(sort) => updateBrowse({ sort })}
+                layout={catalogLayout}
+                onLayoutChange={(layout) => updateBrowse({ layout })}
+              />
+            }
           />
-        }
-      />
-      <CommunityProductList
-        documents={visibleDocuments}
-        loading={loading}
-        error={error}
-        emptyDetail={catalogSearch || catalogSource !== 'all' ? '试试调整搜索或来源。' : undefined}
-        layout={catalogLayout}
-        onRetry={() => {
-          void catalogQuery.refetch();
-          void offersQuery.refetch();
-        }}
-        onOpen={onOpen}
-      />
-      {catalogQuery.hasNextPage && (
-        <button
-          type="button"
-          disabled={catalogQuery.isFetchingNextPage}
-          onClick={() => void catalogQuery.fetchNextPage()}
-        >
-          {catalogQuery.isFetchingNextPage ? '正在加载' : '加载更多'}
-        </button>
+          <CommunityProductList
+            documents={visibleDocuments}
+            loading={loading}
+            error={error}
+            emptyDetail={
+              catalogSearch || catalogSource !== 'all' ? '试试调整搜索或来源。' : undefined
+            }
+            layout={catalogLayout}
+            onRetry={() => {
+              void catalogQuery.refetch();
+              void offersQuery.refetch();
+            }}
+            onOpen={
+              onOpen ??
+              ((document) => {
+                setSelectedFromCatalog(true);
+                setSelected(document);
+              })
+            }
+          />
+          {catalogQuery.hasNextPage && (
+            <button
+              type="button"
+              disabled={catalogQuery.isFetchingNextPage}
+              onClick={() => void catalogQuery.fetchNextPage()}
+            >
+              {catalogQuery.isFetchingNextPage ? '正在加载' : '加载更多'}
+            </button>
+          )}
+        </>
       )}
       {showGovernance && (
         <>
@@ -373,6 +388,7 @@ function EnterpriseCatalog({
                 onOpen={(document) => {
                   if (importRelease.isPending) return;
                   importRelease.reset();
+                  setSelectedFromCatalog(false);
                   setSelected(document);
                 }}
               />
@@ -445,7 +461,7 @@ function EnterpriseCatalog({
       {importRelease.isSuccess && <p role="status">已引入企业目录，可从企业插件详情预检安装。</p>}
       <Modal
         open={Boolean(selected)}
-        title="社区插件详情"
+        title={selectedFromCatalog ? '插件详情' : '社区插件详情'}
         footer={null}
         width={1000}
         onCancel={() => setSelected(null)}
@@ -453,11 +469,14 @@ function EnterpriseCatalog({
       >
         {selected && (
           <div className="lk-plugin">
-            <CommunityProductDetail
+            <PluginProductDetail
+              documentationFiles={
+                selectedFromCatalog ? localEntryLookup.data?.documentationFiles : undefined
+              }
               document={{
-                ...selected,
+                ...(selectedFromCatalog ? (localEntry ?? selected) : selected),
                 actions: selected.actions
-                  .filter((action) => action.code !== 'view')
+                  .filter((action) => !selectedFromCatalog && action.code === 'import')
                   .map((action) => ({
                     ...action,
                     executable:
@@ -490,12 +509,11 @@ function EnterpriseCatalog({
                 }
               }}
             >
-              <p>{selected.product.summary}</p>
               {localEntryLookup.isLoading && <p role="status">正在核对企业目录…</p>}
               {localEntryLookup.isError && (
                 <p role="alert">企业目录状态暂时无法核对，请稍后重试。</p>
               )}
-              {localEntry && (
+              {!selectedFromCatalog && localEntry && (
                 <p role="status">
                   企业目录{localEntry.context.admission === 'admitted' ? '已批准版本' : '已有版本'}{' '}
                   {localEntry.release?.version ?? '待准入'}。
@@ -512,13 +530,13 @@ function EnterpriseCatalog({
                   )}
                 </p>
               )}
-              {localEntry && selected.release && !selectedImported && (
+              {!selectedFromCatalog && localEntry && selected.release && !selectedImported && (
                 <p>
                   社区版本 {selected.release.version}{' '}
                   与企业目录当前版本不同；如需更新，请在企业条目中核对后申请。
                 </p>
               )}
-              {importRelease.isPending && (
+              {!selectedFromCatalog && importRelease.isPending && (
                 <p role="status">
                   正在下载并校验社区签名包…{' '}
                   <button type="button" onClick={() => importController.current?.abort()}>
@@ -526,11 +544,13 @@ function EnterpriseCatalog({
                   </button>
                 </p>
               )}
-              {(importRelease.isSuccess || selectedImported) && (
+              {!selectedFromCatalog && (importRelease.isSuccess || selectedImported) && (
                 <p role="status">已引入企业目录。</p>
               )}
-              {importRelease.isError && <p role="alert">引入失败，请确认企业目录管理权限。</p>}
-            </CommunityProductDetail>
+              {!selectedFromCatalog && importRelease.isError && (
+                <p role="alert">引入失败，请确认企业目录管理权限。</p>
+              )}
+            </PluginProductDetail>
           </div>
         )}
       </Modal>

@@ -1,0 +1,30 @@
+.plugin-documentation-content {
+  overflow-wrap: anywhere;
+}
+.plugin-documentation-content > pre {
+  overflow: auto;
+  white-space: pre-wrap;
+}
+.plugin-documentation-link {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--color-primary, #8265cc);
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.plugin-documentation-link:hover {
+  text-decoration: underline;
+}
+.plugin-documentation button:focus-visible {
+  outline: 2px solid var(--color-primary, #8265cc);
+  outline-offset: 3px;
+}
+.plugin-documentation-source {
+  margin-top: 24px;
+  font-size: 12px;
+  color: var(--color-text-secondary, #788294);
+  overflow-wrap: anywhere;
+}

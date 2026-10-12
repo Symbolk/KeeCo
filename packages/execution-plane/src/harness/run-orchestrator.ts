@@ -33,6 +33,9 @@ import type { RunLedgerPort } from '@keeco/harness';
 import { isRunInputAccepted, isRunInputProcessed } from '@keeco/harness';
 
 export interface RunOrchestratorOptions {
+  readonly sessionPlugins?: (
+    binding: import('@keeco/agent-runtime').ExecutionBinding
+  ) => readonly import('@keeco/cordis').Plugin[] | Promise<readonly import('@keeco/cordis').Plugin[]>;
   readonly bootstrap: HarnessBootstrap;
   readonly ledger: RunLedgerPort;
   /**
@@ -396,7 +399,8 @@ export class AgentRunOrchestrator {
         generation,
         this.options.ledger,
         this.options.approvals,
-        this.options.preview
+        this.options.preview,
+        this.options.sessionPlugins
       )
     };
     // Detach the previous generation's dispatch listener eagerly; its

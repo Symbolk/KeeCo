@@ -26,6 +26,7 @@ export interface RunFacts {
   readonly adoptedSteerInputIds?: readonly string[];
   readonly calls?: readonly import('@keeco/agent-runtime').CallRecord[];
   readonly nativeCalls?: readonly import('@keeco/harness').CallCorrelationRecord[];
+  readonly nativeApprovals?: readonly NativeApprovalFacts[];
   readonly tools?: readonly import('@keeco/agent-runtime').BoundTool[];
   readonly skills?: readonly {
     skillId: string;
@@ -40,6 +41,15 @@ export interface RunFacts {
   readonly modelIdentifier?: string;
   /** Actual upstream model name, without provider routing metadata. */
   readonly modelName?: string;
+}
+
+export interface NativeApprovalFacts {
+  readonly callId: string;
+  readonly argumentsDigest: string;
+  readonly status: 'pending' | 'approved' | 'rejected' | 'cancelled';
+  readonly requestedAt: string;
+  readonly decidedAt: string | null;
+  readonly decidedBy: string | null;
 }
 
 /** Read-only run facts from the single execution authority (the ledger). */
@@ -637,6 +647,7 @@ export class SessionAdvance {
         (a.intentRecordedAt ?? '').localeCompare(b.intentRecordedAt ?? '') ||
         a.callId.localeCompare(b.callId)
     )) {
+      const approval = run.nativeApprovals?.find((candidate) => candidate.callId === call.callId);
       const changedAt = call.receiptRecordedAt ?? call.intentRecordedAt;
       if (!changedAt) continue;
       const status =
@@ -645,7 +656,13 @@ export class SessionAdvance {
           : call.dispatchState === 'in-flight'
             ? 'running'
             : (call.dispatchState ?? 'unknown');
-      const eventId = `native-call:${run.runId}:${call.callId}:${changedAt}:${status}`;
+      const approvalChangedAt = approval?.decidedAt ?? approval?.requestedAt;
+      const eventChangedAt =
+        approvalChangedAt && Date.parse(approvalChangedAt) > Date.parse(changedAt)
+          ? approvalChangedAt
+          : changedAt;
+      const eventStatus = approval ? `${status}:${approval.status}` : status;
+      const eventId = `native-call:${run.runId}:${call.callId}:${eventChangedAt}:${eventStatus}`;
       const output = call.kind === 'model' ? null : JSON.stringify(call.receipt?.result ?? null);
       const parameters =
         call.kind === 'model' ? null : JSON.stringify(call.intent?.arguments ?? null);
@@ -669,6 +686,17 @@ export class SessionAdvance {
             sourceInputSeq: run.sourceInputSeq ?? null,
             answeringInputSeq: run.answeringInputSeq ?? null,
             timelineAt: call.intentRecordedAt ?? changedAt,
+            ...(approval
+              ? {
+                  approval: {
+                    status: approval.status,
+                    requestDigest: approval.argumentsDigest,
+                    requestedAt: approval.requestedAt,
+                    decidedAt: approval.decidedAt,
+                    decidedBy: approval.decidedBy
+                  }
+                }
+              : {}),
             detail: JSON.stringify({
               kind: call.kind,
               schemaDigest: call.intent?.schemaDigest,
@@ -690,7 +718,7 @@ export class SessionAdvance {
                 : {})
             })
           },
-          occurredAt: new Date(changedAt)
+          occurredAt: new Date(eventChangedAt)
         }
       ]);
       await projectSessionModelMessage(this.store, scope, sessionId, run, call);

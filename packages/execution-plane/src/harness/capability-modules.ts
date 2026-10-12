@@ -273,7 +273,7 @@ export function buildWorkerCapabilityRegistrations(
       audit: new PgIdentityAuditWriter()
     });
   const websearchPlugin = sources.createWebSearchPlugin({
-    store: new PgPolicyStore(pool, databaseConfig.schema),
+    store: new PgPolicyStore(pool, databaseConfig.schema, config.websearch.defaultProvider),
     audit: new PgWebSearchAudit(pool, databaseConfig.schema),
     credentials: secretsBox ? new BoundCredentialCodec(secretsBox) : null,
     usage: usagePort.port,

@@ -30,6 +30,7 @@ import ProcessDisclosure from './ProcessDisclosure';
 import { ToolDraftCard, TurnLiveStatus, TurnTokenUsage, turnRuntimeInfo } from './LiveActivity';
 import {
   presentationEntries,
+  turnAgentProfile,
   timeOf,
   type PresentationEntry,
   type TimelineEntry,
@@ -1023,7 +1024,7 @@ export default function SessionTimeline({
       return (
         <AgentTurn
           key={entry.key}
-          profile={agentProfile}
+          profile={turnAgentProfile(entry, items) ?? agentProfile}
           turn={entry}
           renderEntry={renderEntry}
           state={state}

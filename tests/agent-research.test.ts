@@ -12,14 +12,32 @@ import { savedExecutionReports } from '../apps/api/src/native-agent-executions.j
 import type { CallRecord } from '@keeco/agent-runtime';
 
 it('exposes report links only from saved execution receipts, not model prose or failed calls', () => {
-  const call = { kind: 'tool', capabilityId: 'report.html', status: 'succeeded', result: {
-    saved: true, artifactId: '01a12aeb-24bb-714e-bd14-44d8b520e74a', title: '实际报告', previewUrl: 'https://untrusted.example'
-  } } as unknown as CallRecord;
-  expect(savedExecutionReports([call])).toEqual([{
-    artifactId: call.result!.artifactId, title: '实际报告',
-    previewUrl: `/api/v1/reports/${call.result!.artifactId}/preview`, downloadUrl: `/api/v1/reports/${call.result!.artifactId}/download`
-  }]);
-  expect(savedExecutionReports([{...call, status:'failed'}, {...call,kind:'model'}, {...call,capabilityId:'unrelated'}])).toEqual([]);
+  const call = {
+    kind: 'tool',
+    capabilityId: 'report.html',
+    status: 'succeeded',
+    result: {
+      saved: true,
+      artifactId: '01a12aeb-24bb-714e-bd14-44d8b520e74a',
+      title: '实际报告',
+      previewUrl: 'https://untrusted.example'
+    }
+  } as unknown as CallRecord;
+  expect(savedExecutionReports([call])).toEqual([
+    {
+      artifactId: call.result!.artifactId,
+      title: '实际报告',
+      previewUrl: `/api/v1/reports/${call.result!.artifactId}/preview`,
+      downloadUrl: `/api/v1/reports/${call.result!.artifactId}/download`
+    }
+  ]);
+  expect(
+    savedExecutionReports([
+      { ...call, status: 'failed' },
+      { ...call, kind: 'model' },
+      { ...call, capabilityId: 'unrelated' }
+    ])
+  ).toEqual([]);
 });
 
 const policy = {
@@ -45,6 +63,64 @@ const report = researchReportSchema.parse({
   limitations: ['仅限指定来源']
 });
 describe('published research and HTML delivery', () => {
+  it('bounds model evidence separately from HTML download and preserves partial coverage', async () => {
+    const web = { fetch: vi.fn().mockResolvedValue({ result: {
+      url: 'https://example.org/research/agent', statusCode: 200, contentType: 'text/plain',
+      body: 'evidence '.repeat(12_000), truncated: false
+    } }) };
+    const tools = new ResearchTools({ artifacts: null, web: () => web, workspaceId: 'workspace' });
+    const result = await tools.invoke(policy, { tenantId: 'tenant', userId: 'owner' }, 'research.fetch',
+      { url: 'https://example.org/research/agent' }, 'read');
+    expect(web.fetch.mock.calls[0]?.[1]).toEqual({ url: 'https://example.org/research/agent', maxBytes: 2 * 1024 * 1024 });
+    expect(result).toMatchObject({ ok: true, coverage: 'partial', truncated: true });
+    expect(result.body?.length).toBe(80_000);
+    expect(result.limitation).toContain('截断');
+  });
+  it.each([
+    { statusCode: 200, body: '', truncated: false, ok: false, coverage: 'empty_body' },
+    { statusCode: 200, body: ' \n\t ', truncated: true, ok: false, coverage: 'empty_body' },
+    { statusCode: 403, body: 'Access denied', truncated: false, ok: false, coverage: 'http_error' },
+    {
+      statusCode: 200,
+      body: 'Actual source text',
+      truncated: false,
+      ok: true,
+      coverage: 'retrieved_text'
+    },
+    { statusCode: 200, body: 'Partial source text', truncated: true, ok: true, coverage: 'partial' }
+  ])(
+    'distinguishes readable source evidence from empty/error responses: $coverage',
+    async ({ statusCode, body, truncated, ok, coverage }) => {
+      const url = 'https://example.org/research/agent';
+      const web = {
+        fetch: vi.fn().mockResolvedValue({
+          result: {
+            url,
+            finalUrl: url,
+            statusCode,
+            body,
+            truncated,
+            contentType: 'text/plain',
+            metadata: null
+          }
+        })
+      };
+      const tools = new ResearchTools({
+        artifacts: null,
+        web: () => web,
+        workspaceId: 'workspace'
+      });
+      const result = await tools.invoke(
+        policy,
+        { tenantId: 'tenant', userId: 'owner' },
+        'research.fetch',
+        { url },
+        'read'
+      );
+      expect(result).toMatchObject({ ok, coverage, body, statusCode });
+      if (!ok) expect(result.limitation).toBeTruthy();
+    }
+  );
   it('matches exact origins and directory boundaries without expanding page consent', () => {
     expect(
       agentResearchSchema.safeParse({

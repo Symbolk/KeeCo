@@ -118,6 +118,12 @@ describe('session draft storage', () => {
     };
     saveSessionCapabilities('user-a', 'session:s1', capabilities);
     expect(loadSessionCapabilities('user-a', 'session:s1')).toEqual(capabilities);
+    const officeCapabilities = {
+      ...capabilities,
+      plugins: [{ cordis: { sourceNamespace: 'bundled', packageKey: 'office' } as const, operations: ['create', 'inspect'] }]
+    };
+    saveSessionCapabilities('user-a', 'session:office', officeCapabilities);
+    expect(loadSessionCapabilities('user-a', 'session:office')).toEqual(officeCapabilities);
     expect(loadSessionCapabilities('user-a', 'new')).toEqual({
       modelId: 'auto',
       knowledgeBaseIds: [],

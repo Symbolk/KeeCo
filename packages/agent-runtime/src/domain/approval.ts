@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { ToolApprovalMode } from '@keeco/contracts';
 import type { ExecutionPrincipal } from '../execution/binding.js';
 import type { CallRecord, RunRecord } from './state.js';
+import { runDeadlineExceeded } from './state.js';
 
 export interface CallApproval {
   requestDigest: string;
@@ -155,12 +156,7 @@ export function decideCallApproval(
       ? { outcome: 'duplicate', approval: call.approval }
       : { outcome: 'rejected', reason: 'conflict' };
   }
-  if (
-    run.status !== 'running' ||
-    call.status !== 'intended' ||
-    (run.budget.runDeadlineMs !== null &&
-      input.now.getTime() - run.createdAt.getTime() > run.budget.runDeadlineMs)
-  )
+  if (run.status !== 'running' || call.status !== 'intended' || runDeadlineExceeded(run, input.now))
     return { outcome: 'rejected', reason: 'stale' };
   return {
     outcome: 'decided',

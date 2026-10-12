@@ -6,6 +6,7 @@ import type { ProviderUsage } from './types.js';
  */
 export type ProviderErrorCode =
   | 'provider_http_error'
+  | 'provider_context_exceeded'
   | 'provider_subscription_invalid'
   | 'provider_timeout'
   | 'provider_unreachable'

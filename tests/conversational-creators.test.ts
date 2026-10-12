@@ -185,8 +185,12 @@ describe('conversational Creator plugins', () => {
     ]);
     expect(model.version).toBe(human.version);
     expect(model.confirmation).toEqual(human.confirmation);
-    await expect(f.service.prepare(f.actor, tested.id, tested.version, [tested.artifacts[0]!.key])).rejects.toThrow('creator_version_conflict');
-    await expect(f.service.prepare(f.actor, tested.id, tested.version - 1)).rejects.toThrow('creator_version_conflict');
+    await expect(
+      f.service.prepare(f.actor, tested.id, tested.version, [tested.artifacts[0]!.key])
+    ).rejects.toThrow('creator_version_conflict');
+    await expect(f.service.prepare(f.actor, tested.id, tested.version - 1)).rejects.toThrow(
+      'creator_version_conflict'
+    );
   });
   it('accepts a real leading command before generation and fills that same durable task', async () => {
     const f = fixture();
@@ -445,6 +449,41 @@ describe('conversational Creator plugins', () => {
     await expect(f.service.prepare(f.actor, job.id, failed.version)).rejects.toThrow(
       'creator_tests_required'
     );
+  });
+
+  it('keeps a session-aborted test distinct from an evaluated failure and permits retesting', async () => {
+    const f = fixture();
+    const job = await f.create();
+    const controller = new AbortController();
+    const original = f.domains.skill.test;
+    f.domains.skill.test = async ({ onProgress }) => {
+      await onProgress?.({
+        exampleIndex: 0,
+        total: 1,
+        completed: 0,
+        phase: 'executing',
+        detail: '模型第 1 轮'
+      });
+      const running = await f.service.get(f.actor, job.id);
+      expect(running.artifacts[0]?.testProgress?.detail).toBe('模型第 1 轮');
+      controller.abort();
+      throw new Error('model provider call cancelled');
+    };
+    await expect(f.service.test(f.actor, job.id, job.version, controller.signal)).rejects.toThrow(
+      'model provider call cancelled'
+    );
+    const stopped = await f.service.get(f.actor, job.id);
+    expect(stopped.state).toBe('test_interrupted');
+    expect(stopped.failure).toContain('没有完整的测试结果');
+    expect(stopped.artifacts[0]?.testProgress?.completed).toBe(0);
+    expect(stopped.artifacts.map((a) => a.draft.entityId)).toEqual(
+      job.artifacts.map((a) => a.draft.entityId)
+    );
+    await expect(f.service.prepare(f.actor, stopped.id, stopped.version)).rejects.toThrow(
+      'creator_tests_required'
+    );
+    f.domains.skill.test = original;
+    expect((await f.service.test(f.actor, stopped.id, stopped.version)).state).toBe('tested');
   });
 
   it('keeps draft entity identities on revision and invalidates earlier tests and confirmation', async () => {

@@ -25,6 +25,7 @@ export {
   assertLiteralCompositionConfig,
   openComposition,
   type Composition,
+  type SessionPluginDescription,
   type PluginRegistration
 } from './mount.js';
 export {

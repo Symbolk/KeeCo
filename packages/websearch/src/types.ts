@@ -162,6 +162,8 @@ export type WebSearchErrorCode =
 // Only fixed, non-sensitive diagnostics cross the tool/HTTP boundary. Never
 // include an upstream response, resolved private address or credential here.
 const PUBLIC_REASON_MESSAGES: Readonly<Record<string, string>> = {
+  deadline_exceeded:
+    'deadline_exceeded: 搜索服务或目标网页未在执行时限内完成响应。请检查搜索服务配置和网络连通性；仅更换搜索词后重试通常无法解决连接问题。',
   proxy_configuration_invalid:
     'unavailable: proxy_configuration_invalid. Configure an HTTP(S) proxy URL without a path, query or fragment, or explicitly select direct mode. Unsupported or invalid proxies never fall back to direct access.',
   proxy_denied:
@@ -196,12 +198,15 @@ export class WebSearchError extends Error {
     this.name = 'WebSearchError';
   }
 }
-export function defaultPolicy(tenantId: string): PolicyRecord {
+export function defaultPolicy(
+  tenantId: string,
+  providerKind: ProviderKind = 'duckduckgo'
+): PolicyRecord {
   return {
     tenantId,
     internetBlacklist: [],
     internalWhitelist: [],
-    providerKind: 'duckduckgo',
+    providerKind,
     providerEnabled: true,
     credentialRef: null,
     credentialProvider: null,

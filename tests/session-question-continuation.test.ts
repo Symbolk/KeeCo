@@ -196,6 +196,38 @@ async function fixture(omitRunId = false) {
 }
 
 describe('question continuation preserves the original capability ceiling', () => {
+  it('preserves the original account authentication through answer admission and dispatch', async () => {
+    const h = await fixture();
+    const accountAuthentication = {
+      kind: 'account-session' as const,
+      accountId: 'account',
+      sessionId: 'login-session'
+    };
+    const binding = buildExecutionBinding({
+      ...h.sealed,
+      principal: { ...h.sealed.principal, accountAuthentication }
+    });
+    h.changeSource({ binding, input: { ...h.source().input, principal: binding.principal } });
+    const submit = vi.spyOn(h.runs, 'submit').mockImplementation(async (_request, context) => ({
+      outcome: 'created',
+      run: {
+        ...h.source(),
+        id: 'continued',
+        createdAt: new Date(),
+        input: { ...h.source().input, sessionContext: context!.sessionContext }
+      } as RunRecord
+    }));
+    expect(await h.answer()).toMatchObject({
+      outcome: 'answered',
+      followUpInputId: expect.any(String)
+    });
+    expect(h.resolved[0]?.principal).toMatchObject({ source: 'automation', accountAuthentication });
+    expect((await h.realPort.submitRun(h.submitted[0]!)).outcome).toBe('created');
+    expect(submit.mock.calls[0]![1]!.principal).toMatchObject({
+      source: 'automation',
+      accountAuthentication
+    });
+  });
   it('seals exact question ancestry in the submitted Run but not in an independent request', async () => {
     const h = await fixture();
     const submit = vi.spyOn(h.runs, 'submit').mockImplementation(async (_request, context) => ({

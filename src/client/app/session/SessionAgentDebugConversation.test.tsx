@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -81,7 +82,7 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
 });
 const mount = (ui: ReactElement) =>
-  render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
+  render(<QueryClientProvider client={queryClient}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>);
 const remount = mount;
 beforeEach(() => {
   vi.clearAllMocks();
@@ -124,6 +125,7 @@ describe('shared Session draft debug transport', () => {
       expect(mocks.submit).toHaveBeenCalledWith({
         text: '第一轮',
         attachments: [],
+        plugins: [],
         agentDebug: reference
       })
     );
@@ -134,13 +136,13 @@ describe('shared Session draft debug transport', () => {
     expect(mocks.view.mock.lastCall?.[1].scope).toContain('agent-debug:');
     const changed = { ...spec, instructions: { ...spec.instructions, system: '新的指令' } };
     rerender(
-      <QueryClientProvider client={queryClient}>
+      <QueryClientProvider client={queryClient}><MemoryRouter>
         <SessionAgentDebugConversation
           agentId="agent"
           spec={changed}
           agentProfile={{ name: '研究助手' }}
         />
-      </QueryClientProvider>
+      </MemoryRouter></QueryClientProvider>
     );
     await waitFor(() =>
       expect(screen.getByRole('textbox').getAttribute('value')).not.toBe('第一轮')

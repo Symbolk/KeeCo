@@ -220,3 +220,105 @@ describe('session gateway completion IDs', () => {
     expect(second.json().id).not.toBe(first.json().id);
   });
 });
+
+describe('self-service gateway API keys', () => {
+  it('lists and revokes only the authenticated user personal keys', async () => {
+    const queries: Array<{ sql: string; params: unknown[] }> = [];
+    const pool = {
+      query: async (sql: string, params: unknown[]) => {
+        queries.push({ sql, params });
+        if (sql.includes('AND id = $3')) {
+          return { rowCount: params[2] === 'key-mine' ? 1 : 0, rows: [] };
+        }
+        return {
+          rowCount: 1,
+          rows: [
+            {
+              id: 'key-mine',
+              tenant_id: 'tenant-a',
+              user_id: 'user-a',
+              name: 'Mine',
+              token_preview: 'lkdg_mine…1234',
+              status: 'active',
+              purpose: 'coding_agent',
+              app_kind: 'coding_agent',
+              expires_at: null,
+              last_used_at: null,
+              created_at: new Date('2026-01-01T00:00:00.000Z'),
+              updated_at: new Date('2026-01-01T00:00:00.000Z')
+            }
+          ]
+        };
+      }
+    };
+    const revoked: string[] = [];
+    const keys = {
+      revoke: async (_tenantId: string, id: string) => {
+        revoked.push(id);
+        return {
+          id,
+          tenantId: 'tenant-a',
+          userId: 'user-a',
+          name: 'Mine',
+          tokenPreview: 'lkdg_mine…1234',
+          scopes: {},
+          status: 'revoked',
+          expiresAt: null,
+          lastUsedAt: null,
+          revokedAt: '2026-01-01T00:00:01.000Z',
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:01.000Z',
+          serviceAccountId: null,
+          purpose: 'coding_agent',
+          appKind: 'coding_agent'
+        };
+      }
+    };
+    const server = Fastify({ logger: false });
+    cleanup.push(() => server.close());
+    registerSelfGatewayRoutes(server, {
+      pool: pool as never,
+      keys: keys as never,
+      modelCall: null,
+      listAuthorizedModels: async () => [],
+      resolveActor: () => ({ tenantId: 'tenant-a', userId: 'user-a' })
+    });
+
+    const listed = await server.inject({
+      url: '/api/self/v1/gateway/api-keys?purpose=coding_agent'
+    });
+    expect(listed.statusCode, listed.body).toBe(200);
+    expect(queries[0]?.params).toEqual(['tenant-a', 'user-a', 'coding_agent']);
+    expect(queries[0]?.sql).toContain('user_id = $2');
+    expect(listed.json().data).toEqual([
+      expect.objectContaining({
+        id: 'key-mine',
+        tenantId: 'tenant-a',
+        userId: 'user-a',
+        tokenPreview: 'lkdg_mine…1234',
+        purpose: 'coding_agent',
+        appKind: 'coding_agent'
+      })
+    ]);
+
+    const foreign = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/api-keys/delete?id=key-theirs'
+    });
+    expect(foreign.statusCode, foreign.body).toBe(404);
+    expect(revoked).toEqual([]);
+
+    const mine = await server.inject({
+      method: 'POST',
+      url: '/api/self/v1/gateway/api-keys/delete?id=key-mine'
+    });
+    expect(mine.statusCode, mine.body).toBe(200);
+    expect(mine.json()).toMatchObject({
+      id: 'key-mine',
+      userId: 'user-a',
+      status: 'revoked',
+      tokenPreview: 'lkdg_mine…1234'
+    });
+    expect(revoked).toEqual(['key-mine']);
+  });
+});

@@ -15,8 +15,12 @@ import { sessionA2uiToolGuidance } from '@keeco/session';
 import { companionPromptJsonl } from './companion-prompt.js';
 
 export interface NativeSessionCapabilities {
-  automations?: ReturnType<typeof import('./session-automation-tools.js').createSessionAutomationTools>;
-  continuation?: ReturnType<typeof import('./session-continuation-tools.js').createSessionContinuationTools>;
+  automations?: ReturnType<
+    typeof import('./session-automation-tools.js').createSessionAutomationTools
+  >;
+  continuation?: ReturnType<
+    typeof import('./session-continuation-tools.js').createSessionContinuationTools
+  >;
   media?: ReturnType<typeof import('./session-model-operations.js').createSessionMediaOperations>;
   embeddings?: (
     run: RunRecord,
@@ -86,6 +90,7 @@ export interface NativeAgentToolContribution {
   description: string;
   schema: z.ZodObject;
   sideEffect?: 'none' | 'idempotent' | 'external-unknown';
+  executionTimeoutMs?: number;
   run(
     input: Record<string, unknown>,
     run: RunRecord,
@@ -177,11 +182,22 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
           surfaceId: ctx.callId,
           sourceCallId: ctx.callId,
           rendererKey: 'companion.prompt',
-          components: [{ component: 'a2ui', jsonl: companionPromptJsonl(input['question'] as string, input['choices'] as string[]) }],
+          components: [
+            {
+              component: 'a2ui',
+              jsonl: companionPromptJsonl(input['question'] as string, input['choices'] as string[])
+            }
+          ],
           actions: [{ actionKey: 'session.input', label: '回应', ttlMs: 900_000 }]
         });
         if (result.outcome === 'refused') throw new Error(result.message);
-        return { surfaceId: result.surface.surfaceId, question: input['question'], published: true, replyGuidance: 'The user can already see your question. For an opening greeting, your final reply should simply greet them, without announcing the card, waiting for an answer, or explaining what to click. For a follow-up, continue the topic in one short sentence. Do not repeat the question.' };
+        return {
+          surfaceId: result.surface.surfaceId,
+          question: input['question'],
+          published: true,
+          replyGuidance:
+            'The user can already see your question. For an opening greeting, your final reply should simply greet them, without announcing the card, waiting for an answer, or explaining what to click. For a follow-up, continue the topic in one short sentence. Do not repeat the question.'
+        };
       }
     },
     {
@@ -949,7 +965,7 @@ export class NativeAgentTools implements ExecutionTarget {
       {
         id: 'agent.finish',
         description:
-          'Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. For ordinary chat, summary is the natural conversational reply. If you already gave that reply, reuse it without expansion; preserve the user\'s requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work (including ordinary answers), or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status.',
+          "Finalize this request only after performing and verifying the authorized work. Call after observing all work results. It may share a round only with one final agent.plan update whose steps are all verified completed; never batch it with actual work. Supply the full final answer to the CURRENT request in summary, not a process report or recap of earlier conversation. For ordinary chat, summary is the natural conversational reply. If you already gave that reply, reuse it without expansion; preserve the user's requested length and format. Do not repeat old memory-save confirmations or claim an earlier action occurred in this turn. Use completed for finished work (including ordinary answers), or blocked to report concrete unresolved work honestly. Use session.question to request missing user input. When observed receipts already verify remaining plan steps, pass their zero-based completedStepIndexes here to record completion together with the final answer, avoiding a separate plan-only round. This can include delivering the final reply itself. Never include unperformed work; unfinished steps still block completed status.",
         schema: z.strictObject({
           status: z.enum(['completed', 'blocked']),
           summary: z.string().min(1),
@@ -1629,6 +1645,9 @@ export class NativeAgentTools implements ExecutionTarget {
           sideEffect: tool.sideEffect ?? 'none',
           description: tool.description,
           inputSchema: z.toJSONSchema(tool.schema, { io: 'input' }),
+          ...(tool.executionTimeoutMs !== undefined
+            ? { executionTimeoutMs: tool.executionTimeoutMs }
+            : {}),
           async run() {
             throw new Error('Native tools require sealed dispatch');
           }

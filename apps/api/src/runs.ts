@@ -84,6 +84,8 @@ export interface RunRoutesOptions {
         }
     >;
   };
+  /** Best-effort read-model convergence after an approval decision. */
+  onApprovalDecided?: (run: RunRecord) => Promise<void>;
 }
 
 /**
@@ -172,6 +174,21 @@ function toEventPage(page: EventsPage): RunEventsPage {
  */
 export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOptions): void {
   const { service, store, scope, monitor, kickExecution, principalOf } = options;
+  const refreshApprovalActivity = async (run: RunRecord): Promise<void> => {
+    if (!options.onApprovalDecided) return;
+    try {
+      await options.onApprovalDecided(run);
+    } catch (error) {
+      monitor.record({
+        layer: 'L3',
+        level: 'warn',
+        component: 'api',
+        name: 'run.approval_activity_refresh_failed',
+        message: error instanceof Error ? error.message : 'approval activity refresh failed',
+        runId: run.id
+      } as Parameters<typeof monitor.record>[0]);
+    }
+  };
 
   const scopeOf = (request: import('fastify').FastifyRequest): RunScope => {
     const principal = principalOf?.(request);
@@ -409,6 +426,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
           return reply.code(decided.reason === 'not-found' ? 404 : 409).send({
             error: { code: 'APPROVAL_REFUSED', message: decided.reason, requestId: request.id }
           });
+        await refreshApprovalActivity(run);
         return {
           outcome: decided.outcome,
           approval: {
@@ -433,6 +451,7 @@ export function registerRunRoutes(app: FastifyInstance, options: RunRoutesOption
         error: { code: 'APPROVAL_REFUSED', message: result.reason, requestId: request.id }
       });
     kickExecution();
+    await refreshApprovalActivity(run);
     return result;
   });
 

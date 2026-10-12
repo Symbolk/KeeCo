@@ -44,6 +44,34 @@ const uploaded = item('call:upload', {
 });
 
 describe('describeApproval', () => {
+  it('describes saving a new research report without exposing internal parameters', () => {
+    const request = describeApproval(
+      item('report', {
+        tool: 'report.html',
+        runId: 'run-1',
+        callId: 'report',
+        status: 'intended',
+        approval: { status: 'pending', requestDigest: digest },
+        receipt: {
+          parameters: {
+            title: '研发进展',
+            date: '2026-10-12',
+            scope: '两个发布页',
+            summary: '有来源的总结',
+            name: 'report.html',
+            round: 2
+          }
+        }
+      }),
+      []
+    );
+    expect(request).toMatchObject({
+      action: '保存研究报告',
+      target: '研发进展',
+      changes: ['报告日期：2026-10-12', '研究范围：两个发布页', '摘要：有来源的总结']
+    });
+    expect(request?.reason).toContain('新的 HTML 报告');
+  });
   it('shows the exact schedule, scope and unattended permission being approved', () => {
     const request = describeApproval(
       item('schedule', {

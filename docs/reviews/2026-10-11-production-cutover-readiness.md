@@ -1,10 +1,64 @@
 # 生产替换前的真实数据迁移演练
 
-日期：2026-10-11，Asia/Shanghai。结论：**NO-GO，当前不能直接替换 platform.tlaic.ac.cn。**
+日期：2026-10-11，Asia/Shanghai。最新结论：**已于 21:51:51 完成生产切换，platform.tlaic.ac.cn 正在运行 KeeCo master a5f2f45d。**
 
-已完成生产盘点、tlaic-dev 缓存清理、精简生产备份恢复、迁移修复和专项验证。没有切换生产服务，没有改动生产用户、Key 或费用账本。用户最新授权的生产 trace 保留期清理已执行，整库备份进行中。以下按日期更新进度；旧轮次记录保留失败证据，不代表问题仍全部未修复。
+已完成真实副本演练、PostgreSQL 物理回收、重新整库备份及原数据库内迁移。以下按日期更新进度；旧轮次的 NO-GO 和失败记录是历史证据，以本节最新状态为准。生产切换范围遵循用户最终收敛的用户、原应用/Coding Key、费用额度和模型调用四项。
 
 ## 生产清理和完整演练增量：2026-10-11 晚间
+
+### 21:59 生产已切换并完成核验
+
+- 固定镜像 `keeco:master-a5f2f45d`，镜像 ID `sha256:bb5df53be7d2016968a93e2533b5cffb35e46dc864a94b128bc7d15abb622995`。发布 `independent-execution-ec0b687230ac`；没有把本地未提交代码混入镜像。
+- 最终实际 Codex 0.145.0、Claude Code 2.1.296 在隔离生产副本中均 exit 0，收到预期结果；2 次模型调用全部计价、2 个预占全部 settled。此前 8 次原 Key 的真实协议/工具/流式调用亦通过。`release-proof.json`、`coding-clients-proof.json` 均 `passed=true`。
+- 入口维护后等待旧网关活动流全部归零，再停止旧 API/gateway。继续使用原 `tongminglaic` 数据库，在独立 `keeco` schema 应用 239 个迁移；原 `public` 表保留。原运行角色无建 schema 权限，首次事务在创建 schema 前失败并回滚；临时授予数据库 CREATE 后完成升级，随后已撤销该权限。
+- 按用户指令复用 21:33 完成的整库备份，不重复整库备份。另保留停写时小业务表权威快照，以及 21:24 后的 124 条用量和原异常队列，文件为生产私有目录内 `business-cutover-supplement.json`，权限 0600。该补充不是所有表的通用 WAL 增量备份。
+- 生产迁入 **138 用户、3 租户、39 团队、119 成员关系、34 外部身份、191 Key（148 active / 43 revoked）**。114 个密码哈希原样保留；24 个外部登录账号未伪造密码。137 个有密文 Key 的原文与迁入哈希全部匹配；54 个无密文 Key 保留原哈希和旧算法、原 pepper。未生成或轮换任何用户 Key。
+- **553 月度余额、84 策略、17 汇率、541,396 条历史用量**迁入并核对。密码、Key、余额、策略差异均为 0；历史用量全量逐条对账一致，没有重放历史扣费。原小业务表迁移前后摘要一致。
+- 服务由 `keeco-production.service` 管理，开机启用；主密钥/旧 pepper 与含数据库连接信息的配置由 systemd 加密凭据管理，运行时在 `/run` 以 0600 加载。暂存明文已删除。旧 API/gateway/frontend 均停止且禁用 Docker 自动重启，保留其镜像和配置。
+- Caddy 保留其他站点与原拒绝规则，仅替换生产上游，健康检查改为 `/health/ready`。活动 JSON、自动保存配置和持久 Caddyfile 均更新。公开 `/`、`/readyz`、`/health/ready`、`/api/public/v1/login-config` 均 HTTP 200；社区站点仍 HTTP 200。
+- 通过公开域名分别用一个原应用 Key、一个原 Coding Key 读取模型列表，均 HTTP 200、可见 34 个模型（目录保留 36 个模型）。浏览器已显示 KeeCo 桌面，以及密码/飞书登录入口。没有在生产创建测试用户或发起付费探针；未把显示飞书按钮声明为实际人工完成 OAuth 登录。
+- 最新观察：API healthy、systemd 重启次数 0；**6 次真实生产调用已产生费用回执，6 次全部计价、6 个对应预占全部 settled**，另有 1 个在途 reserved、0 uncertain。逐月度账本对照「原余额 + 新结算回执」和在途预占，金额/token 差异数 **0**，证据 `production-live-billing-proof.json`。不是人工付费探针。部署后原数据库约 46 GB，增加部分为新 schema 的迁移数据。Caddy 活动 JSON 和自动保存 JSON 与预期配置深度比较一致。
+- tlaic-dev 本次隔离 API、两个临时 schema、独立 PostgreSQL 容器/数据目录、临时附件、CLI 工作目录和临时明文凭据均已清理；保留私有业务备份归档及聚合证据。根盘可用约 75 GB。
+
+生产聚合证据位于 `/mnt/deploy/keeco-production-20261011/production-migration-proof.json`、`production-startup-proof.json`、`production-public-proof.json`，本地仅保存不含用户明细的聚合副本。执行包装脚本在 `scripts/maintenance/2026-10-11-production-cutover.mjs`，服务单元在 `scripts/maintenance/2026-10-11-keeco-production.service`。
+
+保留的明确边界：原系统已有 1 条待计费对账和 3 条历史投递失败，源表、费用依赖 trace 及补充快照均保留，未擅自重放扣费。飞书组织同步未作为本次门禁，原团队关系保留。旧 Go Prometheus 抓取端点不等于新 KeeCo 指标端点，旧监控面板尚未做指标兼容迁移。
+
+**切换后的恢复约束：** 公开流量已开放，后续用户、Key 与费用变更以 `keeco` schema 为准。不能直接启动旧服务或用切换前备份覆盖原数据库；应先维护停写并保存新 schema 增量，优先修复当前版本。原 `public` 数据及旧容器仅是原状证据，不能作为有新写入后无损回退的自动凭证。
+
+### 21:33 回收后整库备份完成
+
+- `/mnt/deploy/keeco-production-20261011/database-after-pg-reclaim.dump` 已完成，**18,552,658,522 bytes**；文件权限 0600。自定义归档目录检查和全部内容解码成功，SHA-256 为 `8012dcc43ddd3286c04181b2c0e364cec6b02c83a2830a45b9de6c202c6964d2`。这不是完整恢复演练的替代声明。
+- 归档含用户、两类 Key、月度额度、用量、保留的 trace 与 payload，以及其他所有数据库表，没有数据排除。原未完成的旧归档已按指令删除。当前数据盘可用约 326 GB，包含新备份占用。
+- 生产切换仍未执行。本备份为在线一致性快照，切换前仍需停写/排空并保留最新业务增量。
+- 实际 CLI 验收补正：Claude 的用户 settings 会覆盖进程环境，已使用空 `--setting-sources` 隔离；首次随机 Coding Key 仅 10 元月度额度，Codex 的 568 KB 请求被月度预占拒绝，原生产同样按最大 token 单价估计。改为选择已有足额 Key，不修改任何余额或 token。正确路径观察到 Claude 200；Codex 在真实上游临时 503 后重试收到 `KEECO_MIGRATION_OK`。正在干净的第二个 schema 验证回执和账本，不能仅凭 CLI 返回文字宣布通过。
+
+### 21:25 PostgreSQL 物理回收完成，新整库备份启动
+
+- 3 个 payload 索引先逐个并发重建，释放空间；随后以相同 PostgreSQL 17.11 构建的官方 pg_repack 1.5.3 在线整理 payload 与 trace 主表，保留原表 OID、主键、外键及数据。工具先在无网络、独立临时数据库验证删除后的整理，行内容摘要一致、无无效索引，结束删除临时容器。
+- payload 表含 TOAST 和索引由约 **298 GB → 40 GB**（数据 33 GB、索引 6.6 GB）；trace 主表由 **6513 MB → 442 MB**（数据 389 MB、索引 53 MB）。17 个索引全部有效。整个原生产数据库由约 **309 GB → 44 GB**，数据盘可用约 **343 GB**。原表文件均已完成交换并释放，不是只删除记录或仅更新统计。
+- 清理空的 retention 工作队列物理空间；保留清理进度记录。pg_repack 临时触发器和扩展已移除，完整备份不依赖该维护扩展。没有删除额外业务数据。
+- 前后聚合对照：138 用户密码摘要一致、191 个 Key 的原哈希及密文摘要一致；历史用量和历史余额与 trace 清理前摘要一致；559 条费用依赖例外仍保留。10 月 trace 从 68,475 增至 68,511（线上持续正常写入）。API、gateway、前端、PostgreSQL 均 healthy，公开 `/readyz` HTTP 200。
+- 已启动重新备份全部原数据库，目标 `database-after-pg-reclaim.dump`，使用自定义归档和 Zstandard level 1；完成前为 `.part`。仍须等待完整目录检查、解码及 SHA-256。生产服务尚未切换。
+- 证据位于生产私有目录 `/mnt/deploy/keeco-production-20261011/`：`reindex-payload-*.log`、`repack-payload.log`、`repack-traces.log`、`storage-audit-before.json` / `storage-audit-after.json`。只保存聚合摘要，不输出任何 Key 或密码。
+
+### 21:12 维护顺序调整
+
+- 按用户新指令停止本轮整库备份及其 runner，确认 `pg_dump` 后端退出后删除唯一未完成的 `database-after-trace-retention.dump.part`，释放约 16 GB；没有删除业务表或扩大 trace 保留期。剩余磁盘约 80 GB。
+- 清理后的数据库物理大小约 309 GB，其中 payload 表约 209 GB、索引约 88 GB；删除行后的文件膨胀是主要原因。先对 45 GB 最大索引执行 `REINDEX INDEX CONCURRENTLY`，随后回收其他索引和表本体，再重新整库备份。原服务持续运行，未切换 KeeCo。
+- 在线表整理工具采用官方 pg_repack 1.5.3（源码提交 `6902ab313aeb49227867087dca99cf107f7be23b`）准备同 PostgreSQL 17.11 基础镜像的构建；未直接执行长时间锁表的 `VACUUM FULL`。工具尚未安装或开始表整理。
+- exact-master 副本迁移准备已完成，540,348 条用量逐条一致；实际 CLI 验收首次 Codex 收到 429，正在定位，不能据此宣称外部客户端通过。
+
+### 20:58 进度（覆盖下方旧轮次中的未完成状态）
+
+- 用户指定从 `master` 构建。已 fetch 并固定 `origin/master` 提交 `a5f2f45dbdcba073702ad539f9a2113f5d82dc33`，当前工作区与此提交无源码差异。从 Git archive 重新构建 `keeco:master-a5f2f45d`；发布输入摘要为 `ec0b687230aced0028c70d33b77a27fba39b927ff8e5f726f9f3d8aac1828028`。先前工作区候选不作为生产切换依据。
+- 原应用/Coding Key 分别通过 GPT/Codex Responses 和 Claude Messages 的真实工具调用及后续流式返回：8 次请求，全部计价并结算，0 未结算、0 漏记、0 补账待处理。此项是协议链路验证，实际 CLI 验收另行进行。证据 `model-live-proof.json`。
+- 修复飞书登录的 client secret 交换、用户信息读取、服务端单次浏览器绑定 state、Host/Origin/配置绑定及 cookie 配置。隔离 PostgreSQL 测试覆盖成功登录、重放、配置漂移、错误组织、未绑定身份、交换失败和停用租户。真实副本迁入 2 个站点、34 个外部身份，应用 secret 解密重封后原值一致；原密码重置标记完全一致，不再强制 24 个外部登录用户修改不存在的密码。证据 `login-proof.json`。未宣称实际浏览器完成了飞书授权。
+- 月度额度管理已接入真实月度账本及统一并发锁，替换空返回/错误写入请求速率策略的入口。权限、跨租户拒绝、精确限额、保留历史费用与待结算预占、审计原子提交及失败回滚均经隔离测试；首次一项旧计数断言随新增 SSO 用户修正后，重跑通过。前后端构建、专项 ESLint 通过。
+- 新增启动时 `credentialsFile`，从 OS 管理的只读凭据文件加载生产主密钥及旧 pepper；拒绝组/其他用户可读、超限或混用来源，异常不输出值。生产拟使用 systemd `LoadCredentialEncrypted`，不会把主密钥放入发布 YAML。隔离凭据加载测试通过。
+- 测试服务器数据盘不足 3 GB，正在将本次一次性副本恢复到根盘的独立 PostgreSQL 容器。只清理旧的未引用 KeeCo 镜像及可重建缓存，不改日常服务数据。演练结束会删除本次独立数据库及秘密文件。
+- 生产整库备份仍进行中，约 14 GB；原服务未切换。另确认原系统已有 1 条未完成计费对账、3 条历史投递失败（合计 149,342 token / 16 分），均无对应已记账事件；相关 trace 和原表全部保留，不把这些失败当成已结算。切换检查必须明确其保留/恢复路径。
+
 
 - 用户最终要求保留 **2026-10-01 00:00:00+08 及之后**的 trace。按 trace 创建/完成时间和 payload 创建/观察时间逐批校验，仅删除已无后续费用依赖的旧记录。已删除 **553,604 条 trace、218,029,463 条 payload**；保留 **559 条**跨截止点、未完成或存在消费/对账异常的旧 trace。生产旧服务保持 healthy。
 - 旧用量记录和历史余额摘要在清理前后完全一致。未清理 `model_usage_events`、月度额度或任何费用记录。清理后 10 月 trace 为 67,941 条（服务持续写入，数量会继续增长）。没有执行阻塞性 `VACUUM FULL`，逻辑删除不等于操作系统立即回收表文件。

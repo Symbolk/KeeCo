@@ -110,6 +110,39 @@ async function settleRun(c: Ctx, sessionId: string, runId: string, output: strin
 const itemsOf = (c: Ctx, sessionId: string) => c.store.listItems(scope, sessionId, { limit: 100 });
 
 describe('US06 item projection (semantic rows, idempotent fold, rebuild)', () => {
+  it('persists automatic summaries for the current admission without deleting source history', async () => {
+    const c = ctx();
+    const first = await submit(c, '此前目标');
+    if (!first.ok) throw new Error('submit failed');
+    await settleRun(c, first.sessionId, 'run-1', '此前工具和回答');
+    await submit(c, '最近的问题', first.sessionId);
+    await settleRun(c, first.sessionId, 'run-2', '最近的回答');
+    await submit(c, '继续', first.sessionId);
+    await c.projection.advance(scope, first.sessionId);
+    const source = await c.context.buildSnapshot(scope, first.sessionId, { beforeInputSeq: 3 });
+    const recent = source.sections.find(s => s.text === '最近的问题')!;
+    expect(recent).toBeDefined();
+    const originalCount = (await c.store.listEvents(scope, first.sessionId, { limit: 1000 })).events.length;
+    await c.context.compactAutomatically(scope, first.sessionId, {
+      actor: { type: 'human', id: 'u1' }, now: new Date(), throughSeq: recent.seq - 1,
+      summaryText: '此前目标及已验证的进度；还未发布。', sourceDigest: source.digest,
+      beforeInputSeq: 3, modelId: 'sealed-model'
+    });
+    const snapshot = await c.context.buildSnapshot(scope, first.sessionId, { beforeInputSeq: 3 });
+    expect(snapshot.sections.find(s => s.role === 'summary')?.text).toBe('此前目标及已验证的进度；还未发布。');
+    expect(snapshot.sections.some(s => s.text === '最近的问题')).toBe(true);
+    expect(snapshot.sections.some(s => s.text === '此前工具和回答')).toBe(false);
+    const events = (await c.store.listEvents(scope, first.sessionId, { limit: 1000 })).events;
+    expect(events.length).toBeGreaterThan(originalCount);
+    const compacted = events.find(e => e.type === 'context.compacted')!;
+    expect(compacted.actor.type).toBe('service');
+    expect(compacted.payload).toMatchObject({ automatic: true, sourceDigest: source.digest });
+    await expect(c.context.compactAutomatically(scope, first.sessionId, {
+      actor: { type: 'human', id: 'u1' }, now: new Date(), throughSeq: recent.seq - 1,
+      summaryText: '过期摘要', sourceDigest: source.digest, beforeInputSeq: 3, modelId: 'sealed-model'
+    })).rejects.toThrow('上下文已改变');
+  });
+
   it('aggregates events into items: one user_message per input, one agent_message per settled run', async () => {
     const c = ctx();
     const first = await submit(c, '你好');

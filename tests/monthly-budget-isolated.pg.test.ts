@@ -85,6 +85,79 @@ run('monthly ledger in disposable schemas', () => {
     estimatedCost = '0.000000123456'
   ) => ({ tenantId, userId, requestId, estimatedTokens, estimatedCost, currency: 'CNY' });
 
+  it.each([
+    ['2026-10-11T11:59:59+08:00', '2026-10-11T12:01:00+08:00', '0.000034000000'],
+    ['2026-10-11T13:59:59+08:00', '2026-10-11T14:01:00+08:00', '0.000017000000']
+  ])(
+    'persists %s admission price across a boundary and process restart',
+    async (start, finish, expected) => {
+      const pricing = {
+        currency: 'CNY',
+        inputPer1k: '0.001',
+        outputPer1k: '0.004',
+        timeOfDayPricing: {
+          version: 1,
+          timeZone: 'Asia/Shanghai',
+          bands: [
+            { start: '09:00', end: '12:00', prices: { inputPer1k: '0.002', outputPer1k: '0.008' } },
+            { start: '14:00', end: '18:00', prices: { inputPer1k: '0.002', outputPer1k: '0.008' } }
+          ]
+        }
+      };
+      const modelId = newEntityId(),
+        requestId = newEntityId();
+      const meter = new UsageMeter(
+        new PgUsageStore(pool),
+        null,
+        new MonthlyBudgetService(pool, now),
+        () => new Date(start)
+      );
+      await meter.reserve({
+        tenantId: tenant,
+        subjectUserId: user,
+        requestId,
+        modelCatalogId: modelId,
+        pricing,
+        estimatedTokens: 10
+      });
+      const snapshot = (await pool.query('SELECT pricing_snapshot FROM monthly_quota_reservations'))
+        .rows[0].pricing_snapshot;
+      expect(snapshot.timeOfDayPricing).toBeUndefined();
+      expect(snapshot.pricingResolvedAt).toBe(new Date(start).toISOString());
+      const restarted = new UsageMeter(
+        new PgUsageStore(pool),
+        {
+          pricingFor: async () => {
+            throw Error('Must use persisted admission price');
+          }
+        },
+        new MonthlyBudgetService(pool, now),
+        () => new Date(finish)
+      );
+      const receipt = {
+        id: newEntityId(),
+        tenantId: tenant,
+        subjectUserId: user,
+        requestId,
+        modelCatalogId: modelId,
+        modelId: 'scheduled',
+        protocol: 'openai.chat',
+        status: 'succeeded' as const,
+        usage: { promptTokens: 5, completionTokens: 3, totalTokens: 8 }
+      };
+      await restarted.record(receipt);
+      expect((await pool.query('SELECT cost_decimal FROM usage_events')).rows[0].cost_decimal).toBe(
+        expected
+      );
+      expect(await restarted.record({ ...receipt, id: newEntityId() })).toMatchObject({
+        outcome: 'duplicate'
+      });
+      expect(
+        (await pool.query('SELECT used_cost,reserved_tokens FROM monthly_quotas')).rows
+      ).toEqual(Array.from({ length: 3 }, () => ({ used_cost: expected, reserved_tokens: '0' })));
+    }
+  );
+
   it('commits the receipt and monthly charge together, replays failures after restart, and pins prices', async () => {
     const ledger = new PgUsageStore(pool);
     const monthly = new MonthlyBudgetService(pool, now);

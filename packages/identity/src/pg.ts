@@ -519,6 +519,16 @@ export class PgIdentityStore implements IdentityStore {
     if (result.rowCount === 0) throw new Error('User not found');
   }
 
+  async clearPasswordChangeRequired(userId: string, updatedAt: string): Promise<void> {
+    const result = await this.pool.query(
+      `UPDATE identity_users
+         SET password_change_required = false, updated_at = $2
+       WHERE id = $1`,
+      [userId, updatedAt]
+    );
+    if (result.rowCount === 0) throw new Error('User not found');
+  }
+
   async setUserStatus(userId: string, status: UserStatus, updatedAt: string): Promise<void> {
     const result = await this.pool.query(
       'UPDATE identity_users SET status = $2, updated_at = $3 WHERE id = $1',

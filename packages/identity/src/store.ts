@@ -148,6 +148,7 @@ export interface IdentityStore {
   /** Legacy personal login is retired after account credential activation. */
   isLoginSubjectActive(id: string): Promise<boolean>;
   updatePassword(userId: string, passwordHash: string, updatedAt: string): Promise<void>;
+  clearPasswordChangeRequired(userId: string, updatedAt: string): Promise<void>;
   setUserStatus(userId: string, status: UserStatus, updatedAt: string): Promise<void>;
   listUsers(tenantId: string): Promise<UserRecord[]>;
   createSession(input: CreateSessionInput): Promise<SessionRecord>;

@@ -13,13 +13,16 @@ import {
   useSavePluginConfiguration,
   useValidatePluginConfiguration
 } from '@tlaic/shared/hooks';
-import { PluginConfigurationForm } from '@tlaic/shared/pluginMarket';
+import {
+  PluginConfigurationForm,
+  PluginProductDetail,
+  executionItemToDisplay
+} from '@tlaic/shared/pluginMarket';
 import { useResponsiveDrawerWidth } from '@tlaic/shared/ui';
 import {
   pluginAvailabilityLabel,
   pluginSupportsConfiguration
 } from './pluginConfigurationPresentation';
-import { PluginGlyph, pluginClassificationLabel } from './pluginPresentation';
 import './CollaborationPluginModal.css';
 
 export function PluginDetailDrawer({
@@ -68,28 +71,7 @@ export function PluginDetailPanel({
         </button>
         <span>插件详情</span>
       </div>
-      <div className="plugin-detail-panel__layout">
-        <aside className="plugin-detail-overview">
-          <PluginGlyph plugin={plugin} size={25} />
-          <span className="plugin-detail-overview__kind">{pluginClassificationLabel(plugin)}</span>
-          <h2>{plugin.name}</h2>
-          <p>{plugin.summary || '为任务提供专业工具与能力。'}</p>
-          {plugin.providerName ? (
-            <span className="plugin-detail-provider">由 {plugin.providerName} 提供</span>
-          ) : null}
-          {plugin.abilities.length ? (
-            <div className="plugin-detail-abilities">
-              <h3>支持的能力</h3>
-              {plugin.abilities.map((ability) => (
-                <code key={ability.id}>{ability.id}</code>
-              ))}
-            </div>
-          ) : null}
-          <div className="plugin-detail-privacy">
-            <LockKeyhole size={15} aria-hidden />
-            <span>个人配置仅供你使用，不影响其他成员的配置。</span>
-          </div>
-        </aside>
+      <PluginProductDetail document={executionItemToDisplay(plugin)}>
         <div className="plugin-detail-settings">
           {!executionRecord && pluginAvailabilityLabel(plugin) ? (
             <Alert
@@ -139,7 +121,7 @@ export function PluginDetailPanel({
             </div>
           )}
         </div>
-      </div>
+      </PluginProductDetail>
     </section>
   );
 }

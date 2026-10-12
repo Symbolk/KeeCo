@@ -59,6 +59,56 @@ const userA = { 'x-test-user': 'user-a' };
 const userB = { 'x-test-user': 'user-b' };
 
 describe('model catalog API', () => {
+  it.each(['platform', 'own'])('returns stored pricing to management, user and documentation views (%s)', async (scope) => {
+    const app = await server();
+    try {
+      const headers = scope === 'own' ? userA : admin;
+      const provider = await app.inject({
+        method: 'POST', url: `/api/v1/model-providers?scope=${scope}`, headers,
+        payload: { providerKey: 'pricing', name: 'Pricing', baseUrl: 'https://example.invalid/v1' }
+      });
+      expect(provider.statusCode).toBe(201);
+      const pricing = {
+        currency: 'USD', inputPer1k: '0.002', outputPer1k: '0.006',
+        implicitCacheHitPer1k: '0', explicitCacheReadPer1k: '0.0002', cacheCreationPer1k: '0.0025',
+        timeOfDayPricing: { version: 1, timeZone: 'Asia/Shanghai', bands: [
+          { start: '00:00', end: '08:00', prices: { inputPer1k: '0.001' } }
+        ] }
+      };
+      const created = await app.inject({
+        method: 'POST', url: `/api/v1/models?scope=${scope}`, headers,
+        payload: { providerId: provider.json().data.id, modelId: 'priced-model', upstreamModelId: 'priced-model', displayName: 'Priced model', pricing }
+      });
+      expect(created.statusCode).toBe(201);
+      const id = created.json().data.id;
+      if (scope === 'platform') {
+        const grant = await app.inject({
+          method: 'POST', url: '/api/v1/model-grants', headers: admin,
+          payload: { modelCatalogId: id, scope: 'tenant', subjectId: 't1' }
+        });
+        expect(grant.statusCode).toBe(201);
+      }
+      const expected = { id, pricing, priceCurrency: 'USD', inputPriceCurrency: 'USD',
+        inputPricePer1k: 0.002, inputPriceCentsPer1k: 0.2, outputPricePer1k: 0.006,
+        outputPriceCentsPer1k: 0.6, implicitCacheHitPricePer1k: 0, explicitCacheReadPricePer1k: 0.0002,
+        cacheCreationPricePer1k: 0.0025 };
+      for (const url of [`/api/v1/models?scope=${scope}`, '/api/self/v1/models', '/api/v1/models/available']) {
+        const result = await app.inject({ url, headers: url.includes('?scope=') ? headers : userA });
+        expect(result.statusCode).toBe(200);
+        expect(result.json().data).toEqual([expect.objectContaining(expected)]);
+      }
+      const detail = await app.inject({ url: `/api/self/v1/models/detail?modelId=${id}`, headers: userA });
+      expect(detail.statusCode).toBe(200);
+      expect(detail.json().data).toMatchObject(expected);
+      const cleared = await app.inject({ method: 'POST', url: `/api/v1/models/update?id=${id}&scope=${scope}`, headers, payload: { pricing: null } });
+      expect(cleared.statusCode).toBe(200);
+      expect(cleared.json().data.pricing).toBeNull();
+      expect(cleared.json().data).not.toHaveProperty('inputPricePer1k');
+    } finally {
+      await app.close();
+    }
+  });
+
   it('tests the actual personal model without admin access and protects other owners', async () => {
     const requests: { url: string; body: unknown }[] = [];
     const app = await server({
@@ -623,7 +673,7 @@ describe('model catalog API', () => {
       ).json() as { data: { id: string } }
     ).data;
     fakeFetch.impl = (async () =>
-      new Response(JSON.stringify({ data: [{ id: 'disc-1' }, { id: 'disc-2' }] }), {
+      new Response(JSON.stringify({ data: [{ id: 'disc-1', context_length: 1000000, max_output_tokens: 48000 }, { id: 'disc-2' }] }), {
         status: 200,
         headers: { 'content-type': 'application/json' }
       })) as typeof fetch;
@@ -640,7 +690,7 @@ describe('model catalog API', () => {
       pagination: { total: number; hasMore: boolean };
     };
     expect(discoveryBody.data).toEqual([
-      { id: 'disc-1', displayName: null, ownedBy: null, contextLength: null, createdAt: null },
+      { id: 'disc-1', displayName: null, ownedBy: null, contextLength: 1000000, maxOutputTokens: 48000, createdAt: null },
       { id: 'disc-2', displayName: null, ownedBy: null, contextLength: null, createdAt: null }
     ]);
     expect(discoveryBody.models.map((m) => m.id)).toEqual(['disc-1', 'disc-2']);

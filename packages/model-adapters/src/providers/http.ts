@@ -116,6 +116,24 @@ async function classifyHttpFailure(response: Response): Promise<ProviderHttpErro
         error &&
         typeof error === 'object' &&
         'code' in error &&
+        (error.code === 'context_length_exceeded' ||
+          (error.code === 'InvalidParameter' &&
+            'message' in error &&
+            typeof error.message === 'string' &&
+            /^Input (?:length \d+ exceeds the maximum length \d+|exceeds the context limit \(\d+ tokens\))/.test(
+              error.message
+            )))
+      ) {
+        return new ProviderHttpError(
+          'provider_context_exceeded',
+          response.status,
+          '会话内容超过了模型的上下文容量。请先压缩历史上下文后重试；切换到容量相同的模型无法解决。'
+        );
+      }
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
         error.code === 'InvalidSubscription'
       ) {
         return new ProviderHttpError(

@@ -190,6 +190,7 @@ async function resolveModelRoute(
   const routes = (await store.listRoutes(model.tenantId, model.id)).filter(
     (route) => route.status === 'enabled'
   );
+  const configuredProtocols = [...new Set(routes.map((route) => route.protocol))].sort();
   for (const route of routes) {
     const provider = await store.getProvider(model.tenantId, route.providerId);
     if (!provider) continue;
@@ -203,10 +204,19 @@ async function resolveModelRoute(
       continue;
     return { model, route, provider, ...(resourcePrincipal ? { resourcePrincipal } : {}) };
   }
+  const publicDetails =
+    protocol && configuredProtocols.length > 0
+      ? {
+          reason: 'protocol_mismatch',
+          requiredProtocol: protocol,
+          configuredProtocols
+        }
+      : undefined;
   throw new CatalogError(
     'model_route_unavailable',
     503,
-    `model ${model.modelId} has no enabled route to an active credentialed provider`
+    `model ${model.modelId} has no enabled route to an active credentialed provider`,
+    publicDetails
   );
 }
 
@@ -439,6 +449,9 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           protocol: binding.route.protocol,
           baseUrl: binding.provider.baseUrl,
           model: binding.route.upstreamModelId,
+          ...(binding.model.maxOutputTokens
+            ? { modelOutputCapacity: binding.model.maxOutputTokens }
+            : {}),
           apiKey,
           ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
           ...(deps.maxTokens !== undefined ? { maxTokens: deps.maxTokens } : {}),

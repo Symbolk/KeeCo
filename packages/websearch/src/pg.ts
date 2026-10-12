@@ -41,7 +41,8 @@ export class PgPolicyStore implements PolicyStore {
   private readonly schema: string;
   constructor(
     private readonly pool: Pool,
-    schema: string
+    schema: string,
+    private readonly defaultProvider: ProviderKind = 'duckduckgo'
   ) {
     this.schema = schemaName(schema);
   }
@@ -55,7 +56,7 @@ export class PgPolicyStore implements PolicyStore {
     );
     if (!found.rows.length) throw new WebSearchError('authentication_error');
     const row = found.rows[0] as Record<string, unknown>;
-    return row['policy'] === null ? defaultPolicy(tenantId) : policyRow(row);
+    return row['policy'] === null ? defaultPolicy(tenantId, this.defaultProvider) : policyRow(row);
   }
   async provider(kind: ProviderKind): Promise<ProviderRecord | null> {
     const found = await this.pool.query(

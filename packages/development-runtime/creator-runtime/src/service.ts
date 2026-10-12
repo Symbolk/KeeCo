@@ -448,6 +448,7 @@ export class CreatorService {
         if (artifact.publication) continue;
         delete artifact.candidate;
         delete artifact.evidence;
+        delete artifact.testProgress;
       }
       await save(null, { expectedVersion, source });
       if (!collecting) await this.draft(job, save);
@@ -479,7 +480,10 @@ export class CreatorService {
       // Changed requirements must be rechecked against the same drafts.
       if (job.artifacts.length) {
         job.state = 'draft';
-        for (const artifact of job.artifacts) delete artifact.evidence;
+        for (const artifact of job.artifacts) {
+          delete artifact.evidence;
+          delete artifact.testProgress;
+        }
       }
       await this.checkpoint(job, save);
       return structuredClone(job);
@@ -513,6 +517,7 @@ export class CreatorService {
         if (artifact.publication) continue;
         delete artifact.candidate;
         delete artifact.evidence;
+        delete artifact.testProgress;
       }
       await this.checkpoint(job, save);
       await this.draft(job, save, signal);
@@ -724,6 +729,7 @@ export class CreatorService {
         invalidated.add(entry.key);
         delete entry.candidate;
         delete entry.evidence;
+        delete entry.testProgress;
       }
     }
     await this.checkpoint(job, save, null);
@@ -744,6 +750,8 @@ export class CreatorService {
       throw new CreatorError('creator_draft_changed');
     artifact.candidate = candidate;
     delete artifact.evidence;
+    delete artifact.testProgress;
+    const startedAt = this.now().toISOString();
     const operationKey = `${job.id}:${job.generation}:test:${artifact.key}:${candidate.digest}`;
     await this.checkpoint(job, save, { kind: 'test', artifactKey: artifact.key, operationKey });
     const evidence = await this.cancellableTest(actor, job.id, signal, (testSignal) =>
@@ -754,6 +762,11 @@ export class CreatorService {
         examples: artifact.examples,
         operationKey,
         signal: testSignal,
+        onProgress: async (progress) => {
+          testSignal.throwIfAborted();
+          artifact.testProgress = { ...progress, startedAt, updatedAt: this.now().toISOString() };
+          await this.checkpoint(job, save);
+        },
         ...(automaticRepair
           ? {
               automaticRepair: true,
@@ -822,12 +835,11 @@ export class CreatorService {
       artifactKey: artifact.key,
       operationKey: repair.id
     });
+    let repairDeadline: AbortSignal | undefined;
     try {
       await this.cancellableTest(actorOf(job), job.id, signal, async (cancelSignal) => {
-        const bounded = AbortSignal.any([
-          cancelSignal,
-          AbortSignal.timeout(creatorRepairBudget.maxWallTimeMs)
-        ]);
+        repairDeadline = AbortSignal.timeout(creatorRepairBudget.maxWallTimeMs);
+        const bounded = AbortSignal.any([cancelSignal, repairDeadline]);
         await port.ensure(artifact.draft.kind, pin);
         const proposal = await port.propose({
           actor: actorOf(job),
@@ -863,8 +875,16 @@ export class CreatorService {
             : 'failed';
       });
     } catch (error) {
+      const phase = repair.status === 'testing' ? '验证修改效果' : '生成修改方案';
       repair.status = 'stopped';
-      repair.detail = error instanceof Error ? error.message : 'creator_optimization_failed';
+      // This budget covers proposal AND retesting. A provider may surface the
+      // caller's abort as its own timeout even when that call ran only briefly.
+      repair.detail =
+        repairDeadline?.aborted && !signal?.aborted && !job.cancellation
+          ? `自动优化达到 ${creatorRepairBudget.maxWallTimeMs / 1000} 秒总时限，停止于${phase}阶段。此预算包含生成方案和全部复测，并非单次模型请求超时。已保留草稿和已有证据，尚未完成验证的修改不能视为通过。`
+          : error instanceof Error
+            ? error.message
+            : 'creator_optimization_failed';
       // An uncertain domain write remains fenced for read-only receipt recovery.
       if (job.activeStep?.kind === 'draft') throw error;
     }
@@ -892,7 +912,7 @@ export class CreatorService {
         await this.checkpoint(job, save, null);
         return structuredClone(job);
       }
-      if (!['draft', 'test_failed', 'testing', 'tested'].includes(job.state))
+      if (!['draft', 'test_failed', 'test_interrupted', 'testing', 'tested'].includes(job.state))
         throw new CreatorError('creator_not_testable');
       await this.available(job);
       job.state = 'testing';
@@ -949,8 +969,15 @@ export class CreatorService {
         await this.checkpoint(job, save);
         return structuredClone(job);
       } catch (error) {
-        job.state = 'test_failed';
-        job.failure = error instanceof Error ? error.message : '测试失败';
+        const deadlineExceeded = signal?.aborted && signal.reason?.name === 'TimeoutError';
+        job.state = signal?.aborted && !deadlineExceeded ? 'test_interrupted' : 'test_failed';
+        job.failure = deadlineExceeded
+          ? '创建测试达到宿主执行时限，草稿与已有结果已保留；请检查未完成的样例后继续。'
+          : signal?.aborted
+            ? '测试已中断，草稿已保留；本次没有完整的测试结果。'
+            : error instanceof Error
+              ? error.message
+              : '测试失败';
         if (error instanceof CreatorError && error.code === 'creator_cancelled') delete job.failure;
         await this.checkpoint(
           job,

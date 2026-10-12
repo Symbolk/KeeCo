@@ -1,3 +1,4 @@
+import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import { BEFORE_WORK_CONTEXT_CHANGE } from '../../shared/auth/workContextNavigation';
 import type { SessionDocumentReference } from '@keeco/contracts';
 import { sameOfficeSelection } from '../../shared/api/office';
@@ -29,7 +30,7 @@ import {
   type SessionDraftSnapshot
 } from './sessionDraft';
 import type { SessionExecutionOptions } from '@keeco/contracts';
-import { BookOpen, FileText, Plug, Sparkles, X } from 'lucide-react';
+import { BookOpen, FileText, Sparkles, X } from 'lucide-react';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
 
 import SubmissionRecovery from './SubmissionRecovery';
@@ -38,13 +39,6 @@ import SessionComposerInput from './SessionComposerInput';
 import { SessionResourceName } from './SessionResourceName';
 import { SessionAttachmentPreview } from './SessionAttachment';
 import type { AgentAttachmentView } from '../../shared/api/types';
-import { useQuery } from '@tanstack/react-query';
-import { apiGet } from '@tlaic/shared/api/client';
-import { queryKeys } from '@tlaic/shared/hooks/queryKeys';
-import type {
-  ExecutionPluginCatalogItemView,
-  ExecutionPluginEffect
-} from '@tlaic/shared/api/types';
 import {
   applySessionRecoveryDraft,
   loadSessionDocumentReferences,
@@ -107,6 +101,7 @@ interface SessionComposerAdapterProps {
    * pending question. Appends when a draft exists — never overwrites it.
    */
   prefill?: {
+    plugins?: SessionPluginSelection[];
     text: string;
     key: string | number;
     clearSkillSelections?: boolean;
@@ -117,14 +112,6 @@ interface SessionComposerAdapterProps {
   /** Waiting approvals/questions, joined to the top edge of the input box. */
   attachedTop?: ReactNode;
 }
-
-const toolEffectLabels: Record<ExecutionPluginEffect, string> = {
-  read: '只读',
-  write: '写入',
-  delete: '删除',
-  execute: '执行',
-  external: '访问外部服务'
-};
 
 export default function SessionComposerAdapter({
   scope,
@@ -388,6 +375,7 @@ export default function SessionComposerAdapter({
   useEffect(() => {
     if (!prefill || prefill.key === lastPrefillKey.current) return;
     lastPrefillKey.current = prefill.key;
+    if (prefill.plugins) setSelectedPlugins(prefill.plugins);
     if (prefill.clearSkillSelections) setSelectedSkills([]);
     if (prefill.resourceReference) {
       const reference = prefill.resourceReference;
@@ -427,48 +415,12 @@ export default function SessionComposerAdapter({
   const [selectedPlugins, setSelectedPlugins] = useState<SessionPluginSelection[]>(
     initialCapabilities.plugins
   );
-  const pluginCatalog = useQuery({
-    queryKey: [...queryKeys.sessionPluginCatalog.current, user?.tenantId, userId],
-    enabled: signedIn && (catalogsWanted || selectedPlugins.length > 0),
-    queryFn: () => apiGet<{ items: ExecutionPluginCatalogItemView[] }>('/api/v1/session-plugins')
-  });
-  const choices = (pluginCatalog.data?.items ?? []).filter(
-    (p) => p.selectable && p.installationHandle && p.installationControlVersion
+  const sessionPlugins = useSessionPlugins(
+    selectedPlugins,
+    setSelectedPlugins,
+    documentReferences.length ? '文档选区修改只生成修改提案，不调用额外插件。' : undefined
   );
-  // Keep the selected operations; new runs follow the effective installation.
-  const toggleOperation = (operationId: string, selected: boolean) => {
-    const [installationId, ...parts] = operationId.split('|');
-    const operation = parts.join('|');
-    if (!installationId) return;
-    if (!selected) {
-      setSelectedPlugins((prior) =>
-        prior.flatMap((entry) => {
-          if (entry.installationId !== installationId) return [entry];
-          const operations = entry.operations.filter((candidate) => candidate !== operation);
-          return operations.length ? [{ ...entry, operations }] : [];
-        })
-      );
-      return;
-    }
-    const item = choices.find((p) => p.installationHandle === installationId);
-    if (!item) return;
-    setSelectedPlugins((prior) =>
-      prior.some((entry) => entry.installationId === installationId)
-        ? prior.map((entry) =>
-            entry.installationId === installationId && !entry.operations.includes(operation)
-              ? { ...entry, operations: [...entry.operations, operation] }
-              : entry
-          )
-        : [
-            ...prior,
-            {
-              installationId,
-              controlVersion: item.installationControlVersion!,
-              operations: [operation]
-            }
-          ]
-    );
-  };
+  const { current: currentPlugins, drift: toolDrift } = sessionPlugins;
 
   const skillsCatalog = useSelfSkills({
     enabled: signedIn && (catalogsWanted || selectedSkills.length > 0)
@@ -518,21 +470,6 @@ export default function SessionComposerAdapter({
         skill.latestRevisionId !== selection.revisionId
       );
     });
-  const toolDrift =
-    Boolean(pluginCatalog.data) &&
-    !pluginCatalog.isLoading &&
-    !pluginCatalog.error &&
-    selectedPlugins.some((p) => {
-      const current = choices.find((c) => c.installationHandle === p.installationId);
-      return !current || p.operations.some((op) => !current.abilities.some((a) => a.id === op));
-    });
-  const currentPlugins = selectedPlugins.map((selection) => ({
-    ...selection,
-    controlVersion:
-      choices.find((item) => item.installationHandle === selection.installationId)
-        ?.installationControlVersion ?? selection.controlVersion
-  }));
-
   const openCatalogs = useCallback(() => setCatalogsWanted(true), []);
   const selectedSkillById = new Map(selectedSkills.map((entry) => [entry.skillId, entry]));
   const skillGroup: AgentInputComposerCapabilityGroup = {
@@ -580,64 +517,6 @@ export default function SessionComposerAdapter({
         }))
     ]
   };
-  const selectedOperationIds = new Set(
-    selectedPlugins.flatMap((p) => p.operations.map((op) => `${p.installationId}|${op}`))
-  );
-  const toolCatalogReady = Boolean(pluginCatalog.data) && !pluginCatalog.error;
-  const toolGroup: AgentInputComposerCapabilityGroup = {
-    id: 'tool',
-    label: '工具',
-    description: '允许本轮调用的插件操作',
-    icon: Plug,
-    loading: pluginCatalog.isLoading,
-    error: pluginCatalog.error ? '工具目录读取失败' : undefined,
-    emptyText: '还没有可用的工具，可先在插件中心安装并配置',
-    disabledReason: !signedIn
-      ? '登录后可选择工具'
-      : documentReferences.length
-        ? '文档选区修改只生成修改提案，不调用额外工具。'
-        : undefined,
-    onOpen: openCatalogs,
-    onReload: () => void pluginCatalog.refetch(),
-    onToggle: (item, selected) => toggleOperation(item.id, selected),
-    items: [
-      ...choices.flatMap((p) =>
-        p.abilities.map((ability, index) => {
-          const id = `${p.installationHandle}|${ability.id}`;
-          const selected = selectedOperationIds.has(id);
-          return {
-            id,
-            name: ability.pendingTitle || `操作 ${index + 1}`,
-            group: p.name,
-            selectionGroup: { id: p.installationHandle!, name: p.name },
-            description:
-              [ability.effect ? toolEffectLabels[ability.effect] : undefined, p.summary]
-                .filter(Boolean)
-                .join(' · ') || undefined,
-            selected
-          };
-        })
-      ),
-      ...selectedPlugins.flatMap((entry) =>
-        entry.operations
-          .filter(
-            (operation) =>
-              !choices.some(
-                (p) =>
-                  p.installationHandle === entry.installationId &&
-                  p.abilities.some((ability) => ability.id === operation)
-              )
-          )
-          .map((operation) => ({
-            id: `${entry.installationId}|${operation}`,
-            name: operation,
-            selected: true,
-            warning: toolCatalogReady ? '该工具已不可用，请移除' : undefined
-          }))
-      )
-    ]
-  };
-
   // In-session runtime mode (2026-10-01 handoff G1): same catalog and exact
   // pin discipline as the desktop one-shot — the saved {id, revision} rides
   // the submit and the server re-verifies it at admission.
@@ -844,6 +723,9 @@ export default function SessionComposerAdapter({
       );
       return;
     }
+    if (sendMode === 'advance' && !documentReferences.length && toolDrift) {
+      return;
+    }
     if (sendMode === 'advance' && submittedAgentId && selectedSkills.length) {
       setNotice('智能体发布自带技能，不能追加技能选择。');
       return;
@@ -1014,7 +896,10 @@ export default function SessionComposerAdapter({
             projectId={projectContext?.projectId ?? undefined}
             sessionId={session.state.session?.id}
             identityKey={userId}
-            onSelect={(text) => { setValue(text); composerInput.current?.focus(); }}
+            onSelect={(text) => {
+              setValue(text);
+              composerInput.current?.focus();
+            }}
           />
         ) : null}
         {documentReferences.length ? (
@@ -1232,12 +1117,10 @@ export default function SessionComposerAdapter({
               onSelect: () => (signedIn ? setKnowledgeOpen(true) : requestLogin('manual'))
             }
           ]}
-          capabilities={[skillGroup, toolGroup]}
+          capabilities={[skillGroup]}
           pluginControl={{
-            count: selectedPlugins.length,
-            capabilityGroupId: toolGroup.id,
-            detail: '选择本轮使用的插件工具',
-            disabled: Boolean(locked)
+            ...sessionPlugins.control,
+            disabled: Boolean(locked) || sessionPlugins.control.disabled
           }}
           inputRef={composerInput}
           value={value}

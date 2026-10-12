@@ -1,10 +1,12 @@
 import type { Pool } from 'pg';
+import type { SessionPluginSelection } from '@keeco/contracts';
 import type { HarnessBootstrap } from '@keeco/execution-plane';
 import type { PluginPlatformStore } from '@keeco/plugin-platform';
 import type { BundledPluginDocument } from './bundled-plugin-catalog.js';
 import { TEXT_PACKAGE_DIGEST } from './first-party-text-package.js';
 
 export interface CordisPluginDocument {
+  sessionModule?: BundledPluginDocument['sessionModule'];
   schemaVersion: 'tlaic.plugin.display/v1';
   product: Omit<
     BundledPluginDocument['product'],
@@ -20,7 +22,10 @@ export interface CordisPluginDocument {
     | (Omit<NonNullable<BundledPluginDocument['release']>, 'sourceNamespace'> & {
         sourceNamespace: string;
       });
-  context: BundledPluginDocument['context'] & { configuration?: 'required' | 'optional' };
+  context: BundledPluginDocument['context'] & {
+    configuration?: 'required' | 'optional';
+    admission?: 'session_available' | 'session_unavailable' | 'platform_service';
+  };
   native?: {
     installationId: string;
     packageId: string;
@@ -29,6 +34,8 @@ export interface CordisPluginDocument {
     desiredState: string;
     entryId: string;
   };
+  /** Server-owned executable projection; never part of the public display schema. */
+  sessionExecution?: { selection: SessionPluginSelection; version?: string } | undefined;
   actions: [];
 }
 

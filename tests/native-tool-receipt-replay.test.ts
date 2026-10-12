@@ -125,6 +125,31 @@ describe('native tools use durable intent and receipt under the held writer', ()
       await model([plan('plan-1'), work('work-1')]);
       expect((await execute(plan('plan-1'))).isError).toBe(false);
       expect((await execute(work('work-1'))).isError).toBe(false);
+      // Reading saved creator/optimizer evidence must be possible before the
+      // model reviews the plan. It neither clears the review nor starts work.
+      let reads = 0;
+      for (const name of [
+        'agent_creator_read',
+        'skill_creator_read',
+        'agent_optimize_read',
+        'skill_optimize_read'
+      ]) {
+        h.tools.register({
+          ...definition(async () => ({ state: 'test_failed', read: ++reads })),
+          name,
+          sideEffect: 'none'
+        });
+        const read = { id: `read-${name}`, name, arguments: '{}' };
+        await model([read]);
+        const result = await execute(read);
+        expect(result.isError).toBe(false);
+        expect(await execute(read)).toEqual(result);
+        expect(
+          h.ledger.correlationsOf('tool-run').find((call) => call.callId === `tool:${read.id}`)
+            ?.receipt?.outcome
+        ).toBe('succeeded');
+      }
+      expect(reads).toBe(4);
       await model([work('work-2')]);
       const refused = await execute(work('work-2'));
       expect(refused).toMatchObject({

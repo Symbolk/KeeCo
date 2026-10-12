@@ -335,7 +335,7 @@ export function previewPhase(
 
 // Graph result envelopes may repeat a committed model answer. Only unwrap
 // the exact single-answer shape for comparison; preserve all other results.
-function settlementAnswer(payload: unknown): string {
+export function settlementAnswer(payload: unknown): string {
   const text = String((payload as { text?: unknown } | null)?.text ?? '').trim();
   if ((payload as { lastEventType?: unknown } | null)?.lastEventType !== 'run.settled') return text;
   try {

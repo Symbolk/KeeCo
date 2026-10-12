@@ -203,6 +203,7 @@ export type {
   EmbeddingResponse
 } from '@keeco/agent-protocol';
 export {
+  DEFAULT_GATEWAY_MAX_BODY_BYTES,
   GatewaySecurityPolicyService,
   gatewaySecurityPolicySchema,
   securityPolicyRefusal

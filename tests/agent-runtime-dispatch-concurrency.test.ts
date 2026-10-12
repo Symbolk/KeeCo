@@ -230,6 +230,118 @@ describe('O05 bounded dispatch concurrency', () => {
 });
 
 describe('O05 dispatch lease renewal', () => {
+  it('keeps a host-declared long tool owned beyond the generic command window', async () => {
+    const store = new InMemoryRunStore();
+    const gate = deferred();
+    let entered = false;
+    let time = Date.now();
+    const target = new LocalTrustedTarget(new EchoModelAdapter(), [
+      {
+        id: 'test.echo',
+        version: '1.0.0',
+        sideEffect: 'idempotent',
+        executionTimeoutMs: 15 * 60_000,
+        async run() {
+          entered = true;
+          await gate.promise;
+          return { text: 'done' };
+        }
+      }
+    ]);
+    const observations: ServiceObservation[] = [];
+    const service = new AgentRunService({
+      store,
+      targets: [target],
+      authority: 'local-test',
+      scope: { tenantId: 'tenant-a', workspaceId: 'ws-1' },
+      workerId: 'long-tool',
+      leaseTtlMs: 120_000,
+      leaseRenewIntervalMs: 5,
+      now: () => new Date(time),
+      onObservation: (event) => observations.push(event)
+    });
+    const run = runOf(
+      await service.submit({
+        idempotencyKey: 'creator-long-tool',
+        prompt: '[use-tool] long creation',
+        tools: ['test.echo']
+      })
+    );
+    const dispatching = service.dispatchAll();
+    try {
+      await waitFor(() => entered);
+      // Advance past the former 60s command + 120s renewal grace + lease,
+      // allowing real heartbeat callbacks between each simulated minute.
+      for (let minute = 0; minute < 6; minute++) {
+        time += 60_000;
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      expect(await store.recoverExpired({ now: new Date(time), limit: 10 })).toEqual([]);
+      expect(observations.some((event) => event.name === 'attempt.lease_renewal_exhausted')).toBe(
+        false
+      );
+      const calls = await store.listCalls(run.id);
+      expect(calls.find((call) => call.kind === 'tool')?.attemptCount).toBe(1);
+    } finally {
+      gate.resolve();
+      await dispatching;
+      await service.quiesce();
+    }
+    expect((await store.getRun(run.id))?.status).toBe('succeeded');
+  });
+
+  it('aborts a declared tool at its execution budget instead of leaving orphan work', async () => {
+    const store = new InMemoryRunStore();
+    const target = new LocalTrustedTarget(new EchoModelAdapter(), [
+      {
+        id: 'test.echo',
+        version: '1.0.0',
+        sideEffect: 'idempotent',
+        executionTimeoutMs: 40,
+        async run() {
+          throw Error('handled by signal-aware executor');
+        }
+      }
+    ]);
+    const execute = target.execute.bind(target);
+    let reason: unknown;
+    target.execute = async (command, runtime) => {
+      if (command.capabilityId !== 'test.echo') return execute(command, runtime);
+      await new Promise<void>((resolve) => {
+        if (runtime?.signal?.aborted) resolve();
+        else runtime?.signal?.addEventListener('abort', () => resolve(), { once: true });
+      });
+      reason = runtime?.signal?.reason;
+      return {
+        attemptId: command.attemptId,
+        leaseGeneration: command.leaseGeneration,
+        outcome: 'failed',
+        error: { code: 'deadline', message: 'bounded tool ended' }
+      };
+    };
+    const service = new AgentRunService({
+      store,
+      targets: [target],
+      authority: 'local-test',
+      scope: { tenantId: 'tenant-a', workspaceId: 'ws-1' },
+      workerId: 'bounded-tool'
+    });
+    const run = runOf(
+      await service.submit({
+        idempotencyKey: 'tool-deadline',
+        prompt: '[use-tool] bounded creation',
+        tools: ['test.echo']
+      })
+    );
+    await service.dispatchAll();
+    await service.quiesce();
+    expect(reason).toMatchObject({ name: 'TimeoutError' });
+    expect((await store.listCalls(run.id)).find((call) => call.kind === 'tool')).toMatchObject({
+      status: 'failed',
+      attemptCount: 1
+    });
+  });
+
   it('renews the lease of a long call so recovery never steals it mid-flight', async () => {
     const handle: StoreHandle = { store: new InMemoryRunStore() };
     const model = new BlockingModel();

@@ -38,6 +38,59 @@ const job: SessionCreationView = {
   }
 };
 describe('same-conversation creation results', () => {
+  it('shows active sample and model round without presenting progress as test success', () => {
+    render(
+      <SessionCreationCards
+        creations={[
+          {
+            ...job,
+            state: 'testing',
+            confirmation: undefined,
+            artifacts: [
+              {
+                ...job.artifacts[1]!,
+                tests: [{ input: '读取来源', expectation: '短报告' }],
+                testProgress: {
+                  exampleIndex: 0,
+                  total: 2,
+                  completed: 0,
+                  phase: 'executing',
+                  detail: '模型第 3 轮',
+                  startedAt: '2026-10-12T00:00:00Z',
+                  updatedAt: '2026-10-12T00:00:10Z'
+                }
+              }
+            ]
+          }
+        ]}
+        onDecision={vi.fn()}
+      />
+    );
+    expect(screen.getByText(/已完成 0\/2 个测试样例/).textContent).toContain(
+      '正在执行第 1 个 · 模型第 3 轮'
+    );
+    expect(screen.queryByText('测试通过')).toBeNull();
+    expect(screen.queryByRole('button', { name: '确认发布' })).toBeNull();
+  });
+  it('shows an interrupted test without claiming evaluation failure or success', () => {
+    render(
+      <SessionCreationCards
+        creations={[
+          {
+            ...job,
+            state: 'test_interrupted',
+            confirmation: undefined,
+            artifacts: [],
+            failure: '测试已中断，草稿已保留。'
+          }
+        ]}
+        onDecision={vi.fn()}
+      />
+    );
+    expect(screen.getByRole('status').textContent).toContain('测试已中断');
+    expect(screen.queryByText('需要修复测试')).toBeNull();
+    expect(screen.queryByText('测试已通过')).toBeNull();
+  });
   it('shows reviewed source scope and the pinned Skill version before publication', () => {
     const researchJob = {
       ...job,

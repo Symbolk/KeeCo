@@ -1,9 +1,9 @@
-import { Tabs } from 'antd';
-import { useActiveTenantScope } from '@tlaic/shared/api';
-import { useCan } from '@tlaic/shared/auth';
-import { EnterpriseCatalogSurface, PluginCatalogSurface } from '@tlaic/shared/pluginMarket';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { MarketThemeProvider } from '@tlaic/shared/ui/market/MarketThemeProvider';
+import { Tabs } from '@keeco/components/basic';
+import { useActiveTenantScope } from '@keeco/shared/api';
+import { useCan } from '@keeco/shared/auth';
+import { EnterpriseCatalogSurface, PluginCatalogSurface } from '@keeco/shared/pluginMarket';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { MarketThemeProvider } from '@keeco/components/advanced/market/MarketThemeProvider';
 import { PluginLifecycleSurface } from './PluginLifecycleSurface';
 import { HarnessLifecyclePanel } from './HarnessLifecyclePanel';
 import './PluginsPage.css';

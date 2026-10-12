@@ -1,0 +1,15 @@
+/* Component-owned appearance for the admin/pages/tenant/ModelProviderCells.css host. Page CSS contains layout only. */
+
+.model-display-cell .ant-typography {
+  min-width: 0;
+}
+
+.model-plugin-cell .ant-space {
+  row-gap: 4px;
+}
+
+.model-price-row .ant-typography:last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

@@ -1,4 +1,4 @@
-import { Dropdown, type MenuProps } from 'antd';
+import { Dropdown, type MenuProps } from '@keeco/components/basic';
 import { ArrowDown, ArrowUp, Link2, Presentation, Trash2 } from 'lucide-react';
 import { useEffect, useRef, useState, type MouseEvent, type RefObject } from 'react';
 import { OfficeRibbon } from './OfficeRibbon';

@@ -1,0 +1,66 @@
+/* Component-owned appearance for the admin/pages/tenant/TenantAgentRuntimeShared.css host. Page CSS contains layout only. */
+
+.agent-center-tabs > .ant-tabs-nav {
+  margin: 0;
+}
+
+.agent-center-tabs .ant-tabs-tab {
+  font-weight: 600;
+}
+
+.agent-install-panel .ant-card-body,
+.agent-governance-panel .ant-card-body {
+  min-width: 0;
+}
+
+.agent-install-panel .ant-form {
+  display: grid;
+  gap: 14px;
+}
+
+.agent-install-panel .ant-form-item {
+  margin-bottom: 0;
+}
+
+.agent-install-preview > .ant-space {
+  grid-column: 1 / -1;
+}
+
+.agent-plugin-switches .ant-form-item {
+  min-width: max-content;
+}
+
+.agent-section-head .ant-input-search {
+  min-width: 0;
+}
+
+.agent-section-head h3.ant-typography {
+  margin: 0 0 4px;
+  color: var(--admin-ui-heading);
+  font-size: 20px;
+  font-weight: 600;
+}
+
+.agent-installed-card header strong,
+.agent-installed-card header small,
+.agent-installed-card .ant-typography {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.agent-installed-card footer .ant-typography {
+  max-width: 180px;
+  color: var(--admin-color-text-tertiary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.agent-center-side-stack .agent-registry-meta,
+.agent-center-side-stack .agent-registry-row > .ant-space {
+  grid-column: 2;
+}
+
+.agent-center-side-stack .agent-registry-row > .ant-space {
+  justify-content: flex-start;
+}

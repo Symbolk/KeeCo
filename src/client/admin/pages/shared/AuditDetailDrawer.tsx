@@ -1,7 +1,7 @@
-import { Descriptions, Drawer } from 'antd';
-import { type AuditEntry } from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import { CopyableText, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+import { Descriptions, Drawer } from '@keeco/components/basic';
+import { type AuditEntry } from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import { CopyableText, useResponsiveDrawerWidth } from '@keeco/components/basic';
 import { auditDetailText } from './auditDisplay';
 
 /** Detail drawer shared by the center and tenant audit pages. */

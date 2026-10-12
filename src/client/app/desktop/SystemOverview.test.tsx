@@ -4,7 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { SystemOverview } from './SystemOverview';
 
 const api = vi.hoisted(() => ({ get: vi.fn() }));
-vi.mock('@tlaic/shared/api', () => ({ apiGet: api.get }));
+vi.mock('@keeco/shared/api', () => ({ apiGet: api.get }));
 const clients: QueryClient[] = [];
 function setup(signedIn = true, cached?: { ready: boolean }) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });

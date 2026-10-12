@@ -1,7 +1,15 @@
 import { readFile, stat } from 'node:fs/promises';
+import { isIP } from 'node:net';
 import { isAbsolute, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { z } from 'zod';
+import { PlatformPluginConfiguration } from './plugin-configuration.js';
+export {
+  platformPluginConfiguration,
+  platformPluginSettings,
+  isPlatformPluginSettingsKey,
+  PlatformPluginConfiguration
+} from './plugin-configuration.js';
 
 const host = z.enum(['127.0.0.1', '::1', '0.0.0.0']);
 const port = z.number().int().min(1).max(65535);
@@ -79,6 +87,9 @@ const s3Connection = (defaultPrefix: string) =>
   });
 
 export const configSchema = z.strictObject({
+  /** Persistent encrypted online Cordis settings, shared by all service roles.
+   * Only deployment configuration can set this path. */
+  pluginConfigurationFile: z.string().refine(isAbsolute).optional(),
   /** Additional provider counting is opt-in and shares the authorized generation destination. */
   modelGateway: z
     .strictObject({
@@ -108,7 +119,14 @@ export const configSchema = z.strictObject({
     })
     .optional(),
   server: z
-    .strictObject({ host: host.default('127.0.0.1'), port: port.default(4310) })
+    .strictObject({
+      host: host.default('127.0.0.1'),
+      port: port.default(4310),
+      trustedProxyAddresses: z
+        .array(z.string().refine((value) => isIP(value) !== 0, 'Expected a proxy IP address'))
+        .max(32)
+        .default(['127.0.0.1', '::1'])
+    })
     .prefault({}),
   logging: z
     .strictObject({ level: z.enum(['silent', 'error', 'warn', 'info', 'debug']).default('info') })
@@ -846,7 +864,10 @@ export async function loadConfig(filename: string): Promise<AppConfig> {
     const fields = result.error.issues.map((i) => i.path.join('.') || 'root').join(', ');
     throw new Error(`Invalid configuration fields: ${fields}`);
   }
-  return result.data;
+  return new PlatformPluginConfiguration(
+    result.data.pluginConfigurationFile ?? `${filename}.plugins.enc`,
+    result.data
+  ).load();
 }
 
 export function apiOrigin(config: AppConfig): string {

@@ -1,4 +1,4 @@
-import type { CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunView } from '@keeco/shared/api';
 import type { CollaborationAgentMessage } from './collaborationMessageTimeline';
 import { agentVisibleText } from './agentVisibleText';
 import { collaborationResultText, collaborationTaskReplies } from './collaborationTaskDelivery';

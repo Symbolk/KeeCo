@@ -8,9 +8,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Heart, PanelLeft, Plus, Search } from 'lucide-react';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import { listSessions } from './sessionApi';
 import { ProjectNavigation, type ProjectDisplayMode } from './ProjectNavigation';

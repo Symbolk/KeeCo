@@ -1,4 +1,4 @@
-import type { CollaborationRunOutputDeltaView } from '@tlaic/shared/api';
+import type { CollaborationRunOutputDeltaView } from '@keeco/shared/api';
 import type { CollaborationRunInvocationItem } from './collaborationRunActivityItems';
 import { declaredProcessCopy } from './collaborationRunActivityItems';
 

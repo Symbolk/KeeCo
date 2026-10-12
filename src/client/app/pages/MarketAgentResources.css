@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/MarketAgentResources.css';
 .market-agent-resources {
   max-width: 980px;
   display: grid;
@@ -106,13 +107,6 @@
   padding: 20px 10px;
   color: var(--app-muted);
   font-size: 13px;
-}
-.market-agent-resource-empty button {
-  padding: 6px 10px;
-  border: 0;
-  background: none;
-  color: var(--app-primary);
-  cursor: pointer;
 }
 .market-agent-resource-reference {
   padding: 0 10px 14px 62px;

@@ -1,10 +1,10 @@
 /**
  * 「实例与容器」页面文本/展示辅助（自旧 InstancesRuntimeGovernancePage 迁移，行为保持一致）。
  */
-import { CopyableText, StatusTag } from '@tlaic/shared/ui';
-import { Timeline, Typography, Space } from 'antd';
-import type { AuditEntry, OpsAuditTrailRow, OpsRuntimeEvent } from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+import { CopyableText, StatusTag } from '@keeco/components/basic';
+import { Timeline, Typography, Space } from '@keeco/components/basic';
+import type { AuditEntry, OpsAuditTrailRow, OpsRuntimeEvent } from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import { buildAuditActivitySummary } from '../../shared/auditDisplay';
 
 const { Text } = Typography;

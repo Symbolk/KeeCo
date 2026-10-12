@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunView } from '@keeco/shared/api';
 import {
   collectCollaborationRunInvocationItems,
   collectCollaborationRunProcessItems,

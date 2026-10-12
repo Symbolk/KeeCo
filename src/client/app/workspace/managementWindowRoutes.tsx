@@ -1,10 +1,10 @@
 import { lazy } from 'react';
 import { Navigate, type RouteObject } from 'react-router-dom';
-import { RequireAnyPermission, RequirePermission } from '@tlaic/shared/auth/core';
-import { BrandingProvider } from '@tlaic/shared/branding/provider';
+import { RequireAnyPermission, RequirePermission } from '@keeco/shared/auth/core';
+import { BrandingProvider } from '@keeco/shared/branding/provider';
 import { centerPageRoutes, tenantPageRoutes } from '../../admin/routes';
 import ManagementAppShell from './ManagementAppShell';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import type { ManagementScope } from '../../shared/menu/types';
 
 function ManagementWindowGate({ scope }: { scope: ManagementScope }) {
@@ -69,7 +69,8 @@ export const managementWindowRoutes: RouteObject[] = [
       { path: 'memory', element: <Navigate to="/memory/personal" replace /> },
       { path: 'materials', element: <Navigate to="/memory/personal" replace /> },
       { path: 'experiences', element: <Navigate to="/memory/personal" replace /> },
-      { path: 'api-keys', element: <ProfilePage /> }
+      { path: 'api-keys', element: <ProfilePage /> },
+      { path: 'devices', element: <ProfilePage /> }
     ]
   }
 ];

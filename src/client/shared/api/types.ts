@@ -4886,12 +4886,15 @@ export interface ExecutionPluginAbilityView {
 }
 
 export interface ExecutionPluginCatalogItemView {
+  documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
+  cordisDocument?: import('../pluginMarket/display').PluginDisplayDocument;
   composition?: {
     entryId: string;
     name: string;
     inject: readonly string[];
     provide: readonly string[];
     configurable: boolean;
+    configSchema?: Readonly<Record<string, unknown>>;
     config?: unknown;
   };
   selection?: import('@keeco/contracts').SessionPluginSelection;

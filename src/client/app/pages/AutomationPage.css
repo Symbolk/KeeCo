@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/AutomationPage.css';
+
 .automation-page {
   --automation-ink: var(--app-text, #202124);
   --automation-muted: var(--app-muted, #73767c);
@@ -9,10 +11,6 @@
   min-height: 100%;
   color: var(--automation-ink);
   background: var(--app-canvas, #ffffff);
-}
-
-.automation-page .ant-pro-page-container-children-container {
-  padding: 0 !important;
 }
 
 .automation-shell {
@@ -49,44 +47,9 @@
   margin-bottom: 20px;
 }
 
-.automation-heading-copy h1.ant-typography {
-  margin: 0;
-  color: var(--app-heading, #0f172a);
-  font-size: var(--tlaic-page-title-size, 24px);
-  font-weight: 600;
-  line-height: 1.35;
-  letter-spacing: -0.025em;
-}
-
 .automation-header-actions {
   flex: 0 0 auto;
   gap: 7px;
-}
-
-.automation-create-button.ant-btn {
-  height: 38px;
-  gap: 6px;
-  padding-inline: 15px;
-}
-
-.automation-create-dropdown .ant-dropdown-menu {
-  width: 236px;
-  max-width: calc(100vw - 32px);
-  padding: 7px;
-}
-
-.automation-create-dropdown .ant-dropdown-menu-item {
-  margin: 0;
-  padding: 0;
-  border-radius: 10px;
-}
-
-.automation-create-dropdown .ant-dropdown-menu-item + .ant-dropdown-menu-item {
-  margin-top: 3px;
-}
-
-.automation-create-dropdown .ant-dropdown-menu-title-content {
-  width: 100%;
 }
 
 .automation-create-option {
@@ -133,39 +96,10 @@
   line-height: 1.5;
 }
 
-.automation-create-dropdown .ant-dropdown-menu-item:hover,
-.automation-create-dropdown .ant-dropdown-menu-item-active {
-  background: color-mix(in srgb, var(--app-primary, #6d4aff) 7%, transparent) !important;
-}
-
-.automation-search.ant-input-affix-wrapper {
-  height: 44px;
-  border-color: var(--automation-line);
-  border-radius: 999px;
-  padding-inline: 15px;
-  background: color-mix(in srgb, var(--automation-panel) 96%, transparent);
-  box-shadow: none;
-}
-
-.automation-search.ant-input-affix-wrapper:hover,
-.automation-search.ant-input-affix-wrapper-focused {
-  border-color: color-mix(in srgb, var(--automation-ink) 36%, var(--automation-line));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--automation-accent) 9%, transparent);
-}
-
-.automation-search .ant-input-prefix {
-  margin-right: 8px;
-  color: var(--automation-muted);
-}
-
 .automation-filter-row {
   justify-content: space-between;
   gap: 18px;
   margin: 16px 0 12px;
-}
-
-.automation-filter-row > .ant-typography {
-  font-size: 12px;
 }
 
 .automation-task-list {
@@ -259,12 +193,6 @@
   white-space: nowrap;
 }
 
-.automation-task-title-row .ant-tag {
-  margin: 0;
-  font-size: 11px;
-  line-height: 19px;
-}
-
 .automation-task-schedule {
   gap: 5px;
   color: var(--automation-muted);
@@ -310,20 +238,6 @@
   padding-right: 2px;
 }
 
-.automation-task-actions .ant-btn {
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  color: var(--automation-muted);
-  opacity: 0;
-  transition: opacity 140ms ease;
-}
-
-.automation-task-row:hover .automation-task-actions .ant-btn,
-.automation-task-actions .ant-btn:focus-visible {
-  opacity: 1;
-}
-
 .automation-empty-state {
   display: flex;
   min-height: 112px;
@@ -357,10 +271,6 @@
   font-size: 13px;
 }
 
-.automation-empty-state .ant-typography {
-  font-size: 12px;
-}
-
 .automation-suggestions {
   margin-top: 32px;
   padding-top: 20px;
@@ -372,28 +282,6 @@
   justify-content: space-between;
   gap: 24px;
   margin-bottom: 10px;
-}
-
-.automation-eyebrow.ant-typography {
-  color: var(--automation-muted);
-  font-size: 12px;
-  font-weight: 650;
-  letter-spacing: 0.04em;
-}
-
-.automation-suggestion-heading h2.ant-typography,
-.automation-runs-heading h2.ant-typography {
-  margin: 4px 0 0;
-  color: var(--automation-ink);
-  font-size: 19px;
-  font-weight: 590;
-  letter-spacing: -0.018em;
-}
-
-.automation-runs-heading > .ant-typography {
-  max-width: 300px;
-  font-size: 12px;
-  text-align: right;
 }
 
 .automation-suggestion-list {
@@ -462,18 +350,6 @@
   font-size: 13px;
 }
 
-.automation-suggestion-copy small,
-.automation-suggestion-copy > .ant-typography {
-  color: var(--automation-muted);
-  font-size: 12px;
-}
-
-.automation-suggestion-copy > .ant-typography {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .automation-suggestion-action {
   flex: 0 0 auto;
   gap: 5px;
@@ -537,49 +413,10 @@
   gap: 3px;
 }
 
-.automation-run-row .ant-typography {
-  font-size: 12px;
-}
-
-.automation-editor-modal .ant-modal-header {
-  margin-bottom: 18px;
-}
-
-.automation-editor-modal .ant-modal-title {
-  font-size: 19px;
-  font-weight: 620;
-  letter-spacing: -0.018em;
-}
-
-.automation-editor-form .ant-form-item {
-  margin-bottom: 18px;
-}
-
-.automation-editor-form .ant-form-item-label > label {
-  font-size: 13px;
-  font-weight: 560;
-}
-
-.automation-editor-form .ant-input,
-.automation-editor-form .ant-input-affix-wrapper,
-.automation-editor-form .ant-select-selector,
-.automation-editor-form .ant-picker {
-  border-radius: 9px !important;
-}
-
-.automation-editor-form textarea.ant-input {
-  line-height: 1.6;
-  resize: none;
-}
-
 .automation-editor-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-}
-
-.automation-editor-grid .ant-form-item {
-  min-width: 0;
 }
 
 .automation-field-label {
@@ -622,14 +459,6 @@
   margin: -7px 0 19px;
 }
 
-.automation-frequency-editor .ant-select {
-  min-width: 142px;
-}
-
-.automation-frequency-editor .ant-picker {
-  min-width: 142px;
-}
-
 .automation-enabled-setting {
   justify-content: space-between;
   gap: 18px;
@@ -648,10 +477,6 @@
   font-size: 13px;
 }
 
-.automation-enabled-setting .ant-typography {
-  font-size: 12px;
-}
-
 .theme-dark .automation-task-status-dot {
   border-color: #17191d;
 }
@@ -659,10 +484,6 @@
 @media (max-width: 840px) {
   .automation-task-meta {
     display: none;
-  }
-
-  .automation-task-actions .ant-btn {
-    opacity: 1;
   }
 
   .automation-editor-grid {
@@ -692,10 +513,6 @@
     flex-direction: column;
   }
 
-  .automation-filter-row > .ant-typography {
-    display: none;
-  }
-
   .automation-task-row {
     align-items: flex-start;
     flex-wrap: wrap;
@@ -721,39 +538,12 @@
     flex-direction: column;
   }
 
-  .automation-runs-heading > .ant-typography {
-    max-width: none;
-    text-align: left;
-  }
-
   .automation-suggestion-action {
     display: none;
   }
 
-  .automation-suggestion-copy > .ant-typography {
-    white-space: normal;
-  }
-
   .automation-editor-modal {
     max-width: calc(100vw - 20px);
-  }
-
-  .automation-editor-form .ant-radio-group {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .automation-editor-form .ant-radio-button-wrapper {
-    text-align: center;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .automation-task-row,
-  .automation-suggestion-row,
-  .automation-suggestion-action,
-  .automation-task-actions .ant-btn {
-    transition: none;
   }
 }
 
@@ -795,9 +585,4 @@
   .automation-task-list .catalog-item.automation-task-row {
     grid-template-columns: 40px minmax(0, 1fr);
   }
-}
-.automation-editor-modal .ant-modal-body {
-  max-height: calc(100dvh - 180px);
-  overflow-y: auto;
-  scrollbar-gutter: stable;
 }

@@ -1,0 +1,120 @@
+/* Component-owned appearance for the shared/pluginMarket/plugin-ui.css host. Page CSS contains layout only. */
+
+.lk-plugin .lk-community-search input:not([class*='ant-']):is([type='search'], [type='url']) {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--lk-line);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font: inherit;
+}
+
+.lk-plugin
+  .lk-community-search
+  form
+  > label:has(input:not([class*='ant-']):is([type='search'], [type='url'])) {
+  flex: 0 1 480px;
+  min-width: 0;
+}
+
+.lk-plugin .lk-community-search form > label:has(input:not([class*='ant-'])[type='file']) {
+  display: grid;
+  flex-basis: 100%;
+  gap: 8px;
+}
+
+.lk-plugin .lk-community-search input:not([class*='ant-'])[type='file'] {
+  max-width: 100%;
+  font: inherit;
+}
+
+.lk-plugin .lk-community-search input:not([class*='ant-'])[type='file']::file-selector-button {
+  margin-right: 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--lk-line);
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+.lk-plugin .lk-community-search button:not(.ant-btn) {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.lk-plugin .lk-community-search button:not(.ant-btn):hover:not(:disabled) {
+  background: var(--app-surface-soft);
+}
+
+.lk-plugin .lk-community-search button:not(.ant-btn):disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.lk-plugin
+  .lk-community-search
+  :is(button:not(.ant-btn), input:not([class*='ant-']), select):focus-visible {
+  outline: 2px solid var(--app-accent);
+  outline-offset: 2px;
+}
+
+.lk-plugin .lk-source-picker select {
+  min-width: 160px;
+  max-width: 100%;
+  border: 1px solid var(--lk-line);
+  border-radius: 6px;
+  padding: 8px 12px;
+  background: var(--lk-card);
+  color: inherit;
+  font: inherit;
+}
+
+.lk-plugin[data-viewport='narrow'] .lk-card,
+.lk-plugin[data-viewport='narrow'] .lk-card-button:not(.ant-btn),
+.lk-list[data-viewport='narrow'] .lk-card,
+.lk-list[data-viewport='narrow'] .lk-card-button:not(.ant-btn) {
+  padding: 26px;
+}
+.lk-plugin .lk-list .catalog-item.lk-card-button:not(.ant-btn),
+.lk-list .catalog-item.lk-card-button:not(.ant-btn) {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  gap: 16px;
+  min-height: 76px;
+  padding: 16px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--app-border-soft);
+  background: transparent;
+  box-shadow: none;
+  border-radius: 0;
+  text-align: left;
+}
+.lk-list .catalog-item.lk-card-button:not(.ant-btn):not(:first-child) {
+  border-top: 0;
+}
+.lk-plugin .lk-list[data-layout='grid'] .catalog-item.lk-card-button:not(.ant-btn),
+.lk-list[data-layout='grid'] .catalog-item.lk-card-button:not(.ant-btn) {
+  height: 100%;
+  border: 1px solid var(--lk-line);
+  border-radius: 12px;
+}
+@media (max-width: 640px) {
+  .lk-plugin .lk-list .catalog-item.lk-card-button:not(.ant-btn),
+  .lk-list .catalog-item.lk-card-button:not(.ant-btn) {
+    grid-template-columns: 40px minmax(0, 1fr);
+    padding: 15px;
+  }
+}
+.lk-plugin .lk-card-button:not(.ant-btn):hover {
+  transform: none;
+  box-shadow: none;
+  border-color: var(--lk-line);
+}

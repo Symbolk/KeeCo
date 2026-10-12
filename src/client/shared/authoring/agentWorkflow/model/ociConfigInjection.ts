@@ -1,9 +1,9 @@
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 import type {
   SandboxPackageEnvironmentVariable,
   SandboxPackageInjectedFile,
   SandboxPackageManifest
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   applyOciRuntimePlatformBindings,
   DEFAULT_OCI_RESOURCE_INJECTION

@@ -1,11 +1,8 @@
+import { useAuth } from '@keeco/shared/auth';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Pin, PinOff } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Pin, PinOff, Search } from 'lucide-react';
-import { useAuth } from '@tlaic/shared/auth';
-import { menuApplicationById, menuApplications, menuGroups } from '../../shared/menu/registry';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
-import { isPageAccessible, visibleApplications, visiblePages } from '../../shared/menu/visibility';
-import { searchMenuGroups, type MenuSearchMatch } from '../../shared/menu/search';
 import {
   accessibleEntryLocation,
   menuAccountKey,
@@ -14,11 +11,15 @@ import {
   togglePinnedApplication,
   type MenuPreferences
 } from '../../shared/menu/preferences';
+import { menuApplicationById, menuApplications, menuGroups } from '../../shared/menu/registry';
+import { searchMenuGroups, type MenuSearchMatch } from '../../shared/menu/search';
 import type {
   ApplicationPage,
   DesktopMenuApplication,
   MenuAccessContext
 } from '../../shared/menu/types';
+import { isPageAccessible, visibleApplications, visiblePages } from '../../shared/menu/visibility';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import {
   ApplicationGlyph,
   desktopApplications,
@@ -230,11 +231,10 @@ export default function ApplicationsWindow() {
   return (
     <div className="applications-window" onKeyDown={onKeyDown}>
       <div className="applications-window-search">
-        <Search size={16} aria-hidden="true" />
-        <input
+        <UnifiedSearchInput
           type="search"
           value={query}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(value) => setQuery(value)}
           placeholder="搜索应用与菜单"
           aria-label="搜索应用与菜单"
         />

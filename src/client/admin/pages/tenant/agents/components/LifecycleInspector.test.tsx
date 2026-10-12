@@ -82,7 +82,7 @@ const releasesQuery = {
 
 const requestAdmission = vi.fn();
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAgentEvidence: () => evidenceQuery,
   useAgentAdmissionStatus: () => admissionQuery,
   useStartAgentValidation: () => ({ isPending: false, mutateAsync: vi.fn() }),

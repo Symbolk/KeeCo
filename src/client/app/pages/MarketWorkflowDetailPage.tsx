@@ -1,11 +1,12 @@
-import { Button } from 'antd';
+import { Button } from '@keeco/components/basic';
 import { Workflow as WorkflowIcon } from 'lucide-react';
-import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
+import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useSelfWorkflows } from '@tlaic/shared/hooks';
-import { ProPageContainer, QueryState } from '@tlaic/shared/ui';
-import { workflowNodeKindTitle } from '@tlaic/shared/agent';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+import { useSelfWorkflows } from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { workflowNodeKindTitle } from '@keeco/shared/agent';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import { marketWorkflowEditorHref } from './marketRoutes';
 import { MarketDetailLayout } from './MarketDetailLayout';

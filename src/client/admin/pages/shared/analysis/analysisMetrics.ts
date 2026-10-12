@@ -4,8 +4,8 @@ import type {
   UsageBreakdown,
   UsageSummary,
   UsageTrendPoint
-} from '@tlaic/shared/api';
-import { asYuan, formatTokens, formatYuan } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { asYuan, formatTokens, formatYuan } from '@keeco/shared/domain';
 import dayjs from 'dayjs';
 import type { AnalysisRangeValue, AnalysisTrendInterval } from './analysisTimeRange';
 

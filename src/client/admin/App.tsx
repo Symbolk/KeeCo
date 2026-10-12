@@ -3,7 +3,12 @@ import {
   createSystemAppearanceTheme,
   mergeSystemComponents
 } from '../shared/systemAppearance/tokens';
-import { App as AntApp, ConfigProvider, Empty, theme as antdTheme } from 'antd';
+import {
+  App as AntApp,
+  ComponentsProvider as ConfigProvider,
+  Empty,
+  theme as antdTheme
+} from '@keeco/components/basic';
 import enUS from 'antd/locale/en_US';
 import jaJP from 'antd/locale/ja_JP';
 import koKR from 'antd/locale/ko_KR';
@@ -12,7 +17,7 @@ import zhTW from 'antd/locale/zh_TW';
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Outlet } from 'react-router-dom';
-import { languageOptions, type LanguageCode } from '@tlaic/shared/domain/i18n';
+import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import {
   applyThemeToDocument,
   coerceThemePackageId,
@@ -35,8 +40,8 @@ import {
   type AppearanceFontSizeLevel,
   type ThemeMode,
   type ThemePackageId
-} from '@tlaic/shared/theme';
-import { BrandLoading } from '@tlaic/shared/ui';
+} from '@keeco/shared/theme';
+import { BrandLoading } from '@keeco/components/basic';
 import { AdminSitePreferencesContext } from './sitePreferences';
 
 // Appearance is owned by the user-home settings surface. Every console reads

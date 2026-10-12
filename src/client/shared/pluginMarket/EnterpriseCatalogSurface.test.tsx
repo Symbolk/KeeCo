@@ -1,3 +1,4 @@
+import { selectOption } from '../test/selectOption';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -134,9 +135,7 @@ describe('enterprise and community catalog boundaries', () => {
       wrapper: wrapper()
     });
     await screen.findByText('Zulu');
-    fireEvent.change(screen.getByRole('combobox', { name: '插件目录排序' }), {
-      target: { value: 'name' }
-    });
+    await selectOption(screen.getByRole('combobox', { name: '插件目录排序' }), '名称排序');
     expect(
       [...container.querySelectorAll('.lk-list .catalog-item__title')].map(
         (item) => item.textContent
@@ -237,9 +236,7 @@ describe('enterprise and community catalog boundaries', () => {
     );
     render(<EnterpriseCatalogSurface tenantId="tenant-a" />, { wrapper: wrapper() });
     await screen.findByText('Community copy');
-    fireEvent.change(screen.getByRole('combobox', { name: '插件来源' }), {
-      target: { value: 'partner' }
-    });
+    await selectOption(screen.getByRole('combobox', { name: '插件来源' }), 'partner');
     await screen.findByText('Partner copy');
     expect(screen.queryByText('Community copy')).toBeNull();
     expect(vi.mocked(pluginMarketApi.searchCommunity).mock.calls.at(-1)?.[3]).toBe('partner');

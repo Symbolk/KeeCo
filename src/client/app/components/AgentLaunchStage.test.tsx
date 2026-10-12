@@ -1,11 +1,16 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import { App as AntdApp } from 'antd';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AgentLaunchStage } from './AgentLaunchStage';
 
-const launchProgressStyles = readFileSync(resolve(__dirname, 'AgentLaunchProgress.css'), 'utf8');
+const launchProgressStyles = readStyles(
+  resolve(
+    __dirname,
+    '../../components/advanced/styles/presets/app/components/AgentLaunchProgress.css'
+  )
+);
 
 describe('AgentLaunchStage', () => {
   beforeEach(stubMatchMedia);

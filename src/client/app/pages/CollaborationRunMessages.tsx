@@ -8,14 +8,14 @@ import {
   ThumbsUp
 } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
-import type { CollaborationRunStepView, CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunStepView, CollaborationRunView } from '@keeco/shared/api';
 import {
   AgentMessageContent,
   messageContainsAskHumanHelp,
   parseAskHumanHelpReply,
   stripSuggestions
-} from '@tlaic/shared/agent';
-import { ComposerTaggedContent, extractComposerTaggedPrompt } from '@tlaic/shared/ui';
+} from '@keeco/shared/agent';
+import { ComposerTaggedContent, extractComposerTaggedPrompt } from '@keeco/components/advanced';
 import type { ComposerMessageReference } from './agentComposerContext';
 import {
   collaborationMessageTimeline,

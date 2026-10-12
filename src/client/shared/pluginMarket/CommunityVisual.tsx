@@ -1,6 +1,6 @@
 import { Plug } from 'lucide-react';
 import type { ProductCardProps, ProductDetailProps, ProductListProps } from '@linkeedeck/plugin-ui';
-import { CatalogItem } from '../ui/CatalogItem';
+import { CatalogItem } from '@keeco/components/advanced/CatalogItem';
 import './plugin-ui.css';
 import { sessionAvailabilityLabel } from './sessionAvailability';
 import { PluginProductDetail } from './PluginProductDetail';

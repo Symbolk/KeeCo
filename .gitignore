@@ -2,6 +2,7 @@ node_modules/
 dist/
 *.tsbuildinfo
 config/local.yaml
+*.plugins.enc*
 .env
 .env.*
 coverage/

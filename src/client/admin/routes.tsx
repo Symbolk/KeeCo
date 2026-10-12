@@ -5,8 +5,8 @@ import CenterLandingPage from './pages/center/CenterLandingPage';
 import { lazy } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import type { RouteObject } from 'react-router-dom';
-import { RequireAnyPermission, RequirePermission } from '@tlaic/shared/auth/core';
-import { ExternalRedirect } from '@tlaic/shared/auth';
+import { RequireAnyPermission, RequirePermission } from '@keeco/shared/auth/core';
+import { ExternalRedirect } from '@keeco/shared/auth';
 import { useAdminRouteQuery, withRouteQuery } from './routing';
 
 // Shells

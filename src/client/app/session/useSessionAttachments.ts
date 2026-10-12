@@ -7,8 +7,8 @@
  * settled — an empty pre-restore draft must not delete a stored upload.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { getAgentAttachment, uploadAgentAttachment } from '@tlaic/shared/api';
-import type { AgentInputComposerAttachment } from '@tlaic/shared/ui';
+import { getAgentAttachment, uploadAgentAttachment } from '@keeco/shared/api';
+import type { AgentInputComposerAttachment } from '@keeco/components/advanced';
 import type { SessionAttachmentRef } from './types';
 import {
   loadSessionAttachmentRefs,

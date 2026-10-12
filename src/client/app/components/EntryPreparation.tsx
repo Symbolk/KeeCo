@@ -1,4 +1,4 @@
-import { Button, Modal } from 'antd';
+import { Button, Modal } from '@keeco/components/basic';
 import { ArrowRight, FolderClock, LoaderCircle, MessageCircle, RotateCcw } from 'lucide-react';
 import type { EntryPreparationAction, EntryPreparationState } from '../hooks/useEntryPreparation';
 import './EntryPreparation.css';

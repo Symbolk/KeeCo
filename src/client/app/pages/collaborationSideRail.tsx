@@ -1,6 +1,6 @@
-import { Button, Empty, List } from 'antd';
+import { Button, Empty, List } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
-import type { CollaboratorView } from '@tlaic/shared/api';
+import type { CollaboratorView } from '@keeco/shared/api';
 import type { CollaborationMemoryItem, CollaborationReferenceItem } from './collaborationSideItems';
 import { COLLABORATION_HOST_NAME } from './collaborationHost';
 

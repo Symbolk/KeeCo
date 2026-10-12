@@ -1,15 +1,16 @@
 import { App as AntApp } from 'antd';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api';
+import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import {
   CollaborationAbilityWorkspace,
   CollaborationMaterialWorkspace,
   materialKindOf
 } from './collaborationKnowledgeWorkspaces';
 
-vi.mock('@tlaic/shared/ui', async () => {
-  const actual = await vi.importActual<typeof import('@tlaic/shared/ui')>('@tlaic/shared/ui');
+vi.mock('@keeco/components/basic', async () => {
+  const actual =
+    await vi.importActual<typeof import('@keeco/components/basic')>('@keeco/components/basic');
   return { ...actual, useResponsiveDrawerWidth: () => 480 };
 });
 
@@ -48,7 +49,7 @@ const catalogItems: ExecutionPluginCatalogItemView[] = [
   }
 ];
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useCollaborationPluginCatalog: () => ({
     data: { items: catalogItems },
     isLoading: false,

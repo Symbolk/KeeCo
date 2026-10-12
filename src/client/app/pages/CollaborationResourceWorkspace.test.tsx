@@ -2,11 +2,11 @@ import { App } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { collaborationResourcesApi } from '@tlaic/shared/api';
+import { collaborationResourcesApi } from '@keeco/shared/api';
 import { CollaborationResourceWorkspace } from './CollaborationResourceWorkspace';
 import { savedResource } from './collaborationResourceTestFixture';
-vi.mock('@tlaic/shared/api', async (original) => ({
-  ...(await original<typeof import('@tlaic/shared/api')>()),
+vi.mock('@keeco/shared/api', async (original) => ({
+  ...(await original<typeof import('@keeco/shared/api')>()),
   subscribeCollaborationEvents: vi.fn(() => () => {}),
   collaborationResourcesApi: { list: vi.fn(), save: vi.fn(), history: vi.fn(), reconcile: vi.fn() }
 }));
@@ -85,7 +85,7 @@ describe('resource catalog data flow', () => {
     mount();
     fireEvent.click(await screen.findByText('发布演示'));
     fireEvent.change(screen.getByLabelText('名称'), { target: { value: '新的标题' } });
-    fireEvent.click(screen.getByRole('button', { name: '保 存' }));
+    fireEvent.click(screen.getByRole('button', { name: '保存' }));
     await waitFor(() => expect(collaborationResourcesApi.save).toHaveBeenCalled());
     expect(vi.mocked(collaborationResourcesApi.save).mock.calls[0][0]).toMatchObject({
       title: '新的标题',

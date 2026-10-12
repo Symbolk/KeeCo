@@ -18,7 +18,7 @@ export * from './themeDom';
 export * from './telemetry/rum';
 export * from './appearanceTypography';
 export * from './auth';
-export * from './ui';
+export * from '@keeco/components/index';
 export * from './brandLogos';
 export * from './branding';
 export { default as logoMarkUrl } from './assets/logo-mark.png';

@@ -3,7 +3,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import SessionStart from './SessionStart';
 const get = vi.hoisted(() => vi.fn());
-vi.mock('@tlaic/shared/api', () => ({ apiGet: get }));
+vi.mock('@keeco/shared/api', () => ({ apiGet: get }));
 afterEach(cleanup);
 beforeEach(() => {
   get.mockReset();

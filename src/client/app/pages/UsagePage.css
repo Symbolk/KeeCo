@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/UsagePage.css';
 /* App usage center follows the same three-column workspace system. */
 .usage-center-page {
   display: grid;
@@ -64,10 +65,6 @@
   background: var(--app-surface-soft);
   border: 1px solid var(--app-border-soft);
   border-radius: var(--app-card-radius);
-}
-
-.usage-left-card .ant-btn-primary {
-  color: var(--app-surface) !important;
 }
 
 .usage-left-card strong,
@@ -321,16 +318,6 @@
   line-height: 1.55;
 }
 
-.usage-data-panel .ant-empty {
-  display: grid;
-  place-items: center;
-  min-height: 156px;
-  padding: 18px;
-  background: var(--app-surface-soft);
-  border: 1px dashed var(--app-border-soft);
-  border-radius: var(--app-control-radius);
-}
-
 .usage-dimension-grid .app-usage-echart,
 .usage-dimension-grid .app-usage-chart-empty {
   height: 220px;
@@ -460,12 +447,6 @@
   border-color: var(--app-border);
 }
 
-.theme-dark .usage-empty-state,
-.theme-dark .usage-data-panel .ant-empty {
-  background: rgba(148, 163, 184, 0.06);
-  border-color: var(--app-border);
-}
-
 @container app-content (max-width: 1280px) {
   .usage-center-page {
     grid-template-columns: 190px minmax(0, 1fr);
@@ -542,21 +523,6 @@
 
   :where(.market-rail-section > strong, .core-module-rail-section > strong) {
     display: none;
-  }
-
-  :where(
-    .market-filter-button,
-    .core-module-rail-section button,
-    .profile-side-nav-item,
-    .usage-side-nav-item
-  ) {
-    display: inline-flex;
-    flex: 0 0 auto;
-    grid-template-columns: none;
-    align-items: center;
-    min-width: max-content;
-    padding-inline: 12px;
-    white-space: nowrap;
   }
 
   .profile-side-nav-item,

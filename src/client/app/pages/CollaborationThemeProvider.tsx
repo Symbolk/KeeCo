@@ -1,1 +1,1 @@
-export { MarketThemeProvider as CollaborationThemeProvider } from '../../shared/ui/market/MarketThemeProvider';
+export { MarketThemeProvider as CollaborationThemeProvider } from '@keeco/components/advanced/market/MarketThemeProvider';

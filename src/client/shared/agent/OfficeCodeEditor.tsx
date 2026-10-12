@@ -1,8 +1,8 @@
 import Editor, { loader, type BeforeMount, type OnMount } from '@monaco-editor/react';
 import * as monaco from 'monaco-editor';
 import { useEffect, useRef, useState } from 'react';
-import { installMonacoWorkers } from '../ui/monacoWorkers';
-import { useThemeRevision } from '../ui/useThemeRevision';
+import { installMonacoWorkers } from '@keeco/components/advanced/monacoWorkers';
+import { useThemeRevision } from '@keeco/components/basic/useThemeRevision';
 
 // The Office editor is lazy loaded; use its installed runtime rather than the
 // wrapper's default CDN loader, so opening saved source works offline too.

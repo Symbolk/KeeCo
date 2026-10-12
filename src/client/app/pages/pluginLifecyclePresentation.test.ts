@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CollaborationRunActivityView } from '@tlaic/shared/api';
+import type { CollaborationRunActivityView } from '@keeco/shared/api';
 import { pluginLifecyclePresentation } from './pluginLifecyclePresentation';
 
 function activity(phase: 'released' | 'draining' | 'revoked'): CollaborationRunActivityView {

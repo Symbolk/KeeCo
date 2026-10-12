@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/CodingAgentPage.css';
+
 .coding-agent-page {
   --coding-agent-soft-bg: var(--app-surface-soft);
   --coding-agent-card-bg: var(--app-surface);
@@ -222,13 +224,6 @@
   scroll-margin-top: 16px;
 }
 
-.coding-agent-docs-card .ant-card-body {
-  display: grid;
-  gap: 16px;
-  min-width: 0;
-  overflow: hidden;
-}
-
 .coding-agent-config-head {
   display: flex;
   align-items: flex-start;
@@ -283,12 +278,6 @@
   font-weight: 600;
 }
 
-.coding-agent-page .maas-action-button.ant-btn-sm {
-  min-height: 28px;
-  padding-inline: 10px;
-  font-size: 12px;
-}
-
 .coding-agent-page .maas-action-primary {
   font-weight: 600;
 }
@@ -297,17 +286,6 @@
   color: #fff !important;
   background: var(--app-primary) !important;
   border-color: transparent !important;
-}
-
-.coding-agent-key-secret .ant-alert {
-  border-color: var(--coding-agent-success-border);
-}
-
-.coding-agent-key-secret .ant-alert-description > div {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
 }
 
 .coding-agent-key-secret code,

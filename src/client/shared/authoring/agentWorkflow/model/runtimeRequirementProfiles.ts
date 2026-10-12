@@ -1,4 +1,4 @@
-import type { SandboxPackageResourceRequirements } from '@tlaic/shared/api';
+import type { SandboxPackageResourceRequirements } from '@keeco/shared/api';
 
 export type RuntimeResourceProfileKey = 'lightweight' | 'standard' | 'compute' | 'custom';
 

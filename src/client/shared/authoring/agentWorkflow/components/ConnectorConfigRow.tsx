@@ -1,10 +1,19 @@
-import { useAuth } from '@tlaic/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Checkbox, Drawer, Empty, Input, Select, Space, Typography } from 'antd';
+import {
+  Button,
+  Checkbox,
+  Drawer,
+  Empty,
+  Input,
+  Select,
+  Space,
+  Typography
+} from '@keeco/components/basic';
 import { Compass, X } from 'lucide-react';
-import { apiCommand, apiGet } from '@tlaic/shared/api';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
+import { apiCommand, apiGet } from '@keeco/shared/api';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 
 interface Account {
   authorizationId: string;

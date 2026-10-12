@@ -30,11 +30,11 @@ const {
   viewport: { width: 375 }
 }));
 
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { tenantId: 'Tenant123456' } })
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useCatalog: () => ({ data: [], isLoading: false, error: null }),
   useCatalogTable: () => ({
     data: {

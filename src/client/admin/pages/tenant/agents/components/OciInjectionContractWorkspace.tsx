@@ -1,3 +1,16 @@
+import { ProCard } from '@ant-design/pro-components';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
+import type {
+  AgentPluginView,
+  AuthorizedModelAuthoringView,
+  SandboxPackageManifest,
+  TenantSkillView
+} from '@keeco/shared/api';
+import { PluginConfigSection } from '@keeco/shared/authoring/agentWorkflow/components/PluginConfigSection';
+import { buildOciInjectionReceivers } from '@keeco/shared/authoring/agentWorkflow/model/ociInjectionContractPresentation';
+import { ociRuntimeInjectionIssues } from '@keeco/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
+import { useResponsiveModalWidth } from '@keeco/components/basic';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import {
   Alert,
   App,
@@ -12,8 +25,7 @@ import {
   Space,
   Tag,
   Typography
-} from 'antd';
-import { ProCard } from '@ant-design/pro-components';
+} from '@keeco/components/basic';
 import {
   CheckCircle2,
   Copy,
@@ -24,17 +36,6 @@ import {
   TerminalSquare
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
-import type {
-  AuthorizedModelAuthoringView,
-  AgentPluginView,
-  SandboxPackageManifest,
-  TenantSkillView
-} from '@tlaic/shared/api';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
-import { ociRuntimeInjectionIssues } from '@tlaic/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
-import { buildOciInjectionReceivers } from '@tlaic/shared/authoring/agentWorkflow/model/ociInjectionContractPresentation';
-import { PluginConfigSection } from '@tlaic/shared/authoring/agentWorkflow/components/PluginConfigSection';
 
 const { Text } = Typography;
 
@@ -469,9 +470,9 @@ export function OciInjectionContractWorkspace({
           <Space style={{ width: '100%', justifyContent: 'space-between' }}>
             <span>
               {fileEditor?.index !== undefined ? (
-                <Button danger onClick={removeContractFile}>
+                <ConfirmActionButton onConfirm={removeContractFile}>
                   删除配置文件
-                </Button>
+                </ConfirmActionButton>
               ) : null}
             </span>
             <Space>

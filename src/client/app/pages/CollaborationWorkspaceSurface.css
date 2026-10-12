@@ -1,13 +1,6 @@
-/* All collaboration views reveal the same scene from CollaborationExperience.css. */
-.agent-home-page[data-workspace-view] {
-  --coll-workspace-card: color-mix(in srgb, var(--app-surface) 94%, transparent);
-  --coll-workspace-border: var(--app-border-soft);
-  --coll-workspace-radius: 10px;
-}
+@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationWorkspaceSurface.css';
 
-.agent-home-page[data-workspace-view]:not([data-workspace-view='messages']) .agent-home-composer {
-  display: none;
-}
+/* All collaboration views reveal the same scene from CollaborationExperience.css. */
 
 .collaboration-member-workspace:has(> .collaboration-workspace-content) {
   display: grid;
@@ -60,21 +53,6 @@
   flex: 1;
   font-size: 15px;
 }
-.collaboration-workspace-detail-header > button:last-child {
-  display: grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
-  padding: 0;
-  color: var(--app-muted);
-  background: transparent;
-  border: 0;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.collaboration-workspace-detail-header > button:last-child:hover {
-  background: var(--app-surface-soft);
-}
 .collaboration-workspace-detail-body {
   padding: 22px;
 }
@@ -96,17 +74,6 @@
 .collaboration-workspace-content .collaboration-member-stat-copy > small {
   white-space: normal;
   line-height: 1.5;
-}
-.collaboration-workspace-content .collaboration-member-tabs button {
-  height: 34px;
-  background: var(--app-surface);
-  border: 1px solid var(--app-border-soft);
-  border-radius: 8px;
-}
-.collaboration-workspace-content .collaboration-member-tabs button.is-active {
-  color: var(--app-primary);
-  background: var(--app-primary-soft);
-  border-color: transparent;
 }
 .collaboration-workspace-content .collaboration-member-table-scroll {
   border: 1px solid var(--app-border-soft);
@@ -165,137 +132,3 @@
 }
 
 /* Collaboration collections share a plain row treatment. */
-.agent-home-page[data-workspace-view]
-  :is(
-    .collaboration-workspace-intro,
-    .collaboration-member-stat,
-    .matter-board-stat,
-    .collaboration-member-invite,
-    .collaboration-member-table-scroll,
-    .artifact-table-wrap,
-    .collaboration-overview-card,
-    .cwk-capability-recommendation,
-    .material-folder-card,
-    .plugin-combination-choice,
-    .collaboration-plugin-item,
-    .matter-row
-  ) {
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--app-border-soft);
-  border-radius: 0;
-  box-shadow: none;
-}
-.agent-home-page[data-workspace-view]
-  :is(
-    .collaboration-member-stats,
-    .matter-board-stats,
-    .material-folder-grid,
-    .cwk-capability-recommendations,
-    .collaboration-plugin-group__items,
-    .matter-board-cards,
-    .collaboration-overview
-  ) {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
-.agent-home-page[data-workspace-view]
-  :is(
-    .collaboration-workspace-intro,
-    .collaboration-member-stat,
-    .matter-board-stat,
-    .collaboration-overview-card,
-    .material-folder-card,
-    .matter-row,
-    .plugin-combination-choice,
-    .collaboration-plugin-item
-  ) {
-  padding: 12px 0;
-}
-.agent-home-page[data-workspace-view]
-  :is(.collaboration-member-stat-icon, .matter-board-stat-icon) {
-  width: 24px;
-  height: 24px;
-  background: transparent;
-  border-radius: 0;
-}
-.agent-home-page[data-workspace-view]
-  :is(.collaboration-member-stat-copy, .matter-board-stat-body) {
-  display: flex;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 16px;
-}
-.agent-home-page[data-workspace-view] .collaboration-workspace-intro h2 {
-  font-size: 16px;
-}
-.agent-home-page[data-workspace-view] .collaboration-workspace-intro > svg {
-  width: 20px;
-  height: 20px;
-}
-.agent-home-page[data-workspace-view]
-  :is(.collaboration-member-table-scroll, .artifact-table-wrap) {
-  overflow-x: auto;
-}
-.agent-home-page[data-workspace-view] :is(.collaboration-member-table, .artifact-table) thead {
-  background: transparent;
-}
-.agent-home-page[data-workspace-view]
-  :is(.collaboration-member-table, .artifact-table)
-  :is(th, td) {
-  padding-block: 12px;
-}
-.agent-home-page[data-workspace-view] .cwk-capability-recommendation {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.agent-home-page[data-workspace-view] .cwk-capability-overview {
-  flex: 1;
-  min-width: 0;
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-items: center;
-  padding: 12px 0;
-}
-.agent-home-page[data-workspace-view] .cwk-capability-recommendation footer {
-  flex: none;
-  padding: 8px 0;
-  border: 0;
-  background: transparent;
-}
-.agent-home-page[data-workspace-view] .cwk-capability-overview > span:last-child {
-  min-height: 0;
-}
-.agent-home-page[data-workspace-view]
-  :is(.material-folder-card, .matter-row, .collaboration-plugin-item):hover {
-  background: var(--app-surface-soft);
-}
-.agent-home-page[data-workspace-view]
-  :is(
-    .matter-row[data-open='true'],
-    .material-folder-card[aria-pressed='true'],
-    .plugin-combination-choice.is-active
-  ) {
-  background: var(--app-primary-soft);
-}
-.agent-home-page[data-workspace-view]
-  :is(.artifact-board-list, .collaboration-workspace-content, .matter-board-list) {
-  gap: 16px;
-  background: transparent;
-}
-.agent-home-page[data-workspace-view]
-  :is(.collaboration-workspace-detail, .artifact-board-detail, .matter-board-detail) {
-  background: var(--app-surface);
-  box-shadow: none;
-}
-@media (max-width: 600px) {
-  .agent-home-page[data-workspace-view] .cwk-capability-recommendation {
-    flex-wrap: wrap;
-    gap: 0;
-  }
-}

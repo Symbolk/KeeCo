@@ -1,20 +1,4 @@
-import {
-  Alert,
-  App,
-  Button,
-  Descriptions,
-  Drawer,
-  Empty,
-  Input,
-  Popover,
-  Segmented,
-  Space,
-  Tag,
-  Tooltip,
-  Tree,
-  Typography
-} from 'antd';
-import type { DataNode } from 'antd/es/tree';
+import { FolderOpenOutlined, TeamOutlined, UserOutlined } from '@ant-design/icons';
 import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
 import {
   ModalForm,
@@ -26,7 +10,62 @@ import {
   ProFormTreeSelect,
   QueryFilter
 } from '@ant-design/pro-components';
-import { TeamOutlined, UserOutlined, FolderOpenOutlined } from '@ant-design/icons';
+import {
+  type MemberGovernanceItem,
+  type TeamGovernanceNode,
+  type TeamRequest
+} from '@keeco/shared/api';
+import {
+  buildTeamTree,
+  formatCost,
+  formatTokens,
+  teamAncestors,
+  teamSubtreeIds,
+  type TeamTreeNode
+} from '@keeco/shared/domain';
+import {
+  useCreateTeam,
+  useDeleteTeam,
+  useMembersGovernance,
+  useMoveTeamMembers,
+  useRemoveTeamMember,
+  useTeams,
+  useTenantUsage,
+  useUpdateTeam,
+  useUpsertQuotaPolicy
+} from '@keeco/shared/hooks';
+import {
+  CopyableText,
+  RoleTag,
+  StatusTag,
+  TableActionGroup,
+  useResponsiveDrawerWidth,
+  useResponsiveModalWidth,
+  type TableActionItem
+} from '@keeco/components/basic';
+import {
+  DataProTable,
+  ProPageContainer,
+  UsageInsightBoard,
+  formatBillingPeriodRange
+} from '@keeco/components/advanced';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import {
+  Alert,
+  App,
+  Button,
+  Descriptions,
+  Drawer,
+  Empty,
+  Popover,
+  Segmented,
+  Space,
+  Tag,
+  Tooltip,
+  Tree,
+  Typography
+} from '@keeco/components/basic';
+import type { DataNode } from 'antd/es/tree';
 import {
   ArrowRightLeft,
   BarChart3,
@@ -35,49 +74,11 @@ import {
   ListTree,
   Pencil,
   Plus,
-  Search,
-  Trash2,
   ToggleLeft,
-  ToggleRight
+  ToggleRight,
+  Trash2
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type Key } from 'react';
-import {
-  type MemberGovernanceItem,
-  type TeamGovernanceNode,
-  type TeamRequest
-} from '@tlaic/shared/api';
-import {
-  buildTeamTree,
-  formatCost,
-  formatTokens,
-  teamAncestors,
-  teamSubtreeIds,
-  type TeamTreeNode
-} from '@tlaic/shared/domain';
-import {
-  useCreateTeam,
-  useDeleteTeam,
-  useMembersGovernance,
-  useMoveTeamMembers,
-  useRemoveTeamMember,
-  useTenantUsage,
-  useTeams,
-  useUpdateTeam,
-  useUpsertQuotaPolicy
-} from '@tlaic/shared/hooks';
-import {
-  CopyableText,
-  RoleTag,
-  StatusTag,
-  TableActionGroup,
-  UsageInsightBoard,
-  formatBillingPeriodRange,
-  useResponsiveDrawerWidth,
-  useResponsiveModalWidth,
-  type TableActionItem
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
 import {
   MEMBER_USAGE_INSIGHT_SECTIONS,
   normalizeUsageInsightTrend,
@@ -689,14 +690,14 @@ export default function TeamsPage() {
                 </Tooltip>
               </Space>
             </div>
-            <Input
+            <UnifiedSearchInput
               allowClear
               value={treeSearch}
               className="tenant-teams-tree-search"
               placeholder="搜索团队"
-              prefix={<Search size={14} aria-hidden />}
+
               aria-label="搜索团队"
-              onChange={(event) => setTreeSearch(event.target.value)}
+              onChange={(value) => setTreeSearch(value)}
             />
             <div className="tenant-teams-tree-scroll">
               {treeHasVisibleNodes ? (

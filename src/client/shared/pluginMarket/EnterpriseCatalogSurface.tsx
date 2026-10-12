@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from 'react';
-import { Modal } from 'antd';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { pluginMarketApi, type PluginHubIntent } from '../api/pluginMarket';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Select as AntSelect, Modal } from '@keeco/components/basic';
+import { useEffect, useRef, useState } from 'react';
 import { createClientIdempotencyKey } from '../api/idempotency';
+import { pluginMarketApi, type PluginHubIntent } from '../api/pluginMarket';
 import { queryKeys } from '../hooks/queryKeys';
-import { CatalogBrowseControls } from '../ui/CatalogBrowseControls';
-import { CatalogViewControls } from '../ui/CatalogViewControls';
-import { catalogItemToDisplay, type PluginDisplayDocument } from './display';
-import { CommunityProductList } from './CommunityVisual';
-import { PluginProductDetail } from './PluginProductDetail';
+import { CatalogBrowseControls } from '@keeco/components/basic/CatalogBrowseControls';
+import { CatalogViewControls } from '@keeco/components/basic/CatalogViewControls';
 import { BundleImportForm } from './BundleImportForm';
+import { CommunityProductList } from './CommunityVisual';
+import { catalogItemToDisplay, type PluginDisplayDocument } from './display';
+import { PluginProductDetail } from './PluginProductDetail';
+import { PluginOnlineConfiguration } from './PluginOnlineConfiguration';
 
 type CatalogProps = {
   tenantId: string;
@@ -337,19 +339,20 @@ function EnterpriseCatalog({
             {sourceOptions.length > 1 && (
               <label className="lk-source-picker">
                 插件来源
-                <select
-                  value={sourceId}
-                  onChange={(event) => {
-                    setSourceId(event.target.value);
+                <AntSelect
+                  aria-label="插件来源"
+                  value={String(sourceId)}
+                  onChange={(selectedValue) => {
+                    setSourceId(selectedValue);
                     setSelected(null);
                   }}
-                >
-                  {sourceOptions.map((option) => (
-                    <option key={option} value={option}>
-                      {option === 'all' ? '全部已开放来源' : option}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    ...sourceOptions.map((option) => ({
+                      value: String(option),
+                      label: <>{option === 'all' ? '全部已开放来源' : option}</>
+                    }))
+                  ]}
+                />
               </label>
             )}
             <form
@@ -360,11 +363,11 @@ function EnterpriseCatalog({
             >
               <label>
                 <span className="sr-only">社区搜索词</span>
-                <input
+                <UnifiedSearchInput
                   type="search"
                   value={searchInput}
                   placeholder="搜索社区插件"
-                  onChange={(event) => setSearchInput(event.target.value)}
+                  onChange={(value) => setSearchInput(value)}
                 />
               </label>
               <button type="submit">搜索</button>
@@ -530,6 +533,14 @@ function EnterpriseCatalog({
                   )}
                 </p>
               )}
+              {canManage &&
+                selectedFromCatalog &&
+                localEntryLookup.data?.onlineConfigurationKey && (
+                  <PluginOnlineConfiguration
+                    configurationKey={localEntryLookup.data.onlineConfigurationKey}
+                    tenantId={tenantId}
+                  />
+                )}
               {!selectedFromCatalog && localEntry && selected.release && !selectedImported && (
                 <p>
                   社区版本 {selected.release.version}{' '}

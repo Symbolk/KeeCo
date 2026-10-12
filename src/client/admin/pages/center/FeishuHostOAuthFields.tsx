@@ -9,11 +9,11 @@ import {
   Tag,
   Typography,
   type FormInstance
-} from 'antd';
+} from '@keeco/components/basic';
 import { Bot, CheckCircle2, Copy, ExternalLink, MessageCircle, ShieldCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { HostOAuthSettings } from '@tlaic/shared/api';
+import type { HostOAuthSettings } from '@keeco/shared/api';
 import { getFeishuSetupReadiness, type HostOAuthFormValues } from './hostOAuthForm';
 import { isHostOAuthCallbackUrl } from './hostOAuth';
 

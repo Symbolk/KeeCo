@@ -13,17 +13,17 @@ import {
   Spin,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Save } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import type {
   InstallationConfigurationBinding,
   InstallationOperatorConfigDeclaration
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   useInstallationConfiguration,
   useUpdateInstallationConfiguration
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 
 const { Text } = Typography;
 

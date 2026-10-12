@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/collaborationReentry.css';
+
 .collaboration-reentry {
   display: grid;
   gap: 8px;
@@ -42,37 +44,8 @@
   transform: rotate(90deg);
 }
 
-.collaboration-reentry-section > summary:focus-visible,
-.collaboration-reentry-content > button:focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 3px;
-  border-radius: 6px;
-}
-
 .collaboration-reentry-content {
   padding: 0 14px 14px;
-}
-
-.collaboration-reentry-content > button {
-  border: 1px solid var(--app-border-soft);
-  border-radius: 8px;
-  background: var(--app-surface);
-  margin-top: 12px;
-  padding: 6px 12px;
-  min-height: 40px;
-  font-size: 13px;
-  cursor: pointer;
-  color: var(--app-primary);
-}
-
-.collaboration-reentry-content > button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--app-primary) 6%, var(--app-surface));
-  border-color: color-mix(in srgb, var(--app-primary) 35%, transparent);
-}
-
-.collaboration-reentry-content > button:disabled {
-  opacity: 0.6;
-  cursor: default;
 }
 
 .collaboration-reentry-content > p {

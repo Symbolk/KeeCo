@@ -1,7 +1,7 @@
 import {
   WORKFLOW_NATIVE_NODE_KINDS,
   type WorkflowNativeNodeKind
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 
 export const NON_AUTHORABLE_WORKFLOW_NODE_KINDS: ReadonlySet<WorkflowNativeNodeKind> = new Set([
   'Start',

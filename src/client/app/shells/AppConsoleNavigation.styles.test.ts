@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const navigationStyles = readFileSync(resolve(__dirname, 'AppConsoleNavigation.css'), 'utf8');
+const navigationStyles = readStyles(resolve(__dirname, 'AppConsoleNavigation.css'));
 
 describe('AppConsoleNavigation compact deck home', () => {
   it('overlays the nav toggle instead of reserving a header row', () => {

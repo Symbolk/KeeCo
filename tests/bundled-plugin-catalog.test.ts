@@ -99,7 +99,8 @@ it('projects actual packaged authoring READMEs with meaningful names and safe re
       `skills/${key}/SKILL.md`,
       `skills/${key}/references/workflow.md`,
       `skills/${key}/references/limits.md`,
-      'plugin.json'
+      'plugin.json',
+      'configuration.md'
     ]);
     const { parseAgentPluginPackage } = await import('@keeco/imports');
     const parsed = parseAgentPluginPackage({

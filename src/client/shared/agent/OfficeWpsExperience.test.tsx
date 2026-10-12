@@ -1,3 +1,4 @@
+import { selectOption } from '../test/selectOption';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeWordTools } from './OfficeWordTools';
@@ -49,12 +50,15 @@ it('shows custom Word headings by their actual outline levels and keeps body out
   expect(focus).toHaveBeenCalledWith('a');
 });
 
-it('applies WPS normal Word margins with distinct horizontal and vertical values', () => {
+it('applies WPS normal Word margins with distinct horizontal and vertical values', async () => {
   const value = session({ blocks: [] });
   render(<OfficeWordTools session={value} showLayout onFocusBlock={() => {}} />);
   fireEvent.click(screen.getByRole('button', { name: '大纲' }));
   expect(screen.getByText(/暂无目录/)).toBeTruthy();
-  fireEvent.change(screen.getByRole('combobox', { name: '页边距' }), { target: { value: '72' } });
+  await selectOption(
+    screen.getByRole('combobox', { name: '页边距' }),
+    '常规 · 上下 2.54 / 左右 3.18 cm'
+  );
   expect(value.run).toHaveBeenCalledWith('transact', {
     commands: [
       {

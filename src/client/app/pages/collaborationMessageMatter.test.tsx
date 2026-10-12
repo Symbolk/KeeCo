@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { MatterMessageAssignmentView } from '@tlaic/shared/api';
+import type { MatterMessageAssignmentView } from '@keeco/shared/api';
 import { CollaborationMessageMatter } from './collaborationMessageMatter';
 
 afterEach(cleanup);

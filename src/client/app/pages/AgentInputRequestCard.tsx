@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { Check, ChevronRight, LoaderCircle } from 'lucide-react';
-import type { CollaborationRunInputRequestView } from '@tlaic/shared/api';
-import { AgentMessageContent, messageContainsAskHumanHelp } from '@tlaic/shared/agent';
+import type { CollaborationRunInputRequestView } from '@keeco/shared/api';
+import { AgentMessageContent, messageContainsAskHumanHelp } from '@keeco/shared/agent';
 import './AgentInputRequestCard.css';
 
 export function AgentInputRequestCard({
@@ -25,7 +25,7 @@ export function AgentInputRequestCard({
   onChange: (value: string) => void;
   onSubmit: () => void;
   onSubmitAnswer?: (answer: string) => void;
-  onSubmitResult?: (answer: string, result: import('@tlaic/shared/api').HumanInputResult) => void;
+  onSubmitResult?: (answer: string, result: import('@keeco/shared/api').HumanInputResult) => void;
 }) {
   const optionGroupId = useId();
   const [lastNote, setLastNote] = useState('');

@@ -1,7 +1,7 @@
-import { Alert, App, Button, Form, Input, Tag } from 'antd';
+import { Alert, App, Button, Form, Input, Tag } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
-import { useDefaultInitialPasswordStatus, useSetDefaultInitialPassword } from '@tlaic/shared/hooks';
-import { FormActions, FormSection, QueryState } from '@tlaic/shared/ui';
+import { useDefaultInitialPasswordStatus, useSetDefaultInitialPassword } from '@keeco/shared/hooks';
+import { FormActions, FormSection, QueryState } from '@keeco/components/basic';
 
 export function DefaultPasswordPanel({
   tenantEnabled,

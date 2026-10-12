@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-rou
 import SettingsPage from '../pages/SettingsPage';
 import AppLayout, { sandboxMenuVerticalPositionStorageKey } from './AppLayout';
 import { useAppFrame } from './AppFrame';
-import { DesktopWindowProvider } from '../../shared/workspace/DesktopWindowContext';
+import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 
 const sharedMock = vi.hoisted(() => ({
   useAuth: vi.fn(),
@@ -24,8 +24,8 @@ const sharedMock = vi.hoisted(() => ({
   useCollaborationPluginCatalog: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     useSelfQuota: sharedMock.useSelfQuota,
@@ -42,8 +42,8 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
   };
 });
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
     ...actual,
     useAuth: sharedMock.useAuth,

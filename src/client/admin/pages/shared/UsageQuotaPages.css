@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/shared/UsageQuotaPages.css';
+
 .admin-console-shell .usage-quota-page {
   align-content: start;
   gap: 16px;
@@ -8,16 +10,6 @@
   box-shadow: none;
   border: 0;
   border-radius: 0;
-}
-
-.admin-console-shell .usage-quota-page .panel > .ant-card-head {
-  min-height: 54px;
-  background: transparent;
-  border-bottom-color: var(--admin-color-split);
-}
-
-.admin-console-shell .usage-quota-page .metric-card > .ant-card-body {
-  padding: 16px;
 }
 
 .usage-metric-topline {
@@ -47,10 +39,6 @@
 
 .quota-stat-progress {
   margin-top: 12px;
-}
-
-.quota-editor-panel > .ant-card-head {
-  align-items: center;
 }
 
 .quota-editor-content {
@@ -146,20 +134,6 @@
   white-space: nowrap;
 }
 
-.quota-section-title .ant-typography,
-.quota-setting-head .ant-typography,
-.quota-setting-field .ant-typography,
-.quota-save-summary .ant-typography {
-  margin-bottom: 0;
-}
-
-.quota-setting-head > .ant-typography strong {
-  color: var(--aurora-heading);
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.25;
-}
-
 .quota-setting-field {
   display: grid;
   min-width: 0;
@@ -172,10 +146,6 @@
 
 .quota-policy-guidance {
   margin-bottom: 14px;
-}
-
-.quota-setting-field .ant-typography-secondary {
-  font-size: 12px;
 }
 
 .quota-save-strip {
@@ -225,9 +195,5 @@
 
   .quota-summary-grid {
     grid-template-columns: 1fr;
-  }
-
-  .quota-save-strip .ant-btn {
-    width: 100%;
   }
 }

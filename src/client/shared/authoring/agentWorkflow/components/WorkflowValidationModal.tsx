@@ -1,6 +1,6 @@
-import { Alert, Button, Grid, Modal } from 'antd';
+import { Alert, Button, Grid, Modal } from '@keeco/components/basic';
 import { AlertCircle } from 'lucide-react';
-import type { WorkflowSpec } from '@tlaic/shared/agent-lifecycle';
+import type { WorkflowSpec } from '@keeco/shared/agent-lifecycle';
 import { presentWorkflowIssue } from '../model/workflowIssuePresentation';
 import {
   isRemovableWorkflowEdgeIssue,

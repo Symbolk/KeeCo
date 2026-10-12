@@ -1,4 +1,4 @@
-import { Alert, Button, Checkbox, Empty, Modal } from 'antd';
+import { Alert, Button, Checkbox, Empty, Modal } from '@keeco/components/basic';
 import {
   Ban,
   Check,
@@ -14,16 +14,16 @@ import type {
   AgentPluginOverrideView,
   PluginCombinationView,
   ExecutionPluginCatalogItemView
-} from '@tlaic/shared/api';
-import { useSessionPluginCatalog } from '@tlaic/shared/hooks';
-import { PluginContractFilter, pluginContractSearchText } from '@tlaic/shared/pluginMarket';
+} from '@keeco/shared/api';
+import { useSessionPluginCatalog } from '@keeco/shared/hooks';
+import { PluginContractFilter, pluginContractSearchText } from '@keeco/shared/pluginMarket';
 import {
   CatalogBrowseControls,
-  CatalogItem,
   CatalogViewControls,
   type CatalogLayout,
   useResponsiveModalWidth
-} from '@tlaic/shared/ui';
+} from '@keeco/components/basic';
+import { CatalogItem } from '@keeco/components/advanced';
 import { PluginDetailPanel } from './PluginDetailDrawer';
 import { executionPluginCatalogItemData } from './pluginPresentation';
 import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';

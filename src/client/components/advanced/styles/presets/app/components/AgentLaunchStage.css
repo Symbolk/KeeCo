@@ -1,0 +1,21 @@
+/* Component-owned appearance for the app/components/AgentLaunchStage.css host. Page CSS contains layout only. */
+
+.agent-launch-stage-actions .ant-btn {
+  min-height: 38px;
+}
+
+.agent-launch-stage-actions .ant-btn-text {
+  color: var(--app-primary);
+  background: transparent;
+}
+
+.agent-launch-stage-actions .ant-btn-text:not(:disabled):not(.ant-btn-disabled):hover {
+  color: var(--app-primary-hover);
+  background: transparent;
+}
+
+@media (max-width: 575px) {
+  .agent-launch-stage-actions .ant-btn-primary {
+    width: 100%;
+  }
+}

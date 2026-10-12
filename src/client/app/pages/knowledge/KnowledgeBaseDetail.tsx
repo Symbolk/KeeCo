@@ -12,7 +12,7 @@ import {
   Tag,
   Typography,
   Upload
-} from 'antd';
+} from '@keeco/components/basic';
 import { Inbox, Pencil, Search, Trash2 } from 'lucide-react';
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
@@ -21,9 +21,9 @@ import type {
   KnowledgeDocument,
   KnowledgeRetrievalResult,
   KnowledgeScope
-} from '@tlaic/shared/api';
-import { knowledgeBaseCanRetrieve } from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { knowledgeBaseCanRetrieve } from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useDeleteKnowledgeBase,
   useDeleteKnowledgeDocument,
@@ -33,8 +33,8 @@ import {
   useRetrieveKnowledge,
   useUpdateKnowledgeBase,
   useUploadKnowledgeDocument
-} from '@tlaic/shared/hooks';
-import { ContentState, CopyableText, QueryState } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { ContentState, CopyableText, QueryState } from '@keeco/components/basic';
 import { marketWorkflowEditorHref } from '../marketRoutes';
 import { KnowledgeChunksDrawer } from './KnowledgeChunksDrawer';
 import { KnowledgeBaseFormModal, type KnowledgeBaseFormValues } from './KnowledgeBaseFormModal';

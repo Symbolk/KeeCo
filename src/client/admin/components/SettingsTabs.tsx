@@ -1,5 +1,5 @@
-import { Tabs } from 'antd';
-import type { TabsProps } from 'antd';
+import { Tabs } from '@keeco/components/basic';
+import type { TabsProps } from '@keeco/components/basic';
 import './SettingsTabs.css';
 
 /**

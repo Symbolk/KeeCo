@@ -10,7 +10,7 @@ const { createUserMutate, deliveryMutate, loginEventsHook } = vi.hoisted(() => (
   loginEventsHook: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useUsersTable: () => ({
     data: {
       data: [

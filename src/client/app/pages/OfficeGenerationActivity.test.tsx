@@ -1,13 +1,13 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { OfficeGenerationActivity } from './OfficeGenerationActivity';
-import { invokeOffice } from '@tlaic/shared/api/office';
+import { invokeOffice } from '@keeco/shared/api/office';
 import { PluginSpan, officeGenerationActivities } from './CollaborationRunInvocationTrace';
 import type { CollaborationRunInvocationItem } from './collaborationRunActivityItems';
-vi.mock('@tlaic/shared/api/office', () => ({ invokeOffice: vi.fn() }));
+vi.mock('@keeco/shared/api/office', () => ({ invokeOffice: vi.fn() }));
 
 const { open, focus } = vi.hoisted(() => ({ open: vi.fn(), focus: vi.fn() }));
-vi.mock('@tlaic/shared/agent', () => ({
+vi.mock('@keeco/shared/agent', () => ({
   useOfficePreview: () => ({ openOfficePreview: open, focusOfficeSelection: focus })
 }));
 const currentReceipt = (version: number) => ({

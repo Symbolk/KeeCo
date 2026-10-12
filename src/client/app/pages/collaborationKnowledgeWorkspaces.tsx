@@ -1,6 +1,6 @@
 import { ReferenceFilesBrowser } from '../workspace/ReferenceFilesBrowser';
 import { CollaborationDetailPanel as Drawer } from './CollaborationDetailPanel';
-import { Empty, Select, Skeleton, Tabs } from 'antd';
+import { Empty, Select, Skeleton, Tabs } from '@keeco/components/basic';
 import { Check, FolderOpen, Puzzle } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import type {
@@ -8,14 +8,14 @@ import type {
   ExecutionPluginCatalogItemView,
   MatterView,
   PluginCombinationView
-} from '@tlaic/shared/api';
-import { useCollaborationPluginCatalog } from '@tlaic/shared/hooks';
+} from '@keeco/shared/api';
+import { useCollaborationPluginCatalog } from '@keeco/shared/hooks';
 import {
   CatalogBrowseControls,
-  CatalogItem,
   CatalogViewControls,
   useResponsiveDrawerWidth
-} from '@tlaic/shared/ui';
+} from '@keeco/components/basic';
+import { CatalogItem } from '@keeco/components/advanced';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import {
   normalizeCombination,

@@ -1,5 +1,5 @@
-import type { CollaborationRunView } from '@tlaic/shared/api';
-import { messageContainsAskHumanHelp } from '@tlaic/shared/agent';
+import type { CollaborationRunView } from '@keeco/shared/api';
+import { messageContainsAskHumanHelp } from '@keeco/shared/agent';
 
 const PLATFORM_NOTICES = new Set([
   '执行计划数据无效，本轮已安全停止',

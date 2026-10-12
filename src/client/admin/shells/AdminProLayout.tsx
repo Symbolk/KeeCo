@@ -1,6 +1,6 @@
-import { ApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
+import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { ProLayout, type MenuDataItem } from '@ant-design/pro-components';
-import { AutoComplete, Breadcrumb, Button } from 'antd';
+import { AutoComplete, Breadcrumb, Button } from '@keeco/components/basic';
 import { ArrowLeft, Search } from 'lucide-react';
 import {
   useEffect,
@@ -13,9 +13,9 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { consoleAccessFromRoles, readLoginContexts } from '@tlaic/shared/auth';
-import { resolveBrandingAsset, useBranding } from '@tlaic/shared/branding';
-import { PageErrorBoundary } from '@tlaic/shared/ui';
+import { consoleAccessFromRoles, readLoginContexts } from '@keeco/shared/auth';
+import { resolveBrandingAsset, useBranding } from '@keeco/shared/branding';
+import { PageErrorBoundary } from '@keeco/components/basic';
 import { buildAdminDocsHref, resolveAdminDocsHref } from '../docsNavigation';
 import type { AdminNavigationGroupKey, AdminNavigationItemDefinition } from '../navigation';
 import { adminNavigationGroups } from '../navigation';

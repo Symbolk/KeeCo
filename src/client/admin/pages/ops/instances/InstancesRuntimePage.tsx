@@ -6,16 +6,16 @@
  * 数据：GET /api/{center|tenant}/v1/ops/instances-runtime（OpsInstancesRuntimePage）
  * 监控：直连同源 /prometheus/api/v1/query_range（node-exporter 整机维度）
  */
-import { App, Checkbox, Form, Input, Modal } from 'antd';
+import { App, Checkbox, Form, Input, Modal } from '@keeco/components/basic';
 import { useMemo, useState } from 'react';
 import type {
   ObservabilityScope,
   OpsActionRequest,
   OpsInstanceRow,
   OpsPayload
-} from '@tlaic/shared/api';
-import { useOpsInstancesRuntime, useRecordOpsRuntimeEventAction } from '@tlaic/shared/hooks';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/shared/api';
+import { useOpsInstancesRuntime, useRecordOpsRuntimeEventAction } from '@keeco/shared/hooks';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { InstanceDetailPanel, type InstanceAction } from './InstanceDetailPanel';
 import { InstanceListPanel } from './InstanceListPanel';
 import './InstancesRuntimePage.css';

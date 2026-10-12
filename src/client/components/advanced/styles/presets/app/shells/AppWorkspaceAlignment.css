@@ -1,0 +1,239 @@
+/* Component-owned appearance for the app/shells/AppWorkspaceAlignment.css host. Page CSS contains layout only. */
+
+.self-theme .market-page .market-featured-agent-title.ant-typography {
+  margin: 0 !important;
+  color: var(--app-heading);
+  font-size: 22px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.self-theme .market-page .market-featured-agent-description.ant-typography {
+  color: var(--app-muted);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.55;
+}
+
+.self-theme .market-page .market-featured-agent-status .market-primary-button.ant-btn {
+  min-width: 168px;
+  height: 46px;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+
+.self-theme .core-module-left-rail .core-module-rail-section button,
+.self-theme .profile-side-panel .profile-side-nav-item,
+.self-theme .usage-left-rail .usage-side-nav-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  justify-content: start;
+  justify-items: start;
+  width: 100%;
+  min-height: 42px;
+  gap: 12px;
+  padding: 6px 12px;
+  color: var(--app-text);
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.25;
+  text-align: left;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  box-shadow: none;
+}
+
+.self-theme .core-module-left-rail .core-module-rail-section button::before,
+.self-theme .profile-side-panel .profile-side-nav-item::before,
+.self-theme .usage-left-rail .usage-side-nav-item::before {
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  left: -1px;
+  width: 3px;
+  content: '';
+  background: transparent;
+  border-radius: 999px;
+}
+
+.self-theme .core-module-left-rail .core-module-rail-section button svg,
+.self-theme .profile-side-panel .profile-side-nav-item svg,
+.self-theme .usage-left-rail .usage-side-nav-item svg {
+  width: 18px;
+  height: 18px;
+  color: currentColor;
+}
+
+.self-theme .core-module-left-rail .core-module-rail-section button span,
+.self-theme .profile-side-panel .profile-side-nav-item span,
+.self-theme .usage-left-rail .usage-side-nav-item span {
+  justify-self: start;
+  min-width: 0;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.self-theme .core-module-left-rail .core-module-rail-section button:hover,
+.self-theme .core-module-left-rail .core-module-rail-section .core-module-rail-active,
+.self-theme .profile-side-panel .profile-side-nav-item:hover,
+.self-theme .profile-side-panel .profile-side-nav-item-active,
+.self-theme .usage-left-rail .usage-side-nav-item:hover,
+.self-theme .usage-left-rail .usage-side-nav-item-active {
+  color: var(--app-primary) !important;
+  background: var(--app-primary-soft) !important;
+  border-color: rgba(124, 58, 237, 0.2);
+  box-shadow: none;
+}
+
+.self-theme .core-module-left-rail .core-module-left-card .ant-btn,
+.self-theme .usage-left-rail .usage-left-card .ant-btn {
+  height: 32px;
+  color: var(--app-primary);
+  font-size: 13px;
+  font-weight: 500;
+  background: var(--app-surface);
+  border-color: var(--app-border-soft);
+  border-radius: 7px;
+}
+
+.self-theme .core-module-actions .ant-btn {
+  height: 36px;
+  padding-inline: 15px;
+  font-size: 14px;
+  font-weight: 500;
+  border-radius: 8px;
+}
+
+.self-theme .core-module-filter-row button {
+  min-height: 24px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--app-surface-soft);
+  border-color: var(--app-border-soft);
+  border-radius: 999px;
+}
+
+@container app-content (max-width: 900px) {
+  .self-theme .core-module-left-rail .core-module-rail-section button,
+  .self-theme .profile-side-panel .profile-side-nav-item {
+    flex: 0 0 auto;
+    grid-template-columns: 24px max-content;
+    width: auto;
+    min-width: max-content;
+    min-height: 36px;
+    padding: 5px 10px;
+    white-space: nowrap;
+  }
+}
+
+@container app-content (min-width: 901px) {
+  .app-header-shell .app-page-container-scrollable.ant-pro-page-container {
+    height: 100%;
+    min-height: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-gutter: stable;
+  }
+}
+
+.self-theme .app-feedback-button.ant-btn {
+  justify-content: center;
+  width: 100%;
+  height: 32px;
+  color: var(--app-primary);
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--app-surface);
+  border-color: var(--app-border-soft);
+  border-radius: 8px;
+}
+
+.self-theme .app-feedback-button.ant-btn span,
+.self-theme .app-feedback-button.ant-btn svg {
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.market-right-rail-create.ant-btn {
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.self-theme .market-right-rail-create.ant-btn {
+  height: 44px !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+  border-radius: 8px !important;
+}
+
+.self-theme .market-right-rail-create.ant-btn .ant-btn-icon {
+  display: inline-grid;
+  place-items: center;
+}
+
+.self-theme .market-page .market-directory-section .market-agent-card .market-agent-chip.ant-tag {
+  min-width: 0;
+  height: 28px;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border-radius: 7px;
+}
+
+.self-theme
+  .market-page
+  .market-directory-section
+  .market-agent-card
+  .market-agent-chip.ant-tag
+  svg {
+  width: 14px;
+  height: 14px;
+  stroke-width: 2.25;
+}
+
+.self-theme.theme-dark
+  .market-page
+  .market-directory-section
+  .market-agent-card
+  .market-agent-chip.ant-tag,
+.self-theme.theme-dark .market-page .market-featured-agent-tags .market-agent-chip.ant-tag {
+  color: var(--app-primary-hover);
+  background: color-mix(in srgb, var(--app-primary) 13%, var(--app-surface)) !important;
+  border-color: var(--market-dark-border-strong) !important;
+  box-shadow:
+    0 12px 26px color-mix(in srgb, var(--app-primary) 8%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--app-primary) 16%, transparent);
+}
+
+.self-theme .market-page .market-directory-section .market-card-action.ant-btn {
+  justify-self: end;
+  min-width: 108px;
+  height: 36px;
+  padding-inline: 14px !important;
+  font-size: 13px;
+  font-weight: 650;
+  border-radius: 8px;
+  box-shadow: 0 8px 16px rgba(48, 105, 255, 0.16);
+}
+
+.self-theme .market-page .market-directory-section .market-card-action.ant-btn .ant-btn-icon svg {
+  width: 15px;
+  height: 15px;
+}
+
+@container app-content (max-width: 760px) {
+  .self-theme .market-page .market-directory-section .market-card-action.ant-btn {
+    justify-self: stretch;
+    width: 100%;
+  }
+}

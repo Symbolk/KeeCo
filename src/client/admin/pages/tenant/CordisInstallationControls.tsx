@@ -9,16 +9,16 @@ import {
   Modal,
   Popconfirm,
   Space
-} from 'antd';
+} from '@keeco/components/basic';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { apiCommand, apiGet } from '@tlaic/shared/api/client';
+import { apiCommand, apiGet } from '@keeco/shared/api/client';
 import {
   createClientIdempotencyKey,
   pluginConfigurationsApi,
   type InstalledPluginPackage
-} from '@tlaic/shared/api';
-import { PluginConfigurationForm } from '@tlaic/shared/pluginMarket';
+} from '@keeco/shared/api';
+import { PluginConfigurationForm } from '@keeco/shared/pluginMarket';
 
 export function CordisInstallationControls({
   plugin,

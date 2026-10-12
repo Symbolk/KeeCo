@@ -1,3 +1,4 @@
+import { bindLoginDevice } from './login-devices.js';
 import { randomUUID } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
 import type { Pool, PoolClient } from 'pg';
@@ -110,7 +111,12 @@ export class AccountIdentityService {
   activatePersonal(
     userId: string,
     password: string,
-    metadata: { ip: string | null; userAgent: string | null; rememberMe?: boolean | undefined }
+    metadata: {
+      ip: string | null;
+      userAgent: string | null;
+      rememberMe?: boolean | undefined;
+      deviceKey?: string | undefined;
+    }
   ): Promise<AccountLogin | null> {
     return this.run(async () => {
       const found = await this.pool.query<CredentialRow>(
@@ -196,6 +202,7 @@ export class AccountIdentityService {
   login(input: {
     email: string;
     expectedAccountId?: string;
+    deviceKey?: string | undefined;
     password: string;
     rememberMe?: boolean | undefined;
     ip: string | null;
@@ -236,8 +243,14 @@ export class AccountIdentityService {
   private async mint(
     client: PoolClient,
     credential: CredentialRow,
-    metadata: { ip: string | null; userAgent: string | null; rememberMe?: boolean | undefined }
+    metadata: {
+      ip: string | null;
+      userAgent: string | null;
+      rememberMe?: boolean | undefined;
+      deviceKey?: string | undefined;
+    }
   ): Promise<AccountLogin> {
+    const deviceId = await bindLoginDevice(client, credential.account_id, metadata);
     const token = `acs_${newSessionToken()}`;
     const id = newEntityId();
     const rememberMe = metadata.rememberMe === true;
@@ -245,7 +258,7 @@ export class AccountIdentityService {
       Date.now() + (rememberMe ? this.options.rememberMeTtlMs : this.options.sessionTtlMs)
     ).toISOString();
     const row = await client.query<{ created_at: Date }>(
-      `INSERT INTO identity_account_sessions(id,account_id,credential_version,token_hash,remember_me,expires_at,ip,user_agent) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING created_at`,
+      `INSERT INTO identity_account_sessions(id,account_id,credential_version,token_hash,remember_me,expires_at,ip,user_agent,device_id) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING created_at`,
       [
         id,
         credential.account_id,
@@ -254,7 +267,8 @@ export class AccountIdentityService {
         rememberMe,
         expiresAt,
         metadata.ip,
-        metadata.userAgent
+        metadata.userAgent,
+        deviceId
       ]
     );
     return {
@@ -294,7 +308,8 @@ export class AccountIdentityService {
         `SELECT c.account_id,c.email,c.display_name,s.id,s.created_at,s.expires_at,s.remember_me,s.ip,s.user_agent
          FROM identity_account_sessions s JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version
          JOIN identity_accounts a ON a.id=c.account_id AND a.status='active' AND a.authentication_mode='account'
-         WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()`,
+         WHERE s.token_hash=$1 AND s.revoked_at IS NULL AND s.expires_at>now()
+     AND NOT EXISTS (SELECT 1 FROM identity_login_devices d WHERE d.id=s.device_id AND d.blocked_at IS NOT NULL)`,
         [hashSessionToken(token)]
       );
       const row = result.rows[0];

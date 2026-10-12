@@ -16,7 +16,7 @@ import {
   apiGet,
   apiRequest,
   apiResponse
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import type {
   CreateSessionDraftResponse,
   SessionAnswerResult,
@@ -391,46 +391,7 @@ export function listSessionMembers(sessionId: string): Promise<SessionMembersVie
  * question row and mints the follow-up input through the SAME admission —
  * the client never submits a second, unbound input for an answer.
  */
-export function answerSessionQuestions(
-  sessionId: string,
-  answers: { questionId: string; answer: string }[]
-): Promise<SessionAnswerResult> {
-  return apiCommand<SessionAnswerResult>(
-    `${BASE}/sessions/${encodeURIComponent(sessionId)}/questions/answers`,
-    { answers }
-  );
-}
-
-export function answerSessionQuestion(
-  sessionId: string,
-  questionId: string,
-  input: { answer: unknown; followUp?: boolean }
-): Promise<SessionAnswerResult> {
-  return apiCommand<SessionAnswerResult>(
-    `${BASE}/sessions/${encodeURIComponent(sessionId)}/questions/${encodeURIComponent(
-      questionId
-    )}/answers`,
-    input
-  );
-}
-
-/**
- * Decide a pending tool approval surfaced by a call item. The
- * requestDigest comes verbatim from the item's approval payload — the
- * server refuses a stale digest, so a raced or repeated decision can
- * never apply blindly. Approving resumes the parked run through the
- * same durable approvals port the run ledger owns.
- */
-export function decideRunApproval(
-  runId: string,
-  callId: string,
-  input: { requestDigest: string; decision: 'approved' | 'rejected' }
-): Promise<{ outcome: string }> {
-  return apiCommand(
-    `${BASE}/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(callId)}`,
-    input
-  );
-}
+export { answerSessionQuestions, answerSessionQuestion, decideRunApproval } from '../genui/api';
 
 /** Semantic timeline rows (rebuildable projection; server folds first). */
 export function compactSessionContext(
@@ -527,30 +488,8 @@ export function sessionControl(
   );
 }
 
-// ---- Surfaces ---------------------------------------------------------------------
-
-export function getSurface(surfaceId: string): Promise<{ surface: SessionSurfaceView }> {
-  return apiGet<{ surface: SessionSurfaceView }>(
-    `${BASE}/surfaces/${encodeURIComponent(surfaceId)}`
-  );
-}
-
-export async function actOnSurface(
-  surfaceId: string,
-  body: SurfaceActionRequestView
-): Promise<SurfaceActionResult> {
-  const response = await apiResponse(`${BASE}/surfaces/${encodeURIComponent(surfaceId)}/actions`, {
-    method: 'POST',
-    body
-  });
-  if (response.status === 409) {
-    const conflict = (await response.json()) as { dataRevision: number };
-    return { outcome: 'conflict', dataRevision: conflict.dataRevision };
-  }
-  if (!response.ok) throw await apiErrorFromResponse(response);
-  const accepted = (await response.json()) as { result: SurfaceActionResult };
-  return accepted.result;
-}
+// Compatibility exports; GenUI owns the client interaction transport.
+export { getSurface, actOnSurface } from '../genui/api';
 
 // ---- SSE --------------------------------------------------------------------------
 

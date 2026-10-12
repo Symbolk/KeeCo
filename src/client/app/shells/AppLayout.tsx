@@ -1,5 +1,14 @@
 import { applicationCatalog } from '../../shared/applications/catalog';
-import { App, Button, Drawer, Grid, Layout, Modal, Popover, Tooltip } from 'antd';
+import {
+  App,
+  Button,
+  Drawer,
+  Grid,
+  Layout,
+  Modal,
+  Popover,
+  Tooltip
+} from '@keeco/components/basic';
 import { BookOpen, Database, Menu, PanelLeft, UserRound, type LucideIcon } from 'lucide-react';
 import {
   useEffect,
@@ -12,10 +21,10 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { AgentWorkspaceDock, AgentWorkspaceProvider } from '@tlaic/shared/agent';
+import { AgentWorkspaceDock, AgentWorkspaceProvider } from '@keeco/shared/agent';
 import { isDeckHomePath } from '../pages/agentCollaborationRoute';
 import { isMarketAuthoringPath, isMarketFocusedSurfacePath } from '../pages/marketRoutes';
-import { type LoginCandidate } from '@tlaic/shared/api';
+import { type LoginCandidate } from '@keeco/shared/api';
 import {
   LOGIN_CONTINUE_PATH,
   consoleAccessFromRoles,
@@ -23,8 +32,8 @@ import {
   readLoginContexts,
   useAuth,
   useAuthChallenge
-} from '@tlaic/shared/auth';
-import { NameAvatar, PageErrorBoundary } from '@tlaic/shared/ui';
+} from '@keeco/shared/auth';
+import { NameAvatar, PageErrorBoundary } from '@keeco/components/basic';
 import PlatformFeedback from '../components/PlatformFeedback';
 import { createAppChromeStyle, appSiteConfig, resolveAppThemePalette } from '../siteConfig';
 import { useAppSitePreferences } from '../sitePreferences';
@@ -35,7 +44,7 @@ import { appSidebarCollapsedStorageKey } from './appNav';
 import { AppHeaderSearchProvider, AppHeaderSearchSlot } from './AppHeaderSearch';
 import { isSandboxWorkspacePath } from './sandboxWorkspaceRoutes';
 import { isDesktopHome } from '../../shared/systemAppearance/preferences';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 
 const { Content } = Layout;
 type HeaderDropdownKey = 'account';

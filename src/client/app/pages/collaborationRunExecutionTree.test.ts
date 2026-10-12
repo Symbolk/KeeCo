@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CollaborationRunStepView } from '@tlaic/shared/api';
+import type { CollaborationRunStepView } from '@keeco/shared/api';
 import { buildCollaborationRunExecutionTree } from './collaborationRunExecutionTree';
 
 function step(

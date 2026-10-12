@@ -17,7 +17,6 @@ const sharedAliases = [
   ['auth/core', 'auth/core/index.ts'],
   ['branding/provider', 'branding/provider/index.ts'],
   ['domain/i18n', 'domain/i18n/index.ts'],
-  ['ui/errors', 'ui/errors/index.ts'],
   ...[
     'agent',
     'agent-lifecycle',
@@ -30,14 +29,13 @@ const sharedAliases = [
     'sandbox',
     'shell',
     'telemetry',
-    'theme',
-    'ui'
+    'theme'
   ].map((subpath) => [
     subpath,
     subpath === 'agent-lifecycle' ? 'agentLifecycle/index.ts' : `${subpath}/index.ts`
   ])
 ].map(([subpath, entry]) => ({
-  find: new RegExp(`^@tlaic/shared/${subpath}$`),
+  find: new RegExp(`^@keeco/shared/${subpath}$`),
   replacement: path.join(sharedRoot, entry)
 }));
 
@@ -108,11 +106,16 @@ export default defineConfig(() => {
       dedupe: WORKFLOW_EDITOR_VITE_DEDUPE,
       alias: [
         {
-          find: '@tlaic/shared/authoring',
+          find: /^@keeco\/components\/(.+)$/,
+          replacement: `${path.join(__dirname, 'components')}/$1`
+        },
+        { find: '@keeco/components', replacement: path.join(__dirname, 'components/index.ts') },
+        {
+          find: '@keeco/shared/authoring',
           replacement: path.join(sharedRoot, 'authoring')
         },
         ...sharedAliases,
-        { find: /^@tlaic\/shared\/(.+)$/, replacement: `${sharedRoot}/$1` },
+        { find: /^@keeco\/shared\/(.+)$/, replacement: `${sharedRoot}/$1` },
         {
           find: 'monaco-editor/esm/vs/editor/editor.worker.js',
           // Resolve through the installed package so npm workspace hoisting
@@ -122,7 +125,7 @@ export default defineConfig(() => {
             'esm/vs/editor/editor.worker.js'
           )
         },
-        { find: '@tlaic/shared', replacement: path.join(sharedRoot, 'index.ts') }
+        { find: '@keeco/shared', replacement: path.join(sharedRoot, 'index.ts') }
       ]
     },
     server: {

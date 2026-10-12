@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ChevronRight, FileText, type LucideIcon } from 'lucide-react';
-import { useAuthChallenge } from '@tlaic/shared/auth';
+import { useAuthChallenge } from '@keeco/shared/auth';
 export function QueryMessage({
   signedIn,
   loading,

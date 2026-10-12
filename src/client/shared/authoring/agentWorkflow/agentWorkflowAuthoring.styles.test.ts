@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../../test/readStyles';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const styles = readFileSync(resolve(__dirname, 'agentWorkflowAuthoring.css'), 'utf8');
+const styles = readStyles(resolve(__dirname, 'agentWorkflowAuthoring.css'));
 
 function getRule(selector: string) {
   const escapedSelector = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

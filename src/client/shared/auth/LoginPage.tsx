@@ -1,4 +1,13 @@
-import { App, Button, Checkbox, Dropdown, Form, Input, Space, Typography } from 'antd';
+import {
+  App,
+  Button,
+  Checkbox,
+  Dropdown,
+  Form,
+  Input,
+  Space,
+  Typography
+} from '@keeco/components/basic';
 import { TranslationOutlined } from '@ant-design/icons';
 import { ChevronDown, Lock, Mail, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';

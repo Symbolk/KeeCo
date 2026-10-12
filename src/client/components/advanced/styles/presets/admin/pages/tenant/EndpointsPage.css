@@ -1,0 +1,26 @@
+/* Component-owned appearance for the admin/pages/tenant/EndpointsPage.css host. Page CSS contains layout only. */
+
+.provider-metric-action .ant-btn-link {
+  padding-inline: 0;
+  height: auto;
+  justify-content: flex-start;
+}
+
+.provider-models-grid .provider-model-checkcard .ant-pro-checkcard-content,
+.provider-models-grid .provider-model-checkcard .ant-pro-checkcard-body {
+  padding-block: 10px;
+  padding-inline: 12px;
+}
+
+.provider-models-grid .provider-model-checkcard .ant-pro-checkcard-description {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.provider-model-check-drawer .ant-drawer-body {
+  display: flex;
+  min-height: 0;
+  padding: 16px;
+  overflow: hidden;
+}

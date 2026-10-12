@@ -1,13 +1,13 @@
-import { App, Button, Form, Input, Popover, Select, Upload } from 'antd';
+import { App, Button, Form, Input, Popover, Select, Upload } from '@keeco/components/basic';
 import { ImagePlus, Rocket, Save } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 import type {
   AuthorizedModelAuthoringView,
   AgentPluginView,
   TenantSkillView
-} from '@tlaic/shared/api';
-import { DEFAULT_AGENT_AVATARS } from '@tlaic/shared/ui';
+} from '@keeco/shared/api';
+import { DEFAULT_AGENT_AVATARS } from '@keeco/components/advanced';
 import {
   applySystemPromptToGraph,
   isUnresolvedStudioModelDependency,

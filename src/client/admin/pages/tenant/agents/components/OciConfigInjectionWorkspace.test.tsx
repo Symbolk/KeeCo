@@ -2,12 +2,12 @@ import { App } from 'antd';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { useState, type ReactElement } from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { agentLifecycleApi } from '@tlaic/shared/api';
+import { agentLifecycleApi } from '@keeco/shared/api';
 import {
   createDockerAgentSpec,
   createDockerPackageManifest
-} from '@tlaic/shared/authoring/agentWorkflow/model/dockerAgentHubDraft';
-import { applyOciConfigInjection } from '@tlaic/shared/authoring/agentWorkflow/model/ociConfigInjection';
+} from '@keeco/shared/authoring/agentWorkflow/model/dockerAgentHubDraft';
+import { applyOciConfigInjection } from '@keeco/shared/authoring/agentWorkflow/model/ociConfigInjection';
 import { OciConfigInjectionWorkspace } from './OciConfigInjectionWorkspace';
 
 const monacoHarness = vi.hoisted(() => {
@@ -51,11 +51,11 @@ vi.mock('monaco-yaml', () => ({ configureMonacoYaml: vi.fn() }));
 vi.mock('monaco-editor/esm/vs/editor/editor.worker?worker', () => ({ default: class {} }));
 vi.mock('monaco-yaml/yaml.worker?worker', () => ({ default: class {} }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAgents: () => ({ data: [], isLoading: false })
 }));
 
-vi.mock('@tlaic/shared/authoring/agentWorkflow/components/PluginConfigSection', () => ({
+vi.mock('@keeco/shared/authoring/agentWorkflow/components/PluginConfigSection', () => ({
   PluginConfigSection: ({
     renderVariableRows
   }: {

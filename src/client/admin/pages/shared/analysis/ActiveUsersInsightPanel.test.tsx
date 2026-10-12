@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import type { UsageSummary } from '@tlaic/shared/api';
+import type { UsageSummary } from '@keeco/shared/api';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ActiveUsersInsightPanel } from './ActiveUsersInsightPanel';
 import { getTimeDistance } from './analysisTimeRange';

@@ -5,7 +5,7 @@ import {
   type WorkflowSpec,
   type Expression,
   type WorkflowNodeSpec
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import {
   createGuidedWorkflowSpec,
   createInitialWorkflowSpec,

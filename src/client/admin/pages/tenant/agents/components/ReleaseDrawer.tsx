@@ -13,12 +13,12 @@ import {
   Spin,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { GitCommitHorizontal, Rocket } from 'lucide-react';
 import { useEffect, useMemo } from 'react';
-import { useAgentReleases, useAgentRevisions, useCreateAgentRelease } from '@tlaic/shared/hooks';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import { createClientIdempotencyKey, type AgentReleaseChannel } from '@tlaic/shared/api';
+import { useAgentReleases, useAgentRevisions, useCreateAgentRelease } from '@keeco/shared/hooks';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import { createClientIdempotencyKey, type AgentReleaseChannel } from '@keeco/shared/api';
 
 const { Text } = Typography;
 const { TextArea } = Input;

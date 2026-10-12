@@ -1,8 +1,9 @@
-import { Alert, Button, Input, Select, Space, Table, Tag, Typography } from 'antd';
+import type { ModelSource, ModelSpecView, UpsertModelSpecRequest } from '@keeco/shared/api';
+import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Alert, Button, Select, Space, Table, Tag, Typography } from '@keeco/components/basic';
 import { useMemo, useState } from 'react';
-import type { ModelSource, ModelSpecView, UpsertModelSpecRequest } from '@tlaic/shared/api';
-import { useCommunityModelHub } from '@tlaic/shared/hooks/useCommunityModelHub';
-import { ProPageContainer } from '@tlaic/shared/ui';
 
 interface ModelSpecFilters {
   keyword: string;
@@ -118,12 +119,12 @@ export default function ModelSpecsPage() {
           />
         )}
         <Space wrap>
-          <Input
+          <UnifiedSearchInput
             aria-label="搜索模型资产"
             placeholder="搜索模型、厂商或能力"
             allowClear
             value={filters.keyword}
-            onChange={(e) => setFilters({ ...filters, keyword: e.target.value })}
+            onChange={(value) => setFilters({ ...filters, keyword: value })}
             style={{ width: 280 }}
           />
           <Select

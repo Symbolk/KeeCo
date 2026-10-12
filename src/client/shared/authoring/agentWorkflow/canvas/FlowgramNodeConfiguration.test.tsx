@@ -3,7 +3,7 @@ import {
   parseWorkflowSpec,
   type Expression,
   type ModelCallConfig
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { createCatalogNode, createInitialWorkflowSpec } from '../model/agentDraftFactory';
@@ -16,7 +16,7 @@ import {
   WorkflowPredicateControl
 } from './FlowgramNodeConfiguration';
 
-vi.mock('../../../ui/monacoWorkers', () => ({ installMonacoWorkers: vi.fn() }));
+vi.mock('@keeco/components/advanced/monacoWorkers', () => ({ installMonacoWorkers: vi.fn() }));
 
 vi.mock('@flowgram.ai/form-materials', () => ({
   JsonCodeEditor: () => <textarea aria-label="FlowGram JSON 编辑器" />,

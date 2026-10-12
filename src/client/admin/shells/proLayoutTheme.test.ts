@@ -1,3 +1,4 @@
+import { readStyles } from '../../shared/test/readStyles';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -6,10 +7,10 @@ import {
   getThemeHalf,
   themePackageIds,
   themePackagePalette
-} from '@tlaic/shared/theme';
+} from '@keeco/shared/theme';
 import { createAdminProLayoutToken, PRO_LAYOUT_HEADER_HEIGHT } from './proLayoutTheme';
 
-const layoutStyles = readFileSync(resolve(__dirname, 'AdminProLayout.css'), 'utf8');
+const layoutStyles = readStyles(resolve(__dirname, 'AdminProLayout.css'));
 const adminAppSource = readFileSync(resolve(__dirname, '../App.tsx'), 'utf8');
 
 describe('createAdminProLayoutToken', () => {

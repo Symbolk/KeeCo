@@ -1,4 +1,4 @@
-import { App } from 'antd';
+import { App } from '@keeco/components/basic';
 import {
   createContext,
   useCallback,

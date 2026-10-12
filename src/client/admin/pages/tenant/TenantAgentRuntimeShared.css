@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/tenant/TenantAgentRuntimeShared.css';
+
 .tenant-compact-empty {
   min-height: 118px;
 }
@@ -16,14 +18,6 @@
 
 .tenant-agent-center-page .admin-ui-page-heading {
   align-items: start;
-}
-
-.agent-center-tabs > .ant-tabs-nav {
-  margin: 0;
-}
-
-.agent-center-tabs .ant-tabs-tab {
-  font-weight: 600;
 }
 
 .tenant-instances-page-embedded {
@@ -88,20 +82,6 @@
   gap: 16px;
 }
 
-.agent-install-panel .ant-card-body,
-.agent-governance-panel .ant-card-body {
-  min-width: 0;
-}
-
-.agent-install-panel .ant-form {
-  display: grid;
-  gap: 14px;
-}
-
-.agent-install-panel .ant-form-item {
-  margin-bottom: 0;
-}
-
 .agent-select-option {
   display: grid;
   min-width: 0;
@@ -129,10 +109,6 @@
   background: var(--admin-color-bg-fill);
   border: 1px solid var(--admin-color-split);
   border-radius: 8px;
-}
-
-.agent-install-preview > .ant-space {
-  grid-column: 1 / -1;
 }
 
 .agent-install-preview strong,
@@ -181,10 +157,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 10px;
-}
-
-.agent-plugin-switches .ant-form-item {
-  min-width: max-content;
 }
 
 .agent-governance-stack {
@@ -279,17 +251,6 @@
   gap: 14px;
 }
 
-.agent-section-head .ant-input-search {
-  min-width: 0;
-}
-
-.agent-section-head h3.ant-typography {
-  margin: 0 0 4px;
-  color: var(--admin-ui-heading);
-  font-size: 20px;
-  font-weight: 600;
-}
-
 .agent-installed-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -313,14 +274,6 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-}
-
-.agent-installed-card header strong,
-.agent-installed-card header small,
-.agent-installed-card .ant-typography {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 .agent-installed-card header strong,
@@ -358,13 +311,6 @@
   padding-top: 2px;
 }
 
-.agent-installed-card footer .ant-typography {
-  max-width: 180px;
-  color: var(--admin-color-text-tertiary);
-  font-size: 12px;
-  font-weight: 700;
-}
-
 .agent-card-updated {
   min-width: 0;
 }
@@ -399,15 +345,6 @@
 .agent-center-side-stack .agent-registry-row .agent-avatar {
   width: 40px;
   height: 40px;
-}
-
-.agent-center-side-stack .agent-registry-meta,
-.agent-center-side-stack .agent-registry-row > .ant-space {
-  grid-column: 2;
-}
-
-.agent-center-side-stack .agent-registry-row > .ant-space {
-  justify-content: flex-start;
 }
 
 .agent-registry-meta {

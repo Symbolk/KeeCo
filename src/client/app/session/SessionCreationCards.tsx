@@ -1,7 +1,7 @@
 import { AuthoringRequirements } from './AuthoringRequirements';
 import type { SessionCreationView } from '@keeco/contracts';
 import { Bot, Check, ChevronRight, CircleCheck, Clock3, Play, Sparkles } from 'lucide-react';
-import { ApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
+import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import './SessionCreationCards.css';
 
 const labels: Record<string, string> = {

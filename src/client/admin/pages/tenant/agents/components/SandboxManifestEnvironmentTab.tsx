@@ -1,3 +1,14 @@
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
+import type { SandboxPackageManifest, SandboxPackageOperatorConfigItem } from '@keeco/shared/api';
+import {
+  isValidSecretRef,
+  literalConfigExpression,
+  readArtifactConfiguration,
+  readConfigurationLiteral,
+  readConfigurationSecretRef,
+  writeArtifactConfiguration
+} from '@keeco/shared/authoring/agentWorkflow/model/sandboxWorkspaceSpec';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import {
   Button,
   Col,
@@ -9,20 +20,10 @@ import {
   Space,
   Switch,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Plus, Trash2 } from 'lucide-react';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
-import type { SandboxPackageManifest, SandboxPackageOperatorConfigItem } from '@tlaic/shared/api';
 import { KeyValueEditor } from '../../../../components/KeyValueEditor';
 import type { KeyValueEntry } from '../../../../components/keyValueText';
-import {
-  isValidSecretRef,
-  literalConfigExpression,
-  readArtifactConfiguration,
-  readConfigurationLiteral,
-  readConfigurationSecretRef,
-  writeArtifactConfiguration
-} from '@tlaic/shared/authoring/agentWorkflow/model/sandboxWorkspaceSpec';
 import { CONFIG_IMPACT_OPTIONS, OPERATOR_CONFIG_TYPE_OPTIONS } from './sandboxManifestConstants';
 
 const { Text } = Typography;
@@ -217,12 +218,11 @@ export function SandboxManifestEnvironmentTab({
                       </Form.Item>
                     </Col>
                   </Row>
-                  <Button
-                    danger
+                  <ConfirmActionButton
                     type="link"
                     icon={<Trash2 size={14} />}
                     disabled={disabled}
-                    onClick={() =>
+                    onConfirm={() =>
                       onManifestChange(
                         patchSpec(manifest, {
                           operatorConfig: operatorConfig.filter((_, i) => i !== index)
@@ -231,7 +231,7 @@ export function SandboxManifestEnvironmentTab({
                     }
                   >
                     删除声明
-                  </Button>
+                  </ConfirmActionButton>
                 </div>
               );
             })}

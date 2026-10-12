@@ -1,5 +1,5 @@
 import Editor, { type BeforeMount, type OnMount } from '@monaco-editor/react';
-import { installMonacoWorkers } from '../../../../../shared/ui/monacoWorkers';
+import { installMonacoWorkers } from '@keeco/components/advanced/monacoWorkers';
 import {
   Alert,
   App,
@@ -13,7 +13,7 @@ import {
   Tree,
   Typography,
   Upload
-} from 'antd';
+} from '@keeco/components/basic';
 import {
   Code2,
   Eye,
@@ -28,8 +28,8 @@ import {
   Upload as UploadIcon
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
+import { useResponsiveModalWidth } from '@keeco/components/basic';
 import {
   agentLifecycleApi,
   ApiError,
@@ -37,7 +37,7 @@ import {
   type SandboxPackageManifest,
   type SandboxRuntimePackageImageFileEntry,
   type TenantSkillView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   applyOciConfigInjection,
   buildAgentValueDescriptors,
@@ -50,13 +50,13 @@ import {
   readModelEnvironmentNames,
   type OciInjectedFileDraft,
   type OciValueKey
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociConfigInjection';
-import type { OciModelPickerOption } from '@tlaic/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociConfigInjection';
+import type { OciModelPickerOption } from '@keeco/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
 import {
   OCI_DIRECT_EDIT_TEMPLATES,
   pathForOciDirectEditTemplate
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociConfigTemplates';
-import { PluginConfigSection } from '@tlaic/shared/authoring/agentWorkflow/components/PluginConfigSection';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociConfigTemplates';
+import { PluginConfigSection } from '@keeco/shared/authoring/agentWorkflow/components/PluginConfigSection';
 import { OciVariableInsertButton } from './OciVariableInsertButton';
 
 const { Text } = Typography;

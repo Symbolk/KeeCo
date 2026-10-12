@@ -1,0 +1,692 @@
+/* Component-owned appearance for the app/pages/CollaborationExperience.css host. Page CSS contains layout only. */
+
+.collaboration-experience-home:not(.agent-home-page-experience),
+.collaboration-experience-active {
+  --coll-accent: var(--app-primary);
+  --coll-ink: var(--app-heading);
+  --coll-text: var(--app-text);
+  --coll-muted: var(--app-muted);
+  --coll-border: var(--app-border);
+  --coll-soft: var(--app-primary-soft);
+  --coll-paper: color-mix(in srgb, var(--app-surface) 93%, transparent);
+  --agent-home-soft-line: var(--coll-border);
+  --agent-home-muted: var(--coll-muted);
+  color: var(--coll-text);
+}
+.app-site-shell:has(
+  .collaboration-experience-home:not(.agent-home-page-experience),
+  .collaboration-experience-active
+) {
+  --collaboration-scene-glow: color-mix(in srgb, var(--app-primary) 14%, transparent);
+  --collaboration-scene-line-opacity: 0.16;
+  position: relative;
+  isolation: isolate;
+  background:
+    radial-gradient(ellipse at 94% 4%, var(--collaboration-scene-glow), transparent 52%),
+    radial-gradient(ellipse at 85% 100%, var(--collaboration-scene-glow), transparent 44%),
+    var(--app-bg) !important;
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-site-shell:has(.agent-home-page.collaboration-experience-active) {
+  --collaboration-scene-glow: transparent;
+  --collaboration-scene-line-opacity: 0;
+  background: var(--app-bg) !important;
+}
+.app-site-shell:has(
+    .collaboration-experience-home:not(.agent-home-page-experience),
+    .collaboration-experience-active
+  )::before {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  content: '';
+  pointer-events: none;
+  background: var(--app-primary);
+  opacity: var(--collaboration-scene-line-opacity);
+  mask: url('/collaboration/theme-flow.svg') right top / cover no-repeat;
+}
+.app-site-shell:has(
+    .collaboration-experience-home:not(.agent-home-page-experience),
+    .collaboration-experience-active
+  )
+  .app-site-body {
+  overflow: hidden;
+}
+.app-site-shell:has(
+    .collaboration-experience-home:not(.agent-home-page-experience),
+    .collaboration-experience-active
+  )
+  .agent-home-page {
+  background: transparent !important;
+}
+.app-site-shell:has(
+    .collaboration-experience-home:not(.agent-home-page-experience),
+    .collaboration-experience-active
+  )
+  :is(.app-site-body, .app-site-content) {
+  background: transparent !important;
+}
+.app-site-shell:has(
+    .collaboration-experience-home:not(.agent-home-page-experience),
+    .collaboration-experience-active
+  )
+  :is(.app-site-header, .app-app-sidebar) {
+  background: color-mix(in srgb, var(--app-surface) 94%, transparent) !important;
+}
+.agent-home-page.collaboration-experience-home,
+.agent-home-page.collaboration-experience-active {
+  --agent-home-conversation-max: 1080px;
+  --agent-home-content-gutter: clamp(16px, 2cqi, 32px);
+}
+.collaboration-experience-active .agent-home-main-inner {
+  min-width: 0;
+  overflow: hidden;
+}
+.collaboration-experience-active .agent-home-task-content {
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-x: none;
+}
+.collaboration-experience-active
+  :is(
+    .agent-home-continuous-workspace,
+    .agent-home-run-shell,
+    .collaboration-run-stream,
+    .agent-home-agent-reply,
+    .agent-home-user-reply,
+    .agent-message-content
+  ) {
+  min-width: 0;
+  max-width: 100%;
+}
+.agent-home-page.collaboration-experience-active {
+  --collaboration-workspace-compact: 0;
+  --agent-home-execution-track: clamp(
+    280px,
+    var(--collaboration-workspace-width, 23cqi),
+    min(800px, calc(100% - 480px))
+  );
+  background: transparent;
+}
+.agent-home-page.collaboration-experience-active.collaboration-workspace-wide {
+  --agent-home-execution-track: clamp(
+    280px,
+    var(--collaboration-workspace-width, 40cqi),
+    min(800px, calc(100% - 480px))
+  );
+}
+.agent-home-page.collaboration-experience-active:not(.collaboration-workspace-wide):has(
+    .agent-home-matter-workspace,
+    .matter-details,
+    .agent-home-memory-workspace,
+    .agent-home-artifact-explorer
+  ) {
+  --agent-home-execution-track: clamp(
+    280px,
+    var(--collaboration-workspace-width, 32cqi),
+    min(800px, calc(100% - 480px))
+  );
+}
+.agent-home-page.collaboration-experience-active:has(> .collaboration-workspace-rail)
+  > .agent-home-collaboration-header {
+  grid-column: 2 / -2;
+}
+.agent-home-page.collaboration-experience-active:not(:has(.agent-home-history)):has(
+    > .collaboration-workspace-rail
+  )
+  > .agent-home-collaboration-header {
+  grid-column: 1 / 2;
+}
+.collaboration-experience-active .agent-home-collaboration-header {
+  background: var(--app-bg);
+}
+.collaboration-experience-active .agent-home-main {
+  position: relative;
+  isolation: isolate;
+  background: var(--app-bg);
+}
+.collaboration-experience-active .agent-home-collaboration-header-title-row strong {
+  font-size: 19px;
+}
+.collaboration-experience-active .agent-home-collaboration-header-tab {
+  gap: 6px;
+  padding-inline: 8px;
+}
+.collaboration-experience-active .agent-home-collaboration-header-tabs {
+  gap: 12px;
+}
+.collaboration-experience-active
+  .agent-home-main-inner-active:not(.agent-home-main-inner-artifacts):not(
+    .agent-home-main-inner-members
+  ),
+.collaboration-experience-active
+  .agent-home-main-inner-active:not(:has(> .agent-home-workspace-pane)):not(
+    .agent-home-main-inner-artifacts
+  ):not(.agent-home-main-inner-members) {
+  max-width: calc(var(--agent-home-conversation-max) + 2 * var(--agent-home-content-gutter));
+  margin-inline: auto;
+  padding-top: 12px;
+}
+.collaboration-experience-active .agent-home-composer {
+  min-height: 0;
+  grid-template-rows: auto auto;
+  gap: 4px;
+  padding: 8px 12px;
+  background: var(--app-surface);
+  border-color: var(--coll-border);
+  box-shadow: var(--tlaic-shadow-card);
+}
+.collaboration-experience-active .agent-home-composer-input-stack {
+  min-height: 32px;
+}
+.collaboration-experience-active .agent-home-composer textarea[data-agent-composer-input] {
+  min-height: 32px;
+  padding: 3px 30px 3px 6px;
+  align-self: start;
+}
+.collaboration-experience-active
+  .agent-home-composer
+  textarea[data-agent-composer-input]:placeholder-shown {
+  /* A loaded conversation can reuse the empty home composer and its measured height. */
+  height: auto !important;
+}
+.collaboration-workspace-rail-heading button {
+  display: grid;
+  place-items: center;
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  color: var(--coll-muted);
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+  cursor: pointer;
+}
+.collaboration-workspace-rail-heading button:hover {
+  background: var(--coll-soft);
+  color: var(--coll-accent);
+}
+.collaboration-workspace-rail.is-overview .agent-home-status {
+  flex: 0 0 auto;
+}
+.collaboration-workspace-rail .agent-home-status {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 0;
+  padding: 0;
+  background: transparent;
+}
+.agent-home-page.collaboration-experience-active
+  .collaboration-workspace-rail
+  .agent-home-status.collaboration-workflow-trace {
+  /* The workspace rail owns placement, including the compact full-width view. */
+  position: static;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  box-shadow: none;
+}
+.collaboration-workspace-rail .agent-home-status-body {
+  padding: 12px;
+  height: auto;
+  overflow: visible;
+}
+.collaboration-workspace-rail .agent-home-workspace-pane {
+  height: auto;
+  padding: 18px;
+}
+.collaboration-workspace-rail .agent-home-artifact-explorer,
+.collaboration-workspace-rail .agent-home-artifact-workspace {
+  display: flex;
+  box-sizing: border-box;
+  min-height: 100%;
+  height: 100%;
+  padding: 0;
+  background: transparent;
+}
+.collaboration-workspace-rail .agent-home-artifact-explorer.is-empty {
+  place-items: center;
+  padding: 24px 18px;
+}
+.collaboration-workspace-rail .agent-home-artifact-tree {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+}
+.collaboration-workspace-rail .agent-home-collaborators-heading > button:last-child {
+  display: none;
+}
+.collaboration-overview-card > header > strong,
+.collaboration-overview-card > header > button:first-child {
+  font-weight: 600;
+  font-size: 13px;
+}
+.collaboration-overview-card button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 11px;
+  cursor: pointer;
+  text-align: left;
+}
+.collaboration-overview-card button:hover {
+  color: var(--coll-accent);
+}
+.collaboration-overview-files button {
+  width: 100%;
+  gap: 9px;
+  color: var(--coll-text);
+}
+.collaboration-overview-files button > span {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.collaboration-history-loader .agent-home-history-more {
+  width: auto;
+  min-height: 36px;
+  padding: 8px 16px;
+  font-size: 13px;
+  border-radius: 18px;
+}
+.collaboration-history-loader .agent-home-history-more:focus-visible {
+  outline: 2px solid var(--coll-accent);
+  outline-offset: 3px;
+}
+
+.agent-home-page.collaboration-experience-home:not(.agent-home-page-experience) {
+  background: transparent;
+  overflow: hidden;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-main {
+  overflow: hidden;
+  background: transparent;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-main-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: flex-start;
+  gap: 24px;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  width: 100%;
+  max-width: calc(var(--agent-home-conversation-max) + 2 * var(--agent-home-content-gutter));
+  margin: 0 auto;
+  padding: clamp(28px, 5cqi, 70px) var(--agent-home-content-gutter) 30px;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-empty {
+  display: contents;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-greeting {
+  position: relative;
+  align-self: stretch;
+  order: 0;
+  min-height: 112px;
+  width: 100%;
+  margin: 0;
+  padding: 8px 344px 10px var(--app-deck-home-nav-inset, 0px);
+  text-align: left;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-greeting h1 {
+  font-size: clamp(24px, 2.4cqi, 34px);
+  line-height: 1.4;
+  font-weight: 650;
+  color: var(--coll-ink);
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-greeting p {
+  line-height: 1.8;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-composer {
+  order: 3;
+  width: 100%;
+  max-width: none;
+  background: var(--coll-paper);
+  border-color: var(--coll-border);
+  box-shadow: var(--tlaic-shadow-card);
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-composer textarea {
+  min-height: 112px;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-grid {
+  order: 2;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  max-width: none;
+  width: 100%;
+  gap: 12px;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-card {
+  padding: 16px;
+  background: color-mix(in srgb, var(--coll-ink) 4%, var(--app-surface));
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-card small {
+  line-height: 1.6;
+}
+.collaboration-experience-home:not(.agent-home-page-experience)
+  :is(
+    .agent-home-greeting,
+    .collaboration-home-scenarios-heading,
+    .agent-home-quick-grid,
+    .agent-input-composer
+  ) {
+  flex-shrink: 0;
+}
+.collaboration-home-continuation header button {
+  padding: 7px 0;
+  margin-right: 20px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.collaboration-home-continuation header button[aria-pressed='true'] {
+  font-weight: 600;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-greeting {
+  max-width: none;
+  transform: none;
+  justify-content: start;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-greeting p {
+  margin-left: 0;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-input-composer {
+  order: 3;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-card {
+  display: block;
+  min-height: 110px;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-card-icon {
+  position: absolute;
+  left: 16px;
+  top: 16px;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-card b {
+  display: block;
+  padding-left: 38px;
+  line-height: 30px;
+  font-size: 14px;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-card small {
+  display: block;
+  margin-top: 10px;
+}
+@container app-content (min-width: 801px) {
+  .agent-home-page.collaboration-experience-active.agent-home-page-with-status:not(
+      :has(.agent-home-history)
+    ) {
+    grid-template-columns: minmax(0, 1fr) var(--agent-home-execution-track);
+  }
+}
+@container app-content (max-width: 1080px) {
+  .collaboration-experience-home:not(.agent-home-page-experience)
+    :is(.collaboration-home-scenarios-heading, .agent-home-quick-grid) {
+    display: none;
+  }
+  .collaboration-experience-home:not(.agent-home-page-experience) .agent-input-composer-chrome-row {
+    flex-wrap: nowrap !important;
+  }
+  .collaboration-experience-home:not(.agent-home-page-experience) .agent-home-collaboration-chrome {
+    display: flex;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    justify-content: flex-end;
+    align-items: center;
+  }
+  .collaboration-experience-home:not(.agent-home-page-experience) .home-scenario-shortcuts {
+    display: inline-flex;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    min-width: max-content;
+  }
+  .collaboration-experience-home:not(.agent-home-page-experience) .agent-home-main-inner {
+    padding-bottom: 16px;
+  }
+  .collaboration-experience-home:not(.agent-home-page-experience) .collaboration-home-continuation {
+    order: 3;
+  }
+  .collaboration-experience-home:not(.agent-home-page-experience)
+    :is(.agent-input-composer, .agent-home-composer) {
+    order: 5;
+    margin-top: auto;
+  }
+}
+@container app-content (max-width: 800px) {
+  .agent-home-page.collaboration-experience-active {
+    --collaboration-workspace-compact: 1;
+  }
+  .agent-home-page.collaboration-experience-active.agent-home-page-with-status:not(
+      :has(.agent-home-history)
+    ) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .collaboration-experience-active.collaboration-workspace-explicit:has(
+      .collaboration-workspace-rail
+    )
+    > :is(.agent-home-main, .agent-home-collaboration-header) {
+    display: none;
+  }
+}
+@container app-content (max-width: 560px) {
+  .collaboration-experience-home:not(.agent-home-page-experience) .agent-home-main-inner {
+    padding: 28px 16px 12px;
+    gap: 20px;
+  }
+  .collaboration-experience-home:not(.agent-home-page-experience) .agent-home-greeting {
+    padding-right: 62px;
+  }
+  .collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .collaboration-experience-active .agent-home-collaboration-header-title-row strong {
+    font-size: 15px;
+  }
+  .collaboration-experience-active .agent-home-collaboration-header-end {
+    gap: 4px;
+  }
+}
+.collaboration-experience-active .agent-home-collaboration-header {
+  padding-top: 14px;
+  border-color: var(--coll-border);
+}
+.collaboration-experience-active .agent-home-collaboration-header-tab {
+  color: var(--coll-muted);
+  font-size: 14px;
+}
+.collaboration-experience-active .agent-home-collaboration-header-tab.is-active {
+  color: var(--coll-accent);
+}
+.collaboration-experience-active .agent-home-collaboration-header-tab svg {
+  color: inherit;
+}
+.collaboration-experience-active .agent-home-collaboration-header-tab::after {
+  background: var(--coll-accent);
+}
+.collaboration-experience-active .agent-home-collaboration-header-icon {
+  border-radius: 8px;
+}
+.collaboration-overview-card button {
+  color: var(--coll-muted);
+}
+.collaboration-overview-card > header > strong,
+.collaboration-overview-card > header > button:first-child {
+  color: var(--coll-ink);
+}
+.collaboration-overview-card button:focus-visible,
+.collaboration-home-task:focus-visible {
+  outline: 2px solid var(--coll-accent);
+  outline-offset: 3px;
+  border-radius: 5px;
+}
+
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-greeting p {
+  color: var(--coll-muted);
+  font-size: 14px;
+  margin-top: 12px;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-card {
+  border: 0;
+  border-radius: 14px;
+  box-shadow: none;
+  transition: background-color 150ms ease;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-card:hover {
+  background: color-mix(in srgb, var(--coll-accent) 8%, var(--app-surface));
+  transform: none;
+}
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-quick-card small {
+  color: var(--coll-muted);
+  font-size: 12px;
+}
+.collaboration-home-continuation header button {
+  color: var(--coll-muted);
+  font-size: 12px;
+}
+.collaboration-home-continuation header button[aria-pressed='true'] {
+  color: var(--coll-accent);
+}
+.collaboration-experience-active .agent-home-composer,
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-composer {
+  border-radius: 16px;
+  border-color: var(--coll-border);
+  box-shadow: var(--tlaic-shadow-card);
+}
+.collaboration-experience-active .agent-home-composer:focus-within,
+.collaboration-experience-home:not(.agent-home-page-experience) .agent-home-composer:focus-within {
+  border-color: color-mix(in srgb, var(--coll-accent) 42%, var(--coll-border));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--coll-accent) 10%, transparent);
+}
+
+.collaboration-workspace-rail :is(.agent-home-matter-workspace, .matter-details) .ant-btn,
+.collaboration-experience-modal .ant-btn {
+  min-height: 32px;
+  height: auto;
+  border-radius: 8px;
+  font-weight: 500;
+  font-size: 12px;
+}
+.collaboration-workspace-rail .ant-tag {
+  border-radius: 5px;
+  font-size: 11px;
+}
+.collaboration-workspace-rail .ant-alert,
+.collaboration-experience-modal .ant-alert {
+  border-radius: 10px;
+  padding: 14px;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.collaboration-workspace-rail .ant-alert-success,
+.collaboration-experience-modal .ant-alert-success {
+  color: var(--tlaic-color-success-on-soft, var(--app-success));
+  background: var(--tlaic-color-success-soft, var(--app-success));
+  border-color: var(--tlaic-color-success-border, var(--app-success));
+}
+.collaboration-workspace-rail .ant-alert-warning,
+.collaboration-experience-modal .ant-alert-warning {
+  color: var(--tlaic-color-warning-on-soft, var(--app-warning));
+  background: var(--tlaic-color-warning-soft, var(--app-warning));
+  border-color: var(--tlaic-color-warning-border, var(--app-warning));
+}
+.collaboration-workspace-rail .ant-alert-error,
+.collaboration-experience-modal .ant-alert-error {
+  color: var(--tlaic-color-error-on-soft, var(--app-error));
+  background: var(--tlaic-color-error-soft, var(--app-error));
+  border-color: var(--tlaic-color-error-border, var(--app-error));
+}
+.collaboration-workspace-rail .ant-alert :is(.ant-alert-title, .ant-alert-message) {
+  color: inherit;
+  font-size: 13px;
+  font-weight: 600;
+}
+.collaboration-workspace-rail .ant-alert-description {
+  color: inherit;
+  font-size: 12px;
+}
+.collaboration-experience-modal :is(.ant-modal-container, .ant-modal-content) {
+  padding: 26px;
+  border: 1px solid var(--coll-border);
+  border-radius: 18px;
+  box-shadow: var(--tlaic-shadow-modal, var(--app-float-shadow));
+}
+.collaboration-experience-modal .ant-modal-title {
+  color: var(--coll-ink);
+  font-size: 18px;
+}
+.collaboration-experience-modal .ant-modal-body {
+  padding-top: 8px;
+  color: var(--coll-text);
+}
+.collaboration-experience-modal .ant-form-item-label > label {
+  color: var(--coll-ink);
+  font-size: 13px;
+}
+.collaboration-experience-modal .ant-input {
+  border-color: var(--coll-border);
+  border-radius: 9px;
+  font-size: 13px;
+  line-height: 1.8;
+}
+.collaboration-experience-modal .ant-input:focus {
+  border-color: var(--coll-accent);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--coll-accent) 8%, transparent);
+}
+.collaboration-experience-modal .ant-modal-footer {
+  padding-top: 14px;
+  border-top: 1px solid var(--coll-border);
+}
+
+@container app-content (max-width: 560px) {
+  .collaboration-experience-active .agent-home-collaboration-header-top {
+    gap: 8px;
+  }
+  .collaboration-experience-active .agent-home-collaboration-header-identity {
+    gap: 6px;
+  }
+  .collaboration-workspace-rail .agent-home-workspace-pane {
+    padding: 14px;
+  }
+}
+.collaboration-approval-notice button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 9px;
+  color: var(--tlaic-color-warning-on-soft, var(--app-warning));
+  background: var(--tlaic-color-warning-soft, var(--app-warning));
+  border: 1px solid var(--tlaic-color-warning-border, var(--app-warning));
+  border-radius: 6px;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.collaboration-approval-notice button:hover {
+  background: color-mix(
+    in srgb,
+    var(--tlaic-color-warning-soft, var(--app-warning)) 82%,
+    var(--app-surface)
+  );
+}
+.collaboration-approval-notice button:focus-visible {
+  outline: 2px solid var(--tlaic-color-warning, var(--app-warning));
+  outline-offset: 2px;
+}

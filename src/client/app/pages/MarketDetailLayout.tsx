@@ -1,1 +1,1 @@
-export { MarketDetailLayout } from '../../shared/ui/market/MarketDetailLayout';
+export { MarketDetailLayout } from '@keeco/components/advanced/market/MarketDetailLayout';

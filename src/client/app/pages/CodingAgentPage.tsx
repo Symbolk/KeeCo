@@ -1,4 +1,4 @@
-import { App, Alert, Button, Card, Skeleton, Typography } from 'antd';
+import { App, Alert, Button, Card, Skeleton, Typography } from '@keeco/components/basic';
 import {
   BookOpen,
   Bot,
@@ -14,10 +14,10 @@ import {
 } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
 import { useEffect, useMemo, useState } from 'react';
-import { type AuthorizedModel, type CostByCurrency, type UsageBreakdown } from '@tlaic/shared/api';
-import { resolveCodingAgentLogo, useBranding, type BrandLogoRecord } from '@tlaic/shared/branding';
-import { formatCostByCurrency, formatTokens, isNativeChannelReady } from '@tlaic/shared/domain';
-import { useSelfModels, useSelfUsage } from '@tlaic/shared/hooks';
+import { type AuthorizedModel, type CostByCurrency, type UsageBreakdown } from '@keeco/shared/api';
+import { resolveCodingAgentLogo, useBranding, type BrandLogoRecord } from '@keeco/shared/branding';
+import { formatCostByCurrency, formatTokens, isNativeChannelReady } from '@keeco/shared/domain';
+import { useSelfModels, useSelfUsage } from '@keeco/shared/hooks';
 import { useTranslation } from 'react-i18next';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
@@ -572,6 +572,7 @@ function CodingToolDocument({
         <div className="coding-agent-doc-toolbar">
           <span>完整教程</span>
           <Button
+            type="text"
             className="maas-api-copy-button"
             icon={<Copy size={14} />}
             onClick={() => void copySnippet()}

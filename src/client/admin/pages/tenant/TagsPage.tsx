@@ -10,27 +10,27 @@ import {
   Space,
   Switch,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
 import { Copy, Plus, Search, Trash2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { DataProTable } from '@keeco/components/advanced';
 import { TableActionGroup, useRemoteTableState } from '../../components/DataTable';
 import {
   type CreateGlobalTagRequest,
   type GlobalTagStatus,
   type GlobalTagType,
   type GlobalTagView
-} from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useCreateGlobalTag,
   useDeleteGlobalTag,
   useGlobalTagsTable,
   useUpdateGlobalTag
-} from '@tlaic/shared/hooks';
-import { CopyableText, GlobalTag, useResponsiveModalWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { CopyableText, GlobalTag, useResponsiveModalWidth } from '@keeco/components/basic';
 
 const { Text } = Typography;
 

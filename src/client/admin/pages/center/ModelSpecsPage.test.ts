@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ModelSpecView } from '@tlaic/shared/api';
+import type { ModelSpecView } from '@keeco/shared/api';
 import {
   buildModelSpecPayload,
   filterModelSpecs,

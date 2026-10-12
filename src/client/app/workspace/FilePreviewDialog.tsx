@@ -1,5 +1,5 @@
 import { useCallback, useState } from 'react';
-import { Modal } from 'antd';
+import { Modal } from '@keeco/components/basic';
 import { OfficePreviewSurface } from '../../shared/agent/OfficePreview';
 import { readAgentAttachmentBlob } from '../../shared/api/agentAttachments';
 import { FileVisualPreview, filePreviewKind } from './FileVisualPreview';

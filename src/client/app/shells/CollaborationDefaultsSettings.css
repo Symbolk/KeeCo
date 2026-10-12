@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/shells/CollaborationDefaultsSettings.css';
+
 .app-app-sidebar-settings {
   display: inline-flex;
   align-items: center;
@@ -52,15 +54,6 @@ html[data-system-style='macos'] .app-settings-page {
 
 .app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav nav {
   gap: 3px;
-}
-
-.app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav nav > button {
-  min-height: 40px;
-}
-
-.app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav nav > button[aria-current='page'] {
-  color: var(--app-primary, #7c3aed);
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 11%, transparent);
 }
 
 html[data-system-style='macos'] .app-app-sidebar-settings-nav-host .tlaic-advanced-settings-nav {
@@ -193,10 +186,6 @@ html[data-system-style='macos'] .app-settings-page .tlaic-appearance-row-panel {
   padding: 16px 18px;
 }
 
-.app-settings-form .tlaic-appearance-row-panel .ant-select {
-  width: 100%;
-}
-
 .app-settings-form .tlaic-appearance-choice small {
   white-space: normal;
   overflow: visible;
@@ -233,10 +222,6 @@ html[data-system-style='macos'] .app-settings-page .tlaic-appearance-row-panel {
 .settings-detail h3,
 .settings-detail p {
   margin: 0;
-}
-
-.settings-detail > .ant-btn {
-  justify-self: start;
 }
 
 .settings-detail-intro {
@@ -391,23 +376,11 @@ html[data-system-style='macos'] .app-settings-page .tlaic-appearance-row-panel {
   line-height: 1.6;
 }
 
-.app-settings-row > .ant-btn {
-  flex: none;
-}
-
 .app-settings-password {
   display: grid;
   width: min(100%, 440px);
   min-width: 0;
   padding-top: 4px;
-}
-
-.app-settings-password .ant-form-item {
-  margin-bottom: 18px;
-}
-
-.app-settings-password > .ant-btn {
-  justify-self: start;
 }
 
 .settings-account-signout {
@@ -417,10 +390,6 @@ html[data-system-style='macos'] .app-settings-page .tlaic-appearance-row-panel {
   gap: 16px;
   padding-top: 24px;
   border-top: 1px solid var(--app-border-soft, #e2e8f0);
-}
-
-.settings-account-signout .ant-btn {
-  flex: none;
 }
 
 .settings-mode-options {
@@ -474,25 +443,8 @@ html[data-system-style='macos'] .app-settings-page .tlaic-appearance-row-panel {
   border-radius: 4px;
 }
 
-.settings-mode-option input {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  margin: 3px 0 0;
-  accent-color: var(--app-primary, #7c3aed);
-  cursor: pointer;
-}
-
 .settings-mode-option:hover {
   background: color-mix(in srgb, var(--app-primary, #7c3aed) 6%, var(--app-surface, white));
-}
-
-.settings-mode-option:has(input:checked) {
-  background: var(--app-primary-soft, #f3e8ff);
-}
-
-.settings-mode-option:has(input:checked) > svg {
-  color: var(--app-primary, #7c3aed);
 }
 
 .settings-product img {

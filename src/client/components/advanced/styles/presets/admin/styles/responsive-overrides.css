@@ -1,0 +1,46 @@
+/* Component-owned appearance for the admin/styles/responsive-overrides.css host. Page CSS contains layout only. */
+@container admin-content (max-width: 1320px) {
+  .admin-console-search.ant-select {
+    width: min(40vw, 360px);
+  }
+}
+
+@container admin-content (max-width: 980px) {
+  .admin-console-mobile-nav.ant-btn {
+    display: inline-grid;
+    flex: 0 0 auto;
+  }
+
+  .admin-console-return-link.ant-btn {
+    display: inline-flex;
+  }
+
+  .admin-console-search.ant-select {
+    width: 100%;
+    flex-basis: 100%;
+  }
+
+  .admin-console-docs-button.ant-btn {
+    min-height: 40px;
+  }
+
+  .admin-console-docs-button.ant-btn::after {
+    bottom: 0;
+  }
+
+  .agent-section-head .ant-input-search {
+    width: 100%;
+  }
+}
+
+@container admin-content (max-width: 720px) {
+  .tenant-agent-runtime-copy .ant-btn {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .tenant-watermark-row .ant-progress,
+  .tenant-watermark-row span {
+    grid-column: 2 / -1;
+  }
+}

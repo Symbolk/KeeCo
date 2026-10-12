@@ -6,12 +6,12 @@ vi.mock('./sessionApi', () => ({
   getSessionSubmissionStatus: api.status,
   submitSessionInput: api.submit
 }));
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   ApiError: class extends Error {
     status = 0;
   }
 }));
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 import {
   acknowledgeRecoveredSubmission,
   sendSessionInput,

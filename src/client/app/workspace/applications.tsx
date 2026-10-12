@@ -1,5 +1,5 @@
 import { applicationCatalog } from '../../shared/applications/catalog';
-import { ApplicationGlyph as SharedApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
+import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import type { LucideIcon } from 'lucide-react';
 import type { Location } from 'react-router-dom';
 import {
@@ -120,11 +120,7 @@ export function applicationForLocation(
   else if (pathname.startsWith('/automations')) id = 'automation';
   // Legacy purpose and asset-conversion links redirect into the session surface.
   // Give them the same window identity so the redirect leaves no empty window.
-  else if (
-    pathname.startsWith('/aaas/launch') ||
-    pathname.startsWith('/workspace')
-  )
-    id = 'agents';
+  else if (pathname.startsWith('/aaas/launch') || pathname.startsWith('/workspace')) id = 'agents';
   else if (
     pathname.startsWith('/market') ||
     pathname === '/aaas' ||

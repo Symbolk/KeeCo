@@ -2,7 +2,7 @@ import { App as AntdApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { GatewayRequestTrace } from '@tlaic/shared/api';
+import type { GatewayRequestTrace } from '@keeco/shared/api';
 import GatewayRequestTracesPage from './GatewayRequestTracesPage';
 import SpanDetailPage from './SpanDetailPage';
 import TraceDetailPage from './TraceDetailPage';
@@ -14,8 +14,8 @@ const hookMocks = vi.hoisted(() => ({
   useGatewayRequestTraceStatistics: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     useGatewayLLMContext: hookMocks.useGatewayLLMContext,

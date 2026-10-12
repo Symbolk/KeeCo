@@ -1,16 +1,16 @@
-import { Button, Drawer, Flex, Segmented, Space, Tag, Typography } from 'antd';
+import { Button, Drawer, Flex, Segmented, Space, Tag, Typography } from '@keeco/components/basic';
 import { useMemo, useState } from 'react';
 import type {
   SandboxPackageManifest,
   SandboxRuntimePackageDraftValidation
-} from '@tlaic/shared/api';
-import { useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/api';
+import { useResponsiveDrawerWidth } from '@keeco/components/basic';
 import {
   diffCanonicalJsonLines,
   formatCanonicalJson
-} from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestDiff';
-import { serializeManifestYaml } from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestYaml';
-import type { SandboxManifestTabKey } from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestPointers';
+} from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestDiff';
+import { serializeManifestYaml } from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestYaml';
+import type { SandboxManifestTabKey } from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestPointers';
 import { SandboxManifestIssueAlert } from './SandboxManifestIssueAlert';
 
 const { Text } = Typography;

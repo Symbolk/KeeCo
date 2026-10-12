@@ -18,7 +18,7 @@ const mocks = vi.hoisted(() => ({
 }));
 vi.mock('../../shared/auth', () => ({ useAuth: () => ({ user: { id: 'person' } }) }));
 vi.mock('../../shared/api', async (importOriginal) => {
-  // Same resolved module as '@tlaic/shared/api' (vite alias): keep the real
+  // Same resolved module as '@keeco/shared/api' (vite alias): keep the real
   // exports so useSessionAttachments' named imports survive, replace only the
   // network entry points the debug transport exercises.
   const actual = await importOriginal<typeof import('../../shared/api')>();
@@ -82,8 +82,12 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
 });
 const mount = (ui: ReactElement) =>
-  render(<QueryClientProvider client={queryClient}><MemoryRouter>{ui}</MemoryRouter></QueryClientProvider>);
-const remount = mount;
+  render(
+    <QueryClientProvider client={queryClient}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </QueryClientProvider>
+  );
+const _remount = mount;
 beforeEach(() => {
   vi.clearAllMocks();
   sessionStorage.clear();
@@ -136,13 +140,15 @@ describe('shared Session draft debug transport', () => {
     expect(mocks.view.mock.lastCall?.[1].scope).toContain('agent-debug:');
     const changed = { ...spec, instructions: { ...spec.instructions, system: '新的指令' } };
     rerender(
-      <QueryClientProvider client={queryClient}><MemoryRouter>
-        <SessionAgentDebugConversation
-          agentId="agent"
-          spec={changed}
-          agentProfile={{ name: '研究助手' }}
-        />
-      </MemoryRouter></QueryClientProvider>
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <SessionAgentDebugConversation
+            agentId="agent"
+            spec={changed}
+            agentProfile={{ name: '研究助手' }}
+          />
+        </MemoryRouter>
+      </QueryClientProvider>
     );
     await waitFor(() =>
       expect(screen.getByRole('textbox').getAttribute('value')).not.toBe('第一轮')

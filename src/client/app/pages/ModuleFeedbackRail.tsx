@@ -1,7 +1,7 @@
-import { App, Button, Form, Input, Modal, Select } from 'antd';
+import { App, Button, Form, Input, Modal, Select } from '@keeco/components/basic';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
-import { useSubmitFeedback } from '@tlaic/shared/hooks';
+import { useSubmitFeedback } from '@keeco/shared/hooks';
 
 export interface FeedbackCategoryOption {
   label: string;

@@ -1,4 +1,4 @@
-import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api';
+import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 
 export function pluginSupportsConfiguration(plugin: ExecutionPluginCatalogItemView) {
   return plugin.configurationRequired || plugin.configurationStatus !== 'not_required';

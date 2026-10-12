@@ -1,0 +1,10 @@
+/* Component-owned appearance for the admin/pages/center/FeishuOAuthPage.css host. Page CSS contains layout only. */
+
+.feishu-backend-checklist .ant-space {
+  margin-left: -8px;
+}
+
+.feishu-webhook-fallback > .ant-form-item:last-child,
+.feishu-setup-section > .ant-form-item:last-child {
+  margin-bottom: 0;
+}

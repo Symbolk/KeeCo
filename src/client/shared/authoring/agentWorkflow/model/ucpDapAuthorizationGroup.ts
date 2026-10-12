@@ -1,5 +1,5 @@
-import type { ControlEdge, WorkflowNodeSpec, WorkflowSpec } from '@tlaic/shared/agent-lifecycle';
-import type { AuthorizationGroup, EditorDocument } from '@tlaic/shared/api';
+import type { ControlEdge, WorkflowNodeSpec, WorkflowSpec } from '@keeco/shared/agent-lifecycle';
+import type { AuthorizationGroup, EditorDocument } from '@keeco/shared/api';
 
 import type { UCPDAPAuthorizationRecipe } from './ucpDapAuthorizationRecipe';
 import { UCP_DAP_PLUGIN_BINDING_ID } from './ucpDapAuthorizationRecipe';

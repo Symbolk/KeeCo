@@ -1,0 +1,88 @@
+/* Component-owned appearance for the app/desktop/WorkspaceSearch.css host. Page CSS contains layout only. */
+.os-search-modal.ant-modal {
+  padding-bottom: 0;
+  max-width: calc(100vw - 32px);
+}
+.os-search-modal .ant-modal-container,
+.os-search-modal .ant-modal-content {
+  padding: 0;
+  overflow: hidden;
+  border-radius: 20px;
+  background: var(--tlaic-color-bg-container, #fff);
+  box-shadow: 0 20px 70px #00000026;
+}
+.os-search-input-row > .tm-search-input {
+  flex: 1;
+  min-width: 0;
+}
+.os-search-input-row input::-webkit-search-cancel-button {
+  display: none;
+}
+.os-search-category.ant-select {
+  flex: 0 0 auto;
+  min-width: 88px;
+  font-size: 12px;
+}
+.os-search-input-row button,
+.os-search-more,
+.os-search-status button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.os-search-input-row button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+}
+.os-search-result,
+.os-search-quick > button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.os-search-result > svg,
+.os-search-quick > button > svg {
+  flex-shrink: 0;
+  color: var(--app-muted, #64748b);
+}
+.os-search-result:is(.is-active, :hover),
+.os-search-quick > button:hover,
+.os-search-input-row button:hover {
+  background: color-mix(in srgb, var(--app-text, #334155) 8%, transparent);
+}
+.os-search-status button,
+.os-search-more {
+  padding: 5px 8px;
+  color: var(--tlaic-color-primary, #7655ec);
+  font-size: 12px;
+}
+.os-search-panel button:focus-visible {
+  outline: 2px solid var(--tlaic-color-primary, #7655ec);
+  outline-offset: -2px;
+}
+@media (max-width: 600px) {
+  .os-search-result,
+  .os-search-quick > button {
+    min-height: 44px;
+  }
+}
+
+.os-search-input-row input::placeholder {
+  color: var(--app-muted, #64748b);
+  opacity: 0.85;
+}

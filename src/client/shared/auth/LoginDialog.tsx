@@ -1,6 +1,6 @@
-import { Modal } from 'antd';
+import { Modal } from '@keeco/components/basic';
 import type { ResolvedThemeMode } from '../theme';
-import { useResponsiveModalWidth } from '../ui/responsiveOverlay';
+import { useResponsiveModalWidth } from '@keeco/components/basic/responsiveOverlay';
 import { LoginPage } from './LoginPage';
 
 export function LoginDialog({

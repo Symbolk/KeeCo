@@ -1,6 +1,6 @@
 import { applicationCatalog } from '../../shared/applications/catalog';
-import { ApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
-import { App, Dropdown, Modal, type MenuProps } from 'antd';
+import { ApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
+import { App, Dropdown, Modal, type MenuProps } from '@keeco/components/basic';
 import { BookOpen, Building2, LogOut, PanelsTopLeft, UserRound } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -11,12 +11,12 @@ import {
   UNIFIED_LOGIN_PATH,
   useAuth,
   type AuthUser
-} from '@tlaic/shared/auth';
+} from '@keeco/shared/auth';
+import { NameAvatar } from '@keeco/components/basic';
 import {
-  NameAvatar,
   getProductSurfaceLabel,
   type ProductSurfaceNavigationKey
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 
 export interface SidebarAccountSurfaceNavigation {
   /** Console this menu lives in; that surface's own entry is omitted. */

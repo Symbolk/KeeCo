@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
-import { Modal } from 'antd';
+import { Modal } from '@keeco/components/basic';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   createConfirmedAutomation,
   automationApi,
   type AutomationTask as WireTask,
   type ConfirmedAutomationRequest
-} from '@tlaic/shared/api';
-import { queryKeys } from '@tlaic/shared/hooks';
+} from '@keeco/shared/api';
+import { queryKeys } from '@keeco/shared/hooks';
 import { AutomationEditorModal } from './AutomationEditorModal';
 import { prepareAutomationDraft } from './collaborationAutomationDraft';
 import { automationSubmissionPrefix } from './collaborationAutomationRecovery';

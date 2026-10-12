@@ -1,5 +1,5 @@
 import { AlertCircle, Clock3 } from 'lucide-react';
-import type { CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunView } from '@keeco/shared/api';
 import { CollaborationMessageTime } from './CollaborationMessageTime';
 import './CollaborationEventWait.css';
 

@@ -1,0 +1,5 @@
+/* Component-owned appearance for the app/pages/memory/MemoryPage.css host. Page CSS contains layout only. */
+
+.scoped-memory-heading .ant-select {
+  width: min(100%, 360px);
+}

@@ -1,0 +1,41 @@
+/* Component-owned appearance for the app/pages/ProfileDevicesSection.css host. Page CSS contains layout only. */
+
+.devices-tabs button {
+  display: flex;
+  gap: 9px;
+  align-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--app-muted, #64748b);
+  min-height: 40px;
+  padding: 8px 12px;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.devices-tabs button[aria-selected='true'] {
+  background: var(--app-surface, white);
+  color: var(--app-heading, #203336);
+  box-shadow: 0 1px 5px #142d3310;
+  font-weight: 600;
+}
+.devices-tabs button:hover {
+  background: var(--device-soft);
+}
+.devices-tabs button:focus-visible {
+  outline: 2px solid var(--device-accent);
+  outline-offset: 2px;
+}
+.devices-tabs button span {
+  font-size: 11px;
+  color: var(--app-muted, #64748b);
+}
+.device-row-actions .ant-btn {
+  min-height: 38px;
+  font-size: 12px;
+}
+.devices-empty .ant-empty-description {
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+}

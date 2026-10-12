@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App } from 'antd';
 import { afterEach, expect, it, vi } from 'vitest';
-import type { TenantSkillView } from '@tlaic/shared/api';
+import type { TenantSkillView } from '@keeco/shared/api';
 import SkillRevisionEditorModal from './SkillRevisionEditorModal';
 
 const mocks = vi.hoisted(() => ({
@@ -10,14 +10,17 @@ const mocks = vi.hoisted(() => ({
   upload: vi.fn(),
   save: vi.fn()
 }));
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   tenantSkillsApi: { getSkillRevision: mocks.revision, readSkillAsset: mocks.read }
 }));
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useCreateTenantSkillRevision: () => ({ mutateAsync: mocks.save }),
   useUploadTenantSkillAsset: () => ({ mutateAsync: mocks.upload })
 }));
-vi.mock('@tlaic/shared/ui', () => ({ useResponsiveModalWidth: () => 700 }));
+vi.mock('@keeco/components/basic', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/components/basic')>()),
+  useResponsiveModalWidth: () => 700
+}));
 afterEach(cleanup);
 
 it('loads saved content and keeps the draft and existing assets when the catalog refreshes', async () => {

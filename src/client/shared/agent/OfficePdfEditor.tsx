@@ -1,3 +1,5 @@
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Button as TextButton } from '@keeco/components/basic';
 import {
   ChevronLeft,
   ChevronRight,
@@ -7,11 +9,11 @@ import {
   ScanSearch,
   Trash2
 } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy, PDFPageProxy } from 'pdfjs-dist';
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
-import { invokeOffice, type OfficeSelection, type PdfRegion } from '../api/office';
+import { useEffect, useRef, useState } from 'react';
 import { createClientCorrelationToken } from '../api/idempotency';
+import { invokeOffice, type OfficeSelection, type PdfRegion } from '../api/office';
 import { OfficeAnnotationChrome, type OfficeCollaborationProps } from './OfficeAnnotationChrome';
 import type { OfficeSession } from './useOfficeSession';
 
@@ -265,38 +267,45 @@ export default function OfficePdfEditor({
         className="office-edit-toolbar"
         aria-label={inspect?.editable === false ? 'PDF 阅读工具' : 'PDF 编辑工具'}
       >
-        <button
-          type="button"
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
           aria-label="PDF 上一页"
           disabled={currentPage <= 1}
           onClick={() => setPage(currentPage - 1)}
+          type="text"
         >
           <ChevronLeft size={14} />
-        </button>
+        </TextButton>
         <span>
           {currentPage} / {count}
         </span>
-        <button
-          type="button"
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
           aria-label="PDF 下一页"
           disabled={currentPage >= count}
           onClick={() => setPage(currentPage + 1)}
+          type="text"
         >
           <ChevronRight size={14} />
-        </button>
-        <button
-          type="button"
+        </TextButton>
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
           disabled={referenceBlocked || session.dirty || !referenceTarget || !onReferenceSelection}
           title={session.dirty ? '先保存或撤销当前修改再引用' : undefined}
           onClick={() => {
             if (referenceTarget) onReferenceSelection?.(referenceTarget);
           }}
+          type="text"
         >
           <Quote size={14} />
           {selectedRegion ? '引用选中区域' : '引用本页'}
-        </button>
-        <button
-          type="button"
+        </TextButton>
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
           disabled={referenceBlocked || !viewport || rendering}
           aria-pressed={selectingRegion}
           onClick={() => {
@@ -307,23 +316,27 @@ export default function OfficePdfEditor({
             setSelectedNote(undefined);
             onSelection({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
           }}
+          type="text"
         >
           <ScanSearch size={14} />
           框选引用区域
-        </button>
+        </TextButton>
         {selectedRegion ? (
-          <button
-            type="button"
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             onClick={() => {
               setSelectedRegion(undefined);
               onSelection({ page: currentPage, label: `PDF · 第 ${currentPage} 页` });
             }}
+            type="text"
           >
             选择整页
-          </button>
+          </TextButton>
         ) : null}
-        <button
-          type="button"
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
           disabled={locked || !viewport || rendering}
           aria-pressed={placing}
           onClick={() => {
@@ -332,35 +345,38 @@ export default function OfficePdfEditor({
             setSelectingRegion(false);
             setRegionDrag(undefined);
           }}
+          type="text"
         >
           <MessageSquarePlus size={14} />
           添加批注
-        </button>
-        <button
-          type="button"
+        </TextButton>
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
           disabled={locked || session.dirty}
           onClick={() =>
             void session.run('transact', {
               commands: [{ type: 'rotatePdfPage', page: currentPage, degrees: 90 }]
             })
           }
+          type="text"
         >
           <RotateCw size={14} />
           旋转页面
-        </button>
-        <button
-          type="button"
+        </TextButton>
+        <ConfirmActionButton
+          htmlType="button"
           disabled={locked || session.dirty || count <= 1}
-          onClick={() => {
-            if (window.confirm(`删除 PDF 第 ${currentPage} 页？原版本可撤销恢复。`))
-              void session.run('transact', {
-                commands: [{ type: 'deletePdfPage', page: currentPage }]
-              });
+          onConfirm={() => {
+            void session.run('transact', {
+              commands: [{ type: 'deletePdfPage', page: currentPage }]
+            });
           }}
+          type="text"
         >
           <Trash2 size={14} />
           删除页面
-        </button>
+        </ConfirmActionButton>
         <OfficeAnnotationChrome
           target={selectionForTarget?.({
             page: currentPage,
@@ -388,9 +404,14 @@ export default function OfficePdfEditor({
       {error ? (
         <div role="alert" className="office-pdf-error">
           {error}
-          <button type="button" onClick={() => setRetry((value) => value + 1)}>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
+            onClick={() => setRetry((value) => value + 1)}
+            type="text"
+          >
             重试 PDF 预览
-          </button>
+          </TextButton>
         </div>
       ) : null}
       <div className="office-pdf-page-frame" ref={frame}>
@@ -475,8 +496,9 @@ export default function OfficePdfEditor({
           {annotations
             .filter((item) => item.type === 'Text')
             .map((item) => (
-              <button
-                type="button"
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
                 className="office-pdf-note-marker"
                 key={item.objectNumber}
                 style={markerStyle(item.rect)}
@@ -495,13 +517,15 @@ export default function OfficePdfEditor({
                     label: `第 ${currentPage} 页批注 · ${item.text.slice(0, 32)}`
                   });
                 }}
+                type="text"
               >
                 <MessageSquarePlus size={14} />
-              </button>
+              </TextButton>
             ))}
           {pendingNotes.map((item) => (
-            <button
-              type="button"
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               className="office-pdf-note-marker is-draft"
               key={String(item.clientRef)}
               title={String(item.text)}
@@ -525,9 +549,10 @@ export default function OfficePdfEditor({
                   page: currentPage
                 });
               }}
+              type="text"
             >
               <MessageSquarePlus size={14} />
-            </button>
+            </TextButton>
           ))}
         </div>
       </div>
@@ -559,35 +584,43 @@ export default function OfficePdfEditor({
             }}
           />
           <div>
-            <button type="submit" disabled={locked || !note.text.trim()}>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="submit"
+              disabled={locked || !note.text.trim()}
+              type="text"
+            >
               添加到草稿
-            </button>
-            <button
-              type="button"
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               onClick={() => {
                 session.stage(`pdf-note:${note.clientRef}`, []);
                 setNote(undefined);
               }}
+              type="text"
             >
               取消
-            </button>
+            </TextButton>
           </div>
         </form>
       ) : selected ? (
         <aside className="office-pdf-note-editor">
           <p>{selected.text}</p>
-          <button
-            type="button"
+          <ConfirmActionButton
+            htmlType="button"
             disabled={locked || !selected.editable}
-            onClick={() => {
+            onConfirm={() => {
               session.stage(`pdf-remove:${selected.annotationId}`, [
                 { type: 'removePdfNote', page: currentPage, annotationId: selected.annotationId }
               ]);
               setSelectedNote(undefined);
             }}
+            type="text"
           >
             删除此批注
-          </button>
+          </ConfirmActionButton>
         </aside>
       ) : null}
     </div>

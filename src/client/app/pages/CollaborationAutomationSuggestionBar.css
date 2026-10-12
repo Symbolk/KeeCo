@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationAutomationSuggestionBar.css';
+
 .collaboration-automation-suggestion {
   display: grid;
   flex: 0 0 auto;
@@ -49,30 +51,6 @@
   white-space: nowrap;
 }
 
-.collaboration-automation-suggestion > header > button {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  color: var(--app-muted, #64748b);
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.collaboration-automation-suggestion > header > button:hover {
-  color: var(--app-heading, #0f172a);
-  background: var(--app-surface-soft, #f8fafc);
-}
-
-.collaboration-automation-suggestion > header > button:focus-visible,
-.collaboration-automation-suggestion [role='radio']:focus-visible,
-.collaboration-automation-suggestion footer button:focus-visible {
-  outline: 2px solid color-mix(in srgb, var(--agent-home-violet, #6d28d9) 55%, transparent);
-  outline-offset: 2px;
-}
-
 .collaboration-automation-suggestion [role='radiogroup'] {
   display: grid;
   gap: 6px;
@@ -98,7 +76,11 @@
 }
 
 .collaboration-automation-suggestion [role='radio'].is-selected {
-  background: color-mix(in srgb, var(--agent-home-violet, #6d28d9) 6%, var(--tlaic-color-bg-container, #ffffff));
+  background: color-mix(
+    in srgb,
+    var(--agent-home-violet, #6d28d9) 6%,
+    var(--tlaic-color-bg-container, #ffffff)
+  );
   border-color: var(--agent-home-violet, #6d28d9);
 }
 
@@ -147,40 +129,6 @@
   margin-left: auto;
 }
 
-.collaboration-automation-suggestion footer button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 0 12px;
-  color: var(--app-text, #334155);
-  font: inherit;
-  font-size: 13px;
-  background: transparent;
-  border: 1px solid var(--app-border, #dbe2ea);
-  border-radius: 8px;
-  cursor: pointer;
-}
-
-.collaboration-automation-suggestion footer button.is-confirm {
-  color: #ffffff;
-  background: var(--agent-home-violet, #6d28d9);
-  border-color: var(--agent-home-violet, #6d28d9);
-}
-
-.collaboration-automation-suggestion footer button:hover:not(:disabled) {
-  background: var(--app-surface-soft, #f8fafc);
-}
-
-.collaboration-automation-suggestion footer button.is-confirm:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--agent-home-violet, #6d28d9) 88%, #000000);
-}
-
-.collaboration-automation-suggestion footer button:disabled {
-  cursor: wait;
-  opacity: 0.65;
-}
-
 @media (max-width: 40rem) {
   .collaboration-automation-suggestion > footer {
     align-items: stretch;
@@ -189,10 +137,5 @@
   .collaboration-automation-suggestion > footer > div {
     width: 100%;
     margin-left: 0;
-  }
-
-  .collaboration-automation-suggestion footer button {
-    flex: 1 1 0;
-    justify-content: center;
   }
 }

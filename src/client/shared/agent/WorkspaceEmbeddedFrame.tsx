@@ -1,4 +1,4 @@
-import { Alert, Spin } from 'antd';
+import { Alert, Spin } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { WORKSPACE_EMBEDDED_FRAME_POLICY, type ExperiencePresentationMode } from './experience';
 

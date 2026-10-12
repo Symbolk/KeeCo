@@ -3,6 +3,7 @@ import type { ToolCapability } from '@keeco/agent-runtime';
 import { createHash } from 'node:crypto';
 import { cordisDisplayDocument, type CordisPluginDocument } from './cordis-plugin-catalog.js';
 import { OFFICE_PACKAGE_KEY } from './first-party-office-package.js';
+import { onlinePluginConfigurationKey } from './plugin-online-configuration.js';
 
 export type CordisCatalogReader = (actor: {
   tenantId: string;
@@ -60,7 +61,8 @@ export function withSessionExecutions(
               .update(
                 JSON.stringify({
                   release: document.release?.releaseDigest,
-                  module: document.sessionModule,
+                  // Form help is presentation metadata, not an executable binding.
+                  module: Object.fromEntries(Object.entries(document.sessionModule).filter(([key]) => key !== 'configSchema')),
                   tools: tools.map(({ capability }) => ({
                     id: capability.id,
                     version: capability.version,
@@ -134,6 +136,8 @@ export function cordisSessionItems(
     return {
       id: execution?.pluginKey ?? cordisIdentity(document),
       cordisIdentity: cordisIdentity(document),
+      cordisDocument: cordisDisplayDocument(document),
+      ...(document.documentationFiles ? { documentationFiles: document.documentationFiles } : {}),
       selection,
       composition: document.sessionModule ? {
         entryId: document.sessionModule.entryId,
@@ -141,6 +145,8 @@ export function cordisSessionItems(
         inject: document.sessionModule.inject,
         provide: document.sessionModule.provide,
         configurable: document.sessionModule.configurable,
+        ...(document.sessionModule.configSchema
+          ? { configSchema: document.sessionModule.configSchema } : {}),
         config: document.sessionModule.config
       } : undefined,
       installationHandle: document.native?.installationId ?? execution?.installationHandle,
@@ -260,11 +266,13 @@ export function cordisSealedItems<
 export function cordisInstalledPackage(document: CordisPluginDocument, tenantId: string) {
   const handle = cordisIdentity(document);
   return {
+    ...(onlinePluginConfigurationKey(document) ? { onlineConfigurationKey: onlinePluginConfigurationKey(document) } : {}),
     installationHandle: document.native?.installationId ?? handle,
     operationHandle: '',
     managedBy: document.native ? 'cordis-native' : 'composition',
     ...(document.native ? { native: document.native } : {}),
     cordisDocument: cordisDisplayDocument(document),
+    ...(document.documentationFiles ? { documentationFiles: document.documentationFiles } : {}),
     scope: { kind: 'tenant', tenantHandle: tenantId },
     installationState: document.context.installation,
     pluginKey: document.product.packageKey,

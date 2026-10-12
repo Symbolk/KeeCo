@@ -1,4 +1,4 @@
-import { useCommunityModelHub } from '@tlaic/shared/hooks/useCommunityModelHub';
+import { useCommunityModelHub } from '@keeco/shared/hooks/useCommunityModelHub';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -12,11 +12,11 @@ import {
   Select,
   Steps,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Check, Globe, Plus, Sparkles } from 'lucide-react';
 import { resolveModelProviderLogo } from '../../shared/brandLogos';
-import { selfMaasProvidersApi } from '@tlaic/shared/api';
-import { createClientCorrelationToken } from '@tlaic/shared/api/idempotency';
+import { selfMaasProvidersApi } from '@keeco/shared/api';
+import { createClientCorrelationToken } from '@keeco/shared/api/idempotency';
 import {
   saveModelSetup,
   SetupConnectionError,

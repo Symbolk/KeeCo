@@ -1,7 +1,7 @@
 import { App as AntApp } from 'antd';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { CollaborationRunView, ExecutionPluginCatalogItemView } from '@tlaic/shared/api';
+import type { CollaborationRunView, ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import { CollaborationPluginWorkspace } from './collaborationPluginWorkspace';
 
 const catalogItems: ExecutionPluginCatalogItemView[] = [
@@ -39,7 +39,7 @@ const catalogItems: ExecutionPluginCatalogItemView[] = [
   }
 ];
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useSessionPluginCatalog: () => ({
     data: { items: catalogItems },
     isLoading: false,

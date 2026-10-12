@@ -1,10 +1,10 @@
 import { ProCard, ProDescriptions } from '@ant-design/pro-components';
 import type { ProCardProps, ProDescriptionsProps } from '@ant-design/pro-components';
-import { Grid, Space } from 'antd';
+import { Grid, Space } from '@keeco/components/basic';
 import { Children, Fragment, isValidElement } from 'react';
 import type { ReactNode } from 'react';
-import type { ApiError } from '@tlaic/shared/api';
-import { QueryState } from '@tlaic/shared/ui';
+import type { ApiError } from '@keeco/shared/api';
+import { QueryState } from '@keeco/components/basic';
 import './DataProDetail.css';
 
 export type DataProDetailProps<T> = {

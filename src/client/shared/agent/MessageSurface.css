@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/MessageSurface.css';
 /* Shared reading scale for collaboration and embedded agent conversations.
    Editor panels keep their own compact controls. */
 :is(.collaboration-experience-active, .agent-chat-page)[class] {
@@ -22,23 +23,6 @@
     .agent-suggestion-chip
   ) {
   font-size: var(--message-body-size);
-}
-
-:is(.collaboration-experience-active, .agent-chat-page)[class]
-  :is(
-    .agent-input-request-card,
-    .ask-human-help-card,
-    .ask-human-help-collected,
-    .agent-approval-card,
-    .work-component,
-    .message-file-card,
-    .message-file-group,
-    .collaboration-event-wait,
-    .collaboration-wait-trace,
-    .collaboration-execution-feedback
-  )
-  :is(h3, h4, p, label, strong, small, span, input, textarea, select, button, table, dl, summary) {
-  font-size: inherit;
 }
 
 :is(.collaboration-experience-active, .agent-chat-page)[class]

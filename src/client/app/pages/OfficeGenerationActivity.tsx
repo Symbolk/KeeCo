@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { useOfficePreview } from '@tlaic/shared/agent';
-import { invokeOffice } from '@tlaic/shared/api/office';
-import { OfficeGenerationProgress } from '@tlaic/shared/agent/OfficeGenerationProgress';
+import { useOfficePreview } from '@keeco/shared/agent';
+import { invokeOffice } from '@keeco/shared/api/office';
+import { OfficeGenerationProgress } from '@keeco/shared/agent/OfficeGenerationProgress';
 import {
   officeGenerationReceipt,
   officeGenerationReference,
   officeLatestGenerationPage
-} from '@tlaic/shared/agent/officeGeneration';
+} from '@keeco/shared/agent/officeGeneration';
 
 export function OfficeGenerationActivity({
   output,

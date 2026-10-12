@@ -12,7 +12,7 @@ const { settings, save } = vi.hoisted(() => ({
   save: vi.fn().mockResolvedValue({})
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAsrSettings: () => ({ data: settings, isLoading: false, error: null }),
   useUpdateAsrSettings: () => ({ mutateAsync: save, isPending: false })
 }));

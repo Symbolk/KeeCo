@@ -1,0 +1,19 @@
+/* Component-owned appearance for the app/session/SessionOptimizationCards.css host. Page CSS contains layout only. */
+
+.sess-optimization label > input,
+.sess-optimization label > textarea {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--sess-border);
+  border-radius: 8px;
+  background: var(--sess-surface);
+  color: var(--sess-text);
+  font: inherit;
+  font-size: 13px;
+  padding: 8px 10px;
+  min-width: 0;
+  min-height: 36px;
+}
+.sess-optimization textarea {
+  resize: vertical;
+}

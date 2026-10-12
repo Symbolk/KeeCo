@@ -1,10 +1,8 @@
+@import '@keeco/components/advanced/styles/presets/admin/styles/responsive-overrides.css';
+
 @container admin-content (max-width: 1320px) {
   .admin-console-topbar {
     grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .admin-console-search.ant-select {
-    width: min(40vw, 360px);
   }
 
   .admin-ui-kpi-grid,
@@ -38,15 +36,6 @@
 }
 
 @container admin-content (max-width: 980px) {
-  .admin-console-mobile-nav.ant-btn {
-    display: inline-grid;
-    flex: 0 0 auto;
-  }
-
-  .admin-console-return-link.ant-btn {
-    display: inline-flex;
-  }
-
   .admin-console-topbar {
     grid-template-columns: minmax(0, 1fr) auto;
     height: auto;
@@ -58,21 +47,8 @@
     gap: 10px;
   }
 
-  .admin-console-search.ant-select {
-    width: 100%;
-    flex-basis: 100%;
-  }
-
   .admin-console-topbar-actions {
     align-self: start;
-  }
-
-  .admin-console-docs-button.ant-btn {
-    min-height: 40px;
-  }
-
-  .admin-console-docs-button.ant-btn::after {
-    bottom: 0;
   }
 
   .admin-console-content.app-content-scroll {
@@ -93,10 +69,6 @@
 
   .admin-console-shell .admin-console-content .admin-ui-page-heading {
     display: grid;
-  }
-
-  .agent-section-head .ant-input-search {
-    width: 100%;
   }
 
   .agent-center-side-stack {
@@ -168,17 +140,7 @@
     grid-template-columns: 44px minmax(0, 1fr);
   }
 
-  .tenant-agent-runtime-copy .ant-btn {
-    grid-column: 1 / -1;
-    width: 100%;
-  }
-
   .tenant-watermark-row {
     grid-template-columns: 28px minmax(0, 1fr) 54px;
-  }
-
-  .tenant-watermark-row .ant-progress,
-  .tenant-watermark-row span {
-    grid-column: 2 / -1;
   }
 }

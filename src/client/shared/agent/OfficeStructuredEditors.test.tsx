@@ -1,3 +1,4 @@
+import { selectOption, selectedOption } from '../test/selectOption';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -425,14 +426,14 @@ it('fits Word to its available width and keeps manual zoom and drafts stable acr
     pages.style.paddingRight = '16px';
     act(() => resize());
     const zoom = screen.getByRole('combobox', { name: '文档缩放' }) as HTMLSelectElement;
-    expect(zoom.value).toBe('fit');
+    expect(selectedOption(zoom)).toBe('适应宽度');
     expect(pages.style.getPropertyValue('--office-document-zoom')).toBe('0.5');
     fireEvent.click(screen.getByRole('checkbox', { name: '自动保存' }));
     fireEvent.focus(editor);
     editor.textContent = '尚未保存的正文';
     fireEvent.input(editor);
-    fireEvent.change(zoom, { target: { value: '125' } });
-    expect(zoom.value).toBe('125');
+    await selectOption(zoom, '125%');
+    expect(selectedOption(zoom)).toBe('125%');
     expect(pages.style.getPropertyValue('--office-document-zoom')).toBe('');
     expect(
       rendered.container
@@ -441,9 +442,9 @@ it('fits Word to its available width and keeps manual zoom and drafts stable acr
     ).toBe('1.25');
     width = 830;
     act(() => resize());
-    expect(zoom.value).toBe('125');
+    expect(selectedOption(zoom)).toBe('125%');
     expect(editor.textContent).toBe('尚未保存的正文');
-    fireEvent.change(zoom, { target: { value: 'fit' } });
+    await selectOption(zoom, '适应宽度');
     expect(pages.style.getPropertyValue('--office-document-zoom')).toBe('1');
     width = 0;
     act(() => resize());
@@ -468,9 +469,7 @@ it('starts another Word document in fit mode while preserving manual zoom throug
     <OfficeDocumentEditor documentId="word" name="发布说明.docx" onClose={() => {}} />
   );
   await screen.findByRole('textbox', { name: '编辑第 1 段' });
-  fireEvent.change(screen.getByRole('combobox', { name: '文档缩放' }), {
-    target: { value: '125' }
-  });
+  await selectOption(screen.getByRole('combobox', { name: '文档缩放' }), '125%');
   view = { ...view, version: 2, digest: 'word-2' };
   fireEvent.click(screen.getByRole('button', { name: '刷新文档' }));
   await waitFor(() =>
@@ -478,9 +477,7 @@ it('starts another Word document in fit mode while preserving manual zoom throug
       'v2'
     )
   );
-  expect((screen.getByRole('combobox', { name: '文档缩放' }) as HTMLSelectElement).value).toBe(
-    '125'
-  );
+  expect(selectedOption(screen.getByRole('combobox', { name: '文档缩放' }))).toBe('125%');
   view = {
     ...view,
     documentId: 'another-word',
@@ -495,9 +492,7 @@ it('starts another Word document in fit mode while preserving manual zoom throug
     <OfficeDocumentEditor documentId="another-word" name="另一份.docx" onClose={() => {}} />
   );
   await screen.findByRole('textbox', { name: '编辑第 1 段' });
-  expect((screen.getByRole('combobox', { name: '文档缩放' }) as HTMLSelectElement).value).toBe(
-    'fit'
-  );
+  expect(selectedOption(screen.getByRole('combobox', { name: '文档缩放' }))).toBe('适应宽度');
 });
 
 it('compares saved versions without replacing the editable document and returns focus on close', async () => {
@@ -715,13 +710,9 @@ it('loads a distant cell with the same baseline and preserves drafts across wind
 it('merges paragraph format edits and keeps the same paragraph selected after saving', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
-  fireEvent.change(screen.getByRole('combobox', { name: '段落样式' }), {
-    target: { value: 'Heading1' }
-  });
+  await selectOption(screen.getByRole('combobox', { name: '段落样式' }), '标题 1');
   fireEvent.click(screen.getByRole('button', { name: '段落加粗' }));
-  fireEvent.change(screen.getByRole('combobox', { name: '段落对齐' }), {
-    target: { value: 'center' }
-  });
+  await selectOption(screen.getByRole('combobox', { name: '段落对齐' }), '居中');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
@@ -1110,15 +1101,9 @@ it('lets an Excel cell keep collaboration notes and highlight an AI proposal', a
 it('stages Word run fonts and paragraph spacing through the existing commands', async () => {
   render(<OfficeDocumentEditor documentId="word" name="原件.docx" onClose={() => {}} />);
   fireEvent.focus(await screen.findByRole('textbox', { name: '编辑第 1 段' }));
-  fireEvent.change(screen.getByRole('combobox', { name: '中文字体' }), {
-    target: { value: '宋体' }
-  });
-  fireEvent.change(screen.getByRole('combobox', { name: '段落行距' }), {
-    target: { value: '150' }
-  });
-  fireEvent.change(screen.getByRole('combobox', { name: '首行缩进' }), {
-    target: { value: '2' }
-  });
+  await selectOption(screen.getByRole('combobox', { name: '中文字体' }), '宋体');
+  await selectOption(screen.getByRole('combobox', { name: '段落行距' }), '行距 150 %');
+  await selectOption(screen.getByRole('combobox', { name: '首行缩进' }), '首行缩进 2 字');
   fireEvent.click(screen.getByRole('button', { name: '保存' }));
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(

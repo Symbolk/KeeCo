@@ -53,7 +53,7 @@ vi.mock('react-router-dom', async (original) => ({
   useLocation: () => mocks.location,
   useNavigate: () => mocks.navigate
 }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
 }));
 vi.mock('./sessionApi', () => ({
@@ -209,6 +209,8 @@ it('adds and removes pinned materials and surfaces revised sources honestly', as
     materials: [{ ...material, source: 'revised', currentVersion: 4 }]
   });
   fireEvent.click(screen.getByRole('button', { name: '移除' }));
+  expect(mocks.removeMaterial).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: /确\s*认/ }));
   await waitFor(() => expect(mocks.removeMaterial).toHaveBeenCalledWith(project.id, 'material-1'));
   await screen.findByText('markdown · 固定 v3 · 已有新版本');
   // Adding opens the real file workspace picker and pins the chosen document.
@@ -342,7 +344,7 @@ it('shows workspace branch, dirty count and last command, with diff and history 
   expect(mocks.workspace).toHaveBeenCalledWith('project-a');
 });
 it('reports an unconfigured workspace honestly instead of fake controls', async () => {
-  const { ApiError } = await import('@tlaic/shared/api');
+  const { ApiError } = await import('@keeco/shared/api');
   mocks.workspace.mockRejectedValue(new ApiError(503, '未配置项目执行工作区目录'));
   render(
     <MemoryRouter>

@@ -10,7 +10,8 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "documentation"
   ],
   "dependencies": {
     "@keeco/cordis": "0.1.0",

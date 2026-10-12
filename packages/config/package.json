@@ -13,6 +13,7 @@
     "dist"
   ],
   "dependencies": {
+    "@keeco/secrets": "0.1.0",
     "zod": "4.6.5",
     "yaml": "2.9.1"
   }

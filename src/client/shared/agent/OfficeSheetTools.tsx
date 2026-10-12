@@ -1,8 +1,9 @@
+import { Button as TextButton } from '@keeco/components/basic';
+import { ArrowDownAZ, ArrowUpAZ, Filter, Merge, Sigma, Snowflake, WrapText } from 'lucide-react';
 import { useState } from 'react';
-import { ArrowDownAZ, ArrowUpAZ, Filter, Merge, Snowflake, Sigma, WrapText } from 'lucide-react';
 import type { OfficeCommand, XlsxSheet } from '../api/office';
-import type { OfficeSession } from './useOfficeSession';
 import { sheetColumnName, sheetRange, sheetReferenceRange } from './officeSheetEditing';
+import type { OfficeSession } from './useOfficeSession';
 
 export function OfficeSheetTools({
   session,
@@ -63,34 +64,41 @@ export function OfficeSheetTools({
         </label>
         {reference && !selected ? <small>大范围可引用；单次区域编辑最多 5000 格</small> : null}
         <span className="office-ribbon-group" hidden={ribbon !== '开始'}>
-          <button
-            type="button"
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             disabled={locked || !selected}
             onClick={() => execute({ type: 'mergeCells' })}
+            type="text"
           >
             <Merge size={14} />
             合并
-          </button>
-          <button
-            type="button"
+          </TextButton>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             disabled={locked || !selected}
             onClick={() => execute({ type: 'unmergeCells' })}
+            type="text"
           >
             取消合并
-          </button>
-          <button
-            type="button"
+          </TextButton>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             aria-label="区域自动换行"
             disabled={locked || !selected || !commands.includes('setRangeStyle')}
             title="当前 Office 引擎暂不支持区域样式"
             onClick={() => execute({ type: 'setRangeStyle', style: { wrapText: true } })}
+            type="text"
           >
             <WrapText size={14} />
-          </button>
+          </TextButton>
         </span>
         <span className="office-ribbon-group" hidden={ribbon !== '数据'}>
-          <button
-            type="button"
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             disabled={locked}
             onClick={() =>
               void session.run('transact', {
@@ -104,43 +112,51 @@ export function OfficeSheetTools({
                 ]
               })
             }
+            type="text"
           >
             <Snowflake size={14} />
             {sheet.frozenRows ? '取消冻结' : '冻结首行'}
-          </button>
-          <button
-            type="button"
+          </TextButton>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             disabled={locked || !selected || !commands.includes('sortRange')}
             onClick={() => execute({ type: 'setAutoFilter', enabled: true })}
+            type="text"
           >
             <Filter size={14} />
             启用筛选
-          </button>
-          <button
-            type="button"
+          </TextButton>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             aria-label="按选区首列升序排序"
             title="保留首行表头，按选区首列排序"
             disabled={locked || !selected || !commands.includes('sortRange')}
             onClick={() =>
               execute({ type: 'sortRange', sortColumn: 1, header: true, descending: false })
             }
+            type="text"
           >
             <ArrowDownAZ size={14} />
-          </button>
-          <button
-            type="button"
+          </TextButton>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             aria-label="按选区首列降序排序"
             disabled={locked || !selected}
             onClick={() =>
               execute({ type: 'sortRange', sortColumn: 1, header: true, descending: true })
             }
+            type="text"
           >
             <ArrowUpAZ size={14} />
-          </button>
+          </TextButton>
         </span>
         <span className="office-ribbon-group" hidden={ribbon !== '公式'}>
-          <button
-            type="button"
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             disabled={locked || !selected}
             onClick={() => {
               if (!selected) return;
@@ -150,10 +166,11 @@ export function OfficeSheetTools({
                   : activeCell;
               onFormula(target, `=SUM(${selected.address})`);
             }}
+            type="text"
           >
             <Sigma size={14} />
             求和
-          </button>
+          </TextButton>
         </span>
         <details hidden={ribbon !== '开始'}>
           <summary>行列尺寸</summary>

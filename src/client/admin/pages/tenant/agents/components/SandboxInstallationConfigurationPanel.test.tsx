@@ -1,7 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { App } from 'antd';
-import type { InstallationConfiguration } from '@tlaic/shared/api';
+import type { InstallationConfiguration } from '@keeco/shared/api';
 
 const desired: InstallationConfiguration = {
   installationId: 'grant-1',
@@ -33,7 +33,7 @@ const hooks = vi.hoisted(() => ({
   refetch: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useInstallationConfiguration: () => ({
     data: desired,
     isLoading: false,

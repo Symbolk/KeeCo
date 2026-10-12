@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import type { MatterFactView } from '@tlaic/shared/api';
+import type { MatterFactView } from '@keeco/shared/api';
 import './matterFactPresentation.css';
 
 const validityLabels: Record<MatterFactView['validity'], string> = {

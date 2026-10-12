@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,10 +7,7 @@ import {
   removeUnavailablePlugins
 } from './PluginCombinationModal';
 
-const pluginCombinationStyles = readFileSync(
-  resolve(__dirname, 'CollaborationPluginModal.css'),
-  'utf8'
-);
+const pluginCombinationStyles = readStyles(resolve(__dirname, 'CollaborationPluginModal.css'));
 
 describe('plugin combination inheritance', () => {
   it('cleans all stale shared selections in one change and retains unrelated overrides', () => {

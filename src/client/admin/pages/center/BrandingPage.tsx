@@ -1,4 +1,13 @@
-import { App, Button, Form, Image, Popconfirm, Space, Tag, Typography } from 'antd';
+import {
+  App,
+  Button,
+  Form,
+  Image,
+  Popconfirm,
+  Space,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
 import {
   FooterToolbar,
   ProCard,
@@ -12,7 +21,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useBlocker, useSearchParams } from 'react-router-dom';
 import type { TFunction } from 'i18next';
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 import {
   brandingApi,
   profileToUpdateRequest,
@@ -21,8 +30,9 @@ import {
   type BrandingAssetSlot,
   type BrandingProfile,
   type UpdateBrandingProfileRequest
-} from '@tlaic/shared/branding';
-import { FormSection, ProPageContainer, QueryState } from '@tlaic/shared/ui';
+} from '@keeco/shared/branding';
+import { FormSection, QueryState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 import {
   BrandingAssetCropUpload,
   type BrandingAssetCropUploadProps,
@@ -457,15 +467,8 @@ function BrandAssetThumb({
           disabled={disabled}
           beforeUpload={onUpload}
         >
-          <Button
-            type="text"
-            icon={<UploadIcon size={16} />}
-            loading={busy}
-            disabled={disabled}
-          >
-            {customAsset
-              ? t('brandingPage.assetHoverUpdate')
-              : t('brandingPage.assetHoverUpload')}
+          <Button type="text" icon={<UploadIcon size={16} />} loading={busy} disabled={disabled}>
+            {customAsset ? t('brandingPage.assetHoverUpdate') : t('brandingPage.assetHoverUpload')}
           </Button>
         </BrandingAssetCropUpload>
       </div>

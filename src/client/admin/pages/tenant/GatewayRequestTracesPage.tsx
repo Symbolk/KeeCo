@@ -18,7 +18,7 @@ import {
   Timeline,
   Tooltip,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
@@ -46,7 +46,7 @@ import {
   type GatewayRequestTraceTrendPoint,
   type GatewayRouteDecision,
   type GatewayRoutingAttempt
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   CACHE_TOKEN_SERIES,
   buildTraceHighlightGraph,
@@ -58,25 +58,25 @@ import {
   protocolRouteStrategyLabel,
   protocolRouteSummary,
   resolveCacheTokenBuckets
-} from '@tlaic/shared/domain';
+} from '@keeco/shared/domain';
 import {
   useGatewayLLMContext,
   useGatewayRequestTraceStatistics,
   useGatewayRequestTraces
-} from '@tlaic/shared/hooks';
-import { resolveThemeStyleRoot } from '@tlaic/shared/theme';
+} from '@keeco/shared/hooks';
+import { resolveThemeStyleRoot } from '@keeco/shared/theme';
+import { useThemeRevision } from '@keeco/components/basic';
 import {
   ProtocolRouteGraphView,
-  useThemeRevision,
   type ProtocolRouteEdgeVerifyView
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
+import { ProPageContainer } from '@keeco/components/advanced';
 import {
   DataProDescriptions,
   DataProDetailHeader,
   DataProSection
 } from '../../components/DataProDetail';
-import { DataProTable } from '@tlaic/shared/ui';
+import { DataProTable } from '@keeco/components/advanced';
 import { useRemoteTableState, type RemoteTableState } from '../../components/DataTable';
 import { modelDetailPath } from './modelDetailNavigation';
 import {

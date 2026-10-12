@@ -36,7 +36,7 @@ import {
   type TimelineEntry,
   type TurnEntry
 } from './timelinePresentation';
-import SurfaceRenderer from './SurfaceRenderer';
+import SurfaceRenderer from '../genui/SurfaceRenderer';
 import SkillUpgradeItem from './SkillUpgradeItem';
 import ReplyFeedback from './ReplyFeedback';
 import SessionMessageText from './SessionMessageText';

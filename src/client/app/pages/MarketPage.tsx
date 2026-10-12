@@ -1,5 +1,6 @@
+import GenuiCatalogPage from './GenuiCatalogPage';
 import { MarketDetailBack, marketDetailOrigin } from './MarketDetailBack';
-import { Button, Card, Col, Flex, Row, Skeleton, Spin } from 'antd';
+import { Button, Card, Col, Flex, Row, Skeleton, Spin } from '@keeco/components/basic';
 import {
   BadgeCheck,
   Bot,
@@ -16,22 +17,20 @@ import {
 } from 'lucide-react';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { type AgentCatalogView, type Workflow } from '@tlaic/shared/api';
-import { workflowNodeKindTitle } from '@tlaic/shared/agent';
-import { EnterpriseCatalogSurface } from '@tlaic/shared/pluginMarket';
-import { WorkflowCreateModal } from '@tlaic/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
-import { hasPermission, useAuth } from '@tlaic/shared/auth';
-import { formatFullDateTime, resolveAgentEffectiveProfile } from '@tlaic/shared/domain';
-import { useAgentCatalog, useSelfWorkflows } from '@tlaic/shared/hooks';
+import { type AgentCatalogView, type Workflow } from '@keeco/shared/api';
+import { workflowNodeKindTitle } from '@keeco/shared/agent';
+import { EnterpriseCatalogSurface } from '@keeco/shared/pluginMarket';
+import { WorkflowCreateModal } from '@keeco/shared/authoring/agentWorkflow/components/WorkflowCreateModal';
+import { hasPermission, useAuth } from '@keeco/shared/auth';
+import { formatFullDateTime, resolveAgentEffectiveProfile } from '@keeco/shared/domain';
+import { useAgentCatalog, useSelfWorkflows } from '@keeco/shared/hooks';
+import { CatalogBrowseControls, CatalogViewControls, QueryState } from '@keeco/components/basic';
 import {
   CreateActionsDropdown,
-  CatalogBrowseControls,
-  CatalogViewControls,
   CatalogItem,
   OpenSkillImportDrawer,
-  QueryState,
   type CreateAction
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import { useTranslation } from 'react-i18next';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import {
@@ -41,7 +40,7 @@ import {
   marketWorkflowEditorHref,
   marketplaceTabFromPath
 } from './marketRoutes';
-import type { CatalogBrowseOption } from '@tlaic/shared/ui';
+import type { CatalogBrowseOption } from '@keeco/components/basic';
 import MaasPage from './MaasPage';
 import SkillsHubPage from './SkillsHubPage';
 import { MarketPanel, marketPanelHref } from '../workspace/WorkspaceAppPanels';
@@ -165,7 +164,9 @@ function MarketPageContent() {
           <CreateActionsDropdown actions={createActions} buttonClassName="market-create-button" />
         }
       >
-        {activeTab === 'models' ? (
+        {activeTab === 'genui' ? (
+          <GenuiCatalogPage />
+        ) : activeTab === 'models' ? (
           <MaasPage embedded />
         ) : activeTab === 'plugins' ? (
           <PluginLibraryPanel />

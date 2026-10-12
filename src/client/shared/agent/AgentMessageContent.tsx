@@ -17,7 +17,7 @@ import {
   Minimize2,
   Workflow
 } from 'lucide-react';
-import { Modal } from 'antd';
+import { Modal } from '@keeco/components/basic';
 import {
   messageAppearance,
   previewChrome,

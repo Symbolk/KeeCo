@@ -1,0 +1,146 @@
+/* Component-owned appearance for the app/pages/collaborationArtifactWorkspace.css host. Page CSS contains layout only. */
+.agent-home-artifact-explorer.agent-home-artifact-workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+.agent-home-artifact-workspace.is-empty {
+  align-items: stretch;
+}
+
+.artifact-table-empty .ant-empty-description span {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+}
+
+.artifact-empty-compose,
+.artifact-create-hint button,
+.artifact-discussion button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  color: var(--app-heading);
+  font-size: 13px;
+  cursor: pointer;
+  background: var(--app-surface-soft);
+  border: 0;
+  border-radius: 8px;
+  transition:
+    background 0.16s ease,
+    color 0.16s ease;
+}
+
+.artifact-empty-compose:hover,
+.artifact-create-hint button:hover,
+.artifact-discussion button:hover {
+  background: var(--app-border);
+}
+
+.artifact-detail-tabs button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 0 10px;
+  color: var(--app-muted);
+  font-size: 13px;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+}
+
+.artifact-detail-tabs button.is-active {
+  color: var(--app-heading);
+  font-weight: 600;
+  border-bottom-color: var(--app-primary);
+}
+
+.artifact-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  color: var(--app-heading);
+  font-size: 13px;
+  cursor: pointer;
+  background: var(--app-surface-soft);
+  border: 0;
+  border-radius: 8px;
+  transition: background 0.16s ease;
+}
+
+.artifact-actions button:hover {
+  background: var(--app-border);
+}
+
+@container app-content (max-width: 800px) {
+  .agent-home-artifact-workspace,
+  .artifact-board {
+    height: auto;
+    min-height: 0;
+  }
+}
+select.artifact-sort-label {
+  height: 32px;
+  padding: 0 8px;
+  color: var(--app-muted);
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-soft);
+  border-radius: 8px;
+}
+.artifact-working-card .ant-avatar {
+  display: inline-flex;
+}
+.artifact-card-contributors .ant-avatar {
+  width: 20px;
+  height: 20px;
+  line-height: 20px;
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+}
+.artifact-pagination button {
+  padding: 5px 10px;
+  min-height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text);
+  cursor: pointer;
+}
+.artifact-pagination button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.artifact-group-pagination button {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text);
+  cursor: pointer;
+}
+.artifact-group-pagination button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.artifact-pagination button:not(:disabled):hover,
+.artifact-group-pagination button:not(:disabled):hover {
+  background: var(--app-surface-soft);
+}
+
+.artifact-pagination button:focus-visible,
+.artifact-group-pagination button:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 2px;
+}

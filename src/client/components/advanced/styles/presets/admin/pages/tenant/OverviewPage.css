@@ -1,0 +1,27 @@
+/* Component-owned appearance for the admin/pages/tenant/OverviewPage.css host. Page CSS contains layout only. */
+
+.tenant-command-actions .ant-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 8px;
+}
+
+.tenant-dashboard-page .tenant-risk-card .center-risk-list button {
+  align-items: start;
+}
+
+.tenant-resource-card .ant-card-body {
+  display: grid;
+  gap: 14px;
+}
+
+.tenant-governance-card > .ant-card-body {
+  padding: 14px 16px;
+}
+
+.tenant-governance-copy .ant-tag {
+  width: fit-content;
+  max-width: 100%;
+  margin-inline-end: 0;
+}

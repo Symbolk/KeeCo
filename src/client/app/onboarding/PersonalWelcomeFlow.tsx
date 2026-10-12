@@ -1,5 +1,5 @@
 import { useState, type CSSProperties } from 'react';
-import { Alert, Button, Modal, theme } from 'antd';
+import { Alert, Button, Modal, theme } from '@keeco/components/basic';
 import { ArrowRight, CheckCircle2, LockKeyhole } from 'lucide-react';
 import logo from '../../shared/assets/logo-mark.png';
 import { ModelSetupWizard } from './ModelConnectionForm';

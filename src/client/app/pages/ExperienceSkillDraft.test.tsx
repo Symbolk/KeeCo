@@ -1,14 +1,14 @@
 import { webcrypto } from 'node:crypto';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { conversionApi, type ExperienceSnapshot, type ConversionJob } from '@tlaic/shared/api';
+import { conversionApi, type ExperienceSnapshot, type ConversionJob } from '@keeco/shared/api';
 import { ExperienceSkillDraft } from './ExperienceSkillDraft';
 
 const actor = vi.hoisted(() => ({ tenantId: 'tenant-a', id: 'user-a' }));
-vi.mock('@tlaic/shared/auth', () => ({ useCurrentUser: () => actor }));
+vi.mock('@keeco/shared/auth', () => ({ useCurrentUser: () => actor }));
 
-vi.mock('@tlaic/shared/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tlaic/shared/api')>()),
+vi.mock('@keeco/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/api')>()),
   conversionApi: {
     previewExperience: vi.fn(),
     createJob: vi.fn(),

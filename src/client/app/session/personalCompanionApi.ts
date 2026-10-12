@@ -1,4 +1,4 @@
-import { apiCommand, apiGet } from '@tlaic/shared/api';
+import { apiCommand, apiGet } from '@keeco/shared/api';
 export interface PersonalCompanion {
   sessionId: string;
 }

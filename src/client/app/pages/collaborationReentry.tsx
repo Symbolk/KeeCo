@@ -1,5 +1,5 @@
 import { CheckCheck, ChevronRight, History } from 'lucide-react';
-import type { MatterReentrySectionView } from '@tlaic/shared/api';
+import type { MatterReentrySectionView } from '@keeco/shared/api';
 import { MatterFactDetails, MatterFactStatus } from './matterFactPresentation';
 import './collaborationReentry.css';
 

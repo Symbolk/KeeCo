@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useLocation, useMatches, useSearchParams } from 'react-router-dom';
-import { useAuth } from '@tlaic/shared/auth';
-import { selfModelsApi } from '@tlaic/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { selfModelsApi } from '@keeco/shared/api';
 import { setupStorageKey } from './modelSetup';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 export { ModelSetupWizard } from './ModelConnectionForm';

@@ -231,6 +231,7 @@ export type SessionStreamEnvelope =
 // ---- Surfaces (GenUI, contracts sessionSurfaceSchema) ------------------------------
 
 export type SurfaceComponent =
+  | { component: 'web_search'; engine: 'baidu'; query: string }
   | { component: 'a2ui'; jsonl: string }
   | { component: 'text'; text: string }
   | { component: 'table'; columns: string[]; rows: unknown[][] }

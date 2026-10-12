@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationRunInvocationTrace.css';
+
 .agent-invocation-trace,
 .collaboration-process-stream {
   min-width: 0;
@@ -224,11 +226,6 @@
 
 .collaboration-call-file.is-static {
   text-decoration: none;
-}
-
-button.collaboration-call-file,
-a.collaboration-call-file {
-  cursor: pointer;
 }
 
 .collaboration-call-file:focus-visible {

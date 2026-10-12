@@ -1,19 +1,6 @@
-import { useSystemAppearance } from '../shared/systemAppearance/useSystemAppearance';
-import {
-  createSystemAppearanceTheme,
-  mergeSystemComponents
-} from '../shared/systemAppearance/tokens';
-import { App as AntApp, ConfigProvider, Empty, theme as antdTheme } from 'antd';
 import { ProConfigProvider } from '@ant-design/pro-components';
-import enUS from 'antd/locale/en_US';
-import jaJP from 'antd/locale/ja_JP';
-import koKR from 'antd/locale/ko_KR';
-import zhCN from 'antd/locale/zh_CN';
-import zhTW from 'antd/locale/zh_TW';
-import { Suspense, useEffect, useMemo, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import { Outlet } from 'react-router-dom';
-import { languageOptions, type LanguageCode } from '@tlaic/shared/domain/i18n';
+import { AuthChallengeProvider } from '@keeco/shared/auth/core';
+import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import {
   applyThemeToDocument,
   coerceThemePackageId,
@@ -27,8 +14,8 @@ import {
   normalizeAppearanceFontSizeLevel,
   normalizeCustomThemeColor,
   normalizeThemeSelectionId,
-  resolveAppearanceFontStack,
   resolveAppearanceFontSizePx,
+  resolveAppearanceFontStack,
   resolveThemeMode,
   themeClass,
   type AppearanceFontId,
@@ -36,12 +23,30 @@ import {
   type ThemeCssVars,
   type ThemeMode,
   type ThemeSelectionId
-} from '@tlaic/shared/theme';
-import { AuthChallengeProvider } from '@tlaic/shared/auth/core';
-import { BrandLoading } from '@tlaic/shared/ui';
+} from '@keeco/shared/theme';
+import { BrandLoading } from '@keeco/components/basic';
+import {
+  App as AntApp,
+  ComponentsProvider as ConfigProvider,
+  Empty,
+  theme as antdTheme
+} from '@keeco/components/basic';
+import enUS from 'antd/locale/en_US';
+import jaJP from 'antd/locale/ja_JP';
+import koKR from 'antd/locale/ko_KR';
+import zhCN from 'antd/locale/zh_CN';
+import zhTW from 'antd/locale/zh_TW';
+import { Suspense, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Outlet } from 'react-router-dom';
+import {
+  createSystemAppearanceTheme,
+  mergeSystemComponents
+} from '../shared/systemAppearance/tokens';
+import { useSystemAppearance } from '../shared/systemAppearance/useSystemAppearance';
+import ModelSetupGuide from './onboarding/ModelSetupGuide';
 import { createAppChromeStyle, resolveAppThemePalette } from './siteConfig';
 import { AppSitePreferencesContext } from './sitePreferences';
-import ModelSetupGuide from './onboarding/ModelSetupGuide';
 
 const THEME_STORAGE_KEY = 'tlaic.app.themeMode';
 const THEME_PACKAGE_STORAGE_KEY = 'tlaic.app.themePackageId';
@@ -293,7 +298,7 @@ export default function AppRoot() {
             },
             Select: {
               activeBorderColor: themePalette.primary,
-              activeOutlineColor: focusShadow,
+              activeOutlineColor: `color-mix(in srgb, ${themePalette.primary} ${isDarkTheme ? 18 : 10}%, transparent)`,
               hoverBorderColor: themePalette.primary
             },
             Table: {

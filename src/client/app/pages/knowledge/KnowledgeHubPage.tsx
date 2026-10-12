@@ -1,18 +1,19 @@
-import { App as AntdApp, Button, Input } from 'antd';
-import { Plus, Search, Trash2 } from 'lucide-react';
-import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import type { KnowledgeBase } from '@tlaic/shared/api';
-import { useCan } from '@tlaic/shared/auth';
+import type { KnowledgeBase } from '@keeco/shared/api';
+import { useCan } from '@keeco/shared/auth';
 import {
   useCreateKnowledgeBase,
   useDeleteKnowledgeBase,
   useKnowledgeBase,
   useKnowledgeBases
-} from '@tlaic/shared/hooks';
-import { QueryState } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { App as AntdApp, Button } from '@keeco/components/basic';
+import { Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { GuestAccessEmpty, useSignedIn } from '../../guestAccess';
-import { ResourceExplorer, ExplorerLayoutSwitch } from '../../workspace/ResourceExplorer';
+import { ExplorerLayoutSwitch, ResourceExplorer } from '../../workspace/ResourceExplorer';
 import { KnowledgeEntries, knowledgeSections } from '../../workspace/ResourcePanels';
 import { KnowledgeBaseDetail } from './KnowledgeBaseDetail';
 import { KnowledgeBaseFormModal, type KnowledgeBaseFormValues } from './KnowledgeBaseFormModal';
@@ -163,14 +164,14 @@ export default function KnowledgeHubPage() {
         )
       ) : (
         <>
-          <Input
+          <UnifiedSearchInput
             className="resource-search"
-            prefix={<Search size={15} />}
+
             aria-label="搜索知识库"
             placeholder="搜索知识库"
             allowClear
             value={keyword}
-            onChange={(event) => setKeyword(event.target.value)}
+            onChange={(value) => setKeyword(value)}
           />
           <QueryState
             isLoading={signedIn && knowledgeQuery.isLoading}

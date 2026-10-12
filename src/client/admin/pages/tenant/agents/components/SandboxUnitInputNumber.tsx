@@ -1,4 +1,4 @@
-import { Input, InputNumber, Space, type InputNumberProps } from 'antd';
+import { Input, InputNumber, Space, type InputNumberProps } from '@keeco/components/basic';
 
 export interface SandboxUnitInputNumberProps extends InputNumberProps {
   unit: string;

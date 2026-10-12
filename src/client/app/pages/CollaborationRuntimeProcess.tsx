@@ -1,5 +1,5 @@
 import { ChevronRight, Cpu, Plug } from 'lucide-react';
-import type { CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunView } from '@keeco/shared/api';
 import { CollaborationActivityProgress } from './CollaborationActivityProgress';
 import { CollaborationProcessStatus } from './CollaborationRunInvocationTrace';
 import { presentCollaborationRunActivity } from './collaborationRunActivityItems';

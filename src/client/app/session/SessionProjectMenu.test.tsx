@@ -16,10 +16,10 @@ vi.mock('./projectApi', () => ({
   announceProjectsChanged: api.changed
 }));
 vi.mock('./sessionApi', () => ({ getSessionDetail: api.detail, renameSession: api.rename }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
 }));
-vi.mock('@tlaic/shared/api', () => ({ createClientIdempotencyKey: () => 'request-key' }));
+vi.mock('@keeco/shared/api', () => ({ createClientIdempotencyKey: () => 'request-key' }));
 beforeEach(() => {
   api.list.mockResolvedValue({
     available: true,

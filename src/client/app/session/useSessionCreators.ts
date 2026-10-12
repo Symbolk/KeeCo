@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionCreationView, SessionCreatorCommand } from '@keeco/contracts';
-import { apiGet, apiCommand } from '@tlaic/shared/api';
+import { apiGet, apiCommand } from '@keeco/shared/api';
 
 export function useSessionCreators(input: {
   identity: string | null;

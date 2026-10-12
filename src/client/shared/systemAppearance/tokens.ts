@@ -1,4 +1,4 @@
-import type { ThemeConfig } from 'antd';
+import type { ThemeConfig } from '@keeco/components/basic';
 import type { OsStyle } from './preferences';
 
 export interface SystemAppearanceTokens {

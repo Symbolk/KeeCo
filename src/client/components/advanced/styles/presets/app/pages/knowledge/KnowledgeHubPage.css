@@ -1,0 +1,61 @@
+/* Component-owned appearance for the app/pages/knowledge/KnowledgeHubPage.css host. Page CSS contains layout only. */
+
+.knowledge-detail .ant-tabs-content-holder {
+  padding-top: 4px;
+}
+
+.knowledge-detail .knowledge-retrieval-composer .ant-input-affix-wrapper {
+  min-height: 44px;
+  padding-inline: 12px;
+  background: var(--app-surface-soft, #f8fafc);
+  border: 0;
+  border-radius: 10px;
+  box-shadow: none;
+}
+
+.knowledge-detail .knowledge-retrieval-composer .ant-input-affix-wrapper:hover,
+.knowledge-detail .knowledge-retrieval-composer .ant-input-affix-wrapper:focus,
+.knowledge-detail .knowledge-retrieval-composer .ant-input-affix-wrapper-focused {
+  background: var(--app-surface-soft, #f8fafc);
+  border: 0;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-primary, #7c3aed) 12%, transparent);
+}
+
+.knowledge-retrieval-composer .ant-input {
+  background: transparent;
+}
+
+.knowledge-retrieval-topk .ant-input-number {
+  width: 72px;
+}
+
+.knowledge-settings-card-head > .ant-btn,
+.knowledge-settings-card-head > .ant-tag {
+  flex: 0 0 auto;
+  align-self: flex-start;
+}
+
+.knowledge-detail .ant-table .ant-btn-variant-text,
+.knowledge-detail .ant-table .ant-btn-text {
+  border: 0;
+  box-shadow: none;
+  background: transparent;
+}
+
+.knowledge-detail .ant-table .ant-btn-color-primary {
+  color: var(--app-primary);
+}
+
+.knowledge-detail .ant-table .ant-btn-color-dangerous {
+  color: var(--app-danger, var(--tlaic-color-danger, #dc2626));
+}
+
+.knowledge-detail .ant-table .ant-btn-color-primary:hover {
+  color: var(--app-primary) !important;
+  background: var(--app-primary-soft) !important;
+}
+
+.knowledge-detail .ant-table .ant-btn-color-dangerous:hover {
+  color: var(--app-danger, var(--tlaic-color-danger, #dc2626)) !important;
+  background: color-mix(in srgb, var(--app-danger, #dc2626) 10%, transparent) !important;
+}

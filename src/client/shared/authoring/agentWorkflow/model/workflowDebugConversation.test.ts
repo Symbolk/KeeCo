@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ValueSchema } from '@tlaic/shared/agent-lifecycle';
+import type { ValueSchema } from '@keeco/shared/agent-lifecycle';
 import {
   buildWorkflowDebugConversationPayload,
   resolveWorkflowDebugConversationContract,

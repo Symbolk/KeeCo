@@ -1,14 +1,15 @@
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { CopyOutlined } from '@ant-design/icons';
-import { App, Button } from 'antd';
+import { App, Button } from '@keeco/components/basic';
 import { useQuery } from '@tanstack/react-query';
-import { offerDetailToDisplay } from '@tlaic/shared/pluginMarket';
-import type { PluginDisplayDocument } from '@tlaic/shared/pluginMarket';
+import { offerDetailToDisplay } from '@keeco/shared/pluginMarket';
+import type { PluginDisplayDocument } from '@keeco/shared/pluginMarket';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '@tlaic/shared/auth';
-import { queryKeys, usePluginMarketOffer, usePluginMarketOffers } from '@tlaic/shared/hooks';
-import { QueryState, ProPageContainer } from '@tlaic/shared/ui';
+import { useAuth } from '@keeco/shared/auth';
+import { queryKeys, usePluginMarketOffer, usePluginMarketOffers } from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { useTranslation } from 'react-i18next';
 import type {
   ExactOfferRef,
@@ -17,8 +18,8 @@ import type {
   PluginInstallAcceptance,
   PluginInstallPlan,
   PluginOfferDetail
-} from '@tlaic/shared/api';
-import { createClientIdempotencyKey, pluginMarketApi } from '@tlaic/shared/api';
+} from '@keeco/shared/api';
+import { createClientIdempotencyKey, pluginMarketApi } from '@keeco/shared/api';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import { marketPathForTab, marketPluginHref } from './marketRoutes';
 import { CollaborationThemeProvider } from './CollaborationThemeProvider';
@@ -484,6 +485,7 @@ function PluginActions({ detail }: { detail: PluginOfferDetail }) {
   return (
     <div className="market-plugin-hero-actions">
       <Button
+        type="text"
         size="small"
         aria-label="复制标识"
         icon={<CopyOutlined aria-hidden />}

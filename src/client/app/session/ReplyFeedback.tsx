@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Button, Dropdown, Input, Modal } from 'antd';
+import { Button, Dropdown, Input, Modal } from '@keeco/components/basic';
 import { Check, Plus, ThumbsDown, ThumbsUp } from 'lucide-react';
 import {
   replyFeedbackReasons,

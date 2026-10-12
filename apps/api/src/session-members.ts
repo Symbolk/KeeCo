@@ -1,3 +1,4 @@
+import type { GenuiService } from '@keeco/genui';
 import { z } from 'zod';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
@@ -56,6 +57,7 @@ const answerRequestSchema = z.strictObject({
 });
 
 export interface SessionMemberRouteOptions {
+  genui: GenuiService;
   participants: SessionParticipants;
   fork: SessionFork;
   delegation: SessionDelegation;
@@ -428,7 +430,7 @@ export function registerSessionMemberRoutes(
     }
   );
 
-  app.post('/api/v1/sessions/:sessionId/questions/:questionId/answers', async (request, reply) => {
+  for (const url of ['/api/v1/genui/sessions/:sessionId/questions/:questionId/answers', '/api/v1/sessions/:sessionId/questions/:questionId/answers']) app.post(url, async (request, reply) => {
     const actor = requireActor(request, reply);
     if ('status' in actor) return reply;
     const { sessionId, questionId } = request.params as {
@@ -443,7 +445,7 @@ export function registerSessionMemberRoutes(
         message: '回答内容不合法。'
       });
     }
-    const result = await delegation.answer(
+    const result = await options.genui.interactions.answer(
       { tenantId: tenantOf(actor), workspaceId },
       actor,
       sessionId,
@@ -477,7 +479,7 @@ export function registerSessionMemberRoutes(
       message: result.message
     });
   });
-  app.post('/api/v1/sessions/:sessionId/questions/answers', async (request, reply) => {
+  for (const url of ['/api/v1/genui/sessions/:sessionId/questions/answers', '/api/v1/sessions/:sessionId/questions/answers']) app.post(url, async (request, reply) => {
     const actor = requireActor(request, reply);
     if ('status' in actor) return reply;
     const { sessionId } = request.params as {
@@ -503,7 +505,7 @@ export function registerSessionMemberRoutes(
         message: '回答内容不合法。'
       });
     }
-    const result = await delegation.answerBatch(
+    const result = await options.genui.interactions.answerBatch(
       { tenantId: tenantOf(actor), workspaceId },
       actor,
       sessionId,

@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/guestAccess.css';
+
 .guest-access-empty {
   min-width: 0;
 }
@@ -11,16 +13,6 @@
 
 .guest-access-empty-rail p {
   margin: 0;
-}
-
-.agent-home-history .guest-access-empty-rail,
-.app-app-sidebar-collaborations .guest-access-empty-rail {
-  margin: 0;
-}
-
-.app-app-sidebar-collaborations .agent-home-history-list:has(.guest-access-empty) {
-  mask-image: none;
-  -webkit-mask-image: none;
 }
 
 .app-app-search-results .guest-access-empty {

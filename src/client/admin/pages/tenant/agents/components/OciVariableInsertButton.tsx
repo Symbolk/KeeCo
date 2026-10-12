@@ -1,4 +1,4 @@
-import { displayPlaceholder } from '@tlaic/shared/authoring/agentWorkflow/model/ociConfigInjection';
+import { displayPlaceholder } from '@keeco/shared/authoring/agentWorkflow/model/ociConfigInjection';
 
 export function OciVariableInsertButton({
   token,

@@ -3,4 +3,4 @@ export {
   isAuthorizedFrameSrc,
   assertSecureFrameSandbox,
   type WorkspaceEmbeddedFrameProps
-} from '@tlaic/shared/agent';
+} from '@keeco/shared/agent';

@@ -1,4 +1,4 @@
-import type { CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunView } from '@keeco/shared/api';
 
 export function CollaborationInputFeedback({
   run

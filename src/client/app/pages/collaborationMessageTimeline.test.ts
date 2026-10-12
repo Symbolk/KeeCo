@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { CollaborationRunView, CollaborationRunOutputDeltaView } from '@tlaic/shared/api';
+import type { CollaborationRunView, CollaborationRunOutputDeltaView } from '@keeco/shared/api';
 import { collaborationMessageTimeline } from './collaborationMessageTimeline';
 import { buildCollaborationProcessStream } from './collaborationInvocationGroups';
 

@@ -9,7 +9,7 @@ const { loginEventsHook, usersHook } = vi.hoisted(() => ({
   usersHook: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useLoginEventsTable: (...args: unknown[]) => {
     loginEventsHook(...args);
     return {

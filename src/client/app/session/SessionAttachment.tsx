@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Modal } from 'antd';
+import { Modal } from '@keeco/components/basic';
 import { Download } from 'lucide-react';
 import {
   getAgentAttachment,

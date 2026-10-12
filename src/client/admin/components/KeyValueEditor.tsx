@@ -1,3 +1,5 @@
+import { useResponsiveModalWidth } from '@keeco/components/basic';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import {
   Alert,
   App,
@@ -12,10 +14,9 @@ import {
   Space,
   Tooltip,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Plus, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
 import {
   mergeKeyValueEntries,
   parseKeyValueText,
@@ -402,13 +403,12 @@ export function KeyValueEditor({
                         )}
 
                         <Tooltip title={locked ? lockedReason : '删除'}>
-                          <Button
+                          <ConfirmActionButton
                             type="text"
-                            danger
                             disabled={disabled || locked}
                             aria-label={locked ? `锁定：${lockedReason}` : '删除条目'}
                             icon={<Trash2 size={14} aria-hidden />}
-                            onClick={() => removeEntryAt(index)}
+                            onConfirm={() => removeEntryAt(index)}
                           />
                         </Tooltip>
                       </Flex>

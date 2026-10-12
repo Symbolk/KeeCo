@@ -1,4 +1,4 @@
-import { Dropdown } from 'antd';
+import { Dropdown } from '@keeco/components/basic';
 import { MoreHorizontal } from 'lucide-react';
 import type { CollaborationScenario } from '../pages/collaborationScenarios';
 import './EntryModeControl.css';

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { TenantSkillView, TenantSkillRevisionView } from '@tlaic/shared/api';
+import type { TenantSkillView, TenantSkillRevisionView } from '@keeco/shared/api';
 import MarketSkillDetailPage from './MarketSkillDetailPage';
 
 const sharedMock = vi.hoisted(() => ({
@@ -13,8 +13,8 @@ const sharedMock = vi.hoisted(() => ({
   recordDiscovery: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
     ...actual,
     useAuth: () => ({
@@ -29,8 +29,8 @@ vi.mock('@tlaic/shared/auth', async (importOriginal) => {
   };
 });
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     useSelfSkill: sharedMock.useSelfSkill,

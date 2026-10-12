@@ -1,7 +1,3 @@
-import { Button, Input, Select } from 'antd';
-import { Check, Globe, Radio } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
-import { useTranslation } from 'react-i18next';
 import {
   asrProviderFields,
   asrProviderKeys,
@@ -10,7 +6,11 @@ import {
   type AsrPreference,
   type AsrPreferenceMode,
   type AsrProviderKey
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
+import { Button, Input, Select, Button as TextButton } from '@keeco/components/basic';
+import { Check, Globe, Radio } from 'lucide-react';
+import { useEffect, useId, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import './VoiceInputSettings.css';
 
 const modes = [
@@ -157,15 +157,17 @@ export function VoiceInputSettings() {
             </div>
             <div className="voice-settings-modes" role="radiogroup" aria-label="识别方式">
               {modes.map(({ value, label, hint, icon: Icon }) => (
-                <button
+                <TextButton
+                  autoInsertSpace={false}
                   key={value}
-                  type="button"
+                  htmlType="button"
                   role="radio"
                   aria-label={label}
                   aria-checked={saved.mode === value}
                   disabled={saving}
                   className="voice-settings-mode"
                   onClick={() => void selectMode(value)}
+                  type="text"
                 >
                   <Icon size={21} aria-hidden />
                   <span>
@@ -175,7 +177,7 @@ export function VoiceInputSettings() {
                   <span className="voice-settings-check" aria-hidden>
                     {saved.mode === value ? <Check size={14} /> : null}
                   </span>
-                </button>
+                </TextButton>
               ))}
             </div>
           </section>

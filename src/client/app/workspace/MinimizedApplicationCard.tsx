@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Location } from 'react-router-dom';
-import { SystemCard } from '../../shared/ui/SystemCard';
-import { WindowControls } from '../../shared/ui/WindowControls';
+import { SystemCard } from '@keeco/components/basic/SystemCard';
+import { WindowControls } from '@keeco/components/advanced/WindowControls';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import { menuApplicationById } from '../../shared/menu/registry';
 import { resolveManagementRoute } from '../../shared/menu/resolve';

@@ -1,0 +1,73 @@
+/* Component-owned appearance for the app/shells/AppHeaderSearch.css host. Page CSS contains layout only. */
+
+.app-header-topbar .app-header-doc-search.ant-select {
+  flex: 0 1 44%;
+  width: 44%;
+  min-width: 0;
+  margin-inline-start: auto;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+}
+
+.app-header-topbar .app-header-doc-search .app-header-search.ant-input-affix-wrapper {
+  flex: 1 1 auto;
+  width: 100%;
+  max-width: none;
+  margin-inline-start: 0;
+}
+
+.app-header-topbar .app-header-search.ant-input-affix-wrapper {
+  flex: 0 1 360px;
+  width: min(100%, 360px);
+  max-width: 360px;
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.app-header-topbar .app-header-search .ant-input-prefix {
+  margin-inline-end: 8px;
+}
+
+.app-header-topbar .app-header-search .ant-input-suffix {
+  margin-inline-start: 6px;
+}
+
+.app-docs-search-popup.ant-select-dropdown {
+  padding: 6px;
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: 10px;
+  box-shadow:
+    0 8px 24px color-mix(in srgb, var(--app-heading, #0f172a) 8%, transparent),
+    0 1px 2px color-mix(in srgb, var(--app-heading, #0f172a) 4%, transparent);
+}
+
+.app-docs-search-popup .ant-select-item {
+  min-height: 0;
+  padding: 8px 10px;
+  border-radius: 6px;
+  line-height: 1.35;
+}
+
+.app-docs-search-popup .ant-select-item-option-active:not(.ant-select-item-option-disabled),
+.app-docs-search-popup .ant-select-item-option-selected:not(.ant-select-item-option-disabled) {
+  background: var(--app-primary-soft, #f3e8ff);
+}
+
+.app-docs-search-popup .ant-select-item-option-active .app-docs-search-option > svg,
+.app-docs-search-popup .ant-select-item-option-selected .app-docs-search-option > svg {
+  color: var(--app-primary, #7c3aed);
+}
+
+.app-docs-search-popup .ant-select-item-empty {
+  padding: 12px 10px;
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+}
+
+@media (max-width: 1200px) {
+  .app-header-topbar.app-header-topbar-docs .app-header-doc-search.ant-select {
+    flex-basis: 100%;
+    width: 100%;
+  }
+}

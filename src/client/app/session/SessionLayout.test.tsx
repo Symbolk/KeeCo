@@ -5,7 +5,7 @@ import SessionLayout, { type SessionLayoutContext } from './SessionLayout';
 const appearance = vi.hoisted(() => ({ style: 'ios', compact: true }));
 vi.mock('./projectApi', () => ({ listProjects: async () => ({ available: false, projects: [] }) }));
 vi.mock('../../shared/systemAppearance/preferences', () => ({ useDesktopStyle: () => appearance }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { id: 'test', tenantId: 'test' } }),
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));

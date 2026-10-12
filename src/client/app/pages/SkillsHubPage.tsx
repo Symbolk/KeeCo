@@ -1,27 +1,17 @@
-import {
-  Button,
-  Descriptions,
-  Drawer,
-  Input,
-  Pagination,
-  Segmented,
-  Select,
-  Tag,
-  Typography
-} from 'antd';
-import { BookOpen, CloudDownload, FileText, LayoutGrid, Search, Sparkles } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
-import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import { useTranslation } from 'react-i18next';
-import { queryKeys } from '@tlaic/shared/hooks/queryKeys';
+import type {
+  SkillHubAcquisitionFinding,
+  SkillHubDetail,
+  SkillHubSearchItem,
+  StandardPackageSkillView,
+  TenantSkillView
+} from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
-  useSelfSkills,
-  useSelfSkillRevision,
+  useRecordSkillDiscovery,
   useSelfSkillAsset,
-  useStandardPackageSkills,
+  useSelfSkillRevision,
+  useSelfSkills,
   useSkillHubAcquisition,
   useSkillHubDetail,
   useSkillHubFilePreview,
@@ -29,29 +19,40 @@ import {
   useSkillHubInstalled,
   useSkillHubSearch,
   useSkillHubSources,
-  useRecordSkillDiscovery
-} from '@tlaic/shared/hooks';
-import type {
-  SkillHubAcquisitionFinding,
-  SkillHubDetail,
-  SkillHubSearchItem
-} from '@tlaic/shared/api';
+  useStandardPackageSkills
+} from '@keeco/shared/hooks';
+import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import {
   CatalogBrowseControls,
-  CatalogItem,
   CatalogViewControls,
   QueryState,
   useResponsiveDrawerWidth,
   type CatalogBrowseOption
-} from '@tlaic/shared/ui';
+} from '@keeco/components/basic';
+import { CatalogItem } from '@keeco/components/advanced';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import {
+  Button,
+  Descriptions,
+  Drawer,
+  Pagination,
+  Segmented,
+  Select,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
+import { BookOpen, CloudDownload, FileText, LayoutGrid, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
-import type { StandardPackageSkillView, TenantSkillView } from '@tlaic/shared/api';
 import { skillLaunchNavigationState } from '../skillLaunchNavigation';
-import { MarketProductCard, marketProductStatus } from './MarketProductCard';
-import ModuleFeedbackRail from './ModuleFeedbackRail';
 import { moduleConfigs } from './CoreModulePage';
 import { marketDetailOrigin } from './MarketDetailBack';
+import { MarketProductCard, marketProductStatus } from './MarketProductCard';
 import { marketPluginHref, marketSkillHref } from './marketRoutes';
+import ModuleFeedbackRail from './ModuleFeedbackRail';
 
 const ASSET_KIND_LABELS: Record<string, string> = {
   instruction: '指令',
@@ -372,13 +373,13 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
               ]}
             />
             {tab === 'catalog' ? (
-              <Input
+              <UnifiedSearchInput
                 className="skills-hub-search"
                 allowClear
-                prefix={<Search size={14} />}
+
                 placeholder="搜索技能名称或用途"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(value) => setSearch(value)}
               />
             ) : null}
           </header>
@@ -648,10 +649,10 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
                   label: `${source.key} · ${source.origin}`
                 }))}
               />
-              <Input.Search
+              <UnifiedSearchInput
                 className="skills-hub-search"
                 allowClear
-                prefix={<Search size={14} />}
+
                 placeholder="搜索远程技能"
                 defaultValue={keyword}
                 onSearch={(value) => {

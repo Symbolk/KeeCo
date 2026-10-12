@@ -1,0 +1,283 @@
+/* Component-owned appearance for the app/desktop/DesktopHome.css host. Page CSS contains layout only. */
+
+.os-recent-sessions-error button {
+  min-height: 32px;
+  padding: 4px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--os-accent);
+}
+.os-desktop button {
+  font: inherit;
+  cursor: pointer;
+}
+.os-desktop button:disabled {
+  cursor: default;
+}
+.os-desktop :is(button, a, textarea):focus-visible {
+  outline: 3px solid var(--os-accent);
+  outline-offset: 3px;
+}
+.os-desktop .agent-home-composer textarea:focus-visible {
+  outline: none;
+}
+.os-desktop :is(button, a) {
+  -webkit-tap-highlight-color: transparent;
+}
+.os-topbar-actions > :is(a, button) {
+  display: grid;
+  place-items: center;
+  background: #ffffff6b;
+  border: 1px solid #ffffff99;
+  border-radius: 50%;
+  height: 36px;
+  width: 36px;
+  color: var(--os-ink);
+}
+.os-topbar-actions > :is(a, button):hover {
+  background: var(--tlaic-color-bg-container, #fff);
+}
+.os-empty button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 16px;
+  padding: 6px 13px;
+  color: var(--os-accent);
+  background: #eae7fc;
+  font-size: 11px;
+}
+.os-files-body nav :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  padding: 8px 5px;
+  border-radius: 6px;
+}
+.os-files-body nav :is(a.is-active, button[aria-pressed='true']) {
+  color: var(--os-accent);
+  background: var(--os-selection, #dadfff88);
+}
+.os-market-list > :is(a, button) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+  color: var(--os-ink);
+  padding: 12px 0;
+}
+.os-market-list > :is(a, button) + a {
+  border-top: 1px solid #7888b21a;
+}
+.os-market-list > :is(a, button) > span:nth-child(2) {
+  flex: 1;
+  min-width: 0;
+}
+.os-market-list > :is(a, button):hover strong {
+  color: var(--os-accent);
+}
+.os-home-composer .agent-input-composer-surface {
+  border-radius: 18px;
+  background: #ffffffe3;
+  box-shadow: 0 7px 24px #596a9d0b;
+}
+.os-capabilities button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffffa8;
+  border: 1px solid #dce1f544;
+  border-radius: 20px;
+  padding: 8px 12px;
+  color: var(--os-ink);
+  font-size: 11px;
+}
+.os-capabilities button:hover,
+.os-suggestions button:hover {
+  background: var(--tlaic-color-bg-container, #fff);
+  border-color: #b4a7f8;
+}
+.os-suggestions button {
+  border: 1px solid #dce1f544;
+  background: #ffffff8c;
+  color: var(--os-muted);
+  font-size: 11px;
+  border-radius: 20px;
+  padding: 7px 11px;
+}
+.os-ios .os-topbar-actions > button[aria-label='搜索工作空间'],
+.os-android .os-topbar-actions > button[aria-label='搜索工作空间'] {
+  display: none;
+}
+.os-ios .os-market-list > :is(a, button) {
+  flex-direction: column;
+  align-items: start;
+  border: 0;
+  padding: 13px;
+  background: #ffffff96;
+  border-radius: 15px;
+  gap: 10px;
+}
+.os-ios .os-market-list > :is(a, button) > svg {
+  display: none;
+}
+@media (max-width: 540px) {
+  .os-topbar-actions > :is(a, button) {
+    width: 30px;
+    height: 30px;
+  }
+  .os-capabilities button {
+    padding: 7px 8px;
+    font-size: 12px;
+    gap: 4px;
+  }
+  .os-suggestions button {
+    font-size: 12px;
+    padding: 7px 9px;
+  }
+}
+html.theme-dark .os-topbar-actions > :is(a, button) {
+  background: #293956;
+  border-color: #ffffff22;
+}
+html.theme-dark .os-card-tabs > span,
+html.theme-dark .os-empty button {
+  background: #423762;
+  color: #d0c3ff;
+}
+html.theme-dark .os-capabilities button,
+html.theme-dark .os-suggestions button {
+  background: #27354dcc;
+  border-color: #7384b333;
+}
+html.theme-dark .os-ios .os-launcher > a,
+html.theme-dark .os-ios .os-market-list > :is(a, button) {
+  background: var(--os-inner);
+}
+.os-workspace-tools :is(a, button) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--os-muted);
+  font-size: 12px;
+}
+.os-macos .os-session-compose .agent-home-composer {
+  border: 1px solid #ffffffb0;
+  box-shadow: 0 8px 28px #23395818;
+  background: #ffffffed;
+}
+.os-windows .os-capabilities button {
+  font-size: 11px;
+  padding: 7px 9px;
+}
+.os-ios .os-capabilities button {
+  font-size: 10px;
+  padding: 7px;
+}
+.os-ios .os-suggestions button {
+  font-size: 10px;
+  padding: 5px 7px;
+  white-space: nowrap;
+}
+.os-ios .os-home-composer textarea {
+  min-height: 34px !important;
+  max-height: 120px;
+}
+.os-ios .os-home-composer .agent-home-composer {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  grid-template-rows: auto;
+  min-height: 56px;
+  gap: 7px;
+  align-items: center;
+  padding: 9px;
+}
+.os-ios .os-home-composer .agent-composer__input-stack {
+  grid-column: 2;
+  grid-row: 1;
+}
+.os-ios .os-home-composer .agent-composer__toolbar {
+  display: contents;
+}
+.os-ios .os-home-composer .agent-composer__actions {
+  grid-column: 1;
+  grid-row: 1;
+}
+.os-ios .os-home-composer .agent-composer__actions:last-child {
+  grid-column: 3;
+}
+.os-android .os-home-composer .agent-home-composer {
+  padding: 12px 12px 8px;
+  border: 0;
+  box-shadow: none;
+  background: #ffffffb0;
+  min-height: 80px;
+}
+.os-android .os-home-composer textarea {
+  min-height: 40px !important;
+  max-height: 120px;
+  font-size: 14px;
+}
+.os-android .os-home-composer > .agent-input-composer-header {
+  display: none;
+}
+.os-android .os-capabilities button {
+  font-size: 11px;
+  padding: 8px;
+}
+.os-android .os-suggestions button {
+  white-space: nowrap;
+  font-size: 11px;
+}
+.os-macos .os-market-list > :is(a, button) {
+  padding-block: 8px;
+}
+.os-card-heading > .system-window-controls {
+  margin-left: -5px;
+  margin-right: 3px;
+}
+.os-windows .os-card-heading .system-window-controls > button {
+  width: 30px;
+  height: 28px;
+}
+html.theme-dark .os-macos .os-session-compose .agent-home-composer {
+  background: var(--app-surface, #202738);
+  border-color: var(--app-border, #34415a);
+}
+.os-card-tabs > button,
+.os-workspace-tools > button,
+.os-files-sections > button,
+.os-market-list > button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.os-workspace-tools > button {
+  padding: 4px 0;
+  font-size: 12px;
+  color: var(--os-muted);
+}
+.os-workspace-tools > button[aria-pressed='true'] {
+  color: var(--os-accent);
+}
+.os-files-sections > button:hover {
+  background: var(--app-primary-soft, #e9e5ff);
+}
+.os-card-tabs > button:focus-visible,
+.os-workspace-tools > button:focus-visible,
+.os-files-sections > button:focus-visible,
+.os-market-list > button:focus-visible {
+  outline: 2px solid var(--os-accent);
+  outline-offset: 2px;
+}
+.os-market-list > button {
+  width: 100%;
+}

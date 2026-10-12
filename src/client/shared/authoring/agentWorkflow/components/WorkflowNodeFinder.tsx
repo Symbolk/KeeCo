@@ -1,6 +1,6 @@
-import type { WorkflowNodeSpec } from '@tlaic/shared/agent-lifecycle';
-import { Empty, Input, Modal, Typography } from 'antd';
-import { Search } from 'lucide-react';
+import type { WorkflowNodeSpec } from '@keeco/shared/agent-lifecycle';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Empty, Modal, Typography } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
 import {
   buildWorkflowNodeDisplayLabels,
@@ -54,14 +54,14 @@ export function WorkflowNodeFinder({
       onCancel={onClose}
     >
       <div className="agent-workbench-node-finder">
-        <Input
+        <UnifiedSearchInput
           autoFocus
           allowClear
           value={keyword}
-          prefix={<Search size={15} aria-hidden />}
+
           placeholder="按节点名称或用途搜索"
           aria-label="搜索画布节点"
-          onChange={(event) => setKeyword(event.target.value)}
+          onChange={(value) => setKeyword(value)}
           onPressEnter={selectFirstResult}
         />
         <div className="agent-workbench-node-finder-summary">

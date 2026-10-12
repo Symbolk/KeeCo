@@ -1,5 +1,5 @@
 import { useRef, useState, type ReactElement, type ReactNode } from 'react';
-import { Dropdown, Modal } from 'antd';
+import { Dropdown, Modal } from '@keeco/components/basic';
 import { MoreHorizontal } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import type { ProjectView } from '@keeco/contracts';

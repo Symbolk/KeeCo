@@ -1,0 +1,42 @@
+/* Component-owned appearance for the app/components/AgentLaunchProgress.css host. Page CSS contains layout only. */
+
+.agent-launch-progress-warning .ant-steps-item-error .ant-steps-item-icon {
+  color: var(--app-warning, #fa8c16);
+  background: color-mix(in srgb, var(--app-warning, #fa8c16) 10%, transparent);
+  border-color: color-mix(in srgb, var(--app-warning, #fa8c16) 46%, transparent);
+}
+
+.agent-launch-progress-warning .ant-steps-item-error .ant-steps-item-title,
+.agent-launch-step-warning-icon {
+  color: var(--app-warning, #fa8c16) !important;
+}
+
+.agent-launch-progress-warning .ant-steps-item:nth-child(2) .ant-steps-item-tail::after {
+  background-color: color-mix(in srgb, var(--app-warning, #fa8c16) 62%, transparent) !important;
+}
+
+.agent-launch-progress-steps.ant-steps {
+  min-width: 0;
+  padding-block: 4px;
+}
+
+.agent-launch-progress-steps .ant-steps-item-title {
+  color: var(--app-text, #334155);
+  font-size: 13px;
+}
+
+.agent-launch-progress-description.ant-typography {
+  width: 100%;
+  min-width: 0;
+  margin: 0 !important;
+  color: var(--app-muted, #64748b);
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: center;
+}
+
+@media (max-width: 575px) {
+  .agent-launch-progress-steps.ant-steps {
+    flex-direction: column;
+  }
+}

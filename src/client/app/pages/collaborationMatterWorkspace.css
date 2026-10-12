@@ -1,18 +1,4 @@
-.agent-home-matter-workspace {
-  display: flex;
-  flex-direction: column;
-  min-height: 100%;
-  min-width: 0;
-  padding: 2px;
-  background: transparent;
-}
-
-.agent-home-matter-workspace:has(> .matter-board) {
-  height: 100%;
-  min-height: 0;
-  padding: 0;
-}
-
+@import '@keeco/components/advanced/styles/presets/app/pages/collaborationMatterWorkspace.css';
 /* 事项看板：默认整页列表。点开某一条后，右侧滑出详情。 */
 .matter-board {
   display: grid;
@@ -107,23 +93,6 @@
   justify-content: center;
   height: 100%;
   padding: 40px 24px;
-}
-
-.matter-board-detail-empty .ant-empty-description span {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: center;
-}
-
-.matter-board-detail-empty .ant-empty-description strong {
-  color: var(--coll-strong, var(--app-heading));
-  font-size: 14px;
-}
-
-.matter-board-detail-empty .ant-empty-description small {
-  color: var(--coll-muted, var(--app-muted));
-  font-size: 12px;
 }
 
 /* 概览计数：四个可一眼扫读的状态卡。 */
@@ -375,12 +344,6 @@
   min-width: 0;
 }
 
-.matter-row-title .agent-home-matter-open {
-  color: var(--coll-strong, var(--app-heading));
-  font-size: 13px;
-  font-weight: 500;
-}
-
 .matter-row-main p {
   display: -webkit-box;
   margin: 0;
@@ -462,15 +425,6 @@
   opacity: 0.55;
 }
 
-.agent-home-matter-owner {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--coll-muted, var(--app-muted));
-  font-size: 12px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .matter-priority,
 .matter-external,
 .matter-tag,
@@ -519,12 +473,6 @@
 /* Compact rail: the board flows naturally inside the rail body, and a selected
    matter takes over the pane instead of squeezing in beneath the list. */
 @container app-content (max-width: 800px) {
-  .agent-home-matter-workspace:has(> .matter-board),
-  .matter-board {
-    height: auto;
-    min-height: 0;
-  }
-
   .matter-board-list {
     max-height: none;
     padding: 0 0 16px;
@@ -538,178 +486,4 @@
   .matter-board.is-open .matter-board-list {
     display: none;
   }
-}
-
-.agent-home-matter-run-selection {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex-wrap: wrap;
-  margin-top: 12px;
-  padding: 9px 11px;
-  color: var(--coll-accent);
-  background: var(--coll-soft);
-  border: 1px solid var(--tlaic-color-primary-border, var(--coll-accent));
-  border-radius: 8px;
-}
-
-.agent-home-matter-run-selection > span {
-  min-width: 0;
-  flex: 1 1 auto;
-}
-
-.agent-home-matter-run-selection strong,
-.agent-home-matter-run-selection small {
-  display: block;
-}
-
-.agent-home-matter-run-selection strong {
-  font-size: 13px;
-}
-
-.agent-home-matter-run-selection small {
-  margin-top: 1px;
-  overflow: hidden;
-  color: var(--coll-accent);
-  font-size: 11px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-home-matter-empty,
-.agent-home-matter-workspace-error {
-  display: grid;
-  flex: 1 1 auto;
-  min-height: 280px;
-  place-items: center;
-}
-
-.agent-home-matter-empty .ant-empty-description span,
-.agent-home-matter-empty .ant-empty-description small {
-  display: block;
-}
-
-.agent-home-matter-empty .ant-empty-description strong {
-  color: var(--app-heading);
-  font-size: 14px;
-}
-
-.agent-home-matter-empty .ant-empty-description small {
-  max-width: 390px;
-  margin-top: 5px;
-  color: var(--agent-home-muted, var(--app-muted));
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.agent-home-matter-workspace-error {
-  align-content: center;
-  gap: 10px;
-  color: var(--agent-home-muted, var(--app-muted));
-  text-align: center;
-}
-
-.agent-home-matter-modal-note {
-  margin: -2px 0 18px;
-  color: var(--agent-home-muted, var(--app-muted));
-  font-size: 12px;
-  line-height: 1.6;
-}
-
-.agent-home-matter-bind-list {
-  display: grid;
-  gap: 8px;
-  max-height: 420px;
-  overflow: auto;
-}
-
-.agent-home-matter-bind-list button {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  width: 100%;
-  padding: 11px 12px;
-  color: var(--app-text);
-  text-align: left;
-  cursor: pointer;
-  background: var(--app-surface);
-  border: 1px solid var(--agent-home-soft-line, var(--app-border-soft));
-  border-radius: 8px;
-}
-
-.agent-home-matter-bind-list button:hover,
-.agent-home-matter-bind-list button:focus-visible {
-  border-color: var(--app-primary);
-}
-
-.agent-home-matter-bind-list button span,
-.agent-home-matter-bind-list button strong,
-.agent-home-matter-bind-list button small {
-  display: block;
-  min-width: 0;
-}
-
-.agent-home-matter-bind-list button strong,
-.agent-home-matter-bind-list button small {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.agent-home-matter-bind-list button small {
-  margin-top: 3px;
-  color: var(--agent-home-muted, var(--app-muted));
-}
-
-.agent-home-matter-bind-empty {
-  padding: 36px 12px;
-  color: var(--agent-home-muted, var(--app-muted));
-  text-align: center;
-}
-
-.agent-home-matter-run-contracts {
-  display: grid;
-  gap: 8px;
-}
-
-.agent-home-matter-run-contracts > div {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  padding: 10px 11px;
-  color: var(--app-text);
-  background: var(--app-surface-soft);
-  border: 1px solid var(--agent-home-soft-line, var(--app-border-soft));
-  border-radius: 8px;
-}
-
-.agent-home-matter-run-contracts span,
-.agent-home-matter-run-contracts strong,
-.agent-home-matter-run-contracts small {
-  display: block;
-  min-width: 0;
-}
-
-.agent-home-matter-run-contracts small {
-  margin-top: 2px;
-  color: var(--agent-home-muted, var(--app-muted));
-  font-size: 11px;
-}
-
-.agent-home-matter-open {
-  border: 0;
-  padding: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-}
-.agent-home-matter-open:hover {
-  color: var(--coll-accent);
-}
-.agent-home-matter-open:focus-visible {
-  outline: 2px solid var(--coll-accent);
-  outline-offset: 3px;
 }

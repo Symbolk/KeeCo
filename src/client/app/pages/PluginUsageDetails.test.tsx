@@ -1,6 +1,6 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, expect, it } from 'vitest';
-import type { CollaborationRunActivityView } from '@tlaic/shared/api';
+import type { CollaborationRunActivityView } from '@keeco/shared/api';
 import { PluginUsageDetails, pluginUsageGroups } from './PluginUsageDetails';
 
 afterEach(cleanup);

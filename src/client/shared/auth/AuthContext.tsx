@@ -1,3 +1,4 @@
+import { useLoginDevicePresence } from './useLoginDevicePresence';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { authApi } from '../api/endpoints';
@@ -123,6 +124,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const user = meUser;
+  useLoginDevicePresence(sessionFlag && !!meUser);
 
   useEffect(() => {
     if (meUser) markSessionPresent();

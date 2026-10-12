@@ -13,8 +13,8 @@ import {
   Sparkles
 } from 'lucide-react';
 import { useEffect, useMemo, type ReactNode } from 'react';
-import type { CollaborationRunActivityView, CollaborationRunView } from '@tlaic/shared/api';
-import { useOfficePreview } from '@tlaic/shared/agent';
+import type { CollaborationRunActivityView, CollaborationRunView } from '@keeco/shared/api';
+import { useOfficePreview } from '@keeco/shared/agent';
 import {
   buildCollaborationProcessStream,
   collectKnownArtifacts,
@@ -33,7 +33,7 @@ import { OfficeGenerationActivity } from './OfficeGenerationActivity';
 import {
   officeGenerationReceipt,
   officeGenerationReference
-} from '@tlaic/shared/agent/officeGeneration';
+} from '@keeco/shared/agent/officeGeneration';
 
 type GenerationActivity = {
   documentId: string;

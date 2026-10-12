@@ -1,56 +1,58 @@
-import { Button, Form, Input, Popconfirm, Select, message } from 'antd';
+import { authApi } from '@keeco/shared/api';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { languageOptions, type LanguageCode } from '@keeco/shared/domain/i18n';
 import {
+  useCollaborationDefaultsQuery,
+  useSelfExecutionModels,
+  useUpdateCollaborationDefaults
+} from '@keeco/shared/hooks';
+import { NameAvatar } from '@keeco/components/basic';
+import { AdvancedSettings, AppearanceSettings } from '@keeco/components/advanced';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Button, Form, Input, Select, message } from '@keeco/components/basic';
+import {
+  BookOpen,
   Bot,
   Check,
   ChevronRight,
   ExternalLink,
-  ListOrdered,
-  Zap,
-  BookOpen,
   History,
   Info,
-  Mic,
+  ListOrdered,
   LogOut,
+  Mic,
   Palette,
   Settings,
   Shield,
   ShieldCheck,
   Unlock,
-  UserRound
+  UserRound,
+  Zap
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
-import { AccountWorkContexts } from '../../shared/auth/AccountWorkContexts';
 import { AccountCredentialSetup } from '../../shared/auth/AccountCredentialSetup';
-import { languageOptions, type LanguageCode } from '@tlaic/shared/domain/i18n';
-import {
-  useCollaborationDefaultsQuery,
-  useSelfExecutionModels,
-  useUpdateCollaborationDefaults
-} from '@tlaic/shared/hooks';
-import { authApi } from '@tlaic/shared/api';
-import { AdvancedSettings, AppearanceSettings, NameAvatar } from '@tlaic/shared/ui';
-import DesktopStyleSettings from '../desktop/DesktopStyleSettings';
+import { AccountWorkContexts } from '../../shared/auth/AccountWorkContexts';
 import { useMessageAppendMode } from '../../shared/systemAppearance/messageAppendMode';
+import DesktopStyleSettings from '../desktop/DesktopStyleSettings';
 import {
-  useCollaborationDefaults,
   collaborationDefaultsFromWire,
   collaborationDefaultsToWire,
   collaborationThinkingLabels,
   readCollaborationDefaults,
   sameCollaborationDefaults,
+  useCollaborationDefaults,
   writeCollaborationDefaults,
   type CollaborationDefaults,
   type CollaborationPermissionMode,
   type CollaborationSpeedMode,
   type CollaborationThinkingMode
 } from '../pages/collaborationDefaults';
-import { useAppFrame } from './AppFrame';
 import { useAppSitePreferences } from '../sitePreferences';
-import { VoiceInputSettings } from './VoiceInputSettings';
+import { useAppFrame } from './AppFrame';
 import './CollaborationDefaultsSettings.css';
+import { VoiceInputSettings } from './VoiceInputSettings';
 
 const permissionOptions: Array<{
   value: CollaborationPermissionMode;
@@ -652,17 +654,14 @@ function AccountSettingsPanel({ onLogout }: { onLogout: () => void }) {
       <AccountWorkContexts />
       <footer className="settings-account-signout">
         <p className="settings-detail-help">退出此设备上的当前账号。</p>
-        <Popconfirm
-          title="退出当前账号？"
-          okText="退出"
-          cancelText="取消"
-          okButtonProps={{ danger: true }}
+        <ConfirmActionButton
+          confirmTitle="退出当前账号？"
+          confirmContent="退出此设备上的当前账号，继续使用时需要重新登录。"
           onConfirm={onLogout}
+          icon={<LogOut size={15} aria-hidden />}
         >
-          <Button type="text" danger icon={<LogOut size={15} aria-hidden />}>
-            退出登录
-          </Button>
-        </Popconfirm>
+          退出登录
+        </ConfirmActionButton>
       </footer>
     </div>
   );

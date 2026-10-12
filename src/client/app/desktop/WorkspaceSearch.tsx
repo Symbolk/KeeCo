@@ -1,6 +1,7 @@
-import { applicationCatalog } from '../../shared/applications/catalog';
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Modal, Select } from 'antd';
+import { apiCommand } from '@keeco/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Modal, Select } from '@keeco/components/basic';
 import {
   BookOpen,
   FileText,
@@ -11,13 +12,12 @@ import {
   Target,
   X
 } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { apiCommand } from '@tlaic/shared/api';
-import { useAuth } from '@tlaic/shared/auth';
-import { useEditableInputValue } from '../../shared/ui/useEditableInputValue';
-import { desktopApplications } from '../workspace/applications';
+import { applicationCatalog } from '../../shared/applications/catalog';
 import { accessibleEntryLocation } from '../../shared/menu/preferences';
 import { visibleManagementApplications } from '../../shared/menu/visibility';
+import { desktopApplications } from '../workspace/applications';
 import './WorkspaceSearch.css';
 
 type Category =
@@ -104,11 +104,11 @@ function WorkspaceSearchPanel({
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [active, setActive] = useState(0);
-  const searchInput = useEditableInputValue(query, (value) => {
+  const changeQuery = (value: string) => {
     setQuery(value);
     setOffset(0);
     setActive(0);
-  });
+  };
   const recent = !query.trim() && category === 'all';
   const requestCategory = recent ? 'sessions' : category;
   useEffect(() => {
@@ -289,9 +289,8 @@ function WorkspaceSearchPanel({
         }}
       >
         <div className="os-search-input-row">
-          <Search size={18} aria-hidden />
-          <input
-            ref={input}
+          <UnifiedSearchInput
+            inputRef={input}
             autoFocus
             type="search"
             role="combobox"
@@ -302,7 +301,8 @@ function WorkspaceSearchPanel({
             aria-label="搜索工作空间内容"
             placeholder={category === 'sessions' ? '搜索会话' : '搜索会话、文件或其他内容'}
             maxLength={120}
-            {...searchInput}
+            value={query}
+            onChange={changeQuery}
           />
           {!sessionsOnly ? (
             <Select<Category>

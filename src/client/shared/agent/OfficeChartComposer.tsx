@@ -1,4 +1,4 @@
-import { Popover } from 'antd';
+import { Select as AntSelect, Popover, Button as TextButton } from '@keeco/components/basic';
 import { Plus, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { OfficeElement } from '../api/office';
@@ -116,20 +116,21 @@ export function OfficeChartComposer({
           <div className="office-chart-grid">
             <label>
               图表类型
-              <select
+              <AntSelect
                 aria-label="图表类型"
-                value={chartType}
-                onChange={(event) =>
-                  setChartType(event.target.value as OfficeChartDraft['chartType'])
+                value={String(chartType)}
+                onChange={(selectedValue) =>
+                  setChartType(selectedValue as OfficeChartDraft['chartType'])
                 }
-              >
-                <option value="column">簇状柱形图</option>
-                <option value="bar">条形图</option>
-                <option value="line">折线图</option>
-                <option value="area">面积图</option>
-                <option value="pie">饼图</option>
-                <option value="doughnut">圆环图</option>
-              </select>
+                options={[
+                  { value: 'column', label: <>簇状柱形图</> },
+                  { value: 'bar', label: <>条形图</> },
+                  { value: 'line', label: <>折线图</> },
+                  { value: 'area', label: <>面积图</> },
+                  { value: 'pie', label: <>饼图</> },
+                  { value: 'doughnut', label: <>圆环图</> }
+                ]}
+              />
             </label>
             <label>
               标题
@@ -176,34 +177,44 @@ export function OfficeChartComposer({
                     )
                   }
                 />
-                <button
-                  type="button"
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
                   aria-label={`删除系列 ${index + 1}`}
                   disabled={series.length <= 1}
                   onClick={() =>
                     setSeries((items) => items.filter((_, position) => position !== index))
                   }
+                  type="text"
                 >
                   <Trash2 size={13} />
-                </button>
+                </TextButton>
               </div>
             ))}
           </div>
           <footer>
-            <button
-              type="button"
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               disabled={series.length >= 6}
               onClick={() =>
                 setSeries((items) => [...items, { name: `系列 ${items.length + 1}`, values: '' }])
               }
+              type="text"
             >
               <Plus size={13} />
               添加系列
-            </button>
+            </TextButton>
             <span>{error}</span>
-            <button type="button" className="is-primary" onClick={submit}>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              className="is-primary"
+              onClick={submit}
+              type="text"
+            >
               {element ? '更新图表' : '插入图表'}
-            </button>
+            </TextButton>
           </footer>
         </section>
       }

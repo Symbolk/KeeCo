@@ -9,8 +9,8 @@ import {
 import {
   buildWorkflowKey,
   validAuthoringKey
-} from '@tlaic/shared/authoring/agentWorkflow/authoringIdentity';
-import { createInitialWorkflowSpec } from '@tlaic/shared/authoring/agentWorkflow/model/agentDraftFactory';
+} from '@keeco/shared/authoring/agentWorkflow/authoringIdentity';
+import { createInitialWorkflowSpec } from '@keeco/shared/authoring/agentWorkflow/model/agentDraftFactory';
 import { buildExternalWorkflowImportSource } from './workflowImport';
 
 describe('workflow import helpers', () => {

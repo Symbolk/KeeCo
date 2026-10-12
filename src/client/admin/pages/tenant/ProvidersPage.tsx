@@ -1,3 +1,50 @@
+import { CheckCard, DrawerForm, ProDescriptions } from '@ant-design/pro-components';
+import {
+  ApiError,
+  DiscoverProviderModelsResponse,
+  DiscoveredProviderModel,
+  ModelProtocol,
+  ProviderProtocolCheckEvidence,
+  ProviderProtocolCheckFailureKind,
+  ProviderView,
+  UpdateProviderRequest,
+  apiProblemCode,
+  providersApi
+} from '@keeco/shared/api';
+import { BrandLogoAvatar, resolveModelProviderLogo } from '@keeco/shared/branding';
+import {
+  MEDIA_INFERENCE_INTERFACES,
+  formatFullDateTime,
+  formatTokenWindow,
+  latestProviderProtocolCheckEvidence,
+  providerProtocolVerificationState,
+  type ProviderProtocolVerificationState
+} from '@keeco/shared/domain';
+import {
+  useCatalog,
+  useCheckProviderModels,
+  useCheckProviderProtocol,
+  useCreateProvider,
+  useDeleteProvider,
+  useProviderProtocolChecks,
+  useProviders,
+  useUpdateProvider
+} from '@keeco/shared/hooks';
+import {
+  QueryState,
+  StatusTag,
+  useHighImpactConfirm,
+  useResponsiveDrawerWidth
+} from '@keeco/components/basic';
+import {
+  MODEL_PROTOCOL_OPTIONS,
+  ProPageContainer,
+  ProviderConfigFields,
+  buildProviderMutation,
+  isHttpOrHttpsUrl,
+  type ProviderFormValues
+} from '@keeco/components/advanced';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import {
   Alert,
   App,
@@ -11,15 +58,14 @@ import {
   Tag,
   Tooltip,
   Typography
-} from 'antd';
-import { CheckCard, DrawerForm, ProDescriptions } from '@ant-design/pro-components';
+} from '@keeco/components/basic';
 import {
   ChevronDown,
   ChevronUp,
+  Gauge,
   KeyRound,
   Layers,
   Link2,
-  Gauge,
   Pencil,
   Plus,
   RefreshCw,
@@ -30,53 +76,10 @@ import {
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
-import {
-  MEDIA_INFERENCE_INTERFACES,
-  formatFullDateTime,
-  formatTokenWindow,
-  latestProviderProtocolCheckEvidence,
-  providerProtocolVerificationState,
-  type ProviderProtocolVerificationState
-} from '@tlaic/shared/domain';
-import {
-  providersApi,
-  ApiError,
-  apiProblemCode,
-  DiscoverProviderModelsResponse,
-  DiscoveredProviderModel,
-  ModelProtocol,
-  ProviderProtocolCheckEvidence,
-  ProviderProtocolCheckFailureKind,
-  ProviderView,
-  UpdateProviderRequest
-} from '@tlaic/shared/api';
-import { BrandLogoAvatar, resolveModelProviderLogo } from '@tlaic/shared/branding';
-import {
-  useCatalog,
-  useCheckProviderModels,
-  useCheckProviderProtocol,
-  useCreateProvider,
-  useDeleteProvider,
-  useProviderProtocolChecks,
-  useProviders,
-  useUpdateProvider
-} from '@tlaic/shared/hooks';
-import {
-  MODEL_PROTOCOL_OPTIONS,
-  ProviderConfigFields,
-  QueryState,
-  StatusTag,
-  buildProviderMutation,
-  isHttpOrHttpsUrl,
-  useHighImpactConfirm,
-  useResponsiveDrawerWidth,
-  type ProviderFormValues
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
 import { filterDiscoveredModels, sortDiscoveredModels } from './modelDiscoverySelection';
 
-export type { ProviderFormValues };
 export { buildProviderMutation, isHttpOrHttpsUrl };
+export type { ProviderFormValues };
 
 const { Text } = Typography;
 
@@ -1252,14 +1255,14 @@ export function ModelListCheckModal({
                 <div className="provider-model-picker">
                   <div className="provider-model-picker-head">
                     <Text strong>选择模型</Text>
-                    <Input
+                    <UnifiedSearchInput
                       allowClear
                       value={search}
-                      prefix={<Search size={15} />}
+
                       className="provider-model-picker-search"
                       placeholder="搜索模型"
                       aria-label="搜索模型"
-                      onChange={(event) => onSearchChange(event.target.value)}
+                      onChange={(value) => onSearchChange(value)}
                     />
                   </div>
                   {visibleModels.length > 0 ? (

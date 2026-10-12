@@ -1,0 +1,48 @@
+/* Component-owned appearance for the shared/agent/WorkComponent.css host. Page CSS contains layout only. */
+
+.work-component button {
+  font: inherit;
+  cursor: pointer;
+}
+.work-component-chart > button {
+  display: grid;
+  grid-template-columns: minmax(60px, 1fr) minmax(60px, 3fr) minmax(50px, auto);
+  align-items: center;
+  gap: 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 8px;
+  color: inherit;
+  background: transparent;
+  text-align: left;
+}
+.work-component-chart > button[aria-pressed='true'] {
+  border-color: var(--ant-color-primary, #7d59bc);
+  background: var(--ant-color-primary-bg, #f6f0ff);
+}
+.work-component-chart > button > span:first-child {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.work-component footer button {
+  border: 1px solid var(--ant-color-border, #dad6e6);
+  border-radius: 6px;
+  padding: 6px 10px;
+  background: transparent;
+  color: var(--ant-color-primary, #7650b5);
+}
+.work-component button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.work-component button:focus-visible,
+.work-component input:focus-visible {
+  outline: 2px solid var(--ant-color-primary, #7650b5);
+  outline-offset: 2px;
+}
+@media (max-width: 480px) {
+  .work-component-chart > button {
+    gap: 6px;
+    padding: 6px 0;
+  }
+}

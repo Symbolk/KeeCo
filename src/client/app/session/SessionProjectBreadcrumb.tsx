@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { Dropdown } from 'antd';
+import { Dropdown } from '@keeco/components/basic';
 import { ChevronDown, Folder } from 'lucide-react';
 import { getProject, listProjectSessions, projectHref } from './projectApi';
 import { projectMessage } from './ProjectControls';

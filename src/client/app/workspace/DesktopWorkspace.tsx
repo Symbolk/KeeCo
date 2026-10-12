@@ -1,3 +1,5 @@
+import { ApplicationWindow } from '@keeco/components/advanced/ApplicationWindow';
+import { DesktopDock } from '@keeco/components/advanced/DesktopDock';
 import {
   Activity,
   Suspense,
@@ -8,7 +10,7 @@ import {
   useState,
   type PointerEvent as ReactPointerEvent
 } from 'react';
-import { App, Button, Modal } from 'antd';
+import { App, Button, Modal } from '@keeco/components/basic';
 import { ArrowLeft, ChevronLeft, ChevronRight, LayoutGrid, X } from 'lucide-react';
 import {
   matchRoutes,
@@ -18,8 +20,8 @@ import {
   type Location,
   type RouteObject
 } from 'react-router-dom';
-import { useAuth } from '@tlaic/shared/auth';
-import { PageErrorBoundary } from '@tlaic/shared/ui';
+import { useAuth } from '@keeco/shared/auth';
+import { PageErrorBoundary } from '@keeco/components/basic';
 import { isDesktopHome, useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import { menuAccountKey, rememberLastPage } from '../../shared/menu/preferences';
 import { resolveManagementRoute } from '../../shared/menu/resolve';
@@ -30,16 +32,16 @@ import {
   desktopApplications,
   type DesktopApplication
 } from './applications';
-import { DesktopWindowProvider } from '../../shared/workspace/DesktopWindowContext';
-import { ApplicationTitlebar } from '../../shared/ui/ApplicationTitlebar';
-import { WindowControls } from '../../shared/ui/WindowControls';
-import { WindowResize } from './WindowResize';
-import { fitWindow } from './windowGeometry';
+import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
+import { ApplicationTitlebar } from '@keeco/components/advanced/ApplicationTitlebar';
+import { WindowControls } from '@keeco/components/advanced/WindowControls';
+import { WindowResize } from '@keeco/components/advanced/WindowResize';
+import { fitWindow } from '@keeco/components/advanced/windowGeometry';
 import { MinimizedApplicationCard } from './MinimizedApplicationCard';
-import './DesktopWorkspace.css';
-import './MobileWorkspace.css';
 
-interface ApplicationWindow {
+import '@keeco/components/mobile';
+
+interface ApplicationWindowState {
   id: string;
   application: DesktopApplication;
   location: Location;
@@ -59,7 +61,10 @@ function WindowContent({ routes, location }: { routes: RouteObject[]; location: 
 function routeKey(location: Location) {
   return location.pathname + location.search + location.hash;
 }
-function synchronize(windows: ApplicationWindow[], location: Location): ApplicationWindow[] {
+function synchronize(
+  windows: ApplicationWindowState[],
+  location: Location
+): ApplicationWindowState[] {
   if (isDesktopHome(location)) return windows.map((item) => ({ ...item, minimized: true }));
   const application = applicationForLocation(location);
   const previous = windows.find((item) => item.id === application.id);
@@ -82,7 +87,7 @@ function synchronize(windows: ApplicationWindow[], location: Location): Applicat
   const storedLocation = maximizeRequested
     ? { ...location, state: { ...location.state, desktopWindowMaximized: undefined } }
     : location;
-  const next: ApplicationWindow = previous
+  const next: ApplicationWindowState = previous
     ? {
         ...previous,
         location: storedLocation,
@@ -123,7 +128,7 @@ export default function DesktopWorkspace({
   const { user, status } = useAuth();
   const { modal } = App.useApp();
   const { style, compact } = useDesktopStyle();
-  const [windows, setWindows] = useState<ApplicationWindow[]>(() => synchronize([], location));
+  const [windows, setWindows] = useState<ApplicationWindowState[]>(() => synchronize([], location));
   const [lastLocation, setLastLocation] = useState(location);
   const [titlebarElements, setTitlebarElements] = useState<Record<string, HTMLElement | null>>({});
   const titlebarRefs = useRef(new Map<string, (element: HTMLDivElement | null) => void>());
@@ -276,7 +281,7 @@ export default function DesktopWorkspace({
     );
   }, [location, user]);
 
-  function activate(item: ApplicationWindow, maximize = false) {
+  function activate(item: ApplicationWindowState, maximize = false) {
     navigate(
       { pathname: item.location.pathname, search: item.location.search, hash: item.location.hash },
       {
@@ -291,7 +296,7 @@ export default function DesktopWorkspace({
     setWindows((current) => current.map((item) => ({ ...item, minimized: true })));
     navigate('/desktop');
   }
-  function minimize(item: ApplicationWindow) {
+  function minimize(item: ApplicationWindowState) {
     setWindows((current) =>
       current.map((entry) => (entry.id === item.id ? { ...entry, minimized: true } : entry))
     );
@@ -300,7 +305,7 @@ export default function DesktopWorkspace({
     if (next) activate(next);
     else navigate('/desktop');
   }
-  function close(item: ApplicationWindow) {
+  function close(item: ApplicationWindowState) {
     const apply = () => {
       warnings.current.delete(item.id);
       if (item.id === activeId) {
@@ -323,7 +328,7 @@ export default function DesktopWorkspace({
       });
     else apply();
   }
-  function navigateWindowHistory(item: ApplicationWindow, direction: 'back' | 'forward') {
+  function navigateWindowHistory(item: ApplicationWindowState, direction: 'back' | 'forward') {
     const destination = (direction === 'back' ? item.history : item.forwardHistory).at(-1);
     if (!destination) return;
     setWindows((current) =>
@@ -355,7 +360,7 @@ export default function DesktopWorkspace({
       current.map((item) => (item.id === id ? { ...item, maximized: !item.maximized } : item))
     );
   }
-  function beginDrag(event: ReactPointerEvent<HTMLElement>, item: ApplicationWindow) {
+  function beginDrag(event: ReactPointerEvent<HTMLElement>, item: ApplicationWindowState) {
     if (
       mobile ||
       item.maximized ||
@@ -404,14 +409,14 @@ export default function DesktopWorkspace({
     setWindows((items) => items.map((item) => (item.id === current.id ? { ...item, x, y } : item)));
   }
   const innerRoutes = useMemo(() => routes, [routes]);
-  const tenantOf = (item: ApplicationWindow) =>
+  const tenantOf = (item: ApplicationWindowState) =>
     item.application.scope === 'tenant'
       ? new URLSearchParams(item.location.search).get('tid') || user?.tenantId
       : item.application.scope === 'platform'
         ? undefined
         : user?.tenantId;
   const foregroundTenant = (active && tenantOf(active)) || user?.tenantId;
-  const isVisible = (item: ApplicationWindow) =>
+  const isVisible = (item: ApplicationWindowState) =>
     !desktop &&
     !item.minimized &&
     (!(mobile || fullscreen) || item.id === activeId) &&
@@ -447,22 +452,17 @@ export default function DesktopWorkspace({
         </Activity>
       </div>
       {windows.map((item, index) => (
-        <section
+        <ApplicationWindow
           key={item.id}
-          data-window-id={item.id}
-          tabIndex={-1}
-          className={`desktop-application-window${item.maximized ? ' is-maximized' : ''}${item.id !== activeId ? ' is-background' : ''}`}
-          aria-label={`${item.application.name}窗口`}
-          hidden={!isVisible(item)}
-          data-window-state={
-            item.minimized
-              ? 'minimized'
-              : item.maximized
-                ? 'maximized'
-                : item.id === activeId
-                  ? 'active'
-                  : 'background'
-          }
+          windowId={item.id}
+          title={item.application.name}
+          active={item.id === activeId}
+          maximized={item.maximized}
+          minimized={item.minimized}
+          visible={isVisible(item)}
+          mobile={mobile}
+          bounds={item}
+          stackOrder={30 + index}
           onPointerDownCapture={(event) => {
             if (
               item.id !== activeId &&
@@ -470,22 +470,7 @@ export default function DesktopWorkspace({
             )
               activate(item);
           }}
-          style={{
-            zIndex: 30 + index,
-            translate: mobile || item.maximized ? undefined : `${item.x}px ${item.y}px`,
-            ...(!mobile && !item.maximized && item.width
-              ? {
-                  width: item.width,
-                  height: item.height,
-                  right: 'auto',
-                  bottom: 'auto',
-                  maxWidth: 'calc(100% - 24px)',
-                  maxHeight: 'calc(100% - 24px)'
-                }
-              : {})
-          }}
-        >
-          {!mobile && !item.maximized && (
+          resize={
             <WindowResize
               x={item.x}
               y={item.y}
@@ -505,141 +490,132 @@ export default function DesktopWorkspace({
                 )
               }
             />
-          )}
-          <ApplicationTitlebar
-            osStyle={style}
-            name={item.application.name}
-            logo={<ApplicationGlyph application={item.application} />}
-            toolbarRef={titlebarRef(item.id)}
-            onPointerDown={(event) => beginDrag(event, item)}
-            onPointerMove={moveDrag}
-            onPointerUp={() => {
-              drag.current = undefined;
-            }}
-            onPointerCancel={() => {
-              drag.current = undefined;
-            }}
-            onDoubleClick={(event) => {
-              if (
-                !(event.target as HTMLElement).closest(
-                  'button,a,input,select,textarea,[role=button],[contenteditable=true]'
-                ) &&
-                !mobile
-              )
-                toggleMaximize(item.id);
-            }}
-            navigation={
-              <button className="window-back-button" aria-label="返回桌面" onClick={showDesktop}>
-                <ArrowLeft size={18} />
-              </button>
-            }
-            toolbarNavigation={
-              !mobile &&
-              !/^\/(settings|profile|center|tenant|market)(\/|$)/.test(item.location.pathname) &&
-              (item.history.length > 0 || item.forwardHistory.length > 0) && (
-                <>
-                  <button
-                    type="button"
-                    aria-label="返回窗口上一页"
-                    disabled={!item.history.length}
-                    onClick={() => navigateWindowHistory(item, 'back')}
+          }
+          titlebar={
+            <ApplicationTitlebar
+              osStyle={style}
+              name={item.application.name}
+              logo={<ApplicationGlyph application={item.application} />}
+              toolbarRef={titlebarRef(item.id)}
+              onPointerDown={(event) => beginDrag(event, item)}
+              onPointerMove={moveDrag}
+              onPointerUp={() => {
+                drag.current = undefined;
+              }}
+              onPointerCancel={() => {
+                drag.current = undefined;
+              }}
+              onDoubleClick={(event) => {
+                if (
+                  !(event.target as HTMLElement).closest(
+                    'button,a,input,select,textarea,[role=button],[contenteditable=true]'
+                  ) &&
+                  !mobile
+                )
+                  toggleMaximize(item.id);
+              }}
+              navigation={
+                <Button className="window-back-button" aria-label="返回桌面" onClick={showDesktop}>
+                  <ArrowLeft size={18} />
+                </Button>
+              }
+              toolbarNavigation={
+                !mobile &&
+                !/^\/(settings|profile|center|tenant|market)(\/|$)/.test(item.location.pathname) &&
+                (item.history.length > 0 || item.forwardHistory.length > 0) && (
+                  <>
+                    <Button
+                      type="text"
+                      aria-label="返回窗口上一页"
+                      disabled={!item.history.length}
+                      onClick={() => navigateWindowHistory(item, 'back')}
+                    >
+                      <ChevronLeft size={16} />
+                    </Button>
+                    <Button
+                      type="text"
+                      aria-label="前进窗口下一页"
+                      disabled={!item.forwardHistory.length}
+                      onClick={() => navigateWindowHistory(item, 'forward')}
+                    >
+                      <ChevronRight size={16} />
+                    </Button>
+                  </>
+                )
+              }
+              controls={
+                mobile ? (
+                  <Button
+                    type="text"
+                    aria-label="切换应用"
+                    className="workspace-mobile-apps-button"
+                    onClick={() => setSwitcherOpen(true)}
                   >
-                    <ChevronLeft size={16} />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="前进窗口下一页"
-                    disabled={!item.forwardHistory.length}
-                    onClick={() => navigateWindowHistory(item, 'forward')}
-                  >
-                    <ChevronRight size={16} />
-                  </button>
-                </>
-              )
-            }
-            controls={
-              mobile ? (
-                <button
-                  type="button"
-                  aria-label="切换应用"
-                  className="workspace-mobile-apps-button"
-                  onClick={() => setSwitcherOpen(true)}
-                >
-                  <LayoutGrid size={19} />
-                </button>
-              ) : (
-                <div className="desktop-window-controls">
-                  <WindowControls
-                    style={style}
-                    closeLabel={`关闭${item.application.name}窗口`}
-                    minimizeLabel={`收起${item.application.name}窗口`}
-                    maximizeLabel={item.maximized ? '还原窗口' : '最大化窗口'}
-                    maximized={item.maximized}
-                    onClose={() => close(item)}
-                    onMinimize={() => minimize(item)}
-                    onMaximize={() => toggleMaximize(item.id)}
-                  />
-                </div>
-              )
-            }
-          />
-          <div
-            className="desktop-window-content"
-            inert={item.id !== activeId}
-            aria-hidden={item.id !== activeId}
-          >
-            <Activity mode={isVisible(item) ? 'visible' : 'hidden'}>
-              <DesktopWindowProvider
-                value={{
-                  embedded: true,
-                  titlebarElement: titlebarElements[item.id],
-                  catalogPreview: uxReview,
-                  activateApplication: (id, fallback) => {
-                    const running = windows.find((window) => window.id === id);
-                    if (running) activate(running, true);
-                    else navigate(fallback);
-                  },
-                  foreground: item.id === activeId,
-                  setCloseWarning: (warning) => {
-                    if (warning) warnings.current.set(item.id, warning);
-                    else warnings.current.delete(item.id);
-                  },
-                  preservesDestination: (pathname, search) =>
-                    (pathname === '/' && !search) ||
-                    (Boolean(matchRoutes(innerRoutes, pathname)) &&
-                      applicationForLocation({ pathname, search }).id !== item.id)
-                }}
-              >
-                <PageErrorBoundary pageLabel={item.application.name}>
-                  <Suspense
-                    fallback={
-                      <div className="desktop-window-loading" role="status">
-                        正在打开{item.application.name}…
-                      </div>
-                    }
-                  >
-                    <WindowContent
-                      key={item.contentKey}
-                      routes={innerRoutes}
-                      location={item.location}
+                    <LayoutGrid size={19} />
+                  </Button>
+                ) : (
+                  <div className="desktop-window-controls">
+                    <WindowControls
+                      style={style}
+                      closeLabel={`关闭${item.application.name}窗口`}
+                      minimizeLabel={`收起${item.application.name}窗口`}
+                      maximizeLabel={item.maximized ? '还原窗口' : '最大化窗口'}
+                      maximized={item.maximized}
+                      onClose={() => close(item)}
+                      onMinimize={() => minimize(item)}
+                      onMaximize={() => toggleMaximize(item.id)}
                     />
-                  </Suspense>
-                </PageErrorBoundary>
-              </DesktopWindowProvider>
-            </Activity>
-          </div>
-        </section>
+                  </div>
+                )
+              }
+            />
+          }
+        >
+          <Activity mode={isVisible(item) ? 'visible' : 'hidden'}>
+            <DesktopWindowProvider
+              value={{
+                embedded: true,
+                titlebarElement: titlebarElements[item.id],
+                catalogPreview: uxReview,
+                activateApplication: (id, fallback) => {
+                  const running = windows.find((window) => window.id === id);
+                  if (running) activate(running, true);
+                  else navigate(fallback);
+                },
+                foreground: item.id === activeId,
+                setCloseWarning: (warning) => {
+                  if (warning) warnings.current.set(item.id, warning);
+                  else warnings.current.delete(item.id);
+                },
+                preservesDestination: (pathname, search) =>
+                  (pathname === '/' && !search) ||
+                  (Boolean(matchRoutes(innerRoutes, pathname)) &&
+                    applicationForLocation({ pathname, search }).id !== item.id)
+              }}
+            >
+              <PageErrorBoundary pageLabel={item.application.name}>
+                <Suspense
+                  fallback={
+                    <div className="desktop-window-loading" role="status">
+                      正在打开{item.application.name}…
+                    </div>
+                  }
+                >
+                  <WindowContent
+                    key={item.contentKey}
+                    routes={innerRoutes}
+                    location={item.location}
+                  />
+                </Suspense>
+              </PageErrorBoundary>
+            </DesktopWindowProvider>
+          </Activity>
+        </ApplicationWindow>
       ))}
       {(style === 'web' || style === 'macos' || style === 'windows') && (
-        <nav
-          className="desktop-application-dock"
-          aria-label="桌面应用栏"
+        <DesktopDock
           inert={fullscreen}
-          aria-hidden={fullscreen}
-        >
-          <div id="keeco-desktop-dock-actions" className="desktop-dock-actions" />
-          <div className="desktop-dock-separator" />
-          {desktopApplications
+          items={desktopApplications
             .filter((application) =>
               [
                 'files',
@@ -653,29 +629,15 @@ export default function DesktopWorkspace({
             )
             .map((application) => {
               const running = windows.find((item) => item.id === application.id);
-              return (
-                <button
-                  key={application.id}
-                  aria-label={`打开${application.name}`}
-                  aria-pressed={activeId === application.id}
-                  className={running ? 'is-running' : ''}
-                  onClick={() => (running ? activate(running, true) : navigate(application.href))}
-                >
-                  <ApplicationGlyph application={application} />
-                  <span>{application.name}</span>
-                  {running && <i aria-label="已打开" />}
-                </button>
-              );
+              return {
+                id: application.id,
+                label: application.name,
+                icon: <ApplicationGlyph application={application} />,
+                active: activeId === application.id,
+                running: Boolean(running),
+                onActivate: () => (running ? activate(running, true) : navigate(application.href))
+              };
             })}
-          <div id="keeco-desktop-dock-account" className="desktop-dock-account" />
-        </nav>
-      )}
-      {(style === 'web' || style === 'macos' || style === 'windows') && (
-        <div
-          id="keeco-desktop-dock-overlays"
-          className="desktop-dock-overlays"
-          inert={fullscreen}
-          aria-hidden={fullscreen}
         />
       )}
       <Modal
@@ -691,7 +653,7 @@ export default function DesktopWorkspace({
             const running = windows.find((item) => item.id === application.id);
             return (
               <div key={application.id} className="workspace-application-choice">
-                <button
+                <Button
                   onClick={() => {
                     if (running) activate(running, true);
                     else {
@@ -703,7 +665,7 @@ export default function DesktopWorkspace({
                   <ApplicationGlyph application={application} />
                   <strong>{application.name}</strong>
                   <small>{running ? '已打开 · 继续工作' : application.description}</small>
-                </button>
+                </Button>
                 {running && (
                   <Button
                     type="text"

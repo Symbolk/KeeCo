@@ -1,3 +1,4 @@
+import { Button as TextButton } from '@keeco/components/basic';
 import { ChevronLeft, ChevronRight, Link2, Save, TextCursorInput } from 'lucide-react';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import {
@@ -8,11 +9,11 @@ import {
   type OfficeProposalSummary,
   type OfficeSelection
 } from '../api/office';
-import { OfficeProposalChanges, sourceProposalPatches } from './OfficeProposalChanges';
 import type { CodeEditorFocus } from './OfficeCodeEditor';
+import { OfficeProposalChanges, sourceProposalPatches } from './OfficeProposalChanges';
+import './OfficeSourceEditor.css';
 import { sourceEditorText, sourceTextSelection, sourceWindowPatch } from './sourceTextPatch';
 import type { OfficeSession } from './useOfficeSession';
-import './OfficeSourceEditor.css';
 
 const OfficeCodeEditor = lazy(() =>
   import('./OfficeCodeEditor').then((module) => ({ default: module.OfficeCodeEditor }))
@@ -318,36 +319,44 @@ export function OfficeSourceEditor({
         </div>
         <div className="office-source-actions">
           {onReference ? (
-            <button
-              type="button"
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               onClick={() => selected && onReference(selected)}
               disabled={locked || session.dirty || !selected}
+              type="text"
             >
               <Link2 size={14} aria-hidden /> 引用选区
-            </button>
+            </TextButton>
           ) : null}
-          <button
-            type="button"
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             onClick={() => void session.undo()}
             disabled={locked || !session.canUndo}
+            type="text"
           >
             撤销
-          </button>
-          <button
-            type="button"
+          </TextButton>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             onClick={() => void session.redo()}
             disabled={locked || !session.canRedo}
+            type="text"
           >
             重做
-          </button>
-          <button
-            type="button"
+          </TextButton>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             className="is-primary"
             onClick={() => void session.save()}
             disabled={locked || stale || !session.dirty}
+            type="text"
           >
             <Save size={14} aria-hidden /> 保存
-          </button>
+          </TextButton>
         </div>
       </header>
       <div className="office-source-window-status" role="status">
@@ -392,22 +401,26 @@ export function OfficeSourceEditor({
           {proposalPatches.length ? (
             <>
               <div className="office-source-proposal-locate">
-                <button
-                  type="button"
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
                   disabled={locked || session.dirty}
                   onClick={focusProposalPatch}
+                  type="text"
                 >
                   定位第 {proposalPatchIndex + 1} 处
-                </button>
+                </TextButton>
                 {proposalPatches.length > 1 ? (
-                  <button
-                    type="button"
+                  <TextButton
+                    autoInsertSpace={false}
+                    htmlType="button"
                     onClick={() =>
                       setProposalPatchIndex((value) => (value + 1) % proposalPatches.length)
                     }
+                    type="text"
                   >
                     下一处
-                  </button>
+                  </TextButton>
                 ) : null}
               </div>
               <OfficeProposalChanges
@@ -421,35 +434,53 @@ export function OfficeSourceEditor({
             <p role="alert">候选内容缺少可核对的原文修改范围，暂不能采纳。</p>
           )}
           <div className="office-source-proposal-actions">
-            <button type="button" disabled={proposalIndex === 0} onClick={onPreviousProposal}>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              disabled={proposalIndex === 0}
+              onClick={onPreviousProposal}
+              type="text"
+            >
               上一条
-            </button>
-            <button
-              type="button"
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               disabled={proposalIndex >= proposalTotal - 1}
               onClick={onNextProposal}
+              type="text"
             >
               下一条
-            </button>
-            <button type="button" disabled={locked || session.dirty} onClick={onRejectProposal}>
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              disabled={locked || session.dirty}
+              onClick={onRejectProposal}
+              type="text"
+            >
               拒绝
-            </button>
-            <button
-              type="button"
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               className="is-primary"
               disabled={locked || session.dirty || proposalStale || !proposalPatches.length}
               onClick={() => onConfirmProposal?.()}
+              type="text"
             >
               {proposalPatches.length > 1 ? '采纳全部' : '采纳'}
-            </button>
+            </TextButton>
             {proposalPatches.length > 1 ? (
-              <button
-                type="button"
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
                 disabled={locked || session.dirty || proposalStale}
                 onClick={() => onConfirmProposal?.([proposalPatchIndex])}
+                type="text"
               >
                 仅采纳第 {proposalPatchIndex + 1} 处
-              </button>
+              </TextButton>
             ) : null}
           </div>
         </aside>
@@ -509,22 +540,26 @@ export function OfficeSourceEditor({
       <footer className="office-source-pagination">
         <span>{windowView?.partial ? '长文件按原文窗口分段读取与编辑' : '当前为原文最后一段'}</span>
         <div>
-          <button
-            type="button"
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             aria-label="上一段原文"
             disabled={locked || session.dirty || loading || offsets.length === 1}
             onClick={() => setOffsets((previous) => previous.slice(0, -1))}
+            type="text"
           >
             <ChevronLeft size={15} aria-hidden /> 上一段
-          </button>
-          <button
-            type="button"
+          </TextButton>
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             aria-label="下一段原文"
             disabled={locked || session.dirty || loading || !windowView || !windowView.partial}
             onClick={() => windowView && setOffsets((previous) => [...previous, windowView.next])}
+            type="text"
           >
             下一段 <ChevronRight size={15} aria-hidden />
-          </button>
+          </TextButton>
         </div>
       </footer>
     </section>

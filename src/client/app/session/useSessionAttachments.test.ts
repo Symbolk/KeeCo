@@ -7,7 +7,7 @@ import {
   saveSessionAttachmentRefs
 } from './sessionDraft';
 const api = vi.hoisted(() => ({ get: vi.fn(), upload: vi.fn() }));
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   getAgentAttachment: api.get,
   uploadAgentAttachment: api.upload
 }));

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../test/readStyles';
 import path from 'node:path';
 import { App, ConfigProvider } from 'antd';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -55,7 +55,7 @@ describe('LoginDialog', () => {
   });
 
   it('caps form width and lets short viewports scroll inside the current modal container', () => {
-    const css = readFileSync(path.join(__dirname, 'LoginPage.css'), 'utf8');
+    const css = readStyles(path.join(__dirname, 'LoginPage.css'));
     const dialogStyles = css.slice(css.indexOf('.tm-login-dialog.ant-modal'));
 
     expect(dialogStyles).toMatch(/max-width:\s*min\(30rem,\s*calc\(100vw - 2rem\)\)/);
@@ -67,7 +67,7 @@ describe('LoginDialog', () => {
   });
 
   it('binds dialog accents to the live console theme tokens', () => {
-    const css = readFileSync(path.join(__dirname, 'LoginPage.css'), 'utf8');
+    const css = readStyles(path.join(__dirname, 'LoginPage.css'));
     const dialogBlock = css.slice(css.indexOf('.tm-login-screen.tm-login-screen--dialog'));
 
     expect(dialogBlock).toContain('--tm-login-primary: var(--tlaic-color-primary');

@@ -2,11 +2,11 @@ import { App as AntdApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { setupI18n } from '@tlaic/shared/domain';
+import { setupI18n } from '@keeco/shared/domain';
 import ProfilePage from './ProfilePage';
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
     ...actual,
     useAuth: () => ({
@@ -44,8 +44,8 @@ const sharedMock = vi.hoisted(() => ({
   useDeleteGatewayAPIKey: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     useSelfProfile: sharedMock.useSelfProfile,

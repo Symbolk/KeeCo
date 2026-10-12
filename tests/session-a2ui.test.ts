@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { sessionA2uiToolGuidance, validateA2uiJsonl } from '../packages/session/src/a2ui.js';
+import { sessionA2uiToolGuidance, validateA2uiJsonl } from '../packages/genui/src/a2ui.js';
 import { basicCatalog, MessageProcessor, Catalog } from '@a2ui/web_core/v0_9';
 import { sessionChartApi } from '@keeco/contracts/session-a2ui';
 import { sessionA2uiCatalogId } from '@keeco/contracts/session-a2ui';

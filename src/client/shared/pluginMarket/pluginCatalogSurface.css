@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/shared/pluginMarket/pluginCatalogSurface.css';
 .plugin-catalog-surface {
   --plugin-accent: var(--app-primary, var(--tlaic-color-primary, var(--ant-color-primary)));
   --plugin-surface: var(--app-surface, var(--ant-color-bg-container, #fff));
@@ -14,36 +15,8 @@
   align-items: center;
   gap: 12px;
 }
-.plugin-catalog-search.ant-input-affix-wrapper {
-  flex: 1;
-  width: auto;
-  min-width: 0;
-  min-height: 44px;
-  padding-inline: 14px;
-  color: var(--plugin-ink);
-  background: var(--plugin-surface);
-  border: 1px solid var(--plugin-border);
-  border-radius: 10px;
-  box-shadow: 0 2px 4px #30213d03;
-}
-.plugin-catalog-search.ant-input-affix-wrapper-focused {
-  border-color: var(--plugin-accent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--plugin-accent) 8%, transparent);
-}
-.plugin-catalog-search .ant-input-prefix {
-  margin-inline-end: 10px;
-  color: var(--plugin-muted);
-}
-.plugin-catalog-search .ant-input {
-  font-size: 14px;
-}
 .plugin-catalog-layout {
   flex: 0 0 auto;
-}
-.plugin-catalog-layout button {
-  width: 32px;
-  height: 32px;
-  padding: 0;
 }
 
 .plugin-catalog-filters {
@@ -84,13 +57,6 @@
   border: 0;
   border-radius: 6px;
   cursor: pointer;
-}
-
-.plugin-catalog-layout button:focus-visible,
-.plugin-catalog-tag:focus-visible,
-.plugin-catalog-card .ant-btn:focus-visible {
-  outline: 2px solid var(--plugin-accent);
-  outline-offset: 3px;
 }
 .plugin-catalog-result-heading {
   display: flex;
@@ -217,19 +183,6 @@
   justify-content: flex-end;
   gap: 8px;
 }
-.plugin-catalog-card footer .ant-btn {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  place-items: center;
-  padding: 0;
-  color: var(--plugin-muted);
-  border-radius: 7px;
-}
-.plugin-catalog-card:hover footer .ant-btn {
-  color: var(--plugin-accent);
-  background: var(--plugin-soft);
-}
 .plugin-catalog-card .plugin-status {
   padding: 0;
   gap: 5px;
@@ -291,9 +244,6 @@
   background: var(--ant-color-fill-quaternary);
   border-radius: 12px;
 }
-.plugin-detail-summary .ant-typography {
-  margin: 0;
-}
 .plugin-detail-dependency {
   display: grid;
   gap: 4px;
@@ -312,9 +262,6 @@
 @media (max-width: 480px) {
   .plugin-catalog-surface {
     gap: 12px;
-  }
-  .plugin-catalog-layout button {
-    width: 28px;
   }
   .plugin-catalog-card {
     padding: 14px;

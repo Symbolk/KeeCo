@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { App as AntApp } from 'antd';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 import { createCatalogNode } from '../model/agentDraftFactory';
 import { DebugDrawer } from './DebugDrawer';
 
@@ -199,7 +199,7 @@ function prepareWaitingRuntime(status = 'waiting') {
   }));
 }
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useCompileWorkflowDebugRuntimeRevision: () => ({
     isPending: false,
     mutateAsync: compileRevision

@@ -18,26 +18,7 @@
   gap: 8px;
   flex-shrink: 0;
   padding: 9px 12px;
-  border-radius: var(--system-control-radius, 10px);
-  border: 1px solid color-mix(in srgb, var(--app-border, #c9d2e6) 70%, transparent);
-  background: var(--app-surface, #fff);
   color: var(--app-muted, #77819c);
-}
-
-.applications-window-search:focus-within {
-  border-color: var(--app-primary, #7c3aed);
-  box-shadow: var(--app-focus-ring);
-}
-
-.applications-window-search input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: var(--app-text, #1b2044);
-  font: inherit;
-  font-size: 14px;
 }
 
 .applications-window-groups {

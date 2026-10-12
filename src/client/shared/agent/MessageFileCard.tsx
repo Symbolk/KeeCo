@@ -1,4 +1,4 @@
-import { Dropdown } from 'antd';
+import { Dropdown } from '@keeco/components/basic';
 import { BookOpen, Download, MoreHorizontal, RotateCcw, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -14,7 +14,10 @@ import {
   documentFormatOf,
   isPreviewableFormat
 } from './attachmentPresentation';
-import { attachmentTypeBadge, formatAttachmentSize } from '../ui/composerAttachments';
+import {
+  attachmentTypeBadge,
+  formatAttachmentSize
+} from '@keeco/components/advanced/composerAttachments';
 import { useOfficePreview } from './OfficePreview';
 import './MessageFileCard.css';
 

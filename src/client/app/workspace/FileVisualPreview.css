@@ -1,6 +1,4 @@
-.file-preview-dialog .ant-modal-body {
-  min-height: 0;
-}
+@import '@keeco/components/advanced/styles/presets/app/workspace/FileVisualPreview.css';
 .file-preview-stage {
   height: min(76vh, 850px);
   min-height: 240px;

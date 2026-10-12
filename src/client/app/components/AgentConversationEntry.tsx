@@ -2,10 +2,10 @@ import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import type { SessionPluginSelection } from '@keeco/contracts';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { CollaborationRuntimeStatus } from '@tlaic/shared/api';
-import type { EntryContextOption } from '@tlaic/shared/api';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
-import { useCollaborationRuntimeStatus, useSelfExecutionModels } from '@tlaic/shared/hooks';
+import type { CollaborationRuntimeStatus } from '@keeco/shared/api';
+import type { EntryContextOption } from '@keeco/shared/api';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useCollaborationRuntimeStatus, useSelfExecutionModels } from '@keeco/shared/hooks';
 import {
   AgentInputComposer,
   ATTACHMENT_ONLY_MESSAGE,
@@ -13,7 +13,7 @@ import {
   type AgentInputComposerAgent,
   type AgentInputComposerAttachment,
   type AgentInputComposerFeatures
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import type { ComposerParticipant } from '../pages/agentComposerContext';
 import { useCollaborationDefaults } from '../pages/collaborationDefaults';
 import { EntryModeControl, type EntryMode } from './EntryModeControl';

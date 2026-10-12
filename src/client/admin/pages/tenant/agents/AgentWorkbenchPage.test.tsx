@@ -9,15 +9,15 @@ import {
   agentLifecycleApi,
   selfModelsApi,
   type AgentPluginView
-} from '@tlaic/shared/api';
-import type { AgentSpec, NativeNodeKind, WorkflowSpec } from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/api';
+import type { AgentSpec, NativeNodeKind, WorkflowSpec } from '@keeco/shared/agent-lifecycle';
 import {
   createCatalogNode,
   createInitialAgentSpec,
   createInitialWorkflowSpec,
   createRunnableWorkflowSpec,
   createRunnableAgentSpec
-} from '@tlaic/shared/authoring/agentWorkflow/model/agentDraftFactory';
+} from '@keeco/shared/authoring/agentWorkflow/model/agentDraftFactory';
 import AgentWorkbenchPage, {
   resolveAgentWorkbenchKind,
   resolveAgentWorkbenchMode
@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.spyOn(agentLifecycleApi, 'listMcpTools').mockResolvedValue([]);
 });
 
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'author', tenantId: 'personal' } })
 }));
 
@@ -264,7 +264,7 @@ const membersGovernanceFixture = {
   generatedAt: ''
 };
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAgent: () => projectQueryResult,
   useWorkflow: () => projectQueryResult,
   useWorkflowApprovers: () => ({
@@ -452,7 +452,7 @@ vi.mock('@flowgram.ai/form-materials', () => ({
   JsonSchemaEditor: () => <div>FlowGram 数据结构编辑器</div>
 }));
 
-vi.mock('@tlaic/shared/authoring/agentWorkflow/canvas/WorkflowCanvas', () => ({
+vi.mock('@keeco/shared/authoring/agentWorkflow/canvas/WorkflowCanvas', () => ({
   WorkflowCanvas: ({
     spec,
     editor,

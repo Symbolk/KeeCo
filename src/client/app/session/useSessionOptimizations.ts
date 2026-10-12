@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { SessionOptimizationView, SessionOptimizationCatalog } from '@keeco/contracts';
-import { apiGet, apiCommand } from '@tlaic/shared/api';
+import { apiGet, apiCommand } from '@keeco/shared/api';
 export function useSessionOptimizations(input: {
   identity: string | null;
   sessionId: string | undefined;

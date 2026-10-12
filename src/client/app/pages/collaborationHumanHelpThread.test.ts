@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { CollaborationRunHistoryItemView } from '@tlaic/shared/api';
-import { formatAskHumanHelpReply } from '@tlaic/shared/agent';
+import type { CollaborationRunHistoryItemView } from '@keeco/shared/api';
+import { formatAskHumanHelpReply } from '@keeco/shared/agent';
 import { groupCollaborationHumanHelpTurns } from './collaborationHumanHelpThread';
 
 const formFence = `\`\`\`ask-human-help

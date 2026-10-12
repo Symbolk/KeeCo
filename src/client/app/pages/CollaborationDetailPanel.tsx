@@ -1,4 +1,4 @@
-import { Drawer, type DrawerProps } from 'antd';
+import { Drawer, type DrawerProps } from '@keeco/components/basic';
 import { X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import './CollaborationWorkspaceSurface.css';

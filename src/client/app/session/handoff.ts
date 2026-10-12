@@ -1,6 +1,6 @@
 import { loadSessionCapabilities, saveSessionCapabilities } from './sessionDraft';
 /** Desktop uses the same one-shot admission as the Session composer. */
-import { uploadAgentAttachment, getAgentAttachment } from '@tlaic/shared/api';
+import { uploadAgentAttachment, getAgentAttachment } from '@keeco/shared/api';
 import {
   AcceptedSessionSubmissionError,
   presentSessionSubmissionError,

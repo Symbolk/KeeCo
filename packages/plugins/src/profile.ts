@@ -29,6 +29,7 @@ export const apiProfile = [
   { id: 'keeco-skill-optimizer', name: '@keeco/skill-optimizer' },
   { id: 'keeco-agent-optimizer', name: '@keeco/agent-optimizer' },
   { id: 'keeco-document', name: '@keeco/document' },
+  { id: 'keeco-genui', name: '@keeco/genui' },
   { id: 'keeco-budget', name: '@keeco/execution-plane/budget' },
   { id: 'keeco-credentials', name: '@keeco/credentials' },
   { id: 'keeco-channel-registry', name: '@keeco/channels/registry' },

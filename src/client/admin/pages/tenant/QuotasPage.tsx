@@ -11,7 +11,7 @@ import {
   Space,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Activity, CircleDollarSign, Database, Save, Server, Users } from 'lucide-react';
 import { type ReactNode } from 'react';
 import {
@@ -20,23 +20,23 @@ import {
   type TenantQuota,
   type UsageBillingPeriod,
   type UsageTotals
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   formatCost,
   formatCostByCurrency,
   formatFullDateTime,
   formatTokens,
   percentLabel
-} from '@tlaic/shared/domain';
+} from '@keeco/shared/domain';
 import {
   useRecordQuotaAction,
   useTenantQuota,
   useTenantUsage,
   useUpdateTenantQuota,
   useUpsertQuotaPolicy
-} from '@tlaic/shared/hooks';
-import { auroraTokens } from '@tlaic/shared/theme';
-import { QueryState } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { auroraTokens } from '@keeco/shared/theme';
+import { QueryState } from '@keeco/components/basic';
 
 const { Text } = Typography;
 

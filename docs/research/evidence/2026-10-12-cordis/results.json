@@ -1,0 +1,72 @@
+{
+  "node": "v24.18.0",
+  "results": {
+    "harness": {
+      "reentrantRestart": {
+        "restartFinishedBeforeSetup": false,
+        "cleanedAfterRestart": true
+      },
+      "synchronousSetupFailureRollbackCount": 1,
+      "registrationDuringUnload": {
+        "rejection": "INACTIVE_EFFECT",
+        "remainingEffects": 0
+      },
+      "updateHooks": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "retainedEmptyEventKeys": 100,
+      "doubleNext": {
+        "calls": 2,
+        "error": null
+      },
+      "earlierNestedCleanupRanAfterLaterThrow": false,
+      "disposalWhileCleanupPending": "still-pending-after-60ms",
+      "updateDuringLoading": {
+        "applied": [
+          1
+        ],
+        "finalConfig": {
+          "value": 1
+        }
+      },
+      "zeroDelayTimerBlockedMs": 80
+    },
+    "upstream": {
+      "reentrantRestart": {
+        "restartFinishedBeforeSetup": true,
+        "cleanedAfterRestart": false
+      },
+      "synchronousSetupFailureRollbackCount": 1,
+      "registrationDuringUnload": {
+        "rejection": null,
+        "remainingEffects": 1
+      },
+      "updateHooks": [
+        1,
+        1,
+        1,
+        1
+      ],
+      "retainedEmptyEventKeys": 0,
+      "doubleNext": {
+        "calls": 1,
+        "error": "next() called multiple times"
+      },
+      "earlierNestedCleanupRanAfterLaterThrow": false,
+      "disposalWhileCleanupPending": "still-pending-after-60ms",
+      "updateDuringLoading": {
+        "applied": [
+          1,
+          2
+        ],
+        "finalConfig": {
+          "value": 2
+        }
+      },
+      "zeroDelayTimerBlockedMs": 80
+    }
+  }
+}

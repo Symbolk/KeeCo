@@ -6,8 +6,8 @@ import {
   type WorkflowNodeSpec,
   type ValueSchema,
   type WorkflowGraphSpec
-} from '@tlaic/shared/agent-lifecycle';
-import type { EditorDocument } from '@tlaic/shared/api';
+} from '@keeco/shared/agent-lifecycle';
+import type { EditorDocument } from '@keeco/shared/api';
 import {
   createMemoryAppendRequestExpression,
   createMemoryRecallRequestExpression,

@@ -1,11 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../test/readStyles';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
-const styles = readFileSync(
-  resolve(dirname(fileURLToPath(import.meta.url)), 'AgentMessageContent.css'),
-  'utf8'
+const styles = readStyles(
+  resolve(dirname(fileURLToPath(import.meta.url)), 'AgentMessageContent.css')
 );
 
 function getRule(selector: string) {

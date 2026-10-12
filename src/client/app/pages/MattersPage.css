@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/MattersPage.css';
 .matters-page {
   width: min(100%, 1060px);
   margin: 0 auto;
@@ -49,17 +50,6 @@
 .matters-relationship {
   display: flex;
   gap: 4px;
-}
-.matters-relationship button {
-  padding: 8px 12px;
-  font-size: 13px;
-}
-
-.matters-query-controls .ant-select {
-  min-width: 112px;
-}
-.matters-query-controls .ant-input-search {
-  width: 220px;
 }
 .matters-list-heading {
   display: flex;
@@ -188,12 +178,6 @@
   display: flex;
   gap: 8px;
 }
-.matters-relationship button:focus-visible,
-.matter-list-link:focus-visible,
-.matters-start-link:focus-visible {
-  outline: 2px solid var(--coll-accent, var(--app-primary));
-  outline-offset: 3px;
-}
 .matter-standalone-page .matter-details {
   padding: 0;
 }
@@ -218,11 +202,6 @@
   }
   .matters-query-controls {
     width: 100%;
-  }
-  .matters-query-controls .ant-input-search {
-    width: auto;
-    flex: 1;
-    min-width: 0;
   }
   .matter-list-link {
     padding: 16px;

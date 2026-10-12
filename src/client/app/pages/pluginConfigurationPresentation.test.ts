@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api';
+import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import {
   pluginAvailabilityLabel,
   pluginConfigurationLabel

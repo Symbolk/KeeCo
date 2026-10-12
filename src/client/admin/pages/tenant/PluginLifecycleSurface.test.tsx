@@ -2,7 +2,7 @@ import { App } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { pluginMarketApi, type InstalledPluginPackage } from '@tlaic/shared/api';
+import { pluginMarketApi, type InstalledPluginPackage } from '@keeco/shared/api';
 import { PluginLifecycleSurface } from './PluginLifecycleSurface';
 
 const plugin: InstalledPluginPackage = {

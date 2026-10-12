@@ -1,0 +1,6 @@
+/* Component-owned appearance for the shared/agent/AgentMessageContent.css host. Page CSS contains layout only. */
+
+.agent-message-markdown input[type='checkbox'] {
+  margin: 0 8px 0 0;
+  accent-color: var(--agent-message-accent);
+}

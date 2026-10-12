@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '@tlaic/shared/auth';
-import { queryKeys } from '@tlaic/shared/hooks';
+import { useAuth } from '@keeco/shared/auth';
+import { queryKeys } from '@keeco/shared/hooks';
 import { GuestAccessEmpty } from '../guestAccess';
 import { MatterDetails } from './MatterDetails';
 import { saveWorkingMatterSelection } from './matterRunSelection';

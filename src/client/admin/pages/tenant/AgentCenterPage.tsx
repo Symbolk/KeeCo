@@ -1,12 +1,12 @@
-import { App, Button, Drawer, Grid, Modal, Space, Tag, Typography } from 'antd';
+import { App, Button, Drawer, Grid, Modal, Space, Tag, Typography } from '@keeco/components/basic';
 import { type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
 import { Boxes, Code2, GitBranch, Pencil, Plus, Rocket } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { Agent } from '@tlaic/shared/api';
-import { useAgents, useTenantAgentGrants } from '@tlaic/shared/hooks';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
+import type { Agent } from '@keeco/shared/api';
+import { useAgents, useTenantAgentGrants } from '@keeco/shared/hooks';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { DataProTable } from '@keeco/components/advanced';
 import { TableActionGroup, type TableActionItem } from '../../components/DataTable';
 import { agentImportStudioPath, agentStudioPath } from './agents/agentRoutes';
 import { SandboxManifestGrantsTab } from './agents/components/SandboxManifestGrantsTab';
@@ -19,11 +19,11 @@ import {
   presentAgentInspectionStatus,
   presentAgentReleaseStatus,
   presentAgentSourceKind
-} from '@tlaic/shared/authoring/agentWorkflow/model/agentCatalogPresentation';
+} from '@keeco/shared/authoring/agentWorkflow/model/agentCatalogPresentation';
 import {
   importStudioForAgent,
   isPlatformNativeAgent
-} from '@tlaic/shared/authoring/agentWorkflow/model/agentStudioAccess';
+} from '@keeco/shared/authoring/agentWorkflow/model/agentStudioAccess';
 import './AgentGovernancePages.css';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
 

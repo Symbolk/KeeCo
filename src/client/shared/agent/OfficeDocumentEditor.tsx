@@ -1,5 +1,14 @@
-import { Space } from 'antd';
-import { Alert, Button, Dropdown, Input, Modal, Popover, Spin } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Dropdown,
+  Input,
+  Modal,
+  Popover,
+  Space,
+  Spin
+} from '@keeco/components/basic';
 import {
   Check,
   ChevronDown,
@@ -13,14 +22,15 @@ import {
   MessageSquarePlus,
   PanelLeft,
   PanelTop,
-  Presentation,
   Play,
+  Presentation,
   RefreshCw,
   Save,
   Sparkles,
   X
 } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { createClientCorrelationToken } from '../api/idempotency';
 import {
   downloadOfficeAttachment,
   isSourceDocumentFormat,
@@ -34,28 +44,27 @@ import {
   type OfficeReviewScope,
   type OfficeSelection
 } from '../api/office';
-import { createClientCorrelationToken } from '../api/idempotency';
-import { OfficePptEditor } from './OfficePptEditor';
-import { createOfficeSlideRenderer, OfficeSlideThumbnails } from './OfficeSlideThumbnails';
-import { useOfficeSession, type OfficeSource } from './useOfficeSession';
-import { OfficeTextEditor, OfficeSheetEditor } from './OfficeStructuredEditors';
-import { wordParagraphLabel } from './OfficeWordText';
-import type { OfficeInlineProposal } from './OfficeInlineProposalReview';
-import { OfficeSourceEditor } from './OfficeSourceEditor';
-import {
-  OfficeProposalChanges,
-  officeProposalChangeTarget,
-  officeProposalChanges,
-  sourceProposalPatches
-} from './OfficeProposalChanges';
 import { OfficeDocumentHistory } from './OfficeDocumentHistory';
 import './OfficeEditor.css';
-import { OfficeGenerationProgress } from './OfficeGenerationProgress';
-import { OfficeOutlineEditor } from './OfficeOutlineEditor';
 import { officeLatestGenerationPage, officeVisibleSlides } from './officeGeneration';
-import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
+import { OfficeGenerationProgress } from './OfficeGenerationProgress';
+import type { OfficeInlineProposal } from './OfficeInlineProposalReview';
+import { OfficeOutlineEditor } from './OfficeOutlineEditor';
+import { OfficePptEditor } from './OfficePptEditor';
+import {
+  OfficeProposalChanges,
+  officeProposalChanges,
+  officeProposalChangeTarget,
+  sourceProposalPatches
+} from './OfficeProposalChanges';
 import { OfficeSlideShow } from './OfficeSlideShow';
+import { createOfficeSlideRenderer, OfficeSlideThumbnails } from './OfficeSlideThumbnails';
+import { OfficeSourceEditor } from './OfficeSourceEditor';
+import { OfficeSheetEditor, OfficeTextEditor } from './OfficeStructuredEditors';
 import './OfficeSuite.css';
+import { OfficeSuiteToolbar } from './OfficeSuiteToolbar';
+import { wordParagraphLabel } from './OfficeWordText';
+import { useOfficeSession, type OfficeSource } from './useOfficeSession';
 
 const OfficePdfEditor = lazy(() => import('./OfficePdfEditor'));
 
@@ -350,6 +359,7 @@ export function OfficeDocumentEditor({
   registerCloseGuard,
   ...source
 }: Props) {
+  const { modal } = App.useApp();
   const session = useOfficeSession(source);
   const {
     document,
@@ -1365,7 +1375,7 @@ export function OfficeDocumentEditor({
                           onNavigateChange={(key) =>
                             navigateProposalChange(activeProposal.proposalId, key)
                           }
-                          onConfirm={() => void confirmProposal(activeProposal)}
+                          onConfirm={() => confirmProposal(activeProposal)}
                           onReject={() => void rejectProposal(activeProposal)}
                         />
                       ) : null}
@@ -1494,9 +1504,15 @@ export function OfficeDocumentEditor({
               },
               onDelete: (position) => {
                 if (locked || slides.length <= 1) return;
-                if (!window.confirm(`删除第 ${position + 1} 页？可通过撤销恢复。`)) return;
-                void session.run('transact', {
-                  commands: [{ type: 'deleteSlide', slideId: slides[position]!.slideId }]
+                const slideId = slides[position]!.slideId;
+                modal.confirm({
+                  title: `删除第 ${position + 1} 页？`,
+                  content: '可通过撤销恢复。',
+                  okText: '删除',
+                  cancelText: '取消',
+                  okButtonProps: { danger: true },
+                  onOk: () =>
+                    session.run('transact', { commands: [{ type: 'deleteSlide', slideId }] })
                 });
               }
             }}

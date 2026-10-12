@@ -1,0 +1,50 @@
+/* Component-owned appearance for the app/session/SessionNavigation.css host. Page CSS contains layout only. */
+
+.sess-navigation button {
+  border: 0;
+  background: none;
+  color: var(--sess-muted);
+  cursor: pointer;
+}
+.sess-navigation-rail > button {
+  --navigation-growth: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  width: 32px;
+  height: 22px;
+  padding: 0 4px;
+  gap: 3px;
+  border-radius: 4px;
+  color: var(--sess-text);
+}
+.sess-navigation-rail > button[aria-current] {
+  color: var(--sess-accent);
+}
+.sess-navigation-rail > button[aria-current] .sess-navigation-tick {
+  opacity: calc(0.7 + 0.3 * var(--navigation-proximity, 0));
+}
+.sess-navigation button:hover {
+  background: var(--sess-subtle);
+}
+.sess-navigation-rail > button:hover {
+  background: none;
+}
+.sess-navigation button:focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: -2px;
+}
+.sess-navigation button:disabled {
+  cursor: default;
+}
+@container (max-width: 540px) {
+  .sess-navigation-rail,
+  .sess-navigation-rail > button {
+    width: 24px;
+  }
+  .sess-navigation-rail > button {
+    --navigation-growth: 8px;
+    height: 28px;
+    padding-inline: 2px;
+  }
+}

@@ -1,0 +1,25 @@
+/* Component-owned appearance for the shared/agent/OfficeDocumentHistory.css host. Page CSS contains layout only. */
+
+.office-document-history button,
+.office-document-history input {
+  padding: 4px 8px;
+  border: 1px solid var(--app-border-soft, #e5e7eb);
+  border-radius: 5px;
+  background: var(--app-surface, #fff);
+  color: inherit;
+  font: inherit;
+}
+.office-document-history button {
+  cursor: pointer;
+}
+.office-document-history button:hover {
+  background: var(--app-surface-secondary, #f5f3fa);
+}
+.office-document-history button:focus-visible,
+.office-document-history input:focus-visible {
+  outline: 2px solid var(--app-primary, #7c3aed);
+  outline-offset: 2px;
+}
+.office-document-history input {
+  width: 74px;
+}

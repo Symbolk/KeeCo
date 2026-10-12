@@ -1,16 +1,27 @@
-import { Alert, App, Badge, Button, Card, List, Space, Tag, Typography } from 'antd';
+import {
+  Alert,
+  App,
+  Badge,
+  Button,
+  Card,
+  List,
+  Space,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
 import { ModalForm, ProFormText, ProFormTextArea } from '@ant-design/pro-components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type EnterpriseAuthProvider, type EnterpriseAuthSettings } from '@tlaic/shared/api';
-import { useCan } from '@tlaic/shared/auth';
+import { type EnterpriseAuthProvider, type EnterpriseAuthSettings } from '@keeco/shared/api';
+import { useCan } from '@keeco/shared/auth';
 import {
   useEnterpriseAuthSettings,
   useReplaceTenantEmailDomains,
   useTenantEmailDomains,
   useUpdateEnterpriseAuthSettings
-} from '@tlaic/shared/hooks';
-import { ProPageContainer, QueryState } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { useAdminRouteQuery } from '../../routing';
 import '../settings/SettingsPage.css';
 

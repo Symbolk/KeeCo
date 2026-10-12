@@ -325,14 +325,14 @@ describe('boundary guard regressions', () => {
           baseUrl: '.',
           paths: {
             '@backend/*': ['../../apps/api/src/*'],
-            '@tlaic/shared/*': ['shared/*']
+            '@keeco/shared/*': ['shared/*']
           }
         }
       }),
       'src/client/app/page.tsx':
         "import { internal } from '@backend/internal.js';\nexport const v = internal;\n",
       'src/client/app/ok.tsx':
-        "import { helper } from '@tlaic/shared/api/helper.js';\nexport const h = helper;\n",
+        "import { helper } from '@keeco/shared/api/helper.js';\nexport const h = helper;\n",
       'src/client/shared/api/helper.ts': 'export const helper = 1;\n',
       'apps/api/src/internal.ts':
         "import { readFile } from 'node:fs';\nexport const internal = readFile;\n"

@@ -1,21 +1,30 @@
-import { App, Button, Descriptions, Drawer, Input, Modal, Space, Typography } from 'antd';
+import {
+  App,
+  Button,
+  Descriptions,
+  Drawer,
+  Input,
+  Modal,
+  Space,
+  Typography
+} from '@keeco/components/basic';
 import { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import '../../../shared/ui/ResourceMarkdown.css';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+import '@keeco/components/advanced/ResourceMarkdown.css';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useRevokeTenantSkillRevision,
   useTenantSkillRevision,
   useTenantSkills
-} from '@tlaic/shared/hooks';
-import { tenantSkillsApi, type SkillAssetEntryView, type TenantSkillView } from '@tlaic/shared/api';
+} from '@keeco/shared/hooks';
+import { tenantSkillsApi, type SkillAssetEntryView, type TenantSkillView } from '@keeco/shared/api';
 import {
   QueryState,
   StatusTag,
   useResponsiveDrawerWidth,
   useResponsiveModalWidth
-} from '@tlaic/shared/ui';
+} from '@keeco/components/basic';
 import { DataTable } from '../../components/DataTable';
 import SkillRevisionEditorModal from './SkillRevisionEditorModal';
 import { skillRevisionStatus } from './SkillsPage';

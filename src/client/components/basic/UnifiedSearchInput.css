@@ -1,0 +1,20 @@
+/* Layout only. Ant Design and ConfigProvider own every field state. */
+.tm-search-input.ant-input-affix-wrapper {
+  width: 100%;
+  min-width: 0;
+}
+
+.tm-search-input .ant-input-prefix {
+  color: var(--tlaic-color-text-secondary);
+}
+
+/* A suffix must fit the input line box instead of increasing the field height. */
+.tm-search-input .tm-search-input-action.ant-btn {
+  flex: none;
+  width: 28px;
+  min-width: 28px;
+  height: 1.5715em;
+  padding: 0;
+  margin: 0;
+  font-size: inherit;
+}

@@ -149,6 +149,7 @@ export class IdentityService {
     displayName?: string | undefined;
     ip: string | null;
     userAgent: string | null;
+    deviceKey?: string | undefined;
   }): Promise<RegisterPersonalAccountResult> {
     return this.createPersonalAccount(input);
   }
@@ -161,6 +162,7 @@ export class IdentityService {
     password: string;
     ip: string | null;
     userAgent: string | null;
+    deviceKey?: string | undefined;
   }): Promise<RegisterPersonalAccountResult> {
     const key = `personal-enrollment:${input.userId}|${input.ip ?? 'unknown'}`;
     const failure = (message: string): RegisterPersonalAccountResult => ({
@@ -198,6 +200,7 @@ export class IdentityService {
         displayName: source.displayName,
         password: input.password,
         ip: input.ip,
+        deviceKey: input.deviceKey,
         userAgent: input.userAgent
       },
       { sourceUserId: source.id, verifiedPasswordHash: source.passwordHash }
@@ -211,6 +214,7 @@ export class IdentityService {
       displayName?: string | undefined;
       ip: string | null;
       userAgent: string | null;
+      deviceKey?: string | undefined;
     },
     participation?: CreatePersonalAccountInput['participation']
   ): Promise<RegisterPersonalAccountResult> {
@@ -258,6 +262,7 @@ export class IdentityService {
       rememberMe: false,
       expiresAt: new Date(this.now().getTime() + this.sessionTtlMs).toISOString(),
       ip: input.ip,
+      deviceKey: input.deviceKey,
       userAgent: input.userAgent
     });
     return { ok: true, user, sessionToken, session };
@@ -279,6 +284,7 @@ export class IdentityService {
     rememberMe?: boolean | undefined;
     ip: string | null;
     userAgent: string | null;
+    deviceKey?: string | undefined;
   }): Promise<LoginResult> {
     const key = `${normalizeEmail(input.email)}|${input.ip ?? 'unknown'}`;
     const budget = this.throttle.status(key);
@@ -385,6 +391,7 @@ export class IdentityService {
       rememberMe,
       expiresAt: new Date(this.now().getTime() + ttl).toISOString(),
       ip: input.ip,
+      deviceKey: input.deviceKey,
       userAgent: input.userAgent
     });
     return { ok: true, user, sessionToken, session };
@@ -448,7 +455,8 @@ export class IdentityService {
    */
   async mintSessionForUser(
     userId: string,
-    rememberMe = false
+    rememberMe = false,
+    metadata?: import('./login-devices.js').LoginDeviceMetadata
   ): Promise<{ sessionToken: string; user: UserRecord } | null> {
     const user = await this.store.getUser(userId);
     if (!user || user.status !== 'active' || !(await this.store.isLoginSubjectActive(user.id)))
@@ -466,8 +474,9 @@ export class IdentityService {
       tokenHash: hashSessionToken(sessionToken),
       rememberMe,
       expiresAt: new Date(this.now().getTime() + ttl).toISOString(),
-      ip: null,
-      userAgent: 'oauth-callback'
+      ip: metadata?.ip ?? null,
+      userAgent: metadata?.userAgent ?? null,
+      deviceKey: metadata?.deviceKey
     });
     return { sessionToken, user };
   }

@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/center/RiskTodoPage.css';
+
 .risk-filter-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(176px, 1fr));
@@ -5,27 +7,13 @@
   gap: 12px;
 }
 
-.risk-filter-card .ant-form-item {
-  margin-bottom: 0;
-}
-
 .risk-filter-actions {
   grid-column: 1 / -1;
-}
-
-.risk-filter-actions .ant-form-item-control-input-content {
-  display: flex;
-  justify-content: flex-end;
-  min-width: 0;
 }
 
 .risk-filter-action-space {
   max-width: 100%;
   justify-content: flex-end;
-}
-
-.risk-filter-action-space .ant-space-item {
-  display: inline-flex;
 }
 
 .risk-workbench-grid {
@@ -40,22 +28,6 @@
   flex-direction: column;
   height: 100%;
   min-width: 0;
-}
-
-.risk-table-card > .ant-card-head {
-  min-height: 58px;
-}
-
-.risk-table-card > .ant-card-head .ant-card-extra {
-  min-width: 0;
-}
-
-.risk-table-card > .ant-card-body {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  padding: 14px;
 }
 
 .risk-table-toolbar {
@@ -78,14 +50,6 @@
   padding-top: 22px;
 }
 
-.risk-table-card .app-table-query-actions .ant-space {
-  flex-wrap: nowrap;
-}
-
-.risk-table-card .app-table-query-actions .ant-btn {
-  min-width: 72px;
-}
-
 .risk-table-selection-count {
   display: inline-flex;
   align-items: center;
@@ -94,25 +58,6 @@
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-}
-
-.risk-table-card .app-data-table-shell,
-.risk-table-card .app-data-table,
-.risk-table-card .app-data-table .ant-spin-nested-loading,
-.risk-table-card .app-data-table .ant-spin-container {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-}
-
-.risk-table-card .app-data-table .ant-table {
-  flex: 1 1 auto;
-  min-height: 0;
-}
-
-.risk-table-card .app-data-table .ant-pagination {
-  margin-top: auto !important;
 }
 
 .risk-action-disabled-wrap {
@@ -127,46 +72,12 @@
   cursor: pointer;
 }
 
-.admin-console-shell .app-data-table .ant-table-tbody > tr.risk-row-selected > td,
-.admin-console-shell
-  .ant-table-wrapper:not(.app-data-table)
-  .ant-table-tbody
-  > tr.risk-row-selected
-  > td {
-  background: color-mix(
-    in srgb,
-    var(--admin-color-primary) 10%,
-    var(--admin-color-bg-container)
-  ) !important;
-}
-
-.admin-console-shell
-  .app-data-table
-  .ant-table-tbody
-  > tr.risk-row-selected
-  > td.ant-table-cell-fix-left,
-.admin-console-shell
-  .app-data-table
-  .ant-table-tbody
-  > tr.risk-row-selected
-  > td.ant-table-cell-fix-right {
-  background: color-mix(
-    in srgb,
-    var(--admin-color-primary) 10%,
-    var(--admin-color-bg-container)
-  ) !important;
-}
-
 .risk-permission-alert {
   margin-bottom: 16px;
 }
 
 .risk-workplace-row {
   margin-bottom: 0;
-}
-
-.risk-workplace-card > .ant-card-body {
-  padding: 16px 20px;
 }
 
 .risk-project-list {
@@ -279,10 +190,6 @@
   gap: 10px;
 }
 
-.risk-quick-start .ant-btn {
-  justify-content: flex-start;
-}
-
 .risk-distribution-row-button {
   width: 100%;
   padding: 0;
@@ -365,11 +272,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.risk-detail-drawer .ant-drawer-body {
-  padding: 16px;
-  background: var(--admin-color-bg-fill);
 }
 
 .risk-detail-panel {
@@ -649,26 +551,6 @@
   border-radius: 4px;
   cursor: pointer;
   font-size: 12px;
-}
-
-.theme-dark .admin-console-shell .app-data-table .ant-table-tbody > tr.risk-row-selected > td,
-.theme-dark
-  .admin-console-shell
-  .app-data-table
-  .ant-table-tbody
-  > tr.risk-row-selected
-  > td.ant-table-cell-fix-left,
-.theme-dark
-  .admin-console-shell
-  .app-data-table
-  .ant-table-tbody
-  > tr.risk-row-selected
-  > td.ant-table-cell-fix-right {
-  background: color-mix(
-    in srgb,
-    var(--admin-color-primary) 14%,
-    var(--admin-color-bg-container)
-  ) !important;
 }
 
 .theme-dark .risk-project-card,

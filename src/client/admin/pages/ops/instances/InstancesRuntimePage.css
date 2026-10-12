@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/ops/instances/InstancesRuntimePage.css';
+
 /* 「实例与容器」双面板布局 —— 对齐 AntD 白色卡片 + 主题色体系 */
 
 .ops-instances-runtime-page-master .instances-master {
@@ -151,10 +153,6 @@
   color: rgba(0, 0, 0, 0.45);
   font-size: 12px;
   margin-top: 2px;
-}
-
-.instances-descriptions .ant-descriptions-item-label {
-  width: 90px;
 }
 
 .instances-head-actions {

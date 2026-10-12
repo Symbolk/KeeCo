@@ -16,7 +16,7 @@ import { useDocumentCollaborationSync } from './DocumentCollaborationSync';
  */
 
 import type { JSX, ReactNode } from 'react';
-import { Modal } from 'antd';
+import { Modal } from '@keeco/components/basic';
 import type { ProjectView } from '@keeco/contracts';
 import { ProjectPicker, projectMessage } from './ProjectControls';
 import {
@@ -59,19 +59,19 @@ import {
 } from './sessionDraft';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { resolveModelParameterProfile } from '@tlaic/shared/modelParameters';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
+import { resolveModelParameterProfile } from '@keeco/shared/modelParameters';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import {
   useAgentCatalog,
   useRuntimeModes,
   useSelfExecutionModels,
   useSelfSkills
-} from '@tlaic/shared/hooks';
-import { selectedRuntimeMode } from '@tlaic/shared/api';
+} from '@keeco/shared/hooks';
+import { selectedRuntimeMode } from '@keeco/shared/api';
 import {
   type AgentInputComposerAgent,
   type AgentInputComposerCapabilityGroup
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import type { SessionPluginSelection } from './types';
 import type { UseSessionViewResult } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';

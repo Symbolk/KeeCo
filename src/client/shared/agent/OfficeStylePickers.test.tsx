@@ -1,3 +1,4 @@
+import { selectOption } from '../test/selectOption';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { OfficeColorPicker, OfficeThemeAuthoring, OfficeThemeGallery } from './OfficeStylePickers';
@@ -409,8 +410,8 @@ it('previews combined brand changes before saving the checked candidate', async 
   fireEvent.click(screen.getByRole('button', { name: '品牌规范' }));
   expect((screen.getByLabelText('品牌色 强调色') as HTMLInputElement).value).toBe('#ff5a00');
   expect((screen.getByLabelText('母版背景') as HTMLInputElement).value).toBe('#f4f1ea');
-  fireEvent.change(screen.getByLabelText('中文标题字体'), { target: { value: '楷体' } });
-  fireEvent.change(screen.getByLabelText('中文正文字体'), { target: { value: '宋体' } });
+  await selectOption(screen.getByLabelText('中文标题字体'), '楷体');
+  await selectOption(screen.getByLabelText('中文正文字体'), '宋体');
   fireEvent.change(screen.getByLabelText('品牌色 强调色'), { target: { value: '#eeddcc' } });
   fireEvent.change(screen.getByLabelText('母版背景'), { target: { value: '#f5f2eb' } });
   expect(onApply).not.toHaveBeenCalled();

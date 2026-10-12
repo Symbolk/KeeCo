@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/AgentApprovalCard.css';
 /* Authorization is distinct from information collection. */
 .agent-approval-card {
   box-sizing: border-box;
@@ -165,24 +166,6 @@
   gap: 10px;
   margin-left: auto;
 }
-.agent-approval-card footer button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 6px 13px;
-  font: inherit;
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  cursor: pointer;
-  border-radius: 6px;
-}
-.agent-approval-card footer button:disabled {
-  cursor: not-allowed;
-  opacity: 0.55;
-}
 .agent-approval-card-reject {
   color: var(--coll-text, #344054);
   background: var(--tlaic-color-bg-container, #fff);
@@ -199,10 +182,6 @@
 .agent-approval-card-approve:hover:not(:disabled) {
   filter: brightness(0.94);
 }
-.agent-approval-card footer button:focus-visible {
-  outline: 2px solid var(--coll-accent, var(--app-primary));
-  outline-offset: 2px;
-}
 @container app-content (max-width:1000px) {
   .agent-approval-card-facts {
     grid-template-columns: minmax(0, 1fr);
@@ -217,9 +196,6 @@
   }
   .agent-approval-card-actions {
     width: 100%;
-  }
-  .agent-approval-card footer button {
-    flex: 1;
   }
 }
 

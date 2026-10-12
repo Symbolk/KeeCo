@@ -1,13 +1,13 @@
-import { App, Button, Space, Tag } from 'antd';
+import { App, Button, Space, Tag } from '@keeco/components/basic';
 import { ModalForm, ProFormText, type ProColumns } from '@ant-design/pro-components';
 import { Globe2, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { LoginHost } from '@tlaic/shared/api';
-import { useCreateLoginHost, useLoginHosts } from '@tlaic/shared/hooks';
-import { TableActionGroup, useResponsiveModalWidth } from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
+import type { LoginHost } from '@keeco/shared/api';
+import { useCreateLoginHost, useLoginHosts } from '@keeco/shared/hooks';
+import { TableActionGroup, useResponsiveModalWidth } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { DataProTable } from '@keeco/components/advanced';
 import { LoginHostBasicDrawer } from './LoginHostBasicDrawer';
 import { LoginHostOAuthDrawer } from './LoginHostOAuthDrawer';
 

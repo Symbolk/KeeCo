@@ -1,7 +1,7 @@
-import { Card, Checkbox, Col, Empty, Row, Tabs, theme } from 'antd';
+import { Card, Checkbox, Col, Empty, Row, Tabs, theme } from '@keeco/components/basic';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { UsageSummary } from '@tlaic/shared/api';
+import type { UsageSummary } from '@keeco/shared/api';
 import {
   type AnalysisPoint,
   type AnalysisScope,

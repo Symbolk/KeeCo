@@ -1,6 +1,6 @@
 import { Check, ChevronRight, CirclePause, ListChecks, LoaderCircle } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import type { CollaborationRunPreparationStageView, CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunPreparationStageView, CollaborationRunView } from '@keeco/shared/api';
 import './CollaborationPlanningPreparation.css';
 
 const stageLabels: Record<CollaborationRunPreparationStageView['stage'] | 'received', string> = {

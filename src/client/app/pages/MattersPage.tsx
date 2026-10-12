@@ -1,11 +1,12 @@
-import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
-import { Alert, Button, Input, Select, Skeleton } from 'antd';
+import type { MatterListParams, MatterState } from '@keeco/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { useMatters } from '@keeco/shared/hooks';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Alert, Button, Select, Skeleton } from '@keeco/components/basic';
 import { ArrowDown, ListTodo, Search, SquarePen, UserRound } from 'lucide-react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import type { MatterListParams, MatterState } from '@tlaic/shared/api';
-import { useAuth } from '@tlaic/shared/auth';
-import { useMatters } from '@tlaic/shared/hooks';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { GuestAccessEmpty } from '../guestAccess';
 import './MattersPage.css';
 
@@ -98,7 +99,8 @@ export default function MattersPage() {
                 options={[{ value: '', label: '全部状态' }, ...states]}
                 onChange={(value) => changeFilter('state', value)}
               />
-              <Input.Search
+              <UnifiedSearchInput
+                type="search"
                 key={keyword}
                 aria-label="搜索事项"
                 placeholder="搜索标题或背景"

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
-import type { MatterListResponse } from '@tlaic/shared/api';
+import type { MatterListResponse } from '@keeco/shared/api';
 import MattersPage from './MattersPage';
 import MatterPage from './MatterPage';
 import { readWorkingMatterSelection, workingMatterSelectionKey } from './matterRunSelection';
@@ -16,10 +16,10 @@ const mocks = vi.hoisted(() => ({
   data: { data: [] } as MatterListResponse,
   detail: vi.fn()
 }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: mocks.status, user: { id: 'owner' } })
 }));
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   queryKeys: { matters: { all: ['self', 'matters'] } },
   useMatters: (params: unknown, options: unknown) => {
     mocks.query(params, options);

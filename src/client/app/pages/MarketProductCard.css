@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/MarketProductCard.css';
+
 .market-plugin-card {
   position: relative;
   height: 100%;
@@ -8,11 +10,6 @@
   border-radius: 12px;
   box-shadow: none;
   transition: border-color 0.14s ease;
-}
-
-.market-plugin-card .ant-card-body {
-  height: 100%;
-  background: transparent;
 }
 
 .market-plugin-card:hover,
@@ -55,7 +52,11 @@
 
 .market-plugin-avatar-plugin {
   color: var(--app-runtime, #13c2c2);
-  background: color-mix(in srgb, var(--app-runtime, #13c2c2) 12%, var(--tlaic-color-bg-container, #ffffff));
+  background: color-mix(
+    in srgb,
+    var(--app-runtime, #13c2c2) 12%,
+    var(--tlaic-color-bg-container, #ffffff)
+  );
 }
 
 .market-plugin-copy {
@@ -89,32 +90,6 @@
   line-height: 1.4;
 }
 
-.market-plugin-status.ant-tag {
-  flex: 0 0 auto;
-  margin: 0;
-  padding: 0 6px;
-  font-size: 12px;
-  line-height: 20px;
-  border: 0;
-  border-radius: 4px;
-}
-
-.market-plugin-status-ready.ant-tag {
-  color: #237804;
-  background: rgba(82, 196, 26, 0.14);
-}
-
-.market-plugin-status-pending.ant-tag {
-  color: #ad6800;
-  background: rgba(250, 173, 20, 0.16);
-}
-
-.market-plugin-status-revoked.ant-tag,
-.market-plugin-status-archived.ant-tag {
-  color: #873800;
-  background: rgba(255, 120, 117, 0.14);
-}
-
 .market-plugin-body {
   min-width: 0;
   min-height: calc(1.55em * 3);
@@ -134,23 +109,6 @@
   min-width: 0;
   height: 24px;
   overflow: hidden;
-}
-
-.market-plugin-tag.ant-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  max-width: 148px;
-  margin: 0;
-  padding: 0 9px;
-  color: var(--app-primary, #7c3aed);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 22px;
-  background: color-mix(in srgb, var(--app-primary, #7c3aed) 6%, var(--app-surface, #fff));
-  border: 1px solid color-mix(in srgb, var(--app-primary, #7c3aed) 18%, transparent);
-  border-radius: 999px;
 }
 
 .market-plugin-tag:not(.market-plugin-tag-more)::before {
@@ -184,13 +142,6 @@
   line-height: 16px;
   background: color-mix(in srgb, var(--app-primary, #7c3aed) 10%, transparent);
   border-radius: 999px;
-}
-
-.market-plugin-tag-more.ant-tag {
-  flex: 0 0 auto;
-  color: var(--app-muted, #64748b);
-  background: var(--app-surface-soft, #f8fafc);
-  border-color: var(--app-border, #e2e8f0);
 }
 
 .market-plugin-footer {
@@ -242,11 +193,6 @@
   opacity: 1;
   transform: translateY(0);
   pointer-events: auto;
-}
-
-.market-plugin-open-button.ant-btn {
-  min-width: 88px;
-  box-shadow: none;
 }
 
 @media (hover: none), (max-width: 767px) {

@@ -1,4 +1,4 @@
-import type { AgentCatalogView } from '@tlaic/shared/api';
+import type { AgentCatalogView } from '@keeco/shared/api';
 
 export function isEnabledAgent(agent: Pick<AgentCatalogView, 'status' | 'tenantStatus'>): boolean {
   return (agent.tenantStatus ?? agent.status) === 'enabled';

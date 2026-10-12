@@ -1,4 +1,5 @@
 import { CordisInstallationControls, CordisPackageImport } from './CordisInstallationControls';
+import { PluginOnlineConfiguration } from '@keeco/shared/pluginMarket/PluginOnlineConfiguration';
 import {
   Alert,
   App as AntApp,
@@ -12,7 +13,7 @@ import {
   Spin,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { PlugZap, Power, PowerOff, RefreshCw, Settings, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -21,7 +22,7 @@ import {
   pluginMarketApi,
   type InstalledPluginPackage,
   type PluginConfigurationTarget
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   useActivatePluginPackage,
   useDeletePluginConfiguration,
@@ -32,7 +33,7 @@ import {
   useRevokePluginActivation,
   useSavePluginConfiguration,
   useValidatePluginConfiguration
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import {
   CommunityProductCard,
   PluginProductDetail,
@@ -40,8 +41,8 @@ import {
   remoteDeploymentToDisplay,
   PluginConfigurationForm,
   PluginStatus
-} from '@tlaic/shared/pluginMarket';
-import { useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/pluginMarket';
+import { useResponsiveDrawerWidth } from '@keeco/components/basic';
 
 const { Paragraph, Text, Title } = Typography;
 
@@ -308,7 +309,10 @@ export function PluginLifecycleSurface({ tenantId }: PluginLifecycleSurfaceProps
                   title="插件详情"
                   destroyOnHidden
                 >
-                  <PluginProductDetail document={installedPackageToDisplay(plugin)}>
+                  <PluginProductDetail
+                    document={installedPackageToDisplay(plugin)}
+                    documentationFiles={plugin.documentationFiles}
+                  >
                     <InstalledPluginCard
                       tenantId={tenantId}
                       plugin={plugin}
@@ -458,6 +462,12 @@ function InstalledPluginCard({
           <Tag key={label}>{label}</Tag>
         ))}
       </Space>
+      {plugin.onlineConfigurationKey && (
+        <PluginOnlineConfiguration
+          configurationKey={plugin.onlineConfigurationKey}
+          tenantId={tenantId}
+        />
+      )}
       {configurablePlugins.length ? (
         <Space size={[6, 6]} wrap>
           {configurablePlugins.map((pluginKey) => (

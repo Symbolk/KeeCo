@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/ops/OpsGovernancePages.css';
 /* Ops Governance Pages */
 .ops-governance-page {
   display: grid;
@@ -13,12 +14,6 @@
 .ops-metric-card {
   border: 1px solid var(--tlaic-color-split, #e2e8f0);
   border-radius: 8px;
-}
-
-.ops-metric-card .ant-card-body {
-  display: grid;
-  gap: 8px;
-  padding: 14px 16px;
 }
 
 .ops-metric-value {
@@ -42,16 +37,6 @@
 .ops-panel {
   border: 1px solid var(--tlaic-color-split, #e2e8f0);
   border-radius: 8px;
-}
-
-.ops-panel .ant-card-head {
-  min-height: 44px;
-  border-bottom-color: #e2e8f0;
-}
-
-.ops-panel .ant-card-body {
-  display: grid;
-  gap: 12px;
 }
 
 .ops-split-layout {
@@ -136,11 +121,6 @@
 .theme-dark .ops-metric-card,
 .theme-dark .ops-panel {
   border-color: var(--admin-color-border);
-}
-
-.theme-dark .ops-panel .ant-card-head,
-.theme-dark .ops-check-row {
-  border-bottom-color: var(--admin-color-split);
 }
 
 .theme-dark .ops-metric-value,

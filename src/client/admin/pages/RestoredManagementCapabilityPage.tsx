@@ -1,4 +1,4 @@
-import { RequireAnyPermission } from '@tlaic/shared/auth/core';
+import { RequireAnyPermission } from '@keeco/shared/auth/core';
 import { restoredManagementCapabilities } from '../../shared/menu/restoredCapabilities';
 import { PendingCapabilityContent } from './EnterpriseCapabilityPendingPage';
 

@@ -1,0 +1,36 @@
+/* Component-owned appearance for the app/desktop/DesktopStyleSettings.css host. Page CSS contains layout only. */
+
+.desktop-style-options button {
+  position: relative;
+  background: var(--app-surface);
+  color: var(--app-text);
+  border: 0;
+  border-radius: 12px;
+  text-align: left;
+  padding: 9px 11px;
+  cursor: pointer;
+}
+.desktop-style-options button[aria-pressed='true'] {
+  background: var(--tlaic-color-primary-soft);
+  color: var(--tlaic-color-primary-on-soft);
+}
+.desktop-style-options button > svg {
+  position: absolute;
+  bottom: 16px;
+  right: 12px;
+  color: var(--app-primary);
+}
+@media (max-width: 580px) {
+  .desktop-style-options button {
+    padding: 8px;
+  }
+  .desktop-style-options button > svg {
+    width: 12px;
+    right: 5px;
+    bottom: 12px;
+  }
+}
+
+.desktop-style-options button:hover:not([aria-pressed='true']) {
+  background: var(--app-surface-alt, #f4f6fa);
+}

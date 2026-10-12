@@ -14,7 +14,7 @@ import {
   Tag,
   Tooltip,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import {
   ArrowLeft,
   BadgeCheck,
@@ -55,7 +55,7 @@ import {
   useUpdateAgentEditorDocument,
   useWorkflows,
   queryKeys
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import { useQueryClient } from '@tanstack/react-query';
 import {
   ApiError,
@@ -71,7 +71,7 @@ import {
   type EditorDocument,
   type GatewayModelView,
   type WorkflowSecurityMaterial
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   AGENT_API_VERSION,
   AGENT_KIND,
@@ -82,8 +82,8 @@ import {
   type ConditionBranch,
   type WorkflowNativeNodeKind,
   type WorkflowSpec
-} from '@tlaic/shared/agent-lifecycle';
-import { DEFAULT_AGENT_AVATARS } from '@tlaic/shared/ui';
+} from '@keeco/shared/agent-lifecycle';
+import { DEFAULT_AGENT_AVATARS } from '@keeco/components/advanced';
 import {
   lazy,
   Suspense,
@@ -97,8 +97,8 @@ import {
   type ReactNode
 } from 'react';
 import { Navigate, useBlocker, useNavigate, useSearchParams } from 'react-router-dom';
-import { useDesktopWindow } from '../../workspace/DesktopWindowContext';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { PluginCompositionSelector } from '../../pluginMarket';
 import {
   WorkflowCanvasAdapter,
@@ -1241,7 +1241,7 @@ function AuthoringWorkbench({
   const effectiveBoundWorkflowId =
     pendingWorkflowChoice === undefined
       ? agentQuery.data?.boundWorkflowId
-      : pendingWorkflowChoice ?? undefined;
+      : (pendingWorkflowChoice ?? undefined);
   const identityDirty = pendingWorkflowChoice !== undefined || avatarChoice.pending !== undefined;
   const desktopWindow = useDesktopWindow();
   const navigationBlocker = useBlocker(
@@ -1517,7 +1517,15 @@ function AuthoringWorkbench({
       void saveDraftRef.current?.({ announceSuccess: false }).catch(() => undefined);
     }, DRAFT_AUTOSAVE_DELAY_MS);
     return () => window.clearTimeout(timer);
-  }, [authoringSurface, conflict, draftDirty, draftQuery.data, spec, target.kind, updateDraftPending]);
+  }, [
+    authoringSurface,
+    conflict,
+    draftDirty,
+    draftQuery.data,
+    spec,
+    target.kind,
+    updateDraftPending
+  ]);
 
   const publishDeepLinkDependenciesLoading =
     target.kind === 'agent' && (modelsQuery.isLoading || modelsQuery.isFetching);
@@ -2787,7 +2795,10 @@ function AuthoringWorkbench({
         : Promise.resolve([])
     ]);
     if (pluginResult.error || skillResult.error)
-      throw new AgentPublishFlowError('plugin_catalog_unavailable', '插件配置暂时无法校验，请稍后重试。');
+      throw new AgentPublishFlowError(
+        'plugin_catalog_unavailable',
+        '插件配置暂时无法校验，请稍后重试。'
+      );
     return buildPublishPluginProviderSelections(current, {
       plugins: [...(pluginResult.data ?? []), ...mcpTools],
       skills: skillResult.data ?? []
@@ -3317,9 +3328,7 @@ function AuthoringWorkbench({
               currentAgentId={target.agentId}
               boundWorkflowId={agentQuery.data?.boundWorkflowId}
               draftWorkflowId={effectiveBoundWorkflowId}
-              onDraftWorkflowChange={(workflowId) =>
-                setPendingWorkflowChoice(workflowId ?? null)
-              }
+              onDraftWorkflowChange={(workflowId) => setPendingWorkflowChoice(workflowId ?? null)}
               studioStorageKey={target.agentId}
               models={modelsQuery.data ?? []}
               modelsLoading={modelsQuery.isLoading}

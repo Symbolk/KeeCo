@@ -9,17 +9,17 @@ import {
   Space,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Plus } from 'lucide-react';
 import { useState } from 'react';
-import type { KnowledgeChunk, KnowledgeDocument, KnowledgeScope } from '@tlaic/shared/api';
+import type { KnowledgeChunk, KnowledgeDocument, KnowledgeScope } from '@keeco/shared/api';
 import {
   useAddKnowledgeChunk,
   useDeleteKnowledgeChunk,
   useKnowledgeChunks,
   useUpdateKnowledgeChunk
-} from '@tlaic/shared/hooks';
-import { QueryState, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { QueryState, useResponsiveDrawerWidth } from '@keeco/components/basic';
 import { documentTypeLabel } from './knowledgePresentation';
 
 /**

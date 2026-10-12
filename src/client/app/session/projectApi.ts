@@ -6,7 +6,7 @@ import type {
   ProjectView,
   ProjectWorkspaceStateView
 } from '@keeco/contracts';
-import { apiGet, apiCommand } from '@tlaic/shared/api';
+import { apiGet, apiCommand } from '@keeco/shared/api';
 import type { FileEntry } from '../workspace/FileEntries';
 export const listProjects = () => apiGet<ProjectCatalogView>('/api/v1/projects');
 export const getProject = (id: string) =>

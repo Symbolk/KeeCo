@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Dropdown } from 'antd';
+import { Dropdown } from '@keeco/components/basic';
 import {
   ChevronDown,
   ChevronRight,
@@ -12,7 +12,7 @@ import {
   SquarePen
 } from 'lucide-react';
 import type { ProjectView } from '@keeco/contracts';
-import { useAuth } from '@tlaic/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
 import { listProjectSessions, projectHref } from './projectApi';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
 import type { SessionSummary } from './types';

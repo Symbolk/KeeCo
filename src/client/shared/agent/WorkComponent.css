@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/WorkComponent.css';
 .work-component {
   border: 1px solid var(--ant-color-border-secondary, #e8e7ee);
   border-radius: 12px;
@@ -33,26 +34,6 @@
   display: grid;
   gap: 4px;
 }
-.work-component button {
-  font: inherit;
-  cursor: pointer;
-}
-.work-component-chart > button {
-  display: grid;
-  grid-template-columns: minmax(60px, 1fr) minmax(60px, 3fr) minmax(50px, auto);
-  align-items: center;
-  gap: 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 8px;
-  color: inherit;
-  background: transparent;
-  text-align: left;
-}
-.work-component-chart > button[aria-pressed='true'] {
-  border-color: var(--ant-color-primary, #7d59bc);
-  background: var(--ant-color-primary-bg, #f6f0ff);
-}
 .work-component-bar-track {
   height: 13px;
   background: var(--ant-color-fill-secondary, #f1eff5);
@@ -64,10 +45,6 @@
   height: 100%;
   background: var(--ant-color-primary, #7d59bc);
   border-radius: 4px;
-  min-width: 0;
-}
-.work-component-chart > button > span:first-child {
-  overflow-wrap: anywhere;
   min-width: 0;
 }
 .work-component-bar-track i[data-negative='true'] {
@@ -107,22 +84,6 @@
   gap: 8px;
   flex-wrap: wrap;
 }
-.work-component footer button {
-  border: 1px solid var(--ant-color-border, #dad6e6);
-  border-radius: 6px;
-  padding: 6px 10px;
-  background: transparent;
-  color: var(--ant-color-primary, #7650b5);
-}
-.work-component button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.work-component button:focus-visible,
-.work-component input:focus-visible {
-  outline: 2px solid var(--ant-color-primary, #7650b5);
-  outline-offset: 2px;
-}
 .work-component-receipt {
   font-size: 13px;
   color: var(--ant-color-success-text, #43845b);
@@ -137,9 +98,5 @@
 @media (max-width: 480px) {
   .work-component {
     padding: 12px;
-  }
-  .work-component-chart > button {
-    gap: 6px;
-    padding: 6px 0;
   }
 }

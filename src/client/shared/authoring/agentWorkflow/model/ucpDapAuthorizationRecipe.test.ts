@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { parseWorkflowSpec } from '@tlaic/shared/agent-lifecycle';
+import { parseWorkflowSpec } from '@keeco/shared/agent-lifecycle';
 import { createInitialWorkflowSpec } from './agentDraftFactory';
 import { validateWorkflowSpecDraft } from './workflowValidation';
 import {

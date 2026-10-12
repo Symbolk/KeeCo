@@ -1,4 +1,4 @@
-import { Button } from 'antd';
+import { Button } from '@keeco/components/basic';
 import { Bot, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import {
   createContext,

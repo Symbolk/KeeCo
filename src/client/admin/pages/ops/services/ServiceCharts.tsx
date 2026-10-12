@@ -3,14 +3,14 @@
  * node: CPU/内存/磁盘 | redis: 命中率/内存/连接 | postgres: 连接/事务/缓存命中 | go: Goroutine/堆内存/RSS
  * TODO(metrics-expand): 图表组在此按调研清单扩展（每类型 15 张 = 3 列 x 5 行，全部 PromQL 实测）。
  */
-import { Empty, Modal, Skeleton, Tooltip } from 'antd';
+import { Empty, Modal, Skeleton, Tooltip } from '@keeco/components/basic';
 import { Maximize2 } from 'lucide-react';
 import { LineChart } from 'echarts/charts';
 import { GridComponent, TooltipComponent } from 'echarts/components';
 import { init, use, type EChartsCoreOption, type EChartsType } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
+import { useResponsiveModalWidth } from '@keeco/components/basic';
 import { MONITOR_RANGES, usePromRange, type PromRangePoint } from '../instances/usePromRange';
 import type { MonitorTimeRange } from './TimeRangeBar';
 

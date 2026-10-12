@@ -1,7 +1,7 @@
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import isoWeek from 'dayjs/plugin/isoWeek';
-import type { UsageQueryParams } from '@tlaic/shared/api';
+import type { UsageQueryParams } from '@keeco/shared/api';
 
 dayjs.extend(isoWeek);
 

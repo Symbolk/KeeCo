@@ -1,11 +1,11 @@
 import { useCallback, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
-import { Button, Select } from 'antd';
+import { Button, Select } from '@keeco/components/basic';
 import { Brain, Globe, Bot, Users, Folder } from 'lucide-react';
 import type { MemoryScope, MemoryScopeView, SaveProjectMemory } from '@keeco/contracts';
 import { scopedMemoryApi } from '../../../shared/api/scopedMemory';
-import { ContentState } from '../../../shared/ui/ContentState';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import { ResourceExplorer } from '../../workspace/ResourceExplorer';
 import { MemoryDocument } from '../../session/MemoryDocument';
 import './MemoryPage.css';

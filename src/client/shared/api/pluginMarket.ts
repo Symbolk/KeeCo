@@ -109,6 +109,7 @@ export interface EnterpriseCatalogPage {
 }
 
 export interface EnterpriseCatalogEntryLookup {
+  onlineConfigurationKey?: string;
   documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
   found: boolean;
   document?: import('../pluginMarket/display').PluginDisplayDocument;
@@ -472,6 +473,8 @@ export interface PluginActivationView {
 }
 
 export interface InstalledPluginPackage {
+  onlineConfigurationKey?: string;
+  documentationFiles?: import('@keeco/contracts').PluginDocumentationFile[];
   managedBy?: 'composition' | 'cordis-native';
   native?: {
     installationId: string;

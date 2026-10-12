@@ -1,0 +1,5 @@
+/* Component-owned appearance for the app/pages/AgentDocumentLayout.css host. Page CSS contains layout only. */
+
+.agent-document-conversation .agent-home-main {
+  position: relative;
+}

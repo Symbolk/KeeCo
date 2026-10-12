@@ -1,0 +1,119 @@
+/* Component-owned appearance for the admin/pages/shared/analysis/analysis.css host. Page CSS contains layout only. */
+
+.analysis-range-presets .ant-btn {
+  color: var(--admin-color-text-secondary, #64748b);
+  font-weight: 500;
+}
+
+.analysis-range-presets .analysis-range-preset-active.ant-btn,
+.analysis-range-presets .ant-btn:hover {
+  color: var(--admin-color-primary, #7c3aed);
+}
+
+.analysis-range-picker.ant-picker {
+  flex: 1 1 40%;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+@media (max-width: 575px) {
+  .analysis-range-picker.ant-picker {
+    width: 100%;
+  }
+}
+
+.analysis-chart-card.ant-card {
+  height: 100%;
+  min-width: 0;
+  max-width: 100%;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.analysis-sales-card.ant-card,
+.analysis-side-card.ant-card {
+  min-width: 0;
+  max-width: 100%;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+  border-radius: 0;
+}
+
+.analysis-sales-card .ant-row,
+.analysis-sales-card .ant-col {
+  min-width: 0;
+  max-width: 100%;
+}
+.analysis-sales-tabs > .ant-tabs-content-holder {
+  display: none;
+}
+
+.analysis-sales-tabs .ant-tabs-nav {
+  width: 100%;
+  max-width: 100%;
+  margin-inline: 0 !important;
+}
+
+.analysis-sales-tabs .ant-tabs-nav-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.analysis-sales-tabs .ant-tabs-extra-content {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.analysis-sales-tabs .ant-tabs-nav-list {
+  flex-wrap: wrap;
+}
+
+.analysis-chart-type-switch .ant-checkbox-wrapper {
+  margin-inline-end: 0;
+}
+
+@media (max-width: 575px) {
+  .analysis-sales-tabs .ant-tabs-nav {
+    padding-inline: 12px !important;
+  }
+}
+
+.analysis-sales-rank-empty .ant-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.analysis-side-card .ant-row,
+.analysis-side-card .ant-col,
+.analysis-side-card .ant-table-wrapper,
+.analysis-side-card .ant-table,
+.analysis-side-card .ant-table-content,
+.analysis-side-card .ant-table-container {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.analysis-side-card .ant-table-wrapper {
+  width: 100%;
+}
+
+.analysis-side-card .ant-table {
+  width: 100%;
+  table-layout: fixed;
+}
+
+.analysis-side-card .ant-table-thead > tr > th,
+.analysis-side-card .ant-table-tbody > tr > td {
+  overflow-wrap: anywhere;
+}
+
+.analysis-side-card .ant-table-cell-ellipsis {
+  overflow: hidden;
+}

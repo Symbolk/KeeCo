@@ -114,6 +114,9 @@ export namespace Plugin {
     name?: string;
     /** Standard-schema validator applied to config before the plugin starts. */
     Config?: StandardSchemaV1<any, T>;
+    /** Public JSON Schema for configuration forms. Never include instance secrets.
+     * Config remains the authoritative runtime validator. */
+    ConfigSchema?: Readonly<Record<string, unknown>>;
     /** Services the plugin requires; it only loads while all are available. */
     inject?: Inject;
     /** Service name(s) the plugin provides (read by `Service` and by loaders). */

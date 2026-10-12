@@ -7,7 +7,7 @@ import type {
   CollaborationRunStepView,
   CollaborationRunUserInputView,
   CollaborationRunView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   collaborationResultText,
   collaborationTaskReplies,

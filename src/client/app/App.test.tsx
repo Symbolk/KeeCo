@@ -8,8 +8,8 @@ import { useAppSitePreferences } from './sitePreferences';
 // This suite isolates appearance preferences; onboarding has its own identity/router tests.
 vi.mock('./onboarding/ModelSetupGuide', () => ({ default: () => null }));
 
-vi.mock('@tlaic/shared/auth/core', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth/core')>();
+vi.mock('@keeco/shared/auth/core', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth/core')>();
   return {
     ...actual,
     AuthChallengeProvider: ({ children }: { children: ReactNode }) => <>{children}</>

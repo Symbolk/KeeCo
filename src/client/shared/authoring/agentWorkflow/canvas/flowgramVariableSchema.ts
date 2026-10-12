@@ -6,7 +6,7 @@ import type {
   SchemaFormat,
   SchemaType,
   ValueSchema
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 
 export const FLOWGRAM_OUTPUT_SCHEMA_META_KEY = 'tlaicOutputSchema';
 export const FLOWGRAM_SCHEMA_REGISTRY_META_KEY = 'tlaicSchemaRegistry';

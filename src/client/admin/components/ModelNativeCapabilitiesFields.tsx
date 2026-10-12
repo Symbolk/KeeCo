@@ -1,11 +1,11 @@
-import { Alert, Collapse, Form, Input, Select, Switch } from 'antd';
+import { Alert, Collapse, Form, Input, Select, Switch } from '@keeco/components/basic';
 import { useEffect, useState } from 'react';
 import type {
   ModelParameterProfile,
   ModelProtocol,
   ModelProtocolCapability
-} from '@tlaic/shared/api';
-import { MEDIA_INFERENCE_INTERFACES } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { MEDIA_INFERENCE_INTERFACES } from '@keeco/shared/domain';
 
 const interfaces: Array<{
   protocol: ModelProtocol;

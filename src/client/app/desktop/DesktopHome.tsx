@@ -1,17 +1,14 @@
 import { useSessionPlugins } from '../../shared/hooks/useSessionPlugins';
 import type { SessionPluginSelection } from '@keeco/contracts';
-import {
-  type ModelParameterValue,
-  type RuntimeModeView
-} from '@tlaic/shared/api';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
-import { useAgentCatalog, useRuntimeModes, useSelfExecutionModels } from '@tlaic/shared/hooks';
+import { type ModelParameterValue, type RuntimeModeView } from '@keeco/shared/api';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { useAgentCatalog, useRuntimeModes, useSelfExecutionModels } from '@keeco/shared/hooks';
 import { useQuery } from '@tanstack/react-query';
 import {
   AgentInputComposer,
   removeComposerModeTags,
   type AgentInputComposerParticipant
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import {
   Bell,
   BookOpen,
@@ -28,7 +25,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { applicationCatalog } from '../../shared/applications/catalog';
 import { resolveModelParameterProfile } from '../../shared/modelParameters';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
-import { ApplicationGlyph as SharedApplicationGlyph } from '../../shared/ui/ApplicationGlyph';
+import { ApplicationGlyph as SharedApplicationGlyph } from '@keeco/components/basic/ApplicationGlyph';
 import { useCollaborationDefaults } from '../pages/collaborationDefaults';
 import type { ComposerLaunchOptions } from '../pages/composerLaunchOptions';
 import { KnowledgeSourcePicker } from '../pages/knowledge/KnowledgeSourcePicker';
@@ -128,7 +125,8 @@ export default function DesktopHome({
     enabled: signedIn && centered,
     retry: false
   });
-  const recentSessions = recent.data?.sessions.filter((session) => !session.personalCompanion).slice(0, 4) ?? [];
+  const recentSessions =
+    recent.data?.sessions.filter((session) => !session.personalCompanion).slice(0, 4) ?? [];
   useEffect(() => {
     if (mobile) {
       setDockHost(null);
@@ -205,7 +203,10 @@ export default function DesktopHome({
       return;
     }
     if (sendingRef.current) return;
-    if (sessionPlugins.drift) { setSendError('所选插件已不可用，请检查配置或移除。'); return; }
+    if (sessionPlugins.drift) {
+      setSendError('所选插件已不可用，请检查配置或移除。');
+      return;
+    }
     sendingRef.current = true;
     setSending(true);
     setSendError(undefined);
@@ -495,7 +496,9 @@ export default function DesktopHome({
       />
       {signedIn ? (
         <Link className="personal-companion-invite" to="/session/heart-to-heart">
-          <span className="personal-companion-invite-icon"><Heart size={21} aria-hidden /></span>
+          <span className="personal-companion-invite-icon">
+            <Heart size={21} aria-hidden />
+          </span>
           <span className="personal-companion-invite-copy">
             <strong>交心</strong>
             <small>说说近况，聊聊你的习惯和偏好</small>
@@ -503,7 +506,11 @@ export default function DesktopHome({
           <ChevronRight className="personal-companion-invite-arrow" size={17} aria-hidden />
         </Link>
       ) : null}
-      <SessionRecommendations onSelect={preparePrompt} disabled={!signedIn} identityKey={user?.id} />
+      <SessionRecommendations
+        onSelect={preparePrompt}
+        disabled={!signedIn}
+        identityKey={user?.id}
+      />
     </section>
   );
 

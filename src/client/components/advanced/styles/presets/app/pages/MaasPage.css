@@ -1,0 +1,234 @@
+/* Component-owned appearance for the app/pages/MaasPage.css host. Page CSS contains layout only. */
+
+.maas-page.ant-pro-page-container,
+.maas-page .maas-workspace,
+.maas-page .maas-filter,
+.maas-page .maas-section,
+.maas-page .maas-model-grid,
+.maas-page .maas-model-card,
+.maas-page .maas-create-card {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.maas-page.ant-pro-page-container {
+  display: block;
+}
+
+.maas-page .maas-model-grid.ant-row {
+  width: 100%;
+  max-width: 100%;
+}
+
+.maas-page .maas-model-grid.ant-row > .ant-col {
+  max-width: 100%;
+}
+
+@media (max-width: 575px) {
+  .maas-page .maas-model-grid.ant-row {
+    margin-inline: 0 !important;
+  }
+
+  .maas-page .maas-model-grid.ant-row > .ant-col {
+    padding-inline: 0 !important;
+  }
+}
+
+.maas-page .maas-section-title.ant-typography {
+  margin: 0 !important;
+  color: var(--app-heading, #0f172a);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.maas-page .maas-search.ant-input-affix-wrapper {
+  flex: 0 1 28%;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.maas-page .maas-search .ant-input-prefix {
+  margin-inline-end: 8px;
+}
+
+.maas-page .maas-model-card.ant-pro-card {
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  cursor: pointer;
+  background: var(--app-surface, #fff) !important;
+  border: 1px solid var(--app-border, #eef0f3) !important;
+  border-radius: 16px;
+  box-shadow: none !important;
+  transition:
+    border-color 0.14s ease,
+    box-shadow 0.14s ease;
+}
+
+.maas-page .maas-model-card .ant-pro-card-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  padding: 0 !important;
+  background: transparent;
+}
+
+.maas-page .maas-model-name.ant-typography,
+.maas-page .maas-model-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  color: var(--app-heading, #0f172a);
+  font-size: 18px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.maas-page .maas-model-subtitle .ant-typography-copy {
+  margin-inline-start: 2px;
+  color: var(--app-subtle, #94a3b8);
+}
+
+.maas-page .maas-model-badge.ant-tag {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 7px;
+  font-size: 12px;
+  line-height: 22px;
+  border-radius: 6px;
+}
+
+.maas-page .maas-model-availability-enabled.ant-tag {
+  color: var(--app-success, #16a34a);
+  background: color-mix(in srgb, var(--app-success, #16a34a) 10%, transparent);
+}
+
+.maas-page .maas-model-availability-disabled.ant-tag {
+  color: var(--app-subtle, #94a3b8);
+  background: var(--app-surface-soft, #f3f4f6);
+}
+
+.maas-page .maas-model-badge-active.ant-tag {
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f3e8ff);
+}
+
+.maas-page .maas-model-badge-tenant.ant-tag {
+  color: #531dab;
+  background: #f9f0ff;
+}
+
+.maas-page .maas-model-badge-mine.ant-tag {
+  color: #d46b08;
+  background: #fff7e6;
+}
+
+.maas-page .maas-model-description.ant-typography {
+  margin: 0 !important;
+  height: 100%;
+  overflow: hidden;
+  color: var(--app-muted, #64748b);
+  font-size: inherit;
+  line-height: 1.6;
+}
+
+.maas-page .maas-plugin-tag.ant-tag {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--app-text, #475569);
+  font-size: 12px;
+  line-height: 24px;
+  background: var(--app-surface-soft, #f3f4f6);
+  border-radius: 6px;
+}
+
+.maas-page .maas-model-pricing .ant-typography {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.maas-page .maas-model-pricing .ant-typography span {
+  color: var(--app-muted, #64748b);
+  font-family: 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+}
+
+.maas-page .maas-model-stat .ant-typography {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.maas-page .maas-model-stat-value.ant-typography {
+  color: var(--app-heading, #0f172a);
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.maas-page .maas-model-owner .ant-typography {
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.maas-page .maas-resource-card.ant-pro-card {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.maas-page .maas-resource-card .ant-pro-card-title {
+  color: var(--app-heading, #0f172a);
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.maas-page .maas-resource-card .ant-pro-card-body {
+  padding: 12px 0 16px;
+}
+
+.maas-page .maas-card-tool-button.ant-btn-sm {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  min-width: 32px;
+  min-height: 30px;
+  padding: 0;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.maas-back-top.ant-float-btn {
+  inset-inline-end: 24px;
+  inset-block-end: 32px;
+}
+
+@media (max-width: 767px) {
+  .maas-page .maas-search.ant-input-affix-wrapper {
+    flex: 1 1 100%;
+  }
+}
+.maas-page .maas-model-grid.ant-row[data-layout='list'] {
+  display: flex;
+  flex-direction: column;
+  row-gap: 0 !important;
+  margin-inline: 0 !important;
+}
+.maas-page .maas-model-grid.ant-row[data-layout='list'] > .ant-col {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 100%;
+  padding-inline: 0 !important;
+  margin-bottom: 0 !important;
+}
+.maas-page .maas-model-grid[data-layout='list'] .ant-col:not(:first-child) .catalog-item {
+  border-top: 0;
+}

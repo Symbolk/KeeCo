@@ -1,7 +1,8 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { Dropdown, Modal } from 'antd';
-import { Folder, MoreHorizontal, Plus, Search } from 'lucide-react';
 import type { ProjectView } from '@keeco/contracts';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Dropdown, Modal } from '@keeco/components/basic';
+import { Folder, MoreHorizontal, Plus, Search } from 'lucide-react';
+import { useRef, useState, type ReactNode } from 'react';
 import { CreateProjectDialog, projectMessage, useProjectsCatalog } from './ProjectControls';
 import { getSessionDetail, renameSession } from './sessionApi';
 import {
@@ -194,13 +195,13 @@ export function SessionProjectDialog({
           <div className="sess-project-destination">
             <label className="sess-project-search">
               <Search size={15} />
-              <input
+              <UnifiedSearchInput
                 autoFocus
                 aria-label="搜索目标项目"
                 placeholder="搜索项目"
                 value={search}
                 disabled={busy}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(value) => setSearch(value)}
               />
             </label>
             {catalog.loading ? <p role="status">读取项目…</p> : null}

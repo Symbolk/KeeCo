@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import './SessionRecommendations.css';
-import { apiGet } from '@tlaic/shared/api';
+import { apiGet } from '@keeco/shared/api';
 
 interface Recommendation {
   id: string;

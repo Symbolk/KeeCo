@@ -1,0 +1,11 @@
+/* Component-owned appearance for the shared/agent/OfficeGenerationProgress.css host. Page CSS contains layout only. */
+
+.office-generation summary:focus-visible,
+.office-generation button:focus-visible {
+  outline: 2px solid var(--generation-accent);
+  outline-offset: -3px;
+  border-radius: 6px;
+}
+.office-outline-editor .ant-select {
+  width: 100%;
+}

@@ -1,5 +1,5 @@
 import type { DocumentCollaborationState } from '@keeco/contracts';
-import { Button, Popover } from 'antd';
+import { Button, Popover } from '@keeco/components/basic';
 import { Check, ChevronLeft, ChevronRight, FileSearch, Sparkles } from 'lucide-react';
 import {
   createContext,

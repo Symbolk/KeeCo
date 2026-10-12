@@ -10,7 +10,7 @@ import {
   Result,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Rocket } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { AgentPublishFlowError, type AgentPublishProgress } from '../model/agentPublishFlow';

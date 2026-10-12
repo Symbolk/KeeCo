@@ -1,5 +1,15 @@
-import { useModelReferenceRevision } from '@tlaic/shared/hooks/useCommunityModelHub';
-import { App, Alert, Button, Form, Modal, Space, Switch, Table, Typography } from 'antd';
+import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
+import {
+  App,
+  Alert,
+  Button,
+  Form,
+  Modal,
+  Space,
+  Switch,
+  Table,
+  Typography
+} from '@keeco/components/basic';
 import { ExternalLink, Pencil } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -14,9 +24,9 @@ import {
   type ProtocolRouteEdge,
   type ProtocolRouteGraphVerifyResult,
   type UpdateCatalogRequest
-} from '@tlaic/shared/api';
-import { useAuth } from '@tlaic/shared/auth';
-import { resolveModelProviderLogo } from '@tlaic/shared/branding';
+} from '@keeco/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { resolveModelProviderLogo } from '@keeco/shared/branding';
 import {
   DEFAULT_MODEL_PRICE_DISPLAY_UNIT,
   DEFAULT_MODEL_PRICE_INPUT_UNIT,
@@ -31,7 +41,7 @@ import {
   parseTokenWindow,
   validateProtocolRouteGraph,
   type ModelPriceDisplayUnit
-} from '@tlaic/shared/domain';
+} from '@keeco/shared/domain';
 import {
   useCatalog,
   useGrants,
@@ -42,21 +52,23 @@ import {
   useUpdateCatalog,
   useUpdateProtocolRouteGraph,
   useVerifyProtocolRouteGraph
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import {
   GlobalTagList,
-  ModelCatalogForm,
-  ProtocolRouteGraphView,
   QueryState,
   StatusTag,
+  useResponsiveModalWidth
+} from '@keeco/components/basic';
+import {
+  ModelCatalogForm,
+  ProtocolRouteGraphView,
   modelSpecCatalogDefaults,
   protocolRouteGraphEdgesEqual,
-  useResponsiveModalWidth,
   type ModelCatalogFormSection,
   type ModelCatalogFormValues,
   type ModelCatalogProviderOption
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
+import { ProPageContainer } from '@keeco/components/advanced';
 import {
   DataProDescriptions,
   DataProDetail,
@@ -72,7 +84,7 @@ import './ModelDetailPage.css';
 import { modelWebSearchSummary } from '../../components/ModelNativeCapabilitiesFields';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
 
-import { normalizeInferencePricing } from '@tlaic/shared/ui';
+import { normalizeInferencePricing } from '@keeco/components/advanced';
 
 const { Text } = Typography;
 
@@ -961,9 +973,6 @@ function formatTierPrice(
   currency: PriceCurrency | undefined,
   unit: ModelPriceDisplayUnit
 ) {
-  const minorPer1k =
-    per1k === undefined || per1k === null
-      ? legacyMinorPer1k
-      : Number(per1k) * 100;
+  const minorPer1k = per1k === undefined || per1k === null ? legacyMinorPer1k : Number(per1k) * 100;
   return formatModelTokenPrice(minorPer1k, currency, unit);
 }

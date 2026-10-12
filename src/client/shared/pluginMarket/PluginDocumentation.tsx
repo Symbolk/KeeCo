@@ -1,10 +1,12 @@
 import { lazy, Suspense, useState } from 'react';
-import { ResourceFileBrowser } from '../ui/resourceDocument/ResourceFileBrowser';
-import { ResourceDocument } from '../ui/resourceDocument/ResourceDocument';
+import { ResourceFileBrowser } from '@keeco/components/advanced/resourceDocument/ResourceFileBrowser';
+import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import './PluginDocumentation.css';
 
-const ResourceFrontmatter = lazy(() => import('../ui/resourceDocument/ResourceFrontmatter'));
+const ResourceFrontmatter = lazy(
+  () => import('@keeco/components/advanced/resourceDocument/ResourceFrontmatter')
+);
 
 /** Resolve only declared Markdown files. An unknown relative path must never
  * become an app route or a request to the server's filesystem. */
@@ -34,13 +36,15 @@ export function resolvePluginDocument(
 export function PluginDocumentation({
   files,
   markdown,
-  documentTitle
+  documentTitle,
+  initialPath = 'README.md'
 }: {
   files: PluginDocumentationFile[];
   markdown?: string;
   documentTitle?: string;
+  initialPath?: string;
 }) {
-  const [selected, setSelected] = useState('README.md');
+  const [selected, setSelected] = useState(initialPath);
   const current = files.find((file) => file.path === selected) ?? files[0];
   const content = current?.content ?? markdown ?? '';
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);

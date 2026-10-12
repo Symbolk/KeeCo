@@ -23,6 +23,7 @@
     "@keeco/session": "0.1.0",
     "@keeco/secrets": "0.1.0",
     "@keeco/usage": "0.1.0",
-    "@keeco/cordis": "0.1.0"
+    "@keeco/cordis": "0.1.0",
+    "@keeco/genui": "0.1.0"
   }
 }

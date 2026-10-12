@@ -5,7 +5,7 @@ import { WorkflowPendingActions } from './WorkflowPendingActions';
 
 const decideHumanTask = vi.fn().mockResolvedValue(undefined);
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useDecideRuntimeHumanTask: () => ({
     isPending: false,
     mutateAsync: decideHumanTask
@@ -20,7 +20,7 @@ vi.mock('@tlaic/shared/hooks', () => ({
   })
 }));
 
-vi.mock('@tlaic/shared/authoring/agentWorkflow/model/workflowRuntimeActions', () => ({
+vi.mock('@keeco/shared/authoring/agentWorkflow/model/workflowRuntimeActions', () => ({
   createEventSignalEvidence: vi.fn(),
   createHumanTaskDecisionEvidence: vi.fn().mockImplementation((_task, approved: boolean) =>
     Promise.resolve({

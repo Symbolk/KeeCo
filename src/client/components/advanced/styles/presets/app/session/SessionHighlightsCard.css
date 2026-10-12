@@ -1,0 +1,63 @@
+/* Component-owned appearance for the app/session/SessionHighlightsCard.css host. Page CSS contains layout only. */
+
+.sess-hl-tab .ant-tag {
+  margin: 0;
+  border-radius: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  transition: background 150ms ease;
+}
+.sess-hl-tab:hover .ant-tag {
+  background: color-mix(in srgb, var(--sess-accent) 12%, transparent);
+}
+.sess-hl-tags .ant-tag {
+  margin: 0;
+  border-radius: 5px;
+  padding-inline: 6px;
+  font-size: 11px;
+  line-height: 21px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sess-hl-tags .ant-tag:first-child {
+  flex-shrink: 0;
+}
+.sess-hl-selection button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  padding: 4px 8px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.sess-hl-selection button:hover,
+.sess-hl-selection button:focus-visible {
+  background: color-mix(in srgb, var(--sess-accent) 10%, transparent);
+}
+.sess-hl-filters > .ant-input-affix-wrapper {
+  width: 100%;
+}
+.sess-hl-filters > .ant-select {
+  min-width: 106px;
+}
+.sess-hl-filters .ant-select {
+  height: 34px;
+  border-radius: 9px;
+  font-size: 12px;
+}
+.sess-hl-filters .ant-input-affix-wrapper {
+  border-radius: 9px;
+}
+.sess-hl-select-popup .ant-select-item {
+  min-height: 34px;
+  border-radius: 7px;
+  font-size: 12px;
+}
+.highlights-list button:focus-visible {
+  outline: 2px solid var(--sess-accent, #376ee7);
+  outline-offset: 2px;
+}

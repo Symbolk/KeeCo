@@ -1,8 +1,8 @@
-import { Upload } from 'antd';
-import type { UploadProps } from 'antd';
+import { Upload } from '@keeco/components/basic';
+import type { UploadProps } from '@keeco/components/basic';
 import ImgCrop from 'antd-img-crop';
 import type { ReactElement } from 'react';
-import type { BrandingAssetSlot } from '@tlaic/shared/branding';
+import type { BrandingAssetSlot } from '@keeco/shared/branding';
 
 export interface BrandingCropLabels {
   title: string;
@@ -96,7 +96,12 @@ export function BrandingAssetCropUpload({
       modalWidth="min(92vw, 640px)"
       beforeCrop={(file) => !shouldSkipCrop(file as File)}
     >
-      <Upload accept={accept} showUploadList={false} beforeUpload={beforeUpload} disabled={disabled}>
+      <Upload
+        accept={accept}
+        showUploadList={false}
+        beforeUpload={beforeUpload}
+        disabled={disabled}
+      >
         {children}
       </Upload>
     </ImgCrop>

@@ -7,13 +7,13 @@ type Actor = { tenantId: string; userId: string };
 const assetSchema = {
   type: 'object',
   title: 'Cordis 安装配置',
-  description: '租户共享配置。修改后用于后续执行；已经封存的任务不会扩大授权。',
+  description: '此表单修改该安装的共享 Cordis Profile，不是单个会话参数。先验证配置，再保存；以返回的生效、待启用或需要重启状态为准。已启动任务保留原执行绑定，权限撤销仍会检查。',
   properties: {
     configurationAsset: {
       type: 'string',
       title: 'Profile 配置（YAML）',
       format: 'multiline',
-      description: '完整的 Cordis Profile patch。空列表 [] 使用包的默认配置。'
+      description: '填写 YAML 条目列表：id 必须是此插件包中已有的条目标识，config 填插件说明声明的参数。空列表 [] 使用包默认配置；字段类型、范围和依赖由真实 Cordis 装配校验。不要填入可执行表达式或把 API Key 写在普通配置中。'
     }
   },
   additionalProperties: false

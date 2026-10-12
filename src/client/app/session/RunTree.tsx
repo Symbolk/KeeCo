@@ -13,7 +13,7 @@ import { callFile, callOutputText } from './callFilePresentation';
 import ToolSummaryRow from './zcode/ToolSummaryRow';
 import ToolResult from './zcode/ToolResult';
 import ToolFileLink from './zcode/ToolFileLink';
-import A2uiSurface from './A2uiSurface';
+import A2uiSurface from '../genui/A2uiSurface';
 import './zcode/tool.css';
 
 interface RunTreeProps {

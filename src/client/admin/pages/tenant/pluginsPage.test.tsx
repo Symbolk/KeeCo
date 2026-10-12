@@ -4,10 +4,10 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import PluginsPage from './PluginsPage';
-import { markSessionAbsent, markSessionPresent, setActiveTenantScope } from '@tlaic/shared/api';
+import { markSessionAbsent, markSessionPresent, setActiveTenantScope } from '@keeco/shared/api';
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tlaic/shared/auth')>()),
+vi.mock('@keeco/shared/auth', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/auth')>()),
   useCan: () => true
 }));
 

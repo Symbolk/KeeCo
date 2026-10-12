@@ -1,8 +1,8 @@
+import { canonicalJson } from './canonical-json.js';
 import { readingPositionOf, contentVisible } from './policy.js';
 import { createHash } from 'node:crypto';
 import type { SessionActorRef, SessionAdmissionStore, SessionInputRecord } from './admission.js';
 import { effectiveRole, roleAllows, SessionError } from './domain.js';
-import { canonicalActionParams } from './surfaces.js';
 import type { PrincipalType } from './domain.js';
 import type { AppendEventInput, SessionStore, SessionTenantScope } from './ports.js';
 import type { SessionExecutionOptions, SessionExecutionPort, SessionService } from './service.js';
@@ -214,7 +214,7 @@ export function sameDelegationIntent(
   ] as const;
   return fields.every(
     (field) =>
-      canonicalActionParams(record[field] ?? null) === canonicalActionParams(input[field] ?? null)
+      canonicalJson(record[field] ?? null) === canonicalJson(input[field] ?? null)
   );
 }
 
@@ -1015,7 +1015,7 @@ export class SessionDelegation {
       JSON.stringify(created.record.options) !== JSON.stringify(input.options ?? null) ||
       created.record.blocking !== blocking ||
       created.record.askedByRun !== (askedByRun ?? null) ||
-      canonicalActionParams(created.record.waitingDelegationIds) !== canonicalActionParams(waiting)
+      canonicalJson(created.record.waitingDelegationIds) !== canonicalJson(waiting)
     )
       throw new SessionError('question_identity_conflict', '同一问题凭据不能提交不同内容。');
     for (const delegationId of waiting) {

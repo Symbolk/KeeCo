@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
-import { selfModelsApi } from '@tlaic/shared/api';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
+import { selfModelsApi } from '@keeco/shared/api';
 import { PersonalWelcomeFlow } from './PersonalWelcomeFlow';
 import { setupStorageKey } from './modelSetup';
 

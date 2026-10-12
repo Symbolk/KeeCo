@@ -11,20 +11,13 @@
  */
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import {
-  surfaceActionRequestSchema,
   type SessionContentRelation,
   type SessionResourceRelation
 } from '@keeco/contracts';
-import type {
-  SessionActorRef,
-  SessionDelivery,
-  SessionResources,
-  SessionSurfaces
-} from '@keeco/session';
+import type { SessionActorRef, SessionDelivery, SessionResources } from '@keeco/session';
 
 export interface SessionSurfaceRouteOptions {
   resources: SessionResources;
-  surfaces: SessionSurfaces;
   /** Absent when no artifact authority is configured: delivery routes are not registered. */
   delivery?: SessionDelivery;
   workspaceId: string;
@@ -56,7 +49,7 @@ export function registerSessionSurfaceRoutes(
   app: FastifyInstance,
   options: SessionSurfaceRouteOptions
 ): void {
-  const { resources, surfaces, delivery, workspaceId, resolveActor } = options;
+  const { resources, delivery, workspaceId, resolveActor } = options;
 
   const actorOf = (request: FastifyRequest): SessionActorRef | null => {
     const principal = resolveActor(request);
@@ -98,119 +91,6 @@ export function registerSessionSurfaceRoutes(
 
   const tenantOf = (actor: SessionActorRef): string =>
     (actor.authorityCeiling as { tenantId?: string }).tenantId ?? '';
-
-  // ---- Surfaces (GenUI) ---------------------------------------------------------------
-
-  app.post('/api/v1/sessions/:sessionId/surfaces', async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return reply;
-    const { sessionId } = request.params as { sessionId: string };
-    const body = request.body as {
-      surfaceId?: unknown;
-      rendererKey?: unknown;
-      components?: unknown;
-      sourceCallId?: unknown;
-      actions?: unknown;
-    };
-    if (
-      typeof body.rendererKey !== 'string' ||
-      !Array.isArray(body.components) ||
-      (body.surfaceId !== undefined && typeof body.surfaceId !== 'string') ||
-      (body.sourceCallId !== undefined && typeof body.sourceCallId !== 'string') ||
-      (body.actions !== undefined &&
-        (!Array.isArray(body.actions) ||
-          body.actions.some(
-            (a) =>
-              typeof a !== 'object' ||
-              a === null ||
-              typeof (a as { actionKey?: unknown }).actionKey !== 'string' ||
-              typeof (a as { label?: unknown }).label !== 'string' ||
-              typeof (a as { ttlMs?: unknown }).ttlMs !== 'number'
-          )))
-    ) {
-      return sendError(request, reply, {
-        status: 400,
-        code: 'invalid_request',
-        message: '界面发布请求不合法。'
-      });
-    }
-    const result = await surfaces.publish({ tenantId: tenantOf(actor) }, actor, sessionId, {
-      rendererKey: body.rendererKey,
-      components: body.components as Parameters<typeof surfaces.publish>[3]['components'],
-      ...(body.surfaceId !== undefined ? { surfaceId: body.surfaceId } : {}),
-      ...(body.sourceCallId !== undefined ? { sourceCallId: body.sourceCallId } : {}),
-      ...(body.actions !== undefined
-        ? {
-            actions: (body.actions as { actionKey: string; label: string; ttlMs: number }[]).map(
-              (a) => ({ actionKey: a.actionKey, label: a.label, ttlMs: a.ttlMs })
-            )
-          }
-        : {})
-    });
-    if (result.outcome === 'refused') {
-      return sendError(request, reply, {
-        status:
-          result.code === 'session_not_found'
-            ? 404
-            : result.code === 'permission_denied'
-              ? 403
-              : 400,
-        code: result.code,
-        message: result.message
-      });
-    }
-    return reply.code(201).send({ surface: result.surface });
-  });
-
-  app.get('/api/v1/surfaces/:surfaceId', async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return reply;
-    const { surfaceId } = request.params as { surfaceId: string };
-    const surface = await surfaces.get({ tenantId: tenantOf(actor) }, actor, surfaceId);
-    // Unknown AND forbidden answer identically: no existence oracle.
-    if (!surface) {
-      return sendError(request, reply, {
-        status: 404,
-        code: 'surface_not_found',
-        message: '界面不存在。'
-      });
-    }
-    return reply.send({ surface });
-  });
-
-  app.post('/api/v1/surfaces/:surfaceId/actions', async (request, reply) => {
-    const actor = requireActor(request, reply);
-    if ('status' in actor) return reply;
-    const { surfaceId } = request.params as { surfaceId: string };
-    const parsed = surfaceActionRequestSchema.safeParse(request.body);
-    if (!parsed.success) {
-      return sendError(request, reply, {
-        status: 400,
-        code: 'invalid_request',
-        message: '动作请求不合法。'
-      });
-    }
-    const result = await surfaces.act({ tenantId: tenantOf(actor) }, actor, surfaceId, parsed.data);
-    if (result.outcome === 'rejected') {
-      return sendError(request, reply, {
-        status: 403,
-        code: 'action_rejected',
-        message: '该动作未被准入或令牌已失效。'
-      });
-    }
-    if (result.outcome === 'conflict') {
-      // 409 保留: the draft stays client-side; the fresh revision travels back.
-      return reply.code(409).send({
-        error: {
-          code: 'data_revision_conflict',
-          message: '界面数据已更新，请基于最新版本重试。',
-          requestId: request.id
-        },
-        dataRevision: result.dataRevision
-      });
-    }
-    return reply.send({ result });
-  });
 
   // ---- Resource relations ----------------------------------------------------------------
 

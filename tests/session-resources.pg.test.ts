@@ -1,3 +1,5 @@
+import { PgGenuiStore } from '@keeco/genui';
+import { GenuiSurfaces } from '@keeco/genui';
 /**
  * US09 (docs/plans/2026-09-29-unified-session-runtime-implementation.md):
  * session resource relations against a throwaway schema with 0164/0167
@@ -23,19 +25,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
-import {
-  PgSessionAdmission,
-  PgSessionStore,
-  PgSessionResourceStore,
-  SessionResources,
-  SessionSurfaces,
-  SessionService,
-  SessionItemProjection,
-  reconcileSessionDocumentVersions,
-  createSessionCallProvenance,
-  type SessionActorRef,
-  type SessionExecutionPort
-} from '@keeco/session';
+import { PgSessionAdmission, PgSessionStore, PgSessionResourceStore, SessionResources, SessionService, SessionItemProjection, reconcileSessionDocumentVersions, createSessionCallProvenance, type SessionActorRef, type SessionExecutionPort } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -158,7 +148,7 @@ describePg('US09 session resources (PG twin)', () => {
     expect(await resourceStore.listLinks(scope, sessionId)).toMatchObject([
       { sourceInputSeq: 1, answeringInputSeq: 3 }
     ]);
-    const surfaces = new SessionSurfaces({ store, surfaces: resourceStore, provenance });
+    const surfaces = new GenuiSurfaces({ store, surfaces: new PgGenuiStore(pool), provenance });
     const surface = await surfaces.publish(scope, owner, sessionId, {
       surfaceId: 'turn-three',
       rendererKey: 'genui.v1',
@@ -169,7 +159,7 @@ describePg('US09 session resources (PG twin)', () => {
       outcome: 'published',
       surface: { sourceInputSeq: 1, answeringInputSeq: 3 }
     });
-    expect(await resourceStore.getSurface(scope, 'turn-three')).toMatchObject({
+    expect(await new PgGenuiStore(pool).getSurface(scope, 'turn-three')).toMatchObject({
       sourceInputSeq: 1,
       answeringInputSeq: 3
     });
@@ -434,7 +424,6 @@ describePg('US09 session resources (PG twin)', () => {
       cleanup.push(() => app.close());
       registerSessionSurfaceRoutes(app, {
         resources,
-        surfaces: new SessionSurfaces({ store, surfaces: resourceStore }),
         workspaceId: scope.workspaceId,
         resolveActor: (request) => ({
           tenantId: TENANT,

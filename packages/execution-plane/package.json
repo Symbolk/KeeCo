@@ -51,6 +51,7 @@
     "@keeco/optimization-runtime": "0.1.0",
     "@keeco/skill-optimizer": "0.1.0",
     "@keeco/agent-optimizer": "0.1.0",
-    "@keeco/authoring-guidance": "0.1.0"
+    "@keeco/authoring-guidance": "0.1.0",
+    "@keeco/genui": "0.1.0"
   }
 }

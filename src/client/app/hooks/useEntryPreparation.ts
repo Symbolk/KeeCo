@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { resolveSuperEntry, type EntryRoutingDecision } from '@tlaic/shared/api';
+import { resolveSuperEntry, type EntryRoutingDecision } from '@keeco/shared/api';
 
 export type EntryPreparationAction = 'continue' | 'new' | 'retry' | 'cancel';
 export type EntryPreparationState = {

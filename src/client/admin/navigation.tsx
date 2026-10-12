@@ -23,7 +23,7 @@ import {
   WalletCards
 } from 'lucide-react';
 import type { ComponentType } from 'react';
-import type { Permission } from '@tlaic/shared/auth';
+import type { Permission } from '@keeco/shared/auth';
 import { tenantRoute } from './routing';
 import { restoredManagementCapabilities } from '../shared/menu/restoredCapabilities';
 

@@ -5,7 +5,7 @@ import { apiGet } from '../api/client';
 import type { ExecutionPluginCatalogItemView } from '../api/types';
 import { useAuth } from '../auth';
 import { queryKeys } from './queryKeys';
-import { SessionPluginComposer } from '../ui/SessionPluginComposer';
+import { SessionPluginComposer } from '@keeco/components/advanced/SessionPluginComposer';
 
 /** The shared session projection of the application Cordis catalog. */
 export function useSessionPlugins(

@@ -1,5 +1,15 @@
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
-import { App, Alert, Button, Form, Input, Modal, Select, Space, Spin } from 'antd';
+import {
+  App,
+  Alert,
+  Button,
+  Form,
+  Input,
+  Modal,
+  Select,
+  Space,
+  Spin
+} from '@keeco/components/basic';
 import {
   keepPreviousData,
   useInfiniteQuery,
@@ -16,7 +26,7 @@ import {
   type ResourceKind,
   type ResourceSource,
   type SaveResourceRequest
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import { CollaborationArtifactWorkspace } from './collaborationArtifactWorkspace';
 import { CollaborationMaterialWorkspace } from './collaborationKnowledgeWorkspaces';
 import {

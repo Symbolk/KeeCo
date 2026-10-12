@@ -1,14 +1,10 @@
-import { App, Alert, Button, Form, Input, Modal, Select, Upload } from 'antd';
 import { InboxOutlined } from '@ant-design/icons';
+import { tenantSkillsApi, type TenantSkillView } from '@keeco/shared/api';
+import { useCreateTenantSkillRevision, useUploadTenantSkillAsset } from '@keeco/shared/hooks';
+import { useResponsiveModalWidth } from '@keeco/components/basic';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Alert, App, Button, Form, Input, Modal, Select, Upload } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
-import { useCreateTenantSkillRevision, useUploadTenantSkillAsset } from '@tlaic/shared/hooks';
-import { tenantSkillsApi, type TenantSkillView } from '@tlaic/shared/api';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
-
-function revisionErrorMessage(error: unknown): string {
-  if (error instanceof Error && error.message) return error.message;
-  return '请稍后重试';
-}
 import {
   SKILL_ASSET_MEDIA_TYPES,
   buildSkillRevisionManifest,
@@ -18,6 +14,11 @@ import {
   type SkillRevisionDraftValues,
   type UploadedSkillAssetMeta
 } from './skillRevisionDraft';
+
+function revisionErrorMessage(error: unknown): string {
+  if (error instanceof Error && error.message) return error.message;
+  return '请稍后重试';
+}
 
 const KIND_LABELS: Record<'reference' | 'code', string> = {
   reference: '参考资料',
@@ -390,9 +391,9 @@ function AssetDraftRow({
             options={mediaOptions.map((value) => ({ value, label: value }))}
           />
         </Form.Item>
-        <Button type="text" danger onClick={onRemove} style={{ marginTop: 4 }}>
+        <ConfirmActionButton type="text" onConfirm={onRemove} style={{ marginTop: 4 }}>
           移除
-        </Button>
+        </ConfirmActionButton>
       </div>
       <Form.Item
         name={[field.name, 'content']}

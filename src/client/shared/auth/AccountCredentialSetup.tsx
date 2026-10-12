@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Form, Input, Modal } from 'antd';
+import { Button, Form, Input, Modal } from '@keeco/components/basic';
 import { apiCommand, apiGet, ApiError } from '../api';
 import { useAuth } from './useCurrentUser';
 import { prepareWorkContextChange } from './workContextNavigation';

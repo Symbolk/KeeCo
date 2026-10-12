@@ -1,4 +1,5 @@
-import { Popover } from 'antd';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Popover, Button as TextButton } from '@keeco/components/basic';
 import { MessageSquareText, Pencil, Plus, Sparkles, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import {
@@ -100,9 +101,15 @@ export function OfficeAnnotationChrome({
               <MessageSquareText size={14} aria-hidden />
               <strong>{target.label} · 修改批注</strong>
             </span>
-            <button type="button" aria-label="关闭批注" onClick={() => setOpen(false)}>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
+              aria-label="关闭批注"
+              onClick={() => setOpen(false)}
+              type="text"
+            >
               <X size={14} aria-hidden />
-            </button>
+            </TextButton>
           </header>
           <small className="office-annotation-scope">AI 只会收到你明确提交的当前对象与批注</small>
           {mode === 'compose' ? (
@@ -122,33 +129,37 @@ export function OfficeAnnotationChrome({
               <small>{text.length}/1000</small>
               <div className="office-annotation-composer-actions">
                 {editingId ? (
-                  <button
-                    type="button"
+                  <ConfirmActionButton
+                    htmlType="button"
                     className="is-delete"
                     aria-label="删除批注"
-                    onClick={() => {
+                    onConfirm={() => {
                       onDelete?.(editingId);
                       setEditingId(undefined);
                       setText('');
                       setMode('list');
                     }}
+                    type="text"
                   >
                     删除
-                  </button>
+                  </ConfirmActionButton>
                 ) : null}
-                <button
-                  type="button"
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
                   onClick={() => {
                     setMode(located.length ? 'list' : 'compose');
                     setOpen(Boolean(located.length));
                     setText('');
                     setEditingId(undefined);
                   }}
+                  type="text"
                 >
                   取消
-                </button>
-                <button
-                  type="button"
+                </TextButton>
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
                   disabled={!text.trim() || locked}
                   onClick={() => {
                     const saved = editingId ? onUpdate?.(editingId, text) : onAdd?.(target, text);
@@ -157,11 +168,13 @@ export function OfficeAnnotationChrome({
                     setText('');
                     setEditingId(undefined);
                   }}
+                  type="text"
                 >
                   保存
-                </button>
-                <button
-                  type="button"
+                </TextButton>
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
                   className="is-primary"
                   disabled={!text.trim() || locked}
                   onClick={() => {
@@ -171,10 +184,11 @@ export function OfficeAnnotationChrome({
                     onReference?.(target, next);
                     setOpen(false);
                   }}
+                  type="text"
                 >
                   <Sparkles size={12} aria-hidden />
                   保存并交给 AI
-                </button>
+                </TextButton>
               </div>
             </div>
           ) : (
@@ -201,25 +215,29 @@ export function OfficeAnnotationChrome({
                       ) : null}
                       <span>
                         {stale ? (
-                          <button
-                            type="button"
+                          <TextButton
+                            autoInsertSpace={false}
+                            htmlType="button"
                             className="is-rebind"
                             onClick={() => onRebind?.(annotation.id, target)}
+                            type="text"
                           >
                             重新关联
-                          </button>
+                          </TextButton>
                         ) : (
-                          <button
-                            type="button"
+                          <TextButton
+                            autoInsertSpace={false}
+                            htmlType="button"
                             aria-label={`编辑批注：${annotation.text.slice(0, 24)}`}
                             onClick={() => {
                               setMode('compose');
                               setEditingId(annotation.id);
                               setText(annotation.text);
                             }}
+                            type="text"
                           >
                             <Pencil size={13} aria-hidden />
-                          </button>
+                          </TextButton>
                         )}
                       </span>
                     </li>
@@ -227,8 +245,9 @@ export function OfficeAnnotationChrome({
                 })}
               </ul>
               <div className="office-annotation-popover-actions">
-                <button
-                  type="button"
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
                   className="office-annotation-popover-add"
                   disabled={locked}
                   onClick={() => {
@@ -236,22 +255,25 @@ export function OfficeAnnotationChrome({
                     setEditingId(undefined);
                     setText('');
                   }}
+                  type="text"
                 >
                   <Plus size={13} aria-hidden />
                   添加批注
-                </button>
-                <button
-                  type="button"
+                </TextButton>
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
                   className="office-annotation-ai-action"
                   disabled={locked || located.length === 0}
                   onClick={() => {
                     onReference?.(target, located);
                     setOpen(false);
                   }}
+                  type="text"
                 >
                   <Sparkles size={13} aria-hidden />
                   交给 AI 修改
-                </button>
+                </TextButton>
               </div>
             </>
           )}
@@ -259,8 +281,9 @@ export function OfficeAnnotationChrome({
       }
     >
       {children ?? (
-        <button
-          type="button"
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
           className={`office-inline-annotation${located.length ? ' has-notes' : ''}${
             processing ? ' is-processing' : ''
           }${underReview ? ' is-review' : ''}`}
@@ -271,10 +294,11 @@ export function OfficeAnnotationChrome({
                 }`
               : `给 ${target.label} 添加批注`
           }
+          type="text"
         >
           <MessageSquareText size={13} aria-hidden />
           <span>{located.length || '批注'}</span>
-        </button>
+        </TextButton>
       )}
     </Popover>
   );

@@ -1,0 +1,51 @@
+/* Component-owned appearance for the admin/styles/form-controls.css host. Page CSS contains layout only. */
+
+:where(
+  .ant-input,
+  .ant-input-number-input,
+  .ant-picker-input > input,
+  .ant-mentions textarea
+):placeholder-shown {
+  text-overflow: clip;
+}
+.self-theme
+  .admin-console-shell
+  .ant-btn-primary:not(.ant-btn-sm):not(.ant-btn-icon-only):not(.ant-btn-circle),
+.self-theme
+  .admin-console-shell
+  .ant-btn-default:not(.ant-btn-sm):not(.ant-btn-icon-only):not(.ant-btn-circle),
+.self-theme
+  .admin-console-shell
+  .ant-btn-dashed:not(.ant-btn-sm):not(.ant-btn-icon-only):not(.ant-btn-circle),
+.self-theme .admin-console-shell .tm-form-actions .ant-btn:not(.ant-btn-sm):not(.ant-btn-icon-only),
+.self-theme
+  .admin-console-shell
+  .admin-form-drawer-footer
+  .ant-btn:not(.ant-btn-sm):not(.ant-btn-icon-only),
+.self-theme .admin-console-shell .app-table-query-actions .ant-btn,
+.self-theme
+  .admin-console-shell
+  .app-table-toolbar
+  .ant-btn:not(.ant-btn-sm):not(.ant-btn-icon-only),
+html .ant-modal-footer .ant-btn:not(.ant-btn-sm):not(.ant-btn-icon-only),
+html .ant-drawer-footer .ant-btn:not(.ant-btn-sm):not(.ant-btn-icon-only),
+html .data-pro-table .ant-pro-table-search .ant-btn,
+html .data-pro-table .ant-pro-table-list-toolbar .ant-btn:not(.ant-btn-icon-only) {
+  height: var(--system-control-height, 32px);
+  min-width: 0;
+  padding-block: 0;
+  padding-inline: 15px;
+  font-size: 14px;
+  border-radius: var(--system-control-radius, 8px);
+}
+
+.self-theme .admin-console-shell .ant-btn-lg:not(.ant-btn-icon-only):not(.ant-btn-circle),
+html .ant-modal-footer .ant-btn-lg:not(.ant-btn-icon-only),
+html .ant-drawer-footer .ant-btn-lg:not(.ant-btn-icon-only),
+html .data-pro-table .ant-pro-table-search .ant-btn-lg,
+html .data-pro-table .ant-pro-table-list-toolbar .ant-btn-lg:not(.ant-btn-icon-only) {
+  height: var(--system-control-height, 32px);
+  padding-inline: 15px;
+  font-size: 14px;
+  border-radius: var(--system-control-radius, 8px);
+}

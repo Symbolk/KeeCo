@@ -1,6 +1,6 @@
 import { Bot, ChevronRight, FileText, ListChecks, MessageSquare, Users } from 'lucide-react';
-import type { CollaborationRunView } from '@tlaic/shared/api';
-import { AgentMessageContent } from '@tlaic/shared/agent';
+import type { CollaborationRunView } from '@keeco/shared/api';
+import { AgentMessageContent } from '@keeco/shared/agent';
 import {
   collaborationMessageTimeline,
   type CollaborationInteractionItem
@@ -21,7 +21,11 @@ export function CollaborationTrajectory({
 }) {
   const unique = [...new Map(runs.map((run) => [run.runId, run])).values()];
   return (
-    <section className="collaboration-trajectory" aria-label="任务执行过程" data-surface="trajectory">
+    <section
+      className="collaboration-trajectory"
+      aria-label="任务执行过程"
+      data-surface="trajectory"
+    >
       <header className="collaboration-trajectory__header">
         <div>
           <span className="collaboration-trajectory__eyebrow">执行轨迹</span>

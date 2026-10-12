@@ -1,8 +1,9 @@
-import { App, Button, Form, Input, InputNumber, Switch, Typography } from 'antd';
+import { App, Button, Form, Input, InputNumber, Switch, Typography } from '@keeco/components/basic';
 import { Save } from 'lucide-react';
 import { useEffect } from 'react';
-import { useGatewaySecurityPolicy, useUpdateGatewaySecurityPolicy } from '@tlaic/shared/hooks';
-import { ProPageContainer, QueryState } from '@tlaic/shared/ui';
+import { useGatewaySecurityPolicy, useUpdateGatewaySecurityPolicy } from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 
 const { Text, Paragraph } = Typography;
 

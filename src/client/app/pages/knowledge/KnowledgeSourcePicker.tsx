@@ -1,9 +1,9 @@
-import { Modal, Select, Tag, Typography } from 'antd';
+import { Modal, Select, Tag, Typography } from '@keeco/components/basic';
 import { BookOpen } from 'lucide-react';
 import { useId } from 'react';
 import { Link } from 'react-router-dom';
-import { knowledgeBaseCanRetrieve } from '@tlaic/shared/api';
-import { useKnowledgeBases } from '@tlaic/shared/hooks';
+import { knowledgeBaseCanRetrieve } from '@keeco/shared/api';
+import { useKnowledgeBases } from '@keeco/shared/hooks';
 import './KnowledgeSourcePicker.css';
 
 export function KnowledgeSourcePicker({

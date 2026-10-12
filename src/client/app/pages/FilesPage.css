@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/FilesPage.css';
 .files-page {
   width: 100%;
   height: 100%;
@@ -128,27 +129,6 @@
   display: grid;
   gap: 3px;
 }
-.files-navigation :is(a, button) {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 38px;
-  padding: 0 12px;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  text-decoration: none;
-  background: transparent;
-  border: 0;
-  border-radius: 7px;
-  cursor: pointer;
-}
-.files-navigation :is(a, button):hover,
-.files-navigation .is-current {
-  background: color-mix(in srgb, var(--app-primary, #3467bb) 9%, var(--app-surface, #fff));
-}
 .files-navigation .is-current {
   color: var(--app-primary, #3467bb);
   font-weight: 650;
@@ -197,12 +177,6 @@
   padding-bottom: 16px;
   border-bottom: 1px solid var(--app-border-soft, #e5e9f0);
 }
-.files-commandbar button,
-.files-load-more {
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-}
 .files-icon-button {
   display: grid;
   flex: none;
@@ -234,22 +208,6 @@
   border: 1px solid var(--app-border, #d7dde6);
   border-radius: 6px;
   overflow: hidden;
-}
-.files-breadcrumbs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  max-width: 180px;
-  padding: 5px 7px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  background: transparent;
-  border: 0;
-  border-radius: 5px;
-}
-.files-breadcrumbs button:hover {
-  background: var(--app-hover, #edf2fa);
 }
 .files-crumb {
   display: flex;
@@ -406,11 +364,6 @@ html[data-system-style='macos'] .files-navigation {
   border-right-color: color-mix(in srgb, var(--app-border-soft, #e5e9f0) 68%, transparent);
 }
 
-html[data-system-style='macos'] .files-navigation :is(a, button),
-html[data-system-style='macos'] .files-commandbar :is(button, nav) {
-  border-radius: 9px;
-}
-
 html[data-system-style='macos'] .files-list {
   margin-top: 16px;
   padding: 0;
@@ -454,11 +407,6 @@ html[data-system-style='macos'] .files-detail {
   }
   .files-navigation {
     padding-inline: 8px;
-  }
-  .files-navigation :is(a, button) {
-    justify-content: center;
-    font-size: 0;
-    padding: 0;
   }
   .files-navigation-title {
     font-size: 0;
@@ -512,7 +460,4 @@ html[data-system-style='macos'] .files-detail {
 }
 .files-unsupported {
   padding: 32px;
-}
-.files-unsupported button {
-  margin-right: 16px;
 }

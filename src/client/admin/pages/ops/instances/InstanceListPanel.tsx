@@ -1,9 +1,9 @@
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 /**
  * 左面板：运行实例列表（小白友好精简行：状态点 + 实例 ID + 租户/所有人 + 资源迷你条）。
  */
-import { Empty, Input, Segmented } from 'antd';
-import { Search } from 'lucide-react';
-import type { OpsInstanceRow, OpsRuntimeTab } from '@tlaic/shared/api';
+import type { OpsInstanceRow, OpsRuntimeTab } from '@keeco/shared/api';
+import { Empty, Segmented } from '@keeco/components/basic';
 import { statusTag } from './textHelpers';
 
 const STATUS_DOT: Record<string, string> = {
@@ -49,13 +49,13 @@ export function InstanceListPanel({
   return (
     <div className="instances-left">
       <div className="instances-left-search">
-        <Input
+        <UnifiedSearchInput
           allowClear
           size="small"
-          prefix={<Search size={14} />}
+
           placeholder="搜索实例 / 租户 / 镜像"
           value={keyword}
-          onChange={(event) => onSearch(event.target.value)}
+          onChange={(value) => onSearch(value)}
         />
         <Segmented
           size="small"

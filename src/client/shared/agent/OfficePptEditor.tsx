@@ -1,4 +1,5 @@
-import { Popover } from 'antd';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import { Select as AntSelect, Popover, Button as TextButton } from '@keeco/components/basic';
 import {
   AlignCenter,
   AlignLeft,
@@ -9,8 +10,8 @@ import {
   Italic,
   Lightbulb,
   MessageSquareText,
-  Palette,
   Paintbrush,
+  Palette,
   Pencil,
   Plus,
   Sparkles,
@@ -21,6 +22,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { uploadAgentAttachment } from '../api/agentAttachments';
+import { createClientCorrelationToken } from '../api/idempotency';
 import {
   invokeOffice,
   sameOfficeSelection,
@@ -33,19 +35,18 @@ import {
   type OfficeSlide,
   type OfficeThemeInfo
 } from '../api/office';
-import { createClientCorrelationToken } from '../api/idempotency';
-import { pptTextCommands } from './officeTextEdit';
+import { OfficeChartComposer } from './OfficeChartComposer';
+import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
+import { OfficeRibbon } from './OfficeRibbon';
 import {
   OfficeColorPicker,
   OfficeThemeAuthoring,
   OfficeThemeGallery,
   type OfficeThemePagePreview
 } from './OfficeStylePickers';
-import { OfficeChartComposer } from './OfficeChartComposer';
-import type { OfficeSession } from './useOfficeSession';
-import { OfficeRibbon } from './OfficeRibbon';
-import { OfficePptAdvancedTools } from './OfficePptAdvancedTools';
 import { officeVisibleSlides } from './officeGeneration';
+import { pptTextCommands } from './officeTextEdit';
+import type { OfficeSession } from './useOfficeSession';
 
 interface Props {
   zoom?: number;
@@ -629,10 +630,16 @@ export function OfficePptEditor({
                 return saved ?? false;
               }}
             >
-              <button type="button" disabled={locked} aria-label="切换演示文稿视觉规范">
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                disabled={locked}
+                aria-label="切换演示文稿视觉规范"
+                type="text"
+              >
                 <Palette size={14} />
                 视觉规范
-              </button>
+              </TextButton>
             </OfficeThemeGallery>
             <OfficeThemeAuthoring
               theme={authoringTheme}
@@ -724,15 +731,22 @@ export function OfficePptEditor({
                 );
               }}
             >
-              <button type="button" disabled={locked} aria-label="品牌规范">
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                disabled={locked}
+                aria-label="品牌规范"
+                type="text"
+              >
                 <Paintbrush size={14} />
                 品牌规范
-              </button>
+              </TextButton>
             </OfficeThemeAuthoring>
           </span>
           <span className="office-ribbon-group" hidden={ribbon !== '插入'}>
-            <button
-              type="button"
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               disabled={locked}
               onClick={() =>
                 add({
@@ -746,10 +760,11 @@ export function OfficePptEditor({
                   cyEmu: Math.round(pageHeight * 0.2)
                 })
               }
+              type="text"
             >
               <Type size={14} />
               文本框
-            </button>
+            </TextButton>
             <input
               ref={imageInput}
               className="office-file-input"
@@ -758,15 +773,17 @@ export function OfficePptEditor({
               aria-label="选择要插入的图片"
               onChange={(event) => void insertImage(event.target.files?.[0])}
             />
-            <button
-              type="button"
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               disabled={locked || uploadingImage}
               aria-label="插入图片"
               onClick={() => imageInput.current?.click()}
+              type="text"
             >
               <ImagePlus size={14} />
               {uploadingImage ? '上传中…' : '图片'}
-            </button>
+            </TextButton>
             <OfficeChartComposer
               disabled={locked}
               onSubmit={(draft) =>
@@ -782,15 +799,22 @@ export function OfficePptEditor({
                 })
               }
             >
-              <button type="button" disabled={locked} aria-label="插入图表">
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                disabled={locked}
+                aria-label="插入图表"
+                type="text"
+              >
                 <ChartColumn size={14} />
                 图表
-              </button>
+              </TextButton>
             </OfficeChartComposer>
           </span>
           <span className="office-ribbon-group" hidden={ribbon !== '开始'}>
-            <button
-              type="button"
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               disabled={locked}
               onClick={() =>
                 add({
@@ -800,45 +824,52 @@ export function OfficePptEditor({
                   afterSlideId: slide.slideId
                 })
               }
+              type="text"
             >
               <Plus size={14} />
               沿用版式
-            </button>
-            <select
+            </TextButton>
+            <AntSelect
               aria-label="页面操作"
               value=""
               disabled={locked}
-              onChange={(event) => {
+              onChange={(selectedValue) => {
                 const slides = visibleSlides,
                   index = slides.findIndex((item) => item.slideId === slide.slideId);
-                if (event.target.value === 'delete') {
-                  if (window.confirm('删除当前幻灯片？可通过撤销恢复。'))
-                    add({ type: 'deleteSlide', slideId: slide.slideId });
-                } else if (event.target.value === 'up')
+                if (selectedValue === 'up')
                   add({
                     type: 'moveSlide',
                     slideId: slide.slideId,
                     ...(index > 1 ? { afterSlideId: slides[index - 2]!.slideId } : {})
                   });
-                else if (event.target.value === 'down')
+                else if (selectedValue === 'down')
                   add({
                     type: 'moveSlide',
                     slideId: slide.slideId,
                     afterSlideId: slides[index + 1]!.slideId
                   });
               }}
-            >
-              <option value="">页面操作</option>
-              <option value="up" disabled={visibleSlides[0]?.slideId === slide.slideId}>
-                上移一页
-              </option>
-              <option value="down" disabled={visibleSlides.at(-1)?.slideId === slide.slideId}>
-                下移一页
-              </option>
-              <option value="delete" disabled={visibleSlides.length < 2}>
-                删除本页
-              </option>
-            </select>
+              options={[
+                { value: '', label: <>页面操作</> },
+                {
+                  value: 'up',
+                  disabled: visibleSlides[0]?.slideId === slide.slideId,
+                  label: <>上移一页</>
+                },
+                {
+                  value: 'down',
+                  disabled: visibleSlides.at(-1)?.slideId === slide.slideId,
+                  label: <>下移一页</>
+                }
+              ]}
+            />
+            <ConfirmActionButton
+              aria-label="删除本页"
+              confirmContent="删除当前幻灯片，可通过撤销恢复。"
+              disabled={locked || visibleSlides.length < 2}
+              icon={<Trash2 size={14} />}
+              onConfirm={() => add({ type: 'deleteSlide', slideId: slide.slideId })}
+            />
           </span>
           {guides.length ? (
             <Popover
@@ -860,10 +891,15 @@ export function OfficePptEditor({
                 </div>
               }
             >
-              <button type="button" aria-label="查看排版技巧">
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label="查看排版技巧"
+                type="text"
+              >
                 <Lightbulb size={14} />
                 技巧
-              </button>
+              </TextButton>
             </Popover>
           ) : null}
         </div>
@@ -871,22 +907,25 @@ export function OfficePptEditor({
       {selectedIds.length > 1 ? (
         <div className="office-edit-toolbar is-contextual" aria-label="多选对象操作">
           <span className="office-edit-object-name">已选 {selectedIds.length} 个对象</span>
-          <button
-            type="button"
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             disabled={locked || !onReferenceSelections}
             onClick={referenceSelected}
+            type="text"
           >
             <Sparkles size={14} />
             引用选中
-          </button>
-          <button
-            type="button"
+          </TextButton>
+          <ConfirmActionButton
+            htmlType="button"
             aria-label="删除选中对象"
             disabled={locked || !canDeleteSelection}
-            onClick={removeMultiple}
+            onConfirm={removeMultiple}
+            type="text"
           >
             <Trash2 size={14} />
-          </button>
+          </ConfirmActionButton>
         </div>
       ) : null}
       {element ? (
@@ -897,77 +936,74 @@ export function OfficePptEditor({
           <i className="office-toolbar-divider" aria-hidden />
           {element.capability === 'editableVerified' && element.paragraphs.length > 0 ? (
             <>
-              <select
+              <AntSelect
                 aria-label="字号"
-                value={element.fontSizePt ?? 18}
+                value={String(element.fontSizePt ?? 18)}
                 disabled={locked}
-                onChange={(event) => {
-                  const value = Number(event.target.value);
+                onChange={(selectedValue) => {
+                  const value = Number(selectedValue);
                   if (value >= 1 && value <= 400) style({ fontSizePt: value });
                 }}
-              >
-                {(FONT_SIZES.includes(element.fontSizePt ?? 18)
-                  ? FONT_SIZES
-                  : [element.fontSizePt ?? 18, ...FONT_SIZES]
-                ).map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
+                options={[
+                  ...(FONT_SIZES.includes(element.fontSizePt ?? 18)
+                    ? FONT_SIZES
+                    : [element.fontSizePt ?? 18, ...FONT_SIZES]
+                  ).map((value) => ({ value: String(value), label: <>{value}</> }))
+                ]}
+              />
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
                 aria-label="加粗"
                 aria-pressed={Boolean(element.bold)}
                 disabled={locked}
                 onClick={() => style({ bold: !element.bold })}
+                type="text"
               >
                 <Bold size={14} />
-              </button>
-              <button
-                type="button"
+              </TextButton>
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
                 aria-label="斜体"
                 aria-pressed={Boolean(element.italic)}
                 disabled={locked}
                 onClick={() => style({ italic: !element.italic })}
+                type="text"
               >
                 <Italic size={14} />
-              </button>
-              <button
-                type="button"
+              </TextButton>
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
                 aria-label="下划线"
                 aria-pressed={Boolean(element.underline)}
                 disabled={locked}
                 onClick={() => style({ underline: !element.underline })}
+                type="text"
               >
                 <Underline size={14} />
-              </button>
-              <select
+              </TextButton>
+              <AntSelect
                 aria-label="中文字体"
-                value={element.fontEa ?? ''}
+                value={String(element.fontEa ?? '')}
                 disabled={locked}
-                onChange={(event) => style({ fontEa: event.target.value })}
-              >
-                <option value="">中文 · 跟随主题</option>
-                {EA_FONTS.map((font) => (
-                  <option key={font} value={font}>
-                    {font}
-                  </option>
-                ))}
-              </select>
-              <select
+                onChange={(selectedValue) => style({ fontEa: selectedValue })}
+                options={[
+                  { value: '', label: <>中文 · 跟随主题</> },
+                  ...EA_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
+                ]}
+              />
+              <AntSelect
                 aria-label="西文字体"
-                value={element.fontLatin ?? ''}
+                value={String(element.fontLatin ?? '')}
                 disabled={locked}
-                onChange={(event) => style({ fontLatin: event.target.value })}
-              >
-                <option value="">西文 · 跟随主题</option>
-                {LATIN_FONTS.map((font) => (
-                  <option key={font} value={font}>
-                    {font}
-                  </option>
-                ))}
-              </select>
+                onChange={(selectedValue) => style({ fontLatin: selectedValue })}
+                options={[
+                  { value: '', label: <>西文 · 跟随主题</> },
+                  ...LATIN_FONTS.map((font) => ({ value: String(font), label: <>{font}</> }))
+                ]}
+              />
               <OfficeColorPicker
                 label="文字颜色"
                 value={element.textColor}
@@ -975,7 +1011,13 @@ export function OfficePptEditor({
                 disabled={locked}
                 onChange={(color) => style({ textColor: color ?? '#19344B' })}
               >
-                <button type="button" aria-label="文字颜色" disabled={locked}>
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
+                  aria-label="文字颜色"
+                  disabled={locked}
+                  type="text"
+                >
                   <span className="office-color-dot" aria-hidden>
                     <span
                       className="office-color-dot-fill"
@@ -983,7 +1025,7 @@ export function OfficePptEditor({
                     />
                   </span>
                   字色
-                </button>
+                </TextButton>
               </OfficeColorPicker>
               {(
                 [
@@ -992,16 +1034,18 @@ export function OfficePptEditor({
                   ['right', AlignRight, '右对齐']
                 ] as const
               ).map(([align, Icon, title]) => (
-                <button
+                <TextButton
+                  autoInsertSpace={false}
                   key={align}
-                  type="button"
+                  htmlType="button"
                   aria-label={title}
                   aria-pressed={(element.align ?? 'left') === align}
                   disabled={locked}
                   onClick={() => style({ align })}
+                  type="text"
                 >
                   <Icon size={14} />
-                </button>
+                </TextButton>
               ))}
             </>
           ) : null}
@@ -1014,7 +1058,13 @@ export function OfficePptEditor({
               allowTransparent
               onChange={(color) => style({ fillColor: color ?? 'transparent' })}
             >
-              <button type="button" aria-label="填充颜色" disabled={locked}>
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                aria-label="填充颜色"
+                disabled={locked}
+                type="text"
+              >
                 <span className="office-color-dot" aria-hidden>
                   <span
                     className="office-color-dot-fill"
@@ -1027,7 +1077,7 @@ export function OfficePptEditor({
                   />
                 </span>
                 填充
-              </button>
+              </TextButton>
             </OfficeColorPicker>
           ) : null}
           {element.kind === 'chart' && element.chart ? (
@@ -1040,25 +1090,32 @@ export function OfficePptEditor({
                 ])
               }
             >
-              <button type="button" disabled={locked} aria-label="编辑图表数据">
+              <TextButton
+                autoInsertSpace={false}
+                htmlType="button"
+                disabled={locked}
+                aria-label="编辑图表数据"
+                type="text"
+              >
                 <ChartColumn size={14} />
                 编辑数据
-              </button>
+              </TextButton>
             </OfficeChartComposer>
           ) : null}
           <i className="office-toolbar-divider" aria-hidden />
-          <button
-            type="button"
+          <ConfirmActionButton
+            htmlType="button"
             aria-label="删除选中对象"
             disabled={
               locked ||
               Boolean(element.parentId) ||
               !['shape', 'picture', 'table', 'chart'].includes(element.kind)
             }
-            onClick={remove}
+            onConfirm={remove}
+            type="text"
           >
             <Trash2 size={14} />
-          </button>
+          </ConfirmActionButton>
         </div>
       ) : null}
       <div ref={frame} className="office-ppt-edit-frame">
@@ -1164,8 +1221,9 @@ export function OfficePptEditor({
                   />
                 ) : (
                   <>
-                    <button
-                      type="button"
+                    <TextButton
+                      autoInsertSpace={false}
+                      htmlType="button"
                       className="office-ppt-hit-target"
                       aria-label={`选择 ${item.name}`}
                       aria-pressed={selectedIds.includes(item.elementId)}
@@ -1260,6 +1318,7 @@ export function OfficePptEditor({
                         event.preventDefault();
                         transform(item, bounds);
                       }}
+                      type="text"
                     />
                     {pendingText !== undefined && pendingText !== item.text ? (
                       <div
@@ -1398,13 +1457,15 @@ export function OfficePptEditor({
                             <MessageSquareText size={14} aria-hidden />
                             <strong>{item.name} · 修改批注</strong>
                           </span>
-                          <button
-                            type="button"
+                          <TextButton
+                            autoInsertSpace={false}
+                            htmlType="button"
                             aria-label="关闭批注"
                             onClick={() => setAnnotationPanel(undefined)}
+                            type="text"
                           >
                             <X size={14} aria-hidden />
-                          </button>
+                          </TextButton>
                         </header>
                         <small className="office-annotation-scope">
                           AI 只会收到你明确提交的当前对象与批注
@@ -1442,11 +1503,11 @@ export function OfficePptEditor({
                             <small>{annotationPanel.text.length}/1000</small>
                             <div className="office-annotation-composer-actions">
                               {annotationPanel.annotationId ? (
-                                <button
-                                  type="button"
+                                <ConfirmActionButton
+                                  htmlType="button"
                                   className="is-delete"
                                   aria-label="删除批注"
-                                  onClick={() => {
+                                  onConfirm={() => {
                                     onDeleteAnnotation?.(annotationPanel.annotationId!);
                                     setAnnotationPanel({
                                       elementId: item.elementId,
@@ -1454,12 +1515,14 @@ export function OfficePptEditor({
                                       text: ''
                                     });
                                   }}
+                                  type="text"
                                 >
                                   删除
-                                </button>
+                                </ConfirmActionButton>
                               ) : null}
-                              <button
-                                type="button"
+                              <TextButton
+                                autoInsertSpace={false}
+                                htmlType="button"
                                 onClick={() =>
                                   setAnnotationPanel(
                                     locatedAnnotations.length
@@ -1467,11 +1530,13 @@ export function OfficePptEditor({
                                       : undefined
                                   )
                                 }
+                                type="text"
                               >
                                 取消
-                              </button>
-                              <button
-                                type="button"
+                              </TextButton>
+                              <TextButton
+                                autoInsertSpace={false}
+                                htmlType="button"
                                 disabled={!annotationPanel.text.trim() || locked}
                                 onClick={() => {
                                   const saved = annotationPanel.annotationId
@@ -1487,11 +1552,13 @@ export function OfficePptEditor({
                                     text: ''
                                   });
                                 }}
+                                type="text"
                               >
                                 保存
-                              </button>
-                              <button
-                                type="button"
+                              </TextButton>
+                              <TextButton
+                                autoInsertSpace={false}
+                                htmlType="button"
                                 className="is-primary"
                                 disabled={!annotationPanel.text.trim() || locked}
                                 onClick={() => {
@@ -1512,10 +1579,11 @@ export function OfficePptEditor({
                                   setAnnotationPanel(undefined);
                                   setHandoffNotice('已加入对话输入框，可补充整体要求后发送');
                                 }}
+                                type="text"
                               >
                                 <Sparkles size={12} aria-hidden />
                                 保存并交给 AI
-                              </button>
+                              </TextButton>
                             </div>
                           </div>
                         ) : (
@@ -1545,18 +1613,21 @@ export function OfficePptEditor({
                                     ) : null}
                                     <span>
                                       {stale ? (
-                                        <button
-                                          type="button"
+                                        <TextButton
+                                          autoInsertSpace={false}
+                                          htmlType="button"
                                           className="is-rebind"
                                           onClick={() =>
                                             onRebindAnnotation?.(annotation.id, annotationTarget)
                                           }
+                                          type="text"
                                         >
                                           重新关联
-                                        </button>
+                                        </TextButton>
                                       ) : (
-                                        <button
-                                          type="button"
+                                        <TextButton
+                                          autoInsertSpace={false}
+                                          htmlType="button"
                                           aria-label={`编辑批注：${annotation.text.slice(0, 24)}`}
                                           onClick={() =>
                                             setAnnotationPanel({
@@ -1566,9 +1637,10 @@ export function OfficePptEditor({
                                               text: annotation.text
                                             })
                                           }
+                                          type="text"
                                         >
                                           <Pencil size={13} aria-hidden />
-                                        </button>
+                                        </TextButton>
                                       )}
                                     </span>
                                   </li>
@@ -1576,8 +1648,9 @@ export function OfficePptEditor({
                               })}
                             </ul>
                             <div className="office-annotation-popover-actions">
-                              <button
-                                type="button"
+                              <TextButton
+                                autoInsertSpace={false}
+                                htmlType="button"
                                 className="office-annotation-popover-add"
                                 disabled={locked}
                                 onClick={() =>
@@ -1587,12 +1660,14 @@ export function OfficePptEditor({
                                     text: ''
                                   })
                                 }
+                                type="text"
                               >
                                 <Plus size={13} aria-hidden />
                                 添加批注
-                              </button>
-                              <button
-                                type="button"
+                              </TextButton>
+                              <TextButton
+                                autoInsertSpace={false}
+                                htmlType="button"
                                 className="office-annotation-ai-action"
                                 disabled={locked || currentAnnotations.length === 0}
                                 onClick={() => {
@@ -1600,18 +1675,20 @@ export function OfficePptEditor({
                                   setAnnotationPanel(undefined);
                                   setHandoffNotice('已加入对话输入框，可补充整体要求后发送');
                                 }}
+                                type="text"
                               >
                                 <Sparkles size={13} aria-hidden />
                                 交给 AI 修改
-                              </button>
+                              </TextButton>
                             </div>
                           </>
                         )}
                       </section>
                     }
                   >
-                    <button
-                      type="button"
+                    <TextButton
+                      autoInsertSpace={false}
+                      htmlType="button"
                       className={`${
                         locatedAnnotations.length
                           ? 'office-ppt-annotation-bubble'
@@ -1636,6 +1713,7 @@ export function OfficePptEditor({
                         event.stopPropagation();
                         select(item);
                       }}
+                      type="text"
                     >
                       {annotationUnderReview ? (
                         <Sparkles size={13} aria-hidden />
@@ -1643,7 +1721,7 @@ export function OfficePptEditor({
                         <MessageSquareText size={13} aria-hidden />
                       )}
                       <span>{locatedAnnotations.length || '批注'}</span>
-                    </button>
+                    </TextButton>
                   </Popover>
                 ) : null}
               </div>

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState } from 'react';
@@ -9,10 +9,7 @@ import {
   useAppCatalogSearchElevation
 } from './AppHeaderSearch';
 
-const headerSearchStyles = readFileSync(
-  resolve(process.cwd(), 'app/shells/AppHeaderSearch.css'),
-  'utf8'
-);
+const headerSearchStyles = readStyles(resolve(process.cwd(), 'app/shells/AppHeaderSearch.css'));
 
 let headerSearchStyleElement: HTMLStyleElement;
 

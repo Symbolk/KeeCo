@@ -1,7 +1,7 @@
-import { Alert } from 'antd';
+import { Alert } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
-import { useCan } from '@tlaic/shared/auth';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import { useCan } from '@keeco/shared/auth';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { useAdminRouteQuery } from '../../routing';
 import { DefaultPasswordPanel } from '../settings/DefaultPasswordPanel';
 import '../settings/SettingsPage.css';

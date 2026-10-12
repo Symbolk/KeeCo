@@ -64,24 +64,41 @@ export class PgCredentialStore implements CredentialStore {
   async modifyRecord(
     tenantId: string,
     key: CredentialKey,
-    mutate: (current: unknown | undefined) => Promise<unknown | undefined> | unknown | undefined
+    mutate: (current: unknown | undefined) => Promise<unknown | undefined> | unknown | undefined,
+    soleOwner = false
   ): Promise<unknown | undefined> {
-    return this.exclusive(tenantId, key, async (client) => {
-      const current = await this.readLocked(client, tenantId, key);
-      const next = await mutate(current);
-      if (next === undefined) return current;
-      const payload = assertGrantPayload(next);
-      const sealed = this.box.encrypt(JSON.stringify(payload), aad(tenantId, key));
-      await client.query(
-        `INSERT INTO credential_records (tenant_id, scope, record_id, sealed_payload, updated_at)
+    return this.exclusive(
+      tenantId,
+      key,
+      async (client) => {
+        if (soleOwner) {
+          const other = await client.query(
+            'SELECT 1 FROM credential_records WHERE scope=$1 AND record_id=$2 AND tenant_id<>$3 LIMIT 1',
+            [credentialKeyScope(key), credentialKeyId(key), tenantId]
+          );
+          if (other.rowCount)
+            throw new CredentialError(
+              'credential_ambiguous',
+              'Channel ingress already belongs to another tenant.'
+            );
+        }
+        const current = await this.readLocked(client, tenantId, key);
+        const next = await mutate(current);
+        if (next === undefined) return current;
+        const payload = assertGrantPayload(next);
+        const sealed = this.box.encrypt(JSON.stringify(payload), aad(tenantId, key));
+        await client.query(
+          `INSERT INTO credential_records (tenant_id, scope, record_id, sealed_payload, updated_at)
          VALUES ($1, $2, $3, $4, now())
          ON CONFLICT (tenant_id, scope, record_id) DO UPDATE SET
            sealed_payload = EXCLUDED.sealed_payload,
            updated_at = now()`,
-        [tenantId, credentialKeyScope(key), credentialKeyId(key), sealed]
-      );
-      return payload;
-    });
+          [tenantId, credentialKeyScope(key), credentialKeyId(key), sealed]
+        );
+        return payload;
+      },
+      soleOwner
+    );
   }
 
   async deleteRecord(tenantId: string, key: CredentialKey): Promise<void> {
@@ -147,11 +164,17 @@ export class PgCredentialStore implements CredentialStore {
   private async exclusive<T>(
     tenantId: string,
     key: CredentialKey,
-    work: (client: PoolClient) => Promise<T>
+    work: (client: PoolClient) => Promise<T>,
+    soleOwner = false
   ): Promise<T> {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
+      if (soleOwner)
+        await client.query(
+          `SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':credential-sole:' || $1, 0))`,
+          [key]
+        );
       await client.query(
         `SELECT pg_advisory_xact_lock(hashtextextended(current_schema() || ':credential:' || $1, 0))`,
         [`${tenantId}:${key}`]

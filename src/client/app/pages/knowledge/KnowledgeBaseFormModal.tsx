@@ -1,6 +1,6 @@
-import { Form, Input, Modal, Switch } from 'antd';
+import { Form, Input, Modal, Switch } from '@keeco/components/basic';
 import { useEffect } from 'react';
-import type { KnowledgeBase } from '@tlaic/shared/api';
+import type { KnowledgeBase } from '@keeco/shared/api';
 
 export interface KnowledgeBaseFormValues {
   name: string;

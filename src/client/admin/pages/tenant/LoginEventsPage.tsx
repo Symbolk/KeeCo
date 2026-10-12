@@ -1,5 +1,5 @@
 import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
-import { Descriptions, Drawer, Tag } from 'antd';
+import { Descriptions, Drawer, Tag } from '@keeco/components/basic';
 import type { Dayjs } from 'dayjs';
 import dayjs from 'dayjs';
 import { useMemo, useRef, useState } from 'react';
@@ -9,12 +9,12 @@ import type {
   LoginEventResult,
   LoginMethod,
   LoginSurface
-} from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import { useLoginEventsTable } from '@tlaic/shared/hooks';
-import { CopyableText, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
+} from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import { useLoginEventsTable } from '@keeco/shared/hooks';
+import { CopyableText, useResponsiveDrawerWidth } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { DataProTable } from '@keeco/components/advanced';
 import { useRemoteTableState } from '../../components/DataTable';
 
 interface LoginEventQueryForm {

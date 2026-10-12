@@ -1,12 +1,13 @@
-import { Alert, App, Button, Form, Input, Modal } from 'antd';
+import { Alert, App, Button, Form, Input, Modal } from '@keeco/components/basic';
 import { BadgeCheck, Download, GitBranch, Plus, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import { useCreateTenantSkill, useTenantSkills } from '@tlaic/shared/hooks';
-import { OpenSkillImportDrawer, ProPageContainer, QueryState, StatusTag } from '@tlaic/shared/ui';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import { useCreateTenantSkill, useTenantSkills } from '@keeco/shared/hooks';
+import { QueryState, StatusTag } from '@keeco/components/basic';
+import { OpenSkillImportDrawer, ProPageContainer } from '@keeco/components/advanced';
 import { AdminMetricCard } from '../../components/AdminMetricCard';
 import { DataTable } from '../../components/DataTable';
-import type { TenantSkillView } from '@tlaic/shared/api';
+import type { TenantSkillView } from '@keeco/shared/api';
 import SkillDrawer from './SkillDrawer';
 
 interface CreateSkillForm {
@@ -67,21 +68,21 @@ export default function SkillsPage() {
     <ProPageContainer
       surface="admin"
       className="tenant-agent-extension-page"
-        extra={
-          <>
-            <Button icon={<Download size={15} />} onClick={() => setImportOpen(true)}>
-              导入开源技能
-            </Button>
-            <Button
-              type="primary"
-              icon={<Plus size={15} />}
-              loading={createSkill.isPending}
-              onClick={() => setCreateOpen(true)}
-            >
-              新建技能
-            </Button>
-          </>
-        }
+      extra={
+        <>
+          <Button icon={<Download size={15} />} onClick={() => setImportOpen(true)}>
+            导入开源技能
+          </Button>
+          <Button
+            type="primary"
+            icon={<Plus size={15} />}
+            loading={createSkill.isPending}
+            onClick={() => setCreateOpen(true)}
+          >
+            新建技能
+          </Button>
+        </>
+      }
     >
       <section className="admin-ui-kpi-grid">
         <AdminMetricCard

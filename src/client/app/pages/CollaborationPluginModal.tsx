@@ -1,30 +1,37 @@
-import { Alert, Button, Modal } from 'antd';
-import { Ban, Plug } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import type { ReactNode } from 'react';
 import type {
   CollaborationPluginCatalogView,
   CollaborationPluginGroupView,
   CollaborationRunView,
   ExecutionPluginCatalogItemView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   useCollaborationPluginCatalog,
   useCollaborationPlugins,
   useReviseCollaborationPlugins
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import {
   CatalogBrowseControls,
-  CatalogItem,
   CatalogViewControls,
-  type CatalogLayout,
-  useResponsiveModalWidth
-} from '@tlaic/shared/ui';
-import { PluginDetailPanel } from './PluginDetailDrawer';
-import { executionPluginCatalogItemData } from './pluginPresentation';
-import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';
+  useResponsiveModalWidth,
+  type CatalogLayout
+} from '@keeco/components/basic';
+import { CatalogItem } from '@keeco/components/advanced';
+import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
+import {
+  Alert,
+  Select as AntSelect,
+  Button,
+  Modal,
+  Button as TextButton
+} from '@keeco/components/basic';
+import { Ban, Plug } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import './CollaborationPluginModal.css';
+import { PluginDetailPanel } from './PluginDetailDrawer';
 import './collaborationCatalogList.css';
+import { pluginSupportsConfiguration } from './pluginConfigurationPresentation';
+import { executionPluginCatalogItemData } from './pluginPresentation';
 
 type RuntimePluginFilter = 'all' | 'mounted' | 'available';
 type RuntimePluginSort = 'default' | 'name';
@@ -499,17 +506,19 @@ function AgentPicker({
     <section className="collaboration-plugin-picker">
       <div className="tm-option-switch" role="tablist" aria-label="执行任务的智能体">
         {groups.map((group, index) => (
-          <button
+          <TextButton
+            autoInsertSpace={false}
             key={group.stepId}
-            type="button"
+            htmlType="button"
             role="tab"
             aria-selected={group.stepId === selectedStepId}
             className={group.stepId === selectedStepId ? 'is-active' : undefined}
             onClick={() => onSelect(group.stepId)}
+            type="text"
           >
             <span aria-hidden>{group.agentName.slice(0, 1) || index + 1}</span>
             {group.agentName}
-          </button>
+          </TextButton>
         ))}
       </div>
     </section>
@@ -664,12 +673,12 @@ function AttachedPlugin({
       actions={
         plugin.removable ? (
           <div className="collaboration-plugin-item__actions">
-            <select
+            <AntSelect
               aria-label={`替换${plugin.name}`}
               value=""
               disabled={!group.catalog.canRevise || pending || replacements.length === 0}
-              onChange={(event) => {
-                const next = replacements.find((candidate) => candidate.id === event.target.value);
+              onChange={(selectedValue) => {
+                const next = replacements.find((candidate) => candidate.id === selectedValue);
                 if (next) {
                   void onRevise(
                     group,
@@ -679,31 +688,34 @@ function AttachedPlugin({
                   );
                 }
               }}
-            >
-              <option value="" disabled>
-                {replacements.length ? '替换为…' : '暂无可替换插件'}
-              </option>
-              {replacements.map((candidate) => (
-                <option key={candidate.id} value={candidate.id}>
-                  {candidate.name}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
+              options={[
+                {
+                  value: '',
+                  disabled: true,
+                  label: <>{replacements.length ? '替换为…' : '暂无可替换插件'}</>
+                },
+                ...replacements.map((candidate) => ({
+                  value: String(candidate.id),
+                  label: <>{candidate.name}</>
+                }))
+              ]}
+            />
+            <ConfirmActionButton
+              htmlType="button"
               className="plugin-quiet-action"
               disabled={!group.catalog.canRevise || pending}
-              onClick={() =>
-                void onRevise(
+              onConfirm={() =>
+                onRevise(
                   group,
                   [],
                   [plugin.id],
                   `“${plugin.name}”的变更已提交，生效与清理状态见执行记录`
                 )
               }
+              type="text"
             >
               移除
-            </button>
+            </ConfirmActionButton>
           </div>
         ) : undefined
       }
@@ -738,18 +750,21 @@ function AvailablePlugin({
       actions={
         <div className="plugin-combination-choice-actions">
           {canConfigure ? (
-            <button
-              type="button"
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               className="plugin-quiet-action"
               aria-label={`配置插件 ${plugin.name}`}
               onClick={() => onInspect?.(plugin)}
+              type="text"
             >
               配置
-            </button>
+            </TextButton>
           ) : null}
           {plugin.selectable ? (
-            <button
-              type="button"
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               className="plugin-quiet-action"
               disabled={!group.catalog.canRevise || pending}
               onClick={() =>
@@ -760,9 +775,10 @@ function AvailablePlugin({
                   `“${plugin.name}”的变更已提交，生效状态见执行记录`
                 )
               }
+              type="text"
             >
               添加
-            </button>
+            </TextButton>
           ) : !canConfigure ? (
             <span className="plugin-combination-unavailable" aria-label="不可用" title="不可用">
               <Ban size={16} aria-hidden />

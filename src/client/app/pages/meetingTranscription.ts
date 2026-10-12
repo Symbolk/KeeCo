@@ -1,4 +1,7 @@
-import { StreamingSpeechCapture, streamingSpeechCaptureSupported } from '@tlaic/shared/ui';
+import {
+  StreamingSpeechCapture,
+  streamingSpeechCaptureSupported
+} from '@keeco/components/advanced';
 
 /**
  * Meeting transcription is a long-running policy over the same PCM WebSocket

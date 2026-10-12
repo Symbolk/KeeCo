@@ -1,7 +1,8 @@
 import { CollaborationDetailPanel as Drawer } from './CollaborationDetailPanel';
-import { Dropdown, Empty, Tabs } from 'antd';
-import type { MatterView, UserDTO } from '@tlaic/shared/api';
-import { CatalogItem, NameAvatar, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+import { Dropdown, Empty, Tabs } from '@keeco/components/basic';
+import type { MatterView, UserDTO } from '@keeco/shared/api';
+import { NameAvatar, useResponsiveDrawerWidth } from '@keeco/components/basic';
+import { CatalogItem } from '@keeco/components/advanced';
 import {
   Bot,
   Brain,

@@ -57,6 +57,10 @@ services:
     volumes:
       - ${KEECO_SHARED:?Set the private shared directory}/config.yaml:/app/config/test.yaml:ro
       - ${KEECO_SHARED}/artifacts:/app/.local/artifacts
+      # Online platform settings survive image replacement; only ciphertext is stored here.
+      - ${KEECO_SHARED}/plugin-configuration:/var/lib/keeco/plugin-configuration
+      # Materialized at boot by keeco-test-credentials.service from the OS credential store.
+      - /run/keeco-test-credentials:/run/keeco-credentials:ro
       - /var/run/docker.sock:/var/run/docker.sock
       # Identical paths are required: the API's Docker client addresses the host daemon.
       - ${KEECO_SHARED}/project-workspaces:${KEECO_SHARED}/project-workspaces

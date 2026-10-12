@@ -1,4 +1,4 @@
-import type { UpdateLoginHostRequest } from '@tlaic/shared/api';
+import type { UpdateLoginHostRequest } from '@keeco/shared/api';
 
 export interface HostFormValues {
   hostname: string;

@@ -1,4 +1,4 @@
-import { Alert, Button, Input, Modal, Skeleton, Space } from 'antd';
+import { Alert, Button, Input, Modal, Skeleton, Space } from '@keeco/components/basic';
 import { BookOpen } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -11,8 +11,8 @@ import {
   type ConversionJobRequest,
   type ExperienceSnapshot,
   type PrivateSkillDraft
-} from '@tlaic/shared/api';
-import { useCurrentUser } from '@tlaic/shared/auth';
+} from '@keeco/shared/api';
+import { useCurrentUser } from '@keeco/shared/auth';
 import './ExperienceSkillDraft.css';
 
 const terminal = new Set(['completed', 'failed', 'cancelled']);

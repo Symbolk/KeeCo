@@ -3,19 +3,19 @@ import { useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { WorkComponentView, workComponentDigest, type WorkComponent } from '@tlaic/shared/agent';
+import { WorkComponentView, workComponentDigest, type WorkComponent } from '@keeco/shared/agent';
 import { WorkComponentHost, verifyWorkComponentIntent } from './WorkComponentHost';
-import { mattersApi } from '@tlaic/shared/api';
+import { mattersApi } from '@keeco/shared/api';
 
 const fixture = vi.hoisted(() => ({
   capture: vi.fn(),
   user: { id: 'user-1', tenantId: 'tenant-1' }
 }));
-vi.mock('@tlaic/shared/auth', () => ({ useCurrentUser: () => fixture.user }));
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/auth', () => ({ useCurrentUser: () => fixture.user }));
+vi.mock('@keeco/shared/hooks', () => ({
   useCaptureMatter: () => ({ mutateAsync: fixture.capture, isPending: false })
 }));
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   mattersApi: { get: vi.fn(), collaborationContext: vi.fn() }
 }));
 const chart: WorkComponent = {

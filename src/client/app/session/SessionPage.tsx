@@ -12,9 +12,9 @@ import { DocumentCollaborationSync } from './DocumentCollaborationSync';
 import { SessionDocumentPane } from './SessionDocumentPane';
 import '../pages/AgentDocumentLayout.css';
 import { createPortal } from 'react-dom';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Dropdown, Input, Modal } from 'antd';
+import { Dropdown, Input, Modal } from '@keeco/components/basic';
 import {
   Archive,
   Files,
@@ -28,10 +28,10 @@ import {
   X
 } from 'lucide-react';
 import { useLocation, useNavigate, useOutletContext, useParams } from 'react-router-dom';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { readAgentMentionNavigationState, type AgentLaunchSummary } from '../agentLaunchNavigation';
 import { readSkillLaunchNavigationState } from '../skillLaunchNavigation';
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 import {
   answerSessionQuestions,
   archiveSession,
@@ -47,8 +47,8 @@ import { CollaborationTitle } from '../pages/CollaborationTitle';
 import SessionTimeline, { type BranchFrom } from './SessionTimeline';
 import WorkflowSessionActions, { workflowExecutionOf } from './WorkflowSessionActions';
 import InputQueue from './InputQueue';
-import InteractionDock from './InteractionDock';
-import { pendingApprovals } from './approvalPresentation';
+import InteractionDock from '../genui/InteractionDock';
+import { pendingApprovals } from '../genui/approvalPresentation';
 import ArtifactPane from './ArtifactPane';
 import { SessionChangesCard } from './SessionChangesCard';
 import { SessionHighlightsCard } from './SessionHighlightsCard';
@@ -67,7 +67,7 @@ import { useSessionView } from './useSessionView';
 import { useSessionCreators } from './useSessionCreators';
 import { SessionCreationCards } from './SessionCreationCards';
 import { useQueryClient } from '@tanstack/react-query';
-import { queryKeys } from '@tlaic/shared/hooks/queryKeys';
+import { queryKeys } from '@keeco/shared/hooks/queryKeys';
 import { ProjectOverview } from './ProjectViews';
 import { SessionProjectBreadcrumb } from './SessionProjectBreadcrumb';
 import { SessionProjectDialog } from './SessionProjectMenu';
@@ -177,7 +177,9 @@ function SessionPageContent() {
     typeof launchState.launchPrompt === 'string'
       ? launchState.launchPrompt
       : readContinuationSummary(location.hash);
-  const launchPluginParse = sessionPluginSelectionSchema.array().safeParse((location.state as { sessionPlugins?: unknown } | null)?.sessionPlugins);
+  const launchPluginParse = sessionPluginSelectionSchema
+    .array()
+    .safeParse((location.state as { sessionPlugins?: unknown } | null)?.sessionPlugins);
   const launchPlugins = launchPluginParse.success ? launchPluginParse.data : undefined;
   const launchAgent = readAgentMentionNavigationState(location.state);
   const launchSkill = readSkillLaunchNavigationState(location.state);

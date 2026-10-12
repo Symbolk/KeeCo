@@ -1,0 +1,29 @@
+/* Component-owned appearance for the app/onboarding/modelSetup.css host. Page CSS contains layout only. */
+.model-setup-guide .ant-modal-container {
+  padding: 28px;
+}
+.model-setup-guide .ant-modal-header {
+  margin: 0;
+}
+.model-setup-form .ant-form-item {
+  margin-bottom: 16px;
+}
+.model-setup-form .ant-collapse-header {
+  padding-inline: 0 !important;
+}
+.model-setup-heading h2.ant-typography {
+  font-size: 26px;
+  margin-top: 8px;
+  margin-bottom: 8px;
+}
+.model-setup-heading .ant-typography {
+  margin-top: 8px;
+}
+.model-setup-done .ant-btn {
+  margin-top: 24px;
+}
+@media (max-width: 480px) {
+  .model-setup-guide .ant-modal-container {
+    padding: 20px;
+  }
+}

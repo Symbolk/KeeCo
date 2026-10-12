@@ -6,4 +6,4 @@ export {
   useRemoteTableState,
   type RemoteTableState,
   type TableActionItem
-} from '@tlaic/shared/ui';
+} from '@keeco/components';

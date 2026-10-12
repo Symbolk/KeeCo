@@ -1,3 +1,4 @@
+import { type GenuiStore } from '@keeco/genui';
 import type { RunRecord, CallRecord } from '@keeco/agent-runtime';
 import type { Pool } from 'pg';
 import type { SessionItemView } from '@keeco/contracts';
@@ -7,11 +8,7 @@ import {
   sessionModelMessageItemId
 } from '@keeco/execution-plane';
 import type { CallCorrelationRecord } from '@keeco/harness';
-import type {
-  SessionAdmissionStore,
-  SessionSurfaceStore,
-  SessionTenantScope
-} from '@keeco/session';
+import type { SessionAdmissionStore, SessionTenantScope } from '@keeco/session';
 
 type MessageRun = Pick<RunRecord, 'id' | 'tenantId' | 'output' | 'status' | 'failure'> & {
   input: { sessionContext?: { sessionId: string } };
@@ -30,7 +27,7 @@ interface HydrationSources {
   };
   ledger: { loadCorrelations(id: string): Promise<readonly NativeMessageCall[]> };
   admission: Pick<SessionAdmissionStore, 'getInput'>;
-  resources: Pick<SessionSurfaceStore, 'getSurface'>;
+  resources: Pick<GenuiStore, 'getSurface'>;
   runBelongsToSession: (runId: string, sessionId: string) => Promise<boolean>;
 }
 

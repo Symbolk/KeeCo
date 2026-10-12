@@ -5,7 +5,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { buildCenterNavigation, buildTenantNavigation } from '../navigation';
 import { AdminProLayout } from './AdminProLayout';
 
-vi.mock('@tlaic/shared/branding', () => ({
+vi.mock('@keeco/shared/branding', () => ({
   useBranding: () => ({
     profile: {
       productName: 'KeeCo',
@@ -17,7 +17,8 @@ vi.mock('@tlaic/shared/branding', () => ({
     key === 'logo_mark' ? '/mark.svg' : '/logo.svg'
 }));
 
-vi.mock('@tlaic/shared/ui', () => ({
+vi.mock('@keeco/components/basic', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/components/basic')>()),
   PageErrorBoundary: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }));
 

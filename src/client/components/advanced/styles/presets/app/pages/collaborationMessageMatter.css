@@ -1,0 +1,21 @@
+/* Component-owned appearance for the app/pages/collaborationMessageMatter.css host. Page CSS contains layout only. */
+
+.collaboration-message-matter-options button {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  cursor: pointer;
+  font: inherit;
+  color: var(--app-text);
+}
+
+.collaboration-message-matter-options button[aria-selected='true'] {
+  color: var(--app-primary);
+  font-weight: 600;
+}
+
+.collaboration-message-matter-options button:hover {
+  background: color-mix(in srgb, var(--app-primary) 6%, transparent);
+}

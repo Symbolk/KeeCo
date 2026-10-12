@@ -1,3 +1,5 @@
+import { Context } from '@keeco/cordis';
+import { createGenuiPlugin, PgGenuiStore } from '@keeco/genui';
 // Disposable browser check for standard GenUI, forms, questions and approvals; no model calls.
 // Uses only the dedicated test DB, temporary schema/attachments/cookie. Ctrl+C cleans up.
 import { randomBytes } from 'node:crypto';
@@ -10,19 +12,21 @@ import { createPool, migrate } from '@keeco/storage';
 import {
   PgSessionStore,
   SessionItemProjection,
-  PgSessionResourceStore,
-  SessionSurfaces
+
 } from '@keeco/session';
 import { buildApp } from '../../apps/api/dist/app.js';
 const port = 4324;
 const schema = `genui_browser_${randomBytes(8).toString('hex')}`;
 const directory = mkdtempSync(resolve(tmpdir(), 'keeco-genui-browser-'));
 let pool, app, closing;
+const genuiContext = new Context();
+await genuiContext.plugin(createGenuiPlugin());
 async function close() {
   if (closing) return closing;
   closing = (async () => {
     try {
       await app?.close();
+      await genuiContext.fiber.dispose();
     } finally {
       if (pool) {
         try {
@@ -120,9 +124,9 @@ try {
     sessionId,
     messages.length + 1
   ]);
-  const surfaces = new SessionSurfaces({
+  const surfaces = genuiContext.genui.bindSession({
     store,
-    surfaces: new PgSessionResourceStore(pool),
+    surfaces: new PgGenuiStore(pool),
     handlers: new Map([['session.input', async () => ({ inputRef: newEntityId() })]])
   });
   const button = (id, text, variant = 'default', extra = {}) => [
@@ -250,6 +254,10 @@ try {
       "INSERT INTO session_items(id,session_id,tenant_id,kind,audience,through_seq,payload) VALUES($1,$2,$3,$4,'members',1,$5)",
       [newEntityId(), sessionId, user.tenant_id, kind, payload]
     );
+  await new SessionItemProjection({ store }).advance(scope, sessionId);
+  const baidu = await surfaces.publish(scope, { type: 'human', id: user.id }, sessionId,
+    genuiContext.genui.prepare({ protocol: 'baidu.search', version: '1.0.0', data: { query: '生成式 UI' } }));
+  if (baidu.outcome !== 'published') throw new Error('Baidu card publication failed');
   await new SessionItemProjection({ store }).advance(scope, sessionId);
   console.log(
     JSON.stringify({

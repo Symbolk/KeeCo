@@ -1,0 +1,26 @@
+/* Component-owned appearance for the app/pages/MattersPage.css host. Page CSS contains layout only. */
+
+.matters-relationship button {
+  padding: 8px 12px;
+  font-size: 13px;
+}
+
+.matters-query-controls .ant-select {
+  min-width: 112px;
+}
+.matters-query-controls .ant-input-search {
+  width: 220px;
+}
+.matters-relationship button:focus-visible,
+.matter-list-link:focus-visible,
+.matters-start-link:focus-visible {
+  outline: 2px solid var(--coll-accent, var(--app-primary));
+  outline-offset: 3px;
+}
+@media (max-width: 640px) {
+  .matters-query-controls .ant-input-search {
+    width: auto;
+    flex: 1;
+    min-width: 0;
+  }
+}

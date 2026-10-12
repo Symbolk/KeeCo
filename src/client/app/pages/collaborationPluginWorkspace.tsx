@@ -1,4 +1,4 @@
-import type { CollaborationRunView, PluginCombinationView } from '@tlaic/shared/api';
+import type { CollaborationRunView, PluginCombinationView } from '@keeco/shared/api';
 import { useState } from 'react';
 import { CollaborationPluginPanel } from './CollaborationPluginModal';
 import { PluginCombinationPanel, type PluginCombinationAgent } from './PluginCombinationModal';

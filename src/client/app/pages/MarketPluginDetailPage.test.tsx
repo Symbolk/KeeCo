@@ -3,9 +3,9 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PluginOfferDetail } from '@tlaic/shared/api';
-import { pluginMarketApi } from '@tlaic/shared/api';
-import { offerDetailToDisplay } from '@tlaic/shared/pluginMarket';
+import type { PluginOfferDetail } from '@keeco/shared/api';
+import { pluginMarketApi } from '@keeco/shared/api';
+import { offerDetailToDisplay } from '@keeco/shared/pluginMarket';
 import MarketPluginDetailPage from './MarketPluginDetailPage';
 
 const digest = `sha256:${'a'.repeat(64)}`;
@@ -15,8 +15,8 @@ const sharedMock = vi.hoisted(() => ({
   usePluginMarketOffers: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
     ...actual,
     useAuth: () => ({
@@ -31,8 +31,8 @@ vi.mock('@tlaic/shared/auth', async (importOriginal) => {
   };
 });
 
-vi.mock('@tlaic/shared/api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/api')>();
+vi.mock('@keeco/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/api')>();
   return {
     ...actual,
     pluginMarketApi: {
@@ -47,8 +47,8 @@ vi.mock('@tlaic/shared/api', async (importOriginal) => {
   };
 });
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     usePluginMarketOffer: sharedMock.usePluginMarketOffer,

@@ -2,7 +2,7 @@
 
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
-import type { Workflow } from '@tlaic/shared/api';
+import type { Workflow } from '@keeco/shared/api';
 import { WorkflowIdentityCell } from './WorkflowListPage';
 
 const workflow: Workflow = {

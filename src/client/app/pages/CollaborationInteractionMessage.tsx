@@ -6,12 +6,12 @@ import type {
   CollaborationRunInputRequestView,
   CollaborationRunInputResultView,
   HumanInputResult
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   AskHumanHelpCollectedCard,
   collectedHumanInputResult,
   parseAskHumanHelpReply
-} from '@tlaic/shared/agent';
+} from '@keeco/shared/agent';
 import { AgentApprovalCard } from './AgentApprovalCard';
 import { AgentInputRequestCard } from './AgentInputRequestCard';
 import { CollaborationMessageTime } from './CollaborationMessageTime';
@@ -117,7 +117,7 @@ function InputInteractionBody({
   onChange?: (value: string) => void;
   onInputSubmit?: () => void;
   onInputSubmitAnswer?: (answer: string) => void;
-  onInputResult?: (answer: string, result: import('@tlaic/shared/api').HumanInputResult) => void;
+  onInputResult?: (answer: string, result: import('@keeco/shared/api').HumanInputResult) => void;
 }) {
   if (item.state === 'pending') {
     const request = item.request as CollaborationRunInputRequestView | undefined;

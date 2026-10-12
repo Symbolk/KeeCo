@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
-import { useAuth } from '@tlaic/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
 import { announceProjectsChanged, assignSessionProject } from './projectApi';
 import { getSessionDetail } from './sessionApi';
 

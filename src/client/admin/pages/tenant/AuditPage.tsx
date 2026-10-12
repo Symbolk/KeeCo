@@ -1,10 +1,10 @@
-import { Button, Card, Tag } from 'antd';
+import { Button, Card, Tag } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { type AuditEntry, type AuditQueryParams } from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import { useTenantAudit } from '@tlaic/shared/hooks';
-import { QueryState, CopyableText } from '@tlaic/shared/ui';
+import { type AuditEntry, type AuditQueryParams } from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import { useTenantAudit } from '@keeco/shared/hooks';
+import { QueryState, CopyableText } from '@keeco/components/basic';
 import { DataTable } from '../../components/DataTable';
 import { AdminPageHeader } from '../../components/AdminPageHeader';
 import { AuditDetailDrawer } from '../shared/AuditDetailDrawer';

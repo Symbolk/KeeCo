@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BriefcaseBusiness, ChevronDown } from 'lucide-react';
-import type { MatterMessageAssignmentView } from '@tlaic/shared/api';
+import type { MatterMessageAssignmentView } from '@keeco/shared/api';
 import './collaborationMessageMatter.css';
 
 /**

@@ -1,0 +1,14 @@
+/* Component-owned appearance for the app/pages/CoreModulePage.css host. Page CSS contains layout only. */
+
+.core-module-actions .ant-btn {
+  height: 36px;
+  padding-inline: 16px;
+  font-weight: 600;
+  border-radius: var(--app-control-radius);
+}
+
+.core-module-empty-state .ant-btn {
+  min-width: 104px;
+  font-weight: 700;
+  border-radius: var(--app-control-radius);
+}

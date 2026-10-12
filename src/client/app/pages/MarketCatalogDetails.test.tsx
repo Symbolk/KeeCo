@@ -7,12 +7,12 @@ import MarketAgentDetailPage from './MarketAgentDetailPage';
 import MarketWorkflowDetailPage from './MarketWorkflowDetailPage';
 
 vi.mock('../guestAccess', () => ({ useSignedIn: () => true, GuestAccessEmpty: () => null }));
-vi.mock('@tlaic/shared/auth', () => ({ useAuth: () => ({ user: { tenantId: 'tenant' } }) }));
+vi.mock('@keeco/shared/auth', () => ({ useAuth: () => ({ user: { tenantId: 'tenant' } }) }));
 vi.mock('../../shared/hooks/agentLifecycle', () => ({
   useSelfAgentPlugins: () => ({ data: [], isLoading: false })
 }));
-vi.mock('@tlaic/shared/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tlaic/shared/api')>()),
+vi.mock('@keeco/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/api')>()),
   pluginMarketApi: {
     listEnterpriseCatalog: async ({ cursor }: { cursor?: string }) =>
       cursor
@@ -32,8 +32,8 @@ vi.mock('@tlaic/shared/api', async (importOriginal) => ({
         : { items: [], nextCursor: 'second-page' }
   }
 }));
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tlaic/shared/hooks')>()),
+vi.mock('@keeco/shared/hooks', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/hooks')>()),
   useSelfSkills: () => ({
     data: [
       { id: 'document-review', name: '资料核对', description: '核对参考资料', status: 'active' }

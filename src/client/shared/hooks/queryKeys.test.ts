@@ -3,8 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   buildUsageCallVolumeQueryParams,
   type UsageCallVolumePeriod
-} from '../ui/UsageCallVolumeChart';
-import type { UsageInsightMetric } from '../ui/UsageInsightBoard';
+} from '@keeco/components/advanced/UsageCallVolumeChart';
+import type { UsageInsightMetric } from '@keeco/components/advanced/UsageInsightBoard';
 import { queryKeys } from './queryKeys';
 
 describe('usage query keys', () => {

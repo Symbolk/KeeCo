@@ -6,11 +6,11 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import 'antd/dist/reset.css';
 import '../admin/styles.css';
 import './styles.css';
-import { setClientApp } from '@tlaic/shared/api/runtime';
-import { AuthProvider } from '@tlaic/shared/auth/core';
-import { BrandingProvider } from '@tlaic/shared/branding/provider';
-import { setupI18n } from '@tlaic/shared/domain/i18n';
-import { initFrontendTelemetry, reportFrontendError } from '@tlaic/shared/telemetry';
+import { setClientApp } from '@keeco/shared/api/runtime';
+import { AuthProvider } from '@keeco/shared/auth/core';
+import { BrandingProvider } from '@keeco/shared/branding/provider';
+import { setupI18n } from '@keeco/shared/domain/i18n';
+import { initFrontendTelemetry, reportFrontendError } from '@keeco/shared/telemetry';
 import { router } from './routes';
 
 const queryClient = new QueryClient({

@@ -2,7 +2,7 @@ import {
   selfMaasProvidersApi,
   selfMaasCatalogApi,
   runtimeModelPreferenceApi
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 export type SetupProtocol = 'openai.chat' | 'anthropic.messages';
 export class SetupConnectionError extends Error {}

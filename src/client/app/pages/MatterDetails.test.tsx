@@ -7,7 +7,7 @@ import type {
   MatterGoalBindingView,
   MatterMessageAssignmentView,
   MatterWorkspaceView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 /** Governance actions live behind the detail header overflow menu. */
 function openMatterActions() {
@@ -33,10 +33,10 @@ const mocks = vi.hoisted(() => ({
   },
   rowVersion: 2,
   ownerDisplayName: undefined as string | undefined,
-  facts: [] as import('@tlaic/shared/api').MatterFactView[],
-  impact: [] as import('@tlaic/shared/api').MatterImpactView[],
+  facts: [] as import('@keeco/shared/api').MatterFactView[],
+  impact: [] as import('@keeco/shared/api').MatterImpactView[],
   reentry: {
-    sections: [] as import('@tlaic/shared/api').MatterReentrySectionView[],
+    sections: [] as import('@keeco/shared/api').MatterReentrySectionView[],
     cursor: {
       seenFactRevision: 0,
       seenEventSequence: 0,
@@ -51,10 +51,10 @@ const mocks = vi.hoisted(() => ({
   },
   assignments: [] as MatterMessageAssignmentView[],
   workspace: undefined as MatterWorkspaceView | undefined,
-  aggregates: undefined as import('@tlaic/shared/api').MatterAggregatesView | undefined,
+  aggregates: undefined as import('@keeco/shared/api').MatterAggregatesView | undefined,
   markViewed: vi.fn().mockResolvedValue({ seenFactRevision: 1 })
 }));
-vi.mock('@tlaic/shared/hooks', () => {
+vi.mock('@keeco/shared/hooks', () => {
   const query = (data: unknown) => ({
     data,
     isLoading: false,
@@ -107,8 +107,8 @@ vi.mock('@tlaic/shared/hooks', () => {
     useReviseMatterGoalBinding: () => mutation()
   };
 });
-vi.mock('@tlaic/shared/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tlaic/shared/api')>()),
+vi.mock('@keeco/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/api')>()),
   mattersApi: { goalBindings: mocks.goalBindings }
 }));
 function page(user = 'owner') {
@@ -388,9 +388,9 @@ it('keeps a failed acceptance visible with its draft and original review version
 
 function fact(
   factId: string,
-  validity: import('@tlaic/shared/api').MatterFactView['validity'],
+  validity: import('@keeco/shared/api').MatterFactView['validity'],
   summary: string
-): import('@tlaic/shared/api').MatterFactView {
+): import('@keeco/shared/api').MatterFactView {
   return {
     factId,
     matterId: 'matter-1',

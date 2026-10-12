@@ -118,7 +118,7 @@ vi.mock('@monaco-editor/react', () => ({
   )
 }));
 
-vi.mock('../../../ui/monacoWorkers', () => ({ installMonacoWorkers: vi.fn() }));
+vi.mock('@keeco/components/advanced/monacoWorkers', () => ({ installMonacoWorkers: vi.fn() }));
 
 afterEach(cleanup);
 

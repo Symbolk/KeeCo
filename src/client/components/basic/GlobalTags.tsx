@@ -1,0 +1,338 @@
+import { Button, Divider, Select, Tag, Typography } from 'antd';
+import {
+  BadgeCheck,
+  Bot,
+  Brain,
+  Braces,
+  CircleHelp,
+  Code,
+  Files,
+  Flame,
+  FlaskConical,
+  Image,
+  LayoutDashboard,
+  ListFilter,
+  Lock,
+  MessagesSquare,
+  PanelTop,
+  PlugZap,
+  Radio,
+  ScanSearch,
+  ServerCog,
+  ShieldCheck,
+  Sparkles,
+  Type,
+  Unlock,
+  Wand,
+  Workflow,
+  Wrench,
+  type LucideIcon
+} from 'lucide-react';
+import type { CSSProperties, MouseEvent } from 'react';
+import { useMemo, useState } from 'react';
+import type { GlobalTagType, GlobalTagView } from '../../shared/api';
+import { useCreateGlobalTag, useGlobalTags } from '../../shared/hooks';
+import './GlobalTags.css';
+
+const { Text } = Typography;
+
+const tagIconMap: Record<string, LucideIcon> = {
+  'shield-check': ShieldCheck,
+  flame: Flame,
+  sparkles: Sparkles,
+  flask: FlaskConical,
+  image: Image,
+  bot: Bot,
+  badge: BadgeCheck,
+  brain: Brain,
+  wrench: Wrench,
+  braces: Braces,
+  radio: Radio,
+  type: Type,
+  'scan-search': ScanSearch,
+  'list-filter': ListFilter,
+  code: Code,
+  unlock: Unlock,
+  lock: Lock,
+  'circle-help': CircleHelp,
+  'layout-dashboard': LayoutDashboard,
+  workflow: Workflow,
+  files: Files,
+  'server-cog': ServerCog,
+  wand: Wand,
+  'messages-square': MessagesSquare,
+  'plug-zap': PlugZap,
+  'panel-top': PanelTop
+};
+
+const systemPrimaryColor =
+  'var(--global-color-primary, var(--admin-color-primary, var(--ant-color-primary, #7c3aed)))';
+
+const tagThemeColor: Record<string, string> = {
+  system: systemPrimaryColor,
+  primary: systemPrimaryColor,
+  blue: '#7c3aed',
+  red: '#f5222d',
+  orange: '#fa8c16',
+  green: '#22c55e',
+  cyan: '#13c2c2',
+  purple: '#722ed1',
+  geekblue: '#2f54eb',
+  gray: '#8c8c8c'
+};
+
+const swatches = [
+  '#ff6b6b',
+  '#fa8c16',
+  '#fadb14',
+  '#8bbb11',
+  '#22c55e',
+  '#13c2c2',
+  '#7c3aed',
+  '#2f54eb',
+  '#eb2f96',
+  '#722ed1',
+  '#8c8c8c'
+];
+
+export type TagLike = GlobalTagView | string;
+
+interface GlobalTagProps {
+  tag: TagLike;
+  size?: 'small' | 'default';
+  muted?: boolean;
+  showFallbackMark?: boolean;
+}
+
+interface GlobalTagListProps {
+  tags?: TagLike[];
+  labels?: string[];
+  max?: number;
+  size?: 'small' | 'default';
+  empty?: string;
+}
+
+interface GlobalTagSelectProps {
+  value?: string[];
+  onChange?: (value: string[]) => void;
+  type?: GlobalTagType;
+  placeholder?: string;
+  disabled?: boolean;
+  allowCreate?: boolean;
+}
+
+interface SelectedTagProps {
+  value: string | number;
+  closable: boolean;
+  onClose: (event?: MouseEvent<HTMLElement>) => void;
+}
+
+export function GlobalTag({ tag, size = 'default', muted, showFallbackMark }: GlobalTagProps) {
+  const resolved = resolveTag(tag);
+  const Icon = resolved.iconKey ? tagIconMap[resolved.iconKey] : undefined;
+  const accent = tagAccent(resolved);
+  const classes = [
+    'global-tag',
+    size === 'small' ? 'global-tag-small' : '',
+    muted ? 'global-tag-muted' : ''
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  return (
+    <span className={classes} style={{ '--global-tag-accent': accent } as CSSProperties}>
+      {resolved.avatarUrl ? (
+        <img className="global-tag-avatar" src={resolved.avatarUrl} alt="" />
+      ) : Icon ? (
+        <Icon className="global-tag-icon" size={13} />
+      ) : showFallbackMark ? (
+        <span className="global-tag-fallback-mark">{resolved.label.slice(0, 1).toUpperCase()}</span>
+      ) : null}
+      <span className="global-tag-label">{resolved.label}</span>
+      {resolved.badge ? <span className="global-tag-badge">{resolved.badge}</span> : null}
+    </span>
+  );
+}
+
+export function GlobalTagList({ tags, labels, max, size, empty = '暂无标签' }: GlobalTagListProps) {
+  const items = tags ?? labels ?? [];
+  if (items.length === 0) {
+    return <Text type="secondary">{empty}</Text>;
+  }
+  const visible = typeof max === 'number' ? items.slice(0, max) : items;
+  const overflow = typeof max === 'number' ? items.length - visible.length : 0;
+  return (
+    <span className="global-tag-list">
+      {visible.map((tag, index) => (
+        <GlobalTag key={`${resolveTag(tag).label}-${index}`} tag={tag} size={size} />
+      ))}
+      {overflow > 0 ? <GlobalTag tag={`+${overflow}`} size={size} muted /> : null}
+    </span>
+  );
+}
+
+export function GlobalTagSelect({
+  value = [],
+  onChange,
+  type,
+  placeholder = '搜索或新增标签',
+  disabled,
+  allowCreate = true
+}: GlobalTagSelectProps) {
+  const [search, setSearch] = useState('');
+  const [color, setColor] = useState('');
+  const tagsQuery = useGlobalTags({
+    search: search.trim() || undefined,
+    status: 'active',
+    type,
+    page: 1,
+    pageSize: 100,
+    sort: 'sortOrder',
+    order: 'asc'
+  });
+  const createTag = useCreateGlobalTag();
+  const tags = tagsQuery.data ?? [];
+  const byLabel = useMemo(() => {
+    const map = new Map<string, GlobalTagView>();
+    tags.forEach((tag) => map.set(tag.label.toLowerCase(), tag));
+    return map;
+  }, [tags]);
+  const exact = byLabel.has(search.trim().toLowerCase());
+
+  const options = tags.map((tag) => ({
+    value: tag.label,
+    label: (
+      <span className="global-tag-select-option">
+        <GlobalTag tag={tag} />
+        <small>{tag.type}</small>
+      </span>
+    ),
+    searchText: [tag.label, tag.type, tag.badge, tag.description].join(' ')
+  }));
+
+  async function addSearchTag() {
+    const label = search.trim();
+    if (!label) return;
+    const created = await createTag.mutateAsync({
+      label,
+      type: type ?? 'custom',
+      colorTheme: color ? 'custom' : 'system',
+      colorHex: color
+    });
+    onChange?.([...new Set([...value, created.label])]);
+    setSearch('');
+  }
+
+  return (
+    <Select
+      mode="multiple"
+      allowClear
+      showSearch={{ optionFilterProp: 'searchText', onSearch: setSearch }}
+      disabled={disabled}
+      value={value}
+      loading={tagsQuery.isFetching || createTag.isPending}
+      placeholder={placeholder}
+      options={options}
+      tokenSeparators={[',', '，']}
+      onChange={(next) => onChange?.(next)}
+      tagRender={(props) => (
+        <SelectedTag props={props} tag={byLabel.get(String(props.value).toLowerCase())} />
+      )}
+      popupRender={(menu) => (
+        <>
+          {menu}
+          {allowCreate && search.trim() && !exact ? (
+            <>
+              <Divider style={{ margin: '8px 0' }} />
+              <div className="global-tag-create-panel">
+                <div className="global-tag-create-panel-head">
+                  <span>新增「{search.trim()}」</span>
+                  <Button
+                    size="small"
+                    type="primary"
+                    loading={createTag.isPending}
+                    onClick={addSearchTag}
+                  >
+                    添加
+                  </Button>
+                </div>
+                <div className="global-tag-color-grid">
+                  <button
+                    type="button"
+                    title="系统主色 Primary"
+                    className={[
+                      'global-tag-color-swatch',
+                      'global-tag-color-swatch-system',
+                      color === '' ? 'global-tag-color-swatch-active' : ''
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    style={{ '--global-tag-swatch': systemPrimaryColor } as CSSProperties}
+                    onClick={() => setColor('')}
+                  />
+                  {swatches.map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      title={item}
+                      className={[
+                        'global-tag-color-swatch',
+                        item === color ? 'global-tag-color-swatch-active' : ''
+                      ]
+                        .filter(Boolean)
+                        .join(' ')}
+                      style={{ '--global-tag-swatch': item } as CSSProperties}
+                      onClick={() => setColor(item)}
+                    />
+                  ))}
+                </div>
+              </div>
+            </>
+          ) : null}
+        </>
+      )}
+    />
+  );
+}
+
+function SelectedTag({ props, tag }: { props: SelectedTagProps; tag?: GlobalTagView }) {
+  const { value, closable, onClose } = props;
+  const resolved = resolveTag(tag ?? String(value));
+  return (
+    <Tag
+      className="global-tag-select-token"
+      closable={closable}
+      style={{ '--global-tag-accent': tagAccent(resolved) } as CSSProperties}
+      onClose={onClose}
+      onMouseDown={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      }}
+    >
+      <GlobalTag tag={resolved} size="small" />
+    </Tag>
+  );
+}
+
+function tagAccent(tag: GlobalTagView) {
+  return tag.colorHex || tagThemeColor[tag.colorTheme || 'system'] || systemPrimaryColor;
+}
+
+function resolveTag(tag: TagLike): GlobalTagView {
+  if (typeof tag !== 'string') return tag;
+  return {
+    id: tag,
+    label: tag,
+    labelKey: tag.toLowerCase(),
+    iconKey: '',
+    avatarUrl: '',
+    badge: '',
+    colorTheme: 'system',
+    colorHex: '',
+    type: 'general',
+    description: '',
+    status: 'active',
+    sortOrder: 100,
+    usageCount: 0
+  };
+}

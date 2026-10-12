@@ -1,7 +1,8 @@
-import { Button, Empty, Input, Typography } from 'antd';
-import { ArrowRight, Search, X } from 'lucide-react';
+import type { WorkflowNativeNodeKind } from '@keeco/shared/agent-lifecycle';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Button, Empty, Typography } from '@keeco/components/basic';
+import { ArrowRight, X } from 'lucide-react';
 import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
-import type { WorkflowNativeNodeKind } from '@tlaic/shared/agent-lifecycle';
 import { selectCanvasCatalogMaterials } from '../components/NodeCatalog';
 import { workflowControlPortLabel } from '../model/workflowPorts';
 
@@ -79,14 +80,14 @@ export function FlowgramConnectionPicker({
           onClick={onClose}
         />
       </header>
-      <Input
+      <UnifiedSearchInput
         autoFocus
         allowClear
         value={keyword}
-        prefix={<Search size={14} aria-hidden />}
+
         placeholder="搜索节点"
         aria-label="搜索下一个节点"
-        onChange={(event) => setKeyword(event.target.value)}
+        onChange={(value) => setKeyword(value)}
       />
       <div
         ref={listRef}

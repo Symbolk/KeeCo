@@ -1,5 +1,5 @@
-import type { CollaborationRunHistoryItemView, CollaborationRunView } from '@tlaic/shared/api';
-import { isAskHumanHelpReply } from '@tlaic/shared/agent';
+import type { CollaborationRunHistoryItemView, CollaborationRunView } from '@keeco/shared/api';
+import { isAskHumanHelpReply } from '@keeco/shared/agent';
 import { collaborationRunContainsAskHumanHelp } from './CollaborationRunMessages';
 
 export function groupCollaborationHumanHelpTurns<

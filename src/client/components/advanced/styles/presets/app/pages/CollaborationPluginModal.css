@@ -1,0 +1,165 @@
+/* Component-owned appearance for the app/pages/CollaborationPluginModal.css host. Page CSS contains layout only. */
+
+.plugin-combination-modal-root .ant-modal-mask {
+  background: rgb(38 30 55 / 28%);
+  backdrop-filter: blur(6px);
+}
+.plugin-combination-modal.ant-modal .ant-modal-container {
+  display: flex;
+  flex-direction: column;
+  height: min(clamp(580px, 70vh, 720px), calc(100dvh - 48px));
+  padding: 0;
+  overflow: hidden;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+  border-radius: 20px;
+  box-shadow:
+    0 24px 80px rgb(48 33 61 / 14%),
+    0 4px 16px rgb(48 33 61 / 3%);
+}
+.plugin-combination-modal .ant-modal-header {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 20px 60px 10px 24px;
+  background: var(--app-surface);
+  border-bottom: 0;
+}
+.plugin-combination-modal .ant-modal-close {
+  top: 20px;
+  inset-inline-end: 20px;
+  width: 32px;
+  height: 32px;
+  color: var(--app-text-secondary, var(--app-muted));
+  border-radius: 8px;
+}
+.plugin-combination-modal .ant-modal-body {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  padding: 0;
+}
+.plugin-combination-modal__body.is-planning:has(> .ant-alert) {
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.plugin-combination-modal__body > .ant-alert {
+  margin: 0 16px 8px;
+  padding: 10px 14px;
+  border-radius: 10px;
+}
+.plugin-combination-modal__body > .ant-alert :is(.ant-alert-title, .ant-alert-message) {
+  font-size: 13px;
+  line-height: 1.5;
+}
+.plugin-combination-modal__body > .ant-alert .ant-alert-description {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.plugin-combination-directory__tabs button {
+  align-self: stretch;
+  padding: 11px 2px 9px;
+  color: var(--app-text-secondary, var(--app-muted));
+  background: transparent;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.plugin-combination-directory__tabs button[aria-selected='true'] {
+  color: var(--app-primary);
+  border-bottom-color: var(--app-primary);
+  font-weight: 600;
+}
+.plugin-combination-directory__tabs button:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -3px;
+}
+.plugin-combination-scopes button,
+.collaboration-plugin-picker button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  padding: 11px 10px;
+  color: var(--app-text-secondary, var(--app-muted));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.plugin-combination-scopes button.is-active,
+.collaboration-plugin-picker button.is-active {
+  color: var(--app-primary);
+  font-weight: 600;
+}
+.plugin-combination-scopes button > span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+.plugin-combination-avatar,
+.collaboration-plugin-picker button > span {
+  display: inline-grid;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 auto;
+  place-items: center;
+  border-radius: 8px;
+  background: var(--app-surface-muted, var(--app-surface-soft));
+}
+.plugin-combination-market-panel > .ant-input-affix-wrapper {
+  min-height: 34px;
+  padding-inline: 13px;
+  background: var(--app-surface);
+  border-color: var(--app-border);
+  border-radius: 11px;
+}
+.plugin-combination-market-panel .ant-input-prefix {
+  margin-inline-end: 9px;
+  color: var(--app-text-secondary, var(--app-muted));
+}
+.plugin-combination-footer .ant-btn {
+  min-width: 88px;
+  border-radius: 10px;
+  box-shadow: none;
+}
+.collaboration-plugin-item__actions .ant-select {
+  width: 160px;
+  max-width: 100%;
+}
+.plugin-detail-settings > .ant-alert {
+  margin-bottom: 20px;
+  padding: 12px 14px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.plugin-detail-settings > .ant-alert :is(.ant-alert-title, .ant-alert-message) {
+  font-size: 13px;
+  font-weight: 600;
+}
+.plugin-detail-drawer .ant-drawer-body {
+  padding: 0;
+}
+.plugin-combination-workspace button:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  .plugin-combination-modal .ant-modal-header {
+    padding: 14px 52px 14px 16px;
+  }
+  .plugin-combination-modal .ant-modal-close {
+    top: 18px;
+    inset-inline-end: 14px;
+  }
+  .plugin-combination-modal.ant-modal .ant-modal-container {
+    max-height: calc(100dvh - 24px);
+    border-radius: 16px;
+  }
+}
+.plugin-picker-results > .ant-empty {
+  padding: 16px 0 24px;
+}

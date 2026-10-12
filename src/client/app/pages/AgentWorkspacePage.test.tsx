@@ -10,7 +10,7 @@ import type {
   AgentExecutionResultView,
   AgentExecutionView,
   TriggerAgentExecutionRequest
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 const readyLaunch: AgentLaunchResult = {
   requestId: 'request-1',
@@ -104,8 +104,8 @@ let mockInstallations = installationWithSurfaces([
   }
 ]);
 
-vi.mock('@tlaic/shared/api', async () => {
-  const actual = await vi.importActual<typeof import('@tlaic/shared/api')>('@tlaic/shared/api');
+vi.mock('@keeco/shared/api', async () => {
+  const actual = await vi.importActual<typeof import('@keeco/shared/api')>('@keeco/shared/api');
   return {
     ...actual,
     agentCenterApi: {
@@ -115,8 +115,8 @@ vi.mock('@tlaic/shared/api', async () => {
   };
 });
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
     ...actual,
     useAuth: () => ({
@@ -131,8 +131,8 @@ vi.mock('@tlaic/shared/auth', async (importOriginal) => {
   };
 });
 
-vi.mock('@tlaic/shared/hooks', async () => {
-  const actual = await vi.importActual<typeof import('@tlaic/shared/hooks')>('@tlaic/shared/hooks');
+vi.mock('@keeco/shared/hooks', async () => {
+  const actual = await vi.importActual<typeof import('@keeco/shared/hooks')>('@keeco/shared/hooks');
   return {
     ...actual,
     useSelfAgentGrants: () => ({

@@ -8,7 +8,7 @@ import {
   FileText,
   UserPlus
 } from 'lucide-react';
-import type { CollaborationRunView, MatterView } from '@tlaic/shared/api';
+import type { CollaborationRunView, MatterView } from '@keeco/shared/api';
 import type { VisibleCollaborator } from './collaborationSideRail';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import {

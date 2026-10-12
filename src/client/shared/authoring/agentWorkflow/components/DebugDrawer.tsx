@@ -1,4 +1,4 @@
-import { App, Button, Drawer, Grid, Typography } from 'antd';
+import { App, Button, Drawer, Grid, Typography } from '@keeco/components/basic';
 import { Bot, Trash2, UserRound, X } from 'lucide-react';
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import ReactMarkdown from 'react-markdown';
@@ -18,13 +18,13 @@ import {
   type WorkflowDebugExecutionAdmission,
   type WorkflowDebugRuntimeRevision,
   type WorkflowExecutionStatus
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import type {
   NamedSchema,
   ScalarValue,
   ValueSchema,
   WorkflowNodeSpec
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import {
   useCancelRuntimeExecution,
   useCompileWorkflowDebugRuntimeRevision,
@@ -32,8 +32,8 @@ import {
   useRuntimeExecutionObservation,
   useRuntimeExecutionResult,
   useTriggerWorkflowDebugRuntimeExecution
-} from '@tlaic/shared/hooks';
-import { AgentInputComposer } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { AgentInputComposer } from '@keeco/components/advanced';
 import {
   buildWorkflowRuntimeSnapshot,
   type WorkflowRuntimeSnapshot

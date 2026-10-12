@@ -1,0 +1,168 @@
+/* Component-owned appearance for the admin/styles/data-tables.css host. Page CSS contains layout only. */
+
+.app-data-table-shell-fill .app-data-table,
+.app-data-table-shell-fill .app-data-table .ant-spin-nested-loading,
+.app-data-table-shell-fill .app-data-table .ant-spin-container {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.app-data-table-shell-fill .app-data-table .ant-table {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+.app-data-table-shell-fill .app-data-table .ant-table-body {
+  height: var(--app-table-body-height);
+  max-height: var(--app-table-body-height) !important;
+  overflow: auto !important;
+}
+
+.app-data-table .ant-table {
+  color: var(--aurora-heading);
+  background: transparent;
+  border-radius: 8px;
+}
+
+.app-data-table .ant-table-container {
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--tlaic-color-split);
+  border-radius: 8px;
+}
+
+.app-data-table .ant-table-thead > tr > th {
+  height: 48px;
+  padding: 12px 16px;
+  color: var(--tlaic-color-text-secondary);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+  background: var(--table-header-bg) !important;
+  border-bottom: 1px solid rgba(148, 177, 205, 0.24);
+}
+
+.app-data-table .ant-table-sticky-holder {
+  z-index: 5;
+}
+
+.app-data-table .ant-table-thead > tr > th::before {
+  background-color: rgba(148, 177, 205, 0.24) !important;
+}
+
+.app-data-table .ant-table-tbody > tr > td {
+  min-height: 56px;
+  padding: 13px 16px;
+  line-height: 1.45;
+  border-bottom: 1px solid var(--table-grid);
+  vertical-align: middle;
+}
+
+.app-data-table .ant-table-tbody > tr.app-data-table-row-alt > td {
+  background: var(--table-cell-bg-alt);
+}
+
+.app-data-table .ant-table-tbody > tr:hover > td,
+.app-data-table .ant-table-tbody > tr.app-data-table-row-alt:hover > td {
+  background: var(--table-cell-bg-hover) !important;
+}
+
+.app-data-table .ant-table-tbody > tr.admin-row-clickable,
+.app-data-table .ant-table-tbody > tr.member-row-clickable {
+  cursor: pointer;
+}
+
+.app-data-table .ant-table-column-sorter {
+  color: var(--tlaic-color-text-secondary);
+}
+
+.app-data-table .ant-table-column-sorters {
+  gap: 8px;
+}
+
+.app-data-table .ant-table-column-sort {
+  background: rgba(8, 120, 242, 0.035);
+}
+
+.app-data-table .app-data-table-action-column,
+.app-data-table .app-data-table-action-column.ant-table-cell-fix-right {
+  padding-right: 12px;
+  padding-left: 12px;
+  text-align: right;
+}
+
+.app-data-table .app-data-table-action-column .ant-space {
+  width: 100%;
+  justify-content: flex-end;
+}
+
+.app-data-table .ant-table-row-selected > td {
+  background: rgba(8, 120, 242, 0.08) !important;
+}
+
+.app-data-table .ant-table-placeholder .ant-table-cell {
+  padding: 48px 16px;
+  background: var(--admin-color-bg-container);
+}
+
+.app-data-table .ant-table-expanded-row > td {
+  background: var(--admin-color-bg-fill) !important;
+}
+
+.app-data-table .ant-table-body {
+  min-height: 0;
+  scrollbar-color: rgba(8, 120, 242, 0.22) transparent;
+  scrollbar-width: thin;
+}
+
+.app-table-query-form .ant-form-item {
+  margin-bottom: 0;
+}
+
+.app-table-query-form .ant-form-item-label {
+  padding-bottom: 4px;
+}
+
+.app-table-query-form .ant-form-item-label > label {
+  height: auto;
+  color: #34536b;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.app-table-query-actions .ant-form-item-control-input-content {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.admin-form-modal .ant-modal-body {
+  max-height: calc(100vh - 190px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.admin-form-drawer .ant-drawer-header {
+  min-height: 64px;
+  border-bottom-color: var(--admin-color-border, #dfe8f6);
+}
+
+.admin-form-drawer .ant-drawer-body {
+  padding: 18px 24px 28px;
+}
+
+.admin-form-drawer .ant-drawer-footer {
+  border-top-color: var(--admin-color-border, #dfe8f6);
+}
+
+.modal-form-section .ant-divider {
+  margin: 4px 0 18px;
+  color: var(--aurora-heading);
+  font-weight: 700;
+}
+
+.modal-form-grid > .ant-form-item,
+.modal-form-grid > .modal-form-full {
+  min-width: 0;
+}

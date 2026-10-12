@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
 import { Grid2X2, LayoutTemplate, MessageSquareText, MoveHorizontal, Table2 } from 'lucide-react';
-import type { OfficeElement, OfficeSlide } from '../api/office';
+import { useState } from 'react';
 import { createClientCorrelationToken } from '../api/idempotency';
+import type { OfficeElement, OfficeSlide } from '../api/office';
 import type { OfficeSession } from './useOfficeSession';
 
 export const officeSlideLayoutLabels: Record<string, string> = {
@@ -52,11 +53,11 @@ export function OfficePptAdvancedTools({
       >
         <span className="office-ribbon-group" hidden={ribbon !== '开始'}>
           <LayoutTemplate size={14} aria-hidden />
-          <select
+          <AntSelect
             aria-label="新建幻灯片版式"
             disabled={locked}
             value=""
-            onChange={(event) =>
+            onChange={(selectedValue) =>
               session.apply(`slide:${createClientCorrelationToken()}`, [
                 {
                   type: 'insertSlide',
@@ -64,23 +65,24 @@ export function OfficePptAdvancedTools({
                   clientRef: createClientCorrelationToken(),
                   title: '新幻灯片',
                   theme: theme || 'business',
-                  layout: event.target.value,
+                  layout: selectedValue,
                   bullets: []
                 }
               ])
             }
-          >
-            <option value="">新建幻灯片</option>
-            {Object.entries(officeSlideLayoutLabels).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: <>新建幻灯片</> },
+              ...Object.entries(officeSlideLayoutLabels).map(([key, label]) => ({
+                value: String(key),
+                label: <>{label}</>
+              }))
+            ]}
+          />
         </span>
         <span className="office-ribbon-group" hidden={ribbon !== '插入'}>
-          <button
-            type="button"
+          <TextButton
+            autoInsertSpace={false}
+            htmlType="button"
             disabled={locked}
             onClick={() =>
               session.apply(`table:${createClientCorrelationToken()}`, [
@@ -97,18 +99,19 @@ export function OfficePptAdvancedTools({
                 }
               ])
             }
+            type="text"
           >
             <Table2 size={14} />
             表格
-          </button>
+          </TextButton>
         </span>
         <span className="office-ribbon-group" hidden={ribbon !== '开始'}>
           <MoveHorizontal size={14} aria-hidden />
-          <select
+          <AntSelect
             aria-label="对象对齐到页面"
             value=""
             disabled={locked || !element?.transformEditable || Boolean(element?.parentId)}
-            onChange={(event) => {
+            onChange={(selectedValue) => {
               if (!element) return;
               const command = {
                 type: 'setTransform',
@@ -118,7 +121,7 @@ export function OfficePptAdvancedTools({
                 cxEmu: element.cxEmu ?? 0,
                 cyEmu: element.cyEmu ?? 0
               };
-              const action = event.target.value;
+              const action = selectedValue;
               if (action === 'left') command.xEmu = 0;
               if (action === 'center') command.xEmu = Math.round((pageWidth - command.cxEmu) / 2);
               if (action === 'right') command.xEmu = Math.round(pageWidth - command.cxEmu);
@@ -127,20 +130,27 @@ export function OfficePptAdvancedTools({
               if (action === 'bottom') command.yEmu = Math.round(pageHeight - command.cyEmu);
               session.apply(`position:${element.elementId}`, [command]);
             }}
-          >
-            <option value="">对齐到页面</option>
-            <option value="left">左对齐</option>
-            <option value="center">水平居中</option>
-            <option value="right">右对齐</option>
-            <option value="top">顶部对齐</option>
-            <option value="middle">垂直居中</option>
-            <option value="bottom">底部对齐</option>
-          </select>
+            options={[
+              { value: '', label: <>对齐到页面</> },
+              { value: 'left', label: <>左对齐</> },
+              { value: 'center', label: <>水平居中</> },
+              { value: 'right', label: <>右对齐</> },
+              { value: 'top', label: <>顶部对齐</> },
+              { value: 'middle', label: <>垂直居中</> },
+              { value: 'bottom', label: <>底部对齐</> }
+            ]}
+          />
         </span>
-        <button type="button" aria-pressed={notesOpen} onClick={() => setNotesOpen(!notesOpen)}>
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          aria-pressed={notesOpen}
+          onClick={() => setNotesOpen(!notesOpen)}
+          type="text"
+        >
           <MessageSquareText size={14} />
           演讲者备注
-        </button>
+        </TextButton>
       </div>
       {notesOpen ? (
         <label className="office-speaker-notes">

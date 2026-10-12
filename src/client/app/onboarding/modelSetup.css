@@ -1,6 +1,4 @@
-.model-setup-guide .ant-modal-container {
-  padding: 28px;
-}
+@import '@keeco/components/advanced/styles/presets/app/onboarding/modelSetup.css';
 .model-setup-heading {
   text-align: center;
 }
@@ -11,23 +9,6 @@
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
-}
-.model-setup-guide .ant-modal-header {
-  margin: 0;
-}
-.model-setup-form .ant-form-item {
-  margin-bottom: 16px;
-}
-.model-setup-form .ant-collapse-header {
-  padding-inline: 0 !important;
-}
-.model-setup-heading h2.ant-typography {
-  font-size: 26px;
-  margin-top: 8px;
-  margin-bottom: 8px;
-}
-.model-setup-heading .ant-typography {
-  margin-top: 8px;
 }
 .model-setup-icon {
   display: flex;
@@ -104,9 +85,6 @@
   gap: 12px;
   margin: 20px 0 12px;
 }
-.model-setup-done .ant-btn {
-  margin-top: 24px;
-}
 @media (max-width: 480px) {
   .model-setup-services {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -114,8 +92,5 @@
   }
   .model-setup-provider {
     padding: 14px 9px;
-  }
-  .model-setup-guide .ant-modal-container {
-    padding: 20px;
   }
 }

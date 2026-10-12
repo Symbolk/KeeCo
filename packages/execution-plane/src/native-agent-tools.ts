@@ -1,3 +1,4 @@
+import { type GenuiSurfaces, sessionA2uiToolGuidance } from '@keeco/genui';
 import { Service, type Context, type Plugin } from '@keeco/cordis';
 import { z } from 'zod';
 import {
@@ -5,14 +6,9 @@ import {
   type ExecutionCommand,
   type ExecutionReceipt
 } from '@keeco/contracts';
-import type {
-  SessionDelegation,
-  SessionResources,
-  SessionSurfaces,
-  SessionTitles
-} from '@keeco/session';
-import { sessionA2uiToolGuidance } from '@keeco/session';
-import { companionPromptJsonl } from './companion-prompt.js';
+import type { SessionDelegation, SessionResources, SessionTitles } from '@keeco/session';
+
+import { genuiRequestSchema, type GenuiService } from '@keeco/genui';
 
 export interface NativeSessionCapabilities {
   automations?: ReturnType<
@@ -32,7 +28,7 @@ export interface NativeSessionCapabilities {
   >;
   delegations: SessionDelegation;
   resources: SessionResources;
-  surfaces: SessionSurfaces;
+  genui: GenuiService;
   titles?: Pick<SessionTitles, 'rename'>;
   evidence?: Pick<import('./session-evidence.js').SessionEvidenceReader, 'read'>;
   officeRunEvidence?: import('./run-evidence.js').RunEvidenceAuthorizer;
@@ -177,18 +173,11 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
       }),
       async run(input, run, _signal, dispatch) {
         const ctx = context(run, dispatch);
-        const result = await ctx.owners.surfaces.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+        const result = await ctx.owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
           // This surface is the projection of the trusted host's UUID v7 call.
           surfaceId: ctx.callId,
           sourceCallId: ctx.callId,
-          rendererKey: 'companion.prompt',
-          components: [
-            {
-              component: 'a2ui',
-              jsonl: companionPromptJsonl(input['question'] as string, input['choices'] as string[])
-            }
-          ],
-          actions: [{ actionKey: 'session.input', label: '回应', ttlMs: 900_000 }]
+          ...ctx.owners.genui.prepare({ protocol: 'user.prompt', version: '1.0.0', data: input })
         });
         if (result.outcome === 'refused') throw new Error(result.message);
         return {
@@ -369,7 +358,7 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
         const ctx = context(run, dispatch);
         if (run.input.sessionContext?.parentRunId)
           throw new Error('child_question_requires_parent: return the question to the parent task');
-        const result = await ctx.owners.delegations.ask(ctx.scope, ctx.actor, ctx.sessionId, {
+        const result = await ctx.owners.genui.interactions.ask(ctx.scope, ctx.actor, ctx.sessionId, {
           questionId: `question:${ctx.key}`,
           question: input['question'] as string,
           askedByRun: run.id,
@@ -440,6 +429,29 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
       }
     },
     {
+      id: 'genui.catalog',
+      description: 'List installed GenUI protocols with exact versions, JSON schemas, examples and interaction guidance. Use these contracts before generating an interactive message card.',
+      schema: empty,
+      async run(_input, run, _signal, dispatch) {
+        return { protocols: context(run, dispatch).owners.genui.list() };
+      }
+    },
+    {
+      id: 'genui.publish',
+      sideEffect: 'idempotent',
+      description: 'Publish a registered GenUI card inside this conversation. Discover exact protocol versions and parameter schemas with genui.catalog. For Baidu use {protocol:"baidu.search",version:"1.0.0",data:{query:"search terms"}}. The user can edit and search; publishing does not fetch results. For a useful personal question use user.prompt@1.0.0 with question and choices. Never invent an approval or claim permission was granted; permission cards come only from real pending execution requests.',
+      schema: genuiRequestSchema,
+      async run(input, run, _signal, dispatch) {
+        const ctx = context(run, dispatch);
+        const prepared = ctx.owners.genui.prepare(genuiRequestSchema.parse(input));
+        const result = await ctx.owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+          ...prepared, sourceCallId: ctx.callId, surfaceId: ctx.callId
+        });
+        if (result.outcome === 'refused') throw new Error(result.message);
+        return { surfaceId: result.surface.surfaceId, dataRevision: result.surface.dataRevision, published: true };
+      }
+    },
+    {
       id: 'session.surface.publish',
       sideEffect: 'idempotent',
       description:
@@ -461,12 +473,12 @@ function sessionTools(resolve: () => NativeSessionCapabilities | null): Tool[] {
       }),
       async run(input, run, _signal, dispatch) {
         const ctx = context(run, dispatch);
-        const result = await ctx.owners.surfaces.publish(ctx.scope, ctx.actor, ctx.sessionId, {
-          surfaceId: `surface:${ctx.key}`,
+        const result = await ctx.owners.genui.publish(ctx.scope, ctx.actor, ctx.sessionId, {
+          surfaceId: ctx.callId,
           sourceCallId: ctx.callId,
           rendererKey: input['rendererKey'] as string,
           components: input['components'] as Parameters<
-            SessionSurfaces['publish']
+            GenuiSurfaces['publish']
           >[3]['components'],
           ...(input['actions']
             ? { actions: input['actions'] as { actionKey: string; label: string; ttlMs: number }[] }

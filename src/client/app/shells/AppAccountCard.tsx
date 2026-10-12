@@ -1,4 +1,10 @@
-import { Button, Progress } from 'antd';
+import type { LoginCandidate, MonthlyQuota } from '@keeco/shared/api';
+import { loginCandidateKey } from '@keeco/shared/auth';
+import { formatCost, formatTokens } from '@keeco/shared/domain';
+import { useSelfQuota } from '@keeco/shared/hooks';
+import { NameAvatar } from '@keeco/components/basic';
+import { formatBillingPeriodRange } from '@keeco/components/advanced';
+import { Button, Progress, Button as TextButton } from '@keeco/components/basic';
 import {
   Bell,
   BookOpen,
@@ -9,17 +15,13 @@ import {
   MessageSquarePlus,
   PanelsTopLeft,
   ReceiptText,
+  ShieldCheck,
   UserCircle,
   type LucideIcon
 } from 'lucide-react';
 import { type CSSProperties } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink } from 'react-router-dom';
-import type { LoginCandidate, MonthlyQuota } from '@tlaic/shared/api';
-import { loginCandidateKey } from '@tlaic/shared/auth';
-import { formatCost, formatTokens } from '@tlaic/shared/domain';
-import { useSelfQuota } from '@tlaic/shared/hooks';
-import { NameAvatar, formatBillingPeriodRange } from '@tlaic/shared/ui';
 import { appSiteConfig } from '../siteConfig';
 import './AppAccountCard.css';
 
@@ -32,6 +34,7 @@ interface AccountNavItem {
 }
 
 const accountNavItems: AccountNavItem[] = [
+  { key: 'devices', to: '/profile/devices', label: '登录设备', icon: ShieldCheck, external: true },
   { key: 'token', to: '/profile/token', label: 'Token 用量', icon: LineChart, external: true },
   { key: 'billing', to: '/profile/billing', label: '费用账单', icon: ReceiptText, external: true },
   {
@@ -156,34 +159,44 @@ export default function AppAccountCard({
             </NavLink>
           );
         })}
-        <button type="button" className="app-account-card-link" onClick={onFeedback}>
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
+          className="app-account-card-link"
+          onClick={onFeedback}
+          type="text"
+        >
           <MessageSquarePlus size={16} aria-hidden="true" />
           <span>功能反馈</span>
-        </button>
+        </TextButton>
       </nav>
 
       {consoleAccess.admin || consoleAccess.platform || availableContexts.length > 0 ? (
         <section className="app-account-card-switch" aria-label={t('auth.switchAccessGroup')}>
           <span className="app-account-card-section-label">{t('auth.switchAccessGroup')}</span>
           {consoleAccess.admin ? (
-            <button
-              type="button"
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               className="app-account-card-link"
               onClick={() => onOpenConsole('admin')}
+              type="text"
             >
               <Building2 size={16} aria-hidden="true" />
               <span>{t('auth.consoleEntry')}</span>
-            </button>
+            </TextButton>
           ) : null}
           {consoleAccess.platform ? (
-            <button
-              type="button"
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               className="app-account-card-link"
               onClick={() => onOpenConsole('platform')}
+              type="text"
             >
               <PanelsTopLeft size={16} aria-hidden="true" />
               <span>{t('auth.platformEntry')}</span>
-            </button>
+            </TextButton>
           ) : null}
           {availableContexts.map((candidate) => {
             const Icon =
@@ -193,15 +206,17 @@ export default function AppAccountCard({
                   ? Building2
                   : UserCircle;
             return (
-              <button
+              <TextButton
+                autoInsertSpace={false}
                 key={loginCandidateKey(candidate)}
-                type="button"
+                htmlType="button"
                 className="app-account-card-link"
                 onClick={() => onSwitchSurface(candidate)}
+                type="text"
               >
                 <Icon size={16} aria-hidden="true" />
                 <span>{candidate.tenantName || t(`auth.switchTo.${candidate.surface}`)}</span>
-              </button>
+              </TextButton>
             );
           })}
         </section>

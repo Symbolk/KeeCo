@@ -1,3 +1,4 @@
+import { selectOption } from '../../shared/test/selectOption';
 import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -15,8 +16,8 @@ import {
   type SkillHubFilesystem,
   type SkillHubInstalledView,
   type SkillHubSearchPage
-} from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import SkillsHubPage from './SkillsHubPage';
 import DesktopWorkspace from '../workspace/DesktopWorkspace';
 
@@ -30,13 +31,13 @@ const sharedMock = vi.hoisted(() => ({
 
 /** Hub transport: the real hooks + api mapping run against this router. */
 const transport = vi.hoisted(() => ({ get: vi.fn(), command: vi.fn() }));
-vi.mock('@tlaic/shared/api/client', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/api/client')>();
+vi.mock('@keeco/shared/api/client', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/api/client')>();
   return { ...actual, apiGet: transport.get, apiCommand: transport.command };
 });
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
     ...actual,
     useAuth: () => ({
@@ -47,8 +48,8 @@ vi.mock('@tlaic/shared/auth', async (importOriginal) => {
   };
 });
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     useSelfSkills: sharedMock.useSelfSkills,
@@ -569,14 +570,12 @@ describe('SkillsHubPage', () => {
     );
   });
 
-  it('sorts and switches the embedded market catalog layout', () => {
+  it('sorts and switches the embedded market catalog layout', async () => {
     const { container } = renderSkillsHub('/market/skills', true);
     const grid = container.querySelector('.market-plugin-grid');
 
     expect(grid?.getAttribute('data-layout')).toBe('list');
-    fireEvent.change(screen.getByRole('combobox', { name: '技能目录排序' }), {
-      target: { value: 'name' }
-    });
+    await selectOption(screen.getByRole('combobox', { name: '技能目录排序' }), '名称排序');
     expect(
       Array.from(grid?.querySelectorAll('.catalog-item__title') ?? []).map(
         (item) => item.textContent

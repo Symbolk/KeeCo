@@ -1,5 +1,5 @@
 @import 'tailwindcss';
-@import '../shared/ui/foundations.css';
+@import '@keeco/components/basic/foundations.css';
 @import '../shared/auth/LoginPage.css';
 
 @import './shells/AppFoundation.css';
@@ -17,4 +17,4 @@
 @import './pages/ProfilePage.css';
 @import './shells/ShellSettings.css';
 @import '../admin/styles/form-controls.css';
-@import '../shared/ui/optionControls.css';
+@import '@keeco/components/basic/optionControls.css';

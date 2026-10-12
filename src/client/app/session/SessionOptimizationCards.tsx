@@ -1,6 +1,6 @@
 import { AuthoringRequirements } from './AuthoringRequirements';
 import { useState } from 'react';
-import { Select } from 'antd';
+import { Select } from '@keeco/components/basic';
 import { Bot, Sparkles, Check, Loader2 } from 'lucide-react';
 import type { SessionOptimizationView, OptimizationEvidenceView } from '@keeco/contracts';
 import type { useSessionOptimizations } from './useSessionOptimizations';

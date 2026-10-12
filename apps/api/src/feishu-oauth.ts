@@ -1,3 +1,4 @@
+import { loginDeviceMetadata } from './login-devices.js';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import type { Pool } from 'pg';
@@ -207,7 +208,8 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
       return reply.code(403).send({ error: { code: 'external_identity_unbound' } });
     const minted = await options.identity.mintSessionForUser(
       bindings[0].identity_user_id,
-      body.rememberMe === true
+      body.rememberMe === true,
+      loginDeviceMetadata(request)
     );
     if (!minted) return reply.code(403).send({ error: { code: 'bound_user_inactive' } });
     const maxAge = Math.floor(

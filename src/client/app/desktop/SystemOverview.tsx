@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { apiGet } from '@tlaic/shared/api';
+import { apiGet } from '@keeco/shared/api';
 import './SystemOverview.css';
 
 export function SystemOverview({ signedIn }: { signedIn: boolean }) {

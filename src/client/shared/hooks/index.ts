@@ -3,7 +3,7 @@
  * for reads and a mutation hook for writes; mutations invalidate the matching
  * query key so lists refresh without manual refetch.
  *
- * The hooks live in @tlaic/shared so both admin and employee apps
+ * The hooks live in @keeco/shared so both admin and employee apps
  * consume the same data layer. Apps supply their own QueryClientProvider
  * (already wired in main.tsx).
  */
@@ -489,11 +489,7 @@ export function useCreateAgentGrant(
   >
 ) {
   const qc = useQueryClient();
-  return useMutation<
-    AgentGrant,
-    ApiError,
-    { releaseId: string; body: CreateAgentGrantRequest }
-  >({
+  return useMutation<AgentGrant, ApiError, { releaseId: string; body: CreateAgentGrantRequest }>({
     ...options,
     mutationFn: ({ releaseId, body }) => agentCenterApi.createGrant(releaseId, body),
     onSuccess: (data, variables, context, mutationContext) => {
@@ -534,17 +530,15 @@ export function useUpgradeAgentGrant(
   >
 ) {
   const qc = useQueryClient();
-  return useMutation<AgentGrant, ApiError, { grantId: string; body: UpgradeAgentGrantRequest }>(
-    {
-      ...options,
-      mutationFn: ({ grantId, body }) => agentCenterApi.upgradeGrant(grantId, body),
-      onSuccess: (data, variables, context, mutationContext) => {
-        qc.invalidateQueries({ queryKey: queryKeys.agentCenter.tenantAll });
-        qc.invalidateQueries({ queryKey: queryKeys.agentCenter.selfAll });
-        options?.onSuccess?.(data, variables, context, mutationContext);
-      }
+  return useMutation<AgentGrant, ApiError, { grantId: string; body: UpgradeAgentGrantRequest }>({
+    ...options,
+    mutationFn: ({ grantId, body }) => agentCenterApi.upgradeGrant(grantId, body),
+    onSuccess: (data, variables, context, mutationContext) => {
+      qc.invalidateQueries({ queryKey: queryKeys.agentCenter.tenantAll });
+      qc.invalidateQueries({ queryKey: queryKeys.agentCenter.selfAll });
+      options?.onSuccess?.(data, variables, context, mutationContext);
     }
-  );
+  });
 }
 
 /** @deprecated Use useUpdateAgentGrant. */

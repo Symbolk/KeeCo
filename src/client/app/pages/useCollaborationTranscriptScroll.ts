@@ -1,5 +1,5 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
-import type { CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunView } from '@keeco/shared/api';
 import { collectCollaborationSideItems } from './collaborationSideItems';
 
 /** Track visible prose and inline execution progress without following when reading history. */

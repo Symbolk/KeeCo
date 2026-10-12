@@ -39,6 +39,7 @@ export async function readAuthenticatedAccount(
      JOIN identity_account_credentials c ON c.account_id=s.account_id AND c.version=s.credential_version
      JOIN identity_accounts a ON a.id=c.account_id AND a.status='active' AND a.authentication_mode='account'
      WHERE s.id=$1 AND s.account_id=$2 AND s.revoked_at IS NULL AND s.expires_at>now()
+     AND NOT EXISTS (SELECT 1 FROM identity_login_devices d WHERE d.id=s.device_id AND d.blocked_at IS NOT NULL)
      ${lock ? 'FOR UPDATE OF c,s' : ''}`,
     [source.sessionId, source.accountId]
   );

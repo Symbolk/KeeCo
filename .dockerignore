@@ -40,6 +40,7 @@
 **/*.pem
 **/*.key
 **/*.p12
+**/*.plugins.enc*
 **/*.crt
 **/*.log
 **/coverage

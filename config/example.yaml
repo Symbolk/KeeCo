@@ -2,6 +2,9 @@
 server:
   host: 127.0.0.1
   port: 4310
+  # Forwarded client IPs are accepted only from these exact proxy addresses.
+  # Add your reverse proxy's address when it is not on loopback.
+  trustedProxyAddresses: ['127.0.0.1', '::1']
 logging:
   level: info
 # Web tools run on the execution host (API or worker), not the user's browser.

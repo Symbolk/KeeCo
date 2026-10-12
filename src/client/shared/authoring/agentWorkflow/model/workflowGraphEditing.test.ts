@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ControlEdge } from '@tlaic/shared/agent-lifecycle';
+import type { ControlEdge } from '@keeco/shared/agent-lifecycle';
 import { createCatalogNode, createInitialWorkflowSpec } from './agentDraftFactory';
 import { bindWorkflowStructuredJoin } from './workflowResourceBinding';
 import { validateWorkflowGraph } from './workflowValidation';

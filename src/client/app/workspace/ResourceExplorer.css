@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/workspace/ResourceExplorer.css';
 .resource-explorer {
   display: grid;
   grid-template-columns: 216px minmax(0, 1fr);
@@ -27,41 +28,6 @@
 .resource-sidebar nav {
   display: grid;
   gap: 3px;
-}
-.resource-sidebar button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 38px;
-  padding: 9px 12px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-.resource-sidebar button svg {
-  flex-shrink: 0;
-}
-.resource-sidebar button span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.resource-sidebar button small {
-  margin-left: auto;
-  color: var(--os-muted, #68789d);
-  font-size: 11px;
-}
-.resource-sidebar button:hover {
-  background: var(--os-inner, #ffffff60);
-}
-.resource-sidebar button[aria-current='page'] {
-  color: var(--os-accent, #654bfb);
-  background: var(--app-primary-soft, #e9e5ff);
 }
 .resource-main {
   display: flex;
@@ -94,14 +60,6 @@
 .resource-path > * {
   flex-shrink: 0;
 }
-.resource-path button {
-  color: inherit;
-  background: transparent;
-  border: 0;
-  padding: 6px 0;
-  font: inherit;
-  cursor: pointer;
-}
 .resource-actions {
   display: flex;
   align-items: center;
@@ -133,10 +91,6 @@
 .resource-status a {
   color: var(--os-accent, #654bfb);
 }
-.resource-explorer :is(button, a):focus-visible {
-  outline: 2px solid var(--os-accent, #654bfb);
-  outline-offset: 2px;
-}
 .resource-explorer.is-compact {
   --app-surface-soft: var(--os-sidebar, #eef2fb99);
   --app-primary-soft: var(--os-selection, #dadfff88);
@@ -149,16 +103,6 @@
 }
 .resource-explorer.is-compact .resource-sidebar-title {
   display: none;
-}
-.resource-explorer.is-compact .resource-sidebar button {
-  min-height: 32px;
-  padding: 7px 6px;
-  gap: 6px;
-  font-size: 11px;
-}
-.resource-explorer.is-compact .resource-sidebar button svg {
-  width: 14px;
-  height: 14px;
 }
 .resource-explorer.is-compact .resource-toolbar {
   height: 40px;
@@ -177,9 +121,6 @@
   min-height: 28px;
   margin: 0 12px;
   font-size: 10px;
-}
-.resource-explorer.is-compact .resource-layout-switch button {
-  padding: 4px;
 }
 .resource-explorer.is-compact .resource-layout-switch svg {
   width: 13px;
@@ -304,32 +245,10 @@
   display: grid;
   gap: 3px;
 }
-.compact-automation-list > button {
-  display: flex;
-  gap: 9px;
-  align-items: center;
-  width: 100%;
-  text-align: left;
-  padding: 8px 6px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.compact-automation-list > button:hover,
-.compact-automation-list > button[aria-pressed='true'] {
-  background: var(--app-primary-soft, #e9e5ff);
-}
 .compact-automation-list .desktop-application-artwork {
   flex-shrink: 0;
   width: 30px;
   height: 30px;
-}
-.compact-automation-list button > span:last-child {
-  display: grid;
-  gap: 4px;
-  min-width: 0;
 }
 .compact-automation-list strong {
   font-size: 11px;
@@ -354,13 +273,6 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
-.compact-resource-detail > button {
-  background: transparent;
-  border: 0;
-  color: var(--os-accent, #654bfb);
-  padding: 0 0 10px;
-  cursor: pointer;
-}
 @media (max-width: 850px) {
   .resource-explorer:not(.is-compact) {
     grid-template-columns: 164px minmax(0, 1fr);
@@ -381,20 +293,6 @@
   .resource-explorer:not(.is-compact) {
     grid-template-columns: 54px minmax(0, 1fr);
   }
-  .resource-explorer:not(.is-compact) .resource-sidebar-title,
-  .resource-explorer:not(.is-compact) .resource-sidebar button :is(span, small) {
-    display: none;
-  }
-  .resource-explorer:not(.is-compact) .resource-sidebar button {
-    justify-content: center;
-    padding: 10px;
-  }
-}
-.resource-search.ant-input-affix-wrapper {
-  max-width: 360px;
-  margin-bottom: 24px;
-  background: var(--app-surface-soft);
-  border-color: var(--os-line);
 }
 .memory-explorer .memory-page-header {
   justify-content: flex-end;
@@ -430,11 +328,6 @@
   gap: 20px;
   justify-content: space-between;
   margin-bottom: 16px;
-}
-.automation-explorer-tools > .ant-input-affix-wrapper {
-  max-width: 360px;
-  background: var(--app-surface-soft);
-  border-color: var(--os-line);
 }
 .automation-explorer .automation-suggestions {
   margin-top: 32px;
@@ -473,20 +366,6 @@
   gap: 16px;
   max-width: 1140px;
 }
-.market-category-grid > button {
-  display: grid;
-  grid-template-columns: 54px minmax(0, 1fr) 16px;
-  grid-template-rows: auto auto;
-  align-items: center;
-  gap: 6px 16px;
-  padding: 24px 20px;
-  text-align: left;
-  color: inherit;
-  background: var(--os-inner);
-  border: 1px solid var(--os-line);
-  border-radius: 12px;
-  cursor: pointer;
-}
 .market-category-grid .desktop-application-artwork {
   width: 54px;
   height: 54px;
@@ -506,32 +385,11 @@
   grid-row: 1 / 3;
   color: var(--os-muted);
 }
-.market-category-grid > button:hover {
-  background: var(--app-primary-soft);
-  border-color: var(--os-accent);
-}
 .os-market .compact-market-categories {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   padding: 4px 0;
-}
-.os-market .compact-market-categories > :is(button, a) {
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 5px;
-  padding: 9px 4px;
-  border: 0;
-  border-radius: 9px;
-  text-align: center;
-}
-.os-market .compact-market-categories > :is(button, a):hover {
-  background: var(--os-inner);
-}
-.os-market .compact-market-categories small,
-.os-market .compact-market-categories > :is(a, button) > svg {
-  display: none;
 }
 .os-market .compact-market-categories .os-app-icon {
   width: 38px;

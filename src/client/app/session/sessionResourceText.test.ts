@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { apiResponse } from '@tlaic/shared/api';
+import { apiResponse } from '@keeco/shared/api';
 import { readSessionResourceText } from './sessionApi';
 
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   apiResponse: vi.fn(),
   apiCommand: vi.fn(),
   apiGet: vi.fn(),

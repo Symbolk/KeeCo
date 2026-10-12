@@ -1,4 +1,4 @@
-import { Form, Tooltip } from 'antd';
+import { Form, Tooltip } from '@keeco/components/basic';
 import { Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 

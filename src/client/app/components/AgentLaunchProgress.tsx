@@ -1,7 +1,7 @@
-import { Steps, Typography } from 'antd';
+import { Steps, Typography } from '@keeco/components/basic';
 import { TriangleAlert } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { BrandLoading } from '@tlaic/shared/ui';
+import { BrandLoading } from '@keeco/components/basic';
 import './AgentLaunchProgress.css';
 
 const { Paragraph } = Typography;

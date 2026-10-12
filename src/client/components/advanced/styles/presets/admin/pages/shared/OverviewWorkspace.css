@@ -1,0 +1,129 @@
+/* Component-owned appearance for the admin/pages/shared/OverviewWorkspace.css host. Page CSS contains layout only. */
+
+.tenant-overview-main-grid > .admin-ui-card.ant-card {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  height: 100%;
+}
+
+.tenant-overview-main-grid > .admin-ui-card.ant-card > .ant-card-body {
+  flex: 1;
+}
+
+.tenant-risk-card > .ant-card-body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  gap: 14px;
+}
+
+.center-health-card .ant-card-body,
+.center-health-source-grid,
+.center-lifecycle-list,
+.center-risk-list,
+.center-governance-list,
+.center-activity-list,
+.tenant-drawer-audit-list {
+  display: grid;
+  gap: 12px;
+}
+
+.center-health-hero-card > .ant-card-body {
+  padding: 22px;
+}
+
+.center-health-score .ant-progress-text strong {
+  color: var(--admin-ui-heading);
+  font-size: 28px;
+  font-weight: 600;
+}
+
+.center-lifecycle-item,
+.center-risk-list button,
+.center-governance-list button {
+  display: grid;
+  align-items: center;
+  min-width: 0;
+  width: 100%;
+  gap: 12px;
+  padding: 12px;
+  color: var(--admin-color-text-body);
+  text-align: left;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--admin-color-split);
+  border-radius: 0;
+}
+
+.center-lifecycle-card > .ant-card-body {
+  padding: 18px 22px;
+}
+
+.center-lifecycle-item div,
+.center-risk-list button div,
+.center-governance-list button span {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.center-risk-list button,
+.center-governance-list button {
+  grid-template-columns: 10px minmax(0, 1fr) auto;
+}
+
+.center-governance-list button {
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+}
+
+.center-activity-list span,
+.center-activity-list button,
+.tenant-drawer-audit-list span {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  min-width: 0;
+  width: 100%;
+  gap: 2px 8px;
+  padding: 10px 0;
+  color: inherit;
+  text-align: left;
+  background: transparent;
+  border-bottom: 1px solid var(--admin-color-split);
+  border-left: 0;
+  border-right: 0;
+  border-top: 0;
+}
+
+.center-activity-list span:last-child,
+.center-activity-list button:last-child,
+.tenant-drawer-audit-list span:last-child {
+  border-bottom: 0;
+}
+
+.center-activity-list button {
+  cursor: pointer;
+}
+
+.center-activity-list button:hover,
+.center-activity-list button:focus-visible {
+  color: var(--admin-ui-blue);
+}
+
+.center-activity-list strong,
+.center-activity-list small,
+.tenant-drawer-audit-list .ant-typography {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tenant-activity-card > .ant-card-body {
+  padding-top: 14px;
+}
+
+.tenant-audit-activity-title .ant-tag {
+  flex: none;
+  margin-inline-end: 0;
+  font-weight: 600;
+}

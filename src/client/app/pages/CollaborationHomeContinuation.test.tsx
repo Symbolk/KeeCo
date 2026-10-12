@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -93,7 +93,7 @@ it('shows only complete rows that fit the remaining home height', () => {
 });
 
 it('keeps the home scene inside one viewport without a page scrollbar', () => {
-  const css = readFileSync(resolve(__dirname, 'CollaborationExperience.css'), 'utf8');
+  const css = readStyles(resolve(__dirname, 'CollaborationExperience.css'));
   expect(css).toMatch(
     /\.agent-home-page\.collaboration-experience-home:not\(\.agent-home-page-experience\)\s*\{[^}]*overflow:\s*hidden/s
   );
@@ -116,7 +116,7 @@ it('keeps the home scene inside one viewport without a page scrollbar', () => {
 });
 
 it('keeps the conversation column on one vertical scroll viewport', () => {
-  const css = readFileSync(resolve(__dirname, 'CollaborationExperience.css'), 'utf8');
+  const css = readStyles(resolve(__dirname, 'CollaborationExperience.css'));
   expect(css).toMatch(
     /\.collaboration-experience-active \.agent-home-task-content\s*\{[^}]*overflow-x:\s*hidden/s
   );
@@ -128,7 +128,7 @@ it('keeps the conversation column on one vertical scroll viewport', () => {
 });
 
 it('keeps continuation cards as filled tiles without stacked borders', () => {
-  const css = readFileSync(resolve(__dirname, 'CollaborationExperience.css'), 'utf8');
+  const css = readStyles(resolve(__dirname, 'CollaborationExperience.css'));
   expect(css).toMatch(/\.collaboration-home-task\s*\{[^}]*border:\s*0/s);
   expect(css).toMatch(/\.collaboration-home-task-foot\s*\{[^}]*border-top:\s*0/s);
   expect(css).not.toMatch(
@@ -137,7 +137,7 @@ it('keeps continuation cards as filled tiles without stacked borders', () => {
 });
 
 it('moves scene shortcuts into the composer on a narrow home column', () => {
-  const css = readFileSync(resolve(__dirname, 'CollaborationExperience.css'), 'utf8');
+  const css = readStyles(resolve(__dirname, 'CollaborationExperience.css'));
   expect(css).toMatch(
     /@container app-content \(max-width: 1080px\)[\s\S]*?\.collaboration-experience-home:not\(\.agent-home-page-experience\)\s+:is\(\.collaboration-home-scenarios-heading, \.agent-home-quick-grid\)\s*\{[^}]*display:\s*none/s
   );
@@ -162,7 +162,7 @@ it('moves scene shortcuts into the composer on a narrow home column', () => {
 });
 
 it('keeps scenario tiles borderless to match continuation cards', () => {
-  const css = readFileSync(resolve(__dirname, 'CollaborationExperience.css'), 'utf8');
+  const css = readStyles(resolve(__dirname, 'CollaborationExperience.css'));
   expect(css).toMatch(
     /\.collaboration-experience-home:not\(\.agent-home-page-experience\) \.agent-home-quick-card\s*\{[^}]*border:\s*0/s
   );

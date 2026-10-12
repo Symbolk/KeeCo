@@ -9,11 +9,11 @@ import {
   Space,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Brain, Plus, Trash2 } from 'lucide-react';
 import { useMemo, useState, type ReactNode } from 'react';
 import { DataTable } from '../../../components/DataTable';
-import { type CatalogView, type GrantView } from '@tlaic/shared/api';
+import { type CatalogView, type GrantView } from '@keeco/shared/api';
 import {
   DEFAULT_MODEL_PRICE_DISPLAY_UNIT,
   MODEL_PRICE_DISPLAY_OPTIONS,
@@ -21,15 +21,15 @@ import {
   modelhubDisplayMeta,
   resolveModelPoolSource,
   type ModelPriceDisplayUnit
-} from '@tlaic/shared/domain';
+} from '@keeco/shared/domain';
 import {
   useCatalog,
   useCreateGrant,
   useDeleteGrant,
   useGrants,
   useTeams
-} from '@tlaic/shared/hooks';
-import { QueryState, StatusTag, useResponsiveModalWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { QueryState, StatusTag, useResponsiveModalWidth } from '@keeco/components/basic';
 
 const { Text } = Typography;
 

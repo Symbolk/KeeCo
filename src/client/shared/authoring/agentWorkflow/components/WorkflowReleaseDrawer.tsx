@@ -13,7 +13,7 @@ import {
   Spin,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Rocket, ShieldCheck } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
@@ -21,9 +21,9 @@ import {
   type WorkflowProductionRelease,
   type WorkflowProductionRuntimeRevision,
   type WorkflowReleaseChannel
-} from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import { ApiError, apiProblemCode } from '@tlaic/shared/api/errors';
+} from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import { ApiError, apiProblemCode } from '@keeco/shared/api/errors';
 import { WorkflowReleaseRun } from './WorkflowReleaseRun';
 
 const { Text } = Typography;

@@ -1,0 +1,14 @@
+/* Component-owned appearance for the shared/pluginMarket/pluginMarket.css host. Page CSS contains layout only. */
+
+.plugin-offer-options .ant-checkbox-wrapper-checked,
+.plugin-offer-options .ant-radio-wrapper-checked {
+  border-color: var(--ant-color-primary-border);
+  background: var(--ant-color-primary-bg);
+}
+
+.plugin-composer__summary .ant-alert-description .ant-btn {
+  height: auto;
+  padding: 0;
+  white-space: normal;
+  text-align: left;
+}

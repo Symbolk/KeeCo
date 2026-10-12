@@ -1,20 +1,8 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/tenant/ModelsPage.css';
+
 .tenant-models-page .tm-table-action-group.tenant-model-row-actions {
   flex-wrap: nowrap;
   max-width: none;
 }
 
-.tenant-models-page .tenant-models-table .ant-table-cell .model-display-cell {
-  width: 100%;
-}
-
 /* Toolbar 1K/1M unit switch — same Switch language as row status toggles */
-.tenant-models-page .model-price-unit-switch.ant-switch {
-  min-width: 52px;
-}
-
-.tenant-models-page .model-price-unit-switch.ant-switch .ant-switch-inner-checked,
-.tenant-models-page .model-price-unit-switch.ant-switch .ant-switch-inner-unchecked {
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}

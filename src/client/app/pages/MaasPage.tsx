@@ -1,5 +1,5 @@
 import { MarketDetailLayout } from './MarketDetailLayout';
-import { useModelReferenceRevision } from '@tlaic/shared/hooks/useCommunityModelHub';
+import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
 import { ProCard } from '@ant-design/pro-components';
 import {
   Alert,
@@ -22,7 +22,7 @@ import {
   Tooltip,
   Typography,
   type FormInstance
-} from 'antd';
+} from '@keeco/components/basic';
 import type { ColumnsType } from 'antd/es/table';
 import {
   ArrowUp,
@@ -52,8 +52,8 @@ import {
   type ProtocolRouteEdge,
   type SelfMaasCatalogView,
   type SelfMaasProviderView
-} from '@tlaic/shared/api';
-import { BrandLogoAvatar, resolveModelProviderLogo } from '@tlaic/shared/branding';
+} from '@keeco/shared/api';
+import { BrandLogoAvatar, resolveModelProviderLogo } from '@keeco/shared/branding';
 import {
   MODEL_REFERENCE_PROVIDERS,
   DEFAULT_MODEL_PRICE_INPUT_UNIT,
@@ -73,7 +73,7 @@ import {
   type ModelProviderReference,
   type ModelReference,
   type ModelReferenceModality
-} from '@tlaic/shared/domain';
+} from '@keeco/shared/domain';
 import {
   useCreateSelfMaasModel,
   useCreateSelfMaasProvider,
@@ -86,11 +86,16 @@ import {
   useSelfProtocolRouteGraph,
   useUpdateSelfMaasModel,
   useUpdateSelfMaasProvider
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import {
   BrandLoading,
   CatalogBrowseControls,
   CatalogViewControls,
+  QueryState,
+  useResponsiveDrawerWidth,
+  useResponsiveModalWidth
+} from '@keeco/components/basic';
+import {
   CatalogItem,
   DataTable,
   MODEL_PROTOCOL_OPTIONS,
@@ -98,17 +103,14 @@ import {
   normalizeInferencePricing,
   ProviderConfigFields,
   ProtocolRouteGraphView,
-  QueryState,
   buildModelPriceTiersPayload,
   buildProviderMutation,
   catalogPriceFormValues,
   defaultModelCatalogPriceTierValue,
-  useResponsiveDrawerWidth,
-  useResponsiveModalWidth,
   type ModelCatalogFormValues,
   type ProviderFormValues as SharedProviderFormValues
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 
 const { Paragraph, Text } = Typography;
@@ -1785,6 +1787,7 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
           <Space wrap>
             <Text code>{example.url}</Text>
             <Button
+              type="text"
               size="small"
               icon={<Copy size={14} />}
               onClick={() => void copyExample(example.url, 'HTTP 请求地址已复制。')}
@@ -1801,6 +1804,7 @@ function ApiDebugPanel({ model }: { model: MaasModel | null }) {
         title={`${languageLabel(language)} 示例`}
         extra={
           <Button
+            type="text"
             size="small"
             icon={<Copy size={14} />}
             onClick={() =>

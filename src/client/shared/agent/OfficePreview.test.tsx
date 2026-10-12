@@ -406,6 +406,9 @@ it('adds multiple selected slide objects to one collaboration handoff', async ()
   fireEvent.click(screen.getByRole('button', { name: '引用选中' }));
   expect(screen.getByTestId('selected-reference-ids').textContent).toBe('object-0,object-2');
   fireEvent.click(screen.getByRole('button', { name: '删除选中对象' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: /确\s*认/ })
+  );
   await waitFor(() =>
     expect(invokeOffice).toHaveBeenCalledWith(
       'transact',
@@ -602,6 +605,9 @@ it('keeps annotation authoring on the selected object and only hands notes to AI
   await waitFor(() => expect(screen.getByTestId('annotation-count').textContent).toBe('2'));
   fireEvent.click(within(reopened).getByRole('button', { name: '编辑批注：临时批注' }));
   fireEvent.click(within(reopened).getByRole('button', { name: '删除批注' }));
+  fireEvent.click(
+    within(await screen.findByRole('dialog')).getByRole('button', { name: /确\s*认/ })
+  );
   await waitFor(() => expect(screen.getByTestId('annotation-count').textContent).toBe('1'));
   expect(screen.getByTestId('requested-annotations').textContent).toBe('');
   fireEvent.click(within(reopened).getByRole('button', { name: '交给 AI 修改' }));
@@ -757,8 +763,14 @@ it('counts only generated slides when enabling page movement and deletion', asyn
   await screen.findByRole('img', { name: '第 1 页：交接流程' });
   const filmstrip = screen.getByRole('navigation', { name: '幻灯片缩略图' });
   expect(within(filmstrip).getAllByRole('button')).toHaveLength(1);
-  for (const name of ['上移一页', '下移一页', '删除本页']) {
-    expect((screen.getByRole('option', { name }) as HTMLOptionElement).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: '删除本页' }).hasAttribute('disabled')).toBe(true);
+  fireEvent.mouseDown(screen.getByRole('combobox', { name: '页面操作' }));
+  for (const name of ['上移一页', '下移一页']) {
+    expect(
+      (await screen.findByText(name))
+        .closest('.ant-select-item-option')
+        ?.getAttribute('aria-disabled')
+    ).toBe('true');
   }
 });
 

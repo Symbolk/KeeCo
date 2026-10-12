@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
-import { Button, type TabsProps } from 'antd';
+import { Button, type TabsProps } from '@keeco/components/basic';
 import { Plug } from 'lucide-react';
 import type { PluginDocumentationFile } from '@keeco/contracts';
 import { PluginDocumentation } from './PluginDocumentation';
 import type { ProductDetailProps } from '@linkeedeck/plugin-ui';
-import { formatFullDateTime } from '@tlaic/shared/domain';
-import { MarketDetailLayout } from '../ui/market/MarketDetailLayout';
-import { ResourceDocument } from '../ui/resourceDocument/ResourceDocument';
+import { formatFullDateTime } from '@keeco/shared/domain';
+import { MarketDetailLayout } from '@keeco/components/advanced/market/MarketDetailLayout';
+import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
 import { sessionAvailabilityLabel } from './sessionAvailability';
 import { pluginStatusLabels as stateLabels } from './statusLabels';
 
@@ -150,6 +150,21 @@ export function PluginProductDetail({
                 </div>
               )
             },
+            ...(documentationFiles?.some((file) => file.path === 'configuration.md')
+              ? [
+                  {
+                    key: 'configuration',
+                    label: '配置说明',
+                    children: (
+                      <PluginDocumentation
+                        files={documentationFiles}
+                        initialPath="configuration.md"
+                        documentTitle={product.name}
+                      />
+                    )
+                  }
+                ]
+              : []),
             {
               key: 'capabilities',
               label: '能力与权限',

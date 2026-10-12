@@ -1,3 +1,4 @@
+import { loginDeviceMetadata } from './login-devices.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
 import { isEntityId } from '@keeco/ids';
@@ -166,8 +167,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       const result = await identity.provisionPersonalSpace({
         userId: principal.user.id,
         ...parsed.data,
-        ip: request.ip ?? null,
-        userAgent: request.headers['user-agent'] ?? null
+        ...loginDeviceMetadata(request)
       });
       if (!result.ok)
         return flatError(
@@ -183,7 +183,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       const promoted = await options.accounts?.activatePersonal(
         result.user.id,
         parsed.data.password,
-        { ip: request.ip ?? null, userAgent: request.headers['user-agent'] ?? null }
+        loginDeviceMetadata(request)
       );
       if (promoted) setAccountCookie(reply, promoted);
       return reply.code(201).send({ contextId: result.user.id, tenantId: result.user.tenantId });
@@ -238,8 +238,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         login = await options.accounts.login({
           email: source.user.email,
           password: parsed.data.password,
-          ip: request.ip ?? null,
-          userAgent: request.headers['user-agent'] ?? null
+          ...loginDeviceMetadata(request)
         });
         if (
           !login ||
@@ -361,8 +360,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       email: parsed.data.email,
       password: parsed.data.password,
       ...(parsed.data.displayName !== undefined ? { displayName: parsed.data.displayName } : {}),
-      ip: request.ip ?? null,
-      userAgent: request.headers['user-agent'] ?? null
+      ...loginDeviceMetadata(request)
     });
     if (!result.ok) {
       const status = result.code === REGISTRATION_ERRORS.emailAlreadyRegistered ? 409 : 400;
@@ -383,7 +381,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     const promoted = await options.accounts?.activatePersonal(
       result.user.id,
       parsed.data.password,
-      { ip: request.ip ?? null, userAgent: request.headers['user-agent'] ?? null }
+      loginDeviceMetadata(request)
     );
     if (promoted) setAccountCookie(reply, promoted);
     monitor.record({
@@ -427,8 +425,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     try {
       const account = await options.accounts?.login({
         ...parsed.data,
-        ip: request.ip ?? null,
-        userAgent: request.headers['user-agent'] ?? null
+        ...loginDeviceMetadata(request)
       });
       if (account) {
         setAccountCookie(reply, account);
@@ -461,8 +458,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       email: parsed.data.email,
       password: parsed.data.password,
       rememberMe: parsed.data.rememberMe,
-      ip: request.ip ?? null,
-      userAgent: request.headers['user-agent'] ?? null
+      ...loginDeviceMetadata(request)
     });
     if (!result.ok) {
       options.accounts?.recordLoginFailure(parsed.data.email, request.ip ?? null);
@@ -492,8 +488,7 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       result.user.id,
       parsed.data.password,
       {
-        ip: request.ip ?? null,
-        userAgent: request.headers['user-agent'] ?? null,
+        ...loginDeviceMetadata(request),
         rememberMe: parsed.data.rememberMe
       }
     );

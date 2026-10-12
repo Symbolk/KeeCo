@@ -4,7 +4,7 @@ import {
   buildUsageCallVolumeQueryParams,
   type UsageCallVolumePeriod,
   type UsageInsightMetric
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import { useUsageInsightControls } from './UsageInsightHelpers';
 
 describe('useUsageInsightControls', () => {

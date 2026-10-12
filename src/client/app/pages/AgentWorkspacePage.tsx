@@ -1,15 +1,16 @@
-import { Button, Flex, Tabs } from 'antd';
+import { Button, Flex, Tabs } from '@keeco/components/basic';
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import type { AvailableAgentGrant } from '@tlaic/shared/api';
+import type { AvailableAgentGrant } from '@keeco/shared/api';
 import {
   tryResolveExperienceSurfaces,
   type ExperienceResolution,
   type ExperienceResolutionResult
-} from '@tlaic/shared/agent';
+} from '@keeco/shared/agent';
 import { useTranslation } from 'react-i18next';
-import { useSelfAgentGrants } from '@tlaic/shared/hooks';
-import { ContentState, ProPageContainer } from '@tlaic/shared/ui';
+import { useSelfAgentGrants } from '@keeco/shared/hooks';
+import { ContentState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import FailedView from './states/FailedView';
 import { ArtifactWorkspaceRuntime } from './ArtifactWorkspaceRuntime';
@@ -147,7 +148,11 @@ function AgentWorkspaceRuntime({
   }
   if (runtimeRevisionId && runtimeRevisionDigest && runtimeSessionId && triggerId && triggerKind) {
     return (
-      <Flex vertical gap="small" style={{ height: '100%', minHeight: 0, minWidth: 0, width: '100%', overflow: 'auto' }}>
+      <Flex
+        vertical
+        gap="small"
+        style={{ height: '100%', minHeight: 0, minWidth: 0, width: '100%', overflow: 'auto' }}
+      >
         {resolution.surfaces.length > 1 ? (
           <Tabs
             activeKey={activeSurface.id}

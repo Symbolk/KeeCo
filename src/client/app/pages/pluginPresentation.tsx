@@ -1,12 +1,12 @@
-import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api';
-import type { CatalogItemData } from '@tlaic/shared/ui';
+import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api';
+import type { CatalogItemData } from '@keeco/components/advanced';
 import {
   PluginAvatar,
   PluginContractTag,
   PluginIdentity,
   PluginStatus,
   pluginCategoryName
-} from '@tlaic/shared/pluginMarket';
+} from '@keeco/shared/pluginMarket';
 import {
   pluginAvailabilityLabel,
   pluginConfigurationLabel,

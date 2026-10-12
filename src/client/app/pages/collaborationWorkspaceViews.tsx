@@ -1,5 +1,5 @@
-import { Empty } from 'antd';
-import type { CollaborationRunView } from '@tlaic/shared/api';
+import { Empty } from '@keeco/components/basic';
+import type { CollaborationRunView } from '@keeco/shared/api';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 
 export { CollaborationArtifactExplorer } from './collaborationArtifactExplorer';

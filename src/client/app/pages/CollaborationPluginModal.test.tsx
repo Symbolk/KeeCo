@@ -1,10 +1,11 @@
+import { selectOption } from '../../shared/test/selectOption';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type {
   CollaborationPluginCatalogView,
   CollaborationRunView,
   CollaborationRuntimePluginsView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 const hookState = vi.hoisted(() => ({
   data: undefined as CollaborationRuntimePluginsView | undefined,
@@ -14,7 +15,7 @@ const hookState = vi.hoisted(() => ({
   revise: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useCollaborationPlugins: () => ({
     data: hookState.data,
     error: hookState.error,
@@ -202,10 +203,8 @@ describe('CollaborationPluginModal', () => {
     expect(dialog.textContent).not.toContain('替换会一次完成');
     expect(screen.getByText('已装载插件')).toBeTruthy();
     expect(screen.getByText('基础检索')).toBeTruthy();
-    expect(screen.getAllByText('深度检索')).toHaveLength(2);
-    fireEvent.change(screen.getByLabelText('替换基础检索'), {
-      target: { value: 'search-pro' }
-    });
+    expect(screen.getAllByText('深度检索')).toHaveLength(1);
+    await selectOption(screen.getByLabelText('替换基础检索'), '深度检索');
 
     await waitFor(() => {
       expect(hookState.revise).toHaveBeenCalledWith({
@@ -233,9 +232,11 @@ describe('CollaborationPluginModal', () => {
     fireEvent.click(within(range).getByRole('option', { name: '已装载' }));
     expect(screen.getByText('基础检索')).toBeTruthy();
     expect(screen.queryByRole('button', { name: '查看插件 深度检索' })).toBeNull();
+    fireEvent.mouseDown(screen.getByLabelText('替换基础检索'));
     expect(
-      within(screen.getByLabelText('替换基础检索')).getByRole('option', { name: '深度检索' })
+      screen.getByText('深度检索', { selector: '.ant-select-item-option-content' })
     ).toBeTruthy();
+    fireEvent.keyDown(screen.getByLabelText('替换基础检索'), { key: 'Escape', keyCode: 27 });
 
     fireEvent.change(screen.getByRole('searchbox', { name: '搜索本轮插件' }), {
       target: { value: '查找公开' }
@@ -294,6 +295,8 @@ describe('CollaborationPluginModal', () => {
     render(<CollaborationPluginModal open run={run} onClose={vi.fn()} />);
 
     fireEvent.click(screen.getByRole('button', { name: '移除' }));
+    expect(hookState.revise).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: /确\s*认/ }));
     await waitFor(() =>
       expect(hookState.revise).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -336,7 +339,7 @@ describe('CollaborationPluginModal', () => {
       };
     });
     render(<CollaborationPluginModal open run={run} onClose={vi.fn()} />);
-    fireEvent.change(screen.getByLabelText('替换基础检索'), { target: { value: 'search-pro' } });
+    await selectOption(screen.getByLabelText('替换基础检索'), '深度检索');
     const restore = await screen.findByRole('button', { name: '恢复上一个组合' });
     fireEvent.click(restore);
     await waitFor(() => expect(hookState.revise).toHaveBeenCalledTimes(2));

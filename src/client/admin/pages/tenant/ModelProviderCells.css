@@ -1,9 +1,7 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/tenant/ModelProviderCells.css';
+
 .model-display-cell {
   max-width: 100%;
-  min-width: 0;
-}
-
-.model-display-cell .ant-typography {
   min-width: 0;
 }
 
@@ -14,22 +12,12 @@
   min-width: 0;
 }
 
-.model-plugin-cell .ant-space {
-  row-gap: 4px;
-}
-
 .model-price-row {
   display: grid;
   grid-template-columns: 42px minmax(0, 1fr);
   align-items: center;
   gap: 8px;
   min-width: 0;
-}
-
-.model-price-row .ant-typography:last-child {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .admin-provider-option-label {

@@ -1,11 +1,20 @@
-import { App, Button, Drawer, Form, Input, InputNumber, Space, Switch } from 'antd';
+import {
+  App,
+  Button,
+  Drawer,
+  Form,
+  Input,
+  InputNumber,
+  Space,
+  Switch
+} from '@keeco/components/basic';
 import { Save } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError } from '@tlaic/shared/api';
-import type { LoginHost } from '@tlaic/shared/api';
-import { useUpdateLoginHost } from '@tlaic/shared/hooks';
-import { FormSection, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+import { ApiError } from '@keeco/shared/api';
+import type { LoginHost } from '@keeco/shared/api';
+import { useUpdateLoginHost } from '@keeco/shared/hooks';
+import { FormSection, useResponsiveDrawerWidth } from '@keeco/components/basic';
 import { providerLabel } from './hostOAuth';
 import { buildLoginHostUpdateRequest, type HostFormValues } from './loginHostForm';
 
@@ -97,11 +106,7 @@ export function LoginHostBasicDrawer({
       }
     >
       {host ? (
-        <Form<HostFormValues>
-          form={form}
-          layout="vertical"
-          onValuesChange={() => setDirty(true)}
-        >
+        <Form<HostFormValues> form={form} layout="vertical" onValuesChange={() => setDirty(true)}>
           <FormSection columns={3}>
             <Form.Item
               name="hostname"

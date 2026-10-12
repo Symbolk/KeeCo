@@ -1,4 +1,4 @@
-import { Popover } from 'antd';
+import { Popover } from '@keeco/components/basic';
 import { Check, Sparkles, X } from 'lucide-react';
 import { useState } from 'react';
 import type { OfficeInspectResult } from '../api/office';

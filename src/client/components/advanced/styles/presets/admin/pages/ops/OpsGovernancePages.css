@@ -1,0 +1,22 @@
+/* Component-owned appearance for the admin/pages/ops/OpsGovernancePages.css host. Page CSS contains layout only. */
+
+.ops-metric-card .ant-card-body {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+}
+
+.ops-panel .ant-card-head {
+  min-height: 44px;
+  border-bottom-color: #e2e8f0;
+}
+
+.ops-panel .ant-card-body {
+  display: grid;
+  gap: 12px;
+}
+
+.theme-dark .ops-panel .ant-card-head,
+.theme-dark .ops-check-row {
+  border-bottom-color: var(--admin-color-split);
+}

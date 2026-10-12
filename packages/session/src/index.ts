@@ -19,8 +19,6 @@ export * from './policy.js';
 export * from './fork.js';
 export * from './title.js';
 export * from './resources.js';
-export * from './surfaces.js';
-export * from './surface-handlers.js';
 export * from './delivery.js';
 export * from './delivery-channels.js';
 export * from './mirrors.js';
@@ -28,7 +26,6 @@ export { PgSessionResourceStore } from './resources-pg.js';
 export { InMemorySessionResourceStore } from './resources-memory.js';
 
 export * from './activity.js';
-export { sessionA2uiToolGuidance } from './a2ui.js';
 
 export * from './recovery/model.js';
 export * from './projects-pg.js';
@@ -37,3 +34,5 @@ export * from './project-files.js';
 export * from './personal-companion.js';
 
 export { isCompanionGreetingActor } from './companion-greeting.js';
+
+export { canonicalJson } from './canonical-json.js';

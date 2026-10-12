@@ -157,7 +157,7 @@ describe('Session item fact hydration', () => {
         resources: {
           getSurface: async () =>
             surface as unknown as NonNullable<
-              Awaited<ReturnType<import('@keeco/session').SessionSurfaceStore['getSurface']>>
+              Awaited<ReturnType<import('@keeco/session').GenuiStore['getSurface']>>
             >
         }
       }

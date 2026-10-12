@@ -1,7 +1,7 @@
 import type {
   SandboxPackageConfigProjectionMapping,
   SandboxPackageManifest
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 export interface OciInjectionMappingPresentation {
   source: string;

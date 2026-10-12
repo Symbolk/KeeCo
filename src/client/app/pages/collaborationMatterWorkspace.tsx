@@ -12,7 +12,7 @@ import {
   Radio,
   Skeleton,
   Tooltip
-} from 'antd';
+} from '@keeco/components/basic';
 import {
   BarChart3,
   BellRing,
@@ -38,8 +38,9 @@ import {
   Users
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ApiError, apiProblemCode, createClientIdempotencyKey } from '@tlaic/shared/api';
-import { CatalogBrowseControls, CatalogItem, CatalogViewControls } from '@tlaic/shared/ui';
+import { ApiError, apiProblemCode, createClientIdempotencyKey } from '@keeco/shared/api';
+import { CatalogBrowseControls, CatalogViewControls } from '@keeco/components/basic';
+import { CatalogItem } from '@keeco/components/advanced';
 import type {
   CaptureMatterRequest,
   CollaborationMatterContextItem,
@@ -48,7 +49,7 @@ import type {
   MatterState,
   MatterView,
   CollaborationRunView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   useBindMatterGoal,
   useBindCollaborationMatter,
@@ -57,7 +58,7 @@ import {
   useCollaborationMatterContext,
   useCaptureMatter,
   useUnbindCollaborationMatter
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import './collaborationMatterWorkspace.css';
 import './collaborationCatalogList.css';
 import { MatterDetails } from './MatterDetails';
@@ -149,7 +150,7 @@ export function CollaborationMatterWorkspace({
   selectedRunContext?: MatterRunContextRequest;
   onRunContextChange?: (context: MatterRunContextRequest | undefined) => void;
   onContinue?: (
-    entry: import('@tlaic/shared/api').MatterCollaborationEntryView,
+    entry: import('@keeco/shared/api').MatterCollaborationEntryView,
     context: MatterRunContextRequest
   ) => void;
 }) {

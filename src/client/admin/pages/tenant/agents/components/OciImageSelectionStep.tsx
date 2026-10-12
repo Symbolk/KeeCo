@@ -14,7 +14,7 @@ import {
   Typography,
   Upload,
   type UploadFile
-} from 'antd';
+} from '@keeco/components/basic';
 import { ProCard } from '@ant-design/pro-components';
 import {
   Box,
@@ -33,15 +33,15 @@ import {
   UserRound
 } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
-import { agentLifecycleApi, type SandboxRuntimePackageImageInspection } from '@tlaic/shared/api';
-import { useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+import { agentLifecycleApi, type SandboxRuntimePackageImageInspection } from '@keeco/shared/api';
+import { useResponsiveDrawerWidth } from '@keeco/components/basic';
 import {
   isRegistryOciImageSource,
   OCI_IMAGE_SOURCES,
   ociImageSourceOption,
   type OciImageSourceKind
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociImageSource';
-import { parseImageRef } from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestImage';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociImageSource';
+import { parseImageRef } from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestImage';
 import { OciStudioStepLayout } from './OciStudioStepLayout';
 
 export interface OciImageSelectionValues {
@@ -357,8 +357,14 @@ export function OciImageSelectionStep({
       className="agent-import-studio-parse"
       footer={
         <div className="agent-import-studio-actions agent-import-studio-parse-actions">
-          <Button type="text" onClick={onBack}>返回</Button>
-          {hasInspection ? <Button type="text" onClick={() => setDetailOpen(true)}>解析详情</Button> : null}
+          <Button type="text" onClick={onBack}>
+            返回
+          </Button>
+          {hasInspection ? (
+            <Button type="text" onClick={() => setDetailOpen(true)}>
+              解析详情
+            </Button>
+          ) : null}
           {agentExists && onContinue ? <Button onClick={onContinue}>下一步：配置</Button> : null}
           <Button
             type="primary"

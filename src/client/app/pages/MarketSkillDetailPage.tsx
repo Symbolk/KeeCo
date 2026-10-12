@@ -1,22 +1,22 @@
 import { CopyOutlined } from '@ant-design/icons';
-import { App, Button, Tabs, Tag } from 'antd';
+import { App, Button, Tabs, Tag } from '@keeco/components/basic';
 import { ArrowUpRight, BookOpen, Zap } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { ResourceFileBrowser } from '../../shared/ui/resourceDocument/ResourceFileBrowser';
-import { ResourceDocument } from '../../shared/ui/resourceDocument/ResourceDocument';
+import { ResourceFileBrowser } from '@keeco/components/advanced/resourceDocument/ResourceFileBrowser';
+import { ResourceDocument } from '@keeco/components/advanced/resourceDocument/ResourceDocument';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useSelfSkillAsset,
   useSelfSkill,
   useSelfSkillRevision,
   useRecordSkillDiscovery
-} from '@tlaic/shared/hooks';
-import { QueryState } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
 import { useTranslation } from 'react-i18next';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
-import type { ApiError, SkillAssetEntryView, TenantSkillView } from '@tlaic/shared/api';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import type { ApiError, SkillAssetEntryView, TenantSkillView } from '@keeco/shared/api';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { marketProductStatus } from './MarketProductCard';
 import { marketPathForTab } from './marketRoutes';
 import { parseSkillCatalog, type SkillCatalogDetail } from './skillCatalog';

@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/shells/VoiceInputSettings.css';
 .voice-settings {
   container: voice-settings / inline-size;
   display: grid;
@@ -149,10 +150,6 @@
   color: var(--app-muted, #64748b);
   font-size: 12px;
 }
-.voice-settings-field > .ant-select {
-  width: 100%;
-  min-width: 0;
-}
 .voice-settings-footer {
   display: flex;
   align-items: center;
@@ -164,9 +161,6 @@
   color: var(--app-muted, #64748b);
   font-size: 12px;
   line-height: 1.6;
-}
-.voice-settings-footer .ant-btn {
-  flex: none;
 }
 .voice-settings-error {
   color: var(--app-error, #dc2626);

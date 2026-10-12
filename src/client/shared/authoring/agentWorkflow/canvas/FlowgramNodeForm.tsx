@@ -3,8 +3,8 @@ import type {
   EnterpriseActionConfig,
   WorkflowNativeNodeKind,
   WorkflowNodeSpec
-} from '@tlaic/shared/agent-lifecycle';
-import { Button, Input, Popconfirm, Popover, Tooltip } from 'antd';
+} from '@keeco/shared/agent-lifecycle';
+import { Button, Input, Popconfirm, Popover, Tooltip } from '@keeco/components/basic';
 import { AlertCircle, ChevronDown, ChevronRight, Copy, ShieldCheck, Trash2 } from 'lucide-react';
 import {
   createContext,

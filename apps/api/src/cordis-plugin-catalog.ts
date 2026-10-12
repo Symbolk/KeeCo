@@ -1,11 +1,13 @@
 import type { Pool } from 'pg';
-import type { SessionPluginSelection } from '@keeco/contracts';
+import type { SessionPluginSelection, PluginDocumentationFile } from '@keeco/contracts';
 import type { HarnessBootstrap } from '@keeco/execution-plane';
 import type { PluginPlatformStore } from '@keeco/plugin-platform';
 import type { BundledPluginDocument } from './bundled-plugin-catalog.js';
 import { TEXT_PACKAGE_DIGEST } from './first-party-text-package.js';
+import { bundledPluginDocumentation } from './bundled-plugin-documentation.js';
 
 export interface CordisPluginDocument {
+  documentationFiles?: PluginDocumentationFile[];
   sessionModule?: BundledPluginDocument['sessionModule'];
   schemaVersion: 'tlaic.plugin.display/v1';
   product: Omit<
@@ -64,6 +66,7 @@ export async function cordisPluginCatalog(options: {
 }): Promise<readonly CordisPluginDocument[]> {
   const documents: CordisPluginDocument[] = options.platform.map((document) => ({
     ...document,
+    documentationFiles: bundledPluginDocumentation(document.product.packageKey),
     product: {
       ...document.product,
       sceneTags: [...new Set(['Cordis', ...document.product.sceneTags])]
@@ -148,6 +151,8 @@ export async function cordisPluginCatalog(options: {
           ? pkg.packageKey
           : `${pkg.packageKey}.${entry.id}`;
       const native: CordisPluginDocument = {
+        ...(pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
+          ? { documentationFiles: bundledPluginDocumentation('text-tools') } : {}),
         native: {
           installationId: installation.id,
           packageId: pkg.id,
@@ -165,6 +170,12 @@ export async function cordisPluginCatalog(options: {
             entry.name === '@keeco/text-tools'
               ? 'Cordis 插件：规范化 Unicode、空白和大小写。'
               : '通过原生 Cordis Loader 装载的插件。',
+          documentation:
+            pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
+              ? bundledPluginDocumentation('text-tools')[0]!.content
+              : typeof pkg.manifest['documentation'] === 'string'
+                ? pkg.manifest['documentation'].slice(0, 128 * 1024)
+                : '## 发布者说明尚未提供\n\n当前包没有随发布提供详细说明。请先核对发布者提供的用途、配置、依赖和权限说明，再决定是否使用。装载状态只能证明插件是否运行，不能替代功能说明。',
           publisher:
             pkg.sourceNamespace === 'keeco' && pkg.digest === TEXT_PACKAGE_DIGEST
               ? 'KeeCo'
@@ -223,12 +234,15 @@ export async function cordisPluginCatalog(options: {
   for (const [id, row] of core) {
     const [name, summary] = coreNames[row.name] ?? [row.name, '实际装载的 Cordis 核心插件。'];
     documents.push({
+      documentationFiles: bundledPluginDocumentation(`harness.${id}`),
       schemaVersion: 'tlaic.plugin.display/v1',
       product: {
         sourceNamespace: 'bundled',
         packageKey: `harness.${id}`,
         name,
         summary,
+        documentation: bundledPluginDocumentation(`harness.${id}`)[0]?.content
+          ?? `## ${name}\n\n${summary}\n\n当前运行条目尚未提供独立的配置说明，请核对其所属插件的随包文档。`,
         publisher: 'KeeCo',
         publisherOrigin: 'first-party',
         distributionSource: 'bundled',

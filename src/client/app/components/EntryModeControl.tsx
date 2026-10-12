@@ -1,4 +1,4 @@
-import { Dropdown } from 'antd';
+import { Dropdown } from '@keeco/components/basic';
 import { ChevronDown, Focus, ScanLine, Sparkles } from 'lucide-react';
 import './EntryModeControl.css';
 

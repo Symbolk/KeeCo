@@ -1,0 +1,100 @@
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { App } from 'antd';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import ProfileDevicesSection from './ProfileDevicesSection';
+const request = vi.hoisted(() => vi.fn());
+vi.mock('@keeco/shared/api/client', () => ({ apiRequest: request }));
+const base = {
+  platform: 'macOS',
+  browser: 'Safari',
+  kind: 'desktop',
+  firstIp: '192.0.2.1',
+  lastIp: '192.0.2.2',
+  firstLoginAt: '2026-10-12T08:00:00Z',
+  lastLoginAt: '2026-10-12T08:10:00Z',
+  lastSeenAt: '2026-10-12T08:11:00Z',
+  blocked: false
+};
+const devices = [
+  { ...base, id: 'primary', name: 'macOS · Safari', primary: true, current: true, online: true },
+  {
+    ...base,
+    id: 'phone',
+    kind: 'phone',
+    name: 'iOS · Safari',
+    primary: false,
+    current: false,
+    online: false
+  },
+  {
+    ...base,
+    id: 'blocked',
+    name: 'Windows · Edge',
+    primary: false,
+    current: false,
+    online: false,
+    blocked: true
+  }
+];
+beforeEach(() => {
+  request.mockReset();
+  request.mockResolvedValue({ data: devices });
+});
+function mount() {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } }
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <App>
+        <ProfileDevicesSection />
+      </App>
+    </QueryClientProvider>
+  );
+}
+describe('login device management', () => {
+  it('shows truthful online status, protects primary and separates blocked devices', async () => {
+    mount();
+    const primary = await screen.findByRole('article', { name: '主设备 macOS · Safari' });
+    expect(within(primary).getByText('当前设备')).toBeTruthy();
+    expect(within(primary).getByText('在线')).toBeTruthy();
+    expect(within(primary).queryByRole('button', { name: '禁止访问' })).toBeNull();
+    expect(
+      within(screen.getByRole('article', { name: 'iOS · Safari' })).getByText('离线')
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: '已禁止 1' }));
+    expect(screen.queryByRole('article', { name: 'iOS · Safari' })).toBeNull();
+    const blocked = screen.getByRole('article', { name: 'Windows · Edge' });
+    expect(within(blocked).getByRole('button', { name: '恢复访问' })).toBeTruthy();
+    expect(within(blocked).queryByRole('button', { name: '设为主设备' })).toBeNull();
+  });
+  it('confirms and submits the selected device rather than optimistic local changes', async () => {
+    mount();
+    const phone = await screen.findByRole('article', { name: 'iOS · Safari' });
+    fireEvent.click(within(phone).getByRole('button', { name: '设为主设备' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('iOS · Safari')).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole('button', { name: '设为主设备' }));
+    await waitFor(() =>
+      expect(request).toHaveBeenCalledWith('/api/v1/account/devices/phone', {
+        method: 'POST',
+        body: { action: 'primary' }
+      })
+    );
+  });
+  it('keeps a failed operation reviewable and reports the server error', async () => {
+    request.mockImplementation((_path: string, options?: unknown) =>
+      options
+        ? Promise.reject(Error('请先将其他设备设为主设备。'))
+        : Promise.resolve({ data: devices })
+    );
+    mount();
+    const phone = await screen.findByRole('article', { name: 'iOS · Safari' });
+    fireEvent.click(within(phone).getByRole('button', { name: '禁止访问' }));
+    const dialog = await screen.findByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: '禁止访问' }));
+    expect(await screen.findByText('请先将其他设备设为主设备。')).toBeTruthy();
+    expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+});

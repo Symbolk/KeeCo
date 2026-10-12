@@ -13,7 +13,7 @@ import {
   Steps,
   Switch,
   Tag
-} from 'antd';
+} from '@keeco/components/basic';
 import { ProCard } from '@ant-design/pro-components';
 import { CheckCircle2, Code2, Play, Rocket, Save, Settings2, Users } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -28,8 +28,8 @@ import {
   type SandboxPackageManifest,
   type SandboxRuntimePackageDraft,
   type SandboxRuntimePackageImageInspection
-} from '@tlaic/shared/api';
-import type { AgentSpec } from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/api';
+import type { AgentSpec } from '@keeco/shared/agent-lifecycle';
 import {
   useAgent,
   useAgentPlugins,
@@ -47,8 +47,8 @@ import {
   useUpdateAgentRuntimePackageDraft,
   useUsers,
   useValidateAgentRuntimePackageDraft
-} from '@tlaic/shared/hooks';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { OciStudioStepLayout } from './components/OciStudioStepLayout';
 import { agentLibraryPath } from './agentRoutes';
 import {
@@ -63,7 +63,7 @@ import { OciConfigInjectionWorkspace } from './components/OciConfigInjectionWork
 import { SandboxInstallationConfigurationPanel } from './components/SandboxInstallationConfigurationPanel';
 import { SandboxRuntimeWorkspacePanel } from './components/SandboxRuntimeWorkspacePanel';
 import { VISIBILITY_SCOPE_OPTIONS } from './components/sandboxManifestConstants';
-import { buildAgentKey } from '@tlaic/shared/authoring/agentWorkflow/authoringIdentity';
+import { buildAgentKey } from '@keeco/shared/authoring/agentWorkflow/authoringIdentity';
 import {
   applyRegisteredPackageBaseline,
   createDockerAgentSpec,
@@ -73,7 +73,7 @@ import {
   validateDockerAgentImageReference,
   withArtifactRevisionDigest,
   withPrimaryArtifactService
-} from '@tlaic/shared/authoring/agentWorkflow/model/dockerAgentHubDraft';
+} from '@keeco/shared/authoring/agentWorkflow/model/dockerAgentHubDraft';
 import {
   isOciImageSourceKind,
   ociImageAcquisition,
@@ -81,18 +81,18 @@ import {
   restoreOciImageSourceKind,
   shouldInspectImageFromLocalDaemon,
   type OciImageSourceKind
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociImageSource';
-import { applyAllImageSuggestionsExceptEnv } from '@tlaic/shared/authoring/agentWorkflow/model/sandboxManifestImageSuggestions';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociImageSource';
+import { applyAllImageSuggestionsExceptEnv } from '@keeco/shared/authoring/agentWorkflow/model/sandboxManifestImageSuggestions';
 import {
   buildPublishPluginProviderSelections,
   executeAgentPublishFlow
-} from '@tlaic/shared/authoring/agentWorkflow/model/agentPublishFlow';
+} from '@keeco/shared/authoring/agentWorkflow/model/agentPublishFlow';
 import {
   applyOciConfigInjection,
   ociConfigInjectionIssues,
   readInjectedFiles,
   readModelEnvironmentNames
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociConfigInjection';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociConfigInjection';
 import {
   applyOciDeploymentConfiguration,
   applyOciModelPin,
@@ -102,7 +102,7 @@ import {
   readOciDeploymentConfiguration,
   readOciModelDependency,
   type OciDeploymentConfiguration
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
 import './agentImportStudio.css';
 
 type OciStudioStep = 'source' | 'configuration' | 'release' | 'operations';

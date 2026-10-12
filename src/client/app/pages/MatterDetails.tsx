@@ -11,7 +11,7 @@ import {
   Skeleton,
   Tag,
   Tooltip
-} from 'antd';
+} from '@keeco/components/basic';
 import {
   BookOpen,
   CalendarClock,
@@ -39,9 +39,9 @@ import type {
   MatterCollaborationEntryView,
   MatterRunContextRequest,
   MatterState
-} from '@tlaic/shared/api';
-import { mattersApi } from '@tlaic/shared/api';
-import { createClientIdempotencyKey } from '@tlaic/shared/api';
+} from '@keeco/shared/api';
+import { mattersApi } from '@keeco/shared/api';
+import { createClientIdempotencyKey } from '@keeco/shared/api';
 import {
   useAddMatterMember,
   useBindMatterGoal,
@@ -65,14 +65,14 @@ import {
   useUpdateMatter,
   useUpdateMatterMemory,
   useUsers
-} from '@tlaic/shared/hooks';
-import { useOfficePreview } from '@tlaic/shared/agent';
-import { ContentState } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { useOfficePreview } from '@keeco/shared/agent';
+import { ContentState } from '@keeco/components/basic';
 import './MatterDetails.css';
 import { ExperienceSkillDraft } from './ExperienceSkillDraft';
 import { CollaborationReentry } from './collaborationReentry';
 import { MatterFactDetails, MatterFactStatus } from './matterFactPresentation';
-import { mergeTextDraft } from '@tlaic/shared/utils/mergeTextDraft';
+import { mergeTextDraft } from '@keeco/shared/utils/mergeTextDraft';
 import { matterEntrySelection } from './matterRunSelection';
 
 type Section = 'details' | 'discussion' | 'artifacts' | 'relations' | 'activity';
@@ -470,7 +470,9 @@ export function MatterDetails({
           >
             继续处理
           </Button>
-          {entryError && <Alert type="error" title="关联会话暂时无法打开" description={entryError} />}
+          {entryError && (
+            <Alert type="error" title="关联会话暂时无法打开" description={entryError} />
+          )}
         </div>
       )}
       <nav className="matter-details-tabs" aria-label="事项详情导航">

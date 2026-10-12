@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { ChevronRight, Lightbulb, Wrench } from 'lucide-react';
 import { processLineSummary } from './useProcessDisclosure';
-import type { CollaborationRunView } from '@tlaic/shared/api';
+import type { CollaborationRunView } from '@keeco/shared/api';
 import type { CollaborationAgentMessage } from './collaborationMessageTimeline';
 import {
   buildCollaborationProcessStream,

@@ -14,13 +14,13 @@ const mocks = vi.hoisted(() => ({
   created: vi.fn(),
   agents: [{ id: 'execution-agent', name: '验收执行智能体', status: 'enabled' }]
 }));
-vi.mock('@tlaic/shared/api', async (original) => ({
-  ...(await original<typeof import('@tlaic/shared/api')>()),
+vi.mock('@keeco/shared/api', async (original) => ({
+  ...(await original<typeof import('@keeco/shared/api')>()),
   automationApi: { findByIdempotencyKey: mocks.recover },
   createConfirmedAutomation: (...args: unknown[]) => mocks.create(...args)
 }));
-vi.mock('@tlaic/shared/hooks', async (original) => ({
-  ...(await original<typeof import('@tlaic/shared/hooks')>()),
+vi.mock('@keeco/shared/hooks', async (original) => ({
+  ...(await original<typeof import('@keeco/shared/hooks')>()),
   useAgentCatalog: () => ({
     data: mocks.agents,
     isLoading: false

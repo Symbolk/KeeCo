@@ -4,7 +4,7 @@ import type {
   MatterGoalBindingView,
   MatterRunContextRequest,
   MatterView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 // Memory and relationship edits do not change the approved goal contract.
 // Read the latest background at admission while retaining the selected facts.

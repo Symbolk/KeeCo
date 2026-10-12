@@ -42,6 +42,10 @@ export interface BundledPluginDocument {
 }
 
 const definitions: readonly [key: string, name: string, summary: string, tags: string[]][] = [
+  ['creator-registry', '创建流程注册', '登记创建处理器，连接会话需求、草稿和发布流程。', ['创建', '运行']],
+  ['optimization-registry', '优化流程注册', '协调优化处理器、候选评测和采用流程。', ['优化', '运行']],
+  ['automation-creator', '自动任务创建', '在会话中准备自动任务草稿，确认后发布。', ['自动化', '创建']],
+  ['sandbox', '代码执行环境', '为获准的调试和执行提供隔离文件与命令环境。', ['执行', '代码']],
   [
     'agent-creator',
     'Agent Creator · 创建智能体',

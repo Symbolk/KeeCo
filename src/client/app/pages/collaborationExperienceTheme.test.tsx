@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import { ConfigProvider, theme as antdTheme } from 'antd';
 import { cleanup, render, screen } from '@testing-library/react';
@@ -38,7 +38,7 @@ describe('collaboration theme follows the app palette', () => {
   });
 
   it('maps collaboration surface aliases from the app chrome instead of overriding it', () => {
-    const experienceCss = readFileSync(resolve(__dirname, 'CollaborationExperience.css'), 'utf8');
+    const experienceCss = readStyles(resolve(__dirname, 'CollaborationExperience.css'));
     const tokenBlock = experienceCss.slice(
       experienceCss.indexOf('.collaboration-experience-home:not(.agent-home-page-experience)'),
       experienceCss.indexOf('.app-site-shell:has')
@@ -88,7 +88,7 @@ describe('collaboration theme follows the app palette', () => {
   });
 
   it('keeps the page scene themeable without an opaque light bitmap or blend overlay', () => {
-    const css = readFileSync(resolve(__dirname, 'CollaborationExperience.css'), 'utf8');
+    const css = readStyles(resolve(__dirname, 'CollaborationExperience.css'));
 
     expect(css).not.toMatch(/(?:home|collaboration)-scene-background\.png/);
     expect(css).not.toContain('mix-blend-mode');

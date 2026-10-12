@@ -2,7 +2,7 @@ import type {
   AgentAttachmentView,
   CollaborationRunActivityView,
   CollaborationRunView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import type { ComposerMessageReference } from './agentComposerContext';
 
 export type CollaborationMemorySource = 'recall' | 'append' | 'write';

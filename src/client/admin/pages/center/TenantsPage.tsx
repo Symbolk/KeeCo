@@ -14,7 +14,7 @@ import {
   Space,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
 import {
   Activity,
@@ -33,8 +33,8 @@ import {
 import { useEffect, useMemo, useRef, useState, type Key, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { tenantRoute } from '../../routing';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { DataProTable } from '@keeco/components/advanced';
 import { TableActionGroup, useRemoteTableState } from '../../components/DataTable';
 import { ModalFormSection } from '../../components/ModalFormLayout';
 import { buildAuditActivitySummary } from '../shared/auditDisplay';
@@ -46,9 +46,9 @@ import {
   type UpdateTenantQuotaRequest,
   type UsageBreakdown,
   type UsageTrendPoint
-} from '@tlaic/shared/api';
-import { useCan } from '@tlaic/shared/auth';
-import { formatCostByCurrency, formatFullDateTime, formatTokens } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { useCan } from '@keeco/shared/auth';
+import { formatCostByCurrency, formatFullDateTime, formatTokens } from '@keeco/shared/domain';
 import {
   useCenterAudit,
   useCenterTenantQuota,
@@ -60,18 +60,20 @@ import {
   useTenantsTable,
   useUpdateCenterTenantQuota,
   useUpdateTenant
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import {
   CopyableText,
   QueryState,
   StatusTag,
-  UsageInsightBoard,
   useResponsiveDrawerWidth,
-  useResponsiveModalWidth,
+  useResponsiveModalWidth
+} from '@keeco/components/basic';
+import {
+  UsageInsightBoard,
   type UsageCallVolumePeriod,
   type UsageInsightMetric,
   type UsageInsightSummary
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import {
   PLATFORM_TENANT_ANALYSIS_SECTIONS,
   normalizeUsageInsightTrend,

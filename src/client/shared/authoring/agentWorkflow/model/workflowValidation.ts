@@ -7,7 +7,7 @@ import type {
   WorkflowGraphSpec,
   WorkflowNodeSpec,
   WorkflowSpec
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import {
   isUnsetResponseExpression,
   isUnsetTransformExpression,

@@ -1,0 +1,29 @@
+/* Component-owned appearance for the app/pages/CollaborationEventWait.css host. Page CSS contains layout only. */
+
+.collaboration-event-wait-actions button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 40px;
+  padding: 3px 8px;
+  border: 1px solid var(--app-border);
+  border-radius: 7px;
+  background: transparent;
+  color: var(--app-text-secondary, var(--app-muted));
+  cursor: pointer;
+}
+.collaboration-event-wait-actions button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.collaboration-event-wait-actions button:focus-visible,
+.collaboration-wait-trace summary:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  .collaboration-event-wait-actions button {
+    min-height: 44px;
+  }
+}

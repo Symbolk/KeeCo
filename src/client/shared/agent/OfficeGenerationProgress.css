@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/OfficeGenerationProgress.css';
 .office-generation {
   --generation-accent: #4169b1;
   --generation-soft: color-mix(
@@ -76,12 +77,6 @@
 }
 .office-generation-pages summary:hover {
   background: var(--generation-soft);
-}
-.office-generation summary:focus-visible,
-.office-generation button:focus-visible {
-  outline: 2px solid var(--generation-accent);
-  outline-offset: -3px;
-  border-radius: 6px;
 }
 .office-generation-page-number {
   display: grid;
@@ -315,7 +310,4 @@
 .office-outline-editor label {
   display: grid;
   gap: 4px;
-}
-.office-outline-editor .ant-select {
-  width: 100%;
 }

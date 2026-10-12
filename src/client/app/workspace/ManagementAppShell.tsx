@@ -1,13 +1,13 @@
 import { applicationCatalog } from '../../shared/applications/catalog';
-import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import { useLayoutEffect, useState } from 'react';
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { PanelLeftClose } from 'lucide-react';
-import { ConfigProvider } from 'antd';
-import { ContentState } from '@tlaic/shared/ui';
-import { beginActiveTenantScope, clearTenantScopedCache } from '@tlaic/shared/api';
-import { LOGIN_CONTINUE_PATH, useAuth } from '@tlaic/shared/auth';
+import { ConfigProvider } from '@keeco/components/basic';
+import { ContentState } from '@keeco/components/basic';
+import { beginActiveTenantScope, clearTenantScopedCache } from '@keeco/shared/api';
+import { LOGIN_CONTINUE_PATH, useAuth } from '@keeco/shared/auth';
 import { defaultApplicationForScope, resolveManagementRoute } from '../../shared/menu/resolve';
 import { menuApplicationById } from '../../shared/menu/registry';
 import { isPageAccessible, visiblePages } from '../../shared/menu/visibility';
@@ -18,7 +18,7 @@ import type {
   ManagementScope
 } from '../../shared/menu/types';
 import { useAdminRouteQuery } from '../../admin/routing';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import { useDesktopStyle } from '../../shared/systemAppearance/preferences';
 import { ApplicationGlyph } from './applications';
 import './ManagementAppShell.css';

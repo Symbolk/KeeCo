@@ -1,5 +1,5 @@
-import { documentFormatOf, isPreviewableFormat } from '@tlaic/shared/agent';
-import { composerAttachmentKind, isImageComposerAttachment } from '@tlaic/shared/ui';
+import { documentFormatOf, isPreviewableFormat } from '@keeco/shared/agent';
+import { composerAttachmentKind, isImageComposerAttachment } from '@keeco/components/advanced';
 import type {
   CollaborationArtifactApprovalStatus,
   CollaborationReferenceItem,

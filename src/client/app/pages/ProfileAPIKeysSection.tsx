@@ -1,4 +1,14 @@
-import { Alert, App, Button, Form, Input, Modal, Popconfirm, Radio, Tag } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
+  Radio,
+  Tag
+} from '@keeco/components/basic';
 import type { ColumnsType } from 'antd/es/table';
 import { Copy, KeyRound, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -6,14 +16,14 @@ import {
   type CreateGatewayAPIKeyRequest,
   type GatewayAPIKeyPurpose,
   type GatewayAPIKeyView
-} from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useCreateGatewayAPIKey,
   useDeleteGatewayAPIKey,
   useGatewayAPIKeys
-} from '@tlaic/shared/hooks';
-import { DataTable } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { DataTable } from '@keeco/components/advanced';
 import { maskSensitiveKey } from '../components/sensitiveKey';
 
 interface CreatedGatewayKeySecret {
@@ -236,6 +246,7 @@ export default function ProfileAPIKeysSection() {
                 aria-label="新创建的 API Key"
               />
               <Button
+                type="text"
                 icon={<Copy size={14} />}
                 onClick={() => void copySecret(createdSecret.token)}
               >

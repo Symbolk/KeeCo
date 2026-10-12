@@ -99,19 +99,19 @@ const { catalogRows, providerRows, refetch, protocolRouteGraphData } = vi.hoiste
   }
 }));
 
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { tenantId: 'Tenant123456' } })
 }));
 
-vi.mock('@tlaic/shared/ui', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/ui')>();
+vi.mock('@keeco/components/advanced', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/components/advanced')>();
   return {
     ...actual,
     ProtocolRouteGraphView: () => <div data-testid="protocol-route-graph-view" />
   };
 });
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useCatalog: () => ({
     data: catalogRows,
     isLoading: false,

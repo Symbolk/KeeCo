@@ -1,0 +1,314 @@
+/* Component-owned appearance for the app/session/session.css host. Page CSS contains layout only. */
+
+.sess-root
+  :focus-visible:not(.agent-home-composer textarea):not([class*='ant-']):not(.ant-select input) {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 3px;
+}
+.sess-root button:not(.ant-btn),
+.sess-root input:not([class*='ant-']),
+.sess-root select {
+  font: inherit;
+}
+.sess-icon-button:not(.ant-btn) {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--sess-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.sess-icon-button:not(.ant-btn):hover {
+  background: color-mix(in srgb, var(--sess-accent) 7%, transparent);
+  color: var(--sess-text);
+}
+.sess-history-search input:not([class*='ant-']) {
+  width: 100%;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  border: 0;
+  color: var(--sess-text);
+  font-size: 12px;
+}
+.sess-root .sess-history-search input:not([class*='ant-']):focus-visible {
+  outline: none;
+}
+.sess-history-search input:not([class*='ant-'])::placeholder {
+  color: var(--sess-muted);
+}
+.sess-toolbar-button:not(.ant-btn),
+.sess-chip-button:not(.ant-btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--sess-border);
+  border-radius: 7px;
+  padding: 5px 10px;
+  color: #59616d;
+  background: var(--sess-surface);
+  cursor: pointer;
+  line-height: 1.4;
+}
+.sess-toolbar-button:not(.ant-btn):hover,
+.sess-chip-button:not(.ant-btn):hover {
+  background: var(--sess-subtle);
+  color: var(--sess-text);
+}
+.sess-toolbar-button:not(.ant-btn)[aria-pressed='true'] {
+  color: var(--sess-accent);
+  background: #f3f0fb;
+}
+.sess-chip-button:not(.ant-btn):disabled,
+.sess-toolbar-button:not(.ant-btn):disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sess-chip-button:not(.ant-btn) {
+  font-size: 12px !important;
+}
+.sess-text-button:not(.ant-btn) {
+  border: 0;
+  background: transparent;
+  color: var(--sess-accent);
+  cursor: pointer;
+  padding: 2px 6px;
+}
+.sess-text-button:not(.ant-btn):disabled {
+  color: var(--sess-muted);
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+.sess-load-state button:not(.ant-btn) {
+  flex: 0 0 auto;
+}
+.sess-reference-chip > button:not(.ant-btn) {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.sess-reference-chip > button:not(.ant-btn):hover:not(:disabled) {
+  background: #ebe6fa;
+}
+.sess-reference-chip > button:not(.ant-btn):disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.sess-composer-notices .sess-text-button:not(.ant-btn) {
+  margin-left: auto;
+  padding: 0;
+}
+.sess-code-head button:not(.ant-btn) {
+  background: none;
+  border: 0;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+}
+.sess-queue-editor textarea:not(.ant-input) {
+  width: 100%;
+  min-height: 72px;
+  max-height: 140px;
+  resize: vertical;
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+  background: var(--sess-surface);
+  border: 1px solid var(--sess-border);
+  border-radius: 10px;
+  padding: 8px 10px;
+  outline: none;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.sess-queue-editor textarea:not(.ant-input):focus {
+  border-color: #c9bff0;
+  box-shadow: 0 0 0 3px #5e4bc81a;
+}
+.sess-dock-pager button:not(.ant-btn) {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.sess-dock-pager button:not(.ant-btn):hover:not(:disabled) {
+  background: var(--sess-subtle);
+  color: var(--sess-text);
+}
+.sess-dock-pager button:not(.ant-btn):disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.sess-surface-action,
+.sess-dock-button:not(.ant-btn),
+.sess-dock-option {
+  box-sizing: border-box;
+  min-height: 44px;
+  max-width: 100%;
+  border: 0;
+  border-radius: 4px;
+  padding: 8px 10px;
+  background: transparent;
+  color: var(--sess-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 1.5;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+  transition:
+    background-color 0.15s ease,
+    color 0.15s ease;
+}
+.sess-surface-action,
+.sess-dock-button:not(.ant-btn)[data-variant='primary'] {
+  color: var(--sess-accent);
+  font-weight: 500;
+}
+.sess-surface-action:hover:not(:disabled),
+.sess-dock-button:not(.ant-btn):hover:not(:disabled),
+.sess-dock-option:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--sess-muted) 8%, transparent);
+}
+.sess-surface-action:focus-visible,
+.sess-dock-button:not(.ant-btn):focus-visible,
+.sess-dock-option:focus-visible,
+.sess-dock-pager button:not(.ant-btn):focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 2px;
+}
+.sess-surface-action:disabled,
+.sess-dock-button:not(.ant-btn):disabled,
+.sess-dock-option:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.sess-dock-reply input:not([class*='ant-']) {
+  flex: 1;
+  min-width: 120px;
+  border: 1px solid var(--sess-border);
+  border-radius: 9px;
+  padding: 6px 10px;
+  background: var(--tlaic-color-bg-container, #fff);
+  color: var(--sess-text);
+  outline: none;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+.sess-dock-reply input:not([class*='ant-']):focus {
+  border-color: #bdb2ea;
+  box-shadow: 0 0 0 3px rgba(94, 75, 200, 0.1);
+}
+button:not(.ant-btn).sess-file-card {
+  cursor: pointer;
+}
+button:not(.ant-btn).sess-file-card:hover {
+  border-color: #d3d6dc;
+  box-shadow: 0 2px 10px #22252b0d;
+}
+button:not(.ant-btn).sess-file-card:hover .sess-file-chevron {
+  transform: translateX(2px);
+  color: var(--sess-text);
+}
+.sess-artifact-detail-head > .sess-icon-button:not(.ant-btn) {
+  margin-left: -4px;
+}
+.sess-artifact-actions .sess-icon-button:not(.ant-btn):disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.sess-artifact-actions .sess-icon-button:not(.ant-btn)[aria-pressed='true'] {
+  color: var(--sess-accent);
+}
+.sess-goal-pane input:not([class*='ant-']),
+.sess-goal-pane select {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid var(--sess-border);
+  border-radius: 6px;
+  background: var(--tlaic-color-bg-container, #fff);
+  color: var(--sess-text);
+}
+.sess-surface-field input:not([class*='ant-']),
+.sess-surface-field select {
+  padding: 6px 9px;
+  border: 1px solid var(--sess-border);
+  border-radius: 6px;
+  background: var(--tlaic-color-bg-container, #fff);
+  color: var(--sess-text);
+}
+.sess-document-sync button:not(.ant-btn) {
+  margin-left: 12px;
+  text-decoration: underline;
+}
+.sess-document-references > div > button:not(.ant-btn):not(.sess-chip-button),
+.sess-document-references > button:not(.ant-btn) {
+  border: 0;
+  background: transparent;
+  color: var(--sess-accent);
+  cursor: pointer;
+  padding: 2px 4px;
+  justify-self: start;
+}
+button:not(.ant-btn).sess-history-entry {
+  border: 0;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  width: 100%;
+}
+.sess-changes-working-file button:not(.ant-btn) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.sess-changes-working-file button:not(.ant-btn) span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.sess-changes-working-file button:not(.ant-btn):hover,
+.sess-changes-card .sess-file-card:hover {
+  background: color-mix(in srgb, var(--sess-accent) 6%, transparent);
+}
+.sess-changes-working-file button:not(.ant-btn):focus-visible {
+  outline: 2px solid var(--sess-accent);
+  outline-offset: 2px;
+}

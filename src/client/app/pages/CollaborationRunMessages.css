@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationRunMessages.css';
 .collaboration-run-stream,
 .collaboration-author-message {
   position: relative;
@@ -59,29 +60,6 @@
 .collaboration-author-running > span {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-.collaboration-author-running > button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  min-height: 32px;
-  margin-inline-start: auto;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: 6px;
-  color: inherit;
-  background: transparent;
-  font: inherit;
-  cursor: pointer;
-}
-.collaboration-author-running > button:hover {
-  color: var(--app-primary);
-  background: color-mix(in srgb, var(--app-primary) 6%, transparent);
-}
-.collaboration-author-running > button:focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 2px;
 }
 @media (prefers-reduced-motion: reduce) {
   .collaboration-author-running > svg {
@@ -304,26 +282,6 @@
   border-left: 1px solid
     color-mix(in srgb, var(--app-text-secondary, var(--app-muted)) 22%, transparent);
 }
-.collaboration-author-message .agent-home-reply-actions,
-.collaboration-run-stream .agent-home-reply-actions {
-  display: flex;
-  flex-direction: row;
-  width: auto;
-  margin-top: 4px;
-  opacity: 1;
-  pointer-events: auto;
-  transform: none;
-}
-.collaboration-author-message:hover .agent-home-reply-actions,
-.collaboration-author-message:focus-within .agent-home-reply-actions,
-.collaboration-run-stream:hover .agent-home-reply-actions,
-.collaboration-run-stream:focus-within .agent-home-reply-actions,
-.agent-home-user-message:hover .agent-home-reply-actions,
-.agent-home-user-message:focus-within .agent-home-reply-actions {
-  opacity: 1;
-  pointer-events: auto;
-  transform: none;
-}
 .collaboration-agent-span {
   min-width: 0;
   margin: 0;
@@ -416,29 +374,6 @@
 }
 .collaboration-parallel-label {
   margin-inline-end: 4px;
-}
-.collaboration-parallel-progress > button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  min-height: 32px;
-  padding: 4px 10px;
-  border: 1px solid var(--app-border);
-  border-radius: 999px;
-  background: var(--app-surface);
-  color: inherit;
-  font: inherit;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-.collaboration-parallel-progress > button:hover {
-  border-color: var(--app-primary);
-  color: var(--app-primary);
-}
-.collaboration-parallel-progress > button:focus-visible {
-  outline: 2px solid var(--app-primary);
-  outline-offset: 2px;
 }
 .collaboration-parallel-dot {
   flex: none;

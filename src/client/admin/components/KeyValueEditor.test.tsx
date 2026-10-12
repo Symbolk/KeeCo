@@ -73,6 +73,8 @@ describe('KeyValueEditor', () => {
     expect(last).toEqual([{ name: 'FOO', source: 'literal', value: 'bar' }]);
 
     fireEvent.click(screen.getByRole('button', { name: '删除条目' }));
+    expect(onChange.mock.calls.at(-1)?.[0]).toEqual(last);
+    fireEvent.click(screen.getByRole('button', { name: /确\s*认/ }));
     expect(onChange.mock.calls.at(-1)?.[0]).toEqual([]);
   });
 

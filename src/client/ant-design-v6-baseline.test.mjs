@@ -20,7 +20,8 @@ test('does not load the Ant Design 5 React 19 compatibility patch', async () => 
   const sourceRoots = [
     path.join(frontendRoot, 'admin'),
     path.join(frontendRoot, 'app'),
-    path.join(frontendRoot, 'shared')
+    path.join(frontendRoot, 'shared'),
+    path.join(frontendRoot, 'components')
   ];
   const offenders = [];
 
@@ -53,3 +54,16 @@ async function listSourceFiles(directory) {
 
   return files;
 }
+
+test('uses Ant Design selects instead of native selects in product source', async () => {
+  const offenders = [];
+  for (const root of ['app', 'admin', 'shared', 'components']) {
+    for (const file of await listSourceFiles(path.join(frontendRoot, root))) {
+      if (file.includes('.test.')) continue;
+      if (/<select(?:\s|>)/.test(await readFile(file, 'utf8'))) {
+        offenders.push(path.relative(frontendRoot, file));
+      }
+    }
+  }
+  assert.deepEqual(offenders, []);
+});

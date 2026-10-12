@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import { FileText, Folder } from 'lucide-react';
-import { FileSystemExplorer, type FileSystemItem } from './FileSystemExplorer';
+import { useState } from 'react';
 import type { CollaborationReferenceItem } from '../pages/collaborationSideItems';
+import { FileSystemExplorer, type FileSystemItem } from './FileSystemExplorer';
 
 type Entry = FileSystemItem & { source?: CollaborationReferenceItem; folderPath?: string };
 /** Compatibility catalogs are read-only. Opening always opens the actual resource. */
@@ -72,12 +73,12 @@ export function ReferenceFilesBrowser({
       onRefresh={onRefresh}
       onDownload={onDownload ? (item) => item.source && onDownload(item.source) : undefined}
       toolbar={
-        <input
+        <UnifiedSearchInput
           type="search"
           aria-label={`搜索${label}`}
           placeholder="搜索文件"
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(value) => setSearch(value)}
         />
       }
     />

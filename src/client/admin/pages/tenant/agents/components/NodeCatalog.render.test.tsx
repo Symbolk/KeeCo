@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { NodeCatalog } from '@tlaic/shared/authoring/agentWorkflow/components/NodeCatalog';
+import { NodeCatalog } from '@keeco/shared/authoring/agentWorkflow/components/NodeCatalog';
 
 afterEach(cleanup);
 

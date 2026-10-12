@@ -146,6 +146,9 @@
     },
     {
       "path": "../../packages/development-runtime/agent-optimizer"
+    },
+    {
+      "path": "../../packages/genui"
     }
   ]
 }

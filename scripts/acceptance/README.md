@@ -137,3 +137,9 @@ node scripts/acceptance/personal-companion.mjs --real-model sophnet/GLM-5.2 --wo
 ### GenUI 共享控件样式
 
 `node scripts/acceptance/genui-controls-browser.mjs` 在专用测试库临时 schema 中创建通用 A2UI（普通/主要/文字按钮、多选、标签、嵌套卡片、弹窗）、传统表单及问答/审批样例。使用脚本打印的地址与临时账号，分别验收电脑、390px 与 320px 手机布局，检查选中、禁用、焦点与长文案换行。原生媒体播放器保留浏览器控件。此脚本不配置真实模型，动作执行依赖对应服务，不用于验证模型或业务执行结果；浏览器只操作本地选项、切换、弹窗和草稿。SIGINT/SIGTERM 结束时清理 schema 与附件目录。
+
+### 共享表单控件与确认弹窗
+
+`node scripts/acceptance/ui-controls-browser.mjs` 在 4327 提供纯前端控件验收页，引用当前工作区 5173 的组件和样式。使用独立测试库临时 schema、独立附件目录和 cookie，拒绝业务 API 和所有非 GET 请求。覆盖普通/密码/多行输入、禁用与校验状态、Ant Select、统一搜索、文字按钮和删除/退出确认；支持明暗主题及 320px 窄屏。页面只更新内存中的操作计数，不执行真实删除或退出。SIGINT/SIGTERM 清理临时 schema、目录及 Vite 入口。该入口不替代业务流程验收。
+
+- `node scripts/acceptance/login-devices-browser.mjs`：在 4326 代理当前工作区 Vite，提供登录设备管理验收账号及不同客户端记录。独立 TEST schema、附件与 Cookie；使用真实登录、主设备、禁止和恢复 API，不伪造在线状态。SIGINT/SIGTERM 或受控异常退出清理。后端自动化覆盖见 `tests/login-devices-isolated.pg.test.ts`（含历史迁移、并发唯一主设备、多设备 WebSocket、禁用撤销与跨账号拒绝）。

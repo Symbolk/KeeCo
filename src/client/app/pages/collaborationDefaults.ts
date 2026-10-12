@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import type { CollaborationDefaultsView } from '@tlaic/shared/api';
+import type { CollaborationDefaultsView } from '@keeco/shared/api';
 
 export type CollaborationPermissionMode = 'always_ask' | 'on_demand' | 'full_access';
 export type CollaborationThinkingMode = 'low' | 'standard' | 'high';

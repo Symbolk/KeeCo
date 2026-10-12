@@ -145,3 +145,18 @@ and public ports. Restore the recorded edge/application containers and their
 restart policies. Do not start an old KeeCo binary against an incompatible
 migrated schema: evaluate migration compatibility and use the schema/artifact
 backup if rollback requires data restoration.
+
+## 插件在线配置与运行密钥
+
+在线配置使用 `${KEECO_SHARED}/plugin-configuration` 持久目录（宿主 UID/GID 1000，目录 0700），映射到 `/var/lib/keeco/plugin-configuration`。在运行 YAML 中显式设置：
+
+```yaml
+pluginConfigurationFile: /var/lib/keeco/plugin-configuration/settings.plugins.enc
+credentialsFile: /run/keeco-credentials/secrets.json
+```
+
+配置文件为 AES-256-GCM 密文，写入权限 0600；镜像更新不会删除设置。部署级配置保存后标为待重启，API 下次启动加载；其他使用同一配置的进程也需要重新启动。渠道凭据仍保存在数据库原有加密凭据表中。
+
+密钥由 `keeco-test-credentials.service` 从 `/etc/credstore.encrypted/keeco-test-secrets` 解密到 `/run/keeco-test-credentials/secrets.json`。安装并启用该 unit，使用 `systemd-creds encrypt --with-key=host --name=secrets.json` 将现有主密钥、所有历史解密密钥和既有兼容 pepper 导入系统凭据库；仅在内存管道中传递明文。首次迁移不得重新生成或丢弃已有密钥。凭据 JSON 字段为 `masterKey`、`previousMasterKeys`，以及需要时的 `legacyKeyPepper`、`legacyPasswordPepper`。运行 YAML 移除对应内嵌秘密后再设置 `credentialsFile`，两种来源不能并存。
+
+先确认凭据服务 active、容器 UID 1000 可读取 0600 凭据、持久目录可写，再切换镜像。unit 在主机启动时先于 Docker 准备凭据；不要把 `/run` 的明文文件复制进源码、镜像、发布包或普通配置导出。系统加密凭据与宿主保护密钥由运维管理，迁机时须按系统凭据恢复流程处理，不能只复制密文业务配置。

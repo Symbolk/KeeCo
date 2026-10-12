@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Modal, Select, Tag } from 'antd';
+import { Alert, Button, Modal, Select, Tag } from '@keeco/components/basic';
 import { BookOpen, Layers } from 'lucide-react';
 import {
   getEntryContextOptions,
   knowledgeBaseCanRetrieve,
   type EntryContextOption
-} from '@tlaic/shared/api';
-import { useKnowledgeBases } from '@tlaic/shared/hooks';
+} from '@keeco/shared/api';
+import { useKnowledgeBases } from '@keeco/shared/hooks';
 import './EntryModeControl.css';
 
 export function EntryContextControl({

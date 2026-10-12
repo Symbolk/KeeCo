@@ -6,17 +6,17 @@ import {
   type UsageSummary,
   type UsageTotals,
   type UsageTrendPoint
-} from '@tlaic/shared/api';
-import { EMPTY_CACHE_TOKEN_BUCKETS, resolveCacheTokenBuckets } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { EMPTY_CACHE_TOKEN_BUCKETS, resolveCacheTokenBuckets } from '@keeco/shared/domain';
 import {
   buildUsageCallVolumeQueryParams,
   normalizeUsageCallVolumeTrend,
   type UsageCallVolumePeriod,
   type UsageInsightExportPayload,
   type UsageInsightSummary
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 
-export { useUsageInsightControls } from '@tlaic/shared/ui';
+export { useUsageInsightControls } from '@keeco/components';
 
 /** 成员用量洞察：同一时间范围内的汇总、趋势和模型分布。 */
 export const MEMBER_USAGE_INSIGHT_SECTIONS = 'totals,trend_basic,by_model';

@@ -1,11 +1,7 @@
-import { Dropdown, Empty, Select, Skeleton } from 'antd';
-import type { AgentCatalogView, CollaboratorView, MatterView, UserDTO } from '@tlaic/shared/api';
-import {
-  CatalogBrowseControls,
-  CatalogItem,
-  CatalogViewControls,
-  NameAvatar
-} from '@tlaic/shared/ui';
+import { Dropdown, Empty, Select, Skeleton } from '@keeco/components/basic';
+import type { AgentCatalogView, CollaboratorView, MatterView, UserDTO } from '@keeco/shared/api';
+import { CatalogBrowseControls, CatalogViewControls, NameAvatar } from '@keeco/components/basic';
+import { CatalogItem } from '@keeco/components/advanced';
 import {
   Bot,
   Handshake,

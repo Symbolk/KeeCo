@@ -1,4 +1,4 @@
-import { Divider } from 'antd';
+import { Divider } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
 
 export function ModalFormSection({ title, children }: { title: string; children: ReactNode }) {

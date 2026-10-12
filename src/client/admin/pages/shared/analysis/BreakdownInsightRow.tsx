@@ -1,6 +1,6 @@
-import { Card, Col, Empty, Row, Segmented, Table, Typography } from 'antd';
+import { Card, Col, Empty, Row, Segmented, Table, Typography } from '@keeco/components/basic';
 import { useMemo, useState } from 'react';
-import type { UsageBreakdown, UsageSummary } from '@tlaic/shared/api';
+import type { UsageBreakdown, UsageSummary } from '@keeco/shared/api';
 import {
   type AnalysisTrendMetric,
   formatMetricValue,

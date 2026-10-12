@@ -4,9 +4,9 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CollaborationReferenceItem } from './collaborationSideItems';
 import { CollaborationArtifactExplorer } from './collaborationArtifactExplorer';
-import { downloadAgentAttachment } from '@tlaic/shared/api';
+import { downloadAgentAttachment } from '@keeco/shared/api';
 import { invokeOffice } from '../../shared/api/office';
-import { OfficePreviewDock, OfficePreviewProvider } from '@tlaic/shared/agent';
+import { OfficePreviewDock, OfficePreviewProvider } from '@keeco/shared/agent';
 import { createArtifactDesignFixtures } from './dev/ArtifactDesignFixture';
 import type { CollaborationArtifact } from './collaborationArtifactView';
 import { resourceArtifact } from './collaborationResourceModel';
@@ -18,8 +18,8 @@ vi.mock('../../shared/api/office', async (importOriginal) => ({
   fetchOfficeCapabilities: vi.fn().mockResolvedValue({})
 }));
 
-vi.mock('@tlaic/shared/api', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@tlaic/shared/api')>()),
+vi.mock('@keeco/shared/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@keeco/shared/api')>()),
   downloadAgentAttachment: vi.fn().mockResolvedValue(undefined),
   mattersApi: {
     documents: vi.fn().mockResolvedValue({ data: [], unavailable: [] })
@@ -28,7 +28,7 @@ vi.mock('@tlaic/shared/api', async (importOriginal) => ({
 
 const download = vi.fn();
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useAgentAttachment: () => ({ data: undefined, isLoading: false, error: null })
 }));
 

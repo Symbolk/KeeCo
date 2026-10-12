@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useLocation } from '@docusaurus/router';
-import { ProductSurfaceNavigation } from '@tlaic/shared/ui/ProductSurfaceNavigation';
+import { ProductSurfaceNavigation } from '@keeco/components/advanced/ProductSurfaceNavigation';
 import {
   defaultAppearanceFontId,
   defaultAppearanceFontSizeLevel,
@@ -8,8 +8,8 @@ import {
   normalizeAppearanceFontSizeLevel,
   resolveAppearanceFontSizePx,
   resolveAppearanceFontStack
-} from '@tlaic/shared/appearanceTypography';
-import { coerceThemePackageId, deriveSemanticScale, getThemeHalf } from '@tlaic/shared/theme-core';
+} from '@keeco/shared/appearanceTypography';
+import { coerceThemePackageId, deriveSemanticScale, getThemeHalf } from '@keeco/shared/theme-core';
 import DocsExperience, { DocsSearch } from '../components/DocsExperience';
 
 const PLATFORM_ORIGIN_TOKEN = '{{PLATFORM_ORIGIN}}';

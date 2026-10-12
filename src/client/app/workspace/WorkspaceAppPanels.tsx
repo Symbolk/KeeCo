@@ -1,43 +1,44 @@
-import { applicationCatalog } from '../../shared/applications/catalog';
-import { useState, type ReactNode } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useAuth } from '@keeco/shared/auth';
 import {
-  ArrowLeft,
-  ArrowRight,
-  ChevronRight,
-  Clock3,
-  Folder,
-  Users,
-  Compass,
-  Sparkles,
-  Bot,
-  Server,
-  Workflow,
-  Search,
-  X
-} from 'lucide-react';
-import { useAuth } from '@tlaic/shared/auth';
-import {
+  useAgentCatalog,
   useKnowledgeBases,
   useMatters,
   usePluginCatalogPreview,
-  useAgentCatalog,
-  useSelfWorkflows,
   useSelfSkills,
+  useSelfWorkflows,
   useStandardPackageSkills
-} from '@tlaic/shared/hooks';
-import { ResourceExplorer } from './ResourceExplorer';
-import { FileSystemExplorer } from './FileSystemExplorer';
-import { CompactFilesBrowser } from './CompactFilesBrowser';
-import { ApplicationIcon } from './applications';
-import { QueryMessage, WidgetSections } from './WorkspacePanelPrimitives';
-import { marketPluginHref, marketWorkflowEditorHref } from '../pages/marketRoutes';
+} from '@keeco/shared/hooks';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Bot,
+  ChevronRight,
+  Clock3,
+  Compass,
+  Folder,
+  Server,
+  Sparkles,
+  Users,
+  Workflow,
+  X
+} from 'lucide-react';
+import { useState, type ReactNode } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { applicationCatalog } from '../../shared/applications/catalog';
 import { agentMentionNavigationState } from '../agentLaunchNavigation';
 import '../desktop/DesktopHome.css';
+import { marketPluginHref, marketWorkflowEditorHref } from '../pages/marketRoutes';
+import { ApplicationIcon } from './applications';
+import { CompactFilesBrowser } from './CompactFilesBrowser';
+import { FileSystemExplorer } from './FileSystemExplorer';
+import { ResourceExplorer } from './ResourceExplorer';
 import './WorkspaceAppPanels.css';
+import { QueryMessage, WidgetSections } from './WorkspacePanelPrimitives';
 
 export type FilesSection = 'self' | 'tenant' | 'results';
-export type MarketSection = 'explore' | 'plugins' | 'skills' | 'agents' | 'models' | 'workflows';
+export type MarketSection =
+  'explore' | 'plugins' | 'skills' | 'agents' | 'models' | 'workflows' | 'genui';
 export const filesPanelHref = (section: FilesSection) => `/files?section=${section}`;
 export const marketPanelHref = (section: MarketSection) =>
   section === 'explore' ? '/market?view=explore' : `/market/${section}`;
@@ -132,6 +133,7 @@ const marketSectionNames: Record<MarketSection, string> = {
   agents: '智能体',
   plugins: '插件',
   skills: '技能',
+  genui: 'GenUI',
   workflows: '工作流',
   models: '模型'
 };
@@ -243,6 +245,7 @@ export function MarketPanel({
       { value: 'explore' as const, label: '探索能力', icon: Compass },
       { value: 'plugins' as const, label: '插件', icon: applicationCatalog.plugins.icon },
       { value: 'skills' as const, label: '技能', icon: Sparkles },
+      { value: 'genui' as const, label: 'GenUI', icon: Sparkles },
       { value: 'agents' as const, label: '智能体', icon: Bot },
       { value: 'models' as const, label: '模型', icon: applicationCatalog.models.icon },
       { value: 'workflows' as const, label: '工作流', icon: Workflow }
@@ -264,6 +267,12 @@ export function MarketPanel({
             <div className="market-category-grid">
               {[
                 ...categories,
+                {
+                  value: 'genui' as const,
+                  title: 'GenUI',
+                  description: '模型生成的交互界面、表单与授权卡片',
+                  icon: Sparkles
+                },
                 {
                   value: 'models' as const,
                   title: '模型',
@@ -305,13 +314,13 @@ export function MarketPanel({
       )}
       {section !== 'explore' && section !== 'models' && signedIn && (
         <label className="market-widget-search">
-          <Search size={14} aria-hidden="true" />
-          <input
+          <UnifiedSearchInput
+            allowClear={false}
             type="search"
             aria-label={`筛选${marketSectionNames[section]}列表`}
             placeholder="筛选当前列表"
             value={filterValue}
-            onChange={(event) => setFilter({ section, value: event.target.value })}
+            onChange={(value) => setFilter({ section, value: value })}
           />
           {filterValue && (
             <button

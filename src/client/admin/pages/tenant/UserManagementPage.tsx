@@ -12,13 +12,13 @@ import {
   Space,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
 import { Activity, Plus, ShieldCheck } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { DataProTable } from '@keeco/components/advanced';
 import { TableActionGroup, useRemoteTableState } from '../../components/DataTable';
 import {
   ApiError,
@@ -26,8 +26,8 @@ import {
   type CreateUserRequest,
   type MemberDeliveryResponse,
   type UserDTO
-} from '@tlaic/shared/api';
-import { formatFullDateTime, formatTeamPath, type RoleCode } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { formatFullDateTime, formatTeamPath, type RoleCode } from '@keeco/shared/domain';
 import {
   useClearUserLoginFailures,
   useCreateUser,
@@ -38,8 +38,13 @@ import {
   useTeams,
   useUserDelivery,
   useUsersTable
-} from '@tlaic/shared/hooks';
-import { CopyableText, RoleTag, StatusTag, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import {
+  CopyableText,
+  RoleTag,
+  StatusTag,
+  useResponsiveDrawerWidth
+} from '@keeco/components/basic';
 import { gatewayRequestTracesPath } from './gatewayRequestNavigation';
 import './UserManagementPage.css';
 import { useAdminRouteQuery } from '../../routing';

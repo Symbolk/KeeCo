@@ -1,0 +1,40 @@
+/* Component-owned appearance for the admin/pages/tenant/PluginsPage.css host. Page CSS contains layout only. */
+
+.plugin-install-card .ant-form {
+  max-width: 840px;
+  margin-bottom: 8px;
+}
+
+.plugin-install-card .ant-form-item:first-child {
+  flex: 1;
+  min-width: min(360px, 100%);
+}
+
+.plugin-install-card .ant-input {
+  width: 100%;
+}
+.plugin-package-card__header > .ant-btn {
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .plugin-install-card .ant-form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
+.plugin-lifecycle-heading h3.ant-typography,
+.harness-lifecycle-panel h3 {
+  margin: 0 0 8px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.plugin-install-card > .ant-btn {
+  justify-self: start;
+}
+
+.plugin-lifecycle-heading > .ant-btn {
+  flex-shrink: 0;
+}

@@ -1,0 +1,9 @@
+/* Component-owned appearance for the app/pages/MarketAgentResources.css host. Page CSS contains layout only. */
+
+.market-agent-resource-empty button {
+  padding: 6px 10px;
+  border: 0;
+  background: none;
+  color: var(--app-primary);
+  cursor: pointer;
+}

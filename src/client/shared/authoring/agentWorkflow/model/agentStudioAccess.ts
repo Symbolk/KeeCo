@@ -1,4 +1,4 @@
-import type { Agent } from '@tlaic/shared/api';
+import type { Agent } from '@keeco/shared/api';
 
 export type AgentImportStudioKind = 'git' | 'oci' | 'source';
 

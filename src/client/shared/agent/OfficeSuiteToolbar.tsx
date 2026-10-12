@@ -1,5 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
 import { CircleAlert, CloudCheck, CloudOff, CloudUpload, Redo2, Undo2, ZoomIn } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { OfficeSession } from './useOfficeSession';
 
 export function OfficeSuiteToolbar({
@@ -56,32 +57,38 @@ export function OfficeSuiteToolbar({
       className={`office-suite-toolbar${presentation ? ' is-presentation' : ''}`}
       aria-label="办公文档快捷工具"
     >
-      <button
-        type="button"
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
         aria-label="撤销"
         title="撤销 · Ctrl/⌘ Z"
         disabled={locked || !session.canUndo}
         onClick={() => void session.undo()}
+        type="text"
       >
         <Undo2 size={15} />
-      </button>
-      <button
-        type="button"
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
         aria-label="重做"
         title="重做 · Ctrl/⌘ Shift Z"
         disabled={locked || !session.canRedo}
         onClick={() => void session.redo()}
+        type="text"
       >
         <Redo2 size={15} />
-      </button>
-      <button
-        type="button"
+      </TextButton>
+      <TextButton
+        autoInsertSpace={false}
+        htmlType="button"
         className={`office-save-indicator${session.dirty || session.busy ? ' is-pending' : ''}${session.error ? ' is-error' : ''}`}
         role="checkbox"
         aria-label="自动保存"
         aria-checked={autoSave}
         title={`${saveStatus} · 自动保存${autoSave ? '已开启' : '已关闭'}，点击${autoSave ? '关闭' : '开启'}`}
         onClick={() => setAutoSave((value) => !value)}
+        type="text"
       >
         {session.error ? (
           <CircleAlert size={15} aria-hidden />
@@ -92,7 +99,7 @@ export function OfficeSuiteToolbar({
         ) : (
           <CloudCheck size={15} aria-hidden />
         )}
-      </button>
+      </TextButton>
       <span className="office-save-status" role="status" aria-live="polite">
         {saveStatus}
       </span>
@@ -103,21 +110,23 @@ export function OfficeSuiteToolbar({
           title={`文档缩放 · ${fitWidth ? '适应宽度' : `${zoom}%`}`}
         >
           <ZoomIn size={15} aria-hidden />
-          <select
+          <AntSelect
             aria-label="文档缩放"
-            value={fitWidth ? 'fit' : zoom}
-            onChange={(event) => {
-              if (event.target.value === 'fit') onFitWidth?.();
-              else onZoom(Number(event.target.value));
+            value={String(fitWidth ? 'fit' : zoom)}
+            onChange={(selectedValue) => {
+              if (selectedValue === 'fit') onFitWidth?.();
+              else onZoom(Number(selectedValue));
             }}
-          >
-            {onFitWidth ? <option value="fit">适应宽度</option> : null}
-            {[60, 75, 90, 100, 110, 125, 150].map((value) => (
-              <option key={value} value={value}>
-                {presentation && value === 100 ? '适应页面' : `${value}%`}
-              </option>
-            ))}
-          </select>
+            options={[
+              ...[onFitWidth ? { value: 'fit', label: <>适应宽度</> } : null].filter(
+                (option) => option !== null
+              ),
+              ...[60, 75, 90, 100, 110, 125, 150].map((value) => ({
+                value: String(value),
+                label: <>{presentation && value === 100 ? '适应页面' : `${value}%`}</>
+              }))
+            ]}
+          />
         </label>
       ) : null}
     </div>

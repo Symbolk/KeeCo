@@ -1,23 +1,23 @@
-import { listProjects } from './projectApi';
-import { useEffect, useState } from 'react';
-import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from 'react-router-dom';
-import { Dropdown, Input, Modal, Select, Tag } from 'antd';
-import { MoreHorizontal, Search } from 'lucide-react';
 import type { HighlightView } from '@keeco/contracts';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Dropdown, Input, Modal, Select, Tag } from '@keeco/components/basic';
+import { MoreHorizontal } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
-  listPersonalHighlights,
-  listSessionHighlights,
-  listProjectHighlights,
+  configureHighlightsDiscovery,
   dismissHighlight,
-  restoreHighlight,
   editHighlight,
+  getHighlightsDiscoveryStatus,
+  listPersonalHighlights,
+  listProjectHighlights,
+  listSessionHighlights,
+  restoreHighlight,
+  retryHighlightsDiscovery,
+  setHighlightFeatured,
   setHighlightHidden,
   setHighlightPinned,
-  setHighlightFeatured,
-  getHighlightsDiscoveryStatus,
-  retryHighlightsDiscovery,
-  configureHighlightsDiscovery,
   type HighlightListOptions
 } from '../../shared/api/highlights';
 import {
@@ -25,6 +25,7 @@ import {
   highlightTypeLabels,
   notifyHighlightsChanged
 } from './highlightsShared';
+import { listProjects } from './projectApi';
 import './SessionHighlightsCard.css';
 
 type Scope = { kind: 'personal' } | { kind: 'session' | 'project'; id: string };
@@ -180,13 +181,13 @@ export function HighlightsList({
             ))}
           </div>
         )}
-        <Input
+        <UnifiedSearchInput
           allowClear
-          prefix={<Search size={14} />}
+
           aria-label="搜索收藏夹"
           placeholder="搜索收藏内容或原文"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(value) => setSearch(value)}
         />
         <Select
           variant="filled"

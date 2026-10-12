@@ -1,7 +1,7 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import WorkflowSessionActions from './WorkflowSessionActions';
-import type { WorkflowNodeRunView } from '@tlaic/shared/api';
+import type { WorkflowNodeRunView } from '@keeco/shared/api';
 
 const mocks = vi.hoisted(() => ({
   execution: {
@@ -30,14 +30,14 @@ const mocks = vi.hoisted(() => ({
   },
   observe: vi.fn()
 }));
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useRuntimeExecution: () => mocks.execution,
   useRuntimeExecutionObservation: (...args: unknown[]) => {
     mocks.observe(...args);
     return mocks.observation;
   }
 }));
-vi.mock('@tlaic/shared/authoring/agentWorkflow/components/WorkflowPendingActions', () => ({
+vi.mock('@keeco/shared/authoring/agentWorkflow/components/WorkflowPendingActions', () => ({
   WorkflowPendingActions: ({ readOnly }: { readOnly: boolean }) => (
     <div>{readOnly ? '只读待办' : '可以回答'}</div>
   )

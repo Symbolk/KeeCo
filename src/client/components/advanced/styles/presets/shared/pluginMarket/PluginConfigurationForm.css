@@ -1,0 +1,42 @@
+/* Component-owned appearance for the shared/pluginMarket/PluginConfigurationForm.css host. Page CSS contains layout only. */
+
+.plugin-config-editor-field .ant-input-number {
+  width: 100%;
+}
+.plugin-configuration-fields .ant-form-item {
+  min-width: 0;
+  margin-bottom: 16px;
+}
+.plugin-configuration-fields .ant-form-item-label > label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--app-heading, #172033);
+}
+.plugin-configuration-fields .ant-input,
+.plugin-configuration-fields .ant-input-affix-wrapper,
+.plugin-configuration-fields .ant-input-number,
+.plugin-configuration-fields .ant-select {
+  min-height: 40px;
+  border-radius: 8px;
+}
+.plugin-configuration-fields .ant-input-affix-wrapper .ant-input {
+  min-height: 28px;
+}
+.plugin-configuration-fields .ant-input-number-input {
+  height: 38px;
+}
+.plugin-configuration-fields .ant-form-item-extra {
+  font-size: 11px;
+  line-height: 1.6;
+  padding-top: 6px;
+  overflow-wrap: anywhere;
+}
+.plugin-configuration-actions .ant-btn {
+  border-radius: 8px;
+  font-size: 12px;
+}
+@media (max-width: 600px) {
+  .plugin-configuration-actions > .ant-space {
+    margin-inline-start: auto;
+  }
+}

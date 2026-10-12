@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { WorkflowSpec } from '@tlaic/shared/agent-lifecycle';
-import type { EditorDocument } from '@tlaic/shared/api';
+import type { WorkflowSpec } from '@keeco/shared/agent-lifecycle';
+import type { EditorDocument } from '@keeco/shared/api';
 
 import { createInitialWorkflowSpec } from './agentDraftFactory';
 

@@ -13,11 +13,11 @@ import {
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import DesktopWorkspace from './DesktopWorkspace';
 import { applicationForLocation } from './applications';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 
 const appearance = vi.hoisted(() => ({ style: 'macos', compact: false }));
 
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated', user: { id: 'user', tenantId: 'tenant' } })
 }));
 vi.mock('../desktop/DesktopHome', () => ({

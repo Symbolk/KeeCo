@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import { Modal, Popover } from 'antd';
+import type { ProjectCatalogView, ProjectView } from '@keeco/contracts';
+import { createClientIdempotencyKey } from '@keeco/shared/api';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Modal, Popover } from '@keeco/components/basic';
 import { Check, ChevronDown, Folder, Plus, Search, X } from 'lucide-react';
-import type { ProjectView, ProjectCatalogView } from '@keeco/contracts';
-import { createClientIdempotencyKey } from '@tlaic/shared/api';
+import { useEffect, useRef, useState } from 'react';
 import { announceProjectsChanged, createProject, getProject, listProjects } from './projectApi';
 import './projects.css';
 
@@ -211,12 +212,12 @@ export function ProjectPicker({
           >
             <label className="sess-project-search">
               <Search size={15} />
-              <input
+              <UnifiedSearchInput
                 autoFocus
                 aria-label="搜索项目"
                 placeholder="搜索项目"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(value) => setSearch(value)}
               />
             </label>
             <div className="sess-project-picker-list" role="group" aria-label="可用项目">

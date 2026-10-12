@@ -2,7 +2,7 @@ import {
   isRuntimeModeView,
   type ModelParameterValue,
   type RuntimeModeView
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   normalizeCollaborationDefaults,
   type CollaborationDefaults

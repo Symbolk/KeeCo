@@ -16,14 +16,14 @@ import {
   Tag,
   Tooltip,
   Typography
-} from 'antd';
-import type { ButtonProps } from 'antd';
+} from '@keeco/components/basic';
+import type { ButtonProps } from '@keeco/components/basic';
 import { CheckCircle2, Download, FileSearch, Save } from 'lucide-react';
 import dayjs from 'dayjs';
 import type { Dayjs } from 'dayjs';
 import { useMemo, useState, type Key, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import { ProPageContainer } from '@keeco/components/advanced';
 import {
   DataTable,
   DataTableBar,
@@ -36,9 +36,9 @@ import {
   type ObservabilityRiskTodo,
   type ObservabilityScope,
   type UsageStatisticsMeta
-} from '@tlaic/shared/api';
-import { useCan } from '@tlaic/shared/auth';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { useCan } from '@keeco/shared/auth';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useCenterAudit,
   useMe,
@@ -47,8 +47,8 @@ import {
   useRecordObservabilityAlertAction,
   useTenantAudit,
   useTenantUsage
-} from '@tlaic/shared/hooks';
-import { QueryState, UnifiedSearchInput, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { QueryState, UnifiedSearchInput, useResponsiveDrawerWidth } from '@keeco/components/basic';
 
 const { Text } = Typography;
 

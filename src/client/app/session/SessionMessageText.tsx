@@ -1,6 +1,6 @@
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { remarkLineBreakTags } from '@tlaic/shared/agent/remarkLineBreakTags';
+import { remarkLineBreakTags } from '@keeco/shared/agent/remarkLineBreakTags';
 import SessionCodeBlock from './SessionCodeBlock';
 import { agentVisibleText } from '../pages/agentVisibleText';
 
@@ -25,7 +25,11 @@ export default function SessionMessageText({
             </div>
           ),
           a: ({ href, children }) => (
-            <a href={href} target={href?.startsWith('/session') ? undefined : '_blank'} rel="noopener noreferrer">
+            <a
+              href={href}
+              target={href?.startsWith('/session') ? undefined : '_blank'}
+              rel="noopener noreferrer"
+            >
               {children}
             </a>
           )

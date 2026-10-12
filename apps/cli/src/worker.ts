@@ -1,3 +1,5 @@
+import { createGenuiPlugin, PgGenuiStore, type GenuiSurfacePort } from '@keeco/genui';
+import { GenuiSurfaces, createGenuiActionHandlers } from '@keeco/genui';
 import { adoptedGraphSteerInputIds, hasGraphDriverState } from '@keeco/agent-runtime/graph';
 import { randomUUID } from 'node:crypto';
 import { Context, type Fiber } from '@keeco/cordis';
@@ -36,25 +38,7 @@ import {
   PgRunStore,
   type RunSessionContext
 } from '@keeco/agent-runtime';
-import {
-  PgSessionAdmission,
-  PgSessionStore,
-  SessionDelegation,
-  SessionDelegationPump,
-  SessionFork,
-  SessionGoalContinuation,
-  SessionDelivery,
-  createArtifactExportChannel,
-  SessionResources,
-  PgSessionResourceStore,
-  SessionSurfaces,
-  createSessionSurfaceHandlers,
-  createSessionCallProvenance,
-  reconcileSessionDocumentVersions,
-  SessionService,
-  SessionTitles,
-  firstInputTextOf
-} from '@keeco/session';
+import { PgSessionAdmission, PgSessionStore, SessionDelegation, SessionDelegationPump, SessionFork, SessionGoalContinuation, SessionDelivery, createArtifactExportChannel, SessionResources, PgSessionResourceStore, createSessionCallProvenance, reconcileSessionDocumentVersions, SessionService, SessionTitles, firstInputTextOf } from '@keeco/session';
 import { catalogRouteRegistration } from '@keeco/execution-plane';
 import {
   PgRunLedgerPort,
@@ -184,6 +168,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
       })
     );
   const context = new Context();
+  await context.plugin(createGenuiPlugin());
   // B01: the Worker owns the same unified host bootstrap as the API — one
   // HarnessHost per process, closed after every composition and before the
   // pool (the release receipt still needs the database).
@@ -419,7 +404,7 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
     scheduler: SessionScheduler;
     goals: SessionGoalContinuation;
     delegationPump: SessionDelegationPump;
-    surfaces: SessionSurfaces;
+    surfaces: GenuiSurfacePort;
     repairDocuments: () => Promise<number>;
     delivery: SessionDelivery | null;
   } | null = null;
@@ -717,11 +702,11 @@ export async function workerCommand(args: string[], config: AppConfig): Promise<
         delivery,
         repairDocuments: () =>
           reconcileSessionDocumentVersions({ pool: bootstrapPool!, resources }),
-        surfaces: new SessionSurfaces({
+        surfaces: context.genui.bindSession({
           store,
-          surfaces: new PgSessionResourceStore(bootstrapPool),
+          surfaces: new PgGenuiStore(bootstrapPool),
           provenance: createSessionCallProvenance(bootstrapPool),
-          handlers: createSessionSurfaceHandlers({
+          handlers: createGenuiActionHandlers({
             sessions,
             questions: delegations,
             workspaceId: config.runtime.workspaceId,

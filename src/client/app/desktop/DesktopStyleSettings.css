@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/desktop/DesktopStyleSettings.css';
 .desktop-style-settings {
   padding: 0 0 24px;
   margin-bottom: 12px;
@@ -44,26 +45,6 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
-}
-.desktop-style-options button {
-  position: relative;
-  background: var(--app-surface);
-  color: var(--app-text);
-  border: 0;
-  border-radius: 12px;
-  text-align: left;
-  padding: 9px 11px;
-  cursor: pointer;
-}
-.desktop-style-options button[aria-pressed='true'] {
-  background: var(--tlaic-color-primary-soft);
-  color: var(--tlaic-color-primary-on-soft);
-}
-.desktop-style-options button > svg {
-  position: absolute;
-  bottom: 16px;
-  right: 12px;
-  color: var(--app-primary);
 }
 .desktop-style-options strong,
 .desktop-style-options small {
@@ -142,9 +123,6 @@
   .desktop-style-options {
     gap: 7px;
   }
-  .desktop-style-options button {
-    padding: 8px;
-  }
   .desktop-style-options small {
     display: none;
   }
@@ -152,13 +130,4 @@
     height: 62px;
     padding: 9px 5px 17px;
   }
-  .desktop-style-options button > svg {
-    width: 12px;
-    right: 5px;
-    bottom: 12px;
-  }
-}
-
-.desktop-style-options button:hover:not([aria-pressed='true']) {
-  background: var(--app-surface-alt, #f4f6fa);
 }

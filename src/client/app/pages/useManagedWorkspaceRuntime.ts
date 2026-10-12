@@ -4,7 +4,7 @@ import {
   ApiError,
   apiProblemCode,
   type AgentLaunchResult
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 // Shared app client for the installation launch contract. Runtime state
 // and ServiceRoute authority come from AgentExecution -> Sandbox, never from

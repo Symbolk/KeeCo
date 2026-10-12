@@ -44,6 +44,7 @@ export interface CreateUserInput {
 }
 
 export interface CreateSessionInput {
+  deviceKey?: string | undefined;
   id: string;
   userId: string;
   tenantId: string;

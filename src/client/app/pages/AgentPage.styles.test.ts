@@ -1,13 +1,10 @@
-import { readFileSync } from 'node:fs';
+import { readStyles } from '../../shared/test/readStyles';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const agentPageStyles = readFileSync(resolve(__dirname, 'AgentPage.css'), 'utf8');
-const documentLayoutStyles = readFileSync(resolve(__dirname, 'AgentDocumentLayout.css'), 'utf8');
-const workspaceShellStyles = readFileSync(
-  resolve(__dirname, '../shells/AppConsoleNavigation.css'),
-  'utf8'
-);
+const agentPageStyles = readStyles(resolve(__dirname, 'AgentPage.css'));
+const documentLayoutStyles = readStyles(resolve(__dirname, 'AgentDocumentLayout.css'));
+const workspaceShellStyles = readStyles(resolve(__dirname, '../shells/AppConsoleNavigation.css'));
 
 function getRule(selector: string) {
   // CSS 源码会被格式化工具折行，匹配前把两侧所有空白去掉；断言里的字面空格需用 \s* 表达。
@@ -236,10 +233,7 @@ describe('AgentPage collaboration header compact inset', () => {
 });
 
 describe('collaboration user message chrome', () => {
-  const transcriptStyles = readFileSync(
-    resolve(__dirname, 'CollaborationTranscriptCards.css'),
-    'utf8'
-  );
+  const transcriptStyles = readStyles(resolve(__dirname, 'CollaborationTranscriptCards.css'));
 
   it('keeps user bubbles compact and their actions clickable', () => {
     expect(transcriptStyles).toMatch(

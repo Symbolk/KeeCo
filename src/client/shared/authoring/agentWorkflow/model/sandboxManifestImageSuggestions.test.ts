@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type {
   SandboxPackageManifest,
   SandboxRuntimePackageImageInspection
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   applyAllImageSuggestionsExceptEnv,
   applyEnvironmentArch,

@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/center/FeishuOAuthPage.css';
+
 .feishu-oauth-form,
 .feishu-setup-flow {
   display: grid;
@@ -47,18 +49,9 @@
   color: var(--ant-color-text-secondary);
 }
 
-.feishu-backend-checklist .ant-space {
-  margin-left: -8px;
-}
-
 .feishu-webhook-fallback {
   padding-top: 16px;
   border-top: 1px solid var(--ant-color-border-secondary);
-}
-
-.feishu-webhook-fallback > .ant-form-item:last-child,
-.feishu-setup-section > .ant-form-item:last-child {
-  margin-bottom: 0;
 }
 
 .channel-capability-summary {

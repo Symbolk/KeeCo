@@ -1,3 +1,7 @@
+import { registerGenuiRoutes } from './genui.js';
+import { createGenuiPlugin, PgGenuiStore, type GenuiSurfacePort } from '@keeco/genui';
+import { GenuiSurfaces, createGenuiActionHandlers, type SessionDocumentChangePort } from '@keeco/genui';
+import { registerLoginDevices, deviceError } from './login-devices.js';
 import { sessionPluginComposition, GraphSessionCompositions } from '@keeco/execution-plane';
 import { resolveRequestResourceActor } from './resource-actor.js';
 import { readResourceIdentity } from '@keeco/identity';
@@ -494,6 +498,7 @@ import {
 } from './plugin-market.js';
 import { registerPluginMarketCatalog } from './plugin-market-catalog.js';
 import { registerPluginMarketLifecycle } from './plugin-market-lifecycle.js';
+import { registerPluginOnlineConfiguration } from './plugin-online-configuration.js';
 import { registerPluginMarketOffers } from './plugin-market-offers.js';
 import { registerPluginCompositionPublicationRoutes } from './plugin-composition-publications.js';
 import {
@@ -576,35 +581,7 @@ import {
 } from './execution-binding.js';
 import { registerImportRoutes } from './imports.js';
 import { McpInputDecisionRegistry, registerMcpAdminRoutes } from './mcp-admin.js';
-import {
-  PgSessionAdmission,
-  PgSessionResourceStore,
-  PgSessionStore,
-  contentVisible,
-  SessionDelivery,
-  SessionDelegation,
-  SessionDelegationPump,
-  SessionEventReader,
-  SessionFork,
-  SessionGoalContinuation,
-  SessionItemProjection,
-  SessionParticipants,
-  SessionResources,
-  SessionService,
-  SessionContextService,
-  SessionSurfaces,
-  SessionTitles,
-  firstInputTextOf,
-  createSessionSurfaceHandlers,
-  createSessionCallProvenance,
-  reconcileSessionDocumentVersions,
-  createSessionForkContextReader,
-  type SessionDocumentChangePort,
-  type SessionActorRef,
-  type SessionStore,
-  createArtifactExportChannel,
-  createDocumentVersionPropagation
-} from '@keeco/session';
+import { PgSessionAdmission, PgSessionResourceStore, PgSessionStore, contentVisible, SessionDelivery, SessionDelegation, SessionDelegationPump, SessionEventReader, SessionFork, SessionGoalContinuation, SessionItemProjection, SessionParticipants, SessionResources, SessionService, SessionContextService, SessionTitles, firstInputTextOf, createSessionCallProvenance, reconcileSessionDocumentVersions, createSessionForkContextReader, type SessionActorRef, type SessionStore, createArtifactExportChannel, createDocumentVersionPropagation } from '@keeco/session';
 import {
   PgSessionResourceAuthority,
   type RunFacts,
@@ -804,6 +781,7 @@ async function buildAppCore(
   );
   startupCleanup.ownRuntime(() => runtime.close());
   const composition = runtime.composition;
+  await composition.mount({ name: "@keeco/genui", plugin: createGenuiPlugin() });
   const monitor = runtime.monitor;
   const dbSchema = config.database?.schema ?? 'keeco';
   const pool = config.database
@@ -921,6 +899,7 @@ async function buildAppCore(
     '/api/v1/team-spaces',
     '/api/v1/sessions',
     '/api/v1/surfaces',
+    '/api/v1/genui',
     '/api/v1/delivery-manifests',
     '/api/v1/session-drafts',
     '/api/v1/session-commands',
@@ -4318,6 +4297,8 @@ async function buildAppCore(
     logController: new LogController({ disableRequestLogging: true }),
     genReqId: () => newEntityId(),
     requestIdHeader: false,
+    // Trust only explicitly configured proxy hops; ignore client-supplied IPs elsewhere.
+    trustProxy: config.server.trustedProxyAddresses,
     bodyLimit: 65536,
     // Every long-lived surface owns an explicit preClose hook (SSE, WebSocket,
     // dispatch). Once those hooks settle, remaining browser HTTP connections
@@ -4352,7 +4333,7 @@ async function buildAppCore(
   // settled and converges dispatched children (DC06). Built with the session
   // block, drained by the same single-flight pump.
   let sessionDelegationPump: SessionDelegationPump | null = null;
-  let sessionSurfaceRecovery: SessionSurfaces | null = null;
+  let sessionSurfaceRecovery: GenuiSurfacePort | null = null;
   let sessionDeliveryRecovery: SessionDelivery | null = null;
   let sessionDocumentRepair: (() => Promise<number>) | null = null;
   const runPass = async (): Promise<void> => {
@@ -4706,6 +4687,12 @@ async function buildAppCore(
   app.decorateRequest('sessionPrincipal', null);
   app.decorateRequest('accountPrincipal', null);
   app.decorateRequest('resourceActors', null);
+  const loginDevices = pool
+    ? registerLoginDevices(app, pool, {
+        name: config.identity.cookieName,
+        secure: config.identity.cookieSecure
+      })
+    : null;
   app.addHook('preHandler', async (request, reply) => {
     if (
       pool &&
@@ -4744,6 +4731,8 @@ async function buildAppCore(
     return payload;
   });
   app.setErrorHandler((error, request, reply) => {
+    if (deviceError(error))
+      return reply.code(error.statusCode).send({ error: error.message, code: error.code });
     const candidate =
       error instanceof Error && 'statusCode' in error ? error.statusCode : undefined;
     const statusCode =
@@ -5240,6 +5229,7 @@ async function buildAppCore(
 
     if (teamSpaces) registerTeamSpaceRoutes(app, teamSpaces);
     registerRunRoutes(app, {
+      genui: runtime.context.genui,
       ...(apiRouteRun ? { routeRun: apiRouteRun } : {}),
       // P11/V94 (审批继续): the same durable approval rows, on the read/decide
       // surface — bridged asks merge beside the legacy run_calls approvals and
@@ -5329,13 +5319,13 @@ async function buildAppCore(
     // sibling if-branch, so it reaches the unified session surfaces through
     // this ref (assigned a few lines down, same pool gate — the assignment
     // strictly precedes the trigger construction during bootstrap).
-    const unifiedSessionSurfacesRef: {
+    const unifiedGenuiSurfacesRef: {
       current: { store: PgSessionStore; admission: PgSessionAdmission } | null;
     } = { current: null };
     if (pool) {
       const unifiedSessionStore = new PgSessionStore(pool);
       const unifiedSessionAdmission = new PgSessionAdmission(pool);
-      unifiedSessionSurfacesRef.current = {
+      unifiedGenuiSurfacesRef.current = {
         store: unifiedSessionStore,
         admission: unifiedSessionAdmission
       };
@@ -5860,7 +5850,7 @@ async function buildAppCore(
         hydrateItems: (scope, items) =>
           hydratePgSessionItems(pool, scope, items, {
             admission: unifiedSessionAdmission,
-            resources: new PgSessionResourceStore(pool)
+            resources: new PgGenuiStore(pool)
           }),
         resolveActor: (request) => {
           const principal = request.sessionPrincipal;
@@ -6001,7 +5991,9 @@ async function buildAppCore(
           store: unifiedSessionStore,
           resolveActor: sessionResolveActor
         });
+      runtime.context.genui.interactions.bind({ questions: sessionDelegation });
       registerSessionMemberRoutes(app, {
+        genui: runtime.context.genui,
         participants: sessionParticipants,
         fork: sessionFork,
         delegation: sessionDelegation,
@@ -6017,16 +6009,16 @@ async function buildAppCore(
       // digest-checked artifact; email/publish/release stay honest
       // no_channel until a real external integration exists.
 
-      const sessionSurfaceService = new SessionSurfaces({
+      const sessionSurfaceService = runtime.context.genui.bindSession({
         store: unifiedSessionStore,
-        surfaces: sessionResourceStore,
+        surfaces: new PgGenuiStore(pool),
         provenance: createSessionCallProvenance(pool),
         // G4 action kinds reuse their existing owners: fork adoption, resource
         // rebind, artifact validation, document change (composition adapter
         // over the document store's CAS commit) and delivery approval. The
         // delivery owner is lazy — it is constructed right below, after this
         // map, by the artifacts-gated route wiring.
-        handlers: createSessionSurfaceHandlers({
+        handlers: createGenuiActionHandlers({
           sessions: unifiedSessions,
           questions: sessionDelegation,
           workspaceId: scope.workspaceId,
@@ -6068,7 +6060,7 @@ async function buildAppCore(
           : {}),
         delegations: sessionDelegation,
         resources: sessionSurfaceResources,
-        surfaces: sessionSurfaceService,
+        genui: runtime.context.genui,
         titles: sessionTitles,
         ...(sessionEvidence ? { evidence: sessionEvidence } : {}),
         ...(documentStore
@@ -6094,9 +6086,9 @@ async function buildAppCore(
             }
           : {})
       };
+      registerGenuiRoutes(app, { genui: runtime.context.genui, workspaceId: scope.workspaceId, resolveActor: sessionResolveActor });
       registerSessionSurfaceRoutes(app, {
         resources: sessionSurfaceResources,
-        surfaces: sessionSurfaceService,
         ...(artifacts
           ? {
               delivery: (() => {
@@ -6288,8 +6280,8 @@ async function buildAppCore(
                   onProjected: kickExecution,
                   // US11: bind the triggered Run into the unified Session
                   // (root when the mainline slot is free, child otherwise).
-                  sessionProjection: unifiedSessionSurfacesRef.current
-                    ? new SessionNativeExecutionProjection(unifiedSessionSurfacesRef.current)
+                  sessionProjection: unifiedGenuiSurfacesRef.current
+                    ? new SessionNativeExecutionProjection(unifiedGenuiSurfacesRef.current)
                     : null
                 })
               : null;
@@ -6843,8 +6835,8 @@ async function buildAppCore(
             peerApprovals: a2aPeerApprovals,
             scope,
             // US11: accepted peer tasks project into unified Sessions.
-            sessionProjection: unifiedSessionSurfacesRef.current
-              ? new SessionA2AProjection(unifiedSessionSurfacesRef.current)
+            sessionProjection: unifiedGenuiSurfacesRef.current
+              ? new SessionA2AProjection(unifiedGenuiSurfacesRef.current)
               : null,
             ...(machine ? { machine } : {}),
             ...(a2aPeerCredentials ? { unsealPeerCredential: a2aPeerCredentials.unseal } : {})
@@ -6942,6 +6934,10 @@ async function buildAppCore(
         authorize: authorizeMarket,
         resolveActor: resolveMarketActor
       };
+      registerPluginOnlineConfiguration(app, {
+        config, credentials: credentialStore, writableCredentials: config.secrets?.masterKey ? sealedCredentials : null,
+        authorize: authorizeMarket, resolveActor: resolveMarketActor
+      });
       registerPluginMarketCatalog(app, {
         ...marketOptions,
         cordis: readCordisCatalog,
@@ -7452,7 +7448,7 @@ async function buildAppCore(
         // is non-null because the route sits behind the session guard.
         workspaceId: scope.workspaceId,
         list: async (actor, agentId, limit) => {
-          const sessions = await unifiedSessionSurfacesRef.current!.store.listDebugSessions(
+          const sessions = await unifiedGenuiSurfacesRef.current!.store.listDebugSessions(
             { tenantId: actor.tenantId, workspaceId: scope.workspaceId },
             { agentId, ownerId: actor.userId, limit }
           );
@@ -7675,6 +7671,18 @@ async function buildAppCore(
         });
       }
     });
+    app.get('/api/v1/account/devices/presence', { websocket: true }, (socket) => {
+      let alive = true;
+      socket.on('pong', () => { alive = true; });
+      const heartbeat = setInterval(() => {
+        if (!alive) { socket.terminate(); return; }
+        alive = false;
+        socket.ping();
+      }, 15_000);
+      heartbeat.unref();
+      socket.on('close', () => clearInterval(heartbeat));
+      socket.on('error', () => { clearInterval(heartbeat); socket.terminate(); });
+    });
     // ASR streaming relay (P15 batch 4): one authenticated connection bridges
     // browser PCM audio to the tenant/user-configured upstream provider.
     if (asr) {
@@ -7704,7 +7712,10 @@ async function buildAppCore(
         // only runs when the client offered one), so the legacy-subprotocol
         // requirement is enforced here, before the websocket router.
         const offered = offeredProtocols(request.headers['sec-websocket-protocol']);
-        if (!offered.includes(ASR_STREAM_PROTOCOL)) {
+        if (
+          request.url?.split('?')[0] !== '/api/v1/account/devices/presence' &&
+          !offered.includes(ASR_STREAM_PROTOCOL)
+        ) {
           socket.destroy();
           return;
         }
@@ -7717,13 +7728,14 @@ async function buildAppCore(
         }
         void sessionGuard
           .verifyUpgrade(request)
-          .then((result) => {
+          .then(async (result) => {
             if (socket.destroyed) return;
             if ('principal' in result) {
               // Hand the verified principal (and its raw token, so the socket
               // layer can re-resolve the session for the connection's
               // lifetime) to the websocket router so legacy commands act as
               // the session user, not a claimed identity.
+              if (loginDevices && !(await loginDevices.track(result.sessionToken, socket))) return;
               request.sessionPrincipal = result.principal;
               request.sessionToken = result.sessionToken;
               wsDispatch.emit('upgrade', request, socket, head);

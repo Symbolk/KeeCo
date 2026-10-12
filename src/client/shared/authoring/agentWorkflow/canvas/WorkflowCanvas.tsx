@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { App, Button, Tooltip } from 'antd';
+import { App, Button, Tooltip } from '@keeco/components/basic';
 import {
   Hand,
   Maximize2,
@@ -51,12 +51,12 @@ import type {
   ControlEdge,
   WorkflowNativeNodeKind,
   WorkflowNodeSpec
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import type {
   AuthorizationGroup,
   EditorDocument,
   WorkflowSecurityMaterial
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   controlConnectionIssue,
   copyWorkflowSubgraph,

@@ -5,7 +5,9 @@
     "rootDir": "src",
     "outDir": "dist"
   },
-  "include": ["src/**/*.ts"],
+  "include": [
+    "src/**/*.ts"
+  ],
   "references": [
     {
       "path": "../credentials"
@@ -111,6 +113,9 @@
     },
     {
       "path": "../development-runtime/authoring-guidance"
+    },
+    {
+      "path": "../genui"
     }
   ]
 }

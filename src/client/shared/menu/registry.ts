@@ -355,7 +355,18 @@ const personalApplications: DesktopMenuApplication[] = [
         path: '/profile/model-access',
         aliases: ['个人模型']
       },
-      { id: 'api-keys', label: 'API Keys', path: '/profile/api-keys', aliases: ['API Key', '密钥'] }
+      {
+        id: 'api-keys',
+        label: 'API Keys',
+        path: '/profile/api-keys',
+        aliases: ['API Key', '密钥']
+      },
+      {
+        id: 'devices',
+        label: '登录设备',
+        path: '/profile/devices',
+        aliases: ['设备管理', '主设备', '在线设备']
+      }
     ]
   }
 ];

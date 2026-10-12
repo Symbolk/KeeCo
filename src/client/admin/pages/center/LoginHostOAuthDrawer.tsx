@@ -1,4 +1,13 @@
-import { App, Button, Drawer, Form, Input, Space, Switch, Typography } from 'antd';
+import {
+  App,
+  Button,
+  Drawer,
+  Form,
+  Input,
+  Space,
+  Switch,
+  Typography
+} from '@keeco/components/basic';
 import { Save } from 'lucide-react';
 import {
   forwardRef,
@@ -9,10 +18,15 @@ import {
   type ForwardedRef
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ApiError, loginHostsApi } from '@tlaic/shared/api';
-import type { HostOAuthProvider, LoginHost } from '@tlaic/shared/api';
-import { useLoginHostOAuth, useUpdateLoginHostOAuth } from '@tlaic/shared/hooks';
-import { FormFull, FormSection, QueryState, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+import { ApiError, loginHostsApi } from '@keeco/shared/api';
+import type { HostOAuthProvider, LoginHost } from '@keeco/shared/api';
+import { useLoginHostOAuth, useUpdateLoginHostOAuth } from '@keeco/shared/hooks';
+import {
+  FormFull,
+  FormSection,
+  QueryState,
+  useResponsiveDrawerWidth
+} from '@keeco/components/basic';
 import { SettingsTabs } from '../../components/SettingsTabs';
 import { buildFeishuEventCallbackUrl, isHostOAuthCallbackUrl, providerLabel } from './hostOAuth';
 import { FeishuHostOAuthFields } from './FeishuHostOAuthFields';

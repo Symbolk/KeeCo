@@ -1,0 +1,6 @@
+/* Component-owned appearance for the admin/pages/tenant/InstancesRuntimeDetails.css host. Page CSS contains layout only. */
+
+.instance-state-cell .ant-typography {
+  font-size: 12px;
+  line-height: 1.3;
+}

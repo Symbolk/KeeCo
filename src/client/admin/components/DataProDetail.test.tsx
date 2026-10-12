@@ -7,7 +7,7 @@ import {
   DataProDetailHeader,
   DataProSection
 } from './DataProDetail';
-import type { ApiError } from '@tlaic/shared/api';
+import type { ApiError } from '@keeco/shared/api';
 
 describe('DataProDetail', () => {
   beforeEach(() => {

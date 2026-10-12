@@ -4,7 +4,7 @@ import {
   getThemeHalf,
   type ResolvedThemeMode,
   type ThemePackageId
-} from '@tlaic/shared/theme';
+} from '@keeco/shared/theme';
 
 export const PRO_LAYOUT_HEADER_HEIGHT = 64;
 export const PRO_LAYOUT_SIDER_WIDTH = 208;

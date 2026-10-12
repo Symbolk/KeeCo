@@ -2,14 +2,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentInputComposerProps } from '@tlaic/shared/ui';
+import type { AgentInputComposerProps } from '@keeco/components/advanced';
 import { AgentConversationEntry } from './AgentConversationEntry';
 const mocks = vi.hoisted(() => ({ handoff: vi.fn() }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated' }),
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useSelfExecutionModels: () => ({ data: [] }),
   useCollaborationRuntimeStatus: () => 'connected'
 }));
@@ -26,7 +26,7 @@ vi.mock('../pages/collaborationDefaults', () => ({
   ]
 }));
 vi.mock('../pages/PluginCombinationModal', () => ({ PluginCombinationModal: () => null }));
-vi.mock('@tlaic/shared/ui', () => ({
+vi.mock('@keeco/components/advanced', () => ({
   ATTACHMENT_ONLY_MESSAGE: '请处理附件',
   composerAttachmentPreviewUrl: () => undefined,
   AgentInputComposer: (props: AgentInputComposerProps) => (
@@ -64,12 +64,14 @@ function Destination() {
 }
 function open() {
   render(
-    <QueryClientProvider client={new QueryClient()}><MemoryRouter>
-      <Routes>
-        <Route path="/" element={<AgentConversationEntry />} />
-        <Route path="/agent" element={<Destination />} />
-      </Routes>
-    </MemoryRouter></QueryClientProvider>
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter>
+        <Routes>
+          <Route path="/" element={<AgentConversationEntry />} />
+          <Route path="/agent" element={<Destination />} />
+        </Routes>
+      </MemoryRouter>
+    </QueryClientProvider>
   );
 }
 

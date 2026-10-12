@@ -1,4 +1,15 @@
-import { Alert, App, Button, Checkbox, Empty, Radio, Skeleton, Space, Tag, Typography } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Checkbox,
+  Empty,
+  Radio,
+  Skeleton,
+  Space,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
 import {
   CheckCircle2,
   CircleHelp,

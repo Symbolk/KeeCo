@@ -1,12 +1,14 @@
-import { Button, Empty, Input, Tooltip, Typography } from 'antd';
-import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   WorkflowDocument,
   WorkflowDragService,
   useClientContext,
   useService
 } from '@flowgram.ai/free-layout-editor';
+import type { WorkflowSecurityMaterial } from '@keeco/shared/api';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Button, Empty, Tooltip, Typography } from '@keeco/components/basic';
+import { PanelLeftClose, PanelLeftOpen } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   selectCanvasCatalogMaterials,
   type NodeMaterial,
@@ -14,7 +16,6 @@ import {
 } from '../components/NodeCatalog';
 import { WORKFLOW_NODE_CATALOG_GROUP_ORDER } from '../model/workflowNodeCatalog';
 import type { WorkflowCatalogInsertionContext } from '../model/workflowPorts';
-import type { WorkflowSecurityMaterial } from '@tlaic/shared/api';
 
 const { Text } = Typography;
 const DRAG_START_DISTANCE = 6;
@@ -190,13 +191,13 @@ export function FlowgramMaterialPanel({
         <span aria-label={`${visible.length} 个可用节点`}>{visible.length}</span>
       </div>
       {expanded ? (
-        <Input
+        <UnifiedSearchInput
           allowClear
           value={keyword}
-          prefix={<Search size={15} aria-hidden />}
+
           placeholder="搜索节点"
           aria-label="搜索节点"
-          onChange={(event) => setKeyword(event.target.value)}
+          onChange={(value) => setKeyword(value)}
         />
       ) : null}
       <div className="agent-workbench-material-groups">

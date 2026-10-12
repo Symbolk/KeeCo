@@ -1,4 +1,4 @@
-import type { SkillAssetKindView, SkillManifestView } from '@tlaic/shared/api';
+import type { SkillAssetKindView, SkillManifestView } from '@keeco/shared/api';
 
 /**
  * Pure draft model for the admin skill revision editor. Mirrors the backend

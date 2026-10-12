@@ -1,3 +1,4 @@
+import { selectOption } from '../../shared/test/selectOption';
 import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -10,7 +11,7 @@ import type {
   AgentLaunchResult,
   TenantSkillView,
   Workflow
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 
 const authMock = vi.hoisted(() => ({
   status: 'authenticated',
@@ -28,8 +29,8 @@ const sharedMock = vi.hoisted(() => ({
   useCreateWorkflow: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
     ...actual,
     useAuth: () => ({
@@ -57,8 +58,8 @@ vi.mock('@tlaic/shared/auth', async (importOriginal) => {
   };
 });
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     useAgentCatalog: sharedMock.useAgentCatalog,
@@ -70,8 +71,8 @@ vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
   };
 });
 
-vi.mock('@tlaic/shared/ui', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/ui')>();
+vi.mock('@keeco/components/advanced', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/components/advanced')>();
   return {
     ...actual,
     OpenSkillImportDrawer: ({ open }: { open: boolean }) =>
@@ -79,7 +80,7 @@ vi.mock('@tlaic/shared/ui', async (importOriginal) => {
   };
 });
 
-vi.mock('@tlaic/shared/pluginMarket', () => ({
+vi.mock('@keeco/shared/pluginMarket', () => ({
   EnterpriseCatalogSurface: ({ tenantId }: { tenantId: string }) => (
     <section aria-label="插件目录" data-tenant-id={tenantId} data-mode="library" />
   )
@@ -273,14 +274,12 @@ describe('MarketPage', () => {
     );
   });
 
-  it('sorts agents and switches the shared catalog layout', () => {
+  it('sorts agents and switches the shared catalog layout', async () => {
     const { container } = renderPage();
     const grid = container.querySelector('.market-agent-grid');
 
     expect(grid?.getAttribute('data-layout')).toBe('list');
-    fireEvent.change(screen.getByRole('combobox', { name: '智能体目录排序' }), {
-      target: { value: 'name' }
-    });
+    await selectOption(screen.getByRole('combobox', { name: '智能体目录排序' }), '名称排序');
     expect(
       Array.from(grid?.querySelectorAll('.catalog-item__title') ?? []).map(
         (item) => item.textContent
@@ -312,7 +311,7 @@ describe('MarketPage', () => {
       within(screen.getByRole('navigation', { name: '应用商店分类' }))
         .getAllByRole('button')
         .map((tab) => tab.textContent)
-    ).toEqual(['探索能力', '插件', '技能', '智能体', '模型', '工作流']);
+    ).toEqual(['探索能力', '插件', '技能', 'GenUI', '智能体', '模型', '工作流']);
     expect(screen.getByLabelText('插件目录')).toBeTruthy();
     expect(screen.queryByText('BaseAgent')).toBeNull();
   });
@@ -327,9 +326,13 @@ describe('MarketPage', () => {
     expect(screen.getByText('报销审批流')).toBeTruthy();
     expect(screen.getByText('4 个节点')).toBeTruthy();
     expect(screen.getByText('已发布')).toBeTruthy();
-    expect(container.querySelector('.market-plugin-grid')?.getAttribute('data-layout')).toBe('list');
+    expect(container.querySelector('.market-plugin-grid')?.getAttribute('data-layout')).toBe(
+      'list'
+    );
     fireEvent.click(screen.getByRole('button', { name: '网格' }));
-    expect(container.querySelector('.market-plugin-grid')?.getAttribute('data-layout')).toBe('grid');
+    expect(container.querySelector('.market-plugin-grid')?.getAttribute('data-layout')).toBe(
+      'grid'
+    );
     expect(sharedMock.useSelfWorkflows).toHaveBeenCalledWith({ enabled: true });
   });
 

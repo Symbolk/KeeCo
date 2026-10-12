@@ -6,10 +6,10 @@ import { ConnectorConfigRow } from './ConnectorConfigRow';
 import { createInitialAgentSpec } from '../model/agentDraftFactory';
 
 const accountId = '019a1234-1234-7123-8123-123456789abc';
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner', tenantId: 'personal' } })
 }));
-vi.mock('@tlaic/shared/api', () => ({
+vi.mock('@keeco/shared/api', () => ({
   apiCommand: vi.fn(),
   apiGet: async (url: string) =>
     url.endsWith('/connectors')

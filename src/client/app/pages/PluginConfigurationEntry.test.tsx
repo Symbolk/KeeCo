@@ -1,7 +1,7 @@
 import { App as AntApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ExecutionPluginCatalogItemView, PluginConfigurationView } from '@tlaic/shared/api';
+import type { ExecutionPluginCatalogItemView, PluginConfigurationView } from '@keeco/shared/api';
 import { CollaborationPluginModal } from './CollaborationPluginModal';
 import { PluginCombinationModal } from './PluginCombinationModal';
 
@@ -12,7 +12,7 @@ const state = vi.hoisted(() => ({
   revise: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useSessionPluginCatalog: () => ({ data: { items: state.items }, isLoading: false }),
   useCollaborationPluginCatalog: () => ({ data: { items: state.items }, isLoading: false }),
   useCollaborationPlugins: () => ({

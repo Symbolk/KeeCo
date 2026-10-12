@@ -11,7 +11,7 @@ const speech = vi.hoisted(() => ({
   }>
 }));
 
-vi.mock('@tlaic/shared/ui', () => ({
+vi.mock('@keeco/components/advanced', () => ({
   streamingSpeechCaptureSupported: () => true,
   StreamingSpeechCapture: class StreamingSpeechCaptureMock {
     constructor(

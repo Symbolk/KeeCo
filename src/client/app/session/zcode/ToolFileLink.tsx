@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Modal, Tooltip } from 'antd';
+import { Modal, Tooltip } from '@keeco/components/basic';
 import { useOfficePreview } from '../../../shared/agent/OfficePreview';
 import type { CallFile } from '../callFilePresentation';
 
@@ -13,12 +13,22 @@ export default function ToolFileLink({
   const [open, setOpen] = useState(false);
   const id = useId();
   const office = useOfficePreview();
-  if (file.reportId) return (
-    <span className="sess-tool-report-links">
-      <a className="sess-tool-file-link" href={`/api/v1/reports/${file.reportId}/preview`} target="_blank" rel="noopener noreferrer">{file.name}</a>
-      <a className="sess-tool-file-link" href={`/api/v1/reports/${file.reportId}/download`}>下载 HTML</a>
-    </span>
-  );
+  if (file.reportId)
+    return (
+      <span className="sess-tool-report-links">
+        <a
+          className="sess-tool-file-link"
+          href={`/api/v1/reports/${file.reportId}/preview`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          {file.name}
+        </a>
+        <a className="sess-tool-file-link" href={`/api/v1/reports/${file.reportId}/download`}>
+          下载 HTML
+        </a>
+      </span>
+    );
   return (
     <>
       <Tooltip title={file.path} mouseEnterDelay={0.35}>

@@ -1,4 +1,4 @@
-import { useModelReferenceRevision } from '@tlaic/shared/hooks/useCommunityModelHub';
+import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
 import {
   App,
   Button,
@@ -13,13 +13,13 @@ import {
   Tag,
   Tooltip,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { type ProColumns, type ProFormInstance } from '@ant-design/pro-components';
 import { MoreHorizontal, Plus, Search } from 'lucide-react';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { DataProTable } from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import { DataProTable } from '@keeco/components/advanced';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { TableActionGroup, useRemoteTableState } from '../../components/DataTable';
 import { openModelDetailInNewTab } from './modelDetailNavigation';
 import { gatewayRequestTracesPath } from './gatewayRequestNavigation';
@@ -33,14 +33,14 @@ import {
   type ModelSpecView,
   type ModelSource,
   type UpdateCatalogRequest
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import { tenantRoute, useAdminRouteQuery } from '../../routing';
-import { useAuth } from '@tlaic/shared/auth';
+import { useAuth } from '@keeco/shared/auth';
 import {
   BrandLogoAvatar,
   resolveModelProviderLogo,
   type BrandLogoRecord
-} from '@tlaic/shared/branding';
+} from '@keeco/shared/branding';
 import {
   DEFAULT_MODEL_PRICE_DISPLAY_UNIT,
   DEFAULT_MODEL_PRICE_INPUT_UNIT,
@@ -49,7 +49,7 @@ import {
   formatModelTokenPrice,
   parseTokenWindow,
   type ModelPriceDisplayUnit
-} from '@tlaic/shared/domain';
+} from '@keeco/shared/domain';
 import {
   useCatalogTable,
   useCreateGrant,
@@ -59,19 +59,21 @@ import {
   useModelSpecs,
   useProviders,
   useUpdateCatalog
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import {
   GlobalTagList,
+  useHighImpactConfirm,
+  useResponsiveModalWidth
+} from '@keeco/components/basic';
+import {
   ModelCatalogForm,
   buildModelPriceTiersPayload,
   catalogPriceFormValues,
   modelSpecCatalogDefaults,
   normalizeInferencePricing,
-  useHighImpactConfirm,
-  useResponsiveModalWidth,
   type ModelCatalogFormValues,
   type ModelCatalogProviderOption
-} from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
 import './ModelsPage.css';
 
 export { buildModelPriceTiersPayload, catalogPriceFormValues };

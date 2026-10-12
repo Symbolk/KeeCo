@@ -1,4 +1,4 @@
-import { Card, Skeleton } from 'antd';
+import { Card, Skeleton } from '@keeco/components/basic';
 import type { ReactNode } from 'react';
 
 export interface AnalysisChartCardProps {

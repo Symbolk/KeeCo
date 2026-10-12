@@ -1,5 +1,5 @@
 /** One admission controller for desktop and Session. Only server credentials name sends. */
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 import {
   createSessionDraft,
   getSessionSubmissionStatus,

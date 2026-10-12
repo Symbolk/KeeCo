@@ -45,14 +45,9 @@ const config = {
           return {
             resolve: {
               alias: {
-                '@tlaic/shared/ui$': require.resolve('../client/shared/ui/ProtocolRouteGraphView.tsx'),
-                '@tlaic/shared/ui/AdvancedSettings$':
-                  require.resolve('../client/shared/ui/AdvancedSettings.tsx'),
-                '@tlaic/shared/ui/ProductSurfaceNavigation$':
-                  require.resolve('../client/shared/ui/ProductSurfaceNavigation.tsx'),
-                '@tlaic/shared/appearanceTypography$':
-                  require.resolve('../client/shared/appearanceTypography.ts'),
-                '@tlaic/shared/theme-core$': require.resolve('../client/shared/theme.ts')
+                '@keeco/components': require('node:path').resolve(__dirname, '../client/components'),
+                '@keeco/shared/theme-core$': require.resolve('../client/shared/theme.ts'),
+                '@keeco/shared': require('node:path').resolve(__dirname, '../client/shared')
               }
             }
           };

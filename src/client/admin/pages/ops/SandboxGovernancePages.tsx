@@ -1,4 +1,13 @@
-import { Alert, App, Button, Descriptions, Drawer, Space, Tag, Typography } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Descriptions,
+  Drawer,
+  Space,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
 import type { ProColumns } from '@ant-design/pro-components';
 import { useMemo, useState } from 'react';
 import type {
@@ -7,15 +16,15 @@ import type {
   SandboxDiagnosticBundle,
   SandboxFleetOperationPlan,
   SandboxRepairPreview
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   useSandboxDiagnose,
   useSandboxFleet,
   useSandboxFleetDryRun,
   useSandboxRepairPreview
-} from '@tlaic/shared/hooks';
-import { ProPageContainer } from '@tlaic/shared/ui';
-import { DataProTable } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { ProPageContainer } from '@keeco/components/advanced';
+import { DataProTable } from '@keeco/components/advanced';
 
 interface SandboxPageProps {
   scope: ObservabilityScope;

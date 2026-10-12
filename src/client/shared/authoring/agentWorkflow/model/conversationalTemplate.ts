@@ -6,7 +6,7 @@ import {
   type ControlEdge,
   type Expression,
   type ModelParameters
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 
 /**
  * The conversational authoring surface accepts one exact Agent shape:

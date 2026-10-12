@@ -1,3 +1,4 @@
+import { bindLoginDevice } from './login-devices.js';
 import { purgePersonalBusinessData, type PersonalSpaceDeletion } from './personal-space-purge.js';
 import type { Pool, PoolClient, QueryResultRow } from 'pg';
 import { readAuthenticatedAccount } from './account-authentication.js';
@@ -546,30 +547,50 @@ export class PgIdentityStore implements IdentityStore {
   }
 
   async createSession(input: CreateSessionInput): Promise<SessionRecord> {
-    const result = await this.pool.query<SessionRow>(
-      `INSERT INTO identity_sessions
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const owner = (
+        await client.query<{ account_id: string }>(
+          'SELECT a.id AS account_id FROM identity_accounts a JOIN identity_account_memberships m ON m.account_id=a.id WHERE m.user_id=$1 FOR UPDATE OF a',
+          [input.userId]
+        )
+      ).rows[0];
+      if (!owner) throw new Error('Login account missing');
+      const deviceId = await bindLoginDevice(client, owner.account_id, input);
+      const result = await client.query<SessionRow>(
+        `INSERT INTO identity_sessions
          (id, user_id, tenant_id, token_hash, remember_me, created_at, expires_at,
-          revoked_at, ip, user_agent)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9)
+          revoked_at, ip, user_agent, device_id)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, NULL, $8, $9, $10)
        RETURNING *`,
-      [
-        input.id,
-        input.userId,
-        input.tenantId,
-        input.tokenHash,
-        input.rememberMe,
-        new Date().toISOString(),
-        input.expiresAt,
-        input.ip,
-        input.userAgent
-      ]
-    );
-    return toSession(result.rows[0]!);
+        [
+          input.id,
+          input.userId,
+          input.tenantId,
+          input.tokenHash,
+          input.rememberMe,
+          new Date().toISOString(),
+          input.expiresAt,
+          input.ip,
+          input.userAgent,
+          deviceId
+        ]
+      );
+      await client.query('COMMIT');
+      return toSession(result.rows[0]!);
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async getSessionByTokenHash(tokenHash: string): Promise<SessionRecord | null> {
     const result = await this.pool.query<SessionRow>(
-      'SELECT * FROM identity_sessions WHERE token_hash = $1',
+      `SELECT s.* FROM identity_sessions s WHERE token_hash = $1
+       AND NOT EXISTS (SELECT 1 FROM identity_login_devices d WHERE d.id=s.device_id AND d.blocked_at IS NOT NULL)`,
       [tokenHash]
     );
     return result.rows[0] ? toSession(result.rows[0]) : null;

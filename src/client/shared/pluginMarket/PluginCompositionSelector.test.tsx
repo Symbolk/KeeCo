@@ -1,7 +1,7 @@
+import { readStyles } from '../test/readStyles';
 import { App as AntApp } from 'antd';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { ApiError } from '../api/errors';
 import type {
@@ -212,10 +212,7 @@ describe('PluginCompositionSelector', () => {
       screen.getByRole('button', { name: '检查并保存装配' }).getAttribute('tabindex')
     ).not.toBe('-1');
 
-    const css = readFileSync(
-      resolve(process.cwd(), 'shared/pluginMarket/pluginMarket.css'),
-      'utf8'
-    );
+    const css = readStyles(resolve(process.cwd(), 'shared/pluginMarket/pluginMarket.css'));
     expect(css).toContain('@media (max-width: 640px)');
     expect(css).toMatch(/plugin-composer__footer[\s\S]*flex-direction:\s*column/);
     expect(css).toContain('.plugin-slot:focus-visible');

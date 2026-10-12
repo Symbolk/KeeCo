@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { OfficePreviewProvider, useOfficePreview } from '@tlaic/shared/agent';
-import type { CollaborationRunView } from '@tlaic/shared/api';
+import { OfficePreviewProvider, useOfficePreview } from '@keeco/shared/agent';
+import type { CollaborationRunView } from '@keeco/shared/api';
 import { CollaborationRunInvocationTrace } from './CollaborationRunInvocationTrace';
 
 function PreviewOpenProbe() {

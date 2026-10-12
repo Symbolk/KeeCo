@@ -1,7 +1,7 @@
 import { ConfigProvider } from 'antd';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ProviderView } from '@tlaic/shared/api';
+import type { ProviderView } from '@keeco/shared/api';
 import { ModelListCheckModal } from './ProvidersPage';
 
 const provider: ProviderView = {

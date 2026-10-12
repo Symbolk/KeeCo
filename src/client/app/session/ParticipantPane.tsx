@@ -10,7 +10,7 @@
 import type { JSX } from 'react';
 
 import { useEffect, useState } from 'react';
-import { ApiError } from '@tlaic/shared/api';
+import { ApiError } from '@keeco/shared/api';
 import { listSessionMembers } from './sessionApi';
 import type { SessionDetail, SessionMemberView } from './types';
 

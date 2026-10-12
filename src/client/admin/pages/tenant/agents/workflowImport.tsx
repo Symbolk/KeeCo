@@ -14,19 +14,19 @@ import {
   Upload,
   type UploadFile,
   type UploadProps
-} from 'antd';
+} from '@keeco/components/basic';
 import { FileJson, UploadCloud } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { ImportWorkflowResult, WorkflowImportSource } from '@tlaic/shared/api';
-import type { WorkflowSpec } from '@tlaic/shared/agent-lifecycle';
-import { useImportWorkflow } from '@tlaic/shared/hooks';
+import type { ImportWorkflowResult, WorkflowImportSource } from '@keeco/shared/api';
+import type { WorkflowSpec } from '@keeco/shared/agent-lifecycle';
+import { useImportWorkflow } from '@keeco/shared/hooks';
 import { workflowEditorPath } from './agentRoutes';
 import {
   buildWorkflowKey,
   validAuthoringKey
-} from '@tlaic/shared/authoring/agentWorkflow/authoringIdentity';
-import { createInitialWorkflowSpec } from '@tlaic/shared/authoring/agentWorkflow/model/agentDraftFactory';
+} from '@keeco/shared/authoring/agentWorkflow/authoringIdentity';
+import { createInitialWorkflowSpec } from '@keeco/shared/authoring/agentWorkflow/model/agentDraftFactory';
 import './createAgentPage.css';
 
 const { Paragraph, Text } = Typography;

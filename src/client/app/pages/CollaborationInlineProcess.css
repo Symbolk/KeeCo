@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationInlineProcess.css';
 .collaboration-inline-process {
   display: grid;
   gap: 8px;
@@ -54,25 +55,9 @@
   width: 100%;
   max-height: 480px;
 }
-.collaboration-inline-think .is-streaming::after,
-.agent-home-agent-reply.is-streaming::after {
-  content: '';
-  display: inline-block;
-  width: 6px;
-  height: 1em;
-  margin-left: 3px;
-  background: currentColor;
-  animation: collaboration-stream-caret 1s steps(2) infinite;
-}
 @keyframes collaboration-stream-caret {
   50% {
     opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .collaboration-inline-think .is-streaming::after,
-  .agent-home-agent-reply.is-streaming::after {
-    animation: none;
   }
 }
 

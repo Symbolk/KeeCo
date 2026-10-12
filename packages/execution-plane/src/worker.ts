@@ -1,3 +1,5 @@
+import { createGenuiPlugin, PgGenuiStore, type GenuiSurfacePort } from '@keeco/genui';
+import { GenuiSurfaces, createGenuiActionHandlers } from '@keeco/genui';
 import { readResourceIdentity } from '@keeco/identity';
 import { retainBuiltinOptimizationCode } from './optimization-code.js';
 import { OptimizationRegistry, createOptimizationRegistryPlugin } from '@keeco/optimization-runtime';
@@ -223,19 +225,7 @@ import {
   type WorkflowRunHost,
   type WorkflowSubtaskPort
 } from './harness/index.js';
-import {
-  PgSessionAdmission,
-  PgSessionStore,
-  PgSessionResourceStore,
-  SessionService,
-  SessionDelegation,
-  SessionResources,
-  SessionSurfaces,
-  SessionTitles,
-  firstInputTextOf,
-  createSessionSurfaceHandlers,
-  createSessionCallProvenance
-} from '@keeco/session';
+import { PgSessionAdmission, PgSessionStore, PgSessionResourceStore, SessionService, SessionDelegation, SessionResources, SessionTitles, firstInputTextOf, createSessionCallProvenance } from '@keeco/session';
 import { PgSessionResourceAuthority } from './session-resource-authority.js';
 import { createAgentRunSessionExecutionPort } from './session-run-port.js';
 import { createSessionAutoCompaction } from './session-auto-compaction.js';
@@ -1253,7 +1243,11 @@ async function composeExecutionWorkerWithPool(
     .isolate('nativeAgentTools')
     .isolate('agentRuns')
     .isolate('agentDriver')
-    .isolate('websearch');
+    .isolate('websearch')
+    .isolate('genui');
+  const genuiFiber = contextScope.plugin(createGenuiPlugin());
+  await genuiFiber;
+  contextScope.effect(() => () => genuiFiber.dispose());
   const contextConfig = agentContextConfigSchema.parse(config.runtime.context);
   const consumeAgentContext = options.providedCapabilities?.agentContext;
   let contextFiber: Fiber | null = null;
@@ -1795,11 +1789,12 @@ async function composeExecutionWorkerWithPool(
     sessions: nativeSessions,
     execution: nativeSessionExecution
   });
-  const nativeSurfaces = new SessionSurfaces({
+  contextScope.genui.interactions.bind({ questions: nativeDelegations });
+  const nativeSurfaces = contextScope.genui.bindSession({
     store: nativeSessionStore,
-    surfaces: new PgSessionResourceStore(pool),
+    surfaces: new PgGenuiStore(pool),
     provenance: createSessionCallProvenance(pool),
-    handlers: createSessionSurfaceHandlers({
+    handlers: createGenuiActionHandlers({
       sessions: nativeSessions,
       questions: nativeDelegations,
       workspaceId: scope.workspaceId
@@ -1874,7 +1869,7 @@ async function composeExecutionWorkerWithPool(
       : {}),
     delegations: nativeDelegations,
     resources: nativeSessionResources,
-    surfaces: nativeSurfaces,
+    genui: contextScope.genui,
     titles: new SessionTitles({
       store: nativeSessionStore,
       firstInputText: firstInputTextOf(nativeSessionAdmission)

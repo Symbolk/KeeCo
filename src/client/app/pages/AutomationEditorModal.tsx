@@ -8,12 +8,12 @@ import {
   Switch,
   TimePicker,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Bot, ShieldCheck, Sparkles } from 'lucide-react';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { useAgentCatalog, useSelfModels } from '@tlaic/shared/hooks';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
+import { useAgentCatalog, useSelfModels } from '@keeco/shared/hooks';
+import { useResponsiveModalWidth } from '@keeco/components/basic';
 import {
   defaultAutomationFrequency,
   currentTimezone,
@@ -266,7 +266,9 @@ export function AutomationEditorModal({
               <Select
                 value={permission}
                 options={[
-                  ...(task?.permission === '限定来源研究' ? [{ value: '限定来源研究', label: '仅已确认来源与站内报告' }] : []),
+                  ...(task?.permission === '限定来源研究'
+                    ? [{ value: '限定来源研究', label: '仅已确认来源与站内报告' }]
+                    : []),
                   { value: '请求批准', label: '执行前请求批准' },
                   { value: '帮我批准', label: '按默认规则批准' },
                   { value: '完全访问', label: '完全访问权限' }

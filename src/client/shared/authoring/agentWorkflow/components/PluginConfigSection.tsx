@@ -1,17 +1,18 @@
-import { ConnectorConfigRow } from './ConnectorConfigRow';
-import { App, Button, Drawer, Empty, Grid, Input, Space, Tag, Typography } from 'antd';
-import { Code2, Compass, GitBranch, Puzzle, Sparkles, X } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type {
   AgentSpec,
-  PluginBinding,
-  DependencyRequirement
-} from '@tlaic/shared/agent-lifecycle';
-import { agentLifecycleApi, type AgentPluginView, type TenantSkillView } from '@tlaic/shared/api';
-import { useBindAgentWorkflow, useUnbindAgentWorkflow, useWorkflows } from '@tlaic/shared/hooks';
-import { applyConversationalPluginBindings } from '../model/conversationalTemplate';
-import { WorkflowPickerDrawer } from './WorkflowPickerDrawer';
+  DependencyRequirement,
+  PluginBinding
+} from '@keeco/shared/agent-lifecycle';
+import { agentLifecycleApi, type AgentPluginView, type TenantSkillView } from '@keeco/shared/api';
+import { useBindAgentWorkflow, useUnbindAgentWorkflow, useWorkflows } from '@keeco/shared/hooks';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { App, Button, Drawer, Empty, Grid, Space, Tag, Typography } from '@keeco/components/basic';
+import { Code2, Compass, GitBranch, Puzzle, Sparkles, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { PluginCompositionSelector, PluginIdentity, PluginStatus } from '../../../pluginMarket';
+import { applyConversationalPluginBindings } from '../model/conversationalTemplate';
+import { ConnectorConfigRow } from './ConnectorConfigRow';
+import { WorkflowPickerDrawer } from './WorkflowPickerDrawer';
 
 const { Text } = Typography;
 
@@ -790,11 +791,11 @@ export function PluginConfigSection({
         size={screens.lg ? '50vw' : '100vw'}
         destroyOnHidden
       >
-        <Input.Search
+        <UnifiedSearchInput
           aria-label="搜索可绑定能力"
           placeholder="搜索名称或说明"
           value={search}
-          onChange={(event) => setSearch(event.target.value)}
+          onChange={(value) => setSearch(value)}
           allowClear
           className="agent-resource-search"
         />

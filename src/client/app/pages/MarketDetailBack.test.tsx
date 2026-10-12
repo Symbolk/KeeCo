@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, useLocation } from 'react-router-dom';
-import { DesktopWindowProvider } from '../../shared/workspace/DesktopWindowContext';
+import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
 import { MarketDetailBack } from './MarketDetailBack';
 function Location() {
   const location = useLocation();

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ProtocolRouteGraphView } from '@tlaic/shared/ui';
+import { ProtocolRouteGraphView } from '@keeco/components/advanced/ProtocolRouteGraphView';
 import { buildModelDocumentationPresentation } from './modelDocumentationPresentation';
 
 export function ModelDetails({ state }) {

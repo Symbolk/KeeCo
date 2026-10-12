@@ -1,7 +1,7 @@
 import { App } from 'antd';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import type { SandboxRuntimePackageImageInspection } from '@tlaic/shared/api';
+import type { SandboxRuntimePackageImageInspection } from '@keeco/shared/api';
 import { OciImageSelectionStep } from './OciImageSelectionStep';
 
 const digest = `sha256:${'a'.repeat(64)}`;
@@ -126,7 +126,9 @@ describe('OciImageSelectionStep', () => {
     renderStep();
     fireEvent.click(screen.getByRole('radio', { name: '私网镜像' }));
     expect(screen.getByPlaceholderText('镜像仓库用户名').getAttribute('autocomplete')).toBe('off');
-    expect(screen.getByPlaceholderText('密码或 Token').getAttribute('autocomplete')).toBe('new-password');
+    expect(screen.getByPlaceholderText('密码或 Token').getAttribute('autocomplete')).toBe(
+      'new-password'
+    );
     expect(screen.getByText('需要用户名与访问令牌')).toBeTruthy();
     fireEvent.click(screen.getByRole('radio', { name: 'Docker 压缩包' }));
     expect(screen.queryByPlaceholderText('密码或 Token')).toBeNull();

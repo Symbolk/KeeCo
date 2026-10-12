@@ -1,43 +1,17 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/tenant/TeamsPage.css';
+
 /*
  * Teams workspace: fill the shell content viewport; left tree and right
  * members each own an independent overflow scrollport.
  */
 
 /* Lock ProLayout content scrollport when this page is mounted. */
-.admin-pro-layout-root .ant-layout-content.ant-pro-layout-content:has(.tenant-teams-page) {
-  display: flex !important;
-  flex-direction: column;
-  overflow: hidden !important;
-}
 
 .admin-pro-layout-content:has(.tenant-teams-page) {
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
   box-sizing: border-box;
-  min-height: 0;
-  height: 100%;
-  max-height: 100%;
-  overflow: hidden;
-}
-
-.tenant-teams-page.admin-page-container.ant-pro-page-container {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-  height: 100%;
-  max-height: 100%;
-  overflow: hidden;
-}
-
-.tenant-teams-page .ant-pro-grid-content,
-.tenant-teams-page .ant-pro-grid-content > .ant-pro-grid-content-children,
-.tenant-teams-page .ant-pro-page-container-children-container,
-.tenant-teams-page .ant-pro-page-container-children-content {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
   min-height: 0;
   height: 100%;
   max-height: 100%;
@@ -120,31 +94,6 @@
   background: transparent;
 }
 
-.tenant-teams-org-tree .ant-tree-treenode {
-  padding: 2px 0;
-  align-items: center;
-}
-
-.tenant-teams-org-tree .ant-tree-node-content-wrapper {
-  min-width: 0;
-  padding-block: 6px;
-  padding-inline: 8px;
-  border-radius: 6px;
-  line-height: 1.45;
-}
-
-.tenant-teams-org-tree .ant-tree-iconEle {
-  width: 20px;
-  height: 20px;
-  line-height: 20px;
-  font-size: 15px;
-}
-
-.tenant-teams-org-tree .ant-tree-switcher {
-  width: 22px;
-  line-height: 32px;
-}
-
 .tenant-teams-tree-node-title {
   display: inline-flex;
   align-items: center;
@@ -179,14 +128,6 @@
   height: 100%;
   max-height: 100%;
   overflow: hidden;
-}
-
-.tenant-teams-query-filter.ant-pro-query-filter {
-  flex: 0 0 auto;
-  margin-bottom: 0;
-  padding: 0;
-  background: transparent;
-  border: 0;
 }
 
 .tenant-teams-detail-scroll {
@@ -265,10 +206,6 @@
   font-size: 18px;
 }
 
-.tenant-teams-context-desc .ant-descriptions-item-label {
-  white-space: nowrap;
-}
-
 .tenant-teams-context-actions {
   padding-top: 4px;
   border-top: 1px solid var(--admin-color-border);
@@ -296,21 +233,7 @@
   display: inline-flex;
 }
 
-.tenant-teams-action-divider.ant-divider-vertical {
-  top: 0;
-  height: 1.4em;
-  margin-inline: 2px;
-}
-
 /* --- Member table --- */
-
-.tenant-teams-member-table .ant-table-thead > tr > th {
-  white-space: nowrap;
-}
-
-.tenant-teams-member-table .ant-table-cell {
-  vertical-align: middle;
-}
 
 /* --- Help popover --- */
 
@@ -342,20 +265,6 @@
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--admin-color-primary, #7c3aed) 16%, transparent);
 }
 
-.tenant-team-help-popover-root .ant-popover-inner {
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid color-mix(in srgb, var(--admin-color-border, #dfe8f6) 88%, #c7d7ef);
-  border-radius: 12px;
-  box-shadow:
-    0 8px 24px rgba(23, 48, 96, 0.08),
-    0 2px 8px rgba(23, 48, 96, 0.04);
-}
-
-.tenant-team-help-popover-root .ant-popover-inner-content {
-  padding: 0;
-}
-
 .tenant-team-help-popover {
   width: min(380px, calc(100vw - 32px));
   padding: 12px 16px;
@@ -384,7 +293,11 @@
   left: 0;
   width: 5px;
   height: 5px;
-  background: color-mix(in srgb, var(--admin-color-primary, #7c3aed) 72%, var(--tlaic-color-text-tertiary, #94a3b8));
+  background: color-mix(
+    in srgb,
+    var(--admin-color-primary, #7c3aed) 72%,
+    var(--tlaic-color-text-tertiary, #94a3b8)
+  );
   border-radius: 999px;
 }
 
@@ -417,14 +330,6 @@
   align-items: center;
   gap: 4px;
   min-width: 0;
-}
-
-.tenant-team-quota-tag.ant-tag {
-  margin-inline-end: 0;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /* --- Member cells --- */
@@ -498,15 +403,6 @@
 
 /* --- Drawers --- */
 
-.tenant-team-detail-drawer .ant-drawer-body {
-  padding: 16px;
-  background: var(--admin-color-bg-fill);
-}
-
-.tenant-team-detail-drawer-root .ant-drawer-content-wrapper {
-  max-width: calc(100vw - 32px);
-}
-
 .tenant-team-detail-drawer-title {
   min-width: 0;
 }
@@ -517,45 +413,10 @@
   min-width: 0;
 }
 
-.tenant-team-detail-panel .panel.ant-card {
-  width: 100%;
-  min-width: 0;
-  box-shadow: none;
-  border: 0;
-  border-radius: 0;
-}
-
-.tenant-team-detail-panel > .ant-space,
-.tenant-team-detail-panel > .usage-quota-page {
-  width: 100%;
-  min-width: 0;
-}
-
-.tenant-team-detail-panel > .ant-space > .ant-space-item,
-.tenant-team-detail-panel > .usage-quota-page > .ant-space-item {
-  width: 100%;
-  min-width: 0;
-}
-
-.tenant-team-detail-panel .ant-alert-content {
-  min-width: 0;
-}
-
-.tenant-team-detail-panel .ant-alert-message,
-.tenant-team-detail-panel .ant-alert-description {
-  overflow-wrap: anywhere;
-  white-space: normal;
-}
-
 /* --- Dark mode --- */
 
 .theme-dark .tenant-team-help-trigger {
   background: transparent;
-}
-
-.theme-dark .tenant-team-help-popover-root .ant-popover-inner {
-  background: var(--admin-color-bg-container);
-  border-color: var(--admin-color-border);
 }
 
 /* --- Responsive: stack panes, unlock shell scroll --- */
@@ -567,26 +428,8 @@
     border-bottom: 1px solid var(--admin-color-border);
   }
 
-  .admin-pro-layout-root .ant-layout-content.ant-pro-layout-content:has(.tenant-teams-page) {
-    display: block !important;
-    overflow: auto !important;
-  }
-
   .admin-pro-layout-content:has(.tenant-teams-page) {
     display: block;
-    height: auto;
-    max-height: none;
-    overflow: visible;
-  }
-
-  .tenant-teams-page.admin-page-container.ant-pro-page-container,
-  .tenant-teams-page .ant-pro-grid-content,
-  .tenant-teams-page .ant-pro-grid-content > .ant-pro-grid-content-children,
-  .tenant-teams-page .ant-pro-page-container-children-container,
-  .tenant-teams-page .ant-pro-page-container-children-content,
-  .tenant-teams-workspace,
-  .tenant-teams-layout,
-  .tenant-teams-detail {
     height: auto;
     max-height: none;
     overflow: visible;
@@ -612,18 +455,7 @@
   }
 }
 
-@media (max-width: 720px) {
-  .tenant-team-detail-drawer-root .ant-drawer-content-wrapper {
-    max-width: 100vw;
-  }
-}
-
 /* Excel 导入拖拽区：图标与文案整体居中（与创建 Agent 页上传区一致）。 */
-.org-excel-upload .ant-upload-drag-container {
-  display: grid;
-  justify-items: center;
-  gap: 6px;
-}
 
 .org-excel-upload p {
   margin: 0;

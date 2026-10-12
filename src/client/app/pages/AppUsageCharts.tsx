@@ -1,4 +1,4 @@
-import { Alert, Button, Empty, Spin, Typography } from 'antd';
+import { Alert, Button, Empty, Spin, Typography } from '@keeco/components/basic';
 import { BarChart, LineChart } from 'echarts/charts';
 import {
   AriaComponent,
@@ -9,8 +9,8 @@ import {
 import { init, use, type EChartsCoreOption, type EChartsType } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useMemo, useRef } from 'react';
-import { type CostByCurrency, type UsageBreakdown, type UsageTrendPoint } from '@tlaic/shared/api';
-import { CACHE_TOKEN_SERIES, resolveCacheTokenBuckets } from '@tlaic/shared/domain';
+import { type CostByCurrency, type UsageBreakdown, type UsageTrendPoint } from '@keeco/shared/api';
+import { CACHE_TOKEN_SERIES, resolveCacheTokenBuckets } from '@keeco/shared/domain';
 
 const { Text } = Typography;
 

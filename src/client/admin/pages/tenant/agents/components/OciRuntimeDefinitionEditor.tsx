@@ -1,5 +1,14 @@
 import Ajv, { type ErrorObject } from 'ajv';
-import { Alert, Button, Input, InputNumber, Select, Space, Switch, Typography } from 'antd';
+import {
+  Alert,
+  Button,
+  Input,
+  InputNumber,
+  Select,
+  Space,
+  Switch,
+  Typography
+} from '@keeco/components/basic';
 import { Code2, Plus, Save, Trash2 } from 'lucide-react';
 import {
   Fragment,
@@ -15,8 +24,8 @@ import type {
   SandboxPackageManifest,
   SandboxRuntimePackageDraft,
   SandboxRuntimePackageImageInspection
-} from '@tlaic/shared/api';
-import { placeholderFor } from '@tlaic/shared/authoring/agentWorkflow/model/ociConfigInjection';
+} from '@keeco/shared/api';
+import { placeholderFor } from '@keeco/shared/authoring/agentWorkflow/model/ociConfigInjection';
 import { OciVariableInsertButton } from './OciVariableInsertButton';
 import {
   applyRuntimeDefinition,
@@ -26,13 +35,13 @@ import {
   type RuntimeDefinitionValues,
   type RuntimeEnvironmentEntry,
   type RuntimeOperatorConfigEntry
-} from '@tlaic/shared/authoring/agentWorkflow/model/runtimeDefinition';
+} from '@keeco/shared/authoring/agentWorkflow/model/runtimeDefinition';
 import {
   type OciDeploymentConfiguration,
   type OciDeploymentTarget,
   type OciSandboxProvider
-} from '@tlaic/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
-import { RUNTIME_RESOURCE_PROFILES } from '@tlaic/shared/authoring/agentWorkflow/model/runtimeRequirementProfiles';
+} from '@keeco/shared/authoring/agentWorkflow/model/ociStudioConfiguration';
+import { RUNTIME_RESOURCE_PROFILES } from '@keeco/shared/authoring/agentWorkflow/model/runtimeRequirementProfiles';
 import { OciStudioStepLayout } from './OciStudioStepLayout';
 
 const DEFAULT_DEPLOYMENT: OciDeploymentConfiguration = {

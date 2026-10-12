@@ -1,0 +1,25 @@
+/* Component-owned appearance for the app/pages/CodingAgentPage.css host. Page CSS contains layout only. */
+
+.coding-agent-docs-card .ant-card-body {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.coding-agent-page .maas-action-button.ant-btn-sm {
+  min-height: 28px;
+  padding-inline: 10px;
+  font-size: 12px;
+}
+
+.coding-agent-key-secret .ant-alert {
+  border-color: var(--coding-agent-success-border);
+}
+
+.coding-agent-key-secret .ant-alert-description > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}

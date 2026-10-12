@@ -1,7 +1,7 @@
-import { Typography } from 'antd';
+import { Typography } from '@keeco/components/basic';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useGatewayRequestTrace } from '@tlaic/shared/hooks';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import { useGatewayRequestTrace } from '@keeco/shared/hooks';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { DataProDetail } from '../../components/DataProDetail';
 import { TraceDetail } from './GatewayRequestTracesPage';
 import { gatewayRequestTracesPath, spanDetailPath } from './gatewayRequestNavigation';

@@ -1,6 +1,6 @@
 import { ArrowUpRight, Clock3, FileText } from 'lucide-react';
 import { useLayoutEffect, useRef, useState } from 'react';
-import type { CollaborationRunStatus } from '@tlaic/shared/api';
+import type { CollaborationRunStatus } from '@keeco/shared/api';
 import {
   HOME_CONTINUATION_UNMEASURED_CAPACITY,
   measureHomeContinuationCapacity

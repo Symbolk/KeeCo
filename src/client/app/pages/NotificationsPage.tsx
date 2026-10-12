@@ -1,12 +1,12 @@
-import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
-import { Button, Spin } from 'antd';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
+import { Button, Spin } from '@keeco/components/basic';
 import { Bell } from 'lucide-react';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { AppNotificationView } from '@tlaic/shared/api';
-import { useAppNotifications, useMarkAppNotificationRead } from '@tlaic/shared/hooks';
-import { SettingsSectionPanel } from '@tlaic/shared/ui';
+import type { AppNotificationView } from '@keeco/shared/api';
+import { useAppNotifications, useMarkAppNotificationRead } from '@keeco/shared/hooks';
+import { SettingsSectionPanel } from '@keeco/components/advanced';
 import { useSignedIn } from '../guestAccess';
 import './NotificationsPage.css';
 

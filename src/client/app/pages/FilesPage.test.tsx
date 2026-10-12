@@ -23,13 +23,13 @@ vi.mock('../../shared/agent/OfficePreview', () => ({
 }));
 
 const request = vi.hoisted(() => vi.fn());
-vi.mock('@tlaic/shared/api', () => ({ apiQuery: request }));
+vi.mock('@keeco/shared/api', () => ({ apiQuery: request }));
 vi.mock('../guestAccess', () => ({ useSignedIn: () => true, GuestAccessEmpty: () => null }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ status: 'authenticated' }),
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useKnowledgeBases: () => ({
     data: [{ id: 'team-base', name: '团队资料库', itemCount: 2 }],
     isLoading: false,

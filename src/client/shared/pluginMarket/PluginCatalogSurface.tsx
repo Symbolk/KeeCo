@@ -1,3 +1,5 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
 import {
   Alert,
   Button,
@@ -5,42 +7,38 @@ import {
   Descriptions,
   Drawer,
   Empty,
-  Input,
   Skeleton,
   Space,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import {
   ArrowRight,
   CheckCircle2,
   CircleHelp,
   LayoutGrid,
   List,
-  Search,
   TriangleAlert,
   XCircle
 } from 'lucide-react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
   pluginMarketApi,
   pluginMarketFailure,
+  type ExactOfferRef,
+  type PluginAssemblyClass,
   type PluginAvailability,
   type PluginCatalogFilters,
+  type PluginCatalogItem,
   type PluginCatalogPage,
   type PluginOfferContract,
-  type PluginAssemblyClass,
-  type PluginCatalogItem,
   type PluginOfferRevision,
-  type PluginOfferSource,
-  type ExactOfferRef
+  type PluginOfferSource
 } from '../api';
 import { queryKeys } from '../hooks';
-import { CatalogItem } from '../ui/CatalogItem';
-import { useEditableInputValue } from '../ui/useEditableInputValue';
-import { PluginStatus, pluginCategoryName } from './PluginVisual';
+import { CatalogItem } from '@keeco/components/advanced/CatalogItem';
 import { PluginContractFilter, pluginContractSearchText } from './PluginContractFilter';
+import { PluginStatus, pluginCategoryName } from './PluginVisual';
 import './pluginCatalogSurface.css';
 
 const { Paragraph, Text } = Typography;
@@ -173,7 +171,6 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
   }, [catalogQuery.data?.items, selectedCategory]);
   const searchParam =
     params.get(searchKey) ?? params.get(searchKey === 'keyword' ? 'q' : 'keyword') ?? '';
-  const searchField = useEditableInputValue(searchParam, (next) => updateFilter(searchKey, next));
 
   return (
     <section
@@ -181,16 +178,14 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
       aria-label={isLibrary ? '插件目录' : '插件治理目录'}
     >
       <div className="plugin-catalog-toolbar">
-        <Input
+        <UnifiedSearchInput
           className="plugin-catalog-search"
           allowClear
-          prefix={<Search size={18} strokeWidth={1.75} />}
-          value={searchField.value}
+
+          value={searchParam}
           placeholder="搜索名称、用途、提供方或合同"
           aria-label="搜索插件"
-          onChange={searchField.onChange}
-          onCompositionStart={searchField.onCompositionStart}
-          onCompositionEnd={searchField.onCompositionEnd}
+          onChange={(value) => updateFilter(searchKey, value)}
         />
         <div className="plugin-catalog-layout tm-option-switch" role="group" aria-label="插件布局">
           <button

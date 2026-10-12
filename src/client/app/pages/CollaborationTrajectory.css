@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationTrajectory.css';
+
 .collaboration-trajectory {
   width: min(100%, 900px);
   margin: 0 auto;
@@ -38,20 +40,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.collaboration-trajectory__resources button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
-  border: 1px solid var(--coll-border);
-  border-radius: 999px;
-  color: var(--coll-text);
-  background: transparent;
-  cursor: pointer;
-}
-.collaboration-trajectory__resources button:hover {
-  border-color: var(--coll-accent);
 }
 .collaboration-trajectory__turn {
   margin-top: 24px;

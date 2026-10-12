@@ -1,0 +1,207 @@
+/* Component-owned appearance for the shared/agent/OfficeSuite.css host. Page CSS contains layout only. */
+
+.office-suite-toolbar button:not(.ant-btn) {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+.office-suite-toolbar button:not(.ant-btn):hover:not(:disabled) {
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f5f1fe);
+}
+.office-suite-toolbar button:not(.ant-btn):disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.office-zoom-control .ant-select {
+  min-width: 110px;
+}
+.office-word-editor > .office-ribbon-tabs button:not(.ant-btn) {
+  padding-inline: 9px;
+}
+.office-word-reference-toolbar button:not(.ant-btn),
+.office-sheet-reference-toolbar button:not(.ant-btn) {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--app-border-soft, #e2e8f0);
+  border-radius: 5px;
+  color: var(--app-primary, #7c3aed);
+  background: transparent;
+  cursor: pointer;
+}
+.office-word-reference-toolbar button:not(.ant-btn):disabled,
+.office-sheet-reference-toolbar button:not(.ant-btn):disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.office-word-reference-toolbar button:not(.ant-btn):focus-visible,
+.office-sheet-reference-toolbar button:not(.ant-btn):focus-visible {
+  outline: 2px solid var(--app-primary, #7c3aed);
+  outline-offset: 2px;
+}
+.office-word-outline button:not(.ant-btn) {
+  padding: 5px 9px;
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.office-word-find input:not([class*='ant-']),
+.office-word-find button:not(.ant-btn) {
+  border: 1px solid var(--app-border-soft, #e3e7ed);
+  border-radius: 4px;
+  background: var(--app-surface, #fff);
+  color: inherit;
+  font: inherit;
+  padding: 5px 7px;
+}
+.office-word-find button:not(.ant-btn) {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+}
+.office-sheet-data-tools > label input:not([class*='ant-']) {
+  width: 100px;
+}
+.office-sheet-dimensions input:not([class*='ant-']) {
+  width: 80px;
+}
+.office-grid-table td[data-in-range='true'] input:not([class*='ant-']) {
+  background: transparent;
+}
+.office-grid-table td textarea:not(.ant-input) {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 32px;
+  resize: vertical;
+  border: 0;
+  padding: 5px 7px;
+  font: inherit;
+  background: transparent;
+}
+.office-speaker-notes textarea:not(.ant-input) {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  max-height: 140px;
+  margin-top: 5px;
+  padding: 7px;
+  border: 1px solid var(--app-border-soft, #e3e7ed);
+  border-radius: 5px;
+  color: inherit;
+  background: var(--app-surface, #fff);
+  font: inherit;
+  line-height: 1.6;
+}
+.office-ppt-table-edit input:not([class*='ant-']) {
+  min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  border: 1px solid var(--app-border-soft, #e3e7ed);
+  border-radius: 3px;
+  padding: 4px;
+}
+.office-slide-show button:not(.ant-btn) {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  padding: 7px;
+  border-radius: 5px;
+  border: 1px solid #4b5563;
+  background: #202936;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.office-slide-show button:not(.ant-btn):disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+.office-ribbon-tabs button:not(.ant-btn) {
+  border: 0;
+  border-bottom: 2px solid transparent;
+  padding: 8px 12px 6px;
+  background: transparent;
+  color: var(--app-text-secondary, #687181);
+  font: inherit;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.office-ribbon-tabs button:not(.ant-btn)[aria-selected='true'] {
+  color: var(--app-text, #202530);
+  border-bottom-color: var(--app-primary, #6250c9);
+  font-weight: 600;
+}
+.office-grid-editor .office-ribbon-tabs button:not(.ant-btn)[aria-selected='true'] {
+  color: #167d57;
+  border-bottom-color: #167d57;
+}
+.office-word-outline button:not(.ant-btn) {
+  border: 0;
+  text-align: left;
+  background: transparent;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.office-word-outline button:not(.ant-btn)[aria-current],
+.office-word-outline button:not(.ant-btn):hover {
+  background: var(--app-surface-hover, #eef1f7);
+}
+.office-word-find input:not([class*='ant-']) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.office-grid-editor .office-sheet-tabs button:not(.ant-btn) {
+  flex-shrink: 0;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.office-grid-editor .office-sheet-tabs button:not(.ant-btn)[aria-selected='true'] {
+  color: #167d57;
+  border-bottom-color: #167d57;
+  background: var(--app-surface, #fff);
+}
+.office-grid-table td input:not([class*='ant-']),
+.office-grid-table td textarea:not(.ant-input) {
+  width: 100%;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 22.4px;
+  padding: 2px 4px;
+}
+.office-suite-toolbar button:not(.ant-btn)[aria-pressed='true'] {
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f5f1fe);
+}
+.office-ppt-commandbar > .office-ribbon-tabs button:not(.ant-btn) {
+  padding-inline: 8px;
+}
+.office-slide-filmstrip > .office-ribbon-tabs button:not(.ant-btn) {
+  padding-inline: 8px;
+}
+
+.office-suite-toolbar .ant-btn[aria-pressed='true']:not(:disabled),
+.office-grid-editor .office-sheet-tabs .ant-btn[aria-selected='true']:not(:disabled),
+.office-word-outline .ant-btn[aria-current]:not(:disabled) {
+  color: var(--app-primary, #7c3aed);
+  background: var(--app-primary-soft, #f5f1fe);
+}
+.office-grid-editor .office-sheet-tabs .ant-btn {
+  flex-shrink: 0;
+}

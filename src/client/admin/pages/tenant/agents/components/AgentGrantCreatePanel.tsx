@@ -1,7 +1,7 @@
-import { Alert, App, Button, Form, Select, Space } from 'antd';
+import { Alert, App, Button, Form, Select, Space } from '@keeco/components/basic';
 import { useState } from 'react';
-import type { Agent, AgentVisibilityScope } from '@tlaic/shared/api';
-import { useAgentReleaseCatalog, useCreateAgentGrant, useUsers } from '@tlaic/shared/hooks';
+import type { Agent, AgentVisibilityScope } from '@keeco/shared/api';
+import { useAgentReleaseCatalog, useCreateAgentGrant, useUsers } from '@keeco/shared/hooks';
 import { VISIBILITY_SCOPE_OPTIONS } from './sandboxManifestConstants';
 
 interface GrantValues {

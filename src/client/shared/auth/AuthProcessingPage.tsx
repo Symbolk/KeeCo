@@ -1,9 +1,9 @@
-import { Button, Result } from 'antd';
+import { Button, Result } from '@keeco/components/basic';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { authApi, localizedApiErrorMessage, type LoginCandidate } from '../api';
-import { BrandLoading } from '../ui/BrandLoading';
+import { BrandLoading } from '@keeco/components/basic/BrandLoading';
 import { useAuth } from './useCurrentUser';
 import {
   clearOAuthCallbackQuery,

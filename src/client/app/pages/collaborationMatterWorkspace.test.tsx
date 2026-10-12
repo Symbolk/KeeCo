@@ -16,12 +16,12 @@ const mocks = vi.hoisted(() => ({
   goalBindings: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/api', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/api')>();
+vi.mock('@keeco/shared/api', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/api')>();
   return { ...actual, mattersApi: { ...actual.mattersApi, memory: mocks.readMemory } };
 });
 
-vi.mock('@tlaic/shared/hooks', () => ({
+vi.mock('@keeco/shared/hooks', () => ({
   useCollaborationMatterContext: mocks.context,
   useMatters: mocks.matters,
   useCaptureMatter: () => ({ isPending: false, mutateAsync: mocks.capture }),

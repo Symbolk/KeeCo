@@ -1,4 +1,4 @@
-import { Dropdown } from 'antd';
+import { Dropdown } from '@keeco/components/basic';
 import { Check, ListFilter } from 'lucide-react';
 import type { CollaborationHistoryGroupMode } from './collaborationHistoryGroups';
 

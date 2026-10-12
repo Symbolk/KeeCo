@@ -1,0 +1,238 @@
+/* Component-owned appearance for the app/pages/MarketPage.css host. Page CSS contains layout only. */
+.market-page.ant-pro-page-container,
+.market-workspace,
+.market-filter,
+.market-section,
+.market-agent-grid,
+.market-agent-card,
+.market-create-card {
+  min-width: 0;
+  max-width: 100%;
+}
+.market-page.ant-pro-page-container {
+  display: block;
+}
+
+.market-tabs .ant-tabs-nav {
+  margin-bottom: 20px;
+}
+
+.market-tabs .ant-tabs-tab {
+  font-weight: 600;
+}
+
+.market-page .market-agent-grid.ant-row {
+  width: 100%;
+  max-width: 100%;
+}
+
+.market-page .market-agent-grid.ant-row > .ant-col {
+  max-width: 100%;
+}
+@media (max-width: 575px) {
+  .market-page .market-agent-grid.ant-row {
+    margin-inline: 0 !important;
+  }
+
+  .market-page .market-agent-grid.ant-row > .ant-col {
+    padding-inline: 0 !important;
+  }
+}
+
+.market-section-title.ant-typography {
+  margin: 0 !important;
+  color: var(--app-heading, #0f172a);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.market-page .market-search.ant-input-affix-wrapper {
+  flex: 0 1 28%;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.market-page .market-search .ant-input-prefix {
+  margin-inline-end: 8px;
+}
+
+.market-agent-card-skeleton .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 220px;
+}
+
+.market-agent-card .ant-card-body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: transparent;
+}
+
+.market-agent-badge.ant-tag {
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 0 6px;
+  font-size: 12px;
+  line-height: 20px;
+  border-radius: 4px;
+}
+
+.market-agent-badge-official.ant-tag {
+  color: #531dab;
+  background: #f9f0ff;
+}
+
+.market-agent-badge-self.ant-tag {
+  color: var(--app-primary, #1677ff);
+  background: var(--app-primary-soft, #e6f1ff);
+}
+
+.market-agent-badge-mine.ant-tag {
+  color: #d46b08;
+  background: #fff7e6;
+}
+
+.market-plugin-tag.ant-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 124px;
+  margin: 0;
+  padding: 0 9px;
+  color: var(--app-primary, #1677ff);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 22px;
+  background: color-mix(in srgb, var(--app-primary, #1677ff) 6%, var(--app-surface, #fff));
+  border: 1px solid color-mix(in srgb, var(--app-primary, #1677ff) 18%, transparent);
+  border-radius: 999px;
+}
+
+.market-plugin-tag-more.ant-tag {
+  flex: 0 0 auto;
+  color: var(--app-muted, #64748b);
+  background: var(--app-surface-soft, #f8fafc);
+  border-color: var(--app-border, #e2e8f0);
+}
+
+.market-edit-button.ant-btn {
+  min-width: 5.5rem;
+  height: 32px;
+  padding-inline: 12px;
+  border-radius: 8px;
+  color: var(--app-heading, #0f172a);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.market-edit-button.ant-btn:hover {
+  color: var(--app-heading, #0f172a);
+  background: var(--app-surface-soft, #f8fafc);
+  border-color: transparent;
+}
+
+@media (max-width: 767px) {
+  .market-page .market-search.ant-input-affix-wrapper {
+    flex: 1 1 100%;
+  }
+}
+.market-page .market-agent-grid.ant-row[data-layout='list'] {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  margin-inline: 0 !important;
+}
+.market-page .market-agent-grid.ant-row[data-layout='list'] > .ant-col {
+  flex: 0 0 auto;
+  width: 100%;
+  max-width: 100%;
+  padding-inline: 0 !important;
+}
+@media (min-width: 768px) {
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .market-page.ant-pro-page-container
+    .ant-pro-page-container-children-container:has(> .market-header) {
+    display: grid;
+    grid-template-columns: 216px minmax(0, 1fr);
+    align-items: start;
+    min-height: 100%;
+    padding: 0;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .market-page
+    .market-tabs
+    .ant-tabs-nav {
+    margin: 0;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .market-page
+    .market-tabs
+    .ant-tabs-nav::before,
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .market-page
+    .market-tabs
+    .ant-tabs-ink-bar {
+    display: none;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .market-page
+    .market-tabs
+    .ant-tabs-nav-wrap,
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .market-page
+    .market-tabs
+    .ant-tabs-nav-list {
+    width: 100%;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .market-page
+    .market-tabs
+    .ant-tabs-nav-list {
+    display: flex;
+    flex-direction: column;
+    transform: none !important;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .market-page
+    .market-tabs
+    .ant-tabs-tab {
+    width: 100%;
+    margin: 0 !important;
+    padding: 0;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .market-page
+    .market-tabs
+    .ant-tabs-tab-btn {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 7px;
+  }
+
+  html:is([data-system-style='windows'], [data-system-style='macos'])
+    .market-page
+    .market-tabs
+    .ant-tabs-tab-active
+    .ant-tabs-tab-btn {
+    background: color-mix(in srgb, var(--app-primary, #3467bb) 9%, var(--app-surface, #fff));
+  }
+}
+
+@media (min-width: 768px) {
+  html[data-system-style='macos'] .market-page .market-tabs .ant-tabs-tab-btn {
+    border-radius: 9px;
+  }
+}

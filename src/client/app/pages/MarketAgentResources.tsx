@@ -2,11 +2,11 @@ import { useEffect } from 'react';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { BookOpen, ChevronRight, Plug } from 'lucide-react';
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth } from '@tlaic/shared/auth';
-import { queryKeys, useSelfSkills } from '@tlaic/shared/hooks';
+import { useAuth } from '@keeco/shared/auth';
+import { queryKeys, useSelfSkills } from '@keeco/shared/hooks';
 import { useSelfAgentPlugins } from '../../shared/hooks/agentLifecycle';
-import { pluginMarketApi } from '@tlaic/shared/api';
-import { CatalogItem } from '@tlaic/shared/ui';
+import { pluginMarketApi } from '@keeco/shared/api';
+import { CatalogItem } from '@keeco/components/advanced';
 import { marketPluginHref, marketSkillHref } from './marketRoutes';
 import {
   resolveAgentPlugin,

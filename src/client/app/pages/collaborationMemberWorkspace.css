@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/collaborationMemberWorkspace.css';
+
 /* 协作成员工作区：与协作成果页同一套视觉语言（中性灰 chips、无框表格、柔和卡片），
    颜色全部走 --app-* 系统主题变量。 */
 
@@ -103,28 +105,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-}
-
-.collaboration-member-tabs button {
-  height: 28px;
-  padding: 0 10px;
-  font-size: 13px;
-  line-height: 1;
-  color: var(--app-text);
-  cursor: pointer;
-  background: var(--app-surface-soft);
-  border: 0;
-  border-radius: 6px;
-}
-
-.collaboration-member-tabs button:hover {
-  background: color-mix(in srgb, var(--app-muted) 10%, var(--app-surface-soft));
-}
-
-.collaboration-member-tabs button.is-active {
-  font-weight: 600;
-  color: var(--app-heading);
-  background: color-mix(in srgb, var(--app-muted) 14%, var(--app-surface-soft));
 }
 
 .collaboration-member-toolbar-controls {
@@ -554,13 +534,6 @@ em.is-ai {
   gap: 12px;
   padding: 28px 12px 36px;
   text-align: center;
-}
-
-.collaboration-member-table-empty .ant-empty-description span {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  align-items: center;
 }
 
 .collaboration-member-table-empty strong {

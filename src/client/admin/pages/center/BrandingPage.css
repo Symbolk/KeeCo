@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/center/BrandingPage.css';
+
 .branding-page {
   container: branding-page / inline-size;
 }
@@ -70,21 +72,6 @@
   background: #071027;
 }
 
-.branding-asset-thumb .ant-image {
-  display: inline-flex;
-  max-width: 100%;
-}
-
-.branding-asset-thumb .ant-image img {
-  max-width: 100%;
-  max-height: 110px;
-  object-fit: contain;
-}
-
-.branding-asset-thumb.is-dark .ant-image img {
-  filter: drop-shadow(0 0 8px rgb(255 255 255 / 18%));
-}
-
 .branding-asset-thumb-mask {
   position: absolute;
   inset: 0;
@@ -103,16 +90,6 @@
 .branding-asset-thumb:hover .branding-asset-thumb-mask,
 .branding-asset-thumb:focus-within .branding-asset-thumb-mask {
   opacity: 1;
-}
-
-.branding-asset-thumb-mask .ant-upload-wrapper,
-.branding-asset-thumb-mask .ant-btn {
-  color: inherit;
-}
-
-.branding-asset-thumb-mask .ant-btn:hover:not(:disabled) {
-  color: inherit;
-  background: rgb(255 255 255 / 16%);
 }
 
 @media (hover: none) {

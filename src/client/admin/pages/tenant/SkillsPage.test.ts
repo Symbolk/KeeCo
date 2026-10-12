@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { TenantSkillView } from '@tlaic/shared/api';
+import type { TenantSkillView } from '@keeco/shared/api';
 import { skillRevisionStatus } from './SkillsPage';
 
 describe('SkillsPage 不可变 Revision 状态', () => {

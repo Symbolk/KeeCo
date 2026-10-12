@@ -1,4 +1,4 @@
-import type { WorkflowHumanTaskView, WorkflowWaitSubscriptionView } from '@tlaic/shared/api';
+import type { WorkflowHumanTaskView, WorkflowWaitSubscriptionView } from '@keeco/shared/api';
 import { sha256Hex as digestBytes } from '../../../crypto/sha256';
 
 export interface WorkflowRuntimeActionEvidence {

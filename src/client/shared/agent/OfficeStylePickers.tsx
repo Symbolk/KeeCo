@@ -1,4 +1,5 @@
-import { Popover } from 'antd';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Select as AntSelect, Popover } from '@keeco/components/basic';
 import { Check, Pipette } from 'lucide-react';
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { OfficeCommand, OfficeThemeInfo } from '../api/office';
@@ -180,75 +181,67 @@ export function OfficeThemeAuthoring({
           <div className="office-theme-authoring-controls">
             <div className="office-authoring-row">
               <label>中文标题字体</label>
-              <select
+              <AntSelect
                 aria-label="中文标题字体"
-                value={fonts.majorEa ?? theme.fonts?.majorEa ?? ''}
+                value={String(fonts.majorEa ?? theme.fonts?.majorEa ?? '')}
                 disabled={disabled}
-                onChange={(event) => changeFont('majorEa', event.target.value)}
-              >
-                <option value="" disabled>
-                  跟随当前主题
-                </option>
-                {OFFICE_THEME_EA_FONTS.map((font) => (
-                  <option key={font} value={font}>
-                    {font}
-                  </option>
-                ))}
-              </select>
+                onChange={(selectedValue) => changeFont('majorEa', selectedValue)}
+                options={[
+                  { value: '', disabled: true, label: <>跟随当前主题</> },
+                  ...OFFICE_THEME_EA_FONTS.map((font) => ({
+                    value: String(font),
+                    label: <>{font}</>
+                  }))
+                ]}
+              />
             </div>
             <div className="office-authoring-row">
               <label>中文正文字体</label>
-              <select
+              <AntSelect
                 aria-label="中文正文字体"
-                value={fonts.minorEa ?? theme.fonts?.minorEa ?? ''}
+                value={String(fonts.minorEa ?? theme.fonts?.minorEa ?? '')}
                 disabled={disabled}
-                onChange={(event) => changeFont('minorEa', event.target.value)}
-              >
-                <option value="" disabled>
-                  跟随当前主题
-                </option>
-                {OFFICE_THEME_EA_FONTS.map((font) => (
-                  <option key={font} value={font}>
-                    {font}
-                  </option>
-                ))}
-              </select>
+                onChange={(selectedValue) => changeFont('minorEa', selectedValue)}
+                options={[
+                  { value: '', disabled: true, label: <>跟随当前主题</> },
+                  ...OFFICE_THEME_EA_FONTS.map((font) => ({
+                    value: String(font),
+                    label: <>{font}</>
+                  }))
+                ]}
+              />
             </div>
             <div className="office-authoring-row">
               <label>西文标题字体</label>
-              <select
+              <AntSelect
                 aria-label="西文标题字体"
-                value={fonts.majorLatin ?? theme.fonts?.majorLatin ?? ''}
+                value={String(fonts.majorLatin ?? theme.fonts?.majorLatin ?? '')}
                 disabled={disabled}
-                onChange={(event) => changeFont('majorLatin', event.target.value)}
-              >
-                <option value="" disabled>
-                  跟随当前主题
-                </option>
-                {OFFICE_THEME_LATIN_FONTS.map((font) => (
-                  <option key={font} value={font}>
-                    {font}
-                  </option>
-                ))}
-              </select>
+                onChange={(selectedValue) => changeFont('majorLatin', selectedValue)}
+                options={[
+                  { value: '', disabled: true, label: <>跟随当前主题</> },
+                  ...OFFICE_THEME_LATIN_FONTS.map((font) => ({
+                    value: String(font),
+                    label: <>{font}</>
+                  }))
+                ]}
+              />
             </div>
             <div className="office-authoring-row">
               <label>西文正文字体</label>
-              <select
+              <AntSelect
                 aria-label="西文正文字体"
-                value={fonts.minorLatin ?? theme.fonts?.minorLatin ?? ''}
+                value={String(fonts.minorLatin ?? theme.fonts?.minorLatin ?? '')}
                 disabled={disabled}
-                onChange={(event) => changeFont('minorLatin', event.target.value)}
-              >
-                <option value="" disabled>
-                  跟随当前主题
-                </option>
-                {OFFICE_THEME_LATIN_FONTS.map((font) => (
-                  <option key={font} value={font}>
-                    {font}
-                  </option>
-                ))}
-              </select>
+                onChange={(selectedValue) => changeFont('minorLatin', selectedValue)}
+                options={[
+                  { value: '', disabled: true, label: <>跟随当前主题</> },
+                  ...OFFICE_THEME_LATIN_FONTS.map((font) => ({
+                    value: String(font),
+                    label: <>{font}</>
+                  }))
+                ]}
+              />
             </div>
             <div className="office-authoring-row">
               <label>品牌色</label>
@@ -560,12 +553,12 @@ export function OfficeThemeGallery({
                 <strong>方案库</strong>
                 <span>{visibleThemes.length} 组</span>
               </div>
-              <input
+              <UnifiedSearchInput
                 type="search"
                 aria-label="搜索视觉规范"
                 placeholder="搜索名称或风格"
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(value) => setQuery(value)}
               />
               <small>卡片为风格示意；右侧展示文稿真实页面。</small>
               <div className="office-theme-gallery" role="listbox" aria-label="视觉规范画廊">

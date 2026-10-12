@@ -1,0 +1,469 @@
+import BaiduSearchCard from './BaiduSearchCard';
+import { Select as AntSelect } from '@keeco/components/basic';
+/**
+ * 统一 Session — SurfaceRenderer (US10; contract §8.2/§12.4).
+ *
+ * Renders ONLY whitelisted surface components. An `unknown` component (or a
+ * shape the whitelist grew after this build) degrades to a readable key/value
+ * table — never a blank screen, never arbitrary HTML. Actions are the ones
+ * the SERVER admitted with short-lived tokens: one token, one idempotent
+ * result; a 409 data-revision conflict keeps the user's draft params and
+ * surfaces the fresh revision instead of silently resending.
+ */
+
+import type { JSX } from 'react';
+
+import { useAuth } from '@keeco/shared/auth';
+import { Loader2 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import A2uiSurface from './A2uiSurface';
+import { actOnSurface, getSurface } from './api';
+import SurfaceChart from './SurfaceChart';
+import type { SessionSurfaceView } from '../session/types';
+
+interface SurfaceRendererProps {
+  surface: SessionSurfaceView;
+  /** Refetch hook after an action lands (page refresh from the parent). */
+  onApplied?: () => void;
+}
+
+function formatValue(value: unknown): string {
+  if (value === null) return '—';
+  if (typeof value === 'boolean') return value ? '是' : '否';
+  if (typeof value === 'number') return String(value);
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
+}
+
+/** Readable degradation for shapes outside this build's whitelist. */
+function UnknownComponent({ raw }: { raw: Record<string, unknown> }): JSX.Element {
+  const entries = Object.entries(raw);
+  if (entries.length === 0) return <p className="sess-surface-unknown">（无内容）</p>;
+  return (
+    <table className="sess-surface-table" aria-label="未识别组件的降级展示">
+      <tbody>
+        {entries.map(([key, value]) => (
+          <tr key={key}>
+            <th scope="row">{key}</th>
+            <td>{formatValue(value)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/** Draft persistence (G5): typed values survive a refresh or panel switch in
+ * session storage, keyed per viewer and surface. Restoring is display-only —
+ * nothing is ever re-submitted without an explicit click on an admitted
+ * action, and a stored draft grants no authority. */
+function readDraft(key: string): Record<string, unknown> {
+  try {
+    const raw = window.sessionStorage.getItem(key);
+    if (!raw) return {};
+    const saved: unknown = JSON.parse(raw);
+    return saved !== null && typeof saved === 'object' && !Array.isArray(saved)
+      ? (saved as Record<string, unknown>)
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeDraft(key: string, draft: Record<string, unknown>): void {
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(draft));
+  } catch {
+    /* Private mode: the in-memory draft still works this visit. */
+  }
+}
+
+function clearDraft(key: string): void {
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    /* best effort */
+  }
+}
+
+export default function SurfaceRenderer({ surface, onApplied }: SurfaceRendererProps): JSX.Element {
+  const { user } = useAuth();
+  const storageKey = `keeco.session.surface.${user?.tenantId}:${user?.id}:${surface.surfaceId}`;
+  // A different viewer or surface owns a different draft and in-flight state.
+  return (
+    <SurfaceContents
+      key={storageKey}
+      surface={surface}
+      onApplied={onApplied}
+      storageKey={storageKey}
+    />
+  );
+}
+
+/** A confirmed action cannot become ready again because an older read arrived. */
+function reconcileSurface(
+  current: SessionSurfaceView,
+  next: SessionSurfaceView
+): SessionSurfaceView {
+  if (next.surfaceId !== current.surfaceId || next.dataRevision < current.dataRevision)
+    return current;
+  return {
+    ...next,
+    actions: next.actions.map((action) => {
+      const prior = current.actions.find((entry) => entry.actionToken === action.actionToken);
+      if (prior?.state === 'accepted' || prior?.state === 'rejected') return prior;
+      if (prior?.state === 'pending' && (!action.state || action.state === 'ready')) return prior;
+      return action;
+    })
+  };
+}
+
+function SurfaceContents({
+  surface,
+  onApplied,
+  storageKey
+}: SurfaceRendererProps & { storageKey: string }): JSX.Element {
+  // Form drafts are UI state — sent only with an admitted action, preserved
+  // verbatim across a 409 conflict, and restored read-only after a refresh.
+  const [draftParams, setDraftParams] = useState<Record<string, unknown>>({});
+  const [applying, setApplying] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string>();
+  const [noticeRole, setNoticeRole] = useState<'status' | 'alert'>('alert');
+  const [view, setView] = useState<SessionSurfaceView>(surface);
+  const sendLock = useRef(false);
+  const activeSurface = useRef<string | null>(surface.surfaceId);
+  useEffect(() => {
+    activeSurface.current = surface.surfaceId;
+    return () => {
+      activeSurface.current = null;
+    };
+  }, [surface.surfaceId]);
+
+  useEffect(() => {
+    setView((current) => reconcileSurface(current, surface));
+  }, [surface]);
+
+  // Hydrate once per key (auth may resolve after first paint); a draft the
+  // user already typed in this visit wins over the stored copy.
+  const hydrated = useRef<string | null>(null);
+  useEffect(() => {
+    if (hydrated.current === storageKey) return;
+    hydrated.current = storageKey;
+    // Capture synchronously, BEFORE the write-through effect below can
+    // persist this render's initial empty draft — whenever React runs the
+    // updater, the value it hydrates from is the stored one.
+    const stored = readDraft(storageKey);
+    setDraftParams((current) => (Object.keys(current).length === 0 ? stored : current));
+  }, [storageKey]);
+  // Write-through: every keystroke updates the stored copy. An empty draft is
+  // kept as {} so it can never race the hydration read above.
+  useEffect(() => {
+    if (hydrated.current !== storageKey) return;
+    writeDraft(storageKey, draftParams);
+  }, [storageKey, draftParams]);
+
+  const refreshSurface = useCallback(async () => {
+    try {
+      const fresh = await getSurface(surface.surfaceId);
+      if (activeSurface.current !== surface.surfaceId) return;
+      setView((current) => reconcileSurface(current, fresh.surface));
+    } catch {
+      // Surface gone (session archived): keep the last admitted view.
+    }
+  }, [surface.surfaceId]);
+
+  // Mount/reconnect only reads outcomes. No form action is replayed here.
+  useEffect(() => {
+    void refreshSurface();
+  }, [refreshSurface]);
+  const hasPending = view.actions.some((action) => action.state === 'pending');
+  useEffect(() => {
+    if (!hasPending) return;
+    const timer = window.setInterval(() => {
+      void refreshSurface();
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [hasPending, refreshSurface]);
+
+  const apply = useCallback(
+    async (actionKey: string, actionToken: string, params?: Record<string, unknown>) => {
+      if (sendLock.current) return;
+      sendLock.current = true;
+      setNotice(undefined);
+      setNoticeRole('alert');
+      setApplying(actionKey);
+      try {
+        const result = await actOnSurface(surface.surfaceId, {
+          actionToken,
+          actionKey,
+          baseDataRevision: view.dataRevision,
+          params: params ?? {
+            ...Object.fromEntries(
+              view.components.flatMap((component) =>
+                component.component === 'form'
+                  ? component.fields.map((field) => [
+                      field.key,
+                      field.initialValue ??
+                        (field.input === 'select' ? (field.options?.[0] ?? '') : '')
+                    ])
+                  : []
+              )
+            ),
+            ...draftParams
+          }
+        });
+        if (activeSurface.current !== surface.surfaceId) return;
+        if (result.outcome === 'accepted' || result.outcome === 'duplicate') {
+          setView((current) => ({
+            ...current,
+            actions: current.actions.map((action) =>
+              action.actionToken === actionToken ? { ...action, state: 'accepted' } : action
+            )
+          }));
+          // The effect landed: the stored draft copy is spent. Conflicts and
+          // unconfirmed outcomes keep it for the explicit retry.
+          if (activeSurface.current === surface.surfaceId) clearDraft(storageKey);
+          setNotice('已提交。');
+          setNoticeRole('status');
+          await refreshSurface();
+          if (activeSurface.current === surface.surfaceId) onApplied?.();
+          return;
+        }
+        if (result.outcome === 'conflict') {
+          setNotice('界面数据已更新，请基于最新版本重试；你填写的内容已保留。');
+          await refreshSurface();
+          return;
+        }
+        setNotice('操作未被受理，请刷新后重试。');
+      } catch {
+        if (activeSurface.current === surface.surfaceId) {
+          setNotice('操作结果尚待确认，填写的内容已保留。');
+          await refreshSurface();
+        }
+      } finally {
+        sendLock.current = false;
+        if (activeSurface.current === surface.surfaceId) setApplying(null);
+      }
+    },
+    [
+      surface.surfaceId,
+      storageKey,
+      view.dataRevision,
+      view.components,
+      draftParams,
+      refreshSurface,
+      onApplied
+    ]
+  );
+
+  const expired = (iso: string): boolean => Date.parse(iso) <= Date.now();
+
+  return (
+    <section className="sess-surface" data-renderer={view.rendererKey} aria-label="动态界面">
+      {view.components.map((component, index) => {
+        switch (component.component) {
+          case 'web_search':
+            return <BaiduSearchCard key={index} query={component.query} />;
+          case 'a2ui':
+            return (
+              <A2uiSurface
+                key={index}
+                jsonl={component.jsonl}
+                presentation={view.rendererKey}
+                storageKey={`${storageKey}.a2ui.${index}`}
+                disabled={
+                  (view.rendererKey === 'companion.prompt' || view.rendererKey === 'genui:user.prompt@1.0.0') &&
+                  (Boolean(applying) ||
+                    view.actions.every(
+                      (action) =>
+                        action.state === 'accepted' ||
+                        action.state === 'rejected' ||
+                        action.state === 'pending' ||
+                        expired(action.expiresAt)
+                    ))
+                }
+                onAction={async (name, context) => {
+                  const action = view.actions.find((candidate) => candidate.actionKey === name);
+                  if (action?.state === 'accepted') {
+                    setNotice('这项操作已提交，无需重复提交。');
+                    setNoticeRole('status');
+                    return;
+                  }
+                  if (action?.state === 'pending') {
+                    setNotice('正在核对这项操作的处理结果，请稍候。');
+                    setNoticeRole('status');
+                    await refreshSurface();
+                    return;
+                  }
+                  if (!action || action.state === 'rejected' || expired(action.expiresAt)) {
+                    setNotice('这项操作当前不可用，请重新生成界面后再试。');
+                    setNoticeRole('alert');
+                    return;
+                  }
+                  await apply(action.actionKey, action.actionToken, context);
+                }}
+              />
+            );
+          case 'text':
+            return (
+              <p key={index} className="sess-surface-text">
+                {component.text}
+              </p>
+            );
+          case 'metric':
+            return (
+              <p key={index} className="sess-surface-metric">
+                <strong>{component.label}</strong>：{formatValue(component.value)}
+                {component.unit ? ` ${component.unit}` : ''}
+              </p>
+            );
+          case 'table':
+            return (
+              <table key={index} className="sess-surface-table">
+                <thead>
+                  <tr>
+                    {component.columns.map((column) => (
+                      <th key={column} scope="col">
+                        {column}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {component.rows.map((row, rowIndex) => (
+                    <tr key={rowIndex}>
+                      {row.map((cell, cellIndex) => (
+                        <td key={cellIndex}>{formatValue(cell)}</td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            );
+          case 'chart':
+            return <SurfaceChart key={index} {...component} />;
+          case 'form':
+            return (
+              <div key={index} className="sess-surface-form">
+                {component.fields.map((field) => (
+                  <label key={field.key} className="sess-surface-field">
+                    <span>{field.label}</span>
+                    {field.input === 'select' && field.options ? (
+                      <AntSelect
+                        aria-label={field.label}
+                        value={String(
+                          draftParams[field.key] ?? field.initialValue ?? field.options[0] ?? ''
+                        )}
+                        onChange={(selectedValue) =>
+                          setDraftParams((current) => ({
+                            ...current,
+                            [field.key]: selectedValue
+                          }))
+                        }
+                        options={[
+                          ...(field.options ?? []).map((option) => ({
+                            value: String(option),
+                            label: <>{option}</>
+                          }))
+                        ]}
+                      />
+                    ) : (
+                      <input
+                        type={field.input === 'number' ? 'number' : 'text'}
+                        value={String(draftParams[field.key] ?? field.initialValue ?? '')}
+                        onChange={(event) =>
+                          setDraftParams((current) => ({
+                            ...current,
+                            [field.key]:
+                              field.input === 'number'
+                                ? event.target.value === ''
+                                  ? ''
+                                  : Number(event.target.value)
+                                : event.target.value
+                          }))
+                        }
+                      />
+                    )}
+                  </label>
+                ))}
+              </div>
+            );
+          case 'version_compare':
+            return (
+              <p key={index} className="sess-surface-compare">
+                版本对比：{component.baseVersionRef} → {component.headVersionRef}
+              </p>
+            );
+          default:
+            // Whitelisted but newer than this build: readable degradation.
+            return (
+              <UnknownComponent
+                key={index}
+                raw={(component as { raw: Record<string, unknown> }).raw}
+              />
+            );
+        }
+      })}
+      {view.actions.length > 0 &&
+      !view.components.some((component) => component.component === 'a2ui') ? (
+        <div className="sess-surface-actions" role="group" aria-label="界面动作">
+          {view.actions.map((action) => {
+            const stale = expired(action.expiresAt);
+            const pending = action.state === 'pending';
+            const settled = action.state === 'accepted' || action.state === 'rejected';
+            return (
+              <button
+                key={action.actionToken}
+                type="button"
+                className="sess-surface-action"
+                disabled={Boolean(applying) || settled || (stale && !pending)}
+                title={
+                  pending
+                    ? '正在核对原操作，可刷新查看结果'
+                    : stale
+                      ? '该动作授权已过期'
+                      : undefined
+                }
+                onClick={() => {
+                  if (pending) void refreshSurface();
+                  else void apply(action.actionKey, action.actionToken);
+                }}
+              >
+                {applying === action.actionKey ? (
+                  <Loader2 size={12} className="sess-spinner" aria-hidden />
+                ) : null}
+                {action.state === 'accepted'
+                  ? `${action.label} · 已受理`
+                  : action.state === 'rejected'
+                    ? `${action.label} · 未受理`
+                    : pending
+                      ? '核对操作结果'
+                      : action.label}
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+      {notice ? (
+        <p
+          className={noticeRole === 'status' ? 'sess-surface-status' : 'sess-notice'}
+          role={noticeRole}
+        >
+          {notice}
+        </p>
+      ) : (view.rendererKey === 'companion.prompt' || view.rendererKey === 'genui:user.prompt@1.0.0') &&
+        view.actions.every((action) => action.state === 'accepted') ? (
+        <p className="sess-surface-status" role="status">
+          已回应
+        </p>
+      ) : (view.rendererKey === 'companion.prompt' || view.rendererKey === 'genui:user.prompt@1.0.0') &&
+        view.actions.every((action) => expired(action.expiresAt)) ? (
+        <p className="sess-surface-status">这张卡片已结束，直接在下面聊也可以。</p>
+      ) : null}
+    </section>
+  );
+}

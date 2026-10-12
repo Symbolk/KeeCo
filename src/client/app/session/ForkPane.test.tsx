@@ -15,7 +15,7 @@ const api = vi.hoisted(() => ({
   adoptSessionBranch: vi.fn()
 }));
 vi.mock('./sessionApi', () => api);
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'user', tenantId: 'tenant' }, status: 'authenticated' })
 }));
 afterEach(() => {

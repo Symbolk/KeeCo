@@ -1,0 +1,220 @@
+/* Component-owned appearance for the app/shells/AppSidebar.css host. Page CSS contains layout only. */
+
+.app-app-sidebar-toggle.ant-btn {
+  width: 2rem;
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0;
+  color: var(--app-muted, #64748b);
+}
+
+.app-app-sidebar.is-collapsed .app-app-sidebar-toggle.ant-btn {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 2rem;
+  min-width: 2rem;
+  height: 2rem;
+  opacity: 0;
+  color: var(--app-heading, #0f172a);
+  transition: opacity 120ms ease;
+}
+
+.app-app-sidebar.is-collapsed .app-app-sidebar-brand-lead:hover .app-app-sidebar-toggle.ant-btn,
+.app-app-sidebar.is-collapsed .app-app-sidebar-toggle.ant-btn:focus-visible {
+  opacity: 1;
+}
+
+.app-app-sidebar-search.ant-btn {
+  width: 2rem;
+  min-width: 2rem;
+  height: 2rem;
+  padding: 0;
+  color: var(--app-muted, #64748b);
+}
+
+.app-app-sidebar.is-collapsed .app-app-sidebar-search.ant-btn {
+  display: grid;
+  width: 100%;
+  height: 32px;
+  margin-bottom: 0.35rem;
+  place-items: center;
+}
+
+.app-app-sidebar-menu.ant-menu {
+  background: transparent !important;
+  border-inline-end: 0 !important;
+}
+
+.app-app-sidebar-menu.ant-menu-inline-collapsed {
+  width: 100%;
+}
+
+.app-app-sidebar-menu.ant-menu-inline {
+  --ant-menu-item-height: var(--app-app-sidebar-item-height);
+  --ant-menu-item-margin-block: 2px;
+  --ant-menu-item-margin-inline: 0;
+  --ant-menu-item-padding-inline: var(--app-app-sidebar-item-pad);
+  --ant-menu-icon-margin-inline-end: 0;
+  --ant-menu-icon-size: var(--app-app-sidebar-icon);
+}
+
+.app-app-sidebar-menu .ant-menu-item {
+  display: flex;
+  align-items: center;
+  gap: var(--app-app-sidebar-icon-gap);
+  width: 100%;
+  height: var(--app-app-sidebar-item-height);
+  min-height: var(--app-app-sidebar-item-height);
+  margin-block: 2px;
+  margin-inline: 0;
+  padding-inline: var(--app-app-sidebar-item-pad) !important;
+  line-height: var(--app-app-sidebar-item-height);
+  color: var(--app-text, #334155);
+  border-radius: 8px;
+}
+
+.app-app-sidebar-menu .ant-menu-item .ant-menu-item-icon,
+.app-app-sidebar-menu .app-app-sidebar-item-icon {
+  display: inline-flex;
+  flex: 0 0 var(--app-app-sidebar-icon);
+  align-items: center;
+  justify-content: center;
+  width: var(--app-app-sidebar-icon);
+  min-width: var(--app-app-sidebar-icon);
+  height: var(--app-app-sidebar-icon);
+  margin-inline: 0 !important;
+  color: var(--app-muted, #64748b);
+}
+
+.app-app-sidebar-menu .ant-menu-title-content,
+.app-app-sidebar-menu .ant-menu-item .ant-menu-item-icon + span {
+  margin-inline: 0 !important;
+}
+
+.app-app-sidebar-menu .ant-menu-title-content a {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-app-sidebar-menu .ant-menu-item-selected {
+  color: var(--app-primary, #7c3aed);
+}
+
+.app-app-sidebar-menu .ant-menu-item-selected .ant-menu-item-icon,
+.app-app-sidebar-menu .ant-menu-item-selected .app-app-sidebar-item-icon,
+.app-app-sidebar-menu .ant-menu-item:hover .ant-menu-item-icon,
+.app-app-sidebar-menu .ant-menu-item:hover .app-app-sidebar-item-icon {
+  color: inherit;
+}
+
+.app-app-sidebar-menu.ant-menu-inline-collapsed .ant-menu-item {
+  justify-content: center;
+  gap: 0;
+  padding-inline: 0 !important;
+}
+
+.app-app-sidebar-menu.ant-menu-inline-collapsed .ant-menu-item .ant-menu-item-icon,
+.app-app-sidebar-menu.ant-menu-inline-collapsed .app-app-sidebar-item-icon {
+  margin-inline: 0;
+}
+
+.app-app-sidebar-menu .ant-menu-item a {
+  color: inherit;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-section {
+  margin-top: 0;
+}
+
+.app-app-sidebar-collaborations-icon,
+.app-app-sidebar-collaborations-icon.ant-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  color: var(--app-subtle, #94a3b8);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: 6px;
+}
+
+.app-app-sidebar-collaborations-icon:hover,
+.app-app-sidebar-collaborations-icon:focus-visible,
+.app-app-sidebar-collaborations-icon.ant-btn:hover,
+.app-app-sidebar-collaborations-icon.ant-btn:focus-visible {
+  color: var(--app-heading, #0f172a);
+}
+
+.app-app-sidebar-collaborations .agent-home-history-list {
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  mask-image: none;
+  -webkit-mask-image: none;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-item {
+  grid-template-columns: var(--app-app-sidebar-icon) minmax(0, 1fr) auto;
+  min-height: 34px;
+  gap: var(--app-app-sidebar-icon-gap);
+  padding: 0 var(--app-app-sidebar-item-pad);
+  font-size: 13px;
+  border: 0;
+  border-radius: 8px;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-item svg {
+  width: 14px;
+  height: 14px;
+  color: var(--app-subtle, #94a3b8);
+}
+
+.app-app-sidebar-collaborations .agent-home-history-item:hover,
+.app-app-sidebar-collaborations .agent-home-history-list .agent-home-history-item-active {
+  border-color: transparent;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-running {
+  font-size: 10px;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-empty {
+  margin: 0 var(--app-app-sidebar-item-pad);
+  font-size: 12px;
+}
+
+.app-app-sidebar-collaborations .agent-home-history-group > h3,
+.app-app-sidebar-collaborations .agent-home-history-subgroup > h4 {
+  margin: 6px var(--app-app-sidebar-item-pad) 2px;
+}
+
+.app-app-sidebar .app-deck-side-account.ant-btn {
+  width: 100%;
+  min-width: 0;
+  height: 2.5rem;
+  padding-inline: 0.35rem;
+}
+
+.app-app-sidebar.is-collapsed .app-deck-side-account.ant-btn {
+  grid-template-columns: 1fr;
+  justify-items: center;
+  width: 2.5rem;
+  padding: 0;
+}
+
+@media (max-width: 720px) {
+  .app-app-sidebar-toggle-end.ant-btn {
+    order: -1;
+    width: 2.25rem;
+    min-width: 2.25rem;
+    height: 2.25rem;
+    color: var(--app-heading, #0f172a);
+  }
+}

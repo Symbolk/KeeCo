@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/session/projects.css';
 .sess-project-nav {
   padding: 8px 0 14px;
 }
@@ -98,27 +99,6 @@
   gap: 6px;
   font-size: 13px;
 }
-.sess-project-form input,
-.sess-project-form textarea {
-  font: inherit;
-  padding: 9px 11px;
-  border: 1px solid var(--tlaic-color-split, #e8eaed);
-  border-radius: 8px;
-  background: var(--tlaic-color-bg-container, #fff);
-  color: inherit;
-}
-.sess-project-form textarea {
-  resize: vertical;
-}
-.sess-project-form :is(input, textarea):focus {
-  border-color: var(--tlaic-color-primary);
-  box-shadow: 0 0 0 1px var(--tlaic-color-primary);
-  outline: none;
-}
-.sess-project-submit.ant-btn:not(:disabled) {
-  color: var(--tlaic-color-primary);
-  font-weight: 600;
-}
 .sess-project-overview {
   width: min(100%, 780px);
   margin: 0 auto;
@@ -142,12 +122,6 @@
   display: flex;
   gap: 8px;
   flex-shrink: 0;
-}
-.sess-project-actions button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 32px;
 }
 .sess-project-description {
   white-space: pre-wrap;
@@ -235,14 +209,6 @@
   padding: 8px 20px;
   font-size: 12px;
   color: var(--sess-muted, #737981);
-}
-.sess-project-assignment select {
-  font: inherit;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  padding: 5px;
-  max-width: 240px;
 }
 .sess-project-assignment [role='alert'] {
   color: var(--tlaic-color-error, #b42318);
@@ -457,15 +423,6 @@
   padding: 5px 6px 12px;
   border-bottom: 1px solid var(--tlaic-color-split, #e8eaed);
 }
-.sess-project-search input {
-  min-width: 0;
-  width: 100%;
-  border: 0;
-  outline: none;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-}
 .sess-project-picker-list {
   max-height: min(320px, 45vh);
   overflow: auto;
@@ -532,20 +489,6 @@
   margin: 24px 0 16px;
   border-bottom: 1px solid var(--tlaic-color-split, #e8eaed);
 }
-.sess-project-tabs button {
-  font: inherit;
-  font-size: 13px;
-  color: var(--sess-muted);
-  background: transparent;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  cursor: pointer;
-  padding: 8px 2px 10px;
-}
-.sess-project-tabs button[aria-selected='true'] {
-  color: var(--sess-accent, #7655ec);
-  border-bottom-color: currentColor;
-}
 .sess-project-settings h3 {
   font-size: 14px;
 }
@@ -561,27 +504,12 @@
   font-size: 13px;
   color: var(--sess-muted);
 }
-.sess-project-trigger:focus-visible,
-.sess-project-option:focus-visible,
-.sess-project-tabs button:focus-visible,
-.sess-project-tree-name:focus-visible,
-.sess-project-primary:focus-visible {
-  outline: 2px solid var(--sess-accent, #7655ec);
-  outline-offset: 2px;
-}
 @media (hover: none) {
   .sess-project-hover-actions {
     opacity: 1;
   }
 }
 @media (max-width: 720px) {
-  .sess-project-tree-row,
-  .sess-project-tree-name,
-  .sess-project-option,
-  .sess-project-trigger,
-  .sess-project-tabs button {
-    min-height: 44px;
-  }
   .sess-project-overview {
     padding: 20px 16px 12px;
   }

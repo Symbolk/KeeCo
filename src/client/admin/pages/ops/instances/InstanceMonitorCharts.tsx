@@ -3,14 +3,14 @@
  * 面向小白用户：图少、当前值大数字、点击可放大查看。
  * 样式对齐 AntD 色板，ECharts 按需注册（同 GatewayRequestTracesPage 模式）。
  */
-import { Empty, Modal, Segmented, Skeleton, Tooltip } from 'antd';
+import { Empty, Modal, Segmented, Skeleton, Tooltip } from '@keeco/components/basic';
 import { Maximize2 } from 'lucide-react';
 import { LineChart } from 'echarts/charts';
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
 import { init, use, type EChartsCoreOption, type EChartsType } from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useResponsiveModalWidth } from '@tlaic/shared/ui';
+import { useResponsiveModalWidth } from '@keeco/components/basic';
 import { MONITOR_RANGES, usePromRange, type PromRangePoint } from './usePromRange';
 
 use([LineChart, GridComponent, TooltipComponent, LegendComponent, CanvasRenderer]);

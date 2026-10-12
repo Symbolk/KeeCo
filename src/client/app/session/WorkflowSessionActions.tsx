@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
-import { useRuntimeExecution, useRuntimeExecutionObservation } from '@tlaic/shared/hooks';
-import { WorkflowPendingActions } from '@tlaic/shared/authoring/agentWorkflow/components/WorkflowPendingActions';
+import { useRuntimeExecution, useRuntimeExecutionObservation } from '@keeco/shared/hooks';
+import { WorkflowPendingActions } from '@keeco/shared/authoring/agentWorkflow/components/WorkflowPendingActions';
 import {
   buildWorkflowNodeRunDisplayLabels,
   workflowExecutionStatusPresentation,
   workflowNodeRuntimePresentation
-} from '@tlaic/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
+} from '@keeco/shared/authoring/agentWorkflow/model/workflowExecutionPresentation';
 import type { SessionViewState } from './sessionReducer';
 
 const terminalStatuses = new Set(['succeeded', 'failed', 'cancelled', 'dead_letter']);

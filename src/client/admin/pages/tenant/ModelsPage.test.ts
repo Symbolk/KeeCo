@@ -7,7 +7,7 @@ import {
   providerModelCatalogDefaults,
   providerModelDraftFromSearchParams
 } from './ModelsPage';
-import type { ModelSpecView } from '@tlaic/shared/api';
+import type { ModelSpecView } from '@keeco/shared/api';
 
 describe('ModelsPage structured compatibility configuration', () => {
   it('drops capability assertions for protocols no longer declared', () => {

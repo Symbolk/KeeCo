@@ -1,7 +1,7 @@
-import { Button } from 'antd';
+import { Button } from '@keeco/components/basic';
 import { RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { ContentState } from '@tlaic/shared/ui';
+import { ContentState } from '@keeco/components/basic';
 
 interface Props {
   starting?: boolean;

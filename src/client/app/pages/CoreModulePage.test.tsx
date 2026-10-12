@@ -1,3 +1,4 @@
+import { selectOption, selectedOption } from '../../shared/test/selectOption';
 import { App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -11,8 +12,8 @@ import {
   type ModelReferenceCatalog
 } from '../../shared/modelReferences';
 
-vi.mock('@tlaic/shared/auth', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/auth')>();
+vi.mock('@keeco/shared/auth', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/auth')>();
   return {
     ...actual,
     useAuth: () => ({
@@ -49,8 +50,8 @@ const sharedMock = vi.hoisted(() => ({
   useUpdateSelfMaasProvider: vi.fn()
 }));
 
-vi.mock('@tlaic/shared/hooks', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@tlaic/shared/hooks')>();
+vi.mock('@keeco/shared/hooks', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@keeco/shared/hooks')>();
   return {
     ...actual,
     useAgentCatalog: sharedMock.useAgentCatalog,
@@ -345,7 +346,7 @@ describe('CoreModulePage feedback cards', () => {
     expect(container.querySelectorAll('.maas-model-card').length).toBeGreaterThan(0);
   });
 
-  it('embeds the MaaS catalog with the shared search and author filters', () => {
+  it('embeds the MaaS catalog with the shared search and author filters', async () => {
     sharedMock.useSelfModels.mockReturnValue({
       data: [authorizedModelFixture()],
       isLoading: false
@@ -357,12 +358,10 @@ describe('CoreModulePage feedback cards', () => {
     expect(screen.getByLabelText('模型作者')).toBeTruthy();
     expect(container.querySelectorAll('.maas-model-card')).toHaveLength(1);
     expect(container.querySelector('.maas-model-grid')?.getAttribute('data-layout')).toBe('list');
-    fireEvent.change(screen.getByRole('combobox', { name: '模型目录排序' }), {
-      target: { value: 'context' }
-    });
-    expect(
-      (screen.getByRole('combobox', { name: '模型目录排序' }) as HTMLSelectElement).value
-    ).toBe('context');
+    await selectOption(screen.getByRole('combobox', { name: '模型目录排序' }), '上下文长度');
+    expect(selectedOption(screen.getByRole('combobox', { name: '模型目录排序' }))).toBe(
+      '上下文长度'
+    );
     fireEvent.click(screen.getByRole('button', { name: '网格' }));
     expect(container.querySelector('.maas-model-grid')?.getAttribute('data-layout')).toBe('grid');
     expect(container.querySelector('.maas-page-embedded')).toBeTruthy();

@@ -14,13 +14,13 @@ import { useSessionView } from './useSessionView';
 import { useSessionAttachments } from './useSessionAttachments';
 import SessionComposerInput from './SessionComposerInput';
 import SessionStart from './SessionStart';
-import type { AgentInputComposerModelSource } from '../../shared/ui';
+import type { AgentInputComposerModelSource } from '@keeco/components/index';
 import SessionTimeline from './SessionTimeline';
 import SubmissionRecovery from './SubmissionRecovery';
-import InteractionDock from './InteractionDock';
+import InteractionDock from '../genui/InteractionDock';
 import { SessionAttachmentPreview } from './SessionAttachment';
 import { openQuestions, orderedItems } from './sessionReducer';
-import { pendingApprovals } from './approvalPresentation';
+import { pendingApprovals } from '../genui/approvalPresentation';
 import { answerSessionQuestions, decideRunApproval } from './sessionApi';
 import './session.css';
 

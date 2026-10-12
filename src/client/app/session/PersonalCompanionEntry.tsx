@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth, useAuthChallenge } from '@tlaic/shared/auth';
+import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { personalCompanionApi } from './personalCompanionApi';
 
 /** Resolve a server-owned singleton, then enter the ordinary Session page. */

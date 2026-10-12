@@ -10,7 +10,7 @@ import {
   Tag,
   TreeSelect,
   Upload
-} from 'antd';
+} from '@keeco/components/basic';
 import { Cloud, FileSpreadsheet, FileUp } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -23,17 +23,17 @@ import {
   type OrgSyncResult,
   type OrgSyncStrategy,
   type TeamGovernanceNode
-} from '@tlaic/shared/api';
-import { useCan } from '@tlaic/shared/auth';
+} from '@keeco/shared/api';
+import { useCan } from '@keeco/shared/auth';
 import {
   useApplyOrgSync,
   useEnterpriseAuthSettings,
   useImportOrgWorkbook,
   usePreviewOrgSync,
   useTeams
-} from '@tlaic/shared/hooks';
-import { buildTeamTree, type TeamTreeNode } from '@tlaic/shared/domain';
-import { FormActions, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { buildTeamTree, type TeamTreeNode } from '@keeco/shared/domain';
+import { FormActions, useResponsiveDrawerWidth } from '@keeco/components/basic';
 
 const onlineSyncProviders = ['feishu', 'dingtalk'] as const;
 

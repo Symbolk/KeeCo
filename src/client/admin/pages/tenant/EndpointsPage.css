@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/tenant/EndpointsPage.css';
+
 .tenant-endpoints-page {
   align-content: start;
 }
@@ -149,12 +151,6 @@
 
 .provider-metric-danger strong {
   color: var(--admin-color-error);
-}
-
-.provider-metric-action .ant-btn-link {
-  padding-inline: 0;
-  height: auto;
-  justify-content: flex-start;
 }
 
 .provider-card-divider {
@@ -334,18 +330,6 @@
   margin-block-end: 0;
 }
 
-.provider-models-grid .provider-model-checkcard .ant-pro-checkcard-content,
-.provider-models-grid .provider-model-checkcard .ant-pro-checkcard-body {
-  padding-block: 10px;
-  padding-inline: 12px;
-}
-
-.provider-models-grid .provider-model-checkcard .ant-pro-checkcard-description {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .provider-models-toggle {
   display: inline-flex;
   align-items: center;
@@ -407,13 +391,6 @@
   color: var(--admin-ui-heading);
   font-size: 13px;
   font-weight: 600;
-}
-
-.provider-model-check-drawer .ant-drawer-body {
-  display: flex;
-  min-height: 0;
-  padding: 16px;
-  overflow: hidden;
 }
 
 .provider-model-check-drawer-body {

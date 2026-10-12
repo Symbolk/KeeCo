@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from 'react';
+import { Select as AntSelect, Button as TextButton } from '@keeco/components/basic';
 import { ListTree, Replace, Search } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 import type { DocxBlock } from '../api/office';
 import type { OfficeSession } from './useOfficeSession';
 
@@ -66,58 +67,64 @@ export function OfficeWordTools({
   return (
     <>
       <div className="office-edit-toolbar office-word-navigation" aria-label="文档导航与页面布局">
-        <button
-          type="button"
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
           aria-pressed={panel === 'outline'}
           onClick={() => setPanel(panel === 'outline' ? undefined : 'outline')}
+          type="text"
         >
           <ListTree size={14} />
           大纲
-        </button>
-        <button
-          type="button"
+        </TextButton>
+        <TextButton
+          autoInsertSpace={false}
+          htmlType="button"
           aria-pressed={panel === 'find'}
           onClick={() => setPanel(panel === 'find' ? undefined : 'find')}
+          type="text"
         >
           <Search size={14} />
           查找替换
-        </button>
+        </TextButton>
         <span className="office-word-layout-options" hidden={!showLayout}>
-          <select
+          <AntSelect
             aria-label="纸张大小"
             disabled={locked}
-            value={layout?.pageSize ?? 'A4'}
-            onChange={(event) =>
+            value={String(layout?.pageSize ?? 'A4')}
+            onChange={(selectedValue) =>
               void session.run('transact', {
-                commands: [{ type: 'setPageLayout', pageLayout: { pageSize: event.target.value } }]
+                commands: [{ type: 'setPageLayout', pageLayout: { pageSize: selectedValue } }]
               })
             }
-          >
-            <option value="A4">A4</option>
-            <option value="Letter">Letter</option>
-            {layout?.pageSize === 'custom' ? <option value="custom">自定义纸张</option> : null}
-          </select>
-          <select
+            options={[
+              { value: 'A4', label: <>A4</> },
+              { value: 'Letter', label: <>Letter</> },
+              ...[
+                layout?.pageSize === 'custom' ? { value: 'custom', label: <>自定义纸张</> } : null
+              ].filter((option) => option !== null)
+            ]}
+          />
+          <AntSelect
             aria-label="页面方向"
             disabled={locked}
-            value={layout?.orientation ?? 'portrait'}
-            onChange={(event) =>
+            value={String(layout?.orientation ?? 'portrait')}
+            onChange={(selectedValue) =>
               void session.run('transact', {
-                commands: [
-                  { type: 'setPageLayout', pageLayout: { orientation: event.target.value } }
-                ]
+                commands: [{ type: 'setPageLayout', pageLayout: { orientation: selectedValue } }]
               })
             }
-          >
-            <option value="portrait">纵向</option>
-            <option value="landscape">横向</option>
-          </select>
-          <select
+            options={[
+              { value: 'portrait', label: <>纵向</> },
+              { value: 'landscape', label: <>横向</> }
+            ]}
+          />
+          <AntSelect
             aria-label="页边距"
             disabled={locked}
             value=""
-            onChange={(event) => {
-              const margin = Number(event.target.value);
+            onChange={(selectedValue) => {
+              const margin = Number(selectedValue);
               void session.run('transact', {
                 commands: [
                   {
@@ -132,12 +139,13 @@ export function OfficeWordTools({
                 ]
               });
             }}
-          >
-            <option value="">页边距</option>
-            <option value="72">常规 · 上下 2.54 / 左右 3.18 cm</option>
-            <option value="36">窄 · 1.27 cm</option>
-            <option value="108">宽 · 3.81 cm</option>
-          </select>
+            options={[
+              { value: '', label: <>页边距</> },
+              { value: '72', label: <>常规 · 上下 2.54 / 左右 3.18 cm</> },
+              { value: '36', label: <>窄 · 1.27 cm</> },
+              { value: '108', label: <>宽 · 3.81 cm</> }
+            ]}
+          />
         </span>
         <small>
           {blocks.reduce(
@@ -165,8 +173,9 @@ export function OfficeWordTools({
                   : /^(Title|Heading[1-6])$/i.test(block.style ?? '')
               )
               .map((block) => (
-                <button
-                  type="button"
+                <TextButton
+                  autoInsertSpace={false}
+                  htmlType="button"
                   key={block.blockId}
                   aria-current={activeBlock === block.blockId ? 'location' : undefined}
                   style={{
@@ -180,9 +189,10 @@ export function OfficeWordTools({
                         12
                   }}
                   onClick={() => onFocusBlock(block.blockId)}
+                  type="text"
                 >
                   {textOf(block) || '空标题'}
-                </button>
+                </TextButton>
               ))}
           </nav>
         ) : null}
@@ -203,38 +213,44 @@ export function OfficeWordTools({
               value={replacement}
               onChange={(event) => setReplacement(event.target.value)}
             />
-            <button
-              type="button"
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               disabled={!matches.length}
               onClick={() => onFocusBlock(matches[0]!.blockId)}
+              type="text"
             >
               定位结果 · {matches.length}
-            </button>
-            <button
-              type="button"
+            </TextButton>
+            <TextButton
+              autoInsertSpace={false}
+              htmlType="button"
               disabled={
                 locked || session.dirty || !matchCount || unsafeMatch || [...query].length > 256
               }
               onClick={() => void replaceAll()}
+              type="text"
             >
               <Replace size={14} />
               全部替换 · {matchCount}
-            </button>
+            </TextButton>
             {session.dirty ? <span role="status">请先保存当前段落草稿</span> : null}
             {unsafeMatch ? <span role="status">包含不可安全替换或未完整读取的段落</span> : null}
             {notice ? <span role="status">{notice}</span> : null}
             {matches.map((block) => (
-              <button
+              <TextButton
+                autoInsertSpace={false}
                 key={block.blockId}
-                type="button"
+                htmlType="button"
                 className="office-word-search-result"
                 onClick={() => onFocusBlock(block.blockId)}
+                type="text"
               >
                 {textOf(block).slice(
                   Math.max(0, textOf(block).indexOf(query) - 16),
                   textOf(block).indexOf(query) + query.length + 60
                 )}
-              </button>
+              </TextButton>
             ))}
           </div>
         ) : null}

@@ -296,6 +296,8 @@ suite('Cordis-only plugin inventory (real Fibers, sealed content and PG)', () =>
     });
     expect(detail.statusCode, detail.body).toBe(200);
     expect(detail.json().document.context.health).toBe('available');
+    expect(detail.json().document.product.documentation).toContain('NFKC');
+    expect(detail.json().documentationFiles.map((file: { path: string }) => file.path)).toEqual(['README.md', 'configuration.md']);
     const list = await app.inject({
       url: '/api/v1/plugin-market/offers?tenantId=local&pageSize=200'
     });

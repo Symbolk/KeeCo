@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/AgentMessageContent.css';
+
 .agent-message-content {
   max-width: 100%;
   --agent-message-accent: var(--agent-accent, var(--app-primary, #7c3aed));
@@ -127,11 +129,6 @@
 .agent-message-markdown .contains-task-list {
   padding-left: 0;
   list-style: none;
-}
-
-.agent-message-markdown input[type='checkbox'] {
-  margin: 0 8px 0 0;
-  accent-color: var(--agent-message-accent);
 }
 
 .agent-message-markdown blockquote {

@@ -1,6 +1,6 @@
-import { Col, Form, InputNumber, Row, Select, Switch } from 'antd';
+import { Col, Form, InputNumber, Row, Select, Switch } from '@keeco/components/basic';
 import { SandboxUnitInputNumber } from './SandboxUnitInputNumber';
-import type { SandboxPackageManifest } from '@tlaic/shared/api';
+import type { SandboxPackageManifest } from '@keeco/shared/api';
 import { SandboxLockedControl } from './SandboxLockedControl';
 import {
   CAPABILITY_ADD_OPTIONS,

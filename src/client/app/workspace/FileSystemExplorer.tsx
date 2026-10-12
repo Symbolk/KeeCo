@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Dropdown, Input, Modal, type MenuProps } from 'antd';
+import { Dropdown, Input, Modal, type MenuProps } from '@keeco/components/basic';
 import {
   ChevronRight,
   Copy,
@@ -16,7 +16,7 @@ import {
   Scissors,
   Trash2
 } from 'lucide-react';
-import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
 import './FileSystemExplorer.css';
 
 export interface FileSystemItem {

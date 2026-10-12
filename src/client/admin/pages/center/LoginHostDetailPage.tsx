@@ -12,7 +12,7 @@ import {
   Tag,
   Typography,
   type FormInstance
-} from 'antd';
+} from '@keeco/components/basic';
 import { FooterToolbar, ProForm, ProFormSwitch, ProFormText } from '@ant-design/pro-components';
 import { Brush, Save } from 'lucide-react';
 import {
@@ -25,16 +25,16 @@ import {
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
-import { ApiError, loginHostsApi } from '@tlaic/shared/api';
-import type { HostOAuthProvider, LoginHost } from '@tlaic/shared/api';
+import { ApiError, loginHostsApi } from '@keeco/shared/api';
+import type { HostOAuthProvider, LoginHost } from '@keeco/shared/api';
 import {
   useLoginHost,
   useLoginHostOAuth,
   useUpdateLoginHost,
   useUpdateLoginHostOAuth
-} from '@tlaic/shared/hooks';
-import { QueryState } from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 import {
   DataProDescriptions,
   DataProDetail,

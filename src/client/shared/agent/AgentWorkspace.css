@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/AgentWorkspace.css';
+
 .agent-workspace-panel {
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
@@ -42,25 +44,6 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-}
-
-.agent-workspace-icon-button.ant-btn {
-  display: inline-grid;
-  width: 28px !important;
-  min-width: 28px !important;
-  height: 28px !important;
-  place-items: center;
-  color: var(--agent-muted);
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-  box-shadow: none;
-}
-
-.agent-workspace-icon-button.ant-btn:not(:disabled):hover,
-.agent-workspace-icon-button.ant-btn:not(:disabled):focus-visible {
-  color: var(--agent-text);
-  background: rgba(15, 23, 42, 0.045);
 }
 
 .agent-workspace-list {
@@ -260,14 +243,6 @@
 
 .theme-dark .agent-workspace-panel {
   border-left-color: rgba(148, 163, 184, 0.14);
-}
-
-.theme-dark .agent-workspace-icon-button.ant-btn:not(:disabled):hover,
-.theme-dark .agent-workspace-icon-button.ant-btn:not(:disabled):focus-visible,
-.theme-dark .agent-workspace-item:hover,
-.theme-dark .agent-workspace-item:focus-visible,
-.theme-dark .agent-workspace-item-active {
-  background: rgba(148, 163, 184, 0.12);
 }
 
 .theme-dark .agent-workspace-reopen {

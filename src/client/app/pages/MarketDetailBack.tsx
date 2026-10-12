@@ -1,1 +1,4 @@
-export { MarketDetailBack, marketDetailOrigin } from '../../shared/ui/market/MarketDetailBack';
+export {
+  MarketDetailBack,
+  marketDetailOrigin
+} from '@keeco/components/advanced/market/MarketDetailBack';

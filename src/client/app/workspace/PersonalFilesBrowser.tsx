@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { apiQuery, apiRequest } from '@tlaic/shared/api';
+import { apiQuery, apiRequest } from '@keeco/shared/api';
 import { DocumentNavigationGuard } from '../../shared/agent/DocumentNavigationGuard';
 import { FilePreviewDialog } from './FilePreviewDialog';
 import { invokeOffice } from '../../shared/api/office';

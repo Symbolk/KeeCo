@@ -1,4 +1,5 @@
-import { Dropdown, Input, Popover } from 'antd';
+import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
+import { Dropdown, Popover } from '@keeco/components/basic';
 import {
   ArrowUpRight,
   Bot,
@@ -19,8 +20,8 @@ import {
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { CollaborationAvatar } from './collaborationAvatar';
-import { CollaborationTitle } from './CollaborationTitle';
 import { CollaborationSignature } from './CollaborationHomeCompanion';
+import { CollaborationTitle } from './CollaborationTitle';
 import {
   collaborationSearchPreview,
   groupCollaborationWorkspaceSearchItems,
@@ -152,14 +153,14 @@ export function CollaborationWorkspaceHeader({
                 aria-label="搜索当前会话"
               >
                 <div className="agent-home-collaboration-search-bar">
-                  <Input
+                  <UnifiedSearchInput
                     allowClear
                     autoFocus
-                    prefix={<Search size={16} aria-hidden />}
+
                     placeholder="搜索当前会话…"
                     aria-label="搜索关键词"
                     value={searchQuery}
-                    onChange={(event) => setSearchQuery(event.target.value)}
+                    onChange={(value) => setSearchQuery(value)}
                   />
                 </div>
                 {sections.length ? (
@@ -200,7 +201,9 @@ export function CollaborationWorkspaceHeader({
                   </div>
                 ) : (
                   <p>
-                    {searchQuery.trim() ? '当前会话中没有匹配的内容' : '当前会话中还没有可搜索的内容'}
+                    {searchQuery.trim()
+                      ? '当前会话中没有匹配的内容'
+                      : '当前会话中还没有可搜索的内容'}
                   </p>
                 )}
               </div>

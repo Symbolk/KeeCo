@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/CollaborationTranscriptCards.css';
 /* Published replies stay readable; execution detail belongs in the trace rail.
    Files and human decisions retain their own interactive surfaces. */
 .collaboration-experience-active {
@@ -12,15 +13,6 @@
   container: collaboration-transcript / inline-size;
 }
 
-.collaboration-experience-active .collaboration-run-stream > div,
-.collaboration-experience-active.agent-home-page-with-status
-  .agent-home-agent-message.collaboration-run-stream
-  > div {
-  display: grid;
-  min-width: 0;
-  gap: 8px;
-}
-
 .collaboration-experience-active .collaboration-run-continuation {
   gap: 8px;
 }
@@ -29,12 +21,6 @@
   .collaboration-transcript-content
   > .collaboration-run-stream.collaboration-author-continuation {
   margin-top: -16px;
-}
-
-.collaboration-experience-active
-  .agent-home-prior-turns
-  > .collaboration-run-stream.collaboration-author-continuation {
-  margin-top: -4px;
 }
 
 .collaboration-experience-active .collaboration-inline-process .collaboration-event-row,
@@ -49,10 +35,6 @@
   .collaboration-process-text.collaboration-event-row {
   min-height: 28px;
   padding-block: 0;
-}
-
-.collaboration-experience-active .agent-home-task-content {
-  row-gap: 24px;
 }
 
 .collaboration-experience-active .collaboration-message-heading {
@@ -201,27 +183,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
   background: var(--coll-accent);
   border-radius: 50%;
   content: '';
-}
-
-.collaboration-experience-active .agent-home-user-message .agent-home-user-reply {
-  padding: 6px 12px;
-  color: var(--coll-text);
-  line-height: 1.45;
-  background: color-mix(in srgb, var(--coll-accent) 10%, var(--app-surface));
-  border: 1px solid color-mix(in srgb, var(--coll-accent) 16%, var(--coll-border));
-  border-radius: 14px;
-}
-
-.collaboration-experience-active
-  .agent-home-user-message
-  .agent-home-user-reply
-  .agent-message-content,
-.collaboration-experience-active
-  .agent-home-user-message
-  .agent-home-user-reply
-  .agent-message-markdown
-  :is(p, li) {
-  line-height: 1.45;
 }
 
 .collaboration-task-result-source {
@@ -480,10 +441,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
   transform: rotate(90deg);
 }
 
-.collaboration-experience-active .collaboration-process-note > .agent-home-agent-reply {
-  margin: 10px 0 0;
-}
-
 .collaboration-experience-active .collaboration-run-stream > div > .collaboration-run-timing {
   margin-left: 0;
 }
@@ -552,14 +509,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
   display: none;
 }
 
-.collaboration-runtime-process-heading,
-.collaboration-runtime-process footer,
-.collaboration-runtime-process footer button {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .collaboration-runtime-process-heading > strong {
   color: var(--coll-text);
   font-weight: 500;
@@ -606,13 +555,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
 .collaboration-runtime-process footer {
   justify-content: space-between;
   gap: 12px;
-}
-.collaboration-runtime-process footer button {
-  border: 0;
-  background: transparent;
-  color: var(--coll-accent);
-  cursor: pointer;
-  font: inherit;
 }
 .collaboration-experience-active .collaboration-runtime-process .collaboration-activity-progress {
   margin: 10px 0 0;
@@ -715,22 +657,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
   border-left-color: var(--coll-border);
   line-height: 1.8;
 }
-
-.collaboration-experience-active .agent-home-agent-reply {
-  color: var(--coll-text);
-  line-height: 1.85;
-  font-size: var(--coll-message-font-size);
-}
-
-.collaboration-experience-active .agent-home-agent-message .agent-home-agent-reply {
-  margin-left: 0;
-}
-.collaboration-experience-active .collaboration-agent-span-body .agent-home-agent-reply {
-  margin-left: 0;
-}
-.collaboration-experience-active .collaboration-task-process .agent-home-agent-reply {
-  margin-left: 0;
-}
 .collaboration-experience-active .agent-message-content {
   --agent-message-heading: var(--coll-ink);
   --agent-message-text: var(--coll-text);
@@ -760,40 +686,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
 .collaboration-experience-active .agent-message-table {
   border-radius: 10px;
   box-shadow: none;
-}
-.collaboration-experience-active .agent-home-reply-actions {
-  padding-left: 0;
-  flex-wrap: wrap;
-  gap: 3px;
-  opacity: 1;
-  pointer-events: auto;
-  transform: none;
-}
-
-.collaboration-experience-active .agent-home-reply-actions button {
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
-  color: var(--coll-muted);
-}
-
-.collaboration-experience-active .agent-home-reply-actions button:focus-visible {
-  outline: 2px solid var(--coll-accent);
-  outline-offset: 2px;
-}
-
-.collaboration-experience-active .agent-home-reply-actions button:hover {
-  color: var(--coll-accent);
-  background: var(--coll-soft);
-}
-.collaboration-experience-active .agent-home-user-message .agent-home-reply-actions {
-  opacity: 1;
-}
-.collaboration-experience-active .agent-home-reply-actions:hover {
-  opacity: 1;
-}
-.collaboration-experience-active .collaboration-agent-span-body .agent-home-reply-actions {
-  padding-left: 0;
 }
 
 .collaboration-experience-active .collaboration-interaction-row {
@@ -851,25 +743,9 @@ details.collaboration-task-process > .collaboration-task-process-body {
   border: 0;
 }
 
-@media (max-width: 600px), (pointer: coarse) {
-  .collaboration-experience-active .agent-home-reply-actions button {
-    min-width: 44px;
-    height: 44px;
-  }
-  .collaboration-experience-active .agent-approval-card footer button {
-    min-height: 44px;
-  }
-}
-
 @media (max-width: 600px) {
   .collaboration-experience-active :is(.agent-input-request-card, .ask-human-help-card) {
     padding: 14px;
-  }
-  .collaboration-experience-active .agent-home-task-content {
-    row-gap: 20px;
-  }
-  .collaboration-experience-active .agent-home-user-message > div {
-    max-width: 100%;
   }
 }
 
@@ -891,10 +767,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
 }
 .collaboration-experience-active .message-file-card-info small {
   color: var(--coll-muted);
-}
-.collaboration-experience-active .agent-home-user-message .message-file-attachment {
-  width: min(100%, 460px);
-  margin-left: 0;
 }
 
 .collaboration-experience-active :is(.agent-input-request-options label, .ask-human-help-option) {
@@ -929,33 +801,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
   justify-content: flex-end;
   padding-left: 0;
 }
-
-.collaboration-experience-active
-  :is(.agent-input-request-card, .ask-human-help-card)
-  footer
-  button {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-  min-height: 40px;
-  padding: 8px 12px;
-  color: var(--coll-text);
-  font-weight: 400;
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-  box-shadow: none;
-}
-.collaboration-experience-active
-  :is(.agent-input-request-card, .ask-human-help-card)
-  footer
-  button:hover:not(:disabled) {
-  color: var(--coll-accent);
-  background: transparent;
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
 .collaboration-experience-active .ask-human-help-navigation-icon {
   display: block;
 }
@@ -976,24 +821,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
   color: var(--app-on-primary, #fff);
   background: color-mix(in srgb, var(--coll-accent) 88%, #000);
   text-decoration: none;
-}
-
-.collaboration-experience-active
-  :is(.agent-input-request-card, .ask-human-help-card)
-  footer
-  button:focus-visible {
-  outline: 2px solid var(--coll-accent);
-  outline-offset: 2px;
-}
-.collaboration-experience-active
-  :is(
-    .ask-human-help-item-body,
-    .ask-human-help-blank,
-    .ask-human-help-option-note,
-    .agent-input-request-option-note,
-    .agent-input-request-card > textarea
-  ) {
-  color: var(--coll-muted);
 }
 .collaboration-experience-active .ask-human-help-option-copy b,
 .collaboration-experience-active .agent-approval-card-plan strong {
@@ -1076,9 +903,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
   .collaboration-experience-active :is(.collaboration-process-line, .collaboration-agent-span) {
     transition: none;
   }
-  .collaboration-experience-active .collaboration-event-status .agent-home-spin {
-    animation: none;
-  }
 }
 .collaboration-experience-active .collaboration-execution-feedback {
   display: flex;
@@ -1102,25 +926,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
 
 .collaboration-experience-active .collaboration-execution-feedback p {
   margin: 0;
-}
-
-.collaboration-experience-active .collaboration-execution-feedback button {
-  margin-left: 8px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-decoration: underline;
-  cursor: pointer;
-}
-
-.collaboration-experience-active .collaboration-run-recovery-actions .ant-btn {
-  padding-inline: 4px;
-  border: 0;
-  box-shadow: none;
-  background: transparent;
-  color: var(--coll-muted);
-  font-weight: 400;
 }
 
 .collaboration-experience-active
@@ -1175,28 +980,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
   gap: 4px 12px;
 }
 
-.collaboration-experience-active .collaboration-execution-feedback.is-incomplete button {
-  display: inline-flex;
-  align-items: center;
-  min-height: 36px;
-  margin: 4px 0 0 -6px;
-  padding: 4px 6px;
-  border-radius: 6px;
-  color: var(--coll-accent);
-  text-decoration: none;
-}
-
-.collaboration-experience-active .collaboration-execution-feedback.is-incomplete button:hover {
-  background: color-mix(in srgb, var(--coll-accent) 10%, transparent);
-}
-
-.collaboration-experience-active
-  .collaboration-execution-feedback.is-incomplete
-  button:focus-visible {
-  outline: 2px solid var(--coll-accent);
-  outline-offset: 2px;
-}
-
 /* Process text uses the same size as the agent reply at every viewport width. */
 .collaboration-experience-active
   :is(
@@ -1244,48 +1027,6 @@ details.collaboration-task-process > .collaboration-task-process-body {
 
 /* Conversation metadata shares one secondary text color; authored replies and
    the input/approval surfaces keep their own text hierarchy. */
-.collaboration-experience-active
-  :is(
-    .collaboration-message-heading strong,
-    .collaboration-author-heading strong,
-    .collaboration-author-heading small,
-    .collaboration-agent-head .collaboration-agent-name,
-    .collaboration-task-process-heading,
-    .collaboration-task-process-heading strong,
-    .collaboration-task-process-state,
-    .collaboration-run-context,
-    .collaboration-process-line,
-    .collaboration-agent-span,
-    .collaboration-event-row:hover,
-    .collaboration-event-icon,
-    .collaboration-event-title,
-    .collaboration-event-kind,
-    .collaboration-event-summary,
-    .collaboration-event-status,
-    .collaboration-event-status.is-success,
-    .collaboration-event-status.is-running,
-    .collaboration-event-status.is-attention,
-    .collaboration-event-status.is-error,
-    .collaboration-call-outcome,
-    .collaboration-call-file,
-    .collaboration-call-details h4,
-    .collaboration-call-details dt,
-    .collaboration-call-details a,
-    .collaboration-inline-think,
-    .collaboration-inline-preview,
-    .collaboration-think-label,
-    .collaboration-think-body,
-    .collaboration-process-note,
-    .collaboration-execution-feedback.is-running,
-    .collaboration-execution-feedback.is-incomplete,
-    .collaboration-execution-feedback:not(.is-declined) strong,
-    .collaboration-runtime-process-heading > strong,
-    .collaboration-runtime-process li strong,
-    .collaboration-runtime-process footer button
-  ) {
-  color: var(--coll-muted);
-  font-weight: 400;
-}
 .collaboration-call-details {
   min-width: 0;
   margin: 4px 0 8px 28px;

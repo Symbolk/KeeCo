@@ -1,5 +1,5 @@
 import { Outlet, useLocation } from 'react-router-dom';
-import { hasPermission, useAuth } from '@tlaic/shared/auth';
+import { hasPermission, useAuth } from '@keeco/shared/auth';
 import { buildCenterNavigation, resolveAdminActiveKey } from '../navigation';
 import { AdminProLayout } from './AdminProLayout';
 

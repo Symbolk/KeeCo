@@ -7,7 +7,7 @@ import {
   type ResolvedThemeMode,
   type ThemePalette,
   type ThemeSelectionId
-} from '@tlaic/shared/theme';
+} from '@keeco/shared/theme';
 
 type AppSiteCSSVars = CSSProperties & Record<`--${string}`, string>;
 

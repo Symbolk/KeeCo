@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { LoopAggregation, ValueSchema } from '@tlaic/shared/agent-lifecycle';
+import type { LoopAggregation, ValueSchema } from '@keeco/shared/agent-lifecycle';
 import {
   createCatalogNode,
   createInitialAgentSpec,

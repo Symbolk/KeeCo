@@ -1,3 +1,5 @@
+import { PgGenuiStore } from '@keeco/genui';
+import { GenuiSurfaces, type SurfaceActionHandler } from '@keeco/genui';
 /**
  * US09 (docs/plans/2026-09-29-unified-session-runtime-implementation.md):
  * whitelisted dynamic surfaces with server-admitted, one-shot action
@@ -20,16 +22,7 @@ import { loadConfig } from '@keeco/config';
 import type { Pool } from 'pg';
 import { createPool, migrate } from '@keeco/storage';
 import { sessionA2uiCatalogId } from '@keeco/contracts/session-a2ui';
-import {
-  PgSessionAdmission,
-  PgSessionStore,
-  PgSessionResourceStore,
-  SessionService,
-  SessionSurfaces,
-  type SessionActorRef,
-  type SessionExecutionPort,
-  type SurfaceActionHandler
-} from '@keeco/session';
+import { PgSessionAdmission, PgSessionStore, PgSessionResourceStore, SessionService, type SessionActorRef, type SessionExecutionPort } from '@keeco/session';
 
 const configPath = resolve('.local/test-database.yaml');
 const describePg = existsSync(configPath) ? describe : describe.skip;
@@ -75,7 +68,7 @@ class NullPort implements SessionExecutionPort {
 
 interface Setup {
   sessionId: string;
-  surfaces: SessionSurfaces;
+  surfaces: GenuiSurfaces;
   handlerCalls: { actionKey: string; params: Record<string, unknown> }[];
   clock: { now: number };
 }
@@ -90,9 +83,9 @@ async function setup(
   const handlerCalls: { actionKey: string; params: Record<string, unknown> }[] = [];
   const handlersMap = new Map<string, SurfaceActionHandler>(Object.entries(handlers));
   const clock = { now: Date.parse('2026-09-29T00:00:00Z') };
-  const surfaces = new SessionSurfaces({
+  const surfaces = new GenuiSurfaces({
     store,
-    surfaces: new PgSessionResourceStore(pool),
+    surfaces: new PgGenuiStore(pool),
     handlers: handlersMap,
     now: () => new Date(clock.now)
   });
@@ -170,9 +163,9 @@ describePg('US09 surface actions (PG twin)', () => {
       actions
     });
     if (published.outcome !== 'published') throw new Error('publish failed');
-    const reloaded = new SessionSurfaces({
+    const reloaded = new GenuiSurfaces({
       store: new PgSessionStore(pool),
-      surfaces: new PgSessionResourceStore(pool),
+      surfaces: new PgGenuiStore(pool),
       handlers: new Map([['session.input', handler]]),
       now: () => new Date('2026-09-29T00:00:00Z')
     });
@@ -233,9 +226,9 @@ describePg('US09 surface actions (PG twin)', () => {
       components: [{ component: 'a2ui', jsonl }]
     });
     if (result.outcome !== 'published') throw new Error('publish failed');
-    const reloaded = new SessionSurfaces({
+    const reloaded = new GenuiSurfaces({
       store: new PgSessionStore(pool),
-      surfaces: new PgSessionResourceStore(pool),
+      surfaces: new PgGenuiStore(pool),
       handlers: new Map()
     });
     expect((await reloaded.get(scope, owner, result.surface.surfaceId))?.components).toEqual([
@@ -325,9 +318,9 @@ describePg('US09 surface actions (PG twin)', () => {
       'acknowledgement lost'
     );
     clock.now += 31_000;
-    const restarted = new SessionSurfaces({
+    const restarted = new GenuiSurfaces({
       store: new PgSessionStore(pool),
-      surfaces: new PgSessionResourceStore(pool),
+      surfaces: new PgGenuiStore(pool),
       handlers: new Map([['session.input', handler]]),
       now: () => new Date(clock.now)
     });
@@ -599,7 +592,7 @@ describePg('GenUI durable admission regression (2026-09-30)', () => {
       ]
     });
     if (published.outcome !== 'published') throw new Error('fixture publication failed');
-    const resourceStore = new PgSessionResourceStore(pool);
+    const resourceStore = new PgGenuiStore(pool);
     const base = {
       tenantId: TENANT,
       sessionId,

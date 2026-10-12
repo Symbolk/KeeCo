@@ -4,8 +4,8 @@ import { Button } from 'antd';
 import { BookOpen } from 'lucide-react';
 import { MarketDetailLayout } from '../../../src/client/app/pages/MarketDetailLayout';
 import { PluginDocumentation } from '../../../src/client/app/pages/PluginDocumentation';
-import { ResourceDocument } from '../../../src/client/shared/ui/resourceDocument/ResourceDocument';
-import { ResourceFileBrowser } from '../../../src/client/shared/ui/resourceDocument/ResourceFileBrowser';
+import { ResourceDocument } from '../../../src/client/components/advanced/resourceDocument/ResourceDocument';
+import { ResourceFileBrowser } from '../../../src/client/components/advanced/resourceDocument/ResourceFileBrowser';
 
 const markdown = `## 使用说明
 

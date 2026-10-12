@@ -1,0 +1,5 @@
+/* Component-owned appearance for the app/components/EntryPreparation.css host. Page CSS contains layout only. */
+.entry-preparation .ant-modal-title {
+  font-size: 19px;
+  line-height: 1.5;
+}

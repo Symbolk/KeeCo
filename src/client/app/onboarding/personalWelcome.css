@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/onboarding/personalWelcome.css';
 .personal-welcome {
   min-height: 100svh;
   display: flex;
@@ -53,19 +54,10 @@
 .personal-welcome .model-setup-form {
   margin-top: 0;
 }
-.personal-welcome .model-setup-form .ant-form-item {
-  margin-bottom: 16px;
-}
 .personal-welcome .model-setup-actions {
   justify-content: flex-end;
   margin-top: 24px;
   margin-bottom: 0;
-}
-.personal-welcome .model-setup-actions .ant-btn-primary {
-  height: 42px;
-  min-width: 160px;
-  font-size: 14px;
-  box-shadow: none;
 }
 .personal-welcome-help {
   margin-top: 18px;
@@ -91,29 +83,6 @@
   color: var(--welcome-muted);
   font-size: 12px;
 }
-.personal-welcome-footer button {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  color: var(--welcome-muted);
-  border: 0;
-  background: transparent;
-  padding: 2px 0;
-  font: inherit;
-}
-.personal-welcome-footer button:hover {
-  color: var(--welcome-accent);
-}
-.personal-welcome button:focus-visible,
-.personal-welcome summary:focus-visible {
-  outline: 2px solid var(--welcome-accent);
-  outline-offset: 4px;
-}
-.personal-welcome button:disabled {
-  cursor: not-allowed;
-  opacity: 0.5;
-}
 .personal-welcome-login {
   display: flex;
   align-items: center;
@@ -127,9 +96,6 @@
 .personal-welcome-login svg {
   color: var(--welcome-accent);
   flex-shrink: 0;
-}
-.personal-welcome-login .ant-btn {
-  margin-left: auto;
 }
 .personal-welcome-status {
   color: var(--welcome-muted);
@@ -149,17 +115,6 @@
   font-size: 13px;
   line-height: 1.8;
   margin-bottom: 30px;
-}
-.personal-welcome-ready .ant-btn {
-  box-shadow: none;
-}
-.personal-welcome-dialog .ant-modal-container {
-  padding: 0;
-  overflow: hidden;
-  border-radius: 18px;
-}
-.personal-welcome-dialog .ant-modal-header {
-  margin: 0;
 }
 .personal-welcome-dialog .personal-welcome {
   min-height: 0;

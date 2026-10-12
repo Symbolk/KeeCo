@@ -1,5 +1,5 @@
-import { WindowToolbar } from '../../shared/workspace/WindowToolbar';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import { WindowToolbar } from '@keeco/components/advanced/WindowToolbar';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import type { ReactNode } from 'react';
 import { ChevronRight, LayoutGrid, List, type LucideIcon } from 'lucide-react';
 import './WorkspaceAppPanels.css';

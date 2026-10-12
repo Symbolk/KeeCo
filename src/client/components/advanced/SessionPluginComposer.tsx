@@ -1,0 +1,280 @@
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Button, Empty, Modal } from '@keeco/components/basic';
+import { ArrowDown, ArrowUp, Check, Plus, X } from 'lucide-react';
+import {
+  sessionPluginSelectionKey,
+  sessionPluginSelectionSchema,
+  type SessionPluginSelection
+} from '@keeco/contracts';
+import type { ExecutionPluginCatalogItemView } from '../../shared/api/types';
+import { apiCommand } from '../../shared/api/client';
+import './sessionPluginComposer.css';
+import { PluginConfigEditor } from '../../shared/pluginMarket/PluginConfigEditor';
+import { PluginDocumentation } from '../../shared/pluginMarket/PluginDocumentation';
+
+/** One composition editor for every AgentInputComposer entrypoint. */
+export function SessionPluginComposer({
+  open,
+  onClose,
+  items,
+  selected,
+  onChange,
+  loading,
+  error,
+  onReload
+}: {
+  open: boolean;
+  onClose: () => void;
+  items: readonly ExecutionPluginCatalogItemView[];
+  selected: SessionPluginSelection[];
+  onChange: (value: SessionPluginSelection[]) => void;
+  loading: boolean;
+  error?: string;
+  onReload: () => void;
+}) {
+  const [draft, setDraft] = useState(selected);
+  const [query, setQuery] = useState('');
+  const [failure, setFailure] = useState<string>();
+  const [checking, setChecking] = useState(false);
+  const [configErrors, setConfigErrors] = useState<Record<string, boolean>>({});
+  const wasOpen = useRef(false);
+  const generation = useRef(0);
+  useEffect(() => {
+    if (wasOpen.current === open) return;
+    wasOpen.current = open;
+    generation.current++;
+    if (open) {
+      setDraft(selected);
+      setFailure(undefined);
+      setConfigErrors({});
+      setChecking(false);
+    }
+    // Opening takes a draft snapshot; background catalog refreshes never reset edits.
+  }, [open, selected]);
+  const find = (value: SessionPluginSelection) =>
+    items.find(
+      (item) =>
+        item.selection &&
+        sessionPluginSelectionKey(item.selection) === sessionPluginSelectionKey(value)
+    );
+  const add = (item: ExecutionPluginCatalogItemView) => {
+    if (!item.selectable || !item.selection) return;
+    setFailure(undefined);
+    const next = [...draft];
+    const visiting = new Set<string>();
+    const include = (row: ExecutionPluginCatalogItemView) => {
+      if (!row.selection) return;
+      const key = sessionPluginSelectionKey(row.selection);
+      if (visiting.has(key) || next.some((value) => sessionPluginSelectionKey(value) === key))
+        return;
+      visiting.add(key);
+      for (const service of row.composition?.inject ?? []) {
+        const providers = items.filter(
+          (candidate) => candidate.selectable && candidate.composition?.provide.includes(service)
+        );
+        if (providers.length === 1) include(providers[0]!);
+      }
+      next.push(structuredClone(row.selection));
+    };
+    include(item);
+    setDraft(next);
+  };
+  const move = (index: number, direction: number) => {
+    const next = [...draft];
+    [next[index], next[index + direction]] = [next[index + direction]!, next[index]!];
+    setDraft(next);
+  };
+  const save = async () => {
+    if (Object.values(configErrors).some(Boolean)) return;
+    setChecking(true);
+    setFailure(undefined);
+    const saving = generation.current;
+    try {
+      await apiCommand('/api/v1/session-plugins/compose', { plugins: draft });
+      if (saving !== generation.current) return;
+      onChange(draft);
+      onClose();
+    } catch (cause) {
+      if (saving === generation.current)
+        setFailure(
+          cause instanceof Error ? cause.message : '组合检查失败，请检查配置与依赖后重试。'
+        );
+    } finally {
+      if (saving === generation.current) setChecking(false);
+    }
+  };
+  return (
+    <Modal
+      open={open}
+      onCancel={onClose}
+      title="会话插件组合"
+      width={960}
+      footer={null}
+      destroyOnHidden
+    >
+      <p className="session-plugin-composer__hint">
+        将插件加入当前会话，调整组合与配置。保存后用于后续任务，进行中的任务继续使用原组合。
+      </p>
+      {error ? (
+        <Alert
+          type="error"
+          title={error}
+          action={
+            <Button type="text" onClick={onReload}>
+              重试
+            </Button>
+          }
+        />
+      ) : null}
+      {failure ? <Alert type="error" title={failure} /> : null}
+      <div className="session-plugin-composer">
+        <section aria-label="插件目录">
+          <input
+            aria-label="搜索插件"
+            placeholder="搜索插件"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+          <div className="session-plugin-composer__list" aria-busy={loading}>
+            {items
+              .filter((item) =>
+                `${item.name} ${item.summary}`
+                  .toLocaleLowerCase()
+                  .includes(query.toLocaleLowerCase())
+              )
+              .map((item) => {
+                const chosen =
+                  item.selection &&
+                  draft.some(
+                    (value) =>
+                      sessionPluginSelectionKey(value) ===
+                      sessionPluginSelectionKey(item.selection!)
+                  );
+                return (
+                  <article key={item.cordisIdentity ?? item.id}>
+                    <div>
+                      <strong>{item.name}</strong>
+                      <p>{item.summary}</p>
+                      {item.cordisDocument?.product.documentation ? (
+                        <details>
+                          <summary>插件说明与配置逻辑</summary>
+                          <PluginDocumentation
+                            files={item.documentationFiles ?? []}
+                            markdown={item.cordisDocument.product.documentation}
+                            documentTitle={item.name}
+                          />
+                        </details>
+                      ) : null}
+                      {!item.selectable ? <small>{item.statusDetail}</small> : null}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={`${chosen ? '已加入' : '加入组合'} ${item.name}`}
+                      disabled={!item.selectable || Boolean(chosen)}
+                      onClick={() => add(item)}
+                    >
+                      {chosen ? <Check size={18} /> : <Plus size={18} />}
+                    </button>
+                  </article>
+                );
+              })}
+            {!loading && !items.length ? <Empty description="暂无插件" /> : null}
+          </div>
+        </section>
+        <section aria-label="当前会话组合">
+          <h3>当前组合 · {draft.length}</h3>
+          {!draft.length ? <Empty description="从左侧加入插件，组成当前会话的能力" /> : null}
+          <ol className="session-plugin-composer__list">
+            {draft.map((value, index) => {
+              const item = find(value);
+              const key = sessionPluginSelectionKey(value);
+              return (
+                <li key={key}>
+                  <div className="session-plugin-composer__selected">
+                    <strong>{item?.name ?? '不可用插件'}</strong>
+                    <span>
+                      <button
+                        type="button"
+                        aria-label={`上移 ${item?.name ?? '不可用插件'}`}
+                        disabled={index === 0}
+                        onClick={() => move(index, -1)}
+                      >
+                        <ArrowUp size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`下移 ${item?.name ?? '不可用插件'}`}
+                        disabled={index === draft.length - 1}
+                        onClick={() => move(index, 1)}
+                      >
+                        <ArrowDown size={16} />
+                      </button>
+                      <button
+                        type="button"
+                        aria-label={`移除 ${item?.name ?? '不可用插件'}`}
+                        onClick={() => {
+                          setDraft(draft.filter((_, i) => i !== index));
+                          setConfigErrors((prior) => ({ ...prior, [key]: false }));
+                        }}
+                      >
+                        <X size={16} />
+                      </button>
+                    </span>
+                  </div>
+                  {item?.composition?.inject.length ? (
+                    <p>
+                      依赖：
+                      {item.composition.inject
+                        .filter((name) => name !== 'sessionCapabilities')
+                        .join('、') || '会话运行环境'}
+                    </p>
+                  ) : null}
+                  {item?.composition?.provide.length ? (
+                    <p>提供：{item.composition.provide.join('、')}</p>
+                  ) : null}
+                  {'cordis' in value && item?.composition?.configurable ? (
+                    <details>
+                      <summary>会话配置</summary>
+                      <PluginConfigEditor
+                        name={item.name}
+                        schema={item.composition.configSchema}
+                        initialValue={value.config ?? item.composition.config ?? {}}
+                        onChange={(config) =>
+                          setDraft((prior) =>
+                            prior.map((entry) =>
+                              sessionPluginSelectionKey(entry) === key
+                                ? sessionPluginSelectionSchema.parse({ ...entry, config })
+                                : entry
+                            )
+                          )
+                        }
+                        onValidityChange={(valid) =>
+                          setConfigErrors((prior) =>
+                            prior[key] === !valid ? prior : { ...prior, [key]: !valid }
+                          )
+                        }
+                      />
+                    </details>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ol>
+        </section>
+      </div>
+      <footer className="session-plugin-composer__footer">
+        <Button type="text" onClick={onClose}>
+          取消
+        </Button>
+        <Button
+          type="primary"
+          loading={checking}
+          disabled={Boolean(error) || loading || Object.values(configErrors).some(Boolean)}
+          onClick={() => void save()}
+        >
+          保存组合
+        </Button>
+      </footer>
+    </Modal>
+  );
+}

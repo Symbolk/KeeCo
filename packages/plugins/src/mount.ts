@@ -26,6 +26,7 @@ export interface SessionPluginDescription {
   readonly inject: readonly string[];
   readonly provide: readonly string[];
   readonly configurable: boolean;
+  readonly configSchema?: Readonly<Record<string, unknown>>;
   readonly config?: unknown;
 }
 
@@ -201,6 +202,8 @@ export function openComposition(ctx: Context, source: readonly CompositionEntry[
               provide: typeof session.plugin.provide === 'string'
                 ? [session.plugin.provide] : [...(session.plugin.provide ?? [])],
               configurable: Boolean(session.plugin.Config),
+              ...(session.plugin.ConfigSchema
+                ? { configSchema: structuredClone(session.plugin.ConfigSchema) } : {}),
               ...(session.config !== undefined ? { config: structuredClone(session.config) } : {})
             } }
           : {})

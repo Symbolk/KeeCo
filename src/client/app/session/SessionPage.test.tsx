@@ -40,11 +40,13 @@ vi.mock('./useSessionOptimizations', () => ({
   })
 }));
 vi.mock('./useSessionView', () => ({ useSessionView: () => mocks.view }));
-vi.mock('@tlaic/shared/auth', () => ({
+vi.mock('@keeco/shared/auth', () => ({
   useAuth: () => ({ user: { id: 'owner' }, status: 'authenticated' }),
   useAuthChallenge: () => ({ requestLogin: vi.fn() })
 }));
-vi.mock('../../shared/workspace/DesktopWindowContext', () => ({ useDesktopWindow: () => null }));
+vi.mock('@keeco/components/advanced/DesktopWindowContext', () => ({
+  useDesktopWindow: () => null
+}));
 vi.mock('react-router-dom', async (original) => ({
   ...(await original<typeof import('react-router-dom')>()),
   useOutletContext: () => ({

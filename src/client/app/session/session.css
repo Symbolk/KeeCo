@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/session/session.css';
 /* Session workspace: neutral surface, 14px controls, 12px supporting text.
    The composer owns its own appearance; this sheet never styles its internals. */
 .sess-root {
@@ -27,15 +28,6 @@
 .sess-root *::after {
   box-sizing: border-box;
 }
-.sess-root :focus-visible:not(.agent-home-composer textarea) {
-  outline: 2px solid var(--sess-accent);
-  outline-offset: 3px;
-}
-.sess-root button,
-.sess-root input,
-.sess-root select {
-  font: inherit;
-}
 .sess-history {
   width: 280px;
   flex: 0 0 280px;
@@ -55,23 +47,6 @@
   gap: 2px;
   min-width: 0;
   margin-bottom: 6px;
-}
-.sess-icon-button {
-  width: 30px;
-  height: 30px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--sess-muted);
-  cursor: pointer;
-  flex-shrink: 0;
-}
-.sess-icon-button:hover {
-  background: color-mix(in srgb, var(--sess-accent) 7%, transparent);
-  color: var(--sess-text);
 }
 .sess-new-session {
   display: flex;
@@ -121,21 +96,6 @@
 .sess-history-search:focus-within {
   background: var(--sess-surface);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--sess-accent) 35%, var(--sess-border));
-}
-.sess-history-search input {
-  width: 100%;
-  min-width: 0;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  color: var(--sess-text);
-  font-size: 12px;
-}
-.sess-root .sess-history-search input:focus-visible {
-  outline: none;
-}
-.sess-history-search input::placeholder {
-  color: var(--sess-muted);
 }
 .sess-history-scroll {
   flex: 1;
@@ -250,49 +210,6 @@
   color: var(--sess-muted);
   font-size: 12px;
 }
-.sess-toolbar-button,
-.sess-chip-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  border: 1px solid var(--sess-border);
-  border-radius: 7px;
-  padding: 5px 10px;
-  color: #59616d;
-  background: var(--sess-surface);
-  cursor: pointer;
-  line-height: 1.4;
-}
-.sess-toolbar-button:hover,
-.sess-chip-button:hover {
-  background: var(--sess-subtle);
-  color: var(--sess-text);
-}
-.sess-toolbar-button[aria-pressed='true'] {
-  color: var(--sess-accent);
-  background: #f3f0fb;
-}
-.sess-chip-button:disabled,
-.sess-toolbar-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.sess-chip-button {
-  font-size: 12px !important;
-}
-.sess-text-button {
-  border: 0;
-  background: transparent;
-  color: var(--sess-accent);
-  cursor: pointer;
-  padding: 2px 6px;
-}
-.sess-text-button:disabled {
-  color: var(--sess-muted);
-  opacity: 0.55;
-  cursor: not-allowed;
-}
 .sess-workspace {
   flex: 1;
   min-height: 0;
@@ -359,9 +276,6 @@
 }
 .sess-load-state p {
   margin: 0;
-}
-.sess-load-state button {
-  flex: 0 0 auto;
 }
 .sess-connection-banner {
   padding: 6px 24px;
@@ -506,26 +420,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.sess-reference-chip > button {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  border: 0;
-  border-radius: 5px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-}
-.sess-reference-chip > button:hover:not(:disabled) {
-  background: #ebe6fa;
-}
-.sess-reference-chip > button:disabled {
-  opacity: 0.4;
-  cursor: default;
-}
 .sess-composer-notices {
   display: grid;
   gap: 6px;
@@ -551,10 +445,6 @@
   border-color: #e4def5;
   background: #f9f8fe;
   color: #5b5470;
-}
-.sess-composer-notices .sess-text-button {
-  margin-left: auto;
-  padding: 0;
 }
 .sess-selected-agent {
   display: flex;
@@ -745,13 +635,6 @@
   color: var(--sess-muted);
   background: var(--sess-subtle);
   border-bottom: 1px solid var(--sess-border);
-}
-.sess-code-head button {
-  background: none;
-  border: 0;
-  color: inherit;
-  cursor: pointer;
-  font-size: 12px;
 }
 .sess-message-markdown .sess-code-block pre {
   margin: 0;
@@ -1259,27 +1142,6 @@
   justify-content: flex-end;
   gap: 6px;
 }
-.sess-queue-editor textarea {
-  width: 100%;
-  min-height: 72px;
-  max-height: 140px;
-  resize: vertical;
-  font: inherit;
-  font-size: 16px;
-  color: inherit;
-  background: var(--sess-surface);
-  border: 1px solid var(--sess-border);
-  border-radius: 10px;
-  padding: 8px 10px;
-  outline: none;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-.sess-queue-editor textarea:focus {
-  border-color: #c9bff0;
-  box-shadow: 0 0 0 3px #5e4bc81a;
-}
 /* Approvals and questions are pages of one panel attached to the composer:
    the panel owns the top and sides, the composer's top border is the seam. */
 .sess-dock {
@@ -1319,27 +1181,6 @@
 .sess-dock-pager span {
   min-width: 34px;
   text-align: center;
-}
-.sess-dock-pager button {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease;
-}
-.sess-dock-pager button:hover:not(:disabled) {
-  background: var(--sess-subtle);
-  color: var(--sess-text);
-}
-.sess-dock-pager button:disabled {
-  opacity: 0.35;
-  cursor: default;
 }
 .sess-dock-icon {
   flex: none;
@@ -1443,56 +1284,10 @@
   gap: 8px;
   margin-top: 12px;
 }
-.sess-surface-action,
-.sess-dock-button,
-.sess-dock-option {
-  box-sizing: border-box;
-  min-height: 44px;
-  max-width: 100%;
-  border: 0;
-  border-radius: 4px;
-  padding: 8px 10px;
-  background: transparent;
-  color: var(--sess-text);
-  font: inherit;
-  font-size: 13px;
-  font-weight: 400;
-  line-height: 1.5;
-  text-align: left;
-  white-space: normal;
-  overflow-wrap: anywhere;
-  cursor: pointer;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease;
-}
 .sess-surface-action {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-.sess-surface-action,
-.sess-dock-button[data-variant='primary'] {
-  color: var(--sess-accent);
-  font-weight: 500;
-}
-.sess-surface-action:hover:not(:disabled),
-.sess-dock-button:hover:not(:disabled),
-.sess-dock-option:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--sess-muted) 8%, transparent);
-}
-.sess-surface-action:focus-visible,
-.sess-dock-button:focus-visible,
-.sess-dock-option:focus-visible,
-.sess-dock-pager button:focus-visible {
-  outline: 2px solid var(--sess-accent);
-  outline-offset: 2px;
-}
-.sess-surface-action:disabled,
-.sess-dock-button:disabled,
-.sess-dock-option:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 .sess-dock-options {
   display: flex;
@@ -1514,23 +1309,6 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-.sess-dock-reply input {
-  flex: 1;
-  min-width: 120px;
-  border: 1px solid var(--sess-border);
-  border-radius: 9px;
-  padding: 6px 10px;
-  background: var(--tlaic-color-bg-container, #fff);
-  color: var(--sess-text);
-  outline: none;
-  transition:
-    border-color 0.15s ease,
-    box-shadow 0.15s ease;
-}
-.sess-dock-reply input:focus {
-  border-color: #bdb2ea;
-  box-shadow: 0 0 0 3px rgba(94, 75, 200, 0.1);
 }
 @keyframes sess-dock-in {
   from {
@@ -1970,13 +1748,6 @@
     border-color 150ms ease,
     box-shadow 150ms ease;
 }
-button.sess-file-card {
-  cursor: pointer;
-}
-button.sess-file-card:hover {
-  border-color: #d3d6dc;
-  box-shadow: 0 2px 10px #22252b0d;
-}
 .sess-file-thumb {
   display: flex;
   align-items: center;
@@ -2023,10 +1794,6 @@ button.sess-file-card:hover {
   flex-shrink: 0;
   color: #a3a8b0;
   transition: transform 150ms ease;
-}
-button.sess-file-card:hover .sess-file-chevron {
-  transform: translateX(2px);
-  color: var(--sess-text);
 }
 
 /* Attachments sent with a message. */
@@ -2240,9 +2007,6 @@ button.sess-file-card:hover .sess-file-chevron {
   padding: 8px 12px;
   border-bottom: 1px solid var(--sess-border);
 }
-.sess-artifact-detail-head > .sess-icon-button {
-  margin-left: -4px;
-}
 .sess-artifact-title {
   flex: 1;
   min-width: 0;
@@ -2261,13 +2025,6 @@ button.sess-file-card:hover .sess-file-chevron {
   align-items: center;
   gap: 2px;
   flex-shrink: 0;
-}
-.sess-artifact-actions .sess-icon-button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.sess-artifact-actions .sess-icon-button[aria-pressed='true'] {
-  color: var(--sess-accent);
 }
 .sess-artifact-inline-error {
   margin: 12px 12px 0;
@@ -2410,15 +2167,6 @@ button.sess-file-card:hover .sess-file-chevron {
 .sess-goal-pane form {
   gap: 14px;
 }
-.sess-goal-pane input,
-.sess-goal-pane select {
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--sess-border);
-  border-radius: 6px;
-  background: var(--tlaic-color-bg-container, #fff);
-  color: var(--sess-text);
-}
 .sess-branch-list {
   margin-top: 18px;
   border-top: 1px solid var(--sess-border);
@@ -2493,14 +2241,6 @@ button.sess-file-card:hover .sess-file-chevron {
 .sess-surface-field {
   display: grid;
   gap: 5px;
-}
-.sess-surface-field input,
-.sess-surface-field select {
-  padding: 6px 9px;
-  border: 1px solid var(--sess-border);
-  border-radius: 6px;
-  background: var(--tlaic-color-bg-container, #fff);
-  color: var(--sess-text);
 }
 .sess-surface-actions {
   display: flex;
@@ -2601,10 +2341,6 @@ button.sess-file-card:hover .sess-file-chevron {
   padding: 8px 16px;
   font-size: 12px;
 }
-.sess-document-sync button {
-  margin-left: 12px;
-  text-decoration: underline;
-}
 .sess-document-references {
   display: grid;
   gap: 6px;
@@ -2630,15 +2366,6 @@ button.sess-file-card:hover .sess-file-chevron {
   padding-left: 10px;
   border-left: 2px solid #e4def5;
   color: var(--sess-text);
-}
-.sess-document-references > div > button:not(.sess-chip-button),
-.sess-document-references > button {
-  border: 0;
-  background: transparent;
-  color: var(--sess-accent);
-  cursor: pointer;
-  padding: 2px 4px;
-  justify-self: start;
 }
 .sess-composer-wrap > .office-conversation-review {
   margin: 8px 16px;
@@ -2669,14 +2396,6 @@ button.sess-file-card:hover .sess-file-chevron {
   font-size: 12px;
 }
 /* History entries were styled for anchors; the debug rail uses buttons. */
-button.sess-history-entry {
-  border: 0;
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  width: 100%;
-}
 .sess-history-empty {
   margin: 12px 8px;
   font-size: 12px;
@@ -2763,25 +2482,6 @@ button.sess-history-entry {
   font-size: 12px;
   color: var(--sess-muted);
 }
-.sess-changes-working-file button {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 10px 6px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-.sess-changes-working-file button span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .sess-changes-card .sess-file-card {
   width: 100%;
   margin: 0;
@@ -2791,14 +2491,6 @@ button.sess-history-entry {
 }
 .sess-changes-card .sess-file-thumb {
   display: none;
-}
-.sess-changes-working-file button:hover,
-.sess-changes-card .sess-file-card:hover {
-  background: color-mix(in srgb, var(--sess-accent) 6%, transparent);
-}
-.sess-changes-working-file button:focus-visible {
-  outline: 2px solid var(--sess-accent);
-  outline-offset: 2px;
 }
 
 /* One conversational question, rendered by the standard A2UI catalog. */
@@ -2817,9 +2509,13 @@ button.sess-history-entry {
   --a2ui-textfield-label-font-weight: 400;
   --a2ui-textfield-label-font-size: 12px;
 }
-.sess-surface[data-renderer='companion.prompt'] [inert] { opacity: .62; }
+.sess-surface[data-renderer='companion.prompt'] [inert] {
+  opacity: 0.62;
+}
 @media (max-width: 600px) {
-  .sess-surface[data-renderer='companion.prompt'] { padding: 14px 12px; }
+  .sess-surface[data-renderer='companion.prompt'] {
+    padding: 14px 12px;
+  }
 }
 
 .sess-content {

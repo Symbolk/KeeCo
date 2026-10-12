@@ -1,4 +1,14 @@
-import { Alert, App, Button, Form, Input, Select, Switch, Tag, Typography } from 'antd';
+import {
+  Alert,
+  App,
+  Button,
+  Form,
+  Input,
+  Select,
+  Switch,
+  Tag,
+  Typography
+} from '@keeco/components/basic';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -7,9 +17,9 @@ import {
   type AsrProviderKey,
   type AsrSettings,
   type UpdateAsrSettingsRequest
-} from '@tlaic/shared/api';
-import { useAsrSettings, useUpdateAsrSettings } from '@tlaic/shared/hooks';
-import { FormActions, FormSection, QueryState } from '@tlaic/shared/ui';
+} from '@keeco/shared/api';
+import { useAsrSettings, useUpdateAsrSettings } from '@keeco/shared/hooks';
+import { FormActions, FormSection, QueryState } from '@keeco/components/basic';
 
 const { Text } = Typography;
 

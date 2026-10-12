@@ -1,4 +1,15 @@
 import { vi } from 'vitest';
+import { createRequire } from 'node:module';
+import { useId } from 'react';
+
+// rc-util hardcodes every generated ID to "test-id" in test mode. A Select
+// and Modal on the same page then share aria-labelledby and get the wrong
+// accessible names. Use React's production ID behavior for integration tests.
+const rcUseId = createRequire(import.meta.url)('@rc-component/util/lib/hooks/useId');
+rcUseId.default = function useAccessibleTestId(id?: string) {
+  const generated = useId();
+  return id || generated;
+};
 
 vi.mock('lottie-web', () => ({
   default: {

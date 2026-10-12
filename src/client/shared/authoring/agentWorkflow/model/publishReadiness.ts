@@ -1,5 +1,5 @@
-import { parseAgentSpec, type AgentSpec } from '@tlaic/shared/agent-lifecycle';
-import type { AuthorizedModelAuthoringView } from '@tlaic/shared/api';
+import { parseAgentSpec, type AgentSpec } from '@keeco/shared/agent-lifecycle';
+import type { AuthorizedModelAuthoringView } from '@keeco/shared/api';
 import { hasEmployeeCallableTrigger } from './agentDraftFactory';
 import { isUnresolvedStudioModelDependency, readModelDependencyId } from './conversationalTemplate';
 

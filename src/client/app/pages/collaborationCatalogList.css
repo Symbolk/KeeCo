@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/collaborationCatalogList.css';
+
 .collaboration-catalog-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -7,15 +9,6 @@
 
 .collaboration-catalog-list[data-layout='grid'] {
   grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
-  gap: 14px;
-}
-
-.agent-home-page[data-workspace-view] .matter-board-cards.collaboration-catalog-list {
-  display: grid;
-}
-
-.agent-home-page[data-workspace-view]
-  .matter-board-cards.collaboration-catalog-list[data-layout='grid'] {
   gap: 14px;
 }
 
@@ -44,8 +37,6 @@
 .collaboration-catalog-list .catalog-item__icon {
   background: transparent;
 }
-
-
 
 .collaboration-catalog-list .catalog-item__icon > .artifact-type-mark,
 .collaboration-catalog-list .catalog-item__icon > .artifact-mark-thumb,

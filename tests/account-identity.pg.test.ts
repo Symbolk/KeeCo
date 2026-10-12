@@ -1,5 +1,6 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { resolve } from 'node:path';
 import { Context } from '@keeco/cordis';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -24,7 +25,9 @@ afterEach(async () => {
 function cookieOf(response: { headers: Record<string, unknown> }): string {
   const value = response.headers['set-cookie'];
   // One authoritative session cookie, not both legacy and account cookies.
-  if (Array.isArray(value)) expect(value).toHaveLength(1);
+  if (Array.isArray(value)) {
+    expect(value.filter((v: string) => !v.split('=')[0]!.endsWith('_device'))).toHaveLength(1);
+  }
   const cookie = (Array.isArray(value) ? value[0] : value) as string | undefined;
   if (!cookie) throw new Error('Expected authenticated session');
   return cookie.split(';')[0]!;
@@ -34,18 +37,23 @@ async function world() {
   if (!config.database) throw new Error('Missing test database');
   const schema = `account_identity_${randomBytes(8).toString('hex')}`;
   const database = { ...config.database, schema };
+  const directory = mkdtempSync(resolve(tmpdir(), 'keeco-account-identity-'));
+  const cookieName = `keeco_${schema}`;
   const pool = createPool(database, () => {});
   cleanup.push(async () => {
     try {
       await pool.query(`DROP SCHEMA "${schema}" CASCADE`);
     } finally {
       await pool.end();
+      rmSync(directory, { recursive: true, force: true });
     }
   });
   await migrate(pool, resolve('migrations'), schema);
   const { app } = await buildApp(
     configSchema.parse({
       database,
+      artifacts: { directory },
+      identity: { cookieName },
       logging: { level: 'silent' },
       secrets: { masterKey: 'AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHB0eHyA=' }
     })
@@ -66,7 +74,7 @@ async function world() {
     expect(response.statusCode, response.body).toBe(201);
     return cookieOf(response);
   };
-  return { pool, app, register, login, store: new PgIdentityStore(pool) };
+  return { pool, app, cookieName, register, login, store: new PgIdentityStore(pool) };
 }
 
 describePg('account credentials independent of personal spaces', () => {
@@ -190,7 +198,7 @@ describePg('account credentials independent of personal spaces', () => {
   });
 
   it('promotes a verified historical personal login and retires old tokens without changing authorship', async () => {
-    const { pool, app, login, store } = await world();
+    const { pool, app, login, store, cookieName } = await world();
     const user = await store.createPersonalAccount({
       tenantId: 'legacy-personal',
       tenantName: 'Legacy',
@@ -210,7 +218,6 @@ describePg('account credentials independent of personal spaces', () => {
       ip: null,
       userAgent: null
     });
-    const cookieName = configSchema.parse({}).identity.cookieName;
     const before = await app.inject({
       url: '/api/v1/me',
       headers: { cookie: `${cookieName}=${token}` }

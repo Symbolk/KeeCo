@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Drawer, Grid } from 'antd';
+import { Drawer, Grid } from '@keeco/components/basic';
 
 export interface ConversationalStudioLayoutProps {
   toolbar?: ReactNode;

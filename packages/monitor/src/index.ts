@@ -12,7 +12,10 @@ declare module '@keeco/cordis' {
 }
 
 export const monitorConfigSchema = z.strictObject({
-  capacity: z.number().int().min(1).max(10000).default(300)
+  capacity: z.number().int().min(1).max(10000).default(300).meta({
+    title: '事件保留数量',
+    description: '最多保留的内存诊断事件数，范围 1–10000，默认 300。超出后淘汰最早事件；不会改变持久审计或任务账本。'
+  })
 });
 export type MonitorConfig = z.infer<typeof monitorConfigSchema>;
 
@@ -103,6 +106,7 @@ export const monitorPlugin: Plugin.Object<MonitorConfig> = {
   name: 'keeco-monitor',
   provide: 'monitor',
   Config: monitorConfigSchema,
+  ConfigSchema: z.toJSONSchema(monitorConfigSchema, { io: 'input' }),
   apply(ctx, config) {
     const service = new MonitorService(ctx, config);
     ctx.effect(() => {

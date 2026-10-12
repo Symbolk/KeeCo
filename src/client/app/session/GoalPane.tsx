@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { useAuth } from '@tlaic/shared/auth';
-import { ApiError } from '@tlaic/shared/api';
+import { useAuth } from '@keeco/shared/auth';
+import { ApiError } from '@keeco/shared/api';
 import {
   controlSessionGoal,
   createSessionDraft,

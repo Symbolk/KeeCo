@@ -16,7 +16,7 @@ import {
   Timeline,
   Tooltip,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import type { ProColumns, ProFormInstance } from '@ant-design/pro-components';
 import type { ColumnsType } from 'antd/es/table';
 import {
@@ -34,9 +34,9 @@ import {
   Workflow
 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
-import { ProPageContainer } from '@tlaic/shared/ui';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { AdminPageHeader } from '../../components/AdminPageHeader';
-import { DataProTable } from '@tlaic/shared/ui';
+import { DataProTable } from '@keeco/components/advanced';
 import { DataTable, DataTableBar, TableActionGroup } from '../../components/DataTable';
 import { buildAuditActivitySummary, translateKnownOperationalText } from '../shared/auditDisplay';
 import {
@@ -54,8 +54,8 @@ import {
   type OpsNodePool,
   type OpsPayload,
   type OpsRuntimeEvent
-} from '@tlaic/shared/api';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useOpsCapacityScheduling,
   useOpsInstancesRuntime,
@@ -64,8 +64,13 @@ import {
   useRecordObservabilityAlertAction,
   useRecordOpsCapacityAction,
   useRecordOpsRuntimeEventAction
-} from '@tlaic/shared/hooks';
-import { CopyableText, QueryState, StatusTag, useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import {
+  CopyableText,
+  QueryState,
+  StatusTag,
+  useResponsiveDrawerWidth
+} from '@keeco/components/basic';
 
 interface InstanceQueryForm {
   keyword?: string;

@@ -1,6 +1,6 @@
-import { Card, Col, Empty, Pagination, Row, theme } from 'antd';
+import { Card, Col, Empty, Pagination, Row, theme } from '@keeco/components/basic';
 import { useEffect, useMemo, useState } from 'react';
-import type { UsageSummary } from '@tlaic/shared/api';
+import type { UsageSummary } from '@keeco/shared/api';
 import {
   activityHeatLevel,
   activityHeatRatio,

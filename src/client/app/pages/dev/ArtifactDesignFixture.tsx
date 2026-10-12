@@ -1,10 +1,10 @@
-import { Modal } from 'antd';
+import { Select as AntSelect, Modal } from '@keeco/components/basic';
 import { useEffect, useMemo, useState, type ComponentProps } from 'react';
-import { CollaborationArtifactWorkspace } from '../collaborationArtifactWorkspace';
 import type { ArtifactType, CollaborationArtifact } from '../collaborationArtifactView';
+import { CollaborationArtifactWorkspace } from '../collaborationArtifactWorkspace';
 import type { CollaborationReferenceItem } from '../collaborationSideItems';
-import productDesign from './fixtures/product-design.png';
 import memberDesign from './fixtures/member-design.png';
+import productDesign from './fixtures/product-design.png';
 
 const examples: Array<[string, ArtifactType, string, string]> = [
   ['首页方案', 'design', '产品首页设计方案与交互原型', productDesign],
@@ -167,17 +167,17 @@ export default function ArtifactDesignFixture(
     <>
       <div role="note" className="artifact-design-fixture-note">
         本地演示数据
-        <select
+        <AntSelect
           aria-label="演示成果数量"
-          value={count}
-          onChange={(event) => setCount(Number(event.target.value))}
-        >
-          {[0, 1, 13, 24, 80, 200].map((value) => (
-            <option key={value} value={value}>
-              {value} 份成果
-            </option>
-          ))}
-        </select>
+          value={String(count)}
+          onChange={(selectedValue) => setCount(Number(selectedValue))}
+          options={[
+            ...[0, 1, 13, 24, 80, 200].map((value) => ({
+              value: String(value),
+              label: <>{value} 份成果</>
+            }))
+          ]}
+        />
         <a href={realDataUrl.href}>返回真实数据</a>
       </div>
       <CollaborationArtifactWorkspace

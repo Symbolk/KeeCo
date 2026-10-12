@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/admin/pages/tenant/AgentGovernancePages.css';
+
 /* Agent 中心治理页与智能体列表身份单元（Epic-6.3 / docs-admin aligned）
    仅保留当前页面实际使用的类；颜色一律取自 Ant Design token，不写一次性十六进制。 */
 
@@ -81,10 +83,4 @@
   line-height: 1.3;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-.agent-table-name-main > .ant-typography {
-  max-width: 100%;
-  margin: 0;
-  font-size: 12px;
 }

@@ -12,23 +12,24 @@ import {
   Tabs,
   Tag,
   Typography
-} from 'antd';
+} from '@keeco/components/basic';
 import { Globe, Save } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import {
   type AuditEntry,
   type WebSearchProviderKind,
   type WebSearchTenantPolicy
-} from '@tlaic/shared/api';
-import { RequirePermission, useCan } from '@tlaic/shared/auth';
-import { formatFullDateTime } from '@tlaic/shared/domain';
+} from '@keeco/shared/api';
+import { RequirePermission, useCan } from '@keeco/shared/auth';
+import { formatFullDateTime } from '@keeco/shared/domain';
 import {
   useUpdateWebSearchPolicy,
   useWebSearchAudit,
   useWebSearchOverview,
   useWebSearchPolicy
-} from '@tlaic/shared/hooks';
-import { ProPageContainer, QueryState } from '@tlaic/shared/ui';
+} from '@keeco/shared/hooks';
+import { QueryState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { auditPayloadSummary } from '../shared/auditDisplay';
 
 const { Text } = Typography;
@@ -177,7 +178,12 @@ export default function WebSearchPolicyPage() {
                 >
                   {(loaded) => (
                     <>
-                      <Form form={form} layout="vertical" disabled={!canManage} style={{ maxWidth: 840 }}>
+                      <Form
+                        form={form}
+                        layout="vertical"
+                        disabled={!canManage}
+                        style={{ maxWidth: 840 }}
+                      >
                         <Typography.Title level={5}>地址 ACL</Typography.Title>
                         <Form.Item
                           name="internetBlacklist"

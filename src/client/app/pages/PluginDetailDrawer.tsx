@@ -1,24 +1,24 @@
-import { Alert, Button, Drawer, Skeleton } from 'antd';
+import { Alert, Button, Drawer, Skeleton } from '@keeco/components/basic';
 import { ArrowLeft, Check, LockKeyhole, Plug } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import {
   createClientIdempotencyKey,
   type ExecutionPluginCatalogItemView,
   type PluginConfigurationTarget
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   useDeletePluginConfiguration,
   useDisablePluginConfiguration,
   usePluginConfiguration,
   useSavePluginConfiguration,
   useValidatePluginConfiguration
-} from '@tlaic/shared/hooks';
+} from '@keeco/shared/hooks';
 import {
   PluginConfigurationForm,
   PluginProductDetail,
   executionItemToDisplay
-} from '@tlaic/shared/pluginMarket';
-import { useResponsiveDrawerWidth } from '@tlaic/shared/ui';
+} from '@keeco/shared/pluginMarket';
+import { useResponsiveDrawerWidth } from '@keeco/components/basic';
 import {
   pluginAvailabilityLabel,
   pluginSupportsConfiguration
@@ -71,7 +71,10 @@ export function PluginDetailPanel({
         </button>
         <span>插件详情</span>
       </div>
-      <PluginProductDetail document={executionItemToDisplay(plugin)}>
+      <PluginProductDetail
+        document={executionItemToDisplay(plugin)}
+        documentationFiles={plugin.documentationFiles}
+      >
         <div className="plugin-detail-settings">
           {!executionRecord && pluginAvailabilityLabel(plugin) ? (
             <Alert

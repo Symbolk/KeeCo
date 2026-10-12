@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createThemeCssVars, themePackagePalette } from '@tlaic/shared/theme';
+import { createThemeCssVars, themePackagePalette } from '@keeco/shared/theme';
 import {
   createAppChromeStyle,
   appDarkSiteStyle,

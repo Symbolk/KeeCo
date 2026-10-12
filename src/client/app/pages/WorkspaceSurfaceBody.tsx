@@ -1,6 +1,7 @@
-import { Button, Typography } from 'antd';
-import type { ResolvedExperienceSurface, UnifiedWorkspaceRuntimeState } from '@tlaic/shared/agent';
-import { ContentState, ProPageContainer } from '@tlaic/shared/ui';
+import { Button, Typography } from '@keeco/components/basic';
+import type { ResolvedExperienceSurface, UnifiedWorkspaceRuntimeState } from '@keeco/shared/agent';
+import { ContentState } from '@keeco/components/basic';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { WorkspaceAuthorizedStream } from './WorkspaceAuthorizedStream';
 import { WorkspaceEmbeddedFrame } from './WorkspaceEmbeddedFrame';
 

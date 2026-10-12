@@ -1,5 +1,6 @@
-import { Alert, App, Button, Progress, Skeleton, Spin } from 'antd';
-import type { TableProps } from 'antd';
+import ProfileDevicesSection from './ProfileDevicesSection';
+import { Alert, App, Button, Progress, Skeleton, Spin } from '@keeco/components/basic';
+import type { TableProps } from '@keeco/components/basic';
 import {
   Bot,
   ChevronRight,
@@ -22,7 +23,7 @@ import {
   type UsageBillingPeriod,
   type UsageBreakdown,
   type UsageQueryParams
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   EMPTY_CACHE_TOKEN_BUCKETS,
   formatCost,
@@ -30,13 +31,12 @@ import {
   formatTokens,
   percentLabel,
   resolveCacheTokenBuckets
-} from '@tlaic/shared/domain';
-import { useSelfProfile, useSelfQuota, useSelfUsage } from '@tlaic/shared/hooks';
-import { auroraTokens } from '@tlaic/shared/theme';
+} from '@keeco/shared/domain';
+import { useSelfProfile, useSelfQuota, useSelfUsage } from '@keeco/shared/hooks';
+import { auroraTokens } from '@keeco/shared/theme';
+import { NameAvatar, QueryState } from '@keeco/components/basic';
 import {
   DataTable,
-  NameAvatar,
-  QueryState,
   UsageInsightBoard,
   buildUsageCallVolumeQueryParams,
   normalizeUsageCallVolumeTrend,
@@ -44,11 +44,11 @@ import {
   type UsageCallVolumePeriod,
   type UsageInsightMetric,
   type UsageInsightExportPayload
-} from '@tlaic/shared/ui';
-import { ProPageContainer } from '@tlaic/shared/ui';
+} from '@keeco/components/advanced';
+import { ProPageContainer } from '@keeco/components/advanced';
 import { GuestAccessEmpty, useSignedIn } from '../guestAccess';
 import PlatformFeedback from '../components/PlatformFeedback';
-import { useDesktopWindow } from '../../shared/workspace/DesktopWindowContext';
+import { useDesktopWindow } from '@keeco/components/advanced/DesktopWindowContext';
 import {
   AppUsageBreakdownChart,
   AppUsageMetricTrendChart,
@@ -59,7 +59,7 @@ import ProfileAPIKeysSection from './ProfileAPIKeysSection';
 const MaasPage = lazy(() => import('./MaasPage'));
 
 type IconComponent = ComponentType<{ size?: number; className?: string; 'aria-hidden'?: boolean }>;
-type ProfileSection = 'overview' | 'token' | 'billing' | 'model-access' | 'api-keys';
+type ProfileSection = 'overview' | 'token' | 'billing' | 'model-access' | 'api-keys' | 'devices';
 
 interface NavItem {
   key: ProfileSection;
@@ -92,7 +92,8 @@ const sideNavItems: NavItem[] = [
   { key: 'token', label: 'Token 用量', icon: LineChart, to: '/profile/token' },
   { key: 'billing', label: '费用账单', icon: ReceiptText, to: '/profile/billing' },
   { key: 'model-access', label: '模型接入', icon: Server, to: '/profile/model-access' },
-  { key: 'api-keys', label: 'API Keys', icon: KeyRound, to: '/profile/api-keys' }
+  { key: 'api-keys', label: 'API Keys', icon: KeyRound, to: '/profile/api-keys' },
+  { key: 'devices', label: '登录设备', icon: ShieldCheck, to: '/profile/devices' }
 ];
 
 const sideNavGroups: NavGroup[] = [
@@ -693,6 +694,8 @@ export default function ProfilePage() {
             </Suspense>
           </section>
         );
+      case 'devices':
+        return <ProfileDevicesSection />;
       case 'api-keys':
         return <ProfileAPIKeysSection />;
       default:
@@ -810,7 +813,9 @@ export default function ProfilePage() {
 
   return (
     <ProPageContainer scrollable>
-      <main className={`profile-center-page${embedded ? ' profile-center-page-embedded' : ''}`}>
+      <main
+        className={`profile-center-page${embedded ? ' profile-center-page-embedded' : ''}${currentSection === 'devices' ? ' profile-devices-page' : ''}`}
+      >
         {!embedded && (
           <aside className="profile-side-panel" aria-label="个人中心菜单">
             <nav className="profile-side-nav">

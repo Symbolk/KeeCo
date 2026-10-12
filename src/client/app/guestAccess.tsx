@@ -1,5 +1,5 @@
-import { useAuth } from '@tlaic/shared/auth';
-import { ContentState } from '../shared/ui/ContentState';
+import { useAuth } from '@keeco/shared/auth';
+import { ContentState } from '@keeco/components/basic/ContentState';
 import './guestAccess.css';
 
 export function useSignedIn(): boolean {

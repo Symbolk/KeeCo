@@ -1,7 +1,8 @@
+import { selectOption } from '../../shared/test/selectOption';
 import { App as AntApp } from 'antd';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ExecutionPluginCatalogItemView } from '@tlaic/shared/api';
+import type { ExecutionPluginCatalogItemView } from '@keeco/shared/api';
 import { PluginCombinationModal } from './PluginCombinationModal';
 
 const catalogItems: ExecutionPluginCatalogItemView[] = Array.from({ length: 16 }, (_, index) => ({
@@ -29,7 +30,7 @@ let catalogError: Error | null = null;
 let catalogLoading = false;
 let catalogHookCallCount = 0;
 
-vi.mock('@tlaic/shared/hooks', () => {
+vi.mock('@keeco/shared/hooks', () => {
   const catalogHook = () => {
     catalogHookCallCount += 1;
     return {
@@ -251,7 +252,7 @@ it('does not claim plugins are available when the live catalog projection is abs
 });
 
 describe('PluginCombinationModal market', () => {
-  it('sorts and switches the shared catalog layout without changing selection', () => {
+  it('sorts and switches the shared catalog layout without changing selection', async () => {
     const onChange = vi.fn();
     render(
       <AntApp>
@@ -263,9 +264,7 @@ describe('PluginCombinationModal market', () => {
         />
       </AntApp>
     );
-    fireEvent.change(screen.getByRole('combobox', { name: '会话插件目录排序' }), {
-      target: { value: 'name' }
-    });
+    await selectOption(screen.getByRole('combobox', { name: '会话插件目录排序' }), '名称排序');
     const rows = document.querySelectorAll('.plugin-combination-catalog-row');
     expect(rows[0]?.textContent).toContain('插件 1');
     expect(rows[1]?.textContent).toContain('插件 10');

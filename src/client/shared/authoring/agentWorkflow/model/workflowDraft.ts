@@ -2,13 +2,13 @@ import {
   maasGatewayApi,
   type ChatCompletionRequest,
   type ChatCompletionResponse
-} from '@tlaic/shared/api';
+} from '@keeco/shared/api';
 import {
   WORKFLOW_NATIVE_NODE_KINDS,
   type WorkflowNativeNodeKind,
   type WorkflowNodeSpec,
   type WorkflowSpec
-} from '@tlaic/shared/agent-lifecycle';
+} from '@keeco/shared/agent-lifecycle';
 import {
   WorkflowCanvasAdapter,
   type WorkflowSemanticCommand

@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/shared/agent/catalogCards.css';
+
 .catalog-card-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -28,24 +30,6 @@
   background: rgba(15, 23, 42, 0.022);
   border: 1px solid rgba(15, 23, 42, 0.09);
   border-radius: 12px;
-}
-
-button.catalog-card {
-  cursor: pointer;
-  user-select: none;
-  transition:
-    border-color 0.15s ease,
-    background 0.15s ease;
-}
-
-button.catalog-card:hover {
-  background: rgba(15, 23, 42, 0.05);
-  border-color: rgba(15, 23, 42, 0.18);
-}
-
-button.catalog-card:focus-visible {
-  outline: 2px solid var(--tlaic-color-primary, #7c3aed);
-  outline-offset: 1px;
 }
 
 .catalog-card-head {
@@ -96,11 +80,6 @@ button.catalog-card:focus-visible {
 .theme-dark .catalog-card {
   background: rgba(148, 163, 184, 0.06);
   border-color: rgba(148, 163, 184, 0.16);
-}
-
-.theme-dark button.catalog-card:hover {
-  background: rgba(148, 163, 184, 0.12);
-  border-color: rgba(148, 163, 184, 0.28);
 }
 
 .theme-dark .catalog-card-head strong {

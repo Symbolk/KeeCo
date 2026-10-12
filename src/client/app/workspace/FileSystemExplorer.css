@@ -1,3 +1,4 @@
+@import '@keeco/components/advanced/styles/presets/app/workspace/FileSystemExplorer.css';
 .file-system-explorer {
   display: flex;
   flex: 1;
@@ -22,31 +23,6 @@
   min-width: 0;
   overflow-x: auto;
 }
-.file-system-path button,
-.file-system-tools button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  padding: 8px;
-  min-height: 34px;
-  border-radius: 6px;
-  cursor: pointer;
-}
-.file-system-path button {
-  white-space: nowrap;
-  max-width: 240px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.file-system-path button[aria-current='page'] {
-  font-weight: 600;
-}
 .file-system-crumb {
   display: flex;
   align-items: center;
@@ -57,23 +33,6 @@
   align-items: center;
   flex-shrink: 0;
   gap: 2px;
-}
-.file-system-tools button[aria-pressed='true'] {
-  color: var(--app-primary, #7049dc);
-  background: var(--app-hover, #f0eaff);
-}
-.file-system-explorer button:focus-visible,
-.file-system-content:focus-visible {
-  outline: 2px solid var(--app-primary, #7049dc);
-  outline-offset: -2px;
-}
-.file-system-path button:hover,
-.file-system-tools button:hover {
-  background: var(--app-hover, #f0eaff);
-}
-.file-system-tools button:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 .file-system-content {
   flex: 1;
@@ -99,25 +58,6 @@
 }
 .file-system-entry.is-cut {
   opacity: 0.5;
-}
-.file-system-entry > button {
-  width: 100%;
-  height: 100%;
-  padding: 12px 8px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  font-size: 13px;
-  cursor: default;
-}
-.file-system-entries[data-layout='grid'] .file-system-entry > button {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  min-height: 116px;
 }
 .file-system-artwork {
   display: flex;
@@ -162,13 +102,6 @@
 }
 .file-system-entries[data-layout='grid'] :is(time, small) {
   display: none;
-}
-.file-system-entries[data-layout='list'] .file-system-entry > button {
-  display: grid;
-  grid-template-columns: 24px minmax(110px, 1fr) 130px 80px 70px;
-  align-items: center;
-  text-align: left;
-  gap: 12px;
 }
 .file-system-entries[data-layout='list'] .file-system-artwork svg {
   width: 22px;
@@ -216,9 +149,6 @@
   padding: 10px;
 }
 @media (max-width: 720px) {
-  .file-system-entries[data-layout='list'] .file-system-entry > button {
-    grid-template-columns: 24px minmax(80px, 1fr) 70px;
-  }
   .file-system-entries[data-layout='list'] :is(time, small:nth-last-child(2)) {
     display: none;
   }

@@ -1,0 +1,373 @@
+/* Component-owned appearance for the admin/styles/dark-mode-safety.css host. Page CSS contains layout only. */
+
+.theme-dark .admin-console-shell .panel,
+.theme-dark .admin-console-shell .metric-card,
+.theme-dark .admin-console-shell .admin-ui-card,
+.theme-dark .admin-console-shell .admin-data-card,
+.theme-dark .admin-console-shell .admin-ui-kpi-card,
+.theme-dark .admin-console-shell .ant-card,
+.theme-dark .admin-console-shell .agent-detail-panel,
+.theme-dark .admin-console-shell .observability-kpi-card,
+.theme-dark .admin-console-shell .watermark-card,
+.theme-dark .admin-console-shell .trend-card,
+.theme-dark .admin-console-shell .capacity-card,
+.theme-dark .admin-console-shell .usage-data-panel,
+.theme-dark .admin-console-shell .usage-data-panel-compact,
+.theme-dark .admin-console-shell .usage-breakdown-card,
+.theme-dark .admin-console-shell .quota-form-section,
+.theme-dark .admin-console-shell .quota-config-section,
+.theme-dark .admin-console-shell .quota-setting-card,
+.theme-dark .admin-console-shell .usage-metric-card {
+  background: transparent;
+  color: var(--admin-modern-text) !important;
+  border: 0;
+  border-radius: 0;
+}
+
+html.theme-dark .ant-modal-content,
+html.theme-dark .ant-drawer-content,
+html.theme-dark .ant-drawer-header,
+html.theme-dark .ant-drawer-body,
+html.theme-dark .ant-popover-inner,
+html.theme-dark .ant-dropdown-menu,
+html.theme-dark .ant-select-dropdown,
+html.theme-dark .ant-picker-panel-container {
+  color: var(--admin-modern-text) !important;
+  background: var(--admin-modern-surface) !important;
+  border-color: var(--admin-modern-border) !important;
+}
+
+.theme-dark .admin-console-shell .usage-quota-page .panel > .ant-card-head,
+.theme-dark .admin-console-shell .quota-section-header {
+  background: var(--admin-modern-header-bg) !important;
+  border-bottom-color: var(--admin-modern-border-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-card-head,
+.theme-dark .admin-console-shell .panel > .ant-card-head,
+.theme-dark .admin-console-shell .admin-ui-card > .ant-card-head,
+.theme-dark .admin-console-shell .admin-data-card > .ant-card-head,
+.theme-dark .admin-console-shell .quota-section-header,
+.theme-dark .admin-console-shell .agent-detail-tabs .ant-tabs-nav,
+.theme-dark .admin-console-shell .settings-topbar,
+.theme-dark .admin-console-shell .settings-sticky-actions {
+  background: var(--admin-modern-header-bg) !important;
+  border-bottom-color: var(--admin-modern-border-soft) !important;
+  color: var(--admin-modern-heading);
+}
+
+.theme-dark .admin-console-shell .admin-console-sider.app-sider,
+.theme-dark .admin-console-shell .admin-console-sider.app-sider.ant-layout-sider {
+  background: var(--admin-modern-surface) !important;
+  border-right-color: var(--admin-modern-border) !important;
+}
+.theme-dark .admin-console-shell .admin-ui-kpi-icon,
+.theme-dark .admin-console-shell .tenant-watermark-icon,
+.theme-dark .admin-console-shell .tenant-runtime-config-card > span,
+.theme-dark .admin-console-shell .tenant-runtime-metric > span,
+.theme-dark .admin-console-shell .tenant-runtime-op-card > span,
+.theme-dark .admin-console-shell .tenant-governance-icon,
+.theme-dark .admin-console-shell .tenant-audit-activity-icon,
+.theme-dark .admin-console-shell .agent-tool-item,
+.theme-dark .admin-console-shell .agent-detail-tags .ant-tag,
+.theme-dark .admin-console-shell .risk-detail-empty,
+.theme-dark .admin-console-shell .risk-inline-empty,
+.theme-dark .admin-console-shell .usage-chart-empty,
+.theme-dark .admin-console-shell .quota-setting-current,
+.theme-dark .admin-console-shell .observability-status-strip,
+.theme-dark .admin-console-shell .settings-preview-stats span,
+.theme-dark .admin-console-shell .settings-preview-activity,
+.theme-dark .admin-console-shell .settings-order-list {
+  background: var(--admin-modern-surface-soft) !important;
+  border-color: var(--admin-modern-border-soft) !important;
+  color: var(--admin-modern-text);
+}
+.theme-dark .admin-console-shell,
+.theme-dark .admin-console-shell .ant-typography,
+.theme-dark .admin-console-shell .ant-table,
+.theme-dark .admin-console-shell .ant-form-item-label > label,
+.theme-dark .admin-console-shell .ant-descriptions-item-content,
+.theme-dark .admin-console-shell .ant-list-item,
+.theme-dark .admin-console-shell .ant-drawer-title,
+.theme-dark .admin-console-shell .ant-modal-title,
+.theme-dark .admin-console-shell h1,
+.theme-dark .admin-console-shell h2,
+.theme-dark .admin-console-shell h3,
+.theme-dark .admin-console-shell h4,
+.theme-dark .admin-console-shell h5,
+.theme-dark .admin-console-shell h6,
+.theme-dark .admin-console-shell strong,
+.theme-dark .admin-console-shell b {
+  color: var(--admin-modern-heading);
+}
+
+.theme-dark .admin-console-shell .ant-typography-secondary,
+.theme-dark .admin-console-shell .ant-form-item-extra,
+.theme-dark .admin-console-shell .ant-form-item-explain,
+.theme-dark .admin-console-shell .ant-empty-description,
+.theme-dark .admin-console-shell .ant-pagination,
+.theme-dark .admin-console-shell .ant-statistic-title,
+.theme-dark .admin-console-shell small,
+.theme-dark .admin-console-shell em,
+.theme-dark .admin-console-shell .admin-ui-kpi-card small,
+.theme-dark .admin-console-shell .admin-ui-kpi-card em,
+.theme-dark .admin-console-shell .admin-ui-heading-meta,
+.theme-dark .admin-console-shell .admin-console-nav-group > span,
+.theme-dark .admin-console-shell .app-table-query-form .ant-form-item-label > label,
+.theme-dark .admin-console-shell .installed-agent-info p,
+.theme-dark .admin-console-shell .agent-detail-section h5,
+.theme-dark .admin-console-shell .agent-detail-item label,
+.theme-dark .admin-console-shell .agent-trend-header h6,
+.theme-dark .admin-console-shell .observability-kpi-label,
+.theme-dark .admin-console-shell .observability-kpi-meta,
+.theme-dark .admin-console-shell .observability-status-meta,
+.theme-dark .admin-console-shell .event-desc,
+.theme-dark .admin-console-shell .event-time,
+.theme-dark .admin-console-shell .tenant-action-item small,
+.theme-dark .admin-console-shell .tenant-recommendation-item small,
+.theme-dark .admin-console-shell .tenant-governance-copy small,
+.theme-dark .admin-console-shell .usage-page-meta,
+.theme-dark .admin-console-shell .usage-empty-line {
+  color: var(--admin-modern-muted) !important;
+}
+
+.theme-dark .admin-console-shell .ant-typography:not(.ant-typography-secondary),
+.theme-dark .admin-console-shell p,
+.theme-dark .admin-console-shell .ant-table-tbody > tr > td,
+.theme-dark .admin-console-shell .agent-detail-item span,
+.theme-dark .admin-console-shell .tenant-action-item strong,
+.theme-dark .admin-console-shell .tenant-recommendation-item strong,
+.theme-dark .admin-console-shell .event-title,
+.theme-dark .admin-console-shell .observability-kpi-value,
+.theme-dark .admin-console-shell .observability-status-text,
+.theme-dark .admin-console-shell .installed-agent-info h4,
+.theme-dark .admin-console-shell .agent-detail-title h3 {
+  color: var(--admin-modern-text);
+}
+.theme-dark .admin-console-shell .installed-agent-icon,
+.theme-dark .admin-console-shell .agent-detail-avatar,
+.theme-dark .admin-console-shell .ant-btn-primary:not(.ant-btn-dangerous),
+.theme-dark .admin-console-shell .ant-btn-primary.ant-btn-dangerous,
+.theme-dark .admin-console-shell .ant-tag-has-color {
+  color: #ffffff !important;
+}
+.theme-dark .admin-console-shell .ant-table-wrapper .ant-table,
+.theme-dark .admin-console-shell .app-data-table .ant-table {
+  background: transparent !important;
+  color: var(--admin-modern-text) !important;
+}
+
+.theme-dark .admin-console-shell .ant-table-container,
+.theme-dark .admin-console-shell .app-data-table .ant-table-container {
+  border-color: var(--admin-modern-border) !important;
+  background: var(--admin-modern-surface) !important;
+}
+
+.theme-dark .admin-console-shell .ant-table-thead > tr > th,
+.theme-dark .admin-console-shell .app-data-table .ant-table-thead > tr > th,
+.theme-dark .admin-console-shell .ant-table-thead > tr > th.ant-table-cell-fix-left,
+.theme-dark .admin-console-shell .ant-table-thead > tr > th.ant-table-cell-fix-right {
+  color: var(--admin-modern-text) !important;
+  background: var(--admin-modern-header-bg) !important;
+  border-bottom-color: var(--admin-modern-border-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-table-tbody > tr > td,
+.theme-dark .admin-console-shell .app-data-table .ant-table-tbody > tr > td,
+.theme-dark .admin-console-shell .ant-table-tbody > tr > td.ant-table-cell-fix-left,
+.theme-dark .admin-console-shell .ant-table-tbody > tr > td.ant-table-cell-fix-right,
+.theme-dark .admin-console-shell .ant-table-placeholder .ant-table-cell,
+.theme-dark .admin-console-shell .ant-table-expanded-row > td {
+  color: var(--admin-modern-text) !important;
+  background: var(--admin-modern-surface) !important;
+  border-bottom-color: var(--admin-modern-border-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-table-tbody > tr:nth-child(even) > td,
+.theme-dark .admin-console-shell .app-data-table .ant-table-tbody > tr:nth-child(even) > td,
+.theme-dark .admin-console-shell .app-data-table .ant-table-tbody > tr.app-data-table-row-alt > td,
+.theme-dark .admin-console-shell .ant-table-tbody > tr:nth-child(even) > td.ant-table-cell-fix-left,
+.theme-dark
+  .admin-console-shell
+  .ant-table-tbody
+  > tr:nth-child(even)
+  > td.ant-table-cell-fix-right {
+  background: var(--admin-modern-row-alt) !important;
+}
+
+.theme-dark .admin-console-shell .ant-table-tbody > tr:hover > td,
+.theme-dark .admin-console-shell .app-data-table .ant-table-tbody > tr:hover > td,
+.theme-dark .admin-console-shell .ant-table-tbody > tr:hover > td.ant-table-cell-fix-left,
+.theme-dark .admin-console-shell .ant-table-tbody > tr:hover > td.ant-table-cell-fix-right {
+  background: var(--admin-modern-row-hover) !important;
+}
+.theme-dark .admin-console-shell .ant-btn-default:not(.ant-btn-dangerous),
+.theme-dark .admin-console-shell .ant-btn-dashed:not(.ant-btn-dangerous) {
+  color: var(--admin-modern-text) !important;
+  background: var(--admin-modern-surface) !important;
+  border-color: var(--admin-modern-border) !important;
+}
+
+.theme-dark .admin-console-shell .ant-btn-default:not(.ant-btn-dangerous):hover,
+.theme-dark .admin-console-shell .ant-btn-dashed:not(.ant-btn-dangerous):hover {
+  color: var(--admin-color-primary-on-soft) !important;
+  background: var(--admin-modern-primary-soft) !important;
+  border-color: var(--admin-color-primary) !important;
+}
+
+.theme-dark .admin-console-shell .ant-btn-default.ant-btn-dangerous,
+.theme-dark .admin-console-shell .ant-btn-dashed.ant-btn-dangerous {
+  color: var(--tlaic-color-danger, var(--admin-color-danger, #f87171)) !important;
+  border-color: var(--tlaic-color-danger-border, var(--admin-color-danger, #f87171)) !important;
+  background: var(--admin-modern-surface) !important;
+}
+
+.theme-dark
+  .admin-console-shell
+  .ant-btn-default.ant-btn-dangerous:not(:disabled):not(.ant-btn-disabled):hover,
+.theme-dark
+  .admin-console-shell
+  .ant-btn-dashed.ant-btn-dangerous:not(:disabled):not(.ant-btn-disabled):hover {
+  color: var(--tlaic-color-danger-hover, #fb7185) !important;
+  border-color: var(--tlaic-color-danger, var(--admin-color-danger, #f87171)) !important;
+  background: var(--tlaic-color-danger-soft, var(--admin-color-danger-soft)) !important;
+}
+
+.theme-dark .admin-console-shell .ant-btn-link.ant-btn-dangerous,
+.theme-dark .admin-console-shell .ant-btn-text.ant-btn-dangerous {
+  color: var(--tlaic-color-danger, var(--admin-color-danger, #f87171)) !important;
+}
+
+.theme-dark .admin-console-shell .ant-btn:disabled,
+.theme-dark .admin-console-shell .ant-btn.ant-btn-disabled,
+.theme-dark .admin-console-shell .ant-btn:disabled:hover,
+.theme-dark .admin-console-shell .ant-btn.ant-btn-disabled:hover {
+  color: var(--admin-modern-muted) !important;
+  background: color-mix(
+    in srgb,
+    var(--admin-modern-surface-elevated, var(--admin-modern-surface-soft)) 88%,
+    #000
+  ) !important;
+  border-color: var(--admin-modern-border) !important;
+  opacity: 0.78;
+}
+
+.theme-dark .admin-console-shell .ant-btn-primary:not(.ant-btn-dangerous) {
+  background: var(--admin-color-primary) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+}
+
+.theme-dark .admin-console-shell .ant-btn-primary.ant-btn-dangerous {
+  background: var(--tlaic-color-danger, var(--admin-color-danger)) !important;
+  border-color: transparent !important;
+  color: #ffffff !important;
+}
+
+.theme-dark .admin-console-shell .ant-btn-link {
+  color: var(--admin-color-primary-on-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-tabs-tab,
+.theme-dark .admin-console-shell .ant-tabs-tab-btn {
+  color: var(--admin-modern-muted) !important;
+}
+
+.theme-dark .admin-console-shell .ant-tabs-tab-active .ant-tabs-tab-btn {
+  color: var(--admin-color-primary-on-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-tabs-ink-bar {
+  background: var(--admin-color-primary) !important;
+}
+
+.theme-dark .admin-console-shell .ant-tabs-nav::before {
+  border-bottom-color: var(--admin-modern-border-soft) !important;
+}
+.theme-dark .admin-console-shell .ant-tag-green,
+.theme-dark .admin-console-shell .ant-tag-success {
+  color: var(--admin-color-success-on-soft) !important;
+  background: var(--admin-modern-success-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-tag-blue,
+.theme-dark .admin-console-shell .ant-tag-processing {
+  color: var(--admin-color-primary-on-soft) !important;
+  background: var(--admin-modern-primary-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-tag-orange,
+.theme-dark .admin-console-shell .ant-tag-warning,
+.theme-dark .admin-console-shell .ant-tag-gold {
+  color: var(--admin-color-warning-on-soft) !important;
+  background: var(--admin-modern-warning-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-tag-red,
+.theme-dark .admin-console-shell .ant-tag-error {
+  color: var(--admin-color-error-on-soft) !important;
+  background: var(--admin-modern-error-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-tag-purple {
+  color: var(--admin-color-model-on-soft) !important;
+  background: var(--admin-modern-model-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-tag-cyan {
+  color: var(--admin-color-runtime-on-soft) !important;
+  background: var(--admin-modern-runtime-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-tag-default {
+  color: var(--admin-modern-muted) !important;
+  background: color-mix(in srgb, var(--admin-modern-muted) 16%, transparent) !important;
+}
+.theme-dark .admin-console-shell code,
+.theme-dark .admin-console-shell .ant-typography code,
+.theme-dark .admin-console-shell .app-data-table code {
+  color: var(--admin-color-primary-on-soft) !important;
+  background: var(--admin-modern-primary-soft) !important;
+  border-color: color-mix(in srgb, var(--admin-color-primary) 28%, transparent) !important;
+}
+
+.theme-dark .admin-console-shell .tenant-action-item:hover,
+.theme-dark .admin-console-shell .tenant-recommendation-item:hover,
+.theme-dark .admin-console-shell .tenant-action-list > button:hover,
+.theme-dark .admin-console-shell .tenant-recommendation-list > button:hover,
+.theme-dark .admin-console-shell .installed-agent-card:hover,
+.theme-dark .admin-console-shell .agent-tool-item:hover {
+  background: var(--admin-modern-primary-soft) !important;
+  border-color: color-mix(
+    in srgb,
+    var(--admin-color-primary) 35%,
+    var(--admin-modern-border)
+  ) !important;
+}
+.theme-dark .admin-console-shell .ant-progress-inner {
+  background: color-mix(in srgb, var(--admin-modern-muted) 18%, transparent) !important;
+}
+
+.theme-dark .admin-console-shell .ant-divider {
+  border-color: var(--admin-modern-border-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-alert {
+  border-color: var(--admin-modern-border) !important;
+}
+
+.theme-dark .admin-console-shell .ant-alert-info {
+  background: var(--admin-modern-primary-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-alert-success {
+  background: var(--admin-modern-success-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-alert-warning {
+  background: var(--admin-modern-warning-soft) !important;
+}
+
+.theme-dark .admin-console-shell .ant-alert-error {
+  background: var(--admin-modern-error-soft) !important;
+}

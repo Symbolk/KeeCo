@@ -1,5 +1,5 @@
 import { applicationCatalog } from '../../shared/applications/catalog';
-import type { CollaborationPurpose } from '@tlaic/shared/api';
+import type { CollaborationPurpose } from '@keeco/shared/api';
 
 export function parseCollaborationPurpose(value?: string | null): CollaborationPurpose {
   const normalized = value?.trim();

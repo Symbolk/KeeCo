@@ -1,3 +1,5 @@
+@import '@keeco/components/advanced/styles/presets/app/pages/ProfilePage.css';
+
 .profile-center-page {
   display: grid;
   width: 100%;
@@ -668,10 +670,6 @@
   white-space: nowrap;
 }
 
-.profile-quota-line .ant-progress {
-  line-height: 1;
-}
-
 .theme-dark .profile-quota-line small {
   color: var(--app-subtle);
 }
@@ -812,10 +810,6 @@
   font-size: 30px;
   font-weight: 600;
   line-height: 1.05;
-}
-
-.profile-billing-primary .ant-progress {
-  max-width: 260px;
 }
 
 .profile-billing-meter {
@@ -1663,11 +1657,6 @@
 .profile-api-key-purpose-group {
   display: grid;
   gap: 10px;
-}
-
-.profile-api-key-purpose-group .ant-radio-wrapper {
-  align-items: flex-start;
-  margin-inline-end: 0;
 }
 
 .profile-api-key-purpose-option {

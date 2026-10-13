@@ -63,7 +63,7 @@ export class UsageMeter implements UsageRecorder {
     tenantId: string;
     subjectUserId: string | null;
     requestId: string;
-    modelCatalogId: string;
+    modelCatalogId: string | null;
     pricing: Record<string, unknown> | null;
     estimatedTokens: number | null;
   }): Promise<void> {
@@ -97,7 +97,7 @@ export class UsageMeter implements UsageRecorder {
           1000n
       ),
       pricingSnapshot: pricing!,
-      modelCatalogId: input.modelCatalogId
+      ...(input.modelCatalogId ? { modelCatalogId: input.modelCatalogId } : {})
     });
   }
 

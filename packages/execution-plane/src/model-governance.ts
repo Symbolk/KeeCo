@@ -11,6 +11,7 @@ import {
   createMeteredModelClient,
   createTracedModelClient,
   type AuthorizedModelBinding,
+  type AuthorizedNativeBinding,
   type ModelPrincipal,
   type TraceSink
 } from '@keeco/model-gateway';
@@ -86,7 +87,7 @@ function withMonthlyAdmission(
 }
 const tpmSubject = (providerId: string): string => `provider:${providerId}:tpm`;
 /** Mirrors the rpm rule: null or < 1 means "do not enforce". */
-const tpmLimitOf = (binding: AuthorizedModelBinding): number | null => {
+const tpmLimitOf = (binding: AuthorizedNativeBinding): number | null => {
   const limit = binding.provider.tpmLimit;
   return limit !== null && limit >= 1 ? limit : null;
 };
@@ -100,7 +101,7 @@ const tpmLimitOf = (binding: AuthorizedModelBinding): number | null => {
  */
 export async function enforceTpmGate(
   quotaGuard: QuotaGuard,
-  binding: AuthorizedModelBinding,
+  binding: AuthorizedNativeBinding,
   onError?: (message: string) => void
 ): Promise<void> {
   const limit = tpmLimitOf(binding);
@@ -124,7 +125,7 @@ export async function enforceTpmGate(
 const SPEND_WINDOW_MS = 86_400_000;
 const spendSubject = (providerId: string): string => `provider:${providerId}:spend`;
 /** Same rule as rpm/tpm: null or < 1 means "do not enforce". */
-const spendLimitOf = (binding: AuthorizedModelBinding): number | null => {
+const spendLimitOf = (binding: AuthorizedNativeBinding): number | null => {
   const limit = binding.provider.spendLimitMicros;
   return limit !== null && limit !== undefined && limit >= 1 ? limit : null;
 };
@@ -137,7 +138,7 @@ const spendLimitOf = (binding: AuthorizedModelBinding): number | null => {
  */
 export async function enforceSpendGate(
   quotaGuard: QuotaGuard,
-  binding: AuthorizedModelBinding,
+  binding: AuthorizedNativeBinding,
   onError?: (message: string) => void
 ): Promise<void> {
   const limit = spendLimitOf(binding);
@@ -171,7 +172,7 @@ export async function enforceSpendGate(
 export function createSpendCappedRecorder(
   meter: UsageMeter,
   quotaGuard: QuotaGuard,
-  binding: AuthorizedModelBinding,
+  binding: AuthorizedNativeBinding,
   onError?: (message: string) => void
 ): UsageRecorder {
   const limit = spendLimitOf(binding);

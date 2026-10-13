@@ -192,6 +192,7 @@ export type {
 } from './resolver.js';
 export * from './schemas.js';
 export * from './operations.js';
+export * from './native-binding.js';
 export { createEmbeddingClient } from '@keeco/model-adapters';
 export type { ModelMediaReader, ModelOutputWriter } from './dispatch.js';
 export type {

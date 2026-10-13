@@ -1,0 +1,145 @@
+import type { ModelCatalogStore } from './catalog/port.js';
+import { CatalogError, type ProviderRecord } from './catalog/types.js';
+import {
+  currentProviderOrFail,
+  resolveAuthorizedModel,
+  validateAuthorizedModelBinding,
+  type AuthorizedModelBinding,
+  type ModelAccessPolicy,
+  type ModelPrincipal
+} from './resolver.js';
+
+/** A request address, not a persisted model/route entity. Never invent catalog IDs. */
+export interface PersonalProviderBinding {
+  readonly kind: 'personal-provider';
+  readonly resourcePrincipal?: ModelPrincipal;
+  readonly provider: ProviderRecord;
+  readonly model: {
+    readonly id: null;
+    readonly tenantId: string;
+    readonly modelId: string;
+    readonly contextLength: null;
+    readonly maxOutputTokens: null;
+    readonly pricing: null;
+  };
+  readonly route: {
+    readonly id: null;
+    readonly upstreamModelId: string;
+    readonly protocol: string;
+  };
+}
+
+export type AuthorizedNativeBinding = AuthorizedModelBinding | PersonalProviderBinding;
+
+export async function resolveNativeBinding(
+  store: ModelCatalogStore,
+  policy: ModelAccessPolicy,
+  principal: ModelPrincipal,
+  identifier: string,
+  protocol: string
+): Promise<AuthorizedNativeBinding> {
+  const separator = identifier.indexOf('/');
+  if (separator > 0) {
+    const providerKey = identifier.slice(0, separator);
+    const upstreamModelId = identifier.slice(separator + 1);
+    const subjects = (await policy.subjects?.(principal)) ?? [principal];
+    const owned = (
+      await Promise.all(
+        subjects.map((subject) =>
+          store.listProviders(subject.tenantId, { ownerUserId: subject.userId })
+        )
+      )
+    )
+      .flat()
+      .filter((provider) => provider.providerKey === providerKey);
+    const providers = [...new Map(owned.map((provider) => [provider.id, provider])).values()];
+    if (providers.length > 1)
+      throw new CatalogError(
+        'modelhub_invalid_request',
+        400,
+        'Personal provider name is ambiguous'
+      );
+    const provider = providers[0];
+    if (provider) {
+      if (
+        !upstreamModelId ||
+        upstreamModelId.length > 256 ||
+        /\s/.test(upstreamModelId) ||
+        [...upstreamModelId].some((char) => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
+      )
+        throw new CatalogError(
+          'modelhub_invalid_request',
+          400,
+          'An upstream model name is required'
+        );
+      if (provider.status !== 'active')
+        throw new CatalogError('model_route_unavailable', 503, 'Personal provider is disabled');
+      if (!provider.credentialRef)
+        throw new CatalogError(
+          'modelhub_credential_unavailable',
+          503,
+          'Personal provider credential is unavailable'
+        );
+      const owner = subjects.find(
+        (subject) =>
+          subject.tenantId === provider.tenantId && subject.userId === provider.ownerUserId
+      )!;
+      return {
+        kind: 'personal-provider',
+        provider,
+        ...(owner.tenantId !== principal.tenantId || owner.userId !== principal.userId
+          ? { resourcePrincipal: owner }
+          : {}),
+        model: {
+          id: null,
+          tenantId: provider.tenantId,
+          modelId: identifier,
+          contextLength: null,
+          maxOutputTokens: null,
+          pricing: null
+        },
+        route: { id: null, upstreamModelId, protocol }
+      };
+    }
+  }
+  // Exact catalog UUIDs and existing aliases retain the catalog authorization path.
+  return resolveAuthorizedModel(store, policy, principal, identifier, protocol);
+}
+
+export async function validateNativeBinding(
+  store: ModelCatalogStore,
+  policy: ModelAccessPolicy,
+  principal: ModelPrincipal,
+  binding: AuthorizedNativeBinding
+): Promise<void> {
+  if (!('kind' in binding))
+    return validateAuthorizedModelBinding(store, policy, principal, binding);
+  const current = await currentProviderOrFail(
+    (id) => store.getProvider(binding.provider.tenantId, id),
+    binding
+  );
+  const subjects = (await policy.subjects?.(principal)) ?? [principal];
+  if (
+    !current.ownerUserId ||
+    !subjects.some(
+      (subject) => subject.tenantId === current.tenantId && subject.userId === current.ownerUserId
+    )
+  )
+    throw new CatalogError(
+      'model_not_authorized',
+      403,
+      'Personal provider ownership is no longer available'
+    );
+  // A request admitted under old limits must not transmit after a policy change.
+  if (
+    ['ownerUserId', 'providerKey', 'rpmLimit', 'tpmLimit', 'spendLimitMicros'].some(
+      (key) =>
+        current[key as keyof ProviderRecord] !== binding.provider[key as keyof ProviderRecord]
+    )
+  )
+    throw new CatalogError(
+      'model_revision_drift',
+      409,
+      'Personal provider changed before dispatch'
+    );
+}

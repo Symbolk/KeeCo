@@ -1,0 +1,317 @@
+import Fastify from 'fastify';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { newEntityId } from '@keeco/ids';
+import { SecretsBox, generateMasterKey } from '@keeco/secrets';
+import { QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
+import { InMemoryUsageStore, UsageMeter } from '@keeco/usage';
+import {
+  GatewayKeyService,
+  InMemoryGatewayApiKeyStore,
+  InMemoryModelCatalogStore,
+  ModelCatalogService,
+  ProviderCredentialResolver,
+  ProviderProbe,
+  TenantScopeModelAccessPolicy,
+  createNativeModelCall,
+  resolveNativeBinding,
+  validateNativeBinding,
+  type GatewayTraceRecord,
+  type ModelPrincipal
+} from '@keeco/model-gateway';
+import { createGovernedNativeModelCall } from '@keeco/execution-plane';
+import { registerGatewayRoutes } from '../apps/api/src/gateway.js';
+
+const closes: (() => Promise<unknown>)[] = [];
+afterEach(async () => {
+  vi.unstubAllGlobals();
+  for (const close of closes.splice(0).reverse()) await close();
+});
+
+async function fixture() {
+  const actor = { tenantId: newEntityId(), userId: newEntityId(), admin: false };
+  let subjects: ModelPrincipal[] = [actor];
+  const store = new InMemoryModelCatalogStore();
+  const credentials = new ProviderCredentialResolver(
+    new SecretsBox({ masterKey: generateMasterKey() })
+  );
+  const policy = new TenantScopeModelAccessPolicy(store, async () => subjects);
+  const service = new ModelCatalogService(
+    store,
+    credentials,
+    new ProviderProbe({ store, credentials }),
+    policy
+  );
+  const provider = await service.createProvider(actor, {
+    providerKey: 'zai',
+    name: 'Synthetic provider',
+    baseUrl: 'https://provider.invalid/api/anthropic',
+    apiKey: 'synthetic-secret'
+  });
+  const upstream = vi.fn(
+    async (_url: unknown, _init: unknown) =>
+      new Response(
+        JSON.stringify({
+          id: 'external-message',
+          type: 'message',
+          role: 'assistant',
+          model: 'glm-5.3',
+          content: [{ type: 'text', text: 'synthetic response' }],
+          stop_reason: 'end_turn',
+          usage: { input_tokens: 5, output_tokens: 3 }
+        }),
+        { headers: { 'content-type': 'application/json' } }
+      )
+  );
+  vi.stubGlobal('fetch', upstream);
+  const usage = new InMemoryUsageStore();
+  const traces: GatewayTraceRecord[] = [];
+  const quotaGuard = new QuotaGuard(createInMemoryRateWindows());
+  const nativeCall = createGovernedNativeModelCall({
+    store,
+    policy,
+    credentials,
+    quotaGuard,
+    usageMeter: new UsageMeter(usage),
+    traceSink: {
+      write: async (trace) => {
+        traces.push(trace);
+      }
+    }
+  });
+  const keys = new GatewayKeyService(new InMemoryGatewayApiKeyStore());
+  const key = await keys.create({ ...actor, name: 'synthetic key' });
+  const app = Fastify({ logger: false });
+  closes.push(() => app.close());
+  registerGatewayRoutes(app, {
+    keys,
+    nativeCall,
+    modelCall: null,
+    listAuthorizedModels: async () => []
+  });
+  const request = (model = 'zai/glm-5.3', token = key.token) =>
+    app.inject({
+      method: 'POST',
+      url: '/api/gateway/anthropic/v1/messages',
+      headers: { 'x-api-key': token },
+      payload: {
+        model,
+        max_tokens: 16,
+        messages: [{ role: 'user', content: 'synthetic input' }],
+        vendor_extension: true
+      }
+    });
+  return {
+    actor,
+    store,
+    credentials,
+    policy,
+    service,
+    provider,
+    upstream,
+    usage,
+    traces,
+    nativeCall,
+    keys,
+    key,
+    request,
+    setSubjects: (next: ModelPrincipal[]) => {
+      subjects = next;
+    }
+  };
+}
+
+describe('personal provider native addresses', () => {
+  it('forwards an unregistered model, preserves nested upstream names and records honest identities/cost', async () => {
+    const f = await fixture();
+    const response = await f.request('zai/vendor/glm-5.3');
+    expect(response.statusCode, response.body).toBe(200);
+    const [url, init] = f.upstream.mock.calls[0]!;
+    expect(String(url)).toBe('https://provider.invalid/api/anthropic/v1/messages');
+    expect(JSON.parse((init as RequestInit).body as string)).toMatchObject({
+      model: 'vendor/glm-5.3',
+      vendor_extension: true
+    });
+    expect(await f.store.listModels(f.actor.tenantId, {})).toEqual([]);
+    expect(await f.usage.list(f.actor.tenantId)).toEqual([
+      expect.objectContaining({
+        modelCatalogId: null,
+        routeId: null,
+        providerId: f.provider.id,
+        modelId: 'zai/vendor/glm-5.3',
+        costMicros: null,
+        usage: { promptTokens: 5, completionTokens: 3, totalTokens: 8 }
+      })
+    ]);
+    expect(f.traces.at(-1)).toMatchObject({
+      modelCatalogId: null,
+      providerId: f.provider.id,
+      status: 'succeeded'
+    });
+  });
+
+  it('enforces key model/endpoint scopes and revocation before transmission', async () => {
+    const f = await fixture();
+    for (const scopes of [{ models: ['other/model'] }, { endpoints: ['responses'] }]) {
+      const restricted = await f.keys.create({ ...f.actor, name: 'restricted', scopes });
+      expect((await f.request(undefined, restricted.token)).statusCode).toBe(403);
+    }
+    await f.keys.revoke(f.actor.tenantId, f.key.key.id);
+    expect((await f.request()).statusCode).toBe(401);
+    expect(f.upstream).not.toHaveBeenCalled();
+  });
+
+  it('only resolves owned providers, never a shared or another user provider', async () => {
+    const f = await fixture();
+    await f.store.deleteProvider(f.actor.tenantId, f.provider.id);
+    for (const ownerUserId of [newEntityId(), null]) {
+      await f.store.createProvider({
+        id: newEntityId(),
+        tenantId: f.actor.tenantId,
+        providerKey: 'zai',
+        name: 'Foreign',
+        baseUrl: 'https://foreign.invalid',
+        credentialRef: 'never-decrypt',
+        status: 'active',
+        rpmLimit: null,
+        tpmLimit: null,
+        spendLimitMicros: null,
+        ownerUserId
+      });
+    }
+    expect((await f.request()).statusCode).toBe(404);
+    expect(f.upstream).not.toHaveBeenCalled();
+  });
+
+  it('refuses disabled, missing-credential, deleted providers and malformed addresses', async () => {
+    const f = await fixture();
+    expect((await f.request('zai/')).statusCode).toBe(400);
+    await f.service.updateProvider(f.actor, f.provider.id, { status: 'disabled' });
+    expect((await f.request()).statusCode).toBe(503);
+    await f.store.updateProvider(f.actor.tenantId, f.provider.id, {
+      status: 'active',
+      credentialRef: ''
+    });
+    expect((await f.request()).statusCode).toBe(503);
+    await f.store.deleteProvider(f.actor.tenantId, f.provider.id);
+    expect((await f.request()).statusCode).toBe(404);
+    expect(f.upstream).not.toHaveBeenCalled();
+  });
+
+  it('shares provider RPM across arbitrary model names and fails closed on unverifiable budgets', async () => {
+    const f = await fixture();
+    await f.service.updateProvider(f.actor, f.provider.id, { rpmLimit: 1 });
+    expect((await f.request()).statusCode).toBe(200);
+    const limited = await f.request('zai/another-model');
+    expect(limited.statusCode).toBe(429);
+    expect(limited.headers['retry-after']).toBeDefined();
+    await f.service.updateProvider(f.actor, f.provider.id, { rpmLimit: null, tpmLimit: 100 });
+    expect((await f.request()).json().error.code).toBe('provider_budget_operation_unverifiable');
+    await f.service.updateProvider(f.actor, f.provider.id, {
+      tpmLimit: null,
+      spendLimitMicros: 100
+    });
+    expect((await f.request()).statusCode).toBe(503);
+    expect(f.upstream).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(
+    (['disabled', 'credential', 'limits', 'address', 'membership'] as const).flatMap((change) =>
+      (['resolution', 'admission'] as const).map((phase) => ({ change, phase }))
+    )
+  )('revalidates $change changes after $phase', async ({ change, phase }) => {
+    const f = await fixture();
+    const nativeCall = createNativeModelCall({
+      store: f.store,
+      policy: f.policy,
+      credentials: f.credentials,
+      onStart: async () => {
+        const mutate = async () => {
+          if (change === 'membership') f.setSubjects([]);
+          else
+            await f.service.updateProvider(f.actor, f.provider.id, {
+              ...(change === 'disabled' ? { status: 'disabled' as const } : {}),
+              ...(change === 'credential' ? { apiKey: 'rotated-secret' } : {}),
+              ...(change === 'limits' ? { rpmLimit: 1 } : {}),
+              ...(change === 'address' ? { baseUrl: 'https://changed.invalid' } : {})
+            });
+        };
+        if (phase === 'resolution') await mutate();
+        return {
+          beforeDispatch: phase === 'admission' ? mutate : async () => {},
+          settle: async () => {}
+        };
+      }
+    });
+    await expect(
+      nativeCall({
+        ...f.actor,
+        modelIdentifier: 'zai/glm-5.3',
+        request: {
+          protocol: 'anthropic.messages',
+          body: { model: 'zai/glm-5.3', max_tokens: 16, messages: [] }
+        }
+      })
+    ).rejects.toThrow();
+    expect(f.upstream).not.toHaveBeenCalled();
+  });
+
+  it('refuses ambiguous owned names, and verifies ownership again on pinned requests', async () => {
+    const f = await fixture();
+    const binding = await resolveNativeBinding(
+      f.store,
+      f.policy,
+      f.actor,
+      'zai/glm-5.3',
+      'anthropic.messages'
+    );
+    f.setSubjects([{ ...f.actor, userId: newEntityId() }]);
+    await expect(validateNativeBinding(f.store, f.policy, f.actor, binding)).rejects.toMatchObject({
+      code: 'model_not_authorized'
+    });
+    const other = { tenantId: newEntityId(), userId: newEntityId(), admin: false };
+    f.setSubjects([f.actor, other]);
+    await f.service.createProvider(other, {
+      providerKey: 'zai',
+      name: 'Other owned',
+      baseUrl: 'https://other.invalid',
+      apiKey: 'test'
+    });
+    expect((await f.request()).statusCode).toBe(400);
+    expect(f.upstream).not.toHaveBeenCalled();
+  });
+
+  it('keeps catalog UUID and alias resolution while owned prefixes win over shared aliases', async () => {
+    const f = await fixture();
+    const model = await f.service.createModel(f.actor, {
+      providerId: f.provider.id,
+      modelId: 'catalog-alias',
+      upstreamModelId: 'registered-upstream',
+      displayName: 'Registered',
+      protocol: 'anthropic.messages'
+    });
+    for (const identifier of [model.id, model.modelId]) {
+      expect((await f.request(identifier)).statusCode).toBe(200);
+      expect(
+        JSON.parse((f.upstream.mock.calls.at(-1)![1] as RequestInit).body as string).model
+      ).toBe('registered-upstream');
+    }
+    const admin = { ...f.actor, admin: true, managementScope: 'platform' as const };
+    const shared = await f.service.createProvider(admin, {
+      providerKey: 'shared',
+      name: 'Shared',
+      baseUrl: 'https://shared.invalid',
+      apiKey: 'shared-secret'
+    });
+    await f.service.createModel(admin, {
+      providerId: shared.id,
+      modelId: 'zai/glm-5.3',
+      upstreamModelId: 'wrong',
+      displayName: 'Collision',
+      protocol: 'anthropic.messages'
+    });
+    expect((await f.request()).statusCode).toBe(200);
+    expect(JSON.parse((f.upstream.mock.calls.at(-1)![1] as RequestInit).body as string).model).toBe(
+      'glm-5.3'
+    );
+  });
+});

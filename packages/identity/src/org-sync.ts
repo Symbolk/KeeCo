@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { newEntityId } from '@keeco/ids';
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 
 export interface OrgSnapshot {
   externalOrgId: string;
@@ -16,6 +16,8 @@ export interface OrgSyncInput {
   idempotencyKey: string;
   confirmReplace?: boolean;
   snapshotDigest?: string;
+  /** Server-derived request hostname; never accepted from the sync body. */
+  loginHostname?: string;
 }
 export class OrgSyncError extends Error {
   constructor(
@@ -33,7 +35,8 @@ export class OrgSyncService {
     private readonly pool: Pool,
     private readonly load: (
       tenantId: string,
-      provider: OrgSyncInput['provider']
+      provider: OrgSyncInput['provider'],
+      loginHostname?: string
     ) => Promise<OrgSnapshot>
   ) {}
 
@@ -62,10 +65,13 @@ export class OrgSyncService {
         'Target team does not belong to this tenant',
         404
       );
-    const snapshot = await this.load(input.tenantId, input.provider);
+    const snapshot = await this.load(input.tenantId, input.provider, input.loginHostname);
     this.validate(snapshot);
+    for (const user of snapshot.users)
+      await this.emailMatch(this.pool, input.tenantId, user.email.trim().toLowerCase());
     const snapshotDigest = digest({
       provider: input.provider,
+      loginHostname: input.loginHostname ?? '',
       targetTeamId: input.targetTeamId,
       strategy: input.strategy,
       snapshot
@@ -76,19 +82,56 @@ export class OrgSyncService {
         input.tenantId,
         snapshotDigest,
         input.provider,
-        JSON.stringify({ ...snapshot, targetTeamId: input.targetTeamId, strategy: input.strategy })
+        JSON.stringify({
+          ...snapshot,
+          loginHostname: input.loginHostname ?? '',
+          targetTeamId: input.targetTeamId,
+          strategy: input.strategy
+        })
       ]
     );
-    const existingTeams = await this.pool.query<{ external_id: string }>(
-      'SELECT external_id FROM org_sync_teams WHERE tenant_id=$1 AND provider=$2',
+    const existingTeams = await this.pool.query<{ external_id: string; team_id: string }>(
+      'SELECT external_id,team_id FROM org_sync_teams WHERE tenant_id=$1 AND provider=$2',
       [input.tenantId, input.provider]
     );
     const existingUsers = await this.pool.query<{ email: string }>(
       'SELECT email FROM identity_users WHERE tenant_id=$1',
       [input.tenantId]
     );
-    const teamIds = new Set(existingTeams.rows.map((row) => row.external_id));
-    const emails = new Set(existingUsers.rows.map((row) => row.email));
+    const knownTeams = (
+      await this.pool.query<{ id: string; name: string; parent_team_id: string | null }>(
+        'SELECT id,name,parent_team_id FROM teams WHERE tenant_id=$1 AND deleted=false',
+        [input.tenantId]
+      )
+    ).rows;
+    const resolvedTeams = new Map<string, string | null>();
+    const pendingTeams = [...snapshot.departments];
+    let departmentsUpdated = 0;
+    while (pendingTeams.length) {
+      const index = pendingTeams.findIndex(
+        (d) => d.parentId === null || resolvedTeams.has(d.parentId)
+      );
+      const department = pendingTeams.splice(index, 1)[0]!;
+      const parentId =
+        department.parentId === null
+          ? input.targetTeamId || null
+          : resolvedTeams.get(department.parentId);
+      const destinationRoot =
+        input.provider === 'feishu' &&
+        department.id === '0' &&
+        department.parentId === null &&
+        input.targetTeamId;
+      const existing =
+        existingTeams.rows.find((r) => r.external_id === department.id)?.team_id ||
+        destinationRoot ||
+        (department.parentId !== null && !parentId
+          ? undefined
+          : knownTeams.find((t) => t.name === department.name && t.parent_team_id === parentId)
+              ?.id);
+      resolvedTeams.set(department.id, existing || null);
+      if (existing) departmentsUpdated++;
+    }
+    const emails = new Set(existingUsers.rows.map((row) => row.email.trim().toLowerCase()));
     const mappedUsers = await this.pool.query<{ external_id: string }>(
       'SELECT external_id FROM org_sync_users WHERE tenant_id=$1 AND provider=$2',
       [input.tenantId, input.provider]
@@ -101,8 +144,8 @@ export class OrgSyncService {
       strategy: input.strategy,
       snapshotDigest,
       summary: {
-        departmentsCreated: snapshot.departments.filter((row) => !teamIds.has(row.id)).length,
-        departmentsUpdated: snapshot.departments.filter((row) => teamIds.has(row.id)).length,
+        departmentsCreated: snapshot.departments.length - departmentsUpdated,
+        departmentsUpdated,
         usersCreated: snapshot.users.filter(
           (row) => !mappedIds.has(row.id) && !emails.has(row.email.trim().toLowerCase())
         ).length,
@@ -154,7 +197,7 @@ export class OrgSyncService {
         return { ...previous.rows[0].result, reused: true };
       }
       const stored = await client.query<{
-        snapshot: OrgSnapshot & { targetTeamId: string; strategy: string };
+        snapshot: OrgSnapshot & { targetTeamId: string; strategy: string; loginHostname?: string };
         provider: string;
       }>(
         "SELECT snapshot,provider FROM org_sync_snapshots WHERE tenant_id=$1 AND digest=$2 AND created_at > now() - interval '1 hour'",
@@ -165,7 +208,8 @@ export class OrgSyncService {
         !snapshot ||
         stored.rows[0]?.provider !== input.provider ||
         snapshot.strategy !== input.strategy ||
-        snapshot.targetTeamId !== input.targetTeamId
+        snapshot.targetTeamId !== input.targetTeamId ||
+        (snapshot.loginHostname ?? '') !== (input.loginHostname ?? '')
       )
         throw new OrgSyncError(
           'snapshot_conflict',
@@ -220,40 +264,61 @@ export class OrgSyncService {
           409
         );
       const teams = new Map<string, string>();
-      for (const department of snapshot.departments) {
+      const pending = [...snapshot.departments];
+      while (pending.length) {
+        const index = pending.findIndex((d) => d.parentId === null || teams.has(d.parentId));
+        const department = pending.splice(index, 1)[0]!;
+        const parentId = department.parentId
+          ? teams.get(department.parentId)!
+          : input.targetTeamId || null;
+        // The Feishu synthetic root represents the selected destination itself.
+        const destinationRoot =
+          input.provider === 'feishu' &&
+          department.id === '0' &&
+          department.parentId === null &&
+          input.targetTeamId;
         const mapping = await client.query<{ team_id: string }>(
           'SELECT team_id FROM org_sync_teams WHERE tenant_id=$1 AND provider=$2 AND external_id=$3',
           [input.tenantId, input.provider, department.id]
         );
         let teamId = mapping.rows[0]?.team_id;
-        if (!teamId) {
-          teamId = newEntityId();
-          await client.query(
-            'INSERT INTO teams (id,tenant_id,name,created_by) VALUES ($1,$2,$3,$4)',
-            [teamId, input.tenantId, department.name, input.actorId]
+        if (destinationRoot && teamId && teamId !== input.targetTeamId)
+          throw new OrgSyncError(
+            'target_team_conflict',
+            '已同步的组织根团队与目标团队不同，请保持原同步去向。',
+            409
           );
+        if (!teamId) {
+          const existing = await client.query<{ id: string }>(
+            'SELECT id FROM teams WHERE tenant_id=$1 AND parent_team_id IS NOT DISTINCT FROM $2 AND name=$3 AND deleted=false',
+            [input.tenantId, parentId, department.name]
+          );
+          teamId = destinationRoot || existing.rows[0]?.id;
+          if (!teamId) {
+            teamId = newEntityId();
+            await client.query(
+              'INSERT INTO teams (id,tenant_id,name,created_by,parent_team_id) VALUES ($1,$2,$3,$4,$5)',
+              [teamId, input.tenantId, department.name, input.actorId, parentId]
+            );
+            summary.departmentsCreated++;
+          } else summary.departmentsUpdated++;
           await client.query(
             'INSERT INTO org_sync_teams (tenant_id,provider,external_id,team_id) VALUES ($1,$2,$3,$4)',
             [input.tenantId, input.provider, department.id, teamId]
           );
-          summary.departmentsCreated++;
         } else {
-          await client.query(
-            'UPDATE teams SET name=$3,updated_at=now() WHERE id=$1 AND tenant_id=$2',
-            [teamId, input.tenantId, department.name]
-          );
+          if (!destinationRoot) {
+            if (teamId === parentId)
+              throw new OrgSyncError('target_team_conflict', '同步目标不能位于来源团队内部。', 409);
+            await client.query(
+              'UPDATE teams SET name=$3,parent_team_id=$4,updated_at=now() WHERE id=$1 AND tenant_id=$2',
+              [teamId, input.tenantId, department.name, parentId]
+            );
+          }
           summary.departmentsUpdated++;
         }
         teams.set(department.id, teamId);
       }
-      for (const department of snapshot.departments)
-        await client.query('UPDATE teams SET parent_team_id=$3 WHERE tenant_id=$1 AND id=$2', [
-          input.tenantId,
-          teams.get(department.id),
-          department.parentId
-            ? (teams.get(department.parentId) ?? input.targetTeamId) || null
-            : input.targetTeamId || null
-        ]);
       const desired = new Set<string>();
       for (const user of snapshot.users) {
         const email = user.email.trim().toLowerCase();
@@ -263,14 +328,26 @@ export class OrgSyncService {
             [input.tenantId, input.provider, user.id]
           )
         ).rows[0];
-        let account =
-          mapped ??
-          (
-            await client.query<{ id: string }>(
-              'SELECT id FROM identity_users WHERE tenant_id=$1 AND email=$2',
-              [input.tenantId, email]
-            )
-          ).rows[0];
+        const matches = await this.emailMatch(client, input.tenantId, email);
+        if (mapped && matches.userId && mapped.id !== matches.userId)
+          throw new OrgSyncError(
+            'org_email_conflict',
+            '飞书成员绑定与邮箱对应账号冲突，已停止同步。',
+            409
+          );
+        let account = mapped ?? (matches.userId ? { id: matches.userId } : undefined);
+        if (mapped && matches.accountId) {
+          const owner = await client.query<{ account_id: string }>(
+            'SELECT account_id FROM identity_account_memberships WHERE user_id=$1',
+            [mapped.id]
+          );
+          if (owner.rows[0] && owner.rows[0].account_id !== matches.accountId)
+            throw new OrgSyncError(
+              'org_email_conflict',
+              '飞书邮箱已属于其他账号，已停止同步。',
+              409
+            );
+        }
         if (!account) {
           account = { id: newEntityId() };
           await client.query(
@@ -282,6 +359,11 @@ export class OrgSyncService {
             [account.id]
           );
           summary.usersCreated++;
+          if (matches.accountId)
+            await client.query(
+              'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3)',
+              [account.id, matches.accountId, input.tenantId]
+            );
         } else {
           await client.query(
             'UPDATE identity_users SET display_name=$2,email=$3,updated_at=now() WHERE id=$1',
@@ -289,6 +371,11 @@ export class OrgSyncService {
           );
           summary.usersUpdated++;
         }
+        if (matches.accountId)
+          await client.query(
+            'INSERT INTO identity_account_memberships(user_id,account_id,tenant_id) VALUES($1,$2,$3) ON CONFLICT(user_id) DO NOTHING',
+            [account.id, matches.accountId, input.tenantId]
+          );
         await client.query(
           'INSERT INTO org_sync_users (tenant_id,provider,external_id,user_id) VALUES ($1,$2,$3,$4) ON CONFLICT (tenant_id,provider,external_id) DO NOTHING',
           [input.tenantId, input.provider, user.id, account.id]
@@ -353,6 +440,54 @@ export class OrgSyncService {
     } finally {
       client.release();
     }
+  }
+
+  private async emailMatch(db: Pool | PoolClient, tenantId: string, email: string) {
+    const members = await db.query<{ id: string; status: string }>(
+      'SELECT id,status FROM identity_users WHERE tenant_id=$1 AND lower(btrim(email))=$2',
+      [tenantId, email]
+    );
+    const accounts = await db.query<{ id: string; status: string }>(
+      `SELECT DISTINCT a.id,a.status FROM identity_accounts a WHERE a.id IN (
+        SELECT account_id FROM identity_account_credentials WHERE email=$1
+        UNION SELECT m.account_id FROM identity_account_memberships m JOIN identity_users u ON u.id=m.user_id
+        WHERE lower(btrim(u.email))=$1 AND m.status='linked' AND u.id=a.owner_user_id)`,
+      [email]
+    );
+    if (members.rows.length > 1 || accounts.rows.length > 1)
+      throw new OrgSyncError(
+        'org_email_conflict',
+        '邮箱对应多个已有账号，需先核验归属，未创建重复账号。',
+        409
+      );
+    if (
+      members.rows.some((r) => r.status !== 'active') ||
+      accounts.rows.some((r) => r.status !== 'active')
+    )
+      throw new OrgSyncError(
+        'org_email_conflict',
+        '邮箱对应账号已停用，不能通过同步恢复访问。',
+        409
+      );
+    const accountId = accounts.rows[0]?.id;
+    if (accountId) {
+      const existing = await db.query<{ user_id: string; status: string }>(
+        'SELECT user_id,status FROM identity_account_memberships WHERE account_id=$1 AND tenant_id=$2',
+        [accountId, tenantId]
+      );
+      if (
+        existing.rows.some(
+          (r) => r.status !== 'linked' || (members.rows[0] && r.user_id !== members.rows[0].id)
+        )
+      )
+        throw new OrgSyncError(
+          'org_email_conflict',
+          '已有企业成员关系与邮箱不一致，需核验后关联。',
+          409
+        );
+      return { accountId, userId: existing.rows[0]?.user_id ?? members.rows[0]?.id };
+    }
+    return { accountId, userId: members.rows[0]?.id };
   }
 
   private validate(snapshot: OrgSnapshot) {

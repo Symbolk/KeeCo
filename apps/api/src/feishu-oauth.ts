@@ -1,3 +1,4 @@
+import { loginEventWriter } from './login-events.js';
 import { loginDeviceMetadata } from './login-devices.js';
 import { createHash, randomBytes } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
@@ -80,6 +81,7 @@ export async function readFeishuLoginConfig(pool: Pool, request: FastifyRequest)
  * subject binding is authoritative. Server-verified email can resolve a unique
  * account's first binding; missing or conflicting matches require a decision. */
 export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuOAuthOptions): void {
+  const writeLoginEvent = loginEventWriter(options.pool);
   const browserCookie = `${options.cookie.name}_feishu`;
   const cookieFlags = `Path=/; HttpOnly; SameSite=Lax${options.cookie.secure ? '; Secure' : ''}`;
   const configDigest = (config: NonNullable<Awaited<ReturnType<typeof readFeishuLoginConfig>>>) =>
@@ -115,12 +117,13 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
     bound_user_inactive: '该账号或其访问权限已停用，请联系管理员。',
     account_unavailable: '该账号暂不可用，请联系管理员。'
   };
-  const failure = (
+  const failure = async (
     request: FastifyRequest,
     reply: import('fastify').FastifyReply,
     status: number,
     code: string
   ) => {
+    await writeLoginEvent(request, { method: 'feishu', result: 'failure', reason: code });
     request.log.warn(
       { event: 'auth.feishu.failed', code, requestId: request.id },
       'Feishu sign-in failed'
@@ -156,6 +159,12 @@ export function registerFeishuOAuthRoutes(app: FastifyInstance, options: FeishuO
       accountId = result.login.principal.authentication.accountId;
       registered = result.registered;
     }
+    await writeLoginEvent(request, {
+      method: 'feishu',
+      result: 'success',
+      accountId,
+      ...(result.kind === 'legacy' ? { userId: result.userId } : {})
+    });
     request.log.info(
       { event: 'auth.feishu.succeeded', registered, requestId: request.id },
       'Feishu sign-in completed'

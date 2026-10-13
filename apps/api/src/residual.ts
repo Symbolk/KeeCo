@@ -507,6 +507,7 @@ export function registerResidualRoutes(app: FastifyInstance, options: ResidualRo
     const input: OrgSyncInput = {
       ...actor,
       actorId: actor.userId,
+      loginHostname: request.hostname.toLowerCase(),
       provider: provider as 'feishu' | 'dingtalk',
       strategy: body['strategy'],
       targetTeamId: typeof body['targetTeamId'] === 'string' ? body['targetTeamId'] : '',

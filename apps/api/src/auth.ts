@@ -1,3 +1,4 @@
+import type { LoginEventWriter } from './login-events.js';
 import { loginDeviceMetadata } from './login-devices.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { MonitorService } from '@keeco/monitor';
@@ -32,6 +33,7 @@ import { readSessionToken, type SessionGuard } from './session-auth.js';
 export interface AuthRouteOptions {
   /** Null when no database is configured: identity stays unavailable. */
   identity: IdentityService | null;
+  writeLoginEvent?: LoginEventWriter;
   cookie: { name: string; secure: boolean };
   hostname: string;
   monitor: MonitorService;
@@ -512,11 +514,16 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         ...loginDeviceMetadata(request)
       });
       if (account) {
-        setAccountCookie(reply, account);
         const contextId = await options.accounts!.ensureOwnerContext(
           account.principal.authentication
         );
         const user = contextId ? await identity.userById(contextId) : null;
+        await options.writeLoginEvent?.(request, {
+          method: 'password',
+          result: 'success',
+          accountId: account.principal.authentication.accountId
+        });
+        setAccountCookie(reply, account);
         return {
           accountId: account.principal.authentication.accountId,
           ...(user ? { tenantId: user.tenantId } : {}),
@@ -536,7 +543,15 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       }
     } catch (error) {
       if (!(error instanceof AccountIdentityError)) throw error;
-      if (error.code !== 'login_locked') return flatError(reply, 401, error.code, error.message);
+      if (error.code !== 'login_locked') {
+        await options.writeLoginEvent?.(request, {
+          method: 'password',
+          result: 'failure',
+          email: parsed.data.email,
+          reason: error.code
+        });
+        return flatError(reply, 401, error.code, error.message);
+      }
       accountLocked = true;
     }
     const result = await identity.login({
@@ -546,6 +561,15 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
       ...loginDeviceMetadata(request)
     });
     if (!result.ok) {
+      await options.writeLoginEvent?.(request, {
+        method: 'password',
+        result:
+          accountLocked || result.code === IDENTITY_ERRORS.loginLocked ? 'limited' : 'failure',
+        email: parsed.data.email,
+        reason: result.code,
+        remainingAttempts: result.attempt?.remaining ?? 0,
+        failureCount: result.attempt ? result.attempt.maximum - result.attempt.remaining : 0
+      });
       options.accounts?.recordLoginFailure(parsed.data.email, request.ip ?? null);
       if (accountLocked)
         return flatError(
@@ -568,7 +592,6 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
     const ttlSeconds = Math.floor(
       (Date.parse(result.session.expiresAt) - Date.parse(result.session.createdAt)) / 1000
     );
-    setSessionCookie(reply, result.sessionToken, ttlSeconds);
     const promoted = await options.accounts?.activatePersonal(
       result.user.id,
       parsed.data.password,
@@ -577,6 +600,12 @@ export function registerAuthRoutes(app: FastifyInstance, options: AuthRouteOptio
         rememberMe: parsed.data.rememberMe
       }
     );
+    await options.writeLoginEvent?.(request, {
+      method: 'password',
+      result: 'success',
+      userId: result.user.id
+    });
+    setSessionCookie(reply, result.sessionToken, ttlSeconds);
     if (promoted) setAccountCookie(reply, promoted);
     monitor.record({
       layer: 'L1',

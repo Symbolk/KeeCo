@@ -1,3 +1,4 @@
+import { loginEventWriter } from './login-events.js';
 import { createSkillEvaluationComposition } from '@keeco/execution-plane';
 import { executionCapacity, ExecutionCapacityExceededError } from '@keeco/agent-runtime';
 import { registerIntentRouterRoutes } from './intent-router.js';
@@ -6577,6 +6578,7 @@ async function buildAppCore(
       }
     }
     registerAuthRoutes(app, {
+      ...(pool ? { writeLoginEvent: loginEventWriter(pool) } : {}),
       ...(pool
         ? {
             publicLoginConfig: async (request: FastifyRequest) => {

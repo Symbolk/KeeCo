@@ -1,3 +1,4 @@
+import { IconButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ChoiceCard, Radio } from '@keeco/components/basic';
 import { Clock3, X } from 'lucide-react';
@@ -32,9 +33,13 @@ export function CollaborationAutomationSuggestionBar({
           <strong>本轮结果中有可安排的任务</strong>
           {collaborationTitle ? <small>{collaborationTitle}</small> : null}
         </div>
-        <ControlButton htmlType="button" aria-label="关闭定时任务建议" onClick={onDismiss}>
-          <X size={15} aria-hidden />
-        </ControlButton>
+        <IconButton
+          htmlType="button"
+          label="关闭定时任务建议"
+          onClick={onDismiss}
+          size="small"
+          icon={<X size={15} aria-hidden />}
+        />
       </header>
       <Radio.Group
         aria-label="选择待创建的自动化任务"

@@ -1,20 +1,8 @@
-
 .plugin-configuration-form {
   min-width: 0;
   container-type: inline-size;
 }
 
-.plugin-config-editor-field {
-  display: grid;
-  gap: 6px;
-  margin-block: 14px;
-}
-.plugin-config-editor-field p {
-  margin: 0;
-}
-.plugin-config-editor-field small {
-  color: var(--color-text-secondary, #666);
-}
 .plugin-configuration-status {
   display: flex;
   align-items: center;

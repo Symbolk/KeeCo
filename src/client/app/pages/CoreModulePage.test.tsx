@@ -411,20 +411,22 @@ describe('CoreModulePage feedback cards', () => {
           // Immediately notify as intersecting so catalogs taller than the
           // viewport still load the next chunk in jsdom.
           const callback = observerCallbacks.at(-1);
-          queueMicrotask(() => callback?.(
-            [
-              {
-                isIntersecting: true,
-                intersectionRatio: 1,
-                boundingClientRect: {} as DOMRectReadOnly,
-                intersectionRect: {} as DOMRectReadOnly,
-                rootBounds: null,
-                target: document.createElement('div'),
-                time: 0
-              }
-            ],
-            this as unknown as IntersectionObserver
-          ));
+          queueMicrotask(() =>
+            callback?.(
+              [
+                {
+                  isIntersecting: true,
+                  intersectionRatio: 1,
+                  boundingClientRect: {} as DOMRectReadOnly,
+                  intersectionRect: {} as DOMRectReadOnly,
+                  rootBounds: null,
+                  target: document.createElement('div'),
+                  time: 0
+                }
+              ],
+              this as unknown as IntersectionObserver
+            )
+          );
         }
         unobserve() {}
         disconnect() {}
@@ -467,7 +469,7 @@ describe('CoreModulePage feedback cards', () => {
     expect(
       container.querySelector('.maas-page')?.classList.contains('app-page-container-scrollable')
     ).toBe(true);
-    expect(container.querySelector('.maas-model-card .maas-model-logo')).toBeTruthy();
+    expect(container.querySelector('.maas-model-card .maas-catalog-logo')).toBeTruthy();
     expect(screen.queryByLabelText('MaaS 页面菜单')).toBeNull();
     expect(container.querySelectorAll('.maas-rail-logo-img')).toHaveLength(0);
   });
@@ -479,7 +481,7 @@ describe('CoreModulePage feedback cards', () => {
     });
     const { container } = renderMaasPage('/maas');
     const card = container.querySelector('.maas-model-card');
-    expect(card?.querySelector('.maas-model-logo')).toBeTruthy();
+    expect(card?.querySelector('.maas-catalog-logo')).toBeTruthy();
     expect(card?.textContent).toContain('输入 ￥10.00/1M');
     expect(card?.textContent).toContain('输出 ￥20.00/1M');
     expect(card?.textContent).toContain('128K 上下文');

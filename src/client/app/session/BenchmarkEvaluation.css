@@ -30,13 +30,6 @@
   flex-wrap: wrap;
   gap: 4px 12px;
 }
-.sess-benchmark-evidence button {
-  background: transparent;
-  border: 0;
-  color: var(--sess-accent);
-  min-height: 36px;
-  text-align: start;
-}
 .sess-benchmark-failure {
   color: var(--tlaic-color-error, #b42318);
 }
@@ -114,9 +107,4 @@
   padding: 8px 4px;
   border-bottom: 1px solid var(--tlaic-border-color, #eee);
   text-align: start;
-}
-.sess-benchmark-comparison button {
-  border: 0;
-  background: transparent;
-  color: var(--sess-accent, #7355c9);
 }

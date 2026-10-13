@@ -1,3 +1,4 @@
+import { SidebarIconButton, SidebarRow } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import type { ProjectView } from '@keeco/contracts';
@@ -55,7 +56,7 @@ export function SessionProjectMenu({
         onOpenChange={(open) => setMenuOpen(open ? 'context' : false)}
         menu={menu}
       >
-        <div
+        <SidebarRow
           className="sess-history-row"
           draggable={!!pins.identity}
           onPointerDown={drag.onPointerDown}
@@ -88,7 +89,8 @@ export function SessionProjectMenu({
             onOpenChange={(open) => setMenuOpen(open ? 'button' : false)}
             menu={menu}
           >
-            <ControlButton
+            <SidebarIconButton
+              reveal
               htmlType="button"
               className="sess-icon-button sess-history-more"
               aria-label={`${session.title || '未命名会话'} 的更多操作`}
@@ -96,9 +98,9 @@ export function SessionProjectMenu({
               aria-expanded={!!menuOpen}
             >
               <MoreHorizontal size={15} />
-            </ControlButton>
+            </SidebarIconButton>
           </Dropdown>
-        </div>
+        </SidebarRow>
       </Dropdown>
       {error ? (
         <p role="alert" className="sess-muted sess-project-empty">

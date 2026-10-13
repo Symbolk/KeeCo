@@ -1,3 +1,4 @@
+import { IconButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useAuth } from '@keeco/shared/auth';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -304,18 +305,16 @@ export default function ApplicationsWindow() {
                         </span>
                       </ControlButton>
                       {entry.registryId && (
-                        <ControlButton
+                        <IconButton
                           htmlType="button"
                           className="applications-window-pin"
                           aria-pressed={pinned}
-                          aria-label={
-                            pinned ? `从常用区移除${entryName}` : `固定${entryName}到常用区`
-                          }
+                          label={pinned ? `从常用区移除${entryName}` : `固定${entryName}到常用区`}
                           title={pinned ? '取消固定' : '固定到常用'}
                           onClick={() => togglePin(entry.registryId!)}
-                        >
-                          {pinned ? <PinOff size={13} /> : <Pin size={13} />}
-                        </ControlButton>
+                          size="small"
+                          icon={pinned ? <PinOff size={13} /> : <Pin size={13} />}
+                        />
                       )}
                     </div>
                   );

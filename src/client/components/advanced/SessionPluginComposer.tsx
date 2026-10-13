@@ -18,7 +18,7 @@ import {
 import type { ExecutionPluginCatalogItemView } from '../../shared/api/types';
 import { apiCommand } from '../../shared/api/client';
 import './sessionPluginComposer.css';
-import { PluginConfigEditor } from '../../shared/pluginMarket/PluginConfigEditor';
+import { PluginConfigEditor } from './PluginConfigEditor';
 import { PluginDocumentation } from '../../shared/pluginMarket/PluginDocumentation';
 
 /** One composition editor for every AgentInputComposer entrypoint. */

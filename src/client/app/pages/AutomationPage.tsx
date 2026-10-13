@@ -1,3 +1,4 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import {
   useAgentCatalog,
@@ -441,54 +442,57 @@ function TaskList({
   }
 
   return (
-    <section className="automation-task-list" aria-label="已安排任务列表" data-layout={layout}>
-      {tasks.map((task) => (
-        <CatalogItem
-          key={task.id}
-          className={`automation-task-row${task.enabled ? '' : ' is-paused'}`}
-          titleActionLabel={`编辑 ${task.name}`}
-          item={{
-            title: task.name,
-            description: task.prompt,
-            icon: <CalendarClock size={20} />,
-            source: task.agentName || (task.agentId ? '已绑定智能体' : '待选择执行智能体'),
-            tags: [
-              formatFrequency(task.frequency),
-              task.modelId === 'auto' ? '自动模型' : task.modelId
-            ],
-            status: task.enabled ? '已开启' : '已暂停',
-            meta:
-              task.enabled && task.nextDueAt
-                ? '下次执行 ' + dayjs(task.nextDueAt).format('MM-DD HH:mm')
-                : undefined
-          }}
-          onOpen={() => onEdit(task)}
-          actions={
-            <>
-              <Switch
-                size="small"
-                checked={task.enabled}
-                aria-label={`${task.enabled ? '暂停' : '开启'} ${task.name}`}
-                onChange={(enabled) => onEnabledChange(task, enabled)}
-              />
-              <Button
-                type="text"
-                icon={<Pencil size={15} />}
-                aria-label={`编辑 ${task.name}`}
-                onClick={() => onEdit(task)}
-              />
-              <Button
-                type="text"
-                danger
-                icon={<Trash2 size={15} />}
-                aria-label={`删除 ${task.name}`}
-                onClick={() => onRemove(task)}
-              />
-            </>
-          }
-        />
-      ))}
-    </section>
+    <CatalogLayout layout={layout} surface="outlined" density="comfortable">
+      <section className="automation-task-list" aria-label="已安排任务列表" data-layout={layout}>
+        {tasks.map((task) => (
+          <CatalogItem
+            key={task.id}
+            className="automation-task-row"
+            muted={!task.enabled}
+            titleActionLabel={`编辑 ${task.name}`}
+            item={{
+              title: task.name,
+              description: task.prompt,
+              icon: <CalendarClock size={20} />,
+              source: task.agentName || (task.agentId ? '已绑定智能体' : '待选择执行智能体'),
+              tags: [
+                formatFrequency(task.frequency),
+                task.modelId === 'auto' ? '自动模型' : task.modelId
+              ],
+              status: task.enabled ? '已开启' : '已暂停',
+              meta:
+                task.enabled && task.nextDueAt
+                  ? '下次执行 ' + dayjs(task.nextDueAt).format('MM-DD HH:mm')
+                  : undefined
+            }}
+            onOpen={() => onEdit(task)}
+            actions={
+              <>
+                <Switch
+                  size="small"
+                  checked={task.enabled}
+                  aria-label={`${task.enabled ? '暂停' : '开启'} ${task.name}`}
+                  onChange={(enabled) => onEnabledChange(task, enabled)}
+                />
+                <Button
+                  type="text"
+                  icon={<Pencil size={15} />}
+                  aria-label={`编辑 ${task.name}`}
+                  onClick={() => onEdit(task)}
+                />
+                <Button
+                  type="text"
+                  danger
+                  icon={<Trash2 size={15} />}
+                  aria-label={`删除 ${task.name}`}
+                  onClick={() => onRemove(task)}
+                />
+              </>
+            }
+          />
+        ))}
+      </section>
+    </CatalogLayout>
   );
 }
 

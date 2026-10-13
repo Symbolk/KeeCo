@@ -56,29 +56,15 @@
   gap: 8px;
   min-height: 34px;
   margin: 0 2px;
-  padding: 0 8px;
-  border-radius: 7px;
-  color: var(--sess-text);
-  background: transparent;
   text-decoration: none;
-  font-size: 13px;
-  font-weight: 500;
 }
 .sess-new-session > svg {
   flex-shrink: 0;
   color: var(--sess-accent);
 }
-.sess-new-session:hover {
-  background: color-mix(in srgb, var(--sess-accent) 7%, transparent);
-  color: var(--sess-text);
-}
 .sess-companion-session {
   flex: 0 0 auto;
   margin-bottom: 6px;
-}
-.sess-companion-session[aria-current='page'] {
-  background: color-mix(in srgb, var(--sess-accent) 9%, transparent);
-  color: var(--sess-accent);
 }
 .sess-history-search {
   display: flex;
@@ -114,14 +100,7 @@
   margin: 0;
   padding: 0;
 }
-.sess-history-entry {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-width: 0;
-  min-height: 37px;
-}
+
 .sess-history-entry > span:first-of-type {
   flex: 1;
   min-width: 0;
@@ -527,8 +506,6 @@
 }
 .sess-message[data-role='user'] .sess-message-bubble,
 .sess-round-pin-card {
-  background: #f2f3f5;
-  border: 1px solid #eceef1;
   border-radius: 13px;
   padding: 10px 16px;
 }
@@ -781,9 +758,6 @@
   color: var(--sess-text);
   box-shadow: 0 4px 12px -6px #22252b24;
 }
-.sess-round-pin-card:hover {
-  border-color: #d6d9de;
-}
 .sess-round-pin-bar {
   display: block;
   width: 100%;
@@ -810,7 +784,6 @@
   bottom: 0;
   height: 22px;
   border-radius: 0 0 12px 12px;
-  background: linear-gradient(to bottom, rgb(242 243 245 / 0), #f2f3f5 82%);
   box-shadow: inset 0 -8px 12px -8px #22252b33;
   pointer-events: none;
 }
@@ -869,16 +842,6 @@
   .sess-turn-actions {
     opacity: 1;
   }
-}
-.sess-message-action {
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  transition:
-    background-color 150ms ease,
-    color 150ms ease;
 }
 
 /* The source divider follows the active system theme. */
@@ -1007,16 +970,6 @@
   display: flex;
   gap: 2px;
   flex-shrink: 0;
-}
-.sess-queue-icon {
-  display: grid;
-  place-items: center;
-  width: 26px;
-  height: 26px;
-  transition:
-    background-color 0.15s ease,
-    color 0.15s ease,
-    opacity 0.15s ease;
 }
 .sess-queue-row > .sess-dock-error {
   flex-basis: 100%;

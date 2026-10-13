@@ -1,3 +1,4 @@
+import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useRef, useState } from 'react';
 import { Button, Dropdown, Input, Modal } from '@keeco/components/basic';
@@ -91,9 +92,8 @@ export default function ReplyFeedback({
           onClick: ({ key }) => open(key as 'up' | 'down')
         }}
       >
-        <ControlButton
+        <MessageActionButton
           htmlType="button"
-          className="sess-message-action sess-feedback-trigger"
           data-rating={saved?.rating}
           aria-label={
             saved ? `回复反馈：${saved.rating === 'up' ? '回复优秀' : '回复不佳'}` : '评价回复'
@@ -107,7 +107,7 @@ export default function ReplyFeedback({
             <ThumbsUp size={15} aria-hidden />
           )}
           {!saved ? <ThumbsDown size={11} aria-hidden /> : null}
-        </ControlButton>
+        </MessageActionButton>
       </Dropdown>
       {notice ? (
         <span className="sess-sr-only" role="status">

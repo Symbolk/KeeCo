@@ -95,8 +95,44 @@ beforeEach(() => {
   mocks.api.mockResolvedValue(reference);
   mocks.submit.mockResolvedValue({ ok: true, sessionId: 'session' });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  queryClient.clear();
+  vi.unstubAllGlobals();
+});
 describe('shared Session draft debug transport', () => {
+  it('loads debug history through the real query transport and switches to the selected session', async () => {
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          sessions: [
+            {
+              sessionId: 'saved-debug-session',
+              title: '已保存的调试',
+              lifecycle: 'active',
+              updatedAt: '2026-10-13T00:00:00Z'
+            }
+          ]
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetch);
+    mount(
+      <SessionAgentDebugConversation
+        agentId="agent"
+        spec={spec}
+        agentProfile={{ name: '研究助手' }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: '查看调试历史' }));
+    fireEvent.click(await screen.findByText('已保存的调试'));
+    expect(fetch).toHaveBeenCalledWith(
+      expect.stringContaining('/api/v1/agents/session-debug-sessions?agentId=agent'),
+      expect.any(Object)
+    );
+    expect(mocks.view.mock.lastCall?.[0]).toBe('saved-debug-session');
+  });
   it('uses the shared centered start surface until a debug session is created', async () => {
     const { container } = mount(
       <SessionAgentDebugConversation

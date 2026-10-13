@@ -14,7 +14,14 @@ interface AdminMetricCardProps {
 
 export function AdminMetricCard({ icon: Icon, label, meta, tone, value }: AdminMetricCardProps) {
   return (
-    <article className="keeco-metric-card" style={{'--metric-color': `var(--ant-color-${tone === 'red' ? 'error' : tone === 'orange' ? 'warning' : tone === 'green' ? 'success' : tone === 'purple' ? 'primary' : 'info'})`} as CSSProperties}>
+    <article
+      className="keeco-metric-card"
+      style={
+        {
+          '--metric-color': `var(--ant-color-${tone === 'red' ? 'error' : tone === 'orange' ? 'warning' : tone === 'green' ? 'success' : tone === 'purple' ? 'primary' : 'info'})`
+        } as CSSProperties
+      }
+    >
       <span className="keeco-metric-icon">
         <Icon size={24} />
       </span>
@@ -25,4 +32,9 @@ export function AdminMetricCard({ icon: Icon, label, meta, tone, value }: AdminM
       </div>
     </article>
   );
+}
+
+/** Cards keep a readable width in both application windows and mobile layouts. */
+export function AdminMetricGrid({ children }: { children: ReactNode }) {
+  return <section className="keeco-metric-grid">{children}</section>;
 }

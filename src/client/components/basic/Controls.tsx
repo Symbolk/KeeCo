@@ -41,9 +41,19 @@ export interface IconButtonProps extends Omit<ButtonProps, 'children' | 'icon'> 
   label: string;
   icon: ReactNode;
 }
-export function IconButton({ label, ...props }: IconButtonProps) {
-  return <Button aria-label={label} title={label} {...props} />;
-}
+export const IconButton = forwardRef<HTMLButtonElement | HTMLAnchorElement, IconButtonProps>(
+  function IconButton({ label, className, ...props }, ref) {
+    return (
+      <Button
+        aria-label={label}
+        title={label}
+        {...props}
+        ref={ref}
+        className={['keeco-icon-button', className].filter(Boolean).join(' ')}
+      />
+    );
+  }
+);
 
 export interface CopyButtonProps extends Omit<ButtonProps, 'onClick'> {
   value: string;

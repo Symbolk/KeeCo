@@ -1,3 +1,4 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import GenuiCatalogPage from './GenuiCatalogPage';
 import { MarketDetailBack, marketDetailOrigin } from './MarketDetailBack';
 import { Button, Card, Col, Flex, Row, Skeleton, Spin } from '@keeco/components/basic';
@@ -355,13 +356,15 @@ function AgentCardGrid({
   onEdit: (agent: MarketAgent) => void;
 }) {
   return (
-    <Row gutter={[16, 16]} className="market-agent-grid" data-layout={layout}>
-      {agents.map((agent) => (
-        <Col key={agent.id} xs={24} sm={12} lg={8} xl={6} xxl={6}>
-          <AgentCard agent={agent} onLaunch={onLaunch} onEdit={onEdit} />
-        </Col>
-      ))}
-    </Row>
+    <CatalogLayout layout={layout} surface="plain">
+      <Row gutter={[16, 16]} className="market-agent-grid" data-layout={layout}>
+        {agents.map((agent) => (
+          <Col key={agent.id} xs={24} sm={12} lg={8} xl={6} xxl={6}>
+            <AgentCard agent={agent} onLaunch={onLaunch} onEdit={onEdit} />
+          </Col>
+        ))}
+      </Row>
+    </CatalogLayout>
   );
 }
 
@@ -454,17 +457,19 @@ function WorkflowMarketplacePanel() {
         }}
       >
         {(data) => (
-          <div className="market-plugin-grid" data-layout={layout}>
-            {data.map((workflow) => (
-              <WorkflowMarketCard
-                key={workflow.id}
-                workflow={workflow}
-                onOpen={() =>
-                  navigate(`/market/workflows/detail?id=${encodeURIComponent(workflow.id)}`)
-                }
-              />
-            ))}
-          </div>
+          <CatalogLayout layout={layout} surface="plain">
+            <div className="market-plugin-grid" data-layout={layout}>
+              {data.map((workflow) => (
+                <WorkflowMarketCard
+                  key={workflow.id}
+                  workflow={workflow}
+                  onOpen={() =>
+                    navigate(`/market/workflows/detail?id=${encodeURIComponent(workflow.id)}`)
+                  }
+                />
+              ))}
+            </div>
+          </CatalogLayout>
         )}
       </QueryState>
     </section>
@@ -476,8 +481,7 @@ function WorkflowMarketCard({ workflow, onOpen }: { workflow: Workflow; onOpen: 
   const nodeCount = workflow.graph?.nodeCount ?? 0;
   return (
     <CatalogItem
-      className="market-plugin-card market-plugin-card"
-      actionsClassName="market-plugin-actions"
+      className="market-plugin-card"
       item={{
         title: workflow.name,
         description: workflow.description?.trim() || '',
@@ -585,7 +589,6 @@ function AgentCard({
   return (
     <CatalogItem
       className="market-agent-card"
-      actionsClassName="market-agent-actions"
       ariaLabel={`${agent.name}，查看详情`}
       item={{
         title: agent.name,

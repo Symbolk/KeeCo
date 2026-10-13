@@ -1,3 +1,4 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { ReferenceFilesBrowser } from '../workspace/ReferenceFilesBrowser';
 import { CollaborationDetailPanel as Drawer } from './CollaborationDetailPanel';
@@ -392,20 +393,22 @@ export function CollaborationAbilityWorkspace({
                         <small>可在当前会话中启用</small>
                       </div>
                     </header>
-                    <div className="collaboration-catalog-list" data-layout={layout}>
-                      {recommended.map((item) => (
-                        <CatalogItem
-                          key={item.id}
-                          ariaLabel={`查看能力 ${item.name}`}
-                          item={executionPluginCatalogItemData(
-                            item,
-                            enabledIds.has(item.id) ? '已启用' : '推荐'
-                          )}
-                          onOpen={() => setDetailId(item.id)}
-                          actions={abilityAction(item, '启用', '推荐能力')}
-                        />
-                      ))}
-                    </div>
+                    <CatalogLayout layout={layout} surface="outlined" iconTone="transparent">
+                      <div className="collaboration-catalog-list" data-layout={layout}>
+                        {recommended.map((item) => (
+                          <CatalogItem
+                            key={item.id}
+                            ariaLabel={`查看能力 ${item.name}`}
+                            item={executionPluginCatalogItemData(
+                              item,
+                              enabledIds.has(item.id) ? '已启用' : '推荐'
+                            )}
+                            onOpen={() => setDetailId(item.id)}
+                            actions={abilityAction(item, '启用', '推荐能力')}
+                          />
+                        ))}
+                      </div>
+                    </CatalogLayout>
                   </section>
                 ) : null}
 
@@ -416,27 +419,29 @@ export function CollaborationAbilityWorkspace({
                       <small>目录、启用状态与提供方</small>
                     </div>
                   </header>
-                  <div
-                    className="collaboration-catalog-list"
-                    data-layout={layout}
-                    aria-label="可用能力列表"
-                  >
-                    {filtered.map((item) => {
-                      const enabled = enabledIds.has(item.id);
-                      return (
-                        <CatalogItem
-                          key={item.id}
-                          ariaLabel={`查看能力 ${item.name}`}
-                          item={executionPluginCatalogItemData(
-                            item,
-                            enabled ? '已启用' : item.selectable ? '未启用' : '不可用'
-                          )}
-                          onOpen={() => setDetailId(item.id)}
-                          actions={abilityAction(item)}
-                        />
-                      );
-                    })}
-                  </div>
+                  <CatalogLayout layout={layout} surface="outlined" iconTone="transparent">
+                    <div
+                      className="collaboration-catalog-list"
+                      data-layout={layout}
+                      aria-label="可用能力列表"
+                    >
+                      {filtered.map((item) => {
+                        const enabled = enabledIds.has(item.id);
+                        return (
+                          <CatalogItem
+                            key={item.id}
+                            ariaLabel={`查看能力 ${item.name}`}
+                            item={executionPluginCatalogItemData(
+                              item,
+                              enabled ? '已启用' : item.selectable ? '未启用' : '不可用'
+                            )}
+                            onOpen={() => setDetailId(item.id)}
+                            actions={abilityAction(item)}
+                          />
+                        );
+                      })}
+                    </div>
+                  </CatalogLayout>
                 </section>
               </>
             )}
@@ -530,29 +535,31 @@ export function CollaborationAbilityWorkspace({
                       {detail.surfaces.length ? (
                         <section className="collaboration-member-drawer-card" aria-label="输出形式">
                           <h4>输出形式</h4>
-                          <div className="collaboration-catalog-list" data-layout="list">
-                            {detail.surfaces.map((surface) => (
-                              <CatalogItem
-                                key={surface}
-                                item={{
-                                  title:
-                                    (
-                                      {
-                                        card: '内容卡片',
-                                        form: '表单',
-                                        table: '表格',
-                                        link: '参考链接',
-                                        artifact: '成果文件'
-                                      } as Record<string, string>
-                                    )[surface] || '内容输出',
-                                  description: '插件支持的内容输出形式',
-                                  icon: <Puzzle size={20} aria-hidden />,
-                                  source: detail.providerName || '会话能力',
-                                  tags: ['输出形式']
-                                }}
-                              />
-                            ))}
-                          </div>
+                          <CatalogLayout layout="list" surface="outlined" iconTone="transparent">
+                            <div className="collaboration-catalog-list" data-layout="list">
+                              {detail.surfaces.map((surface) => (
+                                <CatalogItem
+                                  key={surface}
+                                  item={{
+                                    title:
+                                      (
+                                        {
+                                          card: '内容卡片',
+                                          form: '表单',
+                                          table: '表格',
+                                          link: '参考链接',
+                                          artifact: '成果文件'
+                                        } as Record<string, string>
+                                      )[surface] || '内容输出',
+                                    description: '插件支持的内容输出形式',
+                                    icon: <Puzzle size={20} aria-hidden />,
+                                    source: detail.providerName || '会话能力',
+                                    tags: ['输出形式']
+                                  }}
+                                />
+                              ))}
+                            </div>
+                          </CatalogLayout>
                         </section>
                       ) : null}
                     </div>

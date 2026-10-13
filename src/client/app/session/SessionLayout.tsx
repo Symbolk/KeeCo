@@ -1,3 +1,8 @@
+import {
+  SidebarLink,
+  SidebarIconButton,
+  SidebarSectionButton
+} from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 /**
  * 统一 Session — layout shell (US10): history sidebar + the session surface.
@@ -7,7 +12,7 @@ import { Button as ControlButton } from '@keeco/components/basic/Controls';
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, Outlet, useLocation } from 'react-router-dom';
+import { Outlet, useLocation } from 'react-router-dom';
 import { ChevronDown, ChevronRight, Heart, PanelLeft, Plus, Search } from 'lucide-react';
 import { useAuth, useAuthChallenge } from '@keeco/shared/auth';
 import { WorkspaceSearch } from '../desktop/WorkspaceSearch';
@@ -190,7 +195,8 @@ export default function SessionLayout() {
       )}
       <nav className="sess-history" aria-label="会话历史" hidden={!historyOpen}>
         <div className="sess-history-tools">
-          <Link
+          <SidebarLink
+            kind="shortcut"
             to="/session"
             className="sess-new-session"
             onClick={() => {
@@ -199,8 +205,8 @@ export default function SessionLayout() {
           >
             <Plus size={15} />
             新会话
-          </Link>
-          <ControlButton
+          </SidebarLink>
+          <SidebarIconButton
             htmlType="button"
             className="sess-icon-button"
             aria-label="搜索会话"
@@ -209,17 +215,18 @@ export default function SessionLayout() {
             onClick={() => setSearchOpen(true)}
           >
             <Search size={16} aria-hidden />
-          </ControlButton>
-          <ControlButton
+          </SidebarIconButton>
+          <SidebarIconButton
             htmlType="button"
             className="sess-icon-button"
             aria-label="收起会话历史"
             onClick={() => setHistoryOpen(false)}
           >
             <PanelLeft size={16} />
-          </ControlButton>
+          </SidebarIconButton>
         </div>
-        <Link
+        <SidebarLink
+          kind="shortcut"
           to="/session/heart-to-heart"
           className="sess-new-session sess-companion-session"
           aria-current={
@@ -234,7 +241,7 @@ export default function SessionLayout() {
         >
           <Heart size={15} aria-hidden />
           交心
-        </Link>
+        </SidebarLink>
         <div className="sess-history-scroll">
           {status === 'authenticated' ? (
             <PinnedSessions
@@ -284,7 +291,7 @@ export default function SessionLayout() {
           ) : null}
           <div className="sess-project-heading">
             <h2>
-              <ControlButton
+              <SidebarSectionButton
                 htmlType="button"
                 className="sess-section-toggle"
                 aria-expanded={!historyCollapsed}
@@ -293,7 +300,7 @@ export default function SessionLayout() {
               >
                 {displayMode === 'recent' ? '最近会话' : '未归入项目'}
                 {historyCollapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-              </ControlButton>
+              </SidebarSectionButton>
             </h2>
           </div>
           <div id="session-history-list" hidden={historyCollapsed}>
@@ -304,7 +311,7 @@ export default function SessionLayout() {
                   {entries.map((entry) => (
                     <li key={entry.id}>
                       <SessionProjectMenu session={entry}>
-                        <Link
+                        <SidebarLink
                           draggable={false}
                           to={`/session/${encodeURIComponent(entry.id)}`}
                           className="sess-history-entry"
@@ -316,7 +323,7 @@ export default function SessionLayout() {
                         >
                           <span>{entry.title || '未命名会话'}</span>
                           {entry.lifecycle === 'archived' ? <small>归档</small> : null}
-                        </Link>
+                        </SidebarLink>
                       </SessionProjectMenu>
                     </li>
                   ))}

@@ -323,10 +323,6 @@
 .automation-explorer .automation-suggestion-heading h2 {
   font-size: 17px;
 }
-.automation-explorer .automation-task-row {
-  border-color: var(--os-line);
-  background: var(--os-inner);
-}
 .market-page.workspace-market-page.workspace-market-shell {
   padding: 0;
   overflow: hidden;

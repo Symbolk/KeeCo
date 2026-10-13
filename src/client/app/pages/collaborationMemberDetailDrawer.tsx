@@ -1,3 +1,5 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
+import { IconButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { CollaborationDetailPanel as Drawer } from './CollaborationDetailPanel';
 import { Dropdown, Empty, NameAvatar, Tabs } from '@keeco/components/basic';
@@ -128,13 +130,12 @@ export function CollaborationMemberDetailDrawer({
             }
           }}
         >
-          <ControlButton
+          <IconButton
             htmlType="button"
-            className="collaboration-member-more"
-            aria-label="更多操作"
-          >
-            <MoreHorizontal size={16} aria-hidden />
-          </ControlButton>
+            label="更多操作"
+            size="small"
+            icon={<MoreHorizontal size={16} aria-hidden />}
+          />
         </Dropdown>
       }
     >
@@ -302,21 +303,28 @@ export function CollaborationMemberDetailDrawer({
               label: '参与的事项',
               children:
                 ledMatters.length > 0 ? (
-                  <div className="collaboration-catalog-list" data-layout="list">
-                    {ledMatters.map((matter) => (
-                      <CatalogItem
-                        key={matter.matterId}
-                        item={{
-                          title: matter.title,
-                          description: matter.description || '暂无事项说明',
-                          icon: <ListTodo size={20} aria-hidden />,
-                          source: member.name,
-                          status: MATTER_STATE_LABELS[matter.state],
-                          tags: ['事项']
-                        }}
-                      />
-                    ))}
-                  </div>
+                  <CatalogLayout
+                    layout="list"
+                    surface="outlined"
+                    iconTone="transparent"
+                    density="compact"
+                  >
+                    <div className="collaboration-catalog-list" data-layout="list">
+                      {ledMatters.map((matter) => (
+                        <CatalogItem
+                          key={matter.matterId}
+                          item={{
+                            title: matter.title,
+                            description: matter.description || '暂无事项说明',
+                            icon: <ListTodo size={20} aria-hidden />,
+                            source: member.name,
+                            status: MATTER_STATE_LABELS[matter.state],
+                            tags: ['事项']
+                          }}
+                        />
+                      ))}
+                    </div>
+                  </CatalogLayout>
                 ) : (
                   <Empty description="暂无由该成员负责的事项" />
                 )
@@ -330,33 +338,40 @@ export function CollaborationMemberDetailDrawer({
                     <p className="collaboration-member-drawer-note">
                       该成员在当前会话中产出的近期成果。
                     </p>
-                    <div className="collaboration-catalog-list" data-layout="list">
-                      {references.slice(0, 12).map((item) => (
-                        <CatalogItem
-                          key={item.id}
-                          item={{
-                            title: item.title,
-                            description: item.summary || '暂无成果摘要',
-                            icon: <FileText size={20} aria-hidden />,
-                            source: REFERENCE_KIND_LABELS[item.kind],
-                            tags: ['成果']
-                          }}
-                          ariaLabel={`查看成果 ${item.title}`}
-                          onOpen={onPreviewReference ? () => onPreviewReference(item) : undefined}
-                          actions={
-                            onPreviewReference ? (
-                              <ControlButton
-                                htmlType="button"
-                                className="collaboration-member-item-open"
-                                onClick={() => onPreviewReference(item)}
-                              >
-                                查看
-                              </ControlButton>
-                            ) : undefined
-                          }
-                        />
-                      ))}
-                    </div>
+                    <CatalogLayout
+                      layout="list"
+                      surface="outlined"
+                      iconTone="transparent"
+                      density="compact"
+                    >
+                      <div className="collaboration-catalog-list" data-layout="list">
+                        {references.slice(0, 12).map((item) => (
+                          <CatalogItem
+                            key={item.id}
+                            item={{
+                              title: item.title,
+                              description: item.summary || '暂无成果摘要',
+                              icon: <FileText size={20} aria-hidden />,
+                              source: REFERENCE_KIND_LABELS[item.kind],
+                              tags: ['成果']
+                            }}
+                            ariaLabel={`查看成果 ${item.title}`}
+                            onOpen={onPreviewReference ? () => onPreviewReference(item) : undefined}
+                            actions={
+                              onPreviewReference ? (
+                                <ControlButton
+                                  htmlType="button"
+                                  className="collaboration-member-item-open"
+                                  onClick={() => onPreviewReference(item)}
+                                >
+                                  查看
+                                </ControlButton>
+                              ) : undefined
+                            }
+                          />
+                        ))}
+                      </div>
+                    </CatalogLayout>
                   </>
                 ) : (
                   <Empty description="当前会话暂无相关成果" />

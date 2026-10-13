@@ -48,7 +48,6 @@
   display: flex;
   align-items: center;
   position: relative;
-  border-radius: 8px;
 }
 .sess-history-row > .sess-history-entry {
   flex: 1;
@@ -301,14 +300,7 @@
   flex: 1;
   min-width: 0;
   text-decoration: none;
-  color: inherit;
-  font-size: 13px;
   min-height: 36px;
-}
-.sess-project-tree-row .sess-project-tree-name,
-.sess-project-tree-row .sess-project-tree-name:hover,
-.sess-project-tree-row .sess-project-tree-name:visited {
-  color: var(--sess-text);
 }
 .sess-project-tree-name > span {
   overflow: hidden;
@@ -340,9 +332,6 @@
 .sess-project-children {
   padding-left: 22px;
   margin-bottom: 8px;
-}
-.sess-project-children .sess-history-entry {
-  min-height: 34px;
 }
 .sess-project-empty {
   font-size: 12px;

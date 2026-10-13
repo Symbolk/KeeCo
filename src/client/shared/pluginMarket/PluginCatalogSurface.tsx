@@ -1,3 +1,4 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { UnifiedSearchInput } from '@keeco/components/basic/UnifiedSearchInput';
@@ -239,13 +240,15 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
       ) : null}
 
       {catalogQuery.isLoading ? (
-        <div className={`plugin-catalog-grid is-${layout}`}>
-          {Array.from({ length: 6 }, (_, index) => (
-            <Card key={index}>
-              <Skeleton active />
-            </Card>
-          ))}
-        </div>
+        <CatalogLayout layout={layout} surface="outlined" density="comfortable">
+          <div className={`plugin-catalog-grid is-${layout}`}>
+            {Array.from({ length: 6 }, (_, index) => (
+              <Card key={index}>
+                <Skeleton active />
+              </Card>
+            ))}
+          </div>
+        </CatalogLayout>
       ) : failure ? (
         <Alert
           type="error"
@@ -257,21 +260,23 @@ export function PluginCatalogSurface({ tenantId, mode, onOpenDetail }: PluginCat
       ) : visibleItems.length === 0 ? (
         <Empty description={filteredEmpty ? '没有匹配的插件' : '暂无可用插件'} />
       ) : (
-        <div className={`plugin-catalog-grid is-${layout}`}>
-          {visibleItems.map((item) => (
-            <PluginCard
-              key={exactKey(item.latestKnown)}
-              item={item}
-              onDetail={() => {
-                if (onOpenDetail) {
-                  onOpenDetail(item);
-                  return;
-                }
-                setSelected(item.latestKnown);
-              }}
-            />
-          ))}
-        </div>
+        <CatalogLayout layout={layout} surface="outlined" density="comfortable">
+          <div className={`plugin-catalog-grid is-${layout}`}>
+            {visibleItems.map((item) => (
+              <PluginCard
+                key={exactKey(item.latestKnown)}
+                item={item}
+                onDetail={() => {
+                  if (onOpenDetail) {
+                    onOpenDetail(item);
+                    return;
+                  }
+                  setSelected(item.latestKnown);
+                }}
+              />
+            ))}
+          </div>
+        </CatalogLayout>
       )}
 
       {hasPaging ? (

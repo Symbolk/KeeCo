@@ -1,4 +1,4 @@
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { SidebarIconButton } from '@keeco/components/advanced/SidebarNavigation';
 import { TextInput } from '@keeco/components/basic/TextFields';
 import { useRef, useState, type ReactElement, type ReactNode } from 'react';
 import { Dropdown, Modal } from '@keeco/components/basic';
@@ -131,7 +131,7 @@ export function ProjectActionsMenu({
           }}
         >
           {children(
-            <ControlButton
+            <SidebarIconButton
               htmlType="button"
               className="sess-icon-button sess-project-menu-trigger"
               aria-label={`${project.name} 的更多操作`}
@@ -140,7 +140,7 @@ export function ProjectActionsMenu({
               onClick={() => setOpen(!open)}
             >
               <MoreHorizontal size={15} />
-            </ControlButton>
+            </SidebarIconButton>
           )}
         </div>
       </Dropdown>

@@ -1,3 +1,4 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import type {
   CollaborationPluginCatalogView,
   CollaborationPluginGroupView,
@@ -17,7 +18,7 @@ import {
   CatalogViewControls,
   Modal,
   Button as TextButton,
-  type CatalogLayout
+  type CatalogLayout as CatalogLayoutMode
 } from '@keeco/components/basic';
 import { CatalogItem } from '@keeco/components/advanced';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
@@ -110,7 +111,7 @@ export function CollaborationPluginPanel({
   const [catalogSearch, setCatalogSearch] = useState('');
   const [catalogFilter, setCatalogFilter] = useState<RuntimePluginFilter>('all');
   const [catalogSort, setCatalogSort] = useState<RuntimePluginSort>('default');
-  const [catalogLayout, setCatalogLayout] = useState<CatalogLayout>('list');
+  const [catalogLayout, setCatalogLayout] = useState<CatalogLayoutMode>('list');
   const inspectPlugin = onInspectPlugin ?? setInspecting;
   const readOnly = run?.presentation?.lifecycle === 'terminal';
   const activeCatalogFilter = readOnly && catalogFilter === 'available' ? 'all' : catalogFilter;
@@ -355,14 +356,21 @@ export function CollaborationPluginPanel({
               <span>{visibleSelectedTools.length} 项</span>
             </div>
             <p className="plugin-quiet-label">随本轮任务提交，实际使用情况见调用记录。</p>
-            <div
-              className="collaboration-plugin-group__items collaboration-catalog-list"
-              data-layout={catalogLayout}
+            <CatalogLayout
+              layout={catalogLayout}
+              surface="outlined"
+              iconTone="transparent"
+              density="compact"
             >
-              {visibleSelectedTools.map((plugin) => (
-                <PluginCatalogRow key={plugin.id} plugin={plugin} onInspect={inspectPlugin} />
-              ))}
-            </div>
+              <div
+                className="collaboration-plugin-group__items collaboration-catalog-list"
+                data-layout={catalogLayout}
+              >
+                {visibleSelectedTools.map((plugin) => (
+                  <PluginCatalogRow key={plugin.id} plugin={plugin} onInspect={inspectPlugin} />
+                ))}
+              </div>
+            </CatalogLayout>
           </section>
         ) : null}
 
@@ -399,14 +407,21 @@ export function CollaborationPluginPanel({
             <p className="plugin-quiet-label">
               当前服务装配；本轮实际使用的插件见执行记录。变更插件组合用于新一轮执行。
             </p>
-            <div
-              className="collaboration-plugin-group__items collaboration-catalog-list"
-              data-layout={catalogLayout}
+            <CatalogLayout
+              layout={catalogLayout}
+              surface="outlined"
+              iconTone="transparent"
+              density="compact"
             >
-              {currentCordisPlugins.map((plugin) => (
-                <PluginCatalogRow key={plugin.id} plugin={plugin} onInspect={inspectPlugin} />
-              ))}
-            </div>
+              <div
+                className="collaboration-plugin-group__items collaboration-catalog-list"
+                data-layout={catalogLayout}
+              >
+                {currentCordisPlugins.map((plugin) => (
+                  <PluginCatalogRow key={plugin.id} plugin={plugin} onInspect={inspectPlugin} />
+                ))}
+              </div>
+            </CatalogLayout>
           </section>
         ) : null}
 
@@ -448,7 +463,7 @@ function PinnedOrchestrators({
   onInspect
 }: {
   plugins: ExecutionPluginCatalogItemView[];
-  layout: CatalogLayout;
+  layout: CatalogLayoutMode;
   onInspect?: (plugin: ExecutionPluginCatalogItemView) => void;
 }) {
   return (
@@ -457,14 +472,16 @@ function PinnedOrchestrators({
         <strong>编排插件</strong>
         <span>本轮固定 · {plugins.length} 项</span>
       </div>
-      <div
-        className="collaboration-plugin-group__items collaboration-catalog-list"
-        data-layout={layout}
-      >
-        {plugins.map((plugin) => (
-          <PluginCatalogRow key={plugin.id} plugin={plugin} onInspect={onInspect} />
-        ))}
-      </div>
+      <CatalogLayout layout={layout} surface="outlined" iconTone="transparent" density="compact">
+        <div
+          className="collaboration-plugin-group__items collaboration-catalog-list"
+          data-layout={layout}
+        >
+          {plugins.map((plugin) => (
+            <PluginCatalogRow key={plugin.id} plugin={plugin} onInspect={onInspect} />
+          ))}
+        </div>
+      </CatalogLayout>
     </section>
   );
 }
@@ -538,7 +555,7 @@ function PluginGroup({
   search: string;
   filter: RuntimePluginFilter;
   sort: RuntimePluginSort;
-  layout: CatalogLayout;
+  layout: CatalogLayoutMode;
   onRevise: (
     group: CollaborationPluginGroupView,
     attachPluginIds: string[],
@@ -566,27 +583,34 @@ function PluginGroup({
               · {attached.length} 项
             </span>
           </div>
-          <div
-            className="collaboration-plugin-group__items collaboration-catalog-list"
-            data-layout={layout}
+          <CatalogLayout
+            layout={layout}
+            surface="outlined"
+            iconTone="transparent"
+            density="compact"
           >
-            {attached.length ? (
-              attached.map((plugin) => (
-                <AttachedPlugin
-                  key={plugin.id}
-                  plugin={readOnly ? { ...plugin, removable: false } : plugin}
-                  group={group}
-                  pending={pending}
-                  onRevise={onRevise}
-                  onInspect={onInspect}
-                />
-              ))
-            ) : (
-              <p className="collaboration-plugin-group__empty">
-                {search ? '暂无匹配插件' : '暂无'}
-              </p>
-            )}
-          </div>
+            <div
+              className="collaboration-plugin-group__items collaboration-catalog-list"
+              data-layout={layout}
+            >
+              {attached.length ? (
+                attached.map((plugin) => (
+                  <AttachedPlugin
+                    key={plugin.id}
+                    plugin={readOnly ? { ...plugin, removable: false } : plugin}
+                    group={group}
+                    pending={pending}
+                    onRevise={onRevise}
+                    onInspect={onInspect}
+                  />
+                ))
+              ) : (
+                <p className="collaboration-plugin-group__empty">
+                  {search ? '暂无匹配插件' : '暂无'}
+                </p>
+              )}
+            </div>
+          </CatalogLayout>
         </>
       ) : null}
 
@@ -596,27 +620,34 @@ function PluginGroup({
             <strong>{group.catalog.canRevise ? '可添加插件' : '当前 插件目录'}</strong>
             <span>{available.length} 项</span>
           </div>
-          <div
-            className="collaboration-plugin-group__items collaboration-catalog-list"
-            data-layout={layout}
+          <CatalogLayout
+            layout={layout}
+            surface="outlined"
+            iconTone="transparent"
+            density="compact"
           >
-            {available.length ? (
-              available.map((plugin) => (
-                <AvailablePlugin
-                  key={plugin.id}
-                  plugin={plugin}
-                  group={group}
-                  pending={pending}
-                  onRevise={onRevise}
-                  onInspect={onInspect}
-                />
-              ))
-            ) : (
-              <p className="collaboration-plugin-group__empty">
-                {search ? '暂无匹配插件' : '暂无'}
-              </p>
-            )}
-          </div>
+            <div
+              className="collaboration-plugin-group__items collaboration-catalog-list"
+              data-layout={layout}
+            >
+              {available.length ? (
+                available.map((plugin) => (
+                  <AvailablePlugin
+                    key={plugin.id}
+                    plugin={plugin}
+                    group={group}
+                    pending={pending}
+                    onRevise={onRevise}
+                    onInspect={onInspect}
+                  />
+                ))
+              ) : (
+                <p className="collaboration-plugin-group__empty">
+                  {search ? '暂无匹配插件' : '暂无'}
+                </p>
+              )}
+            </div>
+          </CatalogLayout>
         </>
       ) : null}
     </section>

@@ -1,3 +1,4 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { copyTextToClipboard as copyText } from '@keeco/components/basic';
 import { MarketDetailLayout } from './MarketDetailLayout';
 import { useModelReferenceRevision } from '@keeco/shared/hooks/useCommunityModelHub';
@@ -1235,25 +1236,27 @@ export default function MaasPage({ view = 'catalog', embedded = false }: MaasPag
                         const hasMore = visibleModelCount < data.length;
                         return (
                           <Flex vertical gap={16}>
-                            <Row
-                              gutter={[16, 16]}
-                              className="maas-model-grid"
-                              data-layout={catalogLayout}
-                            >
-                              {visibleItems.map((model) => (
-                                <Col key={model.id} xs={24} sm={12} lg={8} xl={8} xxl={8}>
-                                  <ModelCatalogCard
-                                    model={model}
-                                    models={allModels}
-                                    onOpenDetails={() =>
-                                      navigate(
-                                        `/market/models/detail?id=${encodeURIComponent(model.id)}`
-                                      )
-                                    }
-                                  />
-                                </Col>
-                              ))}
-                            </Row>
+                            <CatalogLayout layout={catalogLayout} surface="plain">
+                              <Row
+                                gutter={[16, 16]}
+                                className="maas-model-grid"
+                                data-layout={catalogLayout}
+                              >
+                                {visibleItems.map((model) => (
+                                  <Col key={model.id} xs={24} sm={12} lg={8} xl={8} xxl={8}>
+                                    <ModelCatalogCard
+                                      model={model}
+                                      models={allModels}
+                                      onOpenDetails={() =>
+                                        navigate(
+                                          `/market/models/detail?id=${encodeURIComponent(model.id)}`
+                                        )
+                                      }
+                                    />
+                                  </Col>
+                                ))}
+                              </Row>
+                            </CatalogLayout>
                             {hasMore ? (
                               <div
                                 key={`maas-load-more-${visibleModelCount}`}
@@ -1615,16 +1618,17 @@ function ModelCatalogCard({
   return (
     <CatalogItem
       className="maas-model-card"
+      iconTone="transparent"
+      stackedMeta
       item={{
         title: display.name,
         description: modelDescription(model, reference) || '暂无描述',
         icon: (
           <>
-            <span className="maas-model-cover" aria-hidden="true" />
             <MaasBrandLogo
               label={modelLogoLabel(model)}
               candidates={modelLogoCandidates(model, reference)}
-              className="maas-model-logo maas-model-logo-float"
+              className="maas-catalog-logo"
             />
           </>
         ),

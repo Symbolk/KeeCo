@@ -1,4 +1,23 @@
 /* Component-owned appearance for the app/session/session.css host. Page CSS contains layout only. */
+.sess-root {
+  --keeco-message-surface: color-mix(
+    in srgb,
+    var(--ant-color-text) 6%,
+    var(--ant-color-bg-container)
+  );
+}
+.sess-message[data-role='user'] .sess-message-bubble,
+.sess-round-pin-card {
+  background: var(--keeco-message-surface);
+  border: 1px solid var(--ant-color-split);
+  color: var(--ant-color-text);
+}
+.sess-round-pin-mask {
+  background: linear-gradient(to bottom, transparent, var(--keeco-message-surface) 82%);
+}
+.sess-round-pin-card:hover {
+  border-color: var(--ant-color-border);
+}
 .sess-history-search input:not([class*='ant-']) {
   width: 100%;
   min-width: 0;

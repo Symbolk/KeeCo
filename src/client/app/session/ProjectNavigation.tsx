@@ -1,6 +1,11 @@
+import {
+  SidebarLink,
+  SidebarIconButton,
+  SidebarSectionButton
+} from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { Dropdown } from '@keeco/components/basic';
 import {
   ChevronDown,
@@ -201,14 +206,15 @@ export function ProjectNavigation({
               >
                 {(menuTrigger) => (
                   <div className="sess-project-tree-row">
-                    <Link
+                    <SidebarLink
+                      kind="project"
                       to={projectHref(project.id)}
                       className="sess-project-tree-name"
                       onClick={onOpen}
                     >
                       <Pin size={14} />
                       <span>{project.name}</span>
-                    </Link>
+                    </SidebarLink>
                     {menuTrigger}
                   </div>
                 )}
@@ -219,7 +225,7 @@ export function ProjectNavigation({
       <section className="sess-project-nav" aria-label="项目">
         <div className="sess-project-heading">
           <h2>
-            <ControlButton
+            <SidebarSectionButton
               htmlType="button"
               className="sess-section-toggle"
               aria-expanded={!preferences.sectionCollapsed || !!search}
@@ -232,7 +238,7 @@ export function ProjectNavigation({
               ) : (
                 <ChevronDown size={13} />
               )}
-            </ControlButton>
+            </SidebarSectionButton>
           </h2>
           <div className="sess-project-row-actions">
             <Dropdown
@@ -285,15 +291,15 @@ export function ProjectNavigation({
                 }
               }}
             >
-              <ControlButton
+              <SidebarIconButton
                 htmlType="button"
                 className="sess-icon-button"
                 aria-label="整理项目侧栏"
               >
                 <MoreHorizontal size={16} />
-              </ControlButton>
+              </SidebarIconButton>
             </Dropdown>
-            <ControlButton
+            <SidebarIconButton
               htmlType="button"
               className="sess-icon-button"
               aria-label="新建项目"
@@ -302,7 +308,7 @@ export function ProjectNavigation({
               onClick={() => setCreating(true)}
             >
               <Plus size={16} />
-            </ControlButton>
+            </SidebarIconButton>
           </div>
         </div>
         {notice?.error ? (
@@ -572,7 +578,7 @@ function ProjectTreeRow({
               }
             }}
           >
-            <ControlButton
+            <SidebarIconButton
               htmlType="button"
               className="sess-icon-button sess-project-toggle"
               aria-label={`${expanded ? '收起' : '展开'}项目 ${project.name}`}
@@ -580,8 +586,9 @@ function ProjectTreeRow({
               onClick={onToggle}
             >
               {expanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            </ControlButton>
-            <Link
+            </SidebarIconButton>
+            <SidebarLink
+              kind="project"
               draggable={false}
               className="sess-project-tree-name"
               to={projectHref(project.id)}
@@ -592,9 +599,9 @@ function ProjectTreeRow({
               <Folder size={15} />
               <span>{project.name}</span>
               {project.lifecycle === 'archived' ? <small>已归档</small> : null}
-            </Link>
+            </SidebarLink>
             <div className="sess-project-hover-actions">
-              <ControlButton
+              <SidebarIconButton
                 htmlType="button"
                 className="sess-icon-button sess-project-drag"
                 draggable
@@ -617,16 +624,17 @@ function ProjectTreeRow({
                 onDragEnd={() => setDrop(undefined)}
               >
                 <GripVertical size={14} />
-              </ControlButton>
+              </SidebarIconButton>
               {project.lifecycle === 'active' ? (
-                <Link
+                <SidebarLink
+                  kind="icon"
                   className="sess-icon-button"
                   to={projectHref(project.id) + '&compose=1'}
                   aria-label={`在 ${project.name} 中新建会话`}
                   onClick={onOpen}
                 >
                   <SquarePen size={14} />
-                </Link>
+                </SidebarLink>
               ) : null}
               {menuTrigger}
             </div>
@@ -653,7 +661,7 @@ function ProjectTreeRow({
           ) : null}
           {visible.map((session) => (
             <SessionProjectMenu key={session.id} session={{ ...session, projectId: project.id }}>
-              <Link
+              <SidebarLink
                 draggable={false}
                 className="sess-history-entry"
                 to={'/session/' + encodeURIComponent(session.id)}
@@ -662,7 +670,7 @@ function ProjectTreeRow({
                 title={session.title || '未命名会话'}
               >
                 <span>{session.title || '未命名会话'}</span>
-              </Link>
+              </SidebarLink>
             </SessionProjectMenu>
           ))}
           {!loading && !error && !visible.length ? (

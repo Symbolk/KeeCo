@@ -4,6 +4,27 @@
   height: auto;
   white-space: normal;
 }
+/* Icon actions have their own geometry; text padding must not consume the glyph. */
+.keeco-button.ant-btn-icon-only,
+.keeco-icon-button.ant-btn {
+  flex: none;
+  width: var(--ant-control-height, 32px);
+  padding: 0;
+}
+.keeco-button.ant-btn-icon-only.ant-btn-sm,
+.keeco-icon-button.ant-btn-sm {
+  width: 28px;
+  min-height: 28px;
+}
+.keeco-button.ant-btn-icon-only.ant-btn-lg,
+.keeco-icon-button.ant-btn-lg {
+  width: var(--ant-control-height-lg, 40px);
+  min-height: var(--ant-control-height-lg, 40px);
+}
+.keeco-button.ant-btn-icon-only svg,
+.keeco-icon-button svg {
+  flex-shrink: 0;
+}
 .keeco-button.ant-btn[aria-pressed='true'],
 .keeco-button.ant-btn[aria-selected='true'],
 .keeco-button.ant-btn[aria-current]:not([aria-current='false']) {
@@ -33,6 +54,11 @@
 }
 @media (max-width: 767px) {
   .keeco-button.ant-btn {
+    min-height: 40px;
+  }
+  .keeco-button.ant-btn.ant-btn-icon-only,
+  .keeco-icon-button.ant-btn {
+    width: 40px;
     min-height: 40px;
   }
 }

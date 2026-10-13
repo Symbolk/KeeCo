@@ -1,3 +1,4 @@
+import { MessageActionButton } from '@keeco/components/advanced/MessageActionButton';
 import { copyTextToClipboard } from '@keeco/components/basic';
 import { Disclosure } from '@keeco/components/basic/Disclosure';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
@@ -187,9 +188,8 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
   }, [copied]);
   const name = copied === 'copied' ? '已复制' : copied === 'failed' ? '复制失败' : label;
   return (
-    <ControlButton
+    <MessageActionButton
       htmlType="button"
-      className="sess-message-action"
       aria-label={name}
       title={name}
       data-state={copied}
@@ -203,7 +203,7 @@ function CopyButton({ text, label }: { text: string; label: string }): JSX.Eleme
       }}
     >
       {copied === 'copied' ? <Check size={14} aria-hidden /> : <Copy size={14} aria-hidden />}
-    </ControlButton>
+    </MessageActionButton>
   );
 }
 
@@ -224,9 +224,8 @@ function MarkHighlightButton({
   }, [marked]);
   const name = marked ? '已添加到收藏夹' : '添加到收藏夹';
   return (
-    <ControlButton
+    <MessageActionButton
       htmlType="button"
-      className="sess-message-action"
       aria-label={name}
       title={name}
       data-state={marked ? 'marked' : undefined}
@@ -236,7 +235,7 @@ function MarkHighlightButton({
       }}
     >
       {marked ? <Check size={14} aria-hidden /> : <Bookmark size={14} aria-hidden />}
-    </ControlButton>
+    </MessageActionButton>
   );
 }
 
@@ -939,9 +938,8 @@ export default function SessionTimeline({
   const branchButton = (from: BranchFrom, label: string, hint: string) => {
     const busy = branching === `${from.placement}:${from.inputSeq}`;
     return (
-      <ControlButton
+      <MessageActionButton
         htmlType="button"
-        className="sess-message-action"
         aria-label={busy ? `${label}中` : label}
         title={hint}
         disabled={!!branching || restoring !== undefined}
@@ -955,7 +953,7 @@ export default function SessionTimeline({
         ) : (
           <Undo2 size={14} aria-hidden />
         )}
-      </ControlButton>
+      </MessageActionButton>
     );
   };
   const restoreButton = (item: SessionItemView): ReactNode => {
@@ -966,9 +964,8 @@ export default function SessionTimeline({
       return null;
     const busy = restoring === inputSeq;
     return (
-      <ControlButton
+      <MessageActionButton
         htmlType="button"
-        className="sess-message-action"
         aria-label={busy ? '正在回到检查点' : '回到此检查点'}
         title={
           restoreDisabled ? '请先停止当前任务并处理排队输入' : '回到这条消息发送前，恢复对话和输入'
@@ -982,7 +979,7 @@ export default function SessionTimeline({
         ) : (
           <Undo2 size={14} aria-hidden />
         )}
-      </ControlButton>
+      </MessageActionButton>
     );
   };
   const userActions = (item: SessionItemView): ReactNode => {

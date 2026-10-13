@@ -1,10 +1,12 @@
 import {
   ProForm as AntProForm,
+  StatisticCard as AntStatisticCard,
   QueryFilter as AntQueryFilter,
   type ProFormProps,
   type QueryFilterProps
 } from '@ant-design/pro-components';
-import { useId, type ReactNode } from 'react';
+import { useId, type ReactNode, type ComponentProps } from 'react';
+import './ProControls.css';
 import { overlayButtonProps } from '../basic/Overlays';
 
 /** Pro-generated actions obey the same policy as explicit shared buttons. */
@@ -73,7 +75,6 @@ export {
   ProFormRadio,
   ProFormTreeSelect,
   FooterToolbar,
-  StatisticCard,
   CheckCard,
   ProLayout
 } from '@ant-design/pro-components';
@@ -87,3 +88,20 @@ export type {
   QueryFilterProps,
   MenuDataItem
 } from '@ant-design/pro-components';
+
+function StatisticGroup({ className, ...props }: ComponentProps<typeof AntStatisticCard.Group>) {
+  return (
+    <AntStatisticCard.Group
+      {...props}
+      className={['keeco-statistic-group', className].filter(Boolean).join(' ')}
+    />
+  );
+}
+export const StatisticCard = Object.assign(
+  (props: ComponentProps<typeof AntStatisticCard>) => <AntStatisticCard {...props} />,
+  {
+    Group: StatisticGroup,
+    Divider: AntStatisticCard.Divider,
+    Statistic: AntStatisticCard.Statistic
+  }
+);

@@ -1,3 +1,5 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
+import { IconButton } from '@keeco/components/basic';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Dropdown, Empty, Select, Skeleton } from '@keeco/components/basic';
 import type { AgentCatalogView, CollaboratorView, MatterView, UserDTO } from '@keeco/shared/api';
@@ -263,71 +265,74 @@ export function CollaborationMemberWorkspace({
                 <small>查看当前会话的成员与智能体</small>
               </div>
             </header>
-            <div
-              className="collaboration-catalog-list"
-              data-layout={layout}
-              aria-label="会话成员列表"
-            >
-              {filtered.map((member) => (
-                <div key={member.key} data-removable={member.removable ? 'true' : 'false'}>
-                  <CatalogItem
-                    ariaLabel={`查看成员 ${member.name}`}
-                    item={{
-                      title: member.name,
-                      description: member.bio || member.secondary || '暂无简介',
-                      icon: <MemberAvatar member={member} />,
-                      source: member.roleLabel,
-                      status: member.presenceLabel,
-                      tags: [member.type === 'agent' ? '智能体' : '人类', ...member.expertise],
-                      meta: member.joinedAtLabel ? `加入于 ${member.joinedAtLabel}` : undefined
-                    }}
-                    onOpen={() => setDetailKey(member.key)}
-                    actions={
-                      <Dropdown
-                        trigger={['click']}
-                        menu={{
-                          items: [
-                            {
-                              key: 'detail',
-                              icon: <Eye size={14} aria-hidden />,
-                              label: '查看详情'
-                            },
-                            ...(member.removable
-                              ? [
-                                  {
-                                    key: 'remove',
-                                    icon: <Trash2 size={14} aria-hidden />,
-                                    label: '移除成员',
-                                    danger: true
-                                  }
-                                ]
-                              : [])
-                          ],
-                          onClick: ({ key, domEvent }) => {
-                            domEvent.stopPropagation();
-                            if (key === 'detail') setDetailKey(member.key);
-                            if (key === 'remove') onRemoveMember(member);
-                          }
-                        }}
-                      >
-                        <ControlButton
-                          htmlType="button"
-                          className="collaboration-member-more"
-                          aria-label={`${member.name} 的更多操作`}
-                          onClick={(event) => event.stopPropagation()}
+            <CatalogLayout layout={layout} surface="outlined" iconTone="transparent">
+              <div
+                className="collaboration-catalog-list"
+                data-layout={layout}
+                aria-label="会话成员列表"
+              >
+                {filtered.map((member) => (
+                  <div key={member.key} data-removable={member.removable ? 'true' : 'false'}>
+                    <CatalogItem
+                      ariaLabel={`查看成员 ${member.name}`}
+                      item={{
+                        title: member.name,
+                        description: member.bio || member.secondary || '暂无简介',
+                        icon: <MemberAvatar member={member} />,
+                        source: member.roleLabel,
+                        status: member.presenceLabel,
+                        tags: [member.type === 'agent' ? '智能体' : '人类', ...member.expertise],
+                        meta: member.joinedAtLabel ? `加入于 ${member.joinedAtLabel}` : undefined
+                      }}
+                      onOpen={() => setDetailKey(member.key)}
+                      actions={
+                        <Dropdown
+                          trigger={['click']}
+                          menu={{
+                            items: [
+                              {
+                                key: 'detail',
+                                icon: <Eye size={14} aria-hidden />,
+                                label: '查看详情'
+                              },
+                              ...(member.removable
+                                ? [
+                                    {
+                                      key: 'remove',
+                                      icon: <Trash2 size={14} aria-hidden />,
+                                      label: '移除成员',
+                                      danger: true
+                                    }
+                                  ]
+                                : [])
+                            ],
+                            onClick: ({ key, domEvent }) => {
+                              domEvent.stopPropagation();
+                              if (key === 'detail') setDetailKey(member.key);
+                              if (key === 'remove') onRemoveMember(member);
+                            }
+                          }}
                         >
-                          {removingMemberKey === member.key ? (
-                            '…'
-                          ) : (
-                            <MoreHorizontal size={16} aria-hidden />
-                          )}
-                        </ControlButton>
-                      </Dropdown>
-                    }
-                  />
-                </div>
-              ))}
-            </div>
+                          <IconButton
+                            htmlType="button"
+                            label={`${member.name} 的更多操作`}
+                            onClick={(event) => event.stopPropagation()}
+                            size="small"
+                            icon={
+                              removingMemberKey === member.key ? (
+                                '…'
+                              ) : (
+                                <MoreHorizontal size={16} aria-hidden />
+                              )
+                            }
+                          />
+                        </Dropdown>
+                      }
+                    />
+                  </div>
+                ))}
+              </div>
+            </CatalogLayout>
           </section>
         )}
 

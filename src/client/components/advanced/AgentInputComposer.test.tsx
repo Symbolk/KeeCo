@@ -284,7 +284,7 @@ describe('AgentInputComposer', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*自动选择/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*跟随默认模型/ }));
     expect(screen.getByText('个人供应商 · 直接使用')).toBeTruthy();
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'upstream，供应商：自建供应商' }));
     expect(onModelChange).toHaveBeenCalledWith('personal/mine/vendor/upstream');
@@ -310,7 +310,7 @@ describe('AgentInputComposer', () => {
       </AntdApp>
     );
     fireEvent.click(screen.getByRole('button', { name: '配置模型与执行偏好' }));
-    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*自动选择/ }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: /模型.*跟随默认模型/ }));
     expect(reloadProviders).toHaveBeenCalledTimes(1);
     expect(loadProvider).toHaveBeenCalledWith('personal');
     const supplier = screen.getByRole('button', { name: '我的供应商，个人供应商' });

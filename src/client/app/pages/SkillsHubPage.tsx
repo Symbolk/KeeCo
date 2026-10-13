@@ -1,3 +1,4 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useQueryClient } from '@tanstack/react-query';
 import type {
@@ -186,33 +187,53 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
       emptyDescription={search.trim() || activeTag !== 'all' ? '没有匹配的技能' : '暂无可用技能'}
     >
       {(data) => (
-        <div
-          className={embedded ? 'market-plugin-grid' : 'skills-hub-grid'}
-          data-layout={embedded ? catalogLayout : 'list'}
-        >
-          {data.map((entry) =>
-            entry.kind === 'native' ? (
-              <MarketProductCard
-                key={entry.item.id}
-                kind="skill"
-                className={embedded ? 'market-plugin-card' : 'skills-hub-card'}
-                product={entry.item}
-                onOpen={() =>
-                  embedded
-                    ? navigate(marketSkillHref(entry.item.id), {
-                        state: marketDetailOrigin(location)
-                      })
-                    : setSelected(entry.item)
-                }
-              />
-            ) : (
-              <StandardPackageSkillCard
-                key={`${entry.item.packageId}:${entry.item.componentId}`}
-                skill={entry.item}
-                className={embedded ? 'market-plugin-card' : 'skills-hub-card'}
-                onOpen={() => {
-                  const id = entry.item.skillId;
-                  if (entry.item.availability !== 'published' || !id) {
+        <CatalogLayout layout="list" surface="outlined">
+          <div
+            className={embedded ? 'market-plugin-grid' : 'skills-hub-grid'}
+            data-layout={embedded ? catalogLayout : 'list'}
+          >
+            {data.map((entry) =>
+              entry.kind === 'native' ? (
+                <MarketProductCard
+                  key={entry.item.id}
+                  kind="skill"
+                  className={embedded ? 'market-plugin-card' : 'skills-hub-card'}
+                  product={entry.item}
+                  onOpen={() =>
+                    embedded
+                      ? navigate(marketSkillHref(entry.item.id), {
+                          state: marketDetailOrigin(location)
+                        })
+                      : setSelected(entry.item)
+                  }
+                />
+              ) : (
+                <StandardPackageSkillCard
+                  key={`${entry.item.packageId}:${entry.item.componentId}`}
+                  skill={entry.item}
+                  className={embedded ? 'market-plugin-card' : 'skills-hub-card'}
+                  onOpen={() => {
+                    const id = entry.item.skillId;
+                    if (entry.item.availability !== 'published' || !id) {
+                      navigate(
+                        marketPluginHref(
+                          entry.item.packageKey,
+                          'agent-plugins',
+                          entry.item.packageId
+                        ),
+                        { state: marketDetailOrigin(location) }
+                      );
+                      return;
+                    }
+                    if (embedded) {
+                      navigate(marketSkillHref(id), { state: marketDetailOrigin(location) });
+                      return;
+                    }
+                    const actual = (skillsQuery.data ?? []).find((skill) => skill.id === id);
+                    if (actual) setSelected(actual);
+                    else navigate(marketSkillHref(id), { state: marketDetailOrigin(location) });
+                  }}
+                  onOpenPackage={() =>
                     navigate(
                       marketPluginHref(
                         entry.item.packageKey,
@@ -220,27 +241,13 @@ export default function SkillsHubPage({ embedded = false }: { embedded?: boolean
                         entry.item.packageId
                       ),
                       { state: marketDetailOrigin(location) }
-                    );
-                    return;
+                    )
                   }
-                  if (embedded) {
-                    navigate(marketSkillHref(id), { state: marketDetailOrigin(location) });
-                    return;
-                  }
-                  const actual = (skillsQuery.data ?? []).find((skill) => skill.id === id);
-                  if (actual) setSelected(actual);
-                  else navigate(marketSkillHref(id), { state: marketDetailOrigin(location) });
-                }}
-                onOpenPackage={() =>
-                  navigate(
-                    marketPluginHref(entry.item.packageKey, 'agent-plugins', entry.item.packageId),
-                    { state: marketDetailOrigin(location) }
-                  )
-                }
-              />
-            )
-          )}
-        </div>
+                />
+              )
+            )}
+          </div>
+        </CatalogLayout>
       )}
     </QueryState>
   );
@@ -674,47 +681,49 @@ function HubDiscoverSection({ signedIn }: { signedIn: boolean }) {
                       上游暂时不可用，正在显示 {formatFullDateTime(data.fetchedAt)} 的缓存结果。
                     </Typography.Paragraph>
                   ) : null}
-                  <div className="skills-hub-grid" data-layout="list">
-                    {data.items.map((item) => (
-                      <CatalogItem
-                        key={item.remoteAssetId}
-                        className="skills-hub-card"
-                        item={{
-                          title: item.assetName || item.name,
-                          description: item.description,
-                          icon: <CloudDownload size={22} strokeWidth={1.75} />,
-                          source: item.publishSource ?? effectiveSource ?? '远程技能',
-                          tags: item.tags.slice(0, 4).map((tag) => tag.tagName),
-                          status: item.installed
-                            ? `已安装${item.installed.version ? ` · v${item.installed.version}` : ''}`
-                            : item.version
-                              ? `v${item.version}`
-                              : undefined,
-                          meta: `${item.lastModifiedAt ? formatFullDateTime(item.lastModifiedAt) : '—'} · 订阅 ${item.subscribeTimes} 次`
-                        }}
-                        onOpen={() => setOpenItem(item)}
-                        actions={
-                          <>
-                            {item.installed ? (
-                              <Button
-                                size="small"
-                                type="link"
-                                onClick={() =>
-                                  launch({
-                                    skillId: item.installed!.skillId,
-                                    revisionId: item.installed!.revisionId,
-                                    name: item.assetName || item.name
-                                  })
-                                }
-                              >
-                                使用
-                              </Button>
-                            ) : null}
-                          </>
-                        }
-                      />
-                    ))}
-                  </div>
+                  <CatalogLayout layout="list" surface="outlined">
+                    <div className="skills-hub-grid" data-layout="list">
+                      {data.items.map((item) => (
+                        <CatalogItem
+                          key={item.remoteAssetId}
+                          className="skills-hub-card"
+                          item={{
+                            title: item.assetName || item.name,
+                            description: item.description,
+                            icon: <CloudDownload size={22} strokeWidth={1.75} />,
+                            source: item.publishSource ?? effectiveSource ?? '远程技能',
+                            tags: item.tags.slice(0, 4).map((tag) => tag.tagName),
+                            status: item.installed
+                              ? `已安装${item.installed.version ? ` · v${item.installed.version}` : ''}`
+                              : item.version
+                                ? `v${item.version}`
+                                : undefined,
+                            meta: `${item.lastModifiedAt ? formatFullDateTime(item.lastModifiedAt) : '—'} · 订阅 ${item.subscribeTimes} 次`
+                          }}
+                          onOpen={() => setOpenItem(item)}
+                          actions={
+                            <>
+                              {item.installed ? (
+                                <Button
+                                  size="small"
+                                  type="link"
+                                  onClick={() =>
+                                    launch({
+                                      skillId: item.installed!.skillId,
+                                      revisionId: item.installed!.revisionId,
+                                      name: item.assetName || item.name
+                                    })
+                                  }
+                                >
+                                  使用
+                                </Button>
+                              ) : null}
+                            </>
+                          }
+                        />
+                      ))}
+                    </div>
+                  </CatalogLayout>
                   <Pagination
                     current={page}
                     pageSize={rows}
@@ -1052,56 +1061,60 @@ function HubInstalledSection({ signedIn }: { signedIn: boolean }) {
       emptyDescription="尚未从技能来源安装任何技能；到「发现」获取。"
     >
       {(data) => (
-        <div className="skills-hub-grid" data-layout="list">
-          {data.map((entry) => {
-            const canUse =
-              entry.skill?.status === 'active' &&
-              entry.revision?.id === entry.revisionId &&
-              entry.revision?.status === 'ready' &&
-              !entry.revision.revoked;
-            return (
-              <CatalogItem
-                key={entry.acquisitionId}
-                className="skills-hub-card"
-                item={{
-                  title: entry.skill?.name ?? '技能不可用',
-                  description: '从技能来源获取',
-                  icon: <Sparkles size={22} strokeWidth={1.75} />,
-                  source: entry.sourceKey,
-                  tags: [entry.version ? `v${entry.version}` : '未标版本'],
-                  status: canUse
-                    ? '可使用'
-                    : entry.skill?.status === 'archived'
-                      ? '技能已归档'
-                      : entry.revision?.revoked
-                        ? '版本已撤销'
-                        : '不可使用',
-                  meta: formatFullDateTime(entry.installedAt)
-                }}
-                onOpen={entry.skill ? () => navigate(marketSkillHref(entry.skill!.id)) : undefined}
-                actions={
-                  <>
-                    <Button
-                      size="small"
-                      type="primary"
-                      disabled={!canUse}
-                      onClick={() => {
-                        if (!canUse || !entry.skill || !entry.revisionId) return;
-                        launch({
-                          skillId: entry.skill.id,
-                          revisionId: entry.revisionId,
-                          name: entry.skill.name
-                        });
-                      }}
-                    >
-                      使用
-                    </Button>
-                  </>
-                }
-              />
-            );
-          })}
-        </div>
+        <CatalogLayout layout="list" surface="outlined">
+          <div className="skills-hub-grid" data-layout="list">
+            {data.map((entry) => {
+              const canUse =
+                entry.skill?.status === 'active' &&
+                entry.revision?.id === entry.revisionId &&
+                entry.revision?.status === 'ready' &&
+                !entry.revision.revoked;
+              return (
+                <CatalogItem
+                  key={entry.acquisitionId}
+                  className="skills-hub-card"
+                  item={{
+                    title: entry.skill?.name ?? '技能不可用',
+                    description: '从技能来源获取',
+                    icon: <Sparkles size={22} strokeWidth={1.75} />,
+                    source: entry.sourceKey,
+                    tags: [entry.version ? `v${entry.version}` : '未标版本'],
+                    status: canUse
+                      ? '可使用'
+                      : entry.skill?.status === 'archived'
+                        ? '技能已归档'
+                        : entry.revision?.revoked
+                          ? '版本已撤销'
+                          : '不可使用',
+                    meta: formatFullDateTime(entry.installedAt)
+                  }}
+                  onOpen={
+                    entry.skill ? () => navigate(marketSkillHref(entry.skill!.id)) : undefined
+                  }
+                  actions={
+                    <>
+                      <Button
+                        size="small"
+                        type="primary"
+                        disabled={!canUse}
+                        onClick={() => {
+                          if (!canUse || !entry.skill || !entry.revisionId) return;
+                          launch({
+                            skillId: entry.skill.id,
+                            revisionId: entry.revisionId,
+                            name: entry.skill.name
+                          });
+                        }}
+                      >
+                        使用
+                      </Button>
+                    </>
+                  }
+                />
+              );
+            })}
+          </div>
+        </CatalogLayout>
       )}
     </QueryState>
   );

@@ -542,7 +542,14 @@ export function LoginPage({
 
               {(passwordEnabled && loginMode === 'password') ||
               (emailOtpEnabled && loginMode === 'emailOtp') ? (
-                <Button type="primary" htmlType="submit" block size="large" loading={submitting}>
+                <Button
+                  type="primary"
+                  variant="solid"
+                  htmlType="submit"
+                  block
+                  size="large"
+                  loading={submitting}
+                >
                   {submitting ? t('auth.signingIn') : t('auth.signIn')}
                 </Button>
               ) : null}

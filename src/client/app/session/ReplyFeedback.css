@@ -1,11 +1,4 @@
 @import '@keeco/components/advanced/styles/presets/app/session/ReplyFeedback.css';
-.sess-feedback-trigger {
-  gap: 0;
-}
-.sess-feedback-trigger > svg + svg {
-  margin-left: -5px;
-  margin-top: 11px;
-}
 .sess-feedback-rating {
   color: var(--ant-color-text-secondary, #777);
   margin: 8px 0 20px;

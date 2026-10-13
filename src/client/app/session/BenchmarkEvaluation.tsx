@@ -162,7 +162,9 @@ export function BenchmarkEvaluation({
       ) : null}
       {latest && (
         <div className="sess-benchmark-evidence">
-          <Button onClick={() => setSelected(latest)}>查看测试结果</Button>
+          <Button color="primary" onClick={() => setSelected(latest)}>
+            查看测试结果
+          </Button>
         </div>
       )}
       {evidence.length > 1 && (
@@ -170,7 +172,7 @@ export function BenchmarkEvaluation({
           <Disclosure.Summary>此前的测试（{evidence.length - 1}）</Disclosure.Summary>
           <div className="sess-benchmark-evidence">
             {evidence.slice(0, -1).map((item) => (
-              <Button key={item.id} onClick={() => setSelected(item)}>
+              <Button color="primary" key={item.id} onClick={() => setSelected(item)}>
                 {resultLabel(item.label)}
               </Button>
             ))}
@@ -230,7 +232,7 @@ export function BenchmarkEvaluation({
                         aria-current={item.id === selected?.id ? 'true' : undefined}
                       >
                         <td>
-                          <Button onClick={() => setSelected(item)}>
+                          <Button color="primary" onClick={() => setSelected(item)}>
                             {resultLabel(item.label).split(' · ').slice(1).join(' · ') ||
                               resultLabel(item.label)}
                           </Button>

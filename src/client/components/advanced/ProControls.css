@@ -1,0 +1,9 @@
+/* A statistic group must respond to its own available width, not the page shell. */
+.keeco-statistic-group > .ant-pro-card-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
+}
+.keeco-statistic-group > .ant-pro-card-body > .ant-pro-card-col {
+  min-width: 0;
+  width: auto;
+}

@@ -451,7 +451,7 @@ describe('MarketPage', () => {
       .map((element) => element.closest('.market-agent-card'))
       .find((element): element is HTMLElement => element instanceof HTMLElement);
     if (!card) throw new Error('BaseAgent card not found');
-    const actions = card.querySelector('.market-agent-actions');
+    const actions = card.querySelector('.catalog-item__actions');
     expect(actions).toBeTruthy();
     expect(
       [...(actions?.querySelectorAll('button') ?? [])].map((button) => button.textContent)
@@ -616,7 +616,7 @@ describe('MarketPage', () => {
 
     const filter = screen.getByLabelText('工作流标签');
     expect(within(filter).getByRole('option', { name: '大模型调用' })).toBeTruthy();
-    expect(container.querySelector('.market-plugin-tag-count')?.textContent).toBe('2');
+    expect(container.querySelector('.catalog-item__tag-count')?.textContent).toBe('2');
     const workflowCard = screen.getByText('内容生成工作流').closest('.market-plugin-card');
     expect(workflowCard?.querySelector('.market-plugin-actions')).toBeNull();
 

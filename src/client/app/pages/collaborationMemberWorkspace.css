@@ -408,14 +408,6 @@ em.is-ai {
   white-space: nowrap;
 }
 
-.collaboration-member-more {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-}
-
 /* 邀请栏：柔和底、无描边，同 artifact-create-hint。 */
 .collaboration-member-invite {
   display: flex;
@@ -695,14 +687,6 @@ em.is-ai {
 .collaboration-member-capability-icon.is-2 {
   color: var(--app-warning);
   background: color-mix(in srgb, var(--app-warning) 14%, transparent);
-}
-
-.collaboration-member-drawer .collaboration-catalog-list .catalog-item {
-  padding: 14px;
-}
-
-.collaboration-member-drawer .collaboration-catalog-list .catalog-item__icon {
-  color: var(--app-primary);
 }
 
 .collaboration-member-item-open {

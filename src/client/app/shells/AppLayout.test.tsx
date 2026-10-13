@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import SettingsPage from '../pages/SettingsPage';
+import { userTaskDefaultsStorageKey } from '../pages/userTaskDefaults';
 import AppLayout, { sandboxMenuVerticalPositionStorageKey } from './AppLayout';
 import { useAppFrame } from './AppFrame';
 import { DesktopWindowProvider } from '@keeco/components/advanced/DesktopWindowContext';
@@ -54,6 +55,14 @@ vi.mock('@keeco/shared/auth', async (importOriginal) => {
     })
   };
 });
+
+vi.mock('../../shared/auth/AccountLoginMethods', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../shared/auth/AccountLoginMethods')>()),
+  useAccountLoginMethods: () => ({
+    data: { passwordEnabled: true, localDefault: false, external: [] },
+    isLoading: false
+  })
+}));
 
 // AccountWorkContexts reads the AuthContext directly (not the shared barrel);
 // mirror the signed-in fixture so the account section renders in jsdom.
@@ -688,19 +697,14 @@ describe('AppLayout', () => {
     );
 
     expect(
-      JSON.parse(window.localStorage.getItem('tlaic.app.collaboration-defaults') ?? '{}')
+      JSON.parse(window.localStorage.getItem(userTaskDefaultsStorageKey) ?? '{}')
     ).toMatchObject({
       permission: 'always_ask',
       thinking: 'high',
       speed: 'stable'
     });
-    expect(persist).toHaveBeenCalledWith({
-      modelPreference: 'auto',
-      permissionMode: 'always_ask',
-      thinkingEffort: 'high',
-      speedPreference: 'stable',
-      pluginIds: []
-    });
+    // Execution preferences are local; the retired server defaults API is not written.
+    expect(persist).not.toHaveBeenCalled();
   });
 
   it('exposes advanced settings and the unified personal and cross-surface sections', async () => {

@@ -266,3 +266,15 @@ export {
   EditorTabMenu
 } from './EditorTabStrip';
 export { EditorActionBar, EditorActionGroup } from './EditorActionBar';
+
+export {
+  SidebarLink,
+  SidebarIconButton,
+  SidebarSectionButton,
+  SidebarRow
+} from './SidebarNavigation';
+
+export { MessageActionButton } from './MessageActionButton';
+export { TimelineNavigationButton } from './TimelineNavigationButton';
+
+export { PluginConfigEditor } from './PluginConfigEditor';

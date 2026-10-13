@@ -135,6 +135,8 @@ function ResourceSection({
               const row = (
                 <CatalogItem
                   className="market-agent-resource-row"
+                  resource
+                  iconTone="muted"
                   item={{
                     title:
                       resource?.name || (loading ? '正在读取…' : `未找到${label} ${index + 1}`),

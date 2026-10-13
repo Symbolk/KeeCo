@@ -1,4 +1,3 @@
-@import '@keeco/components/advanced/styles/presets/app/session/SessionNavigation.css';
 .sess-timeline-frame {
   display: flex;
   position: relative;
@@ -61,37 +60,12 @@
   align-items: flex-start;
   gap: 6px;
 }
-.sess-navigation .sess-navigation-excerpt {
-  flex: 1;
-  min-width: 0;
-  text-align: start;
-}
-.sess-navigation-excerpt strong,
-.sess-navigation-excerpt span {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-}
-.sess-navigation-excerpt strong {
-  color: var(--sess-text);
-  -webkit-line-clamp: 1;
-  font-weight: 600;
-}
-.sess-navigation-excerpt span {
-  -webkit-line-clamp: 3;
-  margin-top: 5px;
-}
-.sess-navigation-mark {
-  display: flex;
-  min-width: 28px;
-  min-height: 28px;
-  align-items: center;
-  justify-content: center;
-}
 @container (max-width: 540px) {
   .sess-navigation {
     left: 0;
+    width: 24px;
+  }
+  .sess-navigation-rail {
     width: 24px;
   }
   .sess-navigation-preview {

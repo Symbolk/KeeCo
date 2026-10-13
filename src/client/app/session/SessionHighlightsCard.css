@@ -163,10 +163,6 @@
 }
 
 /* Mark button beside 复制 on messages. */
-.sess-message-action {
-  display: inline-flex;
-  align-items: center;
-}
 /* Agent messages gain an actions row only for marking; reveal it the same
    way user-message actions appear (session.css keys on data-role='user'). */
 .sess-message[data-role='agent']:hover .sess-message-actions,

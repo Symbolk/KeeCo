@@ -1,4 +1,3 @@
-
 /* MaaS catalog — mirror MarketPage structure (ProPageContainer.maas-page + Row/Col).
    Coding Agent keeps its own .maas-page.coding-agent-page shell; do not style that here. */
 
@@ -107,20 +106,6 @@
   background: var(--app-primary-soft, #f3e8ff);
   border-color: var(--app-primary, #7c3aed);
   outline: none;
-}
-
-.maas-page .maas-model-card:hover,
-.maas-page .maas-model-card:focus-within {
-  border-color: color-mix(
-    in srgb,
-    var(--app-primary, #7c3aed) 34%,
-    var(--app-border, #eef0f3)
-  ) !important;
-}
-
-.maas-page .maas-model-card:focus-visible {
-  outline: 2px solid var(--app-primary, #7c3aed);
-  outline-offset: 2px;
 }
 
 .maas-page .maas-model-cover {
@@ -480,70 +465,19 @@
 }
 
 /* Model catalog uses the same content rows as the other market sections. */
-.maas-page .catalog-item.maas-model-card {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr) auto;
-  height: auto;
-  min-height: 76px;
-  padding: 16px 12px;
-  border: 0;
-  border-bottom: 1px solid var(--app-border-soft);
-  background: transparent;
-  border-radius: 0;
-  box-shadow: none;
-}
-.maas-page .catalog-item.maas-model-card .maas-model-cover {
-  display: none;
-}
-.maas-page .catalog-item.maas-model-card .catalog-item__icon {
-  overflow: visible;
-  background: transparent;
-  border: 0;
-}
-.maas-page .catalog-item.maas-model-card .maas-model-logo-float {
-  position: static;
-  width: 44px;
-  height: 44px;
-  padding: 0;
-  background: transparent;
-  border: 0;
-  border-radius: 10px;
-}
-.maas-page .catalog-item.maas-model-card .maas-model-logo {
-  width: 44px;
-  height: 44px;
-  color: inherit;
-  background: var(--tlaic-color-bg-container, #fff);
-  border-radius: 7px;
-}
-.maas-page .catalog-item.maas-model-card .catalog-item__footer {
-  align-items: flex-start;
-  flex-direction: column;
-}
-.maas-page .catalog-item.maas-model-card .catalog-item__meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 16px;
-  white-space: normal;
-}
-.maas-page .catalog-item.maas-model-card .maas-model-id {
-  width: auto;
-}
-.maas-page .maas-model-grid[data-layout='grid'] .catalog-item.maas-model-card {
-  grid-template-columns: 44px minmax(0, 1fr);
-  min-height: 160px;
-  border: 1px solid var(--app-border-soft);
-  border-radius: 12px;
-}
-@media (max-width: 640px) {
-  .maas-page .catalog-item.maas-model-card {
-    grid-template-columns: 40px minmax(0, 1fr);
-  }
-}
 
 .maas-detail-logo {
   display: grid;
   place-items: center;
   width: 100%;
   height: 100%;
+}
+
+.maas-catalog-logo {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  background: var(--app-surface);
+  border-radius: 7px;
 }

@@ -4,7 +4,7 @@ const ts = require('typescript');
 const postcss = require('postcss');
 const selectorParser = require('postcss-selector-parser');
 const controls =
-  /^(Button|AnchoredPanel|ActionSurface|SplitHandle|ResizeHandle|OutlineButton|TreeRow|ChoiceCard|TextInput|MultilineInput|IconButton|CopyButton|SaveButton|ConfirmActionButton|HighImpactActionButton|Input|TextArea|Select|ChoiceInput|ColorInput|ColorSwatch|FilePicker|Radio|Checkbox|Switch|InputNumber|UnitInputNumber|UnifiedSearchInput|SearchAutocomplete|SearchInput|CatalogBrowseControls|CatalogViewControls|GlobalTagSelect|DatePicker|TimePicker|Slider|Segmented|Tree|TreeSelect|AutoComplete|Cascader|Dropdown|Menu|Pagination|Upload|ColorPicker|Rate|Transfer|Mentions|AgentInputComposer|AgentComposer|DesktopDock|ApplicationWindow|ApplicationTitlebar|WindowControls|Card|SystemCard|Table|List|Tabs|Tooltip|Popover|Alert|Badge|Steps|Collapse)$/;
+  /^(TimelineNavigationButton|MessageActionButton|SidebarLink|SidebarIconButton|SidebarSectionButton|SidebarRow|Button|AnchoredPanel|ActionSurface|SplitHandle|ResizeHandle|OutlineButton|TreeRow|ChoiceCard|TextInput|MultilineInput|IconButton|CopyButton|SaveButton|ConfirmActionButton|HighImpactActionButton|Input|TextArea|Select|ChoiceInput|ColorInput|ColorSwatch|FilePicker|Radio|Checkbox|Switch|InputNumber|UnitInputNumber|UnifiedSearchInput|SearchAutocomplete|SearchInput|CatalogBrowseControls|CatalogViewControls|GlobalTagSelect|DatePicker|TimePicker|Slider|Segmented|Tree|TreeSelect|AutoComplete|Cascader|Dropdown|Menu|Pagination|Upload|ColorPicker|Rate|Transfer|Mentions|AgentInputComposer|AgentComposer|DesktopDock|ApplicationWindow|ApplicationTitlebar|WindowControls|Card|SystemCard|Table|List|Tabs|Tooltip|Popover|Alert|Badge|Steps|Collapse)$/;
 const visual =
   /^(color|background.*|border.*|outline.*|box-shadow|padding.*|font.*|line-height|appearance|opacity|filter|--(?:tlaic|ant|app)-(?:color|surface|primary|border|text).*)$/;
 function walk(dir) {
@@ -13,7 +13,7 @@ function walk(dir) {
     .flatMap((e) => (e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]));
 }
 /** Resolve import aliases before matching CSS, so TextButton/AntSelect cannot bypass the boundary. */
-function findControlOverrides(root) {
+function findControlOverrides(root, { includeCatalog = true } = {}) {
   const files = ['app', 'admin', 'shared'].flatMap((d) => walk(path.join(root, d)));
   // Compatibility styles moved into the library are not allowed to override
   // the basic controls either; changing a file's owner is not a UI migration.
@@ -38,7 +38,14 @@ function findControlOverrides(root) {
       )
         continue;
       for (const spec of node.importClause.namedBindings.elements) {
-        if (controls.test(spec.propertyName?.text ?? spec.name.text)) aliases.add(spec.name.text);
+        if (
+          controls.test(spec.propertyName?.text ?? spec.name.text) ||
+          (includeCatalog &&
+            /^(CatalogItem|AdminMetricCard|StatisticCard)$/.test(
+              spec.propertyName?.text ?? spec.name.text
+            ))
+        )
+          aliases.add(spec.name.text);
       }
     }
     function visit(node) {
@@ -85,7 +92,9 @@ function findControlOverrides(root) {
             else subject.push(node);
           function matchesControl(n) {
             return (
-              (n.type === 'class' && classes.has(n.value)) ||
+              (n.type === 'class' &&
+                (classes.has(n.value) ||
+                  (includeCatalog && /^catalog-item(?:__|$)/.test(n.value)))) ||
               (n.type === 'tag' && /^(input|button|textarea|select|summary)$/.test(n.value)) ||
               (n.type === 'attribute' &&
                 n.attribute === 'role' &&
@@ -119,7 +128,9 @@ function findControlOverrides(root) {
 }
 module.exports = { findControlOverrides };
 if (require.main === module) {
-  const result = findControlOverrides(path.resolve('src/client'));
+  const result = findControlOverrides(path.resolve('src/client'), {
+    includeCatalog: true
+  });
   console.log(JSON.stringify(result, null, 2));
   process.exitCode = result.length ? 1 : 0;
 }

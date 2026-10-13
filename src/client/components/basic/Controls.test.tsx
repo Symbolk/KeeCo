@@ -14,6 +14,9 @@ it('keeps ordinary and theme-colored actions borderless with no filled backgroun
       <SaveButton {...({ variant: 'solid' } as Record<string, unknown>)}>保存组合</SaveButton>
       <SaveButton>保存草稿</SaveButton>
       <Button type="primary">提交</Button>
+      <Button type="primary" variant="solid">
+        登录
+      </Button>
       <Button type="primary" danger>
         危险操作
       </Button>
@@ -40,6 +43,12 @@ it('keeps ordinary and theme-colored actions borderless with no filled backgroun
     true
   );
   expect(screen.getByRole('button', { name: '复制链接' }).getAttribute('title')).toBe('复制链接');
+  expect(
+    screen.getByRole('button', { name: '登录' }).classList.contains('ant-btn-variant-solid')
+  ).toBe(true);
+  expect(
+    screen.getByRole('button', { name: '登录' }).classList.contains('ant-btn-color-primary')
+  ).toBe(true);
 });
 it('reports copy success only after the clipboard succeeds', async () => {
   vi.mocked(copyTextToClipboard).mockResolvedValueOnce(false).mockResolvedValueOnce(true);

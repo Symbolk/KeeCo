@@ -1,3 +1,4 @@
+import { CatalogLayout } from '@keeco/components/advanced/CatalogItem';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { Plug } from 'lucide-react';
 import type { ProductCardProps, ProductDetailProps, ProductListProps } from '@linkeedeck/plugin-ui';
@@ -29,7 +30,7 @@ export function CommunityProductCard({
   const open = onOpen ?? (href ? () => window.location.assign(href) : () => undefined);
   return (
     <CatalogItem
-      className={`lk-card-button${variant === 'compact' ? ' is-compact' : ''}`}
+      className={variant === 'compact' ? 'is-compact' : undefined}
       interactionRole="button"
       ariaLabel={ariaLabel ?? `${product.name} ${sourceLabels[product.distributionSource]}`}
       item={{
@@ -100,15 +101,17 @@ export function CommunityProductList({
       </div>
     );
   return (
-    <div className="lk-list" data-viewport={viewport} data-layout={layout}>
-      {visible.map((document) => (
-        <CommunityProductCard
-          key={`${document.product.sourceNamespace}:${document.product.packageKey}`}
-          document={document}
-          href={hrefFor?.(document)}
-          onOpen={onOpen ? () => onOpen(document) : undefined}
-        />
-      ))}
-    </div>
+    <CatalogLayout layout={layout} surface="plain">
+      <div className="lk-list" data-viewport={viewport} data-layout={layout}>
+        {visible.map((document) => (
+          <CommunityProductCard
+            key={`${document.product.sourceNamespace}:${document.product.packageKey}`}
+            document={document}
+            href={hrefFor?.(document)}
+            onOpen={onOpen ? () => onOpen(document) : undefined}
+          />
+        ))}
+      </div>
+    </CatalogLayout>
   );
 }

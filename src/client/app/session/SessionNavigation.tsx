@@ -1,4 +1,5 @@
-import { Button as ControlButton } from '@keeco/components/basic/Controls';
+import { IconButton } from '@keeco/components/basic';
+import { TimelineNavigationButton } from '@keeco/components/advanced/TimelineNavigationButton';
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 import { Bookmark, ChevronUp, Loader2 } from 'lucide-react';
 import { listSessionHighlights } from '../../shared/api/highlights';
@@ -147,7 +148,7 @@ export default function SessionNavigation({
     >
       <div className="sess-navigation-rail" ref={railRef} onScroll={() => setPreview(undefined)}>
         {hasOlder && onLoadOlder ? (
-          <ControlButton
+          <TimelineNavigationButton
             htmlType="button"
             aria-label="加载更早的对话"
             title="加载更早的对话"
@@ -159,7 +160,7 @@ export default function SessionNavigation({
             ) : (
               <ChevronUp size={13} />
             )}
-          </ControlButton>
+          </TimelineNavigationButton>
         ) : null}
         {entries.map((entry, index) => {
           const isMarked = !!(entry.item && marks?.has(entry.item.itemId));
@@ -168,7 +169,7 @@ export default function SessionNavigation({
           const proximity =
             previewIndex < 0 ? 0 : Math.max(0, 1 - Math.abs(index - previewIndex) / 5) ** 2;
           return (
-            <ControlButton
+            <TimelineNavigationButton
               htmlType="button"
               key={entry.key}
               aria-label={`第 ${index + 1} 轮：${entry.question.slice(0, 80)}`}
@@ -182,26 +183,26 @@ export default function SessionNavigation({
             >
               <span className="sess-navigation-tick" aria-hidden="true" />
               {isMarked ? <span className="sess-navigation-dot" aria-hidden="true" /> : null}
-            </ControlButton>
+            </TimelineNavigationButton>
           );
         })}
       </div>
       {selected && preview ? (
         <div className="sess-navigation-preview" style={{ top: preview.top }}>
-          <ControlButton
+          <TimelineNavigationButton
             htmlType="button"
-            className="sess-navigation-excerpt"
+            kind="excerpt"
             onClick={() => onNavigate(selected.key)}
             aria-label="跳转到这轮对话"
           >
             <strong>{selected.question}</strong>
             <span>{selected.answer || '暂无回复'}</span>
-          </ControlButton>
+          </TimelineNavigationButton>
           {selected.item && onMark ? (
-            <ControlButton
+            <IconButton
               htmlType="button"
-              className="sess-navigation-mark"
-              aria-label={marked ? '已添加到收藏夹' : '添加到收藏夹'}
+
+              label={marked ? '已添加到收藏夹' : '添加到收藏夹'}
               title={marked ? '已添加到收藏夹，可在收藏夹中管理' : '将这条提问添加到收藏夹'}
               aria-pressed={!!marked}
               disabled={!!pending || !!marked}
@@ -213,13 +214,15 @@ export default function SessionNavigation({
                   setPending(undefined);
                 }
               }}
-            >
-              {pending === selected.key ? (
-                <Loader2 size={16} className="sess-spinner" />
-              ) : (
-                <Bookmark size={16} fill={marked ? 'currentColor' : 'none'} />
-              )}
-            </ControlButton>
+              size="small"
+              icon={
+                pending === selected.key ? (
+                  <Loader2 size={16} className="sess-spinner" />
+                ) : (
+                  <Bookmark size={16} fill={marked ? 'currentColor' : 'none'} />
+                )
+              }
+            />
           ) : null}
         </div>
       ) : null}

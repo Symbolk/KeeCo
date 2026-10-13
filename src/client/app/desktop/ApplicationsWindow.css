@@ -131,11 +131,6 @@
   position: absolute;
   top: 4px;
   right: 4px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
   transition: opacity 120ms ease;
 }
 

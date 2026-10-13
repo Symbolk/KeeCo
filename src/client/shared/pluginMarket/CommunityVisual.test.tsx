@@ -79,6 +79,7 @@ describe('Community visual baselines', () => {
     expect(container.querySelector('.plugin-product-detail')?.getAttribute('data-viewport')).toBe(
       'narrow'
     );
-    expect(container.querySelector('.lk-card-button')).toBeTruthy();
+    expect(container.querySelector('.catalog-item')).toBeTruthy();
+    expect(container.querySelector('.lk-card-button')).toBeNull();
   });
 });

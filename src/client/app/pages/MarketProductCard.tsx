@@ -56,9 +56,8 @@ export function MarketProductCard({
 
   return (
     <CatalogItem
-      className={`market-product-card${selected ? ' is-selected' : ''}${className ? ` ${className}` : ''}`}
-      actionsClassName="market-product-actions"
-      footerClassName="market-product-footer"
+      className={`market-product-card${className ? ` ${className}` : ''}`}
+      selected={selected}
       item={{
         title: product.name,
         description: product.description,

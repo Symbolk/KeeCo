@@ -18,9 +18,9 @@
 | 路由渲染入口 | 97 | 按 URL 模式去重；含认证、别名、待接通及组件内部跳转，不能声称都是独立业务页面 |
 | 显式跳转路由 | 30 | 依据路由元素 Navigate/Redirect；组件内部跳转另行核对 |
 | 嵌套路由容器 | 4 | 不重复计为页面 |
-| 弹窗/抽屉/浮层调用点 | 357 | 包含包装器、复用和静态 modal 调用；不是独立弹窗总数 |
+| 弹窗/抽屉/浮层调用点 | 350 | 包含包装器、复用和静态 modal 调用；不是独立弹窗总数 |
 | 标签页/分段导航调用点 | 40 | 动态子页面需继续逐项展开 |
-| 原生控件调用点 | 99 | 包含基础库自身合法实现，必须按来源和用途逐项分类 |
+| 原生控件调用点 | 90 | 包含基础库自身合法实现，必须按来源和用途逐项分类 |
 | 控件内联样式调用点 | 43 | 待区分布局与视觉覆盖，不能直接当作全部违规 |
 | 入口导入图未连接的页面/容器候选 | 22 | 不是删除清单；核对其他入口、兼容与保留用途 |
 
@@ -159,7 +159,7 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | /market/workflow | page | RequireAnyPermission → MarketAuthoringPage | [src/client/shared/auth/core/index.ts](../../src/client/shared/auth/core/index.ts)<br>[src/client/app/pages/MarketAuthoringPage.tsx](../../src/client/app/pages/MarketAuthoringPage.tsx) |
 | /market/workflows | page | MarketPage | [src/client/app/pages/MarketPage.tsx](../../src/client/app/pages/MarketPage.tsx) |
 | /market/workflows/detail | page | MarketWorkflowDetailPage | [src/client/app/pages/MarketWorkflowDetailPage.tsx](../../src/client/app/pages/MarketWorkflowDetailPage.tsx) |
-| /matter | page | MatterPage | [src/client/app/pages/MatterPage.tsx](../../src/client/app/pages/MatterPage.tsx) |
+| /matter | page | MatterHistoryPage | [src/client/app/pages/MatterHistoryPage.tsx](../../src/client/app/pages/MatterHistoryPage.tsx) |
 | /matters | page | MattersPage | [src/client/app/pages/MattersPage.tsx](../../src/client/app/pages/MattersPage.tsx) |
 | /memory | redirect | Navigate |  |
 | /memory/agent | redirect | Navigate |  |
@@ -261,50 +261,38 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | ConfirmActionButton | 由宿主传入 | 触发式/条件挂载 | [src/client/app/pages/CollaborationPluginModal.tsx:699](../../src/client/app/pages/CollaborationPluginModal.tsx#L699) |
 | Modal | {resource ? '管理资源' : kind === 'artifact' ? '上传成果' : '上传资料'} | true | [src/client/app/pages/CollaborationResourceWorkspace.tsx:355](../../src/client/app/pages/CollaborationResourceWorkspace.tsx#L355) |
 | Modal | "从已验收事项生成技能草稿" | {open} | [src/client/app/pages/ExperienceSkillDraft.tsx:224](../../src/client/app/pages/ExperienceSkillDraft.tsx#L224) |
-| modal.confirm | '删除个人供应商' | 触发式/条件挂载 | [src/client/app/pages/MaasPage.tsx:798](../../src/client/app/pages/MaasPage.tsx#L798) |
-| modal.confirm | '删除个人模型' | 触发式/条件挂载 | [src/client/app/pages/MaasPage.tsx:831](../../src/client/app/pages/MaasPage.tsx#L831) |
-| ProviderModal | 由宿主传入 | {providerModalOpen} | [src/client/app/pages/MaasPage.tsx:994](../../src/client/app/pages/MaasPage.tsx#L994) |
-| ModelModal | 由宿主传入 | {modelModalOpen} | [src/client/app/pages/MaasPage.tsx:1007](../../src/client/app/pages/MaasPage.tsx#L1007) |
-| Drawer | { <Space> <BookOpen size={16} /> <span>MaaS API Docs</span> <Text type="secondary">API 调试</Text> </Space> } | {Boolean(apiDrawerModel)} | [src/client/app/pages/MaasPage.tsx:1023](../../src/client/app/pages/MaasPage.tsx#L1023) |
-| Drawer | { <Space> <Route size={16} /> <span>协议路由图</span> {routeGraphDrawerModel ? ( <Text type="secondary">{routeGraphDrawerModel.displayName}</Text | {Boolean(routeGraphDrawerModel)} | [src/client/app/pages/MaasPage.tsx:1046](../../src/client/app/pages/MaasPage.tsx#L1046) |
-| Modal | {editing ? '编辑个人供应商' : '新建个人供应商'} | {open} | [src/client/app/pages/MaasPage.tsx:1358](../../src/client/app/pages/MaasPage.tsx#L1358) |
-| Modal | {editing ? '编辑个人模型' : '新建个人模型'} | {open} | [src/client/app/pages/MaasPage.tsx:1557](../../src/client/app/pages/MaasPage.tsx#L1557) |
+| modal.confirm | '删除个人供应商' | 触发式/条件挂载 | [src/client/app/pages/MaasPage.tsx:799](../../src/client/app/pages/MaasPage.tsx#L799) |
+| modal.confirm | '删除个人模型' | 触发式/条件挂载 | [src/client/app/pages/MaasPage.tsx:832](../../src/client/app/pages/MaasPage.tsx#L832) |
+| ProviderModal | 由宿主传入 | {providerModalOpen} | [src/client/app/pages/MaasPage.tsx:995](../../src/client/app/pages/MaasPage.tsx#L995) |
+| ModelModal | 由宿主传入 | {modelModalOpen} | [src/client/app/pages/MaasPage.tsx:1008](../../src/client/app/pages/MaasPage.tsx#L1008) |
+| Drawer | { <Space> <BookOpen size={16} /> <span>MaaS API Docs</span> <Text type="secondary">API 调试</Text> </Space> } | {Boolean(apiDrawerModel)} | [src/client/app/pages/MaasPage.tsx:1024](../../src/client/app/pages/MaasPage.tsx#L1024) |
+| Drawer | { <Space> <Route size={16} /> <span>协议路由图</span> {routeGraphDrawerModel ? ( <Text type="secondary">{routeGraphDrawerModel.displayName}</Text | {Boolean(routeGraphDrawerModel)} | [src/client/app/pages/MaasPage.tsx:1047](../../src/client/app/pages/MaasPage.tsx#L1047) |
+| Modal | {editing ? '编辑个人供应商' : '新建个人供应商'} | {open} | [src/client/app/pages/MaasPage.tsx:1359](../../src/client/app/pages/MaasPage.tsx#L1359) |
+| Modal | {editing ? '编辑个人模型' : '新建个人模型'} | {open} | [src/client/app/pages/MaasPage.tsx:1558](../../src/client/app/pages/MaasPage.tsx#L1558) |
 | OpenSkillImportDrawer | 由宿主传入 | {skillImportOpen} | [src/client/app/pages/MarketPage.tsx:181](../../src/client/app/pages/MarketPage.tsx#L181) |
 | WorkflowCreateModal | 由宿主传入 | {activeTab === 'workflows' && searchParams.get('create') === 'workflow'} | [src/client/app/pages/MarketPage.tsx:182](../../src/client/app/pages/MarketPage.tsx#L182) |
-| modal.confirm | '确认依赖修订' | 触发式/条件挂载 | [src/client/app/pages/MarketPluginDetailPage.tsx:126](../../src/client/app/pages/MarketPluginDetailPage.tsx#L126) |
-| modal.confirm | '确认依赖修订' | 触发式/条件挂载 | [src/client/app/pages/MarketPluginDetailPage.tsx:315](../../src/client/app/pages/MarketPluginDetailPage.tsx#L315) |
-| modal         .confirm | '取消这个事项？' | 触发式/条件挂载 | [src/client/app/pages/MatterDetails.tsx:359](../../src/client/app/pages/MatterDetails.tsx#L359) |
-| modal                           .confirm | '解除这个目标约定？' | 触发式/条件挂载 | [src/client/app/pages/MatterDetails.tsx:1073](../../src/client/app/pages/MatterDetails.tsx#L1073) |
-| modal                           .confirm | '移除事项成员？' | 触发式/条件挂载 | [src/client/app/pages/MatterDetails.tsx:1170](../../src/client/app/pages/MatterDetails.tsx#L1170) |
-| Modal | "编辑事项" | {editVersion !== undefined} | [src/client/app/pages/MatterDetails.tsx:1251](../../src/client/app/pages/MatterDetails.tsx#L1251) |
-| Modal | "验收事项" | {completionVersion !== undefined} | [src/client/app/pages/MatterDetails.tsx:1298](../../src/client/app/pages/MatterDetails.tsx#L1298) |
-| Modal | "添加待办" | {todoOpen} | [src/client/app/pages/MatterDetails.tsx:1356](../../src/client/app/pages/MatterDetails.tsx#L1356) |
-| Modal | "添加事项成员" | {memberOpen} | [src/client/app/pages/MatterDetails.tsx:1394](../../src/client/app/pages/MatterDetails.tsx#L1394) |
+| modal.confirm | '确认依赖修订' | 触发式/条件挂载 | [src/client/app/pages/MarketPluginDetailPage.tsx:127](../../src/client/app/pages/MarketPluginDetailPage.tsx#L127) |
+| modal.confirm | '确认依赖修订' | 触发式/条件挂载 | [src/client/app/pages/MarketPluginDetailPage.tsx:316](../../src/client/app/pages/MarketPluginDetailPage.tsx#L316) |
 | Modal | {card.modalTitle} | {requestOpen} | [src/client/app/pages/ModuleFeedbackRail.tsx:92](../../src/client/app/pages/ModuleFeedbackRail.tsx#L92) |
 | ConfirmActionButton | 由宿主传入 | 触发式/条件挂载 | [src/client/app/pages/PlatformAgentRuntime.tsx:158](../../src/client/app/pages/PlatformAgentRuntime.tsx#L158) |
 | Modal | { <div className="plugin-combination-modal__title"> <span className="plugin-combination-modal__mark"> <Plug size={19} aria-hidden /> </span> | {open} | [src/client/app/pages/PluginCombinationModal.tsx:93](../../src/client/app/pages/PluginCombinationModal.tsx#L93) |
 | ConfirmActionButton | "清理不可用的插件？" | 触发式/条件挂载 | [src/client/app/pages/PluginCombinationModal.tsx:605](../../src/client/app/pages/PluginCombinationModal.tsx#L605) |
 | Drawer | "插件详情" | {Boolean(plugin)} | [src/client/app/pages/PluginDetailDrawer.tsx:36](../../src/client/app/pages/PluginDetailDrawer.tsx#L36) |
-| Popconfirm | "删除 API Key" | 触发式/条件挂载 | [src/client/app/pages/ProfileAPIKeysSection.tsx:172](../../src/client/app/pages/ProfileAPIKeysSection.tsx#L172) |
-| Modal | {replacing ? '创建替代密钥' : '新建 API Key'} | {createOpen} | [src/client/app/pages/ProfileAPIKeysSection.tsx:261](../../src/client/app/pages/ProfileAPIKeysSection.tsx#L261) |
-| modal.confirm | '退出所有未识别的旧登录？' | 触发式/条件挂载 | [src/client/app/pages/ProfileDevicesSection.tsx:193](../../src/client/app/pages/ProfileDevicesSection.tsx#L193) |
-| Modal | { pending?.action === 'primary' ? '设为主设备' : pending?.action === 'block' ? '禁止此设备访问' : '恢复设备访问' } | {!!pending} | [src/client/app/pages/ProfileDevicesSection.tsx:323](../../src/client/app/pages/ProfileDevicesSection.tsx#L323) |
+| Popconfirm | "删除 API Key" | 触发式/条件挂载 | [src/client/app/pages/ProfileAPIKeysSection.tsx:164](../../src/client/app/pages/ProfileAPIKeysSection.tsx#L164) |
+| Modal | {replacing ? '创建替代密钥' : '新建 API Key'} | {createOpen} | [src/client/app/pages/ProfileAPIKeysSection.tsx:253](../../src/client/app/pages/ProfileAPIKeysSection.tsx#L253) |
+| modal.confirm | '退出所有未识别的旧登录？' | 触发式/条件挂载 | [src/client/app/pages/ProfileDevicesSection.tsx:194](../../src/client/app/pages/ProfileDevicesSection.tsx#L194) |
+| Modal | { pending?.action === 'primary' ? '设为主设备' : pending?.action === 'block' ? '禁止此设备访问' : '恢复设备访问' } | {!!pending} | [src/client/app/pages/ProfileDevicesSection.tsx:324](../../src/client/app/pages/ProfileDevicesSection.tsx#L324) |
 | SkillDetailDrawer | 由宿主传入 | 触发式/条件挂载 | [src/client/app/pages/SkillsHubPage.tsx:249](../../src/client/app/pages/SkillsHubPage.tsx#L249) |
 | Drawer | {plugin ? `${plugin.name} · 技能详情` : '技能详情'} | {Boolean(plugin)} | [src/client/app/pages/SkillsHubPage.tsx:471](../../src/client/app/pages/SkillsHubPage.tsx#L471) |
 | HubItemDrawer | 由宿主传入 | 触发式/条件挂载 | [src/client/app/pages/SkillsHubPage.tsx:733](../../src/client/app/pages/SkillsHubPage.tsx#L733) |
 | Drawer | {item ? `${item.assetName \|\| item.name} · 远程技能` : '远程技能'} | {Boolean(item)} | [src/client/app/pages/SkillsHubPage.tsx:783](../../src/client/app/pages/SkillsHubPage.tsx#L783) |
-| Modal | "作为事项跟进" | {Boolean(review)} | [src/client/app/pages/WorkComponentHost.tsx:249](../../src/client/app/pages/WorkComponentHost.tsx#L249) |
 | ConfirmActionButton | {`停用 ${plugin.name}？`} | 触发式/条件挂载 | [src/client/app/pages/collaborationKnowledgeWorkspaces.tsx:182](../../src/client/app/pages/collaborationKnowledgeWorkspaces.tsx#L182) |
 | PluginCombinationModal | 由宿主传入 | {combinationOpen} | [src/client/app/pages/collaborationKnowledgeWorkspaces.tsx:445](../../src/client/app/pages/collaborationKnowledgeWorkspaces.tsx#L445) |
 | Drawer | {<span id={ABILITY_DRAWER_TITLE_ID}>能力详情</span>} | {Boolean(detail)} | [src/client/app/pages/collaborationKnowledgeWorkspaces.tsx:453](../../src/client/app/pages/collaborationKnowledgeWorkspaces.tsx#L453) |
 | PluginDetailDrawer | 由宿主传入 | 触发式/条件挂载 | [src/client/app/pages/collaborationKnowledgeWorkspaces.tsx:586](../../src/client/app/pages/collaborationKnowledgeWorkspaces.tsx#L586) |
-| modal       .confirm | '解除事项关联？' | 触发式/条件挂载 | [src/client/app/pages/collaborationMatterWorkspace.tsx:338](../../src/client/app/pages/collaborationMatterWorkspace.tsx#L338) |
-| Modal | "新建事项" | {createOpen} | [src/client/app/pages/collaborationMatterWorkspace.tsx:945](../../src/client/app/pages/collaborationMatterWorkspace.tsx#L945) |
-| Modal | "绑定已有事项" | {bindOpen} | [src/client/app/pages/collaborationMatterWorkspace.tsx:1046](../../src/client/app/pages/collaborationMatterWorkspace.tsx#L1046) |
-| Modal | "使用事项" | {Boolean(runContextMatter)} | [src/client/app/pages/collaborationMatterWorkspace.tsx:1085](../../src/client/app/pages/collaborationMatterWorkspace.tsx#L1085) |
-| Drawer | {DRAWER_TITLE} | {open} | [src/client/app/pages/collaborationMemberDetailDrawer.tsx:78](../../src/client/app/pages/collaborationMemberDetailDrawer.tsx#L78) |
-| Drawer | {DRAWER_TITLE} | {open} | [src/client/app/pages/collaborationMemberDetailDrawer.tsx:102](../../src/client/app/pages/collaborationMemberDetailDrawer.tsx#L102) |
-| CollaborationMemberDetailDrawer | 由宿主传入 | {detailOpen} | [src/client/app/pages/collaborationMemberWorkspace.tsx:362](../../src/client/app/pages/collaborationMemberWorkspace.tsx#L362) |
+| Drawer | {DRAWER_TITLE} | {open} | [src/client/app/pages/collaborationMemberDetailDrawer.tsx:79](../../src/client/app/pages/collaborationMemberDetailDrawer.tsx#L79) |
+| Drawer | {DRAWER_TITLE} | {open} | [src/client/app/pages/collaborationMemberDetailDrawer.tsx:103](../../src/client/app/pages/collaborationMemberDetailDrawer.tsx#L103) |
+| CollaborationMemberDetailDrawer | 由宿主传入 | {detailOpen} | [src/client/app/pages/collaborationMemberWorkspace.tsx:364](../../src/client/app/pages/collaborationMemberWorkspace.tsx#L364) |
 | Popover | 由宿主传入 | {searchOpen} | [src/client/app/pages/collaborationWorkspaceHeader.tsx:139](../../src/client/app/pages/collaborationWorkspaceHeader.tsx#L139) |
 | Modal | {preview?.title} | {Boolean(preview)} | [src/client/app/pages/dev/ArtifactDesignFixture.tsx:193](../../src/client/app/pages/dev/ArtifactDesignFixture.tsx#L193) |
 | Popconfirm | "删除文档" | 触发式/条件挂载 | [src/client/app/pages/knowledge/KnowledgeBaseDetail.tsx:201](../../src/client/app/pages/knowledge/KnowledgeBaseDetail.tsx#L201) |
@@ -317,6 +305,7 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | modal.confirm | '删除知识库' | 触发式/条件挂载 | [src/client/app/pages/knowledge/KnowledgeHubPage.tsx:80](../../src/client/app/pages/knowledge/KnowledgeHubPage.tsx#L80) |
 | KnowledgeBaseFormModal | 由宿主传入 | {createOpen} | [src/client/app/pages/knowledge/KnowledgeHubPage.tsx:209](../../src/client/app/pages/knowledge/KnowledgeHubPage.tsx#L209) |
 | Modal | "选择知识库" | {open} | [src/client/app/pages/knowledge/KnowledgeSourcePicker.tsx:76](../../src/client/app/pages/knowledge/KnowledgeSourcePicker.tsx#L76) |
+| Modal | "测试结果" | {Boolean(selected)} | [src/client/app/session/BenchmarkEvaluation.tsx:180](../../src/client/app/session/BenchmarkEvaluation.tsx#L180) |
 | ConfirmActionButton | "重新加载服务端记录？" | 触发式/条件挂载 | [src/client/app/session/DocumentCollaborationSync.tsx:252](../../src/client/app/session/DocumentCollaborationSync.tsx#L252) |
 | Modal | {editing ? '编辑收藏' : '收藏详情'} | {!!selected} | [src/client/app/session/HighlightsList.tsx:421](../../src/client/app/session/HighlightsList.tsx#L421) |
 | ConfirmActionButton | "删除" | 触发式/条件挂载 | [src/client/app/session/InputQueue.tsx:104](../../src/client/app/session/InputQueue.tsx#L104) |
@@ -326,7 +315,7 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | Modal | "新建项目" | {open} | [src/client/app/session/ProjectControls.tsx:109](../../src/client/app/session/ProjectControls.tsx#L109) |
 | Popover | 由宿主传入 | {open && !disabled} | [src/client/app/session/ProjectControls.tsx:203](../../src/client/app/session/ProjectControls.tsx#L203) |
 | CreateProjectDialog | 由宿主传入 | {creating} | [src/client/app/session/ProjectControls.tsx:301](../../src/client/app/session/ProjectControls.tsx#L301) |
-| CreateProjectDialog | 由宿主传入 | {creating} | [src/client/app/session/ProjectNavigation.tsx:398](../../src/client/app/session/ProjectNavigation.tsx#L398) |
+| CreateProjectDialog | 由宿主传入 | {creating} | [src/client/app/session/ProjectNavigation.tsx:404](../../src/client/app/session/ProjectNavigation.tsx#L404) |
 | ConfirmActionButton | 由宿主传入 | 触发式/条件挂载 | [src/client/app/session/ProjectViews.tsx:197](../../src/client/app/session/ProjectViews.tsx#L197) |
 | Modal | "添加项目资料" | {picking} | [src/client/app/session/ProjectViews.tsx:209](../../src/client/app/session/ProjectViews.tsx#L209) |
 | ConfirmActionButton | {`归档“${project.name}”？`} | 触发式/条件挂载 | [src/client/app/session/ProjectViews.tsx:392](../../src/client/app/session/ProjectViews.tsx#L392) |
@@ -334,37 +323,39 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | SessionProjectDialog | 由宿主传入 | 触发式/条件挂载 | [src/client/app/session/ProjectViews.tsx:1023](../../src/client/app/session/ProjectViews.tsx#L1023) |
 | Modal | "提交反馈" | {!!rating} | [src/client/app/session/ReplyFeedback.tsx:117](../../src/client/app/session/ReplyFeedback.tsx#L117) |
 | FilePreviewDialog | 由宿主传入 | 触发式/条件挂载 | [src/client/app/session/SessionAttachment.tsx:77](../../src/client/app/session/SessionAttachment.tsx#L77) |
-| Modal | "目标项目已有草稿" | {!!projectConflict} | [src/client/app/session/SessionComposerAdapter.tsx:1037](../../src/client/app/session/SessionComposerAdapter.tsx#L1037) |
+| Modal | "目标项目已有草稿" | {!!projectConflict} | [src/client/app/session/SessionComposerAdapter.tsx:1048](../../src/client/app/session/SessionComposerAdapter.tsx#L1048) |
 | lifecycleModal.confirm | '归档当前会话？' | 触发式/条件挂载 | [src/client/app/session/SessionPage.tsx:1064](../../src/client/app/session/SessionPage.tsx#L1064) |
 | SessionProjectDialog | 由宿主传入 | 触发式/条件挂载 | [src/client/app/session/SessionPage.tsx:1232](../../src/client/app/session/SessionPage.tsx#L1232) |
 | Modal | "回到此检查点？" | {!!recoveryRequest} | [src/client/app/session/SessionPage.tsx:1370](../../src/client/app/session/SessionPage.tsx#L1370) |
 | Modal | "重命名会话" | {editingTitle} | [src/client/app/session/SessionPage.tsx:1413](../../src/client/app/session/SessionPage.tsx#L1413) |
 | Modal | "保存会话摘要" | {summaryRange !== null} | [src/client/app/session/SessionPage.tsx:1449](../../src/client/app/session/SessionPage.tsx#L1449) |
-| RenameSessionDialog | 由宿主传入 | 触发式/条件挂载 | [src/client/app/session/SessionProjectMenu.tsx:109](../../src/client/app/session/SessionProjectMenu.tsx#L109) |
-| SessionProjectDialog | 由宿主传入 | 触发式/条件挂载 | [src/client/app/session/SessionProjectMenu.tsx:111](../../src/client/app/session/SessionProjectMenu.tsx#L111) |
-| Modal | {remove ? '移出项目' : session.projectId ? '移动到其他项目' : '添加到项目'} | {!creating} | [src/client/app/session/SessionProjectMenu.tsx:171](../../src/client/app/session/SessionProjectMenu.tsx#L171) |
-| CreateProjectDialog | 由宿主传入 | {creating} | [src/client/app/session/SessionProjectMenu.tsx:261](../../src/client/app/session/SessionProjectMenu.tsx#L261) |
-| Modal | "重命名会话" | true | [src/client/app/session/SessionProjectMenu.tsx:306](../../src/client/app/session/SessionProjectMenu.tsx#L306) |
+| RenameSessionDialog | 由宿主传入 | 触发式/条件挂载 | [src/client/app/session/SessionProjectMenu.tsx:111](../../src/client/app/session/SessionProjectMenu.tsx#L111) |
+| SessionProjectDialog | 由宿主传入 | 触发式/条件挂载 | [src/client/app/session/SessionProjectMenu.tsx:113](../../src/client/app/session/SessionProjectMenu.tsx#L113) |
+| Modal | {remove ? '移出项目' : session.projectId ? '移动到其他项目' : '添加到项目'} | {!creating} | [src/client/app/session/SessionProjectMenu.tsx:173](../../src/client/app/session/SessionProjectMenu.tsx#L173) |
+| CreateProjectDialog | 由宿主传入 | {creating} | [src/client/app/session/SessionProjectMenu.tsx:263](../../src/client/app/session/SessionProjectMenu.tsx#L263) |
+| Modal | "重命名会话" | true | [src/client/app/session/SessionProjectMenu.tsx:308](../../src/client/app/session/SessionProjectMenu.tsx#L308) |
 | Modal | {file.name} | {open} | [src/client/app/session/zcode/ToolFileLink.tsx:55](../../src/client/app/session/zcode/ToolFileLink.tsx#L55) |
 | Popover | 由宿主传入 | {openDropdown === 'account'} | [src/client/app/shells/AppLayout.tsx:492](../../src/client/app/shells/AppLayout.tsx#L492) |
 | Popover | 由宿主传入 | {openDropdown === 'account'} | [src/client/app/shells/AppLayout.tsx:582](../../src/client/app/shells/AppLayout.tsx#L582) |
 | Drawer | "平台菜单" | {sandboxMenuOpen} | [src/client/app/shells/AppLayout.tsx:627](../../src/client/app/shells/AppLayout.tsx#L627) |
 | Modal | {appSiteConfig.header.signOut} | {logoutConfirmOpen} | [src/client/app/shells/AppLayout.tsx:721](../../src/client/app/shells/AppLayout.tsx#L721) |
 | Modal | 由宿主传入 | {open} | [src/client/app/shells/AppSearch.tsx:167](../../src/client/app/shells/AppSearch.tsx#L167) |
-| AgentFullAccessConfirmation | 由宿主传入 | 触发式/条件挂载 | [src/client/app/shells/CollaborationDefaultsSettings.tsx:484](../../src/client/app/shells/CollaborationDefaultsSettings.tsx#L484) |
-| ConfirmActionButton | "退出当前账号？" | 触发式/条件挂载 | [src/client/app/shells/CollaborationDefaultsSettings.tsx:629](../../src/client/app/shells/CollaborationDefaultsSettings.tsx#L629) |
+| AgentFullAccessConfirmation | 由宿主传入 | 触发式/条件挂载 | [src/client/app/shells/UserTaskDefaultsSettings.tsx:499](../../src/client/app/shells/UserTaskDefaultsSettings.tsx#L499) |
+| ConfirmActionButton | "退出当前账号？" | 触发式/条件挂载 | [src/client/app/shells/UserTaskDefaultsSettings.tsx:653](../../src/client/app/shells/UserTaskDefaultsSettings.tsx#L653) |
 | modal.confirm | `关闭${item.application.name}？` | 触发式/条件挂载 | [src/client/app/workspace/DesktopWorkspace.tsx:320](../../src/client/app/workspace/DesktopWorkspace.tsx#L320) |
 | Modal | "应用" | {switcherOpen} | [src/client/app/workspace/DesktopWorkspace.tsx:641](../../src/client/app/workspace/DesktopWorkspace.tsx#L641) |
 | Modal | {failed ? '无法渲染' : entry.name} | true | [src/client/app/workspace/FilePreviewDialog.tsx:21](../../src/client/app/workspace/FilePreviewDialog.tsx#L21) |
 | Modal | { dialog?.action === 'delete' ? '删除所选项目' : dialog?.action === 'rename' ? '重命名' : dialog?.action === 'create-file' ? '新建文件' : '新建文件夹' } | {Boolean(dialog)} | [src/client/app/workspace/FileSystemExplorer.tsx:488](../../src/client/app/workspace/FileSystemExplorer.tsx#L488) |
 | FilePreviewDialog | 由宿主传入 | 触发式/条件挂载 | [src/client/app/workspace/PersonalFilesBrowser.tsx:192](../../src/client/app/workspace/PersonalFilesBrowser.tsx#L192) |
-| modal.confirm | '放弃未保存的文件修改？' | 触发式/条件挂载 | [src/client/app/workspace/ProjectFileEditor.tsx:53](../../src/client/app/workspace/ProjectFileEditor.tsx#L53) |
+| modal.confirm | '放弃未保存的文件修改？' | 触发式/条件挂载 | [src/client/app/workspace/ProjectFileEditor.tsx:85](../../src/client/app/workspace/ProjectFileEditor.tsx#L85) |
+| modal.confirm | '放弃未保存的修改并重新读取文件？' | 触发式/条件挂载 | [src/client/app/workspace/ProjectFileEditor.tsx:218](../../src/client/app/workspace/ProjectFileEditor.tsx#L218) |
+| modal.confirm | '以当前草稿继续编辑？' | 触发式/条件挂载 | [src/client/app/workspace/ProjectFileEditor.tsx:287](../../src/client/app/workspace/ProjectFileEditor.tsx#L287) |
 | Modal | {t('brandingPage.unsavedLeave')} | {blocker.state === 'blocked'} | [src/client/admin/pages/center/BrandingPage.tsx:194](../../src/client/admin/pages/center/BrandingPage.tsx#L194) |
 | Popconfirm | {t('brandingPage.resetConfirmTitle')} | 触发式/条件挂载 | [src/client/admin/pages/center/BrandingPage.tsx:386](../../src/client/admin/pages/center/BrandingPage.tsx#L386) |
 | modal.confirm | t('loginHostDetailPage.unsavedTitle') | 触发式/条件挂载 | [src/client/admin/pages/center/LoginHostBasicDrawer.tsx:57](../../src/client/admin/pages/center/LoginHostBasicDrawer.tsx#L57) |
 | Drawer | {host ? `${host.displayName} · ${t('loginHostsPage.basicInfoTitle')}` : ''} | {open} | [src/client/admin/pages/center/LoginHostBasicDrawer.tsx:90](../../src/client/admin/pages/center/LoginHostBasicDrawer.tsx#L90) |
-| modal.confirm | t('loginHostDetailPage.unsavedTitle') | 触发式/条件挂载 | [src/client/admin/pages/center/LoginHostOAuthDrawer.tsx:106](../../src/client/admin/pages/center/LoginHostOAuthDrawer.tsx#L106) |
-| Drawer | {host ? `${host.displayName} · ${t('loginHostsPage.oauthTitle')}` : ''} | {open} | [src/client/admin/pages/center/LoginHostOAuthDrawer.tsx:117](../../src/client/admin/pages/center/LoginHostOAuthDrawer.tsx#L117) |
+| modal.confirm | t('loginHostDetailPage.unsavedTitle') | 触发式/条件挂载 | [src/client/admin/pages/center/LoginHostOAuthDrawer.tsx:107](../../src/client/admin/pages/center/LoginHostOAuthDrawer.tsx#L107) |
+| Drawer | {host ? `${host.displayName} · ${t('loginHostsPage.oauthTitle')}` : ''} | {open} | [src/client/admin/pages/center/LoginHostOAuthDrawer.tsx:118](../../src/client/admin/pages/center/LoginHostOAuthDrawer.tsx#L118) |
 | ModalForm | {t('loginHostsPage.createTitle')} | {createOpen} | [src/client/admin/pages/center/LoginHostsPage.tsx:169](../../src/client/admin/pages/center/LoginHostsPage.tsx#L169) |
 | LoginHostBasicDrawer | 由宿主传入 | 触发式/条件挂载 | [src/client/admin/pages/center/LoginHostsPage.tsx:201](../../src/client/admin/pages/center/LoginHostsPage.tsx#L201) |
 | LoginHostOAuthDrawer | 由宿主传入 | 触发式/条件挂载 | [src/client/admin/pages/center/LoginHostsPage.tsx:202](../../src/client/admin/pages/center/LoginHostsPage.tsx#L202) |
@@ -443,21 +434,21 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | ModalForm | {transferringMember ? `设置主部门：${transferringMember.displayName}` : '设置主部门'} | {Boolean(transferringMember)} | [src/client/admin/pages/tenant/TeamsPage.tsx:1165](../../src/client/admin/pages/tenant/TeamsPage.tsx#L1165) |
 | ModalForm | { editingQuotaMember ? `编辑成员额度：${editingQuotaMember.displayName}` : '编辑成员额度' } | {Boolean(editingQuotaMember)} | [src/client/admin/pages/tenant/TeamsPage.tsx:1269](../../src/client/admin/pages/tenant/TeamsPage.tsx#L1269) |
 | Popover | 由宿主传入 | 触发式/条件挂载 | [src/client/admin/pages/tenant/TeamsPage.tsx:1489](../../src/client/admin/pages/tenant/TeamsPage.tsx#L1489) |
-| CreateUserModal | 由宿主传入 | {createOpen} | [src/client/admin/pages/tenant/UserManagementPage.tsx:432](../../src/client/admin/pages/tenant/UserManagementPage.tsx#L432) |
-| UserDetailDrawer | 由宿主传入 | 触发式/条件挂载 | [src/client/admin/pages/tenant/UserManagementPage.tsx:439](../../src/client/admin/pages/tenant/UserManagementPage.tsx#L439) |
-| Modal | "创建用户" | {open} | [src/client/admin/pages/tenant/UserManagementPage.tsx:463](../../src/client/admin/pages/tenant/UserManagementPage.tsx#L463) |
-| Drawer | "用户详情" | {Boolean(user)} | [src/client/admin/pages/tenant/UserManagementPage.tsx:621](../../src/client/admin/pages/tenant/UserManagementPage.tsx#L621) |
+| InviteMemberModal | 由宿主传入 | {createOpen} | [src/client/admin/pages/tenant/UserManagementPage.tsx:404](../../src/client/admin/pages/tenant/UserManagementPage.tsx#L404) |
+| UserDetailDrawer | 由宿主传入 | 触发式/条件挂载 | [src/client/admin/pages/tenant/UserManagementPage.tsx:409](../../src/client/admin/pages/tenant/UserManagementPage.tsx#L409) |
+| Modal | "邀请成员" | {open} | [src/client/admin/pages/tenant/UserManagementPage.tsx:423](../../src/client/admin/pages/tenant/UserManagementPage.tsx#L423) |
+| Drawer | "用户详情" | {Boolean(user)} | [src/client/admin/pages/tenant/UserManagementPage.tsx:508](../../src/client/admin/pages/tenant/UserManagementPage.tsx#L508) |
 | Modal | "裁决不确定的外部效果" | {Boolean(executionId)} | [src/client/admin/pages/tenant/agents/AgentObservabilityPage.tsx:138](../../src/client/admin/pages/tenant/agents/AgentObservabilityPage.tsx#L138) |
 | UnknownEffectResolutionModal | 由宿主传入 | 触发式/条件挂载 | [src/client/admin/pages/tenant/agents/AgentObservabilityPage.tsx:437](../../src/client/admin/pages/tenant/agents/AgentObservabilityPage.tsx#L437) |
 | WorkflowCreateModal | 由宿主传入 | {searchParams.get('create') === 'workflow'} | [src/client/admin/pages/tenant/agents/WorkflowListPage.tsx:263](../../src/client/admin/pages/tenant/agents/WorkflowListPage.tsx#L263) |
 | Modal | "导入工作流" | {importOpen} | [src/client/admin/pages/tenant/agents/WorkflowListPage.tsx:274](../../src/client/admin/pages/tenant/agents/WorkflowListPage.tsx#L274) |
-| Popconfirm | "删除这个关联文件？" | 触发式/条件挂载 | [src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx:675](../../src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx#L675) |
-| Modal | {createModalTitle(createPhase)} | {Boolean(createPhase)} | [src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx:703](../../src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx#L703) |
-| Modal | "全屏编辑" | true | [src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx:870](../../src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx#L870) |
-| Modal | "新增变量" | {variableModalOpen} | [src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx:1104](../../src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx#L1104) |
+| Popconfirm | "删除这个关联文件？" | 触发式/条件挂载 | [src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx:676](../../src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx#L676) |
+| Modal | {createModalTitle(createPhase)} | {Boolean(createPhase)} | [src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx:704](../../src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx#L704) |
+| Modal | "全屏编辑" | true | [src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx:871](../../src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx#L871) |
+| Modal | "新增变量" | {variableModalOpen} | [src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx:1105](../../src/client/admin/pages/tenant/agents/components/OciConfigInjectionWorkspace.tsx#L1105) |
 | Drawer | "解析详情" | {detailOpen} | [src/client/admin/pages/tenant/agents/components/OciImageSelectionStep.tsx:516](../../src/client/admin/pages/tenant/agents/components/OciImageSelectionStep.tsx#L516) |
-| Modal | {fileEditor?.index === undefined ? '添加配置文件' : '编辑配置文件'} | {Boolean(fileEditor)} | [src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx:464](../../src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx#L464) |
-| ConfirmActionButton | 由宿主传入 | 触发式/条件挂载 | [src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx:476](../../src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx#L476) |
+| Modal | {fileEditor?.index === undefined ? '添加配置文件' : '编辑配置文件'} | {Boolean(fileEditor)} | [src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx:465](../../src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx#L465) |
+| ConfirmActionButton | 由宿主传入 | 触发式/条件挂载 | [src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx:477](../../src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx#L477) |
 | ConfirmActionButton | {`删除环境变量 ${index + 1}`} | 触发式/条件挂载 | [src/client/admin/pages/tenant/agents/components/OciRuntimeDefinitionEditor.tsx:913](../../src/client/admin/pages/tenant/agents/components/OciRuntimeDefinitionEditor.tsx#L913) |
 | ConfirmActionButton | {`删除安装参数 ${index + 1}`} | 触发式/条件挂载 | [src/client/admin/pages/tenant/agents/components/OciRuntimeDefinitionEditor.tsx:1025](../../src/client/admin/pages/tenant/agents/components/OciRuntimeDefinitionEditor.tsx#L1025) |
 | Drawer | "发布工作流" | {open} | [src/client/admin/pages/tenant/agents/components/ReleaseDrawer.tsx:128](../../src/client/admin/pages/tenant/agents/components/ReleaseDrawer.tsx#L128) |
@@ -479,7 +470,7 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | Popconfirm | "从团队模型池移除该模型？" | 触发式/条件挂载 | [src/client/admin/pages/tenant/teams/TeamModelsPanel.tsx:260](../../src/client/admin/pages/tenant/teams/TeamModelsPanel.tsx#L260) |
 | Modal | "从全局模型池挑选模型" | {pickerOpen} | [src/client/admin/pages/tenant/teams/TeamModelsPanel.tsx:284](../../src/client/admin/pages/tenant/teams/TeamModelsPanel.tsx#L284) |
 | Modal | {t('auth.logout')} | {logoutConfirmOpen} | [src/client/admin/shells/SidebarAccountMenu.tsx:179](../../src/client/admin/shells/SidebarAccountMenu.tsx#L179) |
-| Modal | {label} | {open} | [src/client/shared/agent/AgentMessageContent.tsx:769](../../src/client/shared/agent/AgentMessageContent.tsx#L769) |
+| Modal | {label} | {open} | [src/client/shared/agent/AgentMessageContent.tsx:726](../../src/client/shared/agent/AgentMessageContent.tsx#L726) |
 | Popover | 由宿主传入 | {open} | [src/client/shared/agent/OfficeAnnotationChrome.tsx:84](../../src/client/shared/agent/OfficeAnnotationChrome.tsx#L84) |
 | ConfirmActionButton | "删除批注" | 触发式/条件挂载 | [src/client/shared/agent/OfficeAnnotationChrome.tsx:133](../../src/client/shared/agent/OfficeAnnotationChrome.tsx#L133) |
 | Popover | 由宿主传入 | {open} | [src/client/shared/agent/OfficeChartComposer.tsx:103](../../src/client/shared/agent/OfficeChartComposer.tsx#L103) |
@@ -487,8 +478,8 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | Popover | "修改详情" | 触发式/条件挂载 | [src/client/shared/agent/OfficeDocumentEditor.tsx:206](../../src/client/shared/agent/OfficeDocumentEditor.tsx#L206) |
 | modal.confirm | '移除过期的 AI 建议？' | 触发式/条件挂载 | [src/client/shared/agent/OfficeDocumentEditor.tsx:808](../../src/client/shared/agent/OfficeDocumentEditor.tsx#L808) |
 | OfficeSlideShow | 由宿主传入 | 触发式/条件挂载 | [src/client/shared/agent/OfficeDocumentEditor.tsx:1155](../../src/client/shared/agent/OfficeDocumentEditor.tsx#L1155) |
-| modal.confirm | `删除第 ${position + 1} 页？` | 触发式/条件挂载 | [src/client/shared/agent/OfficeDocumentEditor.tsx:1554](../../src/client/shared/agent/OfficeDocumentEditor.tsx#L1554) |
-| Modal | {annotationEditor?.id ? '编辑修改批注' : '添加修改批注'} | {Boolean(annotationEditor)} | [src/client/shared/agent/OfficeDocumentEditor.tsx:1568](../../src/client/shared/agent/OfficeDocumentEditor.tsx#L1568) |
+| modal.confirm | `删除第 ${position + 1} 页？` | 触发式/条件挂载 | [src/client/shared/agent/OfficeDocumentEditor.tsx:1559](../../src/client/shared/agent/OfficeDocumentEditor.tsx#L1559) |
+| Modal | {annotationEditor?.id ? '编辑修改批注' : '添加修改批注'} | {Boolean(annotationEditor)} | [src/client/shared/agent/OfficeDocumentEditor.tsx:1573](../../src/client/shared/agent/OfficeDocumentEditor.tsx#L1573) |
 | Popover | 由宿主传入 | {open} | [src/client/shared/agent/OfficeInlineProposalReview.tsx:132](../../src/client/shared/agent/OfficeInlineProposalReview.tsx#L132) |
 | Modal | "模板与生成大纲" | true | [src/client/shared/agent/OfficeOutlineEditor.tsx:117](../../src/client/shared/agent/OfficeOutlineEditor.tsx#L117) |
 | ConfirmActionButton | {`移除大纲第 ${index + 1} 页`} | 触发式/条件挂载 | [src/client/shared/agent/OfficeOutlineEditor.tsx:172](../../src/client/shared/agent/OfficeOutlineEditor.tsx#L172) |
@@ -498,13 +489,14 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | ConfirmActionButton | "删除选中对象" | 触发式/条件挂载 | [src/client/shared/agent/OfficePptEditor.tsx:712](../../src/client/shared/agent/OfficePptEditor.tsx#L712) |
 | Popover | 由宿主传入 | {annotationPanel?.elementId === item.elementId} | [src/client/shared/agent/OfficePptEditor.tsx:1031](../../src/client/shared/agent/OfficePptEditor.tsx#L1031) |
 | ConfirmActionButton | "删除批注" | 触发式/条件挂载 | [src/client/shared/agent/OfficePptEditor.tsx:1110](../../src/client/shared/agent/OfficePptEditor.tsx#L1110) |
-| Popover | "修改详情" | 触发式/条件挂载 | [src/client/shared/agent/OfficePreview.tsx:1122](../../src/client/shared/agent/OfficePreview.tsx#L1122) |
+| Popover | "修改详情" | 触发式/条件挂载 | [src/client/shared/agent/OfficePreview.tsx:1126](../../src/client/shared/agent/OfficePreview.tsx#L1126) |
 | Popover | 由宿主传入 | 触发式/条件挂载 | [src/client/shared/agent/OfficeStylePickers.tsx:173](../../src/client/shared/agent/OfficeStylePickers.tsx#L173) |
 | Popover | 由宿主传入 | 触发式/条件挂载 | [src/client/shared/agent/OfficeStylePickers.tsx:540](../../src/client/shared/agent/OfficeStylePickers.tsx#L540) |
 | Popover | 由宿主传入 | 触发式/条件挂载 | [src/client/shared/agent/OfficeStylePickers.tsx:795](../../src/client/shared/agent/OfficeStylePickers.tsx#L795) |
-| modal.confirm | '放弃未保存的本地修改并载入最新版？' | 触发式/条件挂载 | [src/client/shared/agent/useOfficeSession.ts:617](../../src/client/shared/agent/useOfficeSession.ts#L617) |
-| modal.confirm | '文档有未保存或尚未确认的修改，仍然关闭？' | 触发式/条件挂载 | [src/client/shared/agent/useOfficeSession.ts:722](../../src/client/shared/agent/useOfficeSession.ts#L722) |
+| modal.confirm | '放弃未保存的本地修改并载入最新版？' | 触发式/条件挂载 | [src/client/shared/agent/useOfficeSession.ts:760](../../src/client/shared/agent/useOfficeSession.ts#L760) |
+| modal.confirm | '文档有未保存或尚未确认的修改，仍然关闭？' | 触发式/条件挂载 | [src/client/shared/agent/useOfficeSession.ts:872](../../src/client/shared/agent/useOfficeSession.ts#L872) |
 | Modal | {existing ? '验证账号密码' : '设置账号密码'} | {open} | [src/client/shared/auth/AccountCredentialSetup.tsx:59](../../src/client/shared/auth/AccountCredentialSetup.tsx#L59) |
+| Modal | {setup ? '设置登录密码' : '解绑飞书'} | {operation !== null} | [src/client/shared/auth/AccountLoginMethods.tsx:93](../../src/client/shared/auth/AccountLoginMethods.tsx#L93) |
 | modal.warning | t('auth.sessionExpired') | 触发式/条件挂载 | [src/client/shared/auth/AuthChallenge.tsx:71](../../src/client/shared/auth/AuthChallenge.tsx#L71) |
 | LoginDialog | 由宿主传入 | {loginOpen} | [src/client/shared/auth/AuthChallenge.tsx:123](../../src/client/shared/auth/AuthChallenge.tsx#L123) |
 | Modal | "登录" | {open} | [src/client/shared/auth/LoginDialog.tsx:15](../../src/client/shared/auth/LoginDialog.tsx#L15) |
@@ -568,18 +560,19 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | Modal | "统一的应用体验" | {open} | [src/client/shared/systemAppearance/SystemAppearancePreview.tsx:36](../../src/client/shared/systemAppearance/SystemAppearancePreview.tsx#L36) |
 | Drawer | {title} | true | [src/client/components/advanced/AdaptiveFormPanel.tsx:23](../../src/client/components/advanced/AdaptiveFormPanel.tsx#L23) |
 | Modal | "启用完全访问权限" | true | [src/client/components/advanced/AgentFullAccessConfirmation.tsx:17](../../src/client/components/advanced/AgentFullAccessConfirmation.tsx#L17) |
-| Popover | 由宿主传入 | {openDraftActionId === item.id} | [src/client/components/advanced/AgentInputComposer.tsx:1541](../../src/client/components/advanced/AgentInputComposer.tsx#L1541) |
-| Popover | 由宿主传入 | {permissionOpen} | [src/client/components/advanced/AgentInputComposer.tsx:2170](../../src/client/components/advanced/AgentInputComposer.tsx#L2170) |
-| Popover | 由宿主传入 | {Boolean(pluginCapability) && pluginMenuOpen} | [src/client/components/advanced/AgentInputComposer.tsx:2293](../../src/client/components/advanced/AgentInputComposer.tsx#L2293) |
-| Popover | 由宿主传入 | {modelMenuOpen} | [src/client/components/advanced/AgentInputComposer.tsx:2337](../../src/client/components/advanced/AgentInputComposer.tsx#L2337) |
-| AgentFullAccessConfirmation | 由宿主传入 | 触发式/条件挂载 | [src/client/components/advanced/AgentInputComposer.tsx:2900](../../src/client/components/advanced/AgentInputComposer.tsx#L2900) |
-| Modal | "语音输入不可用" | {voiceHelpOpen} | [src/client/components/advanced/AgentInputComposer.tsx:2905](../../src/client/components/advanced/AgentInputComposer.tsx#L2905) |
-| Modal | "语音输入失败" | {voiceErrorOpen} | [src/client/components/advanced/AgentInputComposer.tsx:2932](../../src/client/components/advanced/AgentInputComposer.tsx#L2932) |
-| Modal | {previewing?.name} | {Boolean(previewImage)} | [src/client/components/advanced/AgentInputComposer.tsx:3540](../../src/client/components/advanced/AgentInputComposer.tsx#L3540) |
+| Popover | 由宿主传入 | {openDraftActionId === item.id} | [src/client/components/advanced/AgentInputComposer.tsx:1547](../../src/client/components/advanced/AgentInputComposer.tsx#L1547) |
+| ConfirmActionButton | "从候选队列删除" | 触发式/条件挂载 | [src/client/components/advanced/AgentInputComposer.tsx:1601](../../src/client/components/advanced/AgentInputComposer.tsx#L1601) |
+| Popover | 由宿主传入 | {permissionOpen} | [src/client/components/advanced/AgentInputComposer.tsx:2176](../../src/client/components/advanced/AgentInputComposer.tsx#L2176) |
+| Popover | 由宿主传入 | {Boolean(pluginCapability) && pluginMenuOpen} | [src/client/components/advanced/AgentInputComposer.tsx:2299](../../src/client/components/advanced/AgentInputComposer.tsx#L2299) |
+| Popover | 由宿主传入 | {modelMenuOpen} | [src/client/components/advanced/AgentInputComposer.tsx:2343](../../src/client/components/advanced/AgentInputComposer.tsx#L2343) |
+| AgentFullAccessConfirmation | 由宿主传入 | 触发式/条件挂载 | [src/client/components/advanced/AgentInputComposer.tsx:2906](../../src/client/components/advanced/AgentInputComposer.tsx#L2906) |
+| Modal | "语音输入不可用" | {voiceHelpOpen} | [src/client/components/advanced/AgentInputComposer.tsx:2911](../../src/client/components/advanced/AgentInputComposer.tsx#L2911) |
+| Modal | "语音输入失败" | {voiceErrorOpen} | [src/client/components/advanced/AgentInputComposer.tsx:2938](../../src/client/components/advanced/AgentInputComposer.tsx#L2938) |
+| Modal | {previewing?.name} | {Boolean(previewImage)} | [src/client/components/advanced/AgentInputComposer.tsx:3546](../../src/client/components/advanced/AgentInputComposer.tsx#L3546) |
 | ConfirmActionButton | {locked ? `锁定：${lockedReason}` : '删除条目'} | 触发式/条件挂载 | [src/client/components/advanced/KeyValueEditor.tsx:405](../../src/client/components/advanced/KeyValueEditor.tsx#L405) |
 | Modal | "从 .properties / .env 粘贴" | {pasteOpen} | [src/client/components/advanced/KeyValueEditor.tsx:474](../../src/client/components/advanced/KeyValueEditor.tsx#L474) |
-| ConfirmActionButton | {`删除价格分段 ${index + 1}`} | 触发式/条件挂载 | [src/client/components/advanced/ModelCatalogForm.tsx:513](../../src/client/components/advanced/ModelCatalogForm.tsx#L513) |
-| Drawer | "导入开源技能" | {open} | [src/client/components/advanced/OpenSkillImportDrawer.tsx:170](../../src/client/components/advanced/OpenSkillImportDrawer.tsx#L170) |
+| ConfirmActionButton | {`删除价格分段 ${index + 1}`} | 触发式/条件挂载 | [src/client/components/advanced/ModelCatalogForm.tsx:521](../../src/client/components/advanced/ModelCatalogForm.tsx#L521) |
+| Drawer | "导入开源技能" | {open} | [src/client/components/advanced/OpenSkillImportDrawer.tsx:171](../../src/client/components/advanced/OpenSkillImportDrawer.tsx#L171) |
 | ProModalForm | 由宿主传入 | 触发式/条件挂载 | [src/client/components/advanced/OverlayForms.tsx:34](../../src/client/components/advanced/OverlayForms.tsx#L34) |
 | ProDrawerForm | 由宿主传入 | 触发式/条件挂载 | [src/client/components/advanced/OverlayForms.tsx:80](../../src/client/components/advanced/OverlayForms.tsx#L80) |
 | Modal | "会话插件组合" | {open} | [src/client/components/advanced/SessionPluginComposer.tsx:116](../../src/client/components/advanced/SessionPluginComposer.tsx#L116) |
@@ -604,13 +597,13 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | 组件 | 位置 |
 | --- | --- |
 | Tabs | [src/client/app/pages/AgentWorkspacePage.tsx:157](../../src/client/app/pages/AgentWorkspacePage.tsx#L157) |
-| Tabs | [src/client/app/pages/MarketSkillDetailPage.tsx:113](../../src/client/app/pages/MarketSkillDetailPage.tsx#L113) |
+| Tabs | [src/client/app/pages/MarketSkillDetailPage.tsx:114](../../src/client/app/pages/MarketSkillDetailPage.tsx#L114) |
 | Segmented | [src/client/app/pages/SkillsHubPage.tsx:266](../../src/client/app/pages/SkillsHubPage.tsx#L266) |
 | Segmented | [src/client/app/pages/SkillsHubPage.tsx:364](../../src/client/app/pages/SkillsHubPage.tsx#L364) |
 | Tabs | [src/client/app/pages/collaborationKnowledgeWorkspaces.tsx:480](../../src/client/app/pages/collaborationKnowledgeWorkspaces.tsx#L480) |
 | Tabs | [src/client/app/pages/collaborationMemberDetailDrawer.tsx:159](../../src/client/app/pages/collaborationMemberDetailDrawer.tsx#L159) |
 | Tabs | [src/client/app/pages/knowledge/KnowledgeBaseDetail.tsx:634](../../src/client/app/pages/knowledge/KnowledgeBaseDetail.tsx#L634) |
-| SettingsTabs | [src/client/admin/pages/center/LoginHostOAuthDrawer.tsx:137](../../src/client/admin/pages/center/LoginHostOAuthDrawer.tsx#L137) |
+| SettingsTabs | [src/client/admin/pages/center/LoginHostOAuthDrawer.tsx:138](../../src/client/admin/pages/center/LoginHostOAuthDrawer.tsx#L138) |
 | Tabs | [src/client/admin/pages/ops/instances/InstanceDetailPanel.tsx:158](../../src/client/admin/pages/ops/instances/InstanceDetailPanel.tsx#L158) |
 | Segmented | [src/client/admin/pages/ops/instances/InstanceListPanel.tsx:61](../../src/client/admin/pages/ops/instances/InstanceListPanel.tsx#L61) |
 | Segmented | [src/client/admin/pages/ops/instances/InstanceMonitorCharts.tsx:176](../../src/client/admin/pages/ops/instances/InstanceMonitorCharts.tsx#L176) |
@@ -630,7 +623,7 @@ pending 仅记录注册表值，不代表源码是否存在，也不代表 API �
 | Segmented | [src/client/admin/pages/tenant/TeamsPage.tsx:851](../../src/client/admin/pages/tenant/TeamsPage.tsx#L851) |
 | Tabs | [src/client/admin/pages/tenant/WebSearchPolicyPage.tsx:161](../../src/client/admin/pages/tenant/WebSearchPolicyPage.tsx#L161) |
 | Segmented | [src/client/admin/pages/tenant/agents/WorkflowListPage.tsx:322](../../src/client/admin/pages/tenant/agents/WorkflowListPage.tsx#L322) |
-| Segmented | [src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx:413](../../src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx#L413) |
+| Segmented | [src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx:414](../../src/client/admin/pages/tenant/agents/components/OciInjectionContractWorkspace.tsx#L414) |
 | Segmented | [src/client/admin/pages/tenant/agents/components/SandboxManifestPreviewDrawer.tsx:82](../../src/client/admin/pages/tenant/agents/components/SandboxManifestPreviewDrawer.tsx#L82) |
 | Tabs | [src/client/admin/pages/tenant/teams/OrgSyncDrawer.tsx:260](../../src/client/admin/pages/tenant/teams/OrgSyncDrawer.tsx#L260) |
 | Segmented | [src/client/admin/pages/tenant/teams/TeamModelsPanel.tsx:334](../../src/client/admin/pages/tenant/teams/TeamModelsPanel.tsx#L334) |

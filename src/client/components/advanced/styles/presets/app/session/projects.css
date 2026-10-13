@@ -15,10 +15,6 @@
   min-width: 0;
   width: 100%;
 }
-.sess-project-tree-name:focus-visible {
-  outline: 2px solid var(--sess-accent, #7655ec);
-  outline-offset: 2px;
-}
 @media (max-width: 720px) {
   .sess-project-tree-row,
   .sess-project-tree-name {

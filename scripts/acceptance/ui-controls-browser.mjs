@@ -92,12 +92,44 @@ function DraftQueueReview() {
  const [open,setOpen]=useState(false),[value,setValue]=useState('');
  return <><Button onClick={()=>setOpen(true)}>候选消息队列验收</Button><Modal open={open} title="候选消息队列" onCancel={()=>setOpen(false)} footer={null} overlaySize="standard"><AgentInputComposer value={value} onValueChange={setValue} onSubmit={()=>{}} execution={{busy:true,append:{onSteer:async()=>{},onQueue:async()=>{}}}} features={{voice:false,model:false,permission:false,agents:false,files:false,runtimeModes:false,extensions:false}} /></Modal></>;
 }
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+const sidebarReviewQuery = new QueryClient({defaultOptions:{queries:{retry:false}}});
+import { MemoryRouter } from 'react-router-dom';
+import { AuthProvider } from './shared/auth/AuthContext';
+import { LoginDialog } from './shared/auth/LoginDialog';
+import { SidebarLink, SidebarIconButton, SidebarSectionButton, SidebarRow } from '@keeco/components/advanced/SidebarNavigation';
+import { MoreHorizontal, Folder, Plus, ChevronDown, Search, PanelLeft, GripVertical, SquarePen } from 'lucide-react';
+import './app/session/session.css';
+import './app/session/projects.css';
+import './shared/auth/LoginPage.css';
+import { setupI18n } from './shared/i18n';
+setupI18n('zh-CN');
+function SidebarLoginReview({dark}) {
+ const [loginOpen,setLoginOpen]=useState(false),[selected,setSelected]=useState('first');
+ return <MemoryRouter><QueryClientProvider client={sidebarReviewQuery}><AuthProvider><Button onClick={()=>setLoginOpen(true)}>登录窗口验收</Button><LoginDialog open={loginOpen} onClose={()=>setLoginOpen(false)} appearance={dark?'dark':'light'}/>
+ <div className="sess-root" style={{height:410,maxWidth:650}}><nav className="sess-history" aria-label="侧栏恢复预览" style={{width:280,flexBasis:280}}>
+ <div className="sess-history-tools"><SidebarLink kind="shortcut" className="sess-new-session" to="#"><Plus size={15}/>新会话</SidebarLink><SidebarIconButton aria-label="搜索会话"><Search size={16}/></SidebarIconButton><SidebarIconButton aria-label="收起侧栏"><PanelLeft size={16}/></SidebarIconButton></div>
+ <div className="sess-project-heading"><h2><SidebarSectionButton>项目 <ChevronDown size={13}/></SidebarSectionButton></h2><SidebarIconButton aria-label="新建项目"><Plus size={16}/></SidebarIconButton></div>
+ <div className="sess-project-tree-row" data-selected="true"><SidebarIconButton aria-label="收起项目"><ChevronDown size={13}/></SidebarIconButton><SidebarLink kind="project" className="sess-project-tree-name" to="#"><Folder size={15}/><span>智能体创建</span></SidebarLink><div className="sess-project-hover-actions"><SidebarIconButton aria-label="排序"><GripVertical size={14}/></SidebarIconButton><SidebarLink kind="icon" to="#" aria-label="项目新会话"><SquarePen size={14}/></SidebarLink><SidebarIconButton aria-label="项目更多"><MoreHorizontal size={15}/></SidebarIconButton></div></div>
+ <div className="sess-project-children">{['Agent行业发展报告','Agent行业追踪助手','很长的会话名称应该保留省略并留出更多操作空间'].map((title,index)=><SidebarRow key={title} className="sess-history-row"><SidebarLink className="sess-history-entry" to="#" aria-current={selected===String(index)?'page':undefined} onClick={()=>setSelected(String(index))}><span>{title}</span></SidebarLink><SidebarIconButton reveal aria-label={title+'的更多操作'}><MoreHorizontal size={15}/></SidebarIconButton></SidebarRow>)}</div>
+ <div className="sess-project-heading"><h2><SidebarSectionButton>未归入项目 <ChevronDown size={13}/></SidebarSectionButton></h2></div><section className="sess-history-group"><h2>近 7 天</h2><SidebarRow><SidebarLink to="#"><span>未命名会话</span></SidebarLink><SidebarIconButton reveal aria-label="未命名会话的更多操作"><MoreHorizontal size={15}/></SidebarIconButton></SidebarRow></section>
+ </nav></div></AuthProvider></QueryClientProvider></MemoryRouter>;
+}
+
+import SessionTimeline from './app/session/SessionTimeline';
+import {initialSessionViewState, sessionViewReducer} from './app/session/sessionReducer';
+function MessageActionsReview() {
+ const [open,setOpen]=useState(false), [marks,setMarks]=useState(0), [branches,setBranches]=useState(0);
+ const items=[{itemId:'review-question',sessionId:'review-session',kind:'user_message',parentItemId:null,revision:1,throughCursor:'review-cursor',audience:'members',payload:{text:'检查消息操作图标',inputSeq:1}},{itemId:'review-answer',sessionId:'review-session',kind:'agent_message',parentItemId:null,revision:1,throughCursor:'review-cursor',audience:'members',payload:{text:'复制、收藏、评价和分支应完整可见，保持原有紧凑布局。',answeringInputSeq:1,runId:'review-run'}}];
+ const state=sessionViewReducer(initialSessionViewState,{type:'detailLoaded',detail:{session:{id:'review-session',title:'消息操作检查',lifecycle:'open',revision:1,controlRevision:0,policyRevision:1,stopEpoch:0,mainRunId:null,createdAt:'2026-10-13T00:00:00Z',updatedAt:'2026-10-13T00:00:00Z'},role:'owner',liveRun:null,inputs:[],eventHead:2},items});
+ return <><Button onClick={()=>setOpen(true)}>消息操作检查</Button><Modal title="消息操作检查" open={open} onCancel={()=>setOpen(false)} footer={<output>收藏 {marks}，分支 {branches}</output>} overlaySize="wide"><div className="sess-root" style={{height:420}}><SessionTimeline state={state} draft={false} onSurfaceApplied={()=>{}} onMarkHighlight={()=>setMarks(n=>n+1)} onBranch={()=>setBranches(n=>n+1)} onRestore={()=>{}}/></div></Modal></>;
+}
 function Review() {
  const [dark,setDark]=useState(false), [query,setQuery]=useState(''), [count,setCount]=useState(0), [sort,setSort]=useState('default');
  useEffect(() => applyThemeToDocument(createComponentThemeStyle(themePackagePalette('default', dark ? 'dark' : 'light'), dark ? 'dark' : 'light'), dark ? 'dark' : 'light'), [dark]);
  return <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token:{ colorPrimary:'#7c3aed',controlHeight:38,borderRadius:8 } }} button={{color:'default',variant:'text'}}>
  <App><main className={'self-theme '+(dark?'theme-dark':'')} style={{padding:20,minHeight:'100vh',color:dark?'#eee':'#222',background:dark?'#111827':'#fff'}}>
- <h1>KeeCo 共享组件 · basic / advanced</h1><OverlayReview/><PluginCompositionReview/><VisualizationReview/><InteractionReview/><DraftQueueReview/><Button onClick={()=>setDark(!dark)}>切换主题</Button>
+ <h1>KeeCo 共享组件 · basic / advanced</h1><SidebarLoginReview dark={dark}/><MessageActionsReview/><OverlayReview/><PluginCompositionReview/><VisualizationReview/><InteractionReview/><DraftQueueReview/><Button onClick={()=>setDark(!dark)}>切换主题</Button>
  <div style={{display:'grid',gap:16,maxWidth:650}}>
  <Input aria-label="普通输入" placeholder="输入内容"/><Input.Password aria-label="密码" placeholder="密码"/>
  <Input.TextArea aria-label="文本域" placeholder="多行输入" rows={3}/>

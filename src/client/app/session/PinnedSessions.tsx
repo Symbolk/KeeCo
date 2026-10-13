@@ -1,6 +1,6 @@
+import { SidebarLink } from '@keeco/components/advanced/SidebarNavigation';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { Pin } from 'lucide-react';
 import { getSessionDetail } from './sessionApi';
 import { useSessionPins } from './sessionOrganization';
@@ -84,7 +84,7 @@ export function PinnedSessions({
           return null;
         return (
           <SessionProjectMenu key={id} session={session}>
-            <Link
+            <SidebarLink
               draggable={false}
               className="sess-history-entry"
               to={`/session/${encodeURIComponent(id)}`}
@@ -94,7 +94,7 @@ export function PinnedSessions({
               <Pin size={14} />
               <span>{session.title || '未命名会话'}</span>
               {session.lifecycle === 'archived' ? <small>归档</small> : null}
-            </Link>
+            </SidebarLink>
           </SessionProjectMenu>
         );
       })}

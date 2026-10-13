@@ -1,3 +1,4 @@
+import { IconButton } from '@keeco/components/basic';
 import { ConfirmActionButton } from '@keeco/components/basic/ConfirmActionButton';
 import { Button as ControlButton } from '@keeco/components/basic/Controls';
 import { MultilineInput } from '@keeco/components/basic/TextFields';
@@ -87,10 +88,9 @@ function QueueRow({
             ) : null}
           </div>
           <div className="sess-queue-actions">
-            <ControlButton
+            <IconButton
               htmlType="button"
-              className="sess-queue-icon"
-              aria-label={`编辑排队消息 ${input.inputSeq}`}
+              label={`编辑排队消息 ${input.inputSeq}`}
               title="编辑"
               disabled={pending || input.text === undefined}
               onClick={() => {
@@ -98,19 +98,18 @@ function QueueRow({
                 setEditing(true);
                 setError('');
               }}
-            >
-              <Pencil size={13} aria-hidden />
-            </ControlButton>
+              size="small"
+              icon={<Pencil size={13} aria-hidden />}
+            />
             <ConfirmActionButton
               htmlType="button"
-              className="sess-queue-icon"
               aria-label={`删除排队消息 ${input.inputSeq}`}
               title="删除"
               disabled={pending}
               onConfirm={() => act(() => onWithdraw(input.id))}
-            >
-              <X size={14} aria-hidden />
-            </ConfirmActionButton>
+              size="small"
+              icon={<X size={14} aria-hidden />}
+            />
           </div>
         </>
       )}

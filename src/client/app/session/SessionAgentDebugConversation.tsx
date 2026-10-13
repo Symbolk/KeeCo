@@ -109,9 +109,9 @@ export default function SessionAgentDebugConversation({
     queryKey: queryKeys.agentLifecycle.debugSessions(agentId ?? 'unsaved'),
     enabled: Boolean(agentId) && Boolean(user) && historyOpen,
     queryFn: () =>
-      apiGet<{ sessions: DebugSessionHistoryEntry[] }>(
-        `/api/v1/agents/session-debug-sessions?agentId=${encodeURIComponent(agentId!)}`
-      )
+      apiGet<{ sessions: DebugSessionHistoryEntry[] }>('/api/v1/agents/session-debug-sessions', {
+        query: { agentId }
+      })
   });
   const questions = openQuestions(session.state);
   const approvals = pendingApprovals(orderedItems(session.state));

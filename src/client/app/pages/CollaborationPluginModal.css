@@ -911,14 +911,6 @@
 .plugin-combination-modal
   .plugin-combination-list.is-market[data-layout='grid']
   .plugin-combination-catalog-row
-  .catalog-item {
-  height: 100%;
-  border: 1px solid var(--app-border);
-  border-radius: 12px;
-}
-.plugin-combination-modal
-  .plugin-combination-list.is-market[data-layout='grid']
-  .plugin-combination-catalog-row
   + .plugin-combination-catalog-row {
   border-top: 0;
 }
@@ -930,21 +922,6 @@
   .plugin-combination-catalog-row
   + .plugin-combination-catalog-row {
   border-top: 1px solid var(--app-border);
-}
-.plugin-combination-modal
-  .plugin-combination-list.is-market
-  .plugin-combination-catalog-row
-  .catalog-item {
-  min-height: 88px;
-  padding: 16px 18px;
-  border: 0;
-  border-radius: 0;
-}
-.plugin-combination-modal
-  .plugin-combination-list.is-market
-  .plugin-combination-catalog-row
-  .catalog-item__icon {
-  background: transparent;
 }
 .plugin-combination-modal .plugin-combination-list.is-market .plugin-combination-choice {
   min-height: 88px;
@@ -1056,17 +1033,6 @@
 .plugin-combination-workspace .collaboration-plugin-item:hover {
   box-shadow: none;
 }
-.plugin-combination-workspace .collaboration-plugin-item .catalog-item {
-  height: 100%;
-  padding: 13px 15px;
-}
-.plugin-combination-workspace .collaboration-plugin-item .catalog-item__icon {
-  color: var(--app-primary);
-  background: transparent;
-}
-.plugin-combination-workspace .collaboration-plugin-item .catalog-item__actions {
-  align-items: center;
-}
 .plugin-combination-workspace .collaboration-plugin-group__items[data-layout='list'] {
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
@@ -1080,22 +1046,4 @@
   .collaboration-plugin-item
   + .collaboration-plugin-item {
   border-top: 0;
-}
-.plugin-combination-workspace .collaboration-plugin-group__items[data-layout='grid'] .catalog-item {
-  border-radius: 12px;
-}
-@media (max-width: 640px) {
-  .plugin-combination-workspace .collaboration-plugin-item .catalog-item {
-    padding: 13px;
-  }
-  .plugin-combination-workspace
-    .collaboration-plugin-item
-    .catalog-item__actions
-    .collaboration-plugin-item__actions,
-  .plugin-combination-modal
-    .plugin-combination-catalog-row
-    .catalog-item__actions
-    .plugin-combination-choice-actions {
-    margin-left: 0;
-  }
 }

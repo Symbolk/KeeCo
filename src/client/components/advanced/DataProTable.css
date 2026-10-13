@@ -102,3 +102,23 @@
     display: none;
   }
 }
+
+/* Toolbar items wrap as complete actions instead of shrinking Chinese labels to one character. */
+@container data-pro-table (max-width: 640px) {
+  .ant-pro-table-list-toolbar-container,
+  .ant-pro-table-list-toolbar-right,
+  .ant-pro-table-list-toolbar-right > div {
+    flex-wrap: wrap;
+    gap: 8px;
+    min-width: 0;
+  }
+  .ant-pro-table-list-toolbar-right {
+    justify-content: flex-start;
+    width: 100%;
+  }
+  .ant-pro-table-list-toolbar-right > *,
+  .ant-pro-table-list-toolbar-right > div > * {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+}

@@ -14,26 +14,15 @@
   );
   --system-outline: var(--tlaic-color-border, #e0e5ed);
 }
-html[data-system-style] :is(.keeco-surface, .catalog-item) {
+html[data-system-style] .keeco-surface {
   border-radius: var(--system-card-radius);
   box-shadow: var(--system-card-shadow);
 }
-html[data-system-style] .catalog-item {
-  background: var(--system-surface);
-  border-color: var(--system-outline);
-}
-html[data-system-style] .catalog-item__icon {
-  border-radius: var(--system-item-radius);
-}
-html[data-system-style='android'] .catalog-item {
-  background: var(--system-surface-tonal);
-  border-color: transparent;
-}
-html[data-system-style] :is(.keeco-surface, .catalog-item):focus-within {
+html[data-system-style] .keeco-surface:focus-within {
   outline-offset: 3px;
 }
 @media (forced-colors: active) {
-  html[data-system-style] :is(.keeco-surface, .catalog-item) {
+  html[data-system-style] .keeco-surface {
     border: 1px solid CanvasText;
     box-shadow: none;
   }

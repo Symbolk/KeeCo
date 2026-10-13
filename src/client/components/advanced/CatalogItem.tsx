@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from 'react';
+import { createContext, useContext, type KeyboardEvent, type ReactNode } from 'react';
 import './CatalogItem.css';
 
 export interface CatalogItemData {
@@ -12,6 +12,23 @@ export interface CatalogItemData {
   meta?: ReactNode;
 }
 
+export interface CatalogPresentation {
+  layout?: 'list' | 'grid';
+  surface?: 'plain' | 'outlined';
+  density?: 'standard' | 'comfortable' | 'compact';
+  iconTone?: 'primary' | 'muted' | 'transparent';
+}
+
+const CatalogContext = createContext<CatalogPresentation>({});
+
+/** Supplies presentation to rows through wrappers without changing business layout or navigation. */
+export function CatalogLayout({
+  children,
+  ...presentation
+}: CatalogPresentation & { children: ReactNode }) {
+  return <CatalogContext.Provider value={presentation}>{children}</CatalogContext.Provider>;
+}
+
 export function CatalogItem({
   item,
   className = '',
@@ -21,9 +38,21 @@ export function CatalogItem({
   interactionRole = 'link',
   ariaLabel,
   onOpen,
-  actions
-}: {
+  actions,
+  layout: explicitLayout,
+  surface: explicitSurface,
+  density: explicitDensity,
+  iconTone: explicitIconTone,
+  selected = false,
+  muted = false,
+  resource = false,
+  stackedMeta = false
+}: CatalogPresentation & {
   item: CatalogItemData;
+  selected?: boolean;
+  muted?: boolean;
+  resource?: boolean;
+  stackedMeta?: boolean;
   className?: string;
   actionsClassName?: string;
   footerClassName?: string;
@@ -33,6 +62,11 @@ export function CatalogItem({
   onOpen?: () => void;
   actions?: ReactNode;
 }) {
+  const inherited = useContext(CatalogContext);
+  const layout = explicitLayout ?? inherited.layout;
+  const surface = explicitSurface ?? inherited.surface ?? 'outlined';
+  const density = explicitDensity ?? inherited.density ?? 'standard';
+  const iconTone = explicitIconTone ?? inherited.iconTone ?? 'primary';
   const openOnKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (
       event.target !== event.currentTarget ||
@@ -47,6 +81,14 @@ export function CatalogItem({
   return (
     <div
       className={`catalog-item ${className}`.trim()}
+      data-layout={layout}
+      data-surface={surface}
+      data-density={density}
+      data-icon-tone={iconTone}
+      data-selected={selected || undefined}
+      data-muted={muted || undefined}
+      data-resource={resource || undefined}
+      data-stacked-meta={stackedMeta || undefined}
       role={onOpen ? interactionRole : undefined}
       tabIndex={onOpen ? 0 : undefined}
       onClick={onOpen}
@@ -83,10 +125,10 @@ export function CatalogItem({
           <div className={`catalog-item__footer ${footerClassName}`.trim()}>
             <div className="catalog-item__tags" aria-label={`${item.title}的标签`}>
               {(item.tags ?? []).slice(0, 4).map((tag) => (
-                <span key={tag} className="catalog-item__tag market-plugin-tag">
+                <span key={tag} className="catalog-item__tag">
                   {tag}
                   {(item.tagCounts?.[tag] ?? 0) > 1 ? (
-                    <span className="market-plugin-tag-count">{item.tagCounts?.[tag]}</span>
+                    <span className="catalog-item__tag-count">{item.tagCounts?.[tag]}</span>
                   ) : null}
                 </span>
               ))}

@@ -116,12 +116,6 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 0;
 }
-.skills-hub-grid > .catalog-item {
-  border-radius: 0;
-}
-.skills-hub-grid > .catalog-item:not(:first-child) {
-  border-top: 0;
-}
 
 /* 发现 / 已安装 tabs over the remote skill sources. */
 .skills-hub-discover {

@@ -5,7 +5,7 @@ import { formatFullDateTime } from '@keeco/shared/domain';
 import { useCreateTenantSkill, useTenantSkills } from '@keeco/shared/hooks';
 import { QueryState, StatusTag } from '@keeco/components/basic';
 import { OpenSkillImportDrawer, ProPageContainer } from '@keeco/components/advanced';
-import { AdminMetricCard } from '@keeco/components/advanced/AdminMetricCard';
+import { AdminMetricCard, AdminMetricGrid } from '@keeco/components/advanced/AdminMetricCard';
 import { DataTable } from '@keeco/components';
 import type { TenantSkillView } from '@keeco/shared/api';
 import SkillDrawer from './SkillDrawer';
@@ -84,7 +84,7 @@ export default function SkillsPage() {
         </>
       }
     >
-      <section className="admin-ui-kpi-grid">
+      <AdminMetricGrid>
         <AdminMetricCard
           icon={Sparkles}
           label="技能总数"
@@ -106,7 +106,7 @@ export default function SkillsPage() {
           meta="待解析、未创建或已撤销"
           tone="purple"
         />
-      </section>
+      </AdminMetricGrid>
 
       <section aria-label="技能库">
         <QueryState

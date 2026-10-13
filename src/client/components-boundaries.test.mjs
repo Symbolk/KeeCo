@@ -209,7 +209,8 @@ test('appearance audit follows nested positive selectors without treating exclus
       path.join(fixture, 'app', 'Example.tsx'),
       `
       import { Button as Action, Card } from '@keeco/components/basic';
-      export const Example = () => <><Action className="example-save" /><Card className="example-card" /></>;
+      import { CatalogItem as Entry } from '@keeco/components/advanced';
+      export const Example = () => <><Action className="example-save" /><Card className="example-card" /><Entry className="example-entry" /></>;
     `
     );
     await writeFile(
@@ -221,10 +222,12 @@ test('appearance audit follows nested positive selectors without treating exclus
       .page [role='tab'] { padding: 6px; }
       .content:not(.example-save) { background: white; }
       .example-save span { font-weight: 600; }
+      .example-entry { background: purple; }
+      .page .catalog-item__icon { border-radius: 0; }
     `
     );
     const violations = controlAudit.findControlOverrides(fixture);
-    assert.equal(violations.length, 4);
+    assert.equal(violations.length, 6);
     assert.ok(violations.some((message) => message.includes('background: purple')));
     assert.ok(violations.some((message) => message.includes(':where(:is(')));
     assert.ok(violations.some((message) => message.includes('.example-card')));

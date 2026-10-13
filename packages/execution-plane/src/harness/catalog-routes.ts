@@ -130,12 +130,14 @@ export function catalogInvocationResolver(input: {
  * legacy loop rather than guessing a route (I-12 either/or preserved).
  */
 export function boundModelToAgentOptions(
-  bound: { readonly modelCatalogId?: string | null } | null | undefined,
+  bound: { readonly modelCatalogId?: string | null; readonly providerId?: string; readonly identifier?: string } | null | undefined,
   catalog: {
     getModel(tenantId: string, id: string): Promise<{ providerId: string; modelId: string } | null>;
   },
   tenantId: string
 ): Promise<{ readonly provider: string; readonly model: string } | null> {
+  if (bound?.modelCatalogId === null && bound.providerId && bound.identifier)
+    return Promise.resolve({ provider: catalogRouteId(bound.providerId), model: bound.identifier });
   if (!bound?.modelCatalogId) return Promise.resolve(null);
   return catalog
     .getModel(tenantId, bound.modelCatalogId)

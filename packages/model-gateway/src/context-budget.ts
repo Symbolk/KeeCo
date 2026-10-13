@@ -12,7 +12,7 @@ import {
   type ModelGenerateRequest
 } from '@keeco/agent-protocol';
 import { isDeepStrictEqual } from 'node:util';
-import type { AuthorizedModelBinding } from './resolver.js';
+import type { AuthorizedNativeBinding } from './native-binding.js';
 
 export interface ContextBudgetPolicy {
   readonly counter?: ContextTokenCounter;
@@ -28,7 +28,7 @@ export interface ContextBudgetPolicy {
  * dispatch-time check below and by composition for the assembly-time port
  * (assembly treats the facts as advisory; dispatch stays the authority).
  */
-export function contextModelCapacityOf(binding: AuthorizedModelBinding): ContextModelCapacity {
+export function contextModelCapacityOf(binding: AuthorizedNativeBinding): ContextModelCapacity {
   return {
     modelId: binding.model.id,
     routeId: binding.route.id,
@@ -41,7 +41,7 @@ export function contextModelCapacityOf(binding: AuthorizedModelBinding): Context
 
 export async function checkModelContextBudget(
   request: ModelGenerateRequest,
-  binding: AuthorizedModelBinding,
+  binding: AuthorizedNativeBinding,
   policy: ContextBudgetPolicy = {},
   providerCount?: (
     signal: AbortSignal,

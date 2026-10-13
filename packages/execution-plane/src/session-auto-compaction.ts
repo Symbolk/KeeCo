@@ -75,11 +75,11 @@ export function createSessionAutoCompaction(
 ) => Promise<AutomaticSessionSummary | { pending: true } | null> {
   return async (input) => {
     const signal = AbortSignal.timeout(600_000);
-    const capacity = await capacityOf({
+    const capacity = input.model.modelCatalogId ? await capacityOf({
       modelCatalogId: input.model.modelCatalogId,
       principal: { tenantId: input.principal.tenantId, userId: input.principal.subject.id },
       signal
-    });
+    }) : null;
     // With missing metadata, use a conservative 32K planning window.
     const window = capacity?.contextWindowTokens ?? 32_768;
     const plan = sessionCompactionPlan(input.snapshot.sections, window, input.prompt);
@@ -162,7 +162,7 @@ export function createSessionAutoCompaction(
       const result = {
         summaryText: summary,
         throughSeq: plan.throughSeq,
-        modelId: input.model.modelCatalogId
+        modelId: input.model.modelCatalogId ?? input.model.identifier
       };
       await input.persist(result);
       return result;

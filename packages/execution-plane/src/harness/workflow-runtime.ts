@@ -307,7 +307,7 @@ async function workflowModelPins(
   for (const dep of spec.dependencyRequirements) {
     if (dep.kind !== 'model') continue;
     const semantics = await modelRouteSemantics(models, tenantId, dep.id);
-    if (!semantics)
+    if (!semantics || !semantics.modelCatalogId)
       throw new WorkflowAuthorityError(
         'agent_release_revoked',
         `model dependency ${dep.id} has no enabled route to an active credentialed provider`

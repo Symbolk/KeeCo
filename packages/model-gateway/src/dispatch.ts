@@ -1,3 +1,8 @@
+import {
+  resolveNativeBinding,
+  validateNativeBinding,
+  type AuthorizedNativeBinding
+} from './native-binding.js';
 import { isDeepStrictEqual } from 'node:util';
 import {
   createContextPackManifest,
@@ -14,10 +19,7 @@ import {
 } from '@keeco/model-adapters';
 import {
   createBoundModelClient,
-  validateAuthorizedModelBinding,
-  resolveAuthorizedModel,
   resolveAuthorizedModelById,
-  type AuthorizedModelBinding,
   type ModelAccessPolicy,
   type ModelPrincipal
 } from './resolver.js';
@@ -70,11 +72,11 @@ export interface DispatchModelClientDeps {
     principal: ModelPrincipal
   ) => Promise<string>;
   /** Provider quota hook; consumes the SAME single verified resolution. */
-  readonly onQuota?: (binding: AuthorizedModelBinding) => Promise<void>;
+  readonly onQuota?: (binding: AuthorizedNativeBinding) => Promise<void>;
   /** Metering/diagnostics wrapper applied to the verified client. */
   readonly wrap?: (
     client: ModelClient,
-    binding: AuthorizedModelBinding,
+    binding: AuthorizedNativeBinding,
     principal: ModelPrincipal,
     request: ModelGenerateRequest
   ) => ModelClient;
@@ -84,11 +86,19 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
   const attempt = async (request: ModelGenerateRequest) => {
     const invocation = request.invocation ?? null;
     const principal: ModelPrincipal = invocation
-      ? { tenantId: invocation.principal.tenantId, userId: invocation.principal.subjectId, ...(invocation.principal.accountAuthentication ? { accountAuthentication: invocation.principal.accountAuthentication } : {}) }
+      ? {
+          tenantId: invocation.principal.tenantId,
+          userId: invocation.principal.subjectId,
+          ...(invocation.principal.accountAuthentication
+            ? { accountAuthentication: invocation.principal.accountAuthentication }
+            : {})
+        }
       : deps.fallbackPrincipal;
     if (
       invocation &&
-      (!invocation.modelIdentifier || !invocation.modelCatalogId || !invocation.modelSemanticDigest)
+      (!invocation.modelIdentifier ||
+        !invocation.modelSemanticDigest ||
+        (!invocation.modelCatalogId && !invocation.modelIdentifier.includes('/')))
     ) {
       throw new Error(
         'model_route_drift: dispatched invocation requires sealed model identity and digest; call refused'
@@ -96,14 +106,14 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
     }
     const identifier =
       invocation?.modelIdentifier ?? (await deps.resolveDefaultIdentifier(deps.store, principal));
-    const binding = invocation
+    const binding = invocation?.modelCatalogId
       ? await resolveAuthorizedModelById(
           deps.store,
           deps.policy,
           principal,
           invocation.modelCatalogId!
         )
-      : await resolveAuthorizedModel(deps.store, deps.policy, principal, identifier);
+      : await resolveNativeBinding(deps.store, deps.policy, principal, identifier);
     if (invocation) {
       if (
         parameterProfileDigest(
@@ -143,7 +153,7 @@ export function createDispatchModelClient(deps: DispatchModelClientDeps): ModelC
       binding,
       credentials: deps.credentials,
       validateCurrentBinding: () =>
-        validateAuthorizedModelBinding(deps.store, deps.policy, principal, binding),
+        validateNativeBinding(deps.store, deps.policy, principal, binding),
       // Fail-closed credential authority (E01 round-3): rotation absorbed;
       // lookup failure, deletion, disablement, cleared credential or
       // tenant/baseUrl drift refuses with zero requests.
@@ -175,10 +185,10 @@ export function createAdHocModelCall(deps: {
   readonly store: ModelCatalogStore;
   readonly policy: ModelAccessPolicy;
   readonly credentials: ProviderCredentialResolver;
-  readonly onQuota?: (binding: AuthorizedModelBinding, principal: ModelPrincipal) => Promise<void>;
+  readonly onQuota?: (binding: AuthorizedNativeBinding, principal: ModelPrincipal) => Promise<void>;
   readonly wrap?: (
     client: ModelClient,
-    binding: AuthorizedModelBinding,
+    binding: AuthorizedNativeBinding,
     principal: ModelPrincipal,
     request: ModelGenerateRequest
   ) => ModelClient;
@@ -221,7 +231,7 @@ export function createAdHocModelCall(deps: {
           throw new ModelCallBudgetError('model_call_budget_changed');
       };
     const principal: ModelPrincipal = { tenantId: input.tenantId, userId: input.userId };
-    const binding = await resolveAuthorizedModel(
+    const binding = await resolveNativeBinding(
       deps.store,
       deps.policy,
       principal,
@@ -253,7 +263,7 @@ export function createAdHocModelCall(deps: {
       binding,
       credentials: deps.credentials,
       validateCurrentBinding: () =>
-        validateAuthorizedModelBinding(deps.store, deps.policy, principal, binding),
+        validateNativeBinding(deps.store, deps.policy, principal, binding),
       currentProvider: (providerId) => deps.store.getProvider(binding.provider.tenantId, providerId)
     });
     request.contextPack = createContextPackManifest(request, {

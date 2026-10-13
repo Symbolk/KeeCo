@@ -118,8 +118,8 @@ export interface BoundModel {
   readonly parameters?: ModelParameterSelections;
   /** Catalog identifier as submitted/resolved (modelId or legacy alias). */
   readonly identifier: string;
-  readonly modelCatalogId: string;
-  readonly routeId: string;
+  readonly modelCatalogId: string | null;
+  readonly routeId: string | null;
   readonly providerId: string;
   readonly routeProtocol: string;
   readonly upstreamModelId: string;

@@ -1521,7 +1521,7 @@ export class AgentRunService {
     contextControllers.add(contextController);
     const tools = this.toolSpecs(toolIds, binding?.targetRequirements ?? null, sealedTools);
     let modelCapacity: ContextModelCapacity | null = null;
-    if (this.modelCapacity && binding?.model) {
+    if (this.modelCapacity && binding?.model?.modelCatalogId) {
       const principal = run.input.principal ?? null;
       // Review 2026-10-09 #4: the advisory resolution is raced against this
       // run's assembly signal (cancel aborts it immediately) and a total

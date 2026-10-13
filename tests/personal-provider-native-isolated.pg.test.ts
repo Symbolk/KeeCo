@@ -125,6 +125,11 @@ run('personal provider in isolated full API assembly', () => {
       });
       expect(keyResponse.statusCode, keyResponse.body).toBe(201);
       const key = keyResponse.json();
+      // Reproduce production: tenant billing is configured, but this provider is personal.
+      await pool.query(
+        `INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit) SELECT tenant_id,1,0.000001,1,0.000001 FROM model_providers WHERE id=$1 ON CONFLICT (tenant_id) DO NOTHING`,
+        [provider.id]
+      );
       const call = (model = 'zai/glm-5.3', extra: Record<string, unknown> = {}, count = false) =>
         app.inject({
           method: 'POST',

@@ -18,6 +18,7 @@ import {
 import type { ModelCatalogStore } from './catalog/port.js';
 import type { ModelRecord, ProviderRecord, RouteRecord } from './catalog/types.js';
 import { CatalogError } from './catalog/types.js';
+import type { AuthorizedNativeBinding } from './native-binding.js';
 import { checkModelContextBudget, type ContextBudgetPolicy } from './context-budget.js';
 import type { ProviderCredentialResolver } from './credentials.js';
 
@@ -294,7 +295,7 @@ export interface BoundModelClientDeps {
   ) => Promise<ModelResponse>;
   readonly contextBudget?: ContextBudgetPolicy;
   /** An already-authorized resolution — typically just revalidated for dispatch. */
-  readonly binding: AuthorizedModelBinding;
+  readonly binding: AuthorizedNativeBinding;
   readonly credentials: ProviderCredentialResolver;
   /** Recheck the selected model/route and grant before extra counting and generation transmissions. */
   readonly validateCurrentBinding?: () => Promise<void>;
@@ -402,6 +403,8 @@ export async function currentProviderOrFail(
   const drift: string[] = [];
   if (current.tenantId !== binding.provider.tenantId) drift.push('tenantId');
   if (current.baseUrl !== binding.provider.baseUrl) drift.push('baseUrl');
+  for (const key of ['ownerUserId', 'rpmLimit', 'tpmLimit', 'spendLimitMicros'] as const)
+    if (current[key] !== binding.provider[key]) drift.push(key);
   if (drift.length > 0) {
     throw new CatalogError(
       'model_route_unavailable',
@@ -449,6 +452,10 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           ...(profile
             ? { parameters: { protocol: binding.route.protocol, profile, selections } }
             : {}),
+          // Messages requires a request output allowance even when a personal
+          // endpoint exposes no model metadata. This is not model capacity.
+          ...('kind' in binding && binding.route.protocol === 'anthropic.messages'
+            ? { requestedOutputTokens: 8192 } : {}),
           protocol: binding.route.protocol,
           baseUrl: binding.provider.baseUrl,
           model: binding.route.upstreamModelId,
@@ -459,7 +466,7 @@ export function createBoundModelClient(deps: BoundModelClientDeps): ModelClient 
           ...(deps.timeoutMs !== undefined ? { timeoutMs: deps.timeoutMs } : {}),
           ...(deps.maxTokens !== undefined ? { maxTokens: deps.maxTokens } : {}),
           modelId: binding.model.modelId,
-          routeId: binding.route.id,
+          ...(binding.route.id ? { routeId: binding.route.id } : {}),
           tenantId: binding.model.tenantId
         };
       };

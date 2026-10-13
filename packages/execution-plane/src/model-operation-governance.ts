@@ -102,7 +102,12 @@ export function createGovernedNativeModelCall(
               requestId
             );
           }
-          if (!options.usageMeter || request.operation === 'count_tokens') return;
+          if (
+            !options.usageMeter ||
+            request.operation === 'count_tokens' ||
+            binding.provider.ownerUserId != null
+          )
+            return;
           // Multipart/media estimates require their own unit pricing. Do not
           // silently treat media bytes as language tokens.
           await options.usageMeter.reserve({

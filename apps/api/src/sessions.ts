@@ -92,7 +92,7 @@ export function registerSessionRoutes(app: FastifyInstance, options: SessionRout
   };
 
   const sendError = (request: FastifyRequest, reply: FastifyReply, failure: RouteFailure) => {
-    reply.code(failure.status).send({
+    return reply.code(failure.status).send({
       error: { code: failure.code, message: failure.message, requestId: request.id }
     });
   };

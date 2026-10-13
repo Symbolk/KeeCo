@@ -52,6 +52,8 @@ export interface ProviderTurn extends ModelResponse {
 export interface ProviderModelOptions {
   /** Provider-advertised capacity retained in the trusted model catalog. */
   modelOutputCapacity?: number;
+  /** Explicit per-request output allowance; not a claim about provider capacity. */
+  requestedOutputTokens?: number;
   generationParameters?: import('@keeco/contracts/graph-definition').ModelParameters;
   parameters?: ProviderParameterOptions;
   baseUrl: string;
@@ -79,6 +81,8 @@ export interface ResolvedModelBinding extends ProviderModelOptions {
 
 export interface ResolvedProviderOptions {
   modelOutputCapacity?: number;
+  /** Explicit per-request output allowance; not a claim about provider capacity. */
+  requestedOutputTokens?: number;
   generationParameters?: import('@keeco/contracts/graph-definition').ModelParameters;
   parameters?: ProviderParameterOptions;
   baseUrl: string;
@@ -97,6 +101,9 @@ export const DEFAULT_MAX_RESPONSE_BYTES = Infinity;
 
 export function resolveProviderOptions(options: ProviderModelOptions): ResolvedProviderOptions {
   return {
+    ...(options.requestedOutputTokens !== undefined
+      ? { requestedOutputTokens: options.requestedOutputTokens }
+      : {}),
     ...(options.modelOutputCapacity !== undefined
       ? { modelOutputCapacity: options.modelOutputCapacity }
       : {}),

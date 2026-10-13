@@ -185,7 +185,9 @@ export class AnthropicMessagesModelAdapter implements ModelClient {
     const body: Record<string, unknown> = {
       ...anthropicInput(rendered, this.options.model),
       max_tokens:
-        request.callBudget?.maxOutputTokens ?? (await this.outputCapacity(request.signal)),
+        request.callBudget?.maxOutputTokens ??
+        this.options.requestedOutputTokens ??
+        (await this.outputCapacity(request.signal)),
       stream: request.stream === true
     };
     return completeProviderTurn({

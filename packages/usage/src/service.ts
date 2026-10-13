@@ -58,6 +58,19 @@ export class UsageMeter implements UsageRecorder {
     private readonly now: () => Date = () => new Date()
   ) {}
 
+  /** Personal-provider traffic is metered but never priced or platform-billed. */
+  async recordUnbilled(
+    input: Omit<UsageEventInput, 'costMicros' | 'costDecimal' | 'currency'>
+  ): Promise<UsageRecordOutcome> {
+    const result = await this.store.record({
+      ...input,
+      costMicros: null,
+      costDecimal: null,
+      currency: null
+    });
+    return { outcome: result.outcome, costMicros: null, currency: null };
+  }
+
   /** Authorize the estimated legacy monthly charge before any upstream send. */
   async reserve(input: {
     tenantId: string;

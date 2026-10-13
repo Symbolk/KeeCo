@@ -41,8 +41,50 @@ const upstream = createServer((req, res) => {
   const chunks = [];
   req.on('data', (chunk) => chunks.push(chunk));
   req.on('end', () => {
+    if (req.method !== 'POST') {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
     const body = JSON.parse(Buffer.concat(chunks).toString());
     received.push({ model: body.model, path: req.url, auth: req.headers['x-api-key'] });
+    const finish = body.tools?.find((tool) =>
+      tool.description?.startsWith('Finalize this request')
+    );
+    if (finish) {
+      const block = {
+        type: 'tool_use',
+        id: 'synthetic-finalize',
+        name: finish.name,
+        input: { status: 'completed', summary: 'synthetic completed' }
+      };
+      res.setHeader('content-type', body.stream ? 'text/event-stream' : 'application/json');
+      if (body.stream) {
+        const event = (type, data) =>
+          `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`;
+        res.end(
+          event('message_start', { message: { usage: { input_tokens: 5, output_tokens: 0 } } }) +
+            event('content_block_start', { index: 0, content_block: block }) +
+            event('content_block_stop', { index: 0 }) +
+            event('message_delta', {
+              delta: { stop_reason: 'tool_use' },
+              usage: { output_tokens: 3 }
+            }) +
+            event('message_stop', {})
+        );
+      } else
+        res.end(
+          JSON.stringify({
+            type: 'message',
+            role: 'assistant',
+            model: body.model,
+            content: [block],
+            stop_reason: 'tool_use',
+            usage: { input_tokens: 5, output_tokens: 3 }
+          })
+        );
+      return;
+    }
     res.setHeader('content-type', body.stream ? 'text/event-stream' : 'application/json');
     res.end(
       req.url.endsWith('/count_tokens')
@@ -107,6 +149,11 @@ try {
   });
   assert.equal(k.statusCode, 201, k.body);
   const key = k.json();
+  // Reproduce production: tenant billing is configured, but this provider is personal.
+  await pool.query(
+    `INSERT INTO tenant_quotas(tenant_id,monthly_token_limit,monthly_cost_limit,member_monthly_token_limit,member_monthly_cost_limit) SELECT tenant_id,1,0.000001,1,0.000001 FROM model_providers WHERE id=$1 ON CONFLICT (tenant_id) DO NOTHING`,
+    [provider.id]
+  );
   const call = (model = 'zai/glm-5.3', stream = false, count = false) =>
     app.inject({
       method: 'POST',
@@ -197,6 +244,56 @@ try {
   assert.equal(received.length, 4);
   check(
     'ownership, Key scopes/revocation, disabled provider, shared RPM and strict budget refusal'
+  );
+  const draft = await app.inject({
+    method: 'POST',
+    url: '/api/v1/session-drafts',
+    headers: owner,
+    payload: {}
+  });
+  assert.equal(draft.statusCode, 201, draft.body);
+  const submission = await app.inject({
+    method: 'POST',
+    url: '/api/v1/session-inputs',
+    headers: owner,
+    payload: {
+      submissionToken: draft.json().submissionToken,
+      kind: 'advance',
+      text: 'Reply briefly.',
+      modelId: `personal/${provider.id}/glm-5.3`
+    }
+  });
+  assert.equal(submission.statusCode, 202, submission.body);
+  let run;
+  for (let i = 0; i < 120; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    run = (
+      await pool.query(
+        'SELECT status,failure,binding FROM agent_runs WHERE session_id=$1 ORDER BY created_at DESC LIMIT 1',
+        [submission.json().sessionId]
+      )
+    ).rows[0];
+    if (run && ['failed', 'canceled', 'succeeded'].includes(run.status)) break;
+  }
+  assert.equal(run?.status, 'succeeded', JSON.stringify(run?.failure ?? run));
+  assert.equal(run.binding.model.modelCatalogId, null);
+  assert.equal(run.binding.model.routeId, null);
+  assert.equal(run.binding.model.providerId, provider.id);
+  assert.equal((await pool.query('SELECT count(*)::int n FROM models')).rows[0].n, 0);
+  assert.equal(
+    (await pool.query('SELECT count(*)::int n FROM monthly_quota_reservations')).rows[0].n,
+    0
+  );
+  assert.equal(
+    (
+      await pool.query(
+        'SELECT count(*)::int n FROM usage_events WHERE cost_micros IS NOT NULL OR cost_decimal IS NOT NULL OR currency IS NOT NULL'
+      )
+    ).rows[0].n,
+    0
+  );
+  check(
+    'web session completes with personal provider and no catalog rows or platform billing under managed tenant policy'
   );
   report.passed = true;
 } finally {

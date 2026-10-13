@@ -78,7 +78,7 @@ export function boundNativeProviderRequest(
 /** Explicit resource caps opt into bounded provider work. Uncapped providers
  * retain their existing full-output behavior. */
 export function providerBudgetRequest(
-  binding: AuthorizedModelBinding,
+  binding: AuthorizedNativeBinding,
   request: ModelGenerateRequest
 ): ModelGenerateRequest {
   if (!(binding.provider.tpmLimit || binding.provider.spendLimitMicros)) return request;

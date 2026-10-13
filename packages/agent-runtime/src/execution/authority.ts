@@ -306,8 +306,8 @@ export class ModelAuthorityError extends Error {
 /** The non-secret semantics of one authorized model resolution. */
 export interface ResolvedModelView {
   readonly protocolCapabilities?: unknown;
-  readonly modelCatalogId: string;
-  readonly routeId: string;
+  readonly modelCatalogId: string | null;
+  readonly routeId: string | null;
   readonly providerId: string;
   readonly routeProtocol: string;
   readonly upstreamModelId: string;
@@ -329,7 +329,7 @@ export interface ModelAuthority {
     },
     identifier: string,
     /** When sealed, select this exact catalog row; never retry by name. */
-    catalogId?: string
+    catalogId?: string | null
   ): Promise<ResolvedModelView>;
   /** The principal's default model identifier, or null when none resolves. */
   defaultIdentifier(principal: {
@@ -2064,7 +2064,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
   private async modelFact(
     principal: ExecutionPrincipal,
     releaseModelIdentifier: string | null,
-    catalogId?: string,
+    catalogId?: string | null,
     parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,
     expectedRevision?: string
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {
@@ -2154,7 +2154,7 @@ export class ExecutionBindingAuthority implements SubmissionResolver, DispatchRe
       accountAuthentication?: ExecutionPrincipal['accountAuthentication'];
     },
     identifier: string,
-    catalogId?: string,
+    catalogId?: string | null,
     parameters?: import('@keeco/model-adapters/providers/parameters').ModelParameterSelections,
     expectedRevision?: string
   ): Promise<{ readonly ok: true; readonly model: BoundModel } | FactRefusal> {

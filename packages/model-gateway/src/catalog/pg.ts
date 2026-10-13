@@ -127,9 +127,9 @@ export class PgModelCatalogStore implements ModelCatalogStore {
     set('name', patch.name ?? null);
     set('base_url', patch.baseUrl ?? null);
     set('credential_ref', patch.credentialRef ?? null, '::text');
-    set('rpm_limit', patch.rpmLimit ?? null, '::int');
-    set('tpm_limit', patch.tpmLimit ?? null, '::int');
-    set('spend_limit_micros', patch.spendLimitMicros ?? null, '::bigint');
+    if (patch.rpmLimit !== undefined) sets.add('rpm_limit=$?', patch.rpmLimit, '::int');
+    if (patch.tpmLimit !== undefined) sets.add('tpm_limit=$?', patch.tpmLimit, '::int');
+    if (patch.spendLimitMicros !== undefined) sets.add('spend_limit_micros=$?', patch.spendLimitMicros, '::bigint');
     set('status', patch.status ?? null, '::text');
     let owner = '';
     if (ownerUserId === null) owner = ' AND owner_user_id IS NULL';

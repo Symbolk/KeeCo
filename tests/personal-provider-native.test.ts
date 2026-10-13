@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { newEntityId } from '@keeco/ids';
 import { SecretsBox, generateMasterKey } from '@keeco/secrets';
 import { QuotaGuard, createInMemoryRateWindows } from '@keeco/quota';
-import { InMemoryUsageStore, UsageMeter } from '@keeco/usage';
+import { InMemoryUsageStore, UsageMeter, type MonthlyBudgetService } from '@keeco/usage';
 import {
   GatewayKeyService,
   InMemoryGatewayApiKeyStore,
@@ -313,5 +313,90 @@ describe('personal provider native addresses', () => {
     expect(JSON.parse((f.upstream.mock.calls.at(-1)![1] as RequestInit).body as string).model).toBe(
       'glm-5.3'
     );
+  });
+  it('meters personal-provider calls without pricing or monthly billing, including registered models', async () => {
+    const f = await fixture();
+    const monthly = {
+      isManaged: vi.fn(async () => true),
+      reserve: vi.fn(),
+      pricingForReceipt: vi.fn()
+    };
+    const pricing = {
+      pricingFor: vi.fn(async () => ({ inputPer1k: 1, outputPer1k: 2, currency: 'CNY' }))
+    };
+    const usage = new InMemoryUsageStore();
+    const meter = new UsageMeter(usage, pricing, monthly as unknown as MonthlyBudgetService);
+    const call = createGovernedNativeModelCall({
+      store: f.store,
+      policy: f.policy,
+      credentials: f.credentials,
+      quotaGuard: new QuotaGuard(createInMemoryRateWindows()),
+      usageMeter: meter,
+      traceSink: null
+    });
+    const model = await f.service.createModel(f.actor, {
+      providerId: f.provider.id,
+      modelId: 'priced-personal',
+      upstreamModelId: 'glm-5.3',
+      displayName: 'Personal',
+      protocol: 'anthropic.messages'
+    });
+    for (const identifier of ['zai/glm-5.3', `personal/${f.provider.id}/glm-5.3`, model.id]) {
+      const response = await call({
+        ...f.actor,
+        modelIdentifier: identifier,
+        request: { protocol: 'anthropic.messages', body: { messages: [], max_tokens: 16 } }
+      });
+      await new Response(response.body).text();
+    }
+    expect(monthly.isManaged).not.toHaveBeenCalled();
+    expect(monthly.reserve).not.toHaveBeenCalled();
+    expect(monthly.pricingForReceipt).not.toHaveBeenCalled();
+    expect(pricing.pricingFor).not.toHaveBeenCalled();
+    const rows = await usage.list(f.actor.tenantId);
+    expect(rows).toHaveLength(3);
+    expect(
+      rows.every(
+        (row) => row.costMicros === null && row.currency === null && row.usage.totalTokens === 8
+      )
+    ).toBe(true);
+    const admin = { ...f.actor, admin: true, managementScope: 'platform' as const };
+    const shared = await f.service.createProvider(admin, {
+      providerKey: 'company',
+      name: 'Company',
+      baseUrl: 'https://provider.invalid/api/anthropic',
+      apiKey: 'synthetic'
+    });
+    const company = await f.service.createModel(admin, {
+      providerId: shared.id,
+      modelId: 'company-model',
+      upstreamModelId: 'glm-5.3',
+      displayName: 'Company',
+      protocol: 'anthropic.messages'
+    });
+    await expect(
+      call({
+        ...f.actor,
+        modelIdentifier: company.id,
+        request: { protocol: 'anthropic.messages', body: { messages: [], max_tokens: 16 } }
+      })
+    ).rejects.toMatchObject({ code: 'billing_price_unavailable' });
+    expect(monthly.isManaged).toHaveBeenCalled();
+  });
+
+  it('resolves exact personal provider IDs and refuses a foreign or removed provider without catalog fallback', async () => {
+    const f = await fixture();
+    const address = `personal/${f.provider.id}/vendor/glm-5.3`;
+    const resolved = await resolveNativeBinding(f.store, f.policy, f.actor, address);
+    expect(resolved.route).toEqual({
+      id: null,
+      upstreamModelId: 'vendor/glm-5.3',
+      protocol: 'anthropic.messages'
+    });
+    f.setSubjects([]);
+    await expect(resolveNativeBinding(f.store, f.policy, f.actor, address)).rejects.toMatchObject({
+      code: 'model_not_authorized'
+    });
+    expect(f.upstream).not.toHaveBeenCalled();
   });
 });

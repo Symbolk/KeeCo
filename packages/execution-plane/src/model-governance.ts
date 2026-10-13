@@ -10,13 +10,17 @@ import {
   createAdHocModelCall,
   createMeteredModelClient,
   createTracedModelClient,
-  type AuthorizedModelBinding,
   type AuthorizedNativeBinding,
   type ModelPrincipal,
   type TraceSink
 } from '@keeco/model-gateway';
 import { QuotaExceededError, type QuotaGuard } from '@keeco/quota';
-import type { UsageMeter, UsageRecorder } from '@keeco/usage';
+import {
+  computeCostMicros,
+  resolvePricingAt,
+  type UsageMeter,
+  type UsageRecorder
+} from '@keeco/usage';
 import {
   reserveProviderBudget,
   providerBudgetRequest,
@@ -38,11 +42,11 @@ const TPM_WINDOW_MS = 60_000;
 function withMonthlyAdmission(
   inner: ModelClient,
   meter: UsageMeter | null,
-  binding: AuthorizedModelBinding,
+  binding: AuthorizedNativeBinding,
   principal: ModelPrincipal,
   requestId: string
 ): ModelClient {
-  if (!meter) return inner;
+  if (!meter || binding.provider.ownerUserId != null) return inner;
   return {
     id: `monthly:${inner.id}`,
     async generate(request) {
@@ -176,7 +180,11 @@ export function createSpendCappedRecorder(
   onError?: (message: string) => void
 ): UsageRecorder {
   const limit = spendLimitOf(binding);
-  if (limit === null) return meter;
+  const recorder: UsageRecorder =
+    binding.provider.ownerUserId != null
+      ? { record: (input) => meter.recordUnbilled(input) }
+      : meter;
+  if (limit === null) return recorder;
   const charge = async (costMicros: number | null): Promise<void> => {
     if (costMicros === null || !Number.isSafeInteger(costMicros) || costMicros < 1) return;
     try {
@@ -199,10 +207,21 @@ export function createSpendCappedRecorder(
   };
   return {
     record: async (input) => {
-      const settled = await meter.record(input);
+      const settled = await recorder.record(input);
       // Only a fresh receipt charges the window — a duplicate is the same
       // bill already counted.
-      if (settled.outcome === 'recorded') await charge(settled.costMicros);
+      if (settled.outcome === 'recorded') {
+        const providerCost =
+          binding.provider.ownerUserId != null
+            ? computeCostMicros(resolvePricingAt(binding.model.pricing, new Date()), input.usage)
+                ?.micros
+            : undefined;
+        await charge(
+          providerCost !== undefined && providerCost <= BigInt(Number.MAX_SAFE_INTEGER)
+            ? Number(providerCost)
+            : settled.costMicros
+        );
+      }
       return settled;
     }
   };
@@ -219,7 +238,7 @@ export function createSpendCappedRecorder(
 export function createTpmAccountingClient(
   inner: ModelClient,
   quotaGuard: QuotaGuard,
-  binding: AuthorizedModelBinding,
+  binding: AuthorizedNativeBinding,
   onError?: (message: string) => void,
   requestId?: string,
   actor?: string
@@ -349,7 +368,7 @@ export function createGovernedDispatchModelClient(
     // post-call accounting (P12/B04) rides it even without meter/trace.
     wrap: (
       inner: ModelClient,
-      binding: AuthorizedModelBinding,
+      binding: AuthorizedNativeBinding,
       principal: ModelPrincipal,
       request: ModelGenerateRequest
     ) => {

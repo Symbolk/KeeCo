@@ -199,9 +199,9 @@ function providerPatch(body: {
     ...(body.name !== undefined ? { name: body.name } : {}),
     ...(body.baseUrl !== undefined ? { baseUrl: body.baseUrl } : {}),
     ...(body.apiKey != null ? { apiKey: body.apiKey } : {}),
-    ...(body.rpmLimit != null ? { rpmLimit: body.rpmLimit } : {}),
-    ...(body.tpmLimit != null ? { tpmLimit: body.tpmLimit } : {}),
-    ...(body.spendLimitMicros != null ? { spendLimitMicros: body.spendLimitMicros } : {}),
+    ...(body.rpmLimit !== undefined ? { rpmLimit: body.rpmLimit } : {}),
+    ...(body.tpmLimit !== undefined ? { tpmLimit: body.tpmLimit } : {}),
+    ...(body.spendLimitMicros !== undefined ? { spendLimitMicros: body.spendLimitMicros } : {}),
     ...(body.status !== undefined ? { status: body.status } : {})
   };
 }

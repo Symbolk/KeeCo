@@ -605,8 +605,14 @@ export function buildExecutionBinding(
     // model-gateway modelId/legacyModelIds rule: opaque 1..256 (path/variant
     // aliases like 'org/model.v1:variant' are legal values).
     assertOpaqueString(model.identifier, 'model.identifier', 1, 256);
-    for (const field of ['modelCatalogId', 'routeId', 'providerId'] as const)
-      assertRowId(model[field], `model.${field}`);
+    assertRowId(model.providerId, 'model.providerId');
+    if (model.modelCatalogId === null && model.routeId === null) {
+      if (!model.identifier.includes('/')) throw new Error('execution binding: personal provider address required');
+    } else {
+      if (model.modelCatalogId === null || model.routeId === null) throw new Error('execution binding: inconsistent catalog identity');
+      assertRowId(model.modelCatalogId, 'model.modelCatalogId');
+      assertRowId(model.routeId, 'model.routeId');
+    }
     assertDigest(model.semanticDigest, 'model.semanticDigest');
     if (model.parameterProfileDigest !== undefined)
       assertDigest(model.parameterProfileDigest, 'model.parameterProfileDigest');

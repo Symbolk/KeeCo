@@ -3,8 +3,8 @@ import { contextInputDigest } from './context-pack.js';
 import type { ModelInputSizeRequest } from './model-input-size.js';
 
 export interface ContextModelCapacity {
-  readonly modelId: string;
-  readonly routeId: string;
+  readonly modelId: string | null;
+  readonly routeId: string | null;
   readonly protocol: string;
   readonly upstreamModelId: string;
   readonly contextWindowTokens: number | null;

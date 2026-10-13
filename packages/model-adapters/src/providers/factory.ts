@@ -24,6 +24,9 @@ export function createProviderModelClient(binding: ResolvedModelBinding): Protoc
   const protocol = binding.protocol.trim().toLowerCase();
   const descriptor = lookupProtocol(protocol);
   const options = {
+    ...(binding.requestedOutputTokens !== undefined
+      ? { requestedOutputTokens: binding.requestedOutputTokens }
+      : {}),
     ...(binding.modelOutputCapacity !== undefined
       ? { modelOutputCapacity: binding.modelOutputCapacity }
       : {}),

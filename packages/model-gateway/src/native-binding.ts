@@ -21,6 +21,7 @@ export interface PersonalProviderBinding {
     readonly contextLength: null;
     readonly maxOutputTokens: null;
     readonly pricing: null;
+    readonly protocolCapabilities: null;
   };
   readonly route: {
     readonly id: null;
@@ -36,12 +37,15 @@ export async function resolveNativeBinding(
   policy: ModelAccessPolicy,
   principal: ModelPrincipal,
   identifier: string,
-  protocol: string
+  protocol?: string
 ): Promise<AuthorizedNativeBinding> {
   const separator = identifier.indexOf('/');
   if (separator > 0) {
-    const providerKey = identifier.slice(0, separator);
-    const upstreamModelId = identifier.slice(separator + 1);
+    const explicit = identifier.startsWith('personal/');
+    const parts = identifier.slice(separator + 1);
+    const split = parts.indexOf('/');
+    const providerKey = explicit ? parts.slice(0, split) : identifier.slice(0, separator);
+    const upstreamModelId = explicit ? (split > 0 ? parts.slice(split + 1) : '') : parts;
     const subjects = (await policy.subjects?.(principal)) ?? [principal];
     const owned = (
       await Promise.all(
@@ -51,7 +55,9 @@ export async function resolveNativeBinding(
       )
     )
       .flat()
-      .filter((provider) => provider.providerKey === providerKey);
+      .filter((provider) =>
+        explicit ? provider.id === providerKey : provider.providerKey === providerKey
+      );
     const providers = [...new Map(owned.map((provider) => [provider.id, provider])).values()];
     if (providers.length > 1)
       throw new CatalogError(
@@ -96,11 +102,18 @@ export async function resolveNativeBinding(
           modelId: identifier,
           contextLength: null,
           maxOutputTokens: null,
-          pricing: null
+          pricing: null,
+          protocolCapabilities: null
         },
-        route: { id: null, upstreamModelId, protocol }
+        route: {
+          id: null,
+          upstreamModelId,
+          protocol: protocol ?? personalProviderProtocol(provider)
+        }
       };
     }
+    if (explicit)
+      throw new CatalogError('model_not_authorized', 403, 'Personal provider is unavailable');
   }
   // Exact catalog UUIDs and existing aliases retain the catalog authorization path.
   return resolveAuthorizedModel(store, policy, principal, identifier, protocol);
@@ -142,4 +155,13 @@ export async function validateNativeBinding(
       409,
       'Personal provider changed before dispatch'
     );
+}
+
+/** Protocol follows the configured endpoint, never a guessed model name. */
+function personalProviderProtocol(provider: ProviderRecord): string {
+  const url = new URL(provider.baseUrl);
+  if (url.hostname === 'api.anthropic.com' || /(?:^|\/)anthropic(?:\/|$)/.test(url.pathname))
+    return 'anthropic.messages';
+  if (url.hostname === 'generativelanguage.googleapis.com') return 'gemini.generate_content';
+  return 'openai.chat';
 }

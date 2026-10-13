@@ -1,3 +1,4 @@
+import { resolveNativeBinding } from '@keeco/model-gateway';
 import { resolveDefaultModelIdentifier } from '@keeco/model-gateway';
 import type { UserRecord } from '@keeco/identity';
 import type { AgentLifecycleService, CandidateConfigurationService } from '@keeco/agent-platform';
@@ -17,7 +18,6 @@ import {
 import {
   CatalogError,
   ProviderCredentialResolver,
-  resolveAuthorizedModel,
   resolveAuthorizedModelById,
   type ModelAccessPolicy,
   type ModelCatalogStore
@@ -275,9 +275,12 @@ export function modelAuthorityOf(
         );
       try {
         const resolved =
-          catalogId === undefined
-            ? await resolveAuthorizedModel(store, policy, principal, identifier)
+          catalogId == null
+            ? await resolveNativeBinding(store, policy, principal, identifier)
             : await resolveAuthorizedModelById(store, policy, principal, catalogId);
+        if (catalogId === null && resolved.model.id !== null)
+          throw new ModelAuthorityError('model_unavailable', 'Personal provider binding changed');
+        credentials.resolve(resolved.provider);
         return {
           modelCatalogId: resolved.model.id,
           routeId: resolved.route.id,

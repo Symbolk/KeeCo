@@ -1,0 +1,12 @@
+{
+  "passed": true,
+  "checks": [
+    "provider-only native model routing",
+    "SSE bytes, nested model names and count_tokens",
+    "zero model rows; authoritative provider identity, usage and traces",
+    "ownership, Key scopes/revocation, disabled provider, shared RPM and strict budget refusal",
+    "web session completes with personal provider and no catalog rows or platform billing under managed tenant policy"
+  ],
+  "schemaRemoved": true,
+  "attachmentsRemoved": true
+}
